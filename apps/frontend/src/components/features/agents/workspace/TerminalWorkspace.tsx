@@ -11,6 +11,7 @@ import {
   keepAgentSignIn,
   listAgentTerminals,
   openAgentTerminal,
+  writeAgentTerminalInput,
   type AgentTerminalApi,
   type OpenedTerminalStream,
   type TerminalAttachError,
@@ -93,6 +94,57 @@ function deleteAbandoned(jobId: string, terminalId: string) {
   void deleteAgentTerminal(jobId, terminalId).catch(() => {});
 }
 
+function TerminalEmptyState({
+  loading,
+  loadFailed,
+  canCreate,
+  busy,
+  onRetry,
+  onNew,
+}: {
+  loading: boolean;
+  loadFailed: boolean;
+  canCreate: boolean;
+  busy: boolean;
+  onRetry: () => void;
+  onNew: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-6 text-center shadow-sm">
+      <span className="mb-3 rounded-lg border border-gray-200 dark:border-white/10 p-2 text-gray-500 dark:text-gray-400">
+        <TerminalIcon size={20} />
+      </span>
+      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+        {t(loading ? 'terminal.loading' : 'terminal.none')}
+      </p>
+      {loadFailed ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="ui-button ui-button-secondary mt-4 text-[13px]"
+        >
+          {t('common.retry')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          aria-label={t('terminal.new')}
+          onClick={onNew}
+          disabled={!canCreate}
+          aria-disabled={busy}
+          className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
+        >
+          <span aria-hidden="true" className="text-base leading-none">
+            +
+          </span>
+          {t(busy ? 'terminal.starting' : 'terminal.new')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface TerminalWorkspaceProps {
   /** The chat's turn on screen. Its turns share the chat's terminals, so another one keeps them. */
   jobId: string;
@@ -139,6 +191,8 @@ export function TerminalWorkspace({
   const sectionRef = useRef<HTMLElement | null>(null);
   // The sign-in terminals opened here, until they exit.
   const signInIdsRef = useRef(new Set<string>());
+  const [activeSignInId, setActiveSignInId] = useState<string | null>(null);
+  const [signInOutput, setSignInOutput] = useState('');
   const handledSignInRef = useRef<number | undefined>(undefined);
   // Streams of terminals opened here that no pane has taken yet.
   const openedRef = useRef(new Map<string, OpenedTerminalStream>());
@@ -237,7 +291,11 @@ export function TerminalWorkspace({
 
   /** Show the terminal a click opened: in the pane it was opened from, focused. */
   function show(session: AgentTerminalApi, { mode, paneIndex, signingIn }: Placement) {
-    if (signingIn) signInIdsRef.current.add(session.id);
+    if (signingIn) {
+      signInIdsRef.current.add(session.id);
+      setActiveSignInId(session.id);
+      setSignInOutput('');
+    }
     setSessions((current) => {
       if (current.some((candidate) => candidate.id === session.id)) return current;
       const next = [...current, session];
@@ -365,6 +423,10 @@ export function TerminalWorkspace({
     setError(null);
     // A login closed before it finished is no sign-in, whatever it reports as it ends.
     const signingIn = signInIdsRef.current.delete(terminalId);
+    if (signingIn) {
+      setActiveSignInId((current) => (current === terminalId ? null : current));
+      setSignInOutput('');
+    }
     try {
       await deleteAgentTerminal(jobId, terminalId);
       setSessions((current) => current.filter((session) => session.id !== terminalId));
@@ -408,6 +470,9 @@ export function TerminalWorkspace({
       current.has(terminalId) ? current : new Set(current).add(terminalId),
     );
     const signedIn = signInIdsRef.current.delete(terminalId);
+    if (signedIn) {
+      setActiveSignInId((current) => (current === terminalId ? null : current));
+    }
     if (exitCode !== 0) return;
     // A sign-in terminal runs only the agent's login, which exits 0 once it succeeds.
     if (signedIn) signedInHere();
@@ -433,6 +498,17 @@ export function TerminalWorkspace({
     setFocusId(focus === 'terminal' ? terminalId : null);
   }
 
+  const signInActive = activeSignInId !== null && !exitedIds.has(activeSignInId);
+  async function submitSignInCode(code: string) {
+    if (!activeSignInId) return;
+    await writeAgentTerminalInput(jobIdRef.current, activeSignInId, `${code}\r`, maxInputBytes);
+  }
+  function handleTerminalOutput(terminalId: string, chunk: string) {
+    if (signInIdsRef.current.has(terminalId)) {
+      setSignInOutput((current) => current + chunk);
+    }
+  }
+
   return (
     <section
       ref={sectionRef}
@@ -443,6 +519,9 @@ export function TerminalWorkspace({
         signIn={signIn}
         canCreate={canCreate}
         busy={busy}
+        active={signInActive}
+        rawOutput={signInOutput}
+        onSubmitCode={signInActive ? submitSignInCode : undefined}
         onSignIn={() => {
           signInHere();
         }}
@@ -485,41 +564,19 @@ export function TerminalWorkspace({
               onSplit={() => void create('split')}
               onKill={() => void kill(terminal.id)}
               onExit={exited}
+              onOutputText={handleTerminalOutput}
             />
           ))}
         </div>
       ) : (
-        <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-6 text-center shadow-sm">
-          <span className="mb-3 rounded-lg border border-gray-200 dark:border-white/10 p-2 text-gray-500 dark:text-gray-400">
-            <TerminalIcon size={20} />
-          </span>
-          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            {t(loading || awaitingInitialLoad ? 'terminal.loading' : 'terminal.none')}
-          </p>
-          {loadFailed ? (
-            <button
-              type="button"
-              onClick={retryLoad}
-              className="ui-button ui-button-secondary mt-4 text-[13px]"
-            >
-              {t('common.retry')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label={t('terminal.new')}
-              onClick={() => void create('new')}
-              disabled={!canCreate}
-              aria-disabled={busy}
-              className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
-            >
-              <span aria-hidden="true" className="text-base leading-none">
-                +
-              </span>
-              {t(busy ? 'terminal.starting' : 'terminal.new')}
-            </button>
-          )}
-        </div>
+        <TerminalEmptyState
+          loading={loading || awaitingInitialLoad}
+          loadFailed={loadFailed}
+          canCreate={canCreate}
+          busy={busy}
+          onRetry={retryLoad}
+          onNew={() => void create('new')}
+        />
       )}
     </section>
   );

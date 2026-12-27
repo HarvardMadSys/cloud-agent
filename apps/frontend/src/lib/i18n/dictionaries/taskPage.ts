@@ -1,6 +1,14 @@
 import { english } from '../english';
 
 export const taskPageEn = english({
+  'vscode.open': 'Open in VS Code',
+  'vscode.starting': 'Starting VS Code…',
+  'vscode.offTitle': 'VS Code is turned off',
+  'vscode.off': 'An administrator can turn it on in Admin, under Settings.',
+  'vscode.failedTitle': 'VS Code could not start',
+  'vscode.failed': 'Reload the page to try again.',
+  'vscode.unsupported': 'Use the terminal to add folders and to move, rename or delete files.',
+  'vscode.textOnly': 'Only UTF-8 text can be saved here.',
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
@@ -345,4 +353,16 @@ export const taskPageEn = english({
   'gitPanel.noCommits': 'Commit history is available for live workspaces.',
   'gitPanel.repoFilter': 'Filter by repository',
   'gitPanel.allRepos': 'All ({count})',
+  'subscription.startTitle': 'Sign in to {account} to start {agent}',
+  'subscription.startRuns':
+    'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
+  'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
+  'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
+  'subscription.failedSendAgain': 'Sign in, then send your message again.',
+  'subscription.failedSendAgainFiles':
+    'Sign in, then send your message again, attaching its files again.',
+  'subscription.resendChanged':
+    'You are signed in. Your message was not sent again: the task has moved on since it failed.',
+  'subscription.resendFailed':
+    'You are signed in, but your message could not be sent again. Send it again.',
 });

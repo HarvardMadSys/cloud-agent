@@ -15,6 +15,9 @@ const STORES = [
   'components/features/agents/composer/useComposerDraft.ts',
   'components/features/agents/conversation/useSideChatSession.ts',
   'components/features/agents/sidebar/useConversationReadState.ts',
+  // What Nimbo has said, read as it is changed and never drawn from. A browser that keeps nothing
+  // is told so, and hears no line that would then come at every visit.
+  'components/features/agents/composer/nimbo/seen.ts',
   // A signal to the other tabs, never read back.
   'components/features/agents/composer/modelConnectionEvents.ts',
   // A task's own level over the account's, removed where the two agree.

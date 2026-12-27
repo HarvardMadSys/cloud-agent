@@ -28,6 +28,33 @@ _RESERVED = r"[:/?#\[\]@!$&'()*+,;=]"
 _PERCENT = r"%[0-9A-Fa-f]{2}"
 #: How a template begins, up to what encoding could change: a matching URI begins the same way.
 _PLAIN_BEGINNING = re.compile(r"[A-Za-z0-9:/?#\[\]@!$&'()*+,;=._~-]*")
+_EXPRESSION = re.compile(r"\{[^}]*\}")
+_MAX_EXPRESSIONS = 32
+
+
+def _literal(text: str) -> str:
+    """The text between two expressions, as it stands in a canonical URI."""
+    return canonical_percent(quote(text, safe=":/?#[]@!$&'()*+,;=-._~%"))
+
+
+def _literals_fit(template: str, target: str) -> bool:
+    """Whether a canonical URI holds the template's literals in order, as every match does."""
+    texts = _EXPRESSION.split(template)
+    if len(texts) > _MAX_EXPRESSIONS + 1:
+        return False
+    first, *middle = (_literal(text) for text in texts)
+    if not middle:
+        return target == first
+    last = middle.pop()
+    if not target.startswith(first) or not target.endswith(last):
+        return False
+    offset, end = len(first), len(target) - len(last)
+    for literal in middle:
+        offset = target.find(literal, offset, end)
+        if offset < 0:
+            return False
+        offset += len(literal)
+    return offset <= end
 
 
 def _variable_pattern(specification: str, operator: str) -> str:
@@ -101,7 +128,7 @@ def _compile(template: str) -> tuple[Any, URITemplate, tuple[str | Variable, ...
             literal = template[offset:] if start < 0 else template[offset:start]
             if "}" in literal:
                 return None
-            literal = canonical_percent(quote(literal, safe=":/?#[]@!$&'()*+,;=-._~%"))
+            literal = _literal(literal)
             pattern += re.escape(literal)
             normalized += literal
             if literal:
@@ -109,7 +136,7 @@ def _compile(template: str) -> tuple[Any, URITemplate, tuple[str | Variable, ...
             if start < 0:
                 break
             end = template.find("}", start + 1)
-            if end < 0 or expressions >= 32:
+            if end < 0 or expressions >= _MAX_EXPRESSIONS:
                 return None
             expression = template[start + 1 : end]
             pattern += _expression_pattern(expression)
@@ -147,14 +174,17 @@ def matches_resource_template(template: str, uri: str, budget: MatchBudget) -> b
     beginning = _PLAIN_BEGINNING.match(template)
     if beginning and not uri.startswith(beginning[0]):
         return False
-    # Compiling a template costs more for each character than any later work on it.
-    budget.spend(len(template) + len(uri) // 64)
-    compiled = _compile(template)
-    if compiled is None:
-        return False
-    pattern, expander, tokens = compiled
+    budget.spend(1 + (len(template) + len(uri)) // 64)
+    uri = canonical_percent(uri)
     try:
-        uri = canonical_percent(uri)
+        if not _literals_fit(template, uri):
+            return False
+        # Compiling a template costs more for each character than any later work on it.
+        budget.spend(len(template))
+        compiled = _compile(template)
+        if compiled is None:
+            return False
+        pattern, expander, tokens = compiled
         if pattern.fullmatch(uri) is None:
             return False
         return matches_expansion(expander, tokens, uri, budget)

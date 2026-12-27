@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { drawsTooMuch } from './svgReferences';
 
 const svg = (content: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${content}</svg>`;
+  `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="9" height="9">${content}</svg>`;
 
 /** Levels that each hold ten of what refers to the level before. */
 function nested(
@@ -56,6 +56,11 @@ const TOO_MUCH: Record<string, string> = {
   'a chain of references deeper than the stack': Array.from({ length: 6000 }, (_, index) =>
     group(`a${index}`, used(`a${index + 1}`)),
   ).join(''),
+  'patterns inside patterns, that links are filled with': nested(
+    5,
+    (id, content) => `<pattern id="${id}">${content}</pattern>`,
+    (id) => `<a href="#${id}" fill="url(#${id})"><rect/></a>`,
+  ),
   'markers at both ends of lines in markers': nested(
     4,
     marker,
@@ -99,6 +104,13 @@ const DRAWN: Record<string, string> = {
     group('add', '<g/>'.repeat(5400)) +
     '<use href="#add" color="#add" style="fill: #add; stroke: url(#none)"/>'.repeat(9),
   'a link and an animation inside what they name': group('a', '<a href="#a"/><set href="#a"/>'),
+  'chapters whose links lead to each other': [
+    group('one', '<a href="#two"><text>Next</text></a>'),
+    group('two', '<a xlink:href="#one"><text>Back</text></a>'),
+  ].join(''),
+  'a large group that many links lead to':
+    group('a', '<g/>'.repeat(300)) + '<a href="#a"><rect/></a>'.repeat(300),
+  'links that lead to embedded drawings': `<a href="${ENCODED}"/>`.repeat(2),
   'names with a bare percent sign': `<g id="100%" fill="url(#a%b)"/>${used('100%')}`,
   'a long text that nothing refers to': `<g id="a"/>${used('a')}<text>${'a'.repeat(200_000)}</text>`,
   'an embedded drawing with a bare percent sign': image(

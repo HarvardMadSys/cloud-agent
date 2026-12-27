@@ -3,7 +3,7 @@
 import pytest
 from uritemplate import URITemplate
 
-from cloud_agent.mcp import resource_templates
+from cloud_agent.mcp import resource_template_values, resource_templates
 from cloud_agent.mcp.resource_template_values import MatchBudget, TemplateMatchLimit
 from cloud_agent.mcp.resources import resource_uri, scope_resource_result, split_resource_uri
 
@@ -157,3 +157,41 @@ def test_result_scoping_keeps_arbitrary_tool_data_unchanged():
     assert scoped["content"][2] == result["content"][2]
     assert scoped["structuredContent"] == result["structuredContent"]
     assert result["content"][0]["resource"]["uri"] == "repo://file"
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        pytest.param("repo://" + "a" * 2000 + "/{x}/end", id="another-ending"),
+        pytest.param("repo://{x}" + "/{x}" * 30 + "/b/{x}", id="another-middle"),
+        pytest.param("repo://" + "{x}" * 600, id="too-many-expressions"),
+    ],
+)
+def test_templates_ruled_out_by_their_literals_still_spend_the_limit(template):
+    """A listing may hold 2,000 of them, and each one's text and the address are read."""
+    budget = MatchBudget()
+    uri = "repo://" + "a" * 2000 + "/" * 6000
+    with pytest.raises(TemplateMatchLimit):
+        for _ in range(resource_template_values.MAX_MATCH_STEPS // (len(uri) // 64)):
+            assert not resource_templates.matches_resource_template(template, uri, budget)
+
+
+@pytest.mark.parametrize(
+    ("template", "uri", "matches"),
+    [
+        # A literal may stand more than once, or in a value as well.
+        ("a://{x}/b/{y}", "a://b/b/b/b", False),
+        ("a://{+x}/b/{y}", "a://b/b/b/b", True),
+        ("a://{x}/aba", "a://q/aba", True),
+        # The first and the last literal may not share characters.
+        ("a://b{x}b", "a://b", False),
+        ("a://b{x}b", "a://bb", True),
+        ("a://{x}ab{y}ba", "a://aba", False),
+        # Encoded as in the address, in either letter case.
+        ("a://{x}/caf\u00e9/{y}", "a://1/caf%c3%A9/2", True),
+        ("a://{x}/50%2f/{y}", "a://1/50%2F/2", True),
+        ("a://{x}/caf\udce9/{y}", "a://1/caf/2", False),
+    ],
+)
+def test_the_literals_of_a_template_rule_out_only_mismatches(template, uri, matches):
+    assert matches_resource_template(template, uri) is matches

@@ -13,8 +13,8 @@ from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
 from cloud_agent.storage._sql.environment_runs import (
     env_run_blocks_host,
-    env_run_holds_slot,
 )
+from cloud_agent.storage._sql.host_slots import SLOTS_BESIDE_TURNS_SQL
 from cloud_agent.storage._sql.hosts import (
     HOST_CAPACITY_COLUMNS,
     HOST_COLUMNS,
@@ -119,11 +119,16 @@ _RESTORABLE_TURNS_SQL = f"""
 """
 
 
-def _free_slots(host: Mapping[str, Any], tests: int) -> int:
-    """The slots ``host`` has free beside its turns and ``tests``; none before it reports them."""
+def _slot_ceiling(host: Mapping[str, Any]) -> int:
+    """The slots a claim lets ``host`` fill; none before it reports them."""
     ceilings = [host.get("slots_total"), host.get("slots_desired")]
     limits = [value for value in ceilings if isinstance(value, int)]
-    return max(0, min(limits) - int(host.get("slots_used") or 0) - tests) if limits else 0
+    return max(0, min(limits)) if limits else 0
+
+
+def _free_slots(host: Mapping[str, Any], beside_turns: int) -> int:
+    """The slots ``host`` has free after its turns and what else holds slots; none before it reports them."""
+    return max(0, _slot_ceiling(host) - int(host.get("slots_used") or 0) - beside_turns)
 
 
 def _take_slot(turn: Any, free: dict[str, _HostCapacity], hosts: Iterable[str]) -> bool:
@@ -199,7 +204,8 @@ def _demand(
     full: dict[str, _HostCapacity],
 ) -> dict[str, int]:
     """The counts of ``autoscaling_observation`` for the ``turns`` and environment ``tests``."""
-    on_full_hosts = sum(_take_slot(test, full, list(full)) for test in tests)
+    on_full = [_take_slot(test, full, list(full)) for test in tests]
+    on_full_hosts = sum(on_full)
     turns = _one_per_sandbox(turns)
     due = [turn for turn in turns if turn["claimable"]]
     repeated = [turn for turn in turns if turn.get("failing")]
@@ -211,7 +217,11 @@ def _demand(
         or any(_job_matches_host(turn["execution_profile"], shape) for _host, shape in templates)
     ]
     matched = on_full_hosts + _placeable(matchable, ready)
+    # Whatever the templates are: these take the free slots a new chat would start on.
+    for_ready = [*due, *(test for test, taken in zip(tests, on_full, strict=True) if not taken)]
+    placeable = [(str(turn["execution_profile"]), turn.get("left_host")) for turn in for_ready]
     return {
+        "placeable_new_group_jobs": _placeable(placeable, ready),
         "runnable_new_group_jobs": len(due) - repeated_due + len(tests),
         "backoff_new_group_jobs": len(turns) - len(due) - (len(repeated) - repeated_due),
         "repeated_restores": len(repeated),
@@ -296,11 +306,10 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
             full_hosts: dict[str, _HostCapacity] = {}
             templates: list[tuple[str, str | None]] = []
             free_slots = 0
-            active_tests = {
-                row["host"]: int(row["count"])
-                for row in await conn.fetch(
-                    f"SELECT host,COUNT(*) AS count FROM agent_environment_runs WHERE host IS NOT NULL AND {env_run_holds_slot()} GROUP BY host"
-                )
+            #: The slot ceilings of the Hosts that take new groups, free or not.
+            slots = 0
+            beside_turns = {
+                row["host"]: int(row["count"]) for row in await conn.fetch(SLOTS_BESIDE_TURNS_SQL)
             }
             cleanup_blocked_hosts = {
                 row["host"]
@@ -359,7 +368,9 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 shape = host["sandbox_runtime"]
                 if raw["autoscaler_owned"]:
                     templates.append((str(host["host"]), shape))
-                free = _free_slots(host, active_tests.get(host["host"], 0))
+                free = _free_slots(host, beside_turns.get(host["host"], 0))
+                if not host.get("new_sandbox_error"):
+                    slots += _slot_ceiling(host)
                 if free and host.get("new_sandbox_error"):
                     full_hosts[str(host["host"])] = (shape, free)
                 elif free:
@@ -382,6 +393,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
         return {
             "observed_at": observed_at,
             "active_host": None if policy is None else policy["active_host"],
+            "fresh_effective_slots": slots,
             "fresh_effective_free_slots": free_slots,
             **_demand(job_rows, test_rows, templates, ready=ready_hosts, full=full_hosts),
             "autoscaling_template_hosts": [host for host, _shape in templates],

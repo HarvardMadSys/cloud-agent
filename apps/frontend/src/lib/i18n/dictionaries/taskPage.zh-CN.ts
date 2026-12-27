@@ -1,6 +1,14 @@
 import type { taskPageEn } from './taskPage';
 
 export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
+  'vscode.open': '在 VS Code 中打开',
+  'vscode.starting': '正在启动 VS Code…',
+  'vscode.offTitle': 'VS Code 已关闭',
+  'vscode.off': '管理员可以在管理后台的“设置”中开启它。',
+  'vscode.failedTitle': 'VS Code 无法启动',
+  'vscode.failed': '请重新加载页面再试。',
+  'vscode.unsupported': '请在终端中新建文件夹，以及移动、重命名或删除文件。',
+  'vscode.textOnly': '这里只能保存 UTF-8 文本。',
   'workspaceFiles.download': '下载文件',
   'workspaceFiles.pathLabel': '相对于仓库根目录的文件或文件夹路径',
   'workspaceFiles.pathPlaceholder': '输入路径以打开文件或文件夹…',
@@ -330,4 +338,12 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'gitPanel.noCommits': '只有在线的工作区才有提交历史。',
   'gitPanel.repoFilter': '按仓库筛选',
   'gitPanel.allRepos': '全部（{count}）',
+  'subscription.startTitle': '登录 {account} 以启动 {agent}',
+  'subscription.startRuns': '请在“终端”标签页中完成登录：你一登录，消息就会运行。',
+  'subscription.failedTitle': '{agent} 尚未在此任务中登录 {account}',
+  'subscription.failedResends': '登录后，你的消息会自动重新发送。',
+  'subscription.failedSendAgain': '请登录，然后重新发送你的消息。',
+  'subscription.failedSendAgainFiles': '请登录，然后重新发送你的消息，并重新附上它的文件。',
+  'subscription.resendChanged': '你已登录。任务在这条消息失败后已有新进展，因此它没有重新发送。',
+  'subscription.resendFailed': '你已登录，但你的消息无法重新发送。请重新发送。',
 };

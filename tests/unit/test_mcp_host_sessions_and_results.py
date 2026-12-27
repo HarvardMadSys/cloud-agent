@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.unit.test_mcp_protocol_and_authorization import _connection
@@ -366,6 +368,37 @@ def test_oversized_binary_content_is_refused_instead_of_forwarded_unbounded(bloc
     built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
     with pytest.raises(host.HostError):
         built.render_result({"content": [block]})
+
+
+@pytest.mark.asyncio
+async def test_a_part_that_cannot_be_read_leaves_the_rest_of_a_resource_and_a_prompt():
+    built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
+    note = (
+        "A part of this answer is left out: "
+        "the server returned binary content larger than the platform limit."
+    )
+    blob, text = {"uri": "a", "blob": "a" * 32}, {"uri": "b", "text": "ok"}
+    picture = {"type": "image", "data": "a" * 32, "mimeType": "image/png"}
+    words = {"type": "text", "text": "ok"}
+
+    def session(result):
+        transport = SimpleNamespace(request=AsyncMock(return_value=result))
+        return host.Session(
+            key=host.SessionKey(connection_id="1", member="m"),
+            transport=transport,
+            handshake=protocol.Handshake(protocol_version="2026-07-28"),
+        )
+
+    read = await built.read_resource(session({"contents": [blob, text]}), uri="docs")
+    assert read["contents"] == [{"uri": "docs", "text": note}, text]
+    with pytest.raises(host.HostError, match="binary content larger"):
+        await built.read_resource(session({"contents": [blob]}), uri="docs")
+
+    messages = [{"role": "user", "content": picture}, {"role": "assistant", "content": words}]
+    prompt = await built.get_prompt(session({"messages": messages}), name="p")
+    first, second = prompt["messages"]
+    assert first["content"]["text"].startswith(note.removesuffix("."))
+    assert second == messages[1]
 
 
 def test_embedded_resource_text_is_bounded_by_bytes_not_characters():

@@ -61,6 +61,7 @@ API_ONLY_METRICS = {
     "cloud_agent_host_slots_used",
     "cloud_agent_background_loop_up",
     "cloud_agent_background_loop_restarts",
+    "cloud_agent_background_loop_last_success_timestamp_seconds",
 }
 
 #: Each Compose service, the application it runs, and the same one without metrics.

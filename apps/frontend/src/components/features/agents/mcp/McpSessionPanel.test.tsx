@@ -2,6 +2,9 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { McpSessionPanel } from './McpSessionPanel';
 import type { McpBindingApi } from '@/lib/api/mcp';
 
@@ -53,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.resetAllMocks();
 });
 
@@ -302,6 +306,37 @@ describe('McpSessionPanel', () => {
     render(<McpSessionPanel threadId="thread-1" />);
     expect(await screen.findByText('1 tool · Enabled')).toBeInTheDocument();
     expect(screen.getByText('2 tools · Enabled')).toBeInTheDocument();
+  });
+
+  it('is in Chinese for a reader of Chinese, but for what the servers say themselves', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const program: McpBindingApi = {
+      ...binding,
+      connection_id: 5,
+      location: 'sandbox',
+      capabilities: [mcpCapability('tool', 'open')],
+    };
+    mockedBindings.mockResolvedValue({
+      bindings: [binding, { ...unavailable, error: null }, program],
+    });
+    const { container } = render(
+      <LocaleProvider>
+        <McpSessionPanel threadId="thread-1" />
+      </LocaleProvider>,
+    );
+    expect(await screen.findAllByText('1 个工具 · 已启用')).toHaveLength(2);
+    fireEvent.click(screen.getByText('工具与权限'));
+    fireEvent.click(screen.getByRole('button', { name: '保存权限' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('权限已保存');
+
+    // The names and descriptions that the servers gave.
+    const theirs = /Team wiki|Old server|Search pages|search|summarize|page:\/\/\{slug\}|open/g;
+    const names = [...container.querySelectorAll('[aria-label]')].map((part) =>
+      part.getAttribute('aria-label'),
+    );
+    const words = [container.textContent, ...names].join(' ').replace(theirs, '');
+    expect(words.match(/[A-Za-z]+/g)?.filter((word) => word !== 'MCP')).toEqual([]);
   });
 
   it('offers a direct setup link when there are no servers', async () => {

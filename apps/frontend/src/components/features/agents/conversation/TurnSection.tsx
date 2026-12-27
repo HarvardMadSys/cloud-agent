@@ -2,6 +2,8 @@
 
 import type { ReactNode, Ref } from 'react';
 
+import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { LoadedReportRoom } from '../goal/loadedReport';
 import { ReplyActionsRoom } from './replyActions';
 
@@ -16,7 +18,7 @@ export interface TurnParts {
   outgoing?: boolean;
   /** The message it opens with. */
   opening: ReactNode;
-  activityLabel?: string;
+  activityLabel?: TranslationKey;
   activityRef?: Ref<HTMLDivElement>;
   /** The rows of what the agent did. */
   rows?: ReactNode;
@@ -47,10 +49,11 @@ export function TurnSection({
   results,
   end,
 }: TurnParts) {
+  const t = useT();
   return (
     <section
       ref={sectionRef}
-      aria-label={`Run ${displayNo}`}
+      aria-label={t('turnNavigation.turn', { turn: displayNo })}
       data-turn-key={turnKey}
       data-outgoing-message={outgoing ? '' : undefined}
       className={className}
@@ -58,7 +61,11 @@ export function TurnSection({
       <LoadedReportRoom turnKey={turnKey}>
         <ReplyActionsRoom>
           {opening}
-          <div ref={activityRef} aria-label={activityLabel} className="mt-2">
+          <div
+            ref={activityRef}
+            aria-label={activityLabel && t(activityLabel, { turn: displayNo })}
+            className="mt-2"
+          >
             {rows}
             {underRows}
           </div>

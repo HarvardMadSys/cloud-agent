@@ -155,6 +155,8 @@ export function createFixture() {
       forks: [],
       terminals: [],
       terminalStreams: 0,
+      // What `/files` answers by path, for a spec that sets it with `configure`.
+      files: null,
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
@@ -166,6 +168,8 @@ export function createFixture() {
       usage: {},
       usageSource: {},
       changesLive: false,
+      // What `/v1/agent/service-load` answers; a spec sets it with `configure`.
+      serviceLoad: 'normal',
       unknown: [],
     };
   }
@@ -241,6 +245,7 @@ export function createFixture() {
         forks: state.forks,
         messages: state.messages,
         pending: [...held.keys()],
+        terminals: state.terminals.map(({ id }) => id),
         terminalStreams: state.terminalStreams,
         readReceipts: [...state.readReceipts.values()],
         unknown: state.unknown,
@@ -305,6 +310,7 @@ export function createFixture() {
         kept_sign_in_runtimes: [],
         model_sign_in: null,
         kept_models: false,
+        vscode_enabled: false,
         weather_enabled: false,
         github_connected: true,
         github_install_url: null,
@@ -331,6 +337,7 @@ export function createFixture() {
         waits_for_disk_space: false,
         sandbox_restore_failed: false,
       });
+    else if (api === '/v1/agent/service-load') json(res, { level: state.serviceLoad });
     else if (api === '/admin/agent/queue-status')
       json(res, { alarm: '', queue: {}, checked_at: new Date().toISOString() });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
@@ -569,7 +576,10 @@ export function createFixture() {
     // One that only passes through the tab may leave before or after this request.
     else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
     else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
-    else if (/\/terminals$/.test(api) && req.method === 'GET')
+    else if (state.files && /\/files$/.test(api) && req.method === 'GET') {
+      const file = state.files[url.searchParams.get('path') ?? ''];
+      json(res, file ?? { detail: 'Not found' }, file ? 200 : 404);
+    } else if (/\/terminals$/.test(api) && req.method === 'GET')
       json(res, { terminals: state.terminals, max_sessions: 4 });
     else if (/\/terminals\/open$/.test(api) && req.method === 'POST') {
       const terminal = {
@@ -585,7 +595,10 @@ export function createFixture() {
       state.terminalStreams += 1;
       stream(req, res, `event: session\ndata: ${JSON.stringify(terminal)}\n\n`);
     } else if (/\/terminals\/[^/]+\/(input|resize)$/.test(api)) json(res, {});
-    else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
+    else if (/\/terminals\/[^/]+$/.test(api) && req.method === 'DELETE') {
+      state.terminals = state.terminals.filter(({ id }) => id !== api.split('/').at(-1));
+      json(res, {});
+    } else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;
       stream(req, res);
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/stream$/.test(api))

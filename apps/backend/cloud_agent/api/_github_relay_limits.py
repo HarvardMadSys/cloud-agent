@@ -22,6 +22,9 @@ CALLER_MAX_IN_FLIGHT = 32
 UNATTRIBUTED_MAX_IN_FLIGHT = 500
 #: Requests at GitHub at once in all: as many as the pool keeps connections.
 MAX_IN_FLIGHT = 1000
+#: Refused pushes of one chat, and of all, whose rest is read at once before they are answered.
+CALLER_MAX_REFUSED_PUSHES = 4
+MAX_REFUSED_PUSHES = 100
 #: Long enough for one of the caller's requests to end.
 RETRY_AFTER_S = 5
 

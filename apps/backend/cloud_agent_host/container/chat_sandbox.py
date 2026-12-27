@@ -26,6 +26,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_refere
 from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
+from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
 from cloud_agent_host.container.chat_sandbox_markers import ArchiveMarkersMixin
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
@@ -38,6 +39,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
     OWNED_LABELS,
@@ -455,6 +457,49 @@ class ChatSandboxManager(
         if result.returncode:
             raise SandboxError("Environment test cleanup failed")
         self.exact.proven.forget(spec)
+
+    def remove_ephemeral_sign_in(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
+        """Remove one disposable pre-task subscription sign-in container and its bridge."""
+        inspection = self.exact.require_exact(spec, container_id)
+        if inspection.labels.get(EPHEMERAL_SIGN_IN_LABEL) != spec.labels.get(
+            EPHEMERAL_SIGN_IN_LABEL
+        ) or not spec.labels.get(EPHEMERAL_SIGN_IN_LABEL):
+            raise SandboxError("Container is not an ephemeral subscription sign-in")
+        network_ids = dict(inspection.network_ids)
+        networks = list(inspection.networks)
+        if inspection.running:
+            self.stop(spec, expected_container_id=container_id)
+        result = self.exact.run([self.backend.docker_binary, "rm", container_id], timeout=120)
+        if result.returncode:
+            raise SandboxError("Ephemeral sign-in container cleanup failed")
+        self.exact.proven.forget(spec)
+        for network_name in networks:
+            if network_name in {CHAT_NULL_NETWORK, CHAT_BOOTSTRAP_NETWORK}:
+                continue
+            with contextlib.suppress(SandboxError):
+                self._network_lifecycle._release_owned_network(
+                    network_name,
+                    spec,
+                    only_if_sandbox_unattached=True,
+                    expected_network_id=network_ids.get(network_name),
+                )
+
+    def ephemeral_sign_in_containers(self) -> dict[str, str]:
+        """This deployment's sign-in containers, in any state: the session id of each, by its id."""
+        return self._lister.ephemeral_sign_ins()
+
+    def remove_leftover_sign_in(self, container_id: str) -> None:
+        """Force away a sign-in container whose process is gone; it holds nothing to keep.
+
+        Its bridge is left without a container, and orphan-network pruning removes that.
+        """
+        result = self.exact.run(
+            [self.backend.docker_binary, "container", "rm", "--force", container_id], timeout=120
+        )
+        if result.returncode and not says_missing(result.stderr, "container", container_id):
+            raise SandboxError(
+                "leftover sign-in container could not be removed: " + result.stderr.strip()[:300]
+            )
 
     def remove_stopped_archived(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
         """Remove only a verified archive's exact stopped container, without force."""

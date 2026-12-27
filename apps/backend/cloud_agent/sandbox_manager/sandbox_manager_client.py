@@ -631,6 +631,73 @@ class SandboxManagerClient:
             client, response, profiling_answer=answer_from_headers(response.headers)
         )
 
+    async def create_ephemeral_sign_in(
+        self,
+        *,
+        runtime_id: str,
+        runtime_version: str | None = None,
+        rows: int = 24,
+        cols: int = 80,
+    ) -> dict[str, Any]:
+        """Start one disposable pre-task CLI sign-in container on this host."""
+        return await self._call(
+            "POST",
+            "/subscription-sign-ins",
+            route="ephemeral_sign_in_create",
+            words=_WORKSPACE,
+            json={
+                "runtime_id": runtime_id,
+                "runtime_version": runtime_version,
+                "rows": rows,
+                "cols": cols,
+            },
+            timeout=60,
+        )
+
+    async def stream_ephemeral_sign_in(
+        self, session_id: str, *, after: int = 0
+    ) -> SandboxManagerStream:
+        """Open the SSE stream of one disposable pre-task CLI sign-in container."""
+        client, response = await self._open_stream(
+            f"/subscription-sign-ins/{quote(session_id, safe='')}/stream",
+            headers=self._headers,
+            params={"after": str(after)},
+        )
+        return SandboxManagerStream(client, response)
+
+    async def send_ephemeral_sign_in_input(
+        self, session_id: str, *, data_b64: str
+    ) -> dict[str, Any]:
+        """Write one base64-encoded keystroke chunk to a disposable sign-in PTY."""
+        return await self._call(
+            "POST",
+            f"/subscription-sign-ins/{quote(session_id, safe='')}/input",
+            route="ephemeral_sign_in_input",
+            words=_WORKSPACE,
+            json={"data": data_b64},
+            timeout=15,
+        )
+
+    async def harvest_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
+        """Read the completed login file from a disposable sign-in container and destroy it."""
+        return await self._call(
+            "POST",
+            f"/subscription-sign-ins/{quote(session_id, safe='')}/harvest",
+            route="ephemeral_sign_in_harvest",
+            words=_WORKSPACE,
+            timeout=60,
+        )
+
+    async def delete_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
+        """Cancel and remove a disposable pre-task CLI sign-in container."""
+        return await self._call(
+            "DELETE",
+            f"/subscription-sign-ins/{quote(session_id, safe='')}",
+            route="ephemeral_sign_in_delete",
+            words=_WORKSPACE,
+            timeout=60,
+        )
+
     async def _open_stream(
         self, path: str, *, headers: dict[str, str], params: dict[str, str] | None = None
     ) -> tuple[httpx.AsyncClient, httpx.Response]:

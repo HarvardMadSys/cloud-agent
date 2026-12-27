@@ -257,7 +257,16 @@ export function parseToolActivity(
 // stored result was cut short.
 const TASK_ENVELOPE =
   /^<task id="[^"]*" state="(running|completed|error)">\n(?:<summary>[^\n]*<\/summary>\n)?<(task_result|task_error)>\n([\s\S]*?)(\n<\/\2>\n<\/task>)?$/;
+// Claude Code frames a report for the main agent. The frame's own lines start at the first column,
+// with a note for the main agent after it, and every line of the report is indented.
+const REPORT_FRAME = /^\[Subagent hand-back\][^\n]*\n((?: {2}[^\n]*\n?|\n)*)/m;
 const PLATFORM_TRUNCATION = /\n\n\[Content truncated: [^\]\n]*\]$/;
+
+/** What the subagent itself said, without the frame Claude Code puts round it. */
+function withoutReportFrame(text: string): string {
+  const report = REPORT_FRAME.exec(text)?.[1];
+  return report === undefined ? text : report.replace(/^ {2}/gm, '').trimEnd();
+}
 
 function returnedText(
   output: string,
@@ -271,7 +280,7 @@ function returnedText(
       const item = record(block);
       return item.type === 'text' && typeof item.text === 'string' ? [item.text] : [];
     });
-    return { text: parts.join('\n\n'), complete: true };
+    return { text: withoutReportFrame(parts.join('\n\n')), complete: true };
   }
   const envelope = TASK_ENVELOPE.exec(body);
   if (envelope) {

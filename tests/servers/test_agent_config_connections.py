@@ -152,3 +152,9 @@ async def test_weather_is_offered_until_an_administrator_turns_it_off(monkeypatc
     assert (await _config(lambda user: []))["weather_enabled"] is True
     adopt_settings(monkeypatch, {WEATHER_SETTING: False})
     assert (await _config(lambda user: []))["weather_enabled"] is False
+
+
+async def test_vs_code_is_offered_only_once_an_administrator_turns_it_on(monkeypatch) -> None:
+    assert (await _config(lambda user: []))["vscode_enabled"] is False
+    adopt_settings(monkeypatch, {"vscode_enabled": True})
+    assert (await _config(lambda user: []))["vscode_enabled"] is True

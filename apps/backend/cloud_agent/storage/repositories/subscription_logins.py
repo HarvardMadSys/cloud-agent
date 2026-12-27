@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.ports.change_wakes import WORK_CHANNEL
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
+from cloud_agent.storage._sql.host_slots import hold_sign_in_slot
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.subscription_logins import REMEMBERED_COPIES, forget_sql
 from cloud_agent_shared.subscriptions import subscription_source_id
@@ -148,26 +150,27 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
         self,
         *,
         user_id: str,
-        job_id: str,
+        job_id: str | None = None,
         runtime: str,
         ciphertext: str,
         digest: str,
     ) -> KeepOutcome:
         async with self._pool.acquire() as conn, conn.transaction():
-            job = await conn.fetchrow(
-                """
-                SELECT j.model_connection_id
-                FROM agent_jobs j
-                JOIN agent_threads t ON t.id = j.thread_id
-                WHERE j.id = $1 AND t.user_id = $2
-                """,
-                job_id,
-                user_id,
-            )
-            if job is None:
-                return "lease_lost"
-            if job["model_connection_id"] != subscription_source_id(runtime):
-                return "not_subscription"
+            if job_id is not None:
+                job = await conn.fetchrow(
+                    """
+                    SELECT j.model_connection_id
+                    FROM agent_jobs j
+                    JOIN agent_threads t ON t.id = j.thread_id
+                    WHERE j.id = $1 AND t.user_id = $2
+                    """,
+                    job_id,
+                    user_id,
+                )
+                if job is None:
+                    return "lease_lost"
+                if job["model_connection_id"] != subscription_source_id(runtime):
+                    return "not_subscription"
             return await _keep_copy(
                 conn,
                 user_id=user_id,
@@ -175,6 +178,22 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
                 ciphertext=ciphertext,
                 digest=digest,
                 base_digest=None,
+            )
+
+    @override
+    async def hold_sign_in_slot(self, *, slot_id: str, host: str, max_s: float) -> bool:
+        async with self._pool.acquire() as conn, conn.transaction():
+            return await hold_sign_in_slot(conn, slot_id=slot_id, host=host, max_s=max_s)
+
+    @override
+    async def release_sign_in_slot(self, *, slot_id: str) -> None:
+        async with self._pool.acquire() as conn:
+            # Named, the host claims at once a turn that waited for this slot.
+            await conn.execute(
+                "WITH gone AS (DELETE FROM agent_sign_in_slots WHERE id = $1 RETURNING host) "
+                "SELECT pg_notify($2, host) FROM gone",
+                slot_id,
+                WORK_CHANNEL,
             )
 
     @override

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
 from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
@@ -247,10 +248,21 @@ SETTINGS: tuple[Setting, ...] = (
         "Appearance",
         True,
         description=(
-            "Shown to users who turn it on. Their rounded place is sent to Open-Meteo, whose "
-            "free service is for non-commercial use."
+            "Sends the rounded place Cloudflare estimates for a user to Open-Meteo, whose free "
+            "service is for non-commercial use."
         ),
         guide="operations.md#local-weather",
+    ),
+    Setting(
+        "vscode_enabled",
+        "VS Code in the browser",
+        "Appearance",
+        False,
+        description=(
+            "Lets owners open a chat's workspace in VS Code, with its files, an editor that saves "
+            "to them and its terminals."
+        ),
+        guide="operations.md#vs-code-in-the-browser",
     ),
     Setting(
         "compute.cloudlab_api_url",
@@ -1248,17 +1260,24 @@ async def initialize_settings(repository: SettingsRepository, *, seed: bool = Tr
         )
 
 
+#: Longest one read may take. A connection that stopped answering would otherwise be the last read.
+SETTINGS_READ_DEADLINE_S = 30.0
+
+
 async def synchronize_settings(repository: SettingsRepository) -> None:
     """Refresh every listener's snapshot; failed reads retain the last committed values."""
     logger = get_logger(__name__)
+    succeeded = pass_recorder()
     while True:
         await asyncio.sleep(5)
         try:
             with _lock:
                 current_revision = _revision
-            revision, encoded = await repository.read_settings(after_revision=current_revision)
+            async with asyncio.timeout(SETTINGS_READ_DEADLINE_S):
+                revision, encoded = await repository.read_settings(after_revision=current_revision)
             if revision >= 0:
                 apply_settings(revision, encoded)
+            succeeded()
         except (ValueError, SettingsEncryptionError) as exc:
             # Raised by decoding the snapshot, and worded to name a setting
             # without its value; the type alone left nothing to act on.

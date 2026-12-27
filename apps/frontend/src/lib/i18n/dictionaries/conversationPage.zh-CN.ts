@@ -3,6 +3,7 @@ import type { conversationPageEn } from './conversationPage';
 export const conversationPageZhCN: Record<keyof typeof conversationPageEn, string> = {
   'conversationPage.progress': '任务进度',
   'conversationPage.activity': 'Agent 活动',
+  'conversationPage.runActivity': '第 {turn} 次运行的 Agent 活动',
   'conversationPage.usage': '用量',
   'conversationPage.runUsage': '本次运行用量',
   'conversationPage.inputTokens': '输入 {count} Token',

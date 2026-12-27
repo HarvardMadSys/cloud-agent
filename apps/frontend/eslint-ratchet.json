@@ -96,12 +96,17 @@
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
       "rules": { "complexity": ["error", 29] }
     },
-    { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
+    {
+      "files": [
+        "src/components/features/agents/mcp/McpCatalogBrowser.tsx",
+        "src/lib/codeHighlight.ts"
+      ],
+      "rules": { "complexity": ["error", 30] }
+    },
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
+        "src/components/features/agents/job-detail/JobComposer.tsx"
       ],
       "rules": { "complexity": ["error", 31] }
     },

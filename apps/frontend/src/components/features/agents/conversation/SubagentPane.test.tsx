@@ -126,6 +126,18 @@ describe('SubagentPane', () => {
     expect(geometry.top).toBe(100);
   });
 
+  it('leaves room beside the steps for their ground, so the box does not scroll sideways', () => {
+    render(<Pane agent={subagent(replied)} />);
+    // jsdom lays nothing out, so this reads the widths that the classes give.
+    const widest = (element: Element, spacing: RegExp) =>
+      Math.max(...[...element.className.matchAll(spacing)].map(([, size]) => Number(size)));
+    const body = screen.getByRole('group', { name: 'Subagent activity' });
+    const ground = body.querySelector('[data-step-group]')!;
+    const reach = widest(ground, /(?:^|[\s:])-mx-([\d.]+)/g);
+    expect(reach).toBeGreaterThan(0);
+    expect(widest(body, /(?:^|[\s:])px-([\d.]+)/g)).toBeGreaterThanOrEqual(reach);
+  });
+
   it('says in Compact what a running subagent does, as far as its records tell', () => {
     const job = displayJob({ id: 'ajob_1', state: 'running' });
     const pending = { ...own[0], id: 'toolu_next', resultState: 'waiting', output: undefined };

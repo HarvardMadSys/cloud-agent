@@ -129,6 +129,7 @@ export function Picker({
   | 'optionTags'
   | 'optionGroups'
   | 'groupTags'
+  | 'groupActions'
   | 'groupNotes'
 >) {
   const optionLabels = list.optionLabels ?? {};

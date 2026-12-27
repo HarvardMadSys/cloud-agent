@@ -26,6 +26,12 @@ function groupRuns(options: string[], groups: Record<string, string>): Run[] {
   return runs;
 }
 
+export interface PickerGroupAction {
+  label: string;
+  ariaLabel?: string;
+  onClick: () => void;
+}
+
 interface OptionsProps {
   id: string;
   options: string[];
@@ -38,6 +44,7 @@ interface OptionsProps {
   optionGroups: Record<string, string>;
   groupTags: Record<string, string>;
   groupNotes: Record<string, string>;
+  groupActions?: Record<string, PickerGroupAction>;
   onHover: (option: string) => void;
   onChoose: (option: string) => void;
 }
@@ -143,6 +150,7 @@ export function PickerOptions(props: OptionsProps) {
         const headingId = `${props.id}-group-${position}`;
         const note = props.groupNotes[run.group];
         const tag = props.groupTags[run.group];
+        const action = props.groupActions?.[run.group];
         return (
           <div
             key={`run-${position}`}
@@ -155,7 +163,24 @@ export function PickerOptions(props: OptionsProps) {
               <span id={headingId} className="min-w-0 truncate">
                 {run.group}
               </span>
-              {tag ? (
+              {action ? (
+                <span className="inline-flex shrink-0 items-baseline gap-1 font-normal">
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    id={`${headingId}-tag`}
+                    aria-label={action.ariaLabel ?? action.label}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      action.onClick();
+                    }}
+                    className="ui-focus-ring -mx-1 rounded px-1 font-medium text-accent hover:underline"
+                  >
+                    {action.label}
+                  </button>
+                </span>
+              ) : tag ? (
                 <span className="shrink-0 font-normal">
                   <span aria-hidden>· </span>
                   <span id={`${headingId}-tag`}>{tag}</span>
@@ -167,7 +192,7 @@ export function PickerOptions(props: OptionsProps) {
                 {note}
               </span>
             ) : null}
-            {rows(run, tag ? `${headingId}-tag` : undefined)}
+            {rows(run, action || tag ? `${headingId}-tag` : undefined)}
           </div>
         );
       })}

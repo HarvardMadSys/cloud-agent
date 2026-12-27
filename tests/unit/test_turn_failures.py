@@ -41,6 +41,11 @@ PLATFORM_MESSAGES = [
     ("Environment start failed (124): It ran longer than 120 seconds.", "setup_failed"),
     ("shared Agent CLI turn exceeded its execution timeout", "timed_out"),
     (
+        "shared Agent CLI turn exceeded its execution timeout of 7200 seconds; "
+        "send a message to continue",
+        "timed_out",
+    ),
+    (
         "source checkout (3.1 GiB including its Git objects) exceeds this host's "
         "2.0 GiB retained import size limit",
         "repository_too_large",

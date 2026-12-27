@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, override
 from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage, TurnProgress
 from cloud_agent.ports.metrics import MetricsQueries
-from cloud_agent.storage._sql.environment_runs import env_runs_holding_slots
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
 from cloud_agent.storage._sql.turn_caps import effective_running_cap, last_at_running_cap
 
@@ -115,11 +115,11 @@ _TURNS_UNDER_CAP_SQL = _turns_sql(
 )
 
 #: The slots a claim counts: its ceiling is the lower of what the Host reports
-#: and what an administrator asked for, and environment runs hold slots too.
+#: and what an administrator asked for, and environment runs and sign-ins hold slots too.
 #: A Host that is offline has none to offer, so it is left out.
 _HOSTS_SQL = f"""
     SELECT h.host, LEAST(h.slots_total, h.slots_desired) AS slots,
-           h.slots_used + {env_runs_holding_slots("h.host")} AS used
+           h.slots_used + {slots_beside_turns("h.host")} AS used
     FROM agent_runner_hosts h
     WHERE h.status IN ('{HOST_ONLINE}', '{HOST_DRAINING}')
     ORDER BY h.host

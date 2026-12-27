@@ -11,6 +11,7 @@ import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test as base, type BrowserContext } from '@playwright/test';
 import { browserTestBaseURL, parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
+import { nimboKnowsReader, type NimboMemory } from './nimboSeen';
 
 const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 
@@ -25,7 +26,13 @@ async function takesTrace(directory: string, testId: string): Promise<boolean> {
   return true;
 }
 
-export const test = base.extend<{ networkChange: void; freshFixture: void }>({
+export const test = base.extend<{
+  networkChange: void;
+  freshFixture: void;
+  /** What Nimbo remembers of the reader; null for a browser it has never seen. */
+  nimboMemory: NimboMemory | null;
+  nimboMet: void;
+}>({
   baseURL: async ({}, provide, testInfo) => {
     const port = ports[testInfo.parallelIndex];
     if (port === undefined) {
@@ -67,6 +74,16 @@ export const test = base.extend<{ networkChange: void; freshFixture: void }>({
         await mkdir(path.dirname(evidence), { recursive: true });
         await writeFile(evidence, '');
       }
+    },
+    { auto: true },
+  ],
+  nimboMemory: [{}, { option: true }],
+  // Nimbo greets a reader it sees for the first time and has a line for the night and the new year
+  // (`nimbo/sources/`). A test of anything else starts with a Nimbo that has said them.
+  nimboMet: [
+    async ({ context, nimboMemory }, use) => {
+      if (nimboMemory) await nimboKnowsReader(context, nimboMemory);
+      await use();
     },
     { auto: true },
   ],

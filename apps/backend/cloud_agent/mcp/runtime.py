@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Protocol
 
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.mcp.host import McpHost, SessionKey
 from cloud_agent.mcp.net_policy import policy_from_environment
 
@@ -90,9 +91,11 @@ def _attempts(keys: Iterable[SessionKey]) -> set[AttemptFence]:
 
 async def maintain_host_sessions(store: McpRuntimeStorage) -> None:
     """Keep reaping this listener's upstream sessions."""
+    succeeded = pass_recorder()
     while True:
         await asyncio.sleep(_HOST_MAINTENANCE_INTERVAL_S)
         await reap_host_sessions(store)
+        succeeded()
 
 
 async def close_host() -> None:

@@ -114,7 +114,7 @@ for (const [name, viewport] of [
 
     const plan = models.getByRole('group', { name: 'Your Claude plan' });
     const label = plan.locator('[role="presentation"]');
-    await expect(label).toHaveText('Your Claude plan· Sign in to use');
+    await expect(label).toHaveText('Your Claude plan· Per-task sign-in');
     expect(await label.evaluate((element) => getComputedStyle(element).textTransform)).toBe('none');
     await expect(label).toHaveAttribute('title', /sign in/i);
     await expect(plan.getByRole('option', { name: 'opus', exact: true })).toHaveAttribute(

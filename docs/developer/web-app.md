@@ -368,19 +368,27 @@ reduced motion only its face changes. The avatar over the heading stays the
 account's own picture. Nimbo also stands in the rain on the page for an address
 with nothing behind it, and sleeps in an empty archive.
 
-On the box Nimbo can show the weather where the reader is (`WeatherDrawing.tsx`):
+On the box Nimbo can show the weather near the reader (`WeatherDrawing.tsx`):
 sun, moon, clouds, fog, rain, snow and thunder, with sunglasses in the heat,
 icicles in the frost and a lean into a strong wind. The rain and rainbow of its
-own making hide it. It is off until the reader turns it on, in the bubble that
-a poke of Nimbo opens or in **My settings → Nimbo**. Only that asks the browser for the
-place, which is rounded to 0.1 degrees before this browser keeps it
-(`weatherPlace.ts`) and is forgotten when the reader turns the weather off. A
-place older than an hour is asked for again only where the browser has the
-reader's lasting permission. A browser may never answer, even with the
-permission, so the search ends after 15 seconds, says so and can be tried again.
+own making hide it. It is on until the reader turns it off in **My settings →
+Nimbo**, and a poke of Nimbo tells it in words. The browser is not asked for the
+place, which is [estimated from the reader's address](operations.md#local-weather).
 The weather is read every 15 minutes while the page is shown, and Nimbo is itself
 again as soon as there is no current answer. The bubble and the setting carry the
 link that Open-Meteo asks for.
+
+What Nimbo does under the pointer is in `nimbo/play.ts`, which is no part of the
+page's first load: it comes with Nimbo's reactions, or else at the first touch.
+Let go while the pointer moves faster than 0.9 px/ms, Nimbo flies on for at most 1.6 seconds, bounces off
+the edges of its pane at most four times and then drifts back.
+Shaken, with six turns of the hand in 1.5 seconds, it is dizzy for 2.6 seconds
+and answers no poke. The second of two pokes within 280 ms is a spin, and a
+press held still for 550 ms tickles it for up to three seconds. It says a line
+about a tickle, a flight and a dizzy spell (`sources/playLines.ts`). With the
+highest reasoning level the model offers it reads a book
+(`sources/deepThought.ts`), and it blinks twice when the theme changes
+(`sources/themeChange.ts`). With reduced motion it does not fly.
 
 The soft light behind the heading, which the signed-out page has too, follows the
 mouse (`lib/pageGlow.ts`). The near light trails the pointer and reaches further
@@ -1101,12 +1109,13 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   command's output while it runs, at most about five a second for each command.
   Codex sends each piece (`item/commandExecution/outputDelta`), and the host
   joins the pieces between two events. OpenCode and Kilo send all of the output
-  again with each piece, so the host skips the pieces between two events, and it
-  keeps the first 4,000 characters of each. Once a command has printed more than
-  fits, the host stores no more events of its output, and the line says that the
-  output shows when the command ends (`bridgeToolOutput.ts`). For every other
-  agent the line has no place, since no stored event carries a call's output
-  before the call ends.
+  again with each piece, so the host skips all but the newest piece between two
+  events, and it keeps the first 4,000 characters of each. The host stores what
+  waited within about half a second, also when the command prints nothing more.
+  Once a command has printed more than fits, the host stores no more events of
+  its output, and the line says that the output shows when the command ends
+  (`bridgeToolOutput.ts`). For every other agent the line has no place, since no
+  stored event carries a call's output before the call ends.
 
 Between **Sandbox ready** and the agent's first output, the status line and
 the header's pill name each step from recorded events, never from a timer
@@ -1326,7 +1335,8 @@ and [`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agen
 A subagent's reply, under **Returned to the main agent**, comes from:
 
 - Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's own
-  result (Claude also records the agent's status);
+  result, without the text the agent's program wraps it in (Claude also records
+  the agent's status);
 - Codex: the message of the agent state its `wait` call reports;
 - pi: nothing, since it has no subagents.
 
@@ -2195,16 +2205,20 @@ settings chip then names the plan with the way back
 ([Bring your own subscription](operations.md#bring-your-own-subscription)).
 Beside the plan's label, a short state says whether the owner is signed in
 before the task starts: **Signed in** where the deployment keeps the sign-in to
-that agent from an earlier task (`GET /v1/agent/subscription-logins`, read once
-per config), and otherwise **Sign in to use**. The note that the owner signs in
-before the agent starts, in the task's **Terminal** tab, shows on hover over
-the label and the plan's models, and screen readers read it with them. An
-agent only a plan runs gives the same short state on hover over its segment,
-and the line under the controls says it again while the agent runs on a plan. The sign-in itself cannot run
-before the task does: it is the agent's own login, run as the task's agent in
-the task's sandbox, which the task's first turn creates. A follow-up keeps its
-parent's model and connection together, and marks the selection unavailable
-rather than switch to another source with the same model name.
+that agent (`GET /v1/agent/subscription-logins`, read once per config), an
+interactive **Sign in** action where the deployment keeps sign-ins for that
+agent (Codex, Grok Build or Muse Code) and the owner has not signed in yet, and
+**Per-task sign-in** for agents whose vendor terms forbid keeping credentials
+across tasks (Claude Code and Antigravity). Clicking **Sign in** (from the Model
+menu, the composer hint line, or **Settings → Models → Your subscriptions**)
+opens a guided sign-in dialog backed by a disposable host sandbox running the
+unmodified CLI (`POST /v1/agent/subscription-logins/{runtime}/sign-in`),
+extracting the vendor verification link and one-time code while keeping raw
+terminal output available in a collapsible drawer. For per-task agents, the
+sign-in still runs inside the task's own sandbox once the first turn creates it,
+with guided copy/paste controls layered above the Terminal tab. A follow-up
+keeps its parent's model and connection together, and marks the selection
+unavailable rather than switch to another source with the same model name.
 
 Under a provided model, one line gives the context size and the input and output
 prices its provider lists (*200K context · $0.30 in / $1.20 out per 1M
@@ -2491,6 +2505,10 @@ scaled down to fit the pane, and HTML shows as escaped text. In a conversation w
 workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
 files, and refuses a workspace over the server's limit
 ([Temporary workspaces](operations.md#temporary-workspaces)).
+
+Where an administrator turned it on, **Open in VS Code** opens the workspace in
+an editor, in a tab of its own
+([VS Code in the browser](operations.md#vs-code-in-the-browser)).
 
 A Markdown file reads as a document, rendered the way GitHub renders it, and
 **Source** shows its text. A link to a heading moves within the document, a

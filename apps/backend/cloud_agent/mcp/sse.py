@@ -5,11 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-#: The largest single event this reader will assemble.
+#: The largest single event this reader will assemble, unless it is told otherwise.
 MAX_EVENT_BYTES = 4 * 1024 * 1024
-
-#: Servers write each JSON-RPC message as a single ``data`` line.
-_MAX_LINE_BYTES = MAX_EVENT_BYTES
 
 #: CRLF first, so that it is one terminator rather than a CR and an empty line.
 _LINE_END = re.compile(rb"\r\n|\r|\n")
@@ -58,6 +55,8 @@ class SseDecoder:
     chunk's stopped, since the server chooses both the line and the pieces.
     """
 
+    #: For one event, and for one line: servers write each JSON-RPC message as a single ``data`` line.
+    max_event_bytes: int = MAX_EVENT_BYTES
     _buffer: bytearray = field(default_factory=bytearray, init=False)
     #: Where the search for the next line terminator resumes in ``_buffer``.
     _scanned: int = field(default=0, init=False)
@@ -73,7 +72,7 @@ class SseDecoder:
 
     def feed(self, chunk: bytes) -> list[SseEvent]:
         """Consume bytes, returning every event that completed."""
-        if len(chunk) > MAX_EVENT_BYTES:
+        if len(chunk) > self.max_event_bytes:
             raise SseTooLarge("an SSE chunk is larger than this relay will buffer")
         buffer = self._buffer
         buffer += chunk
@@ -95,7 +94,7 @@ class SseDecoder:
         if start:
             del buffer[:start]
             self._scanned -= start
-        if len(buffer) > _MAX_LINE_BYTES:
+        if len(buffer) > self.max_event_bytes:
             raise SseTooLarge("this stream has a line longer than the relay will buffer")
         return events
 
@@ -115,7 +114,7 @@ class SseDecoder:
         return events
 
     def _consume_line(self, line: bytes) -> SseEvent | None:
-        if len(line) > _MAX_LINE_BYTES:
+        if len(line) > self.max_event_bytes:
             raise SseTooLarge("this stream has a line longer than the relay will buffer")
         if not line:
             return self._dispatch() if self._data or self._event or self._id else None
@@ -165,7 +164,7 @@ class SseDecoder:
         size = self._data_bytes if data_bytes is None else data_bytes
         size += self._event_bytes if event_bytes is None else event_bytes
         size += self._id_bytes if id_bytes is None else id_bytes
-        if size > MAX_EVENT_BYTES:
+        if size > self.max_event_bytes:
             raise SseTooLarge("an SSE event is larger than this relay will buffer")
 
     def _dispatch(self) -> SseEvent:

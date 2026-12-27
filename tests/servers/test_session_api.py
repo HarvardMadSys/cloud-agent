@@ -18,6 +18,7 @@ from cloud_agent.accounts.config import (
 from cloud_agent.api import session as session_router
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.deps import get_owner_directory, get_storage
+from cloud_agent.schemas.session import SessionUserResponse
 
 pytestmark = pytest.mark.asyncio
 
@@ -62,6 +63,17 @@ async def test_me_reads_access_afresh_so_a_withdrawal_shows_at_once(
     assert denied.status_code == 200, "a withdrawn account stays identifiable"
     assert denied.json()["agent_access"]["allowed"] is False
     assert "auth_mode" not in denied.json()
+
+
+async def test_me_answers_what_its_schema_declares(client: AsyncClient, accounts: SessionAccounts):
+    """It leaves out a field with no value, so the schema may require none of those."""
+    client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
+    response = await client.get("/v1/session/me")
+    body = response.json()
+
+    assert "phone" not in body["identity"]
+    assert "review_reason" not in body["waitlist"]
+    SessionUserResponse.model_validate_json(response.content)
 
 
 async def test_me_says_503_when_the_account_cannot_be_read(

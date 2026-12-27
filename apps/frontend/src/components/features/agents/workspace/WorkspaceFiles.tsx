@@ -13,6 +13,7 @@ import { FileView, NotCopied, PaneMessage, type FileViewMode } from './Workspace
 import { basename, ChangedList, dirname } from './WorkspaceChangedList';
 import { changedFileCount } from './workspaceGitMetadata';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
+import { VsCodeLink } from '../vscode/VsCodeLink';
 import { FileTreeToggle } from './FileTreeToggle';
 import { TreeLevel } from './WorkspaceFileTree';
 import { useWorkspaceChanges } from './useWorkspaceChanges';
@@ -56,6 +57,7 @@ export function WorkspaceFiles({
   active,
   requestedPath,
   requestToken,
+  vscode,
 }: {
   job: Pick<
     AgentJob,
@@ -73,6 +75,8 @@ export function WorkspaceFiles({
   requestedPath?: string | null;
   /** Increment to reopen the same path after a new conversation action. */
   requestToken?: number;
+  /** Whether the workspace can also be opened in VS Code. */
+  vscode?: boolean;
 }) {
   const { locale, t } = useLocale();
   const changeCount = changedFileCount(job);
@@ -298,6 +302,7 @@ export function WorkspaceFiles({
           {t('workspaceFiles.openPath')}
         </button>
       </form>
+      <VsCodeLink jobId={job.id} offered={vscode} />
       {pathNotCopied === selected ? <NotCopied className="shrink-0 px-3 py-1" /> : null}
 
       {empty ? (

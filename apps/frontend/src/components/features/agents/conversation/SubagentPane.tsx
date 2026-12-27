@@ -94,7 +94,7 @@ function SubagentBox({
         current ? 'border-border-strong' : 'border-gray-200 dark:border-white/10'
       }`}
     >
-      <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3 py-2 dark:border-white/10">
+      <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3.5 py-2 dark:border-white/10">
         <ToolIcon kind="subagent" className="mt-px text-violet-600 dark:text-violet-400" />
         <div className="min-w-0 flex-1">
           <h3
@@ -136,7 +136,7 @@ function SubagentBox({
         role="group"
         aria-label={t('subagent.activity')}
         tabIndex={0}
-        className={`max-h-80 min-h-0 overflow-y-auto px-3 py-2 ${SCROLL_FOCUS}`}
+        className={`max-h-80 min-h-0 overflow-y-auto px-3.5 py-2 ${SCROLL_FOCUS}`}
       >
         {activity.prompt ? (
           <details className="text-xs">

@@ -54,11 +54,18 @@ import { temporaryWorkspaceZhCN } from './temporaryWorkspace.zh-CN';
 import { composerCommandsZhCN } from './composerCommands.zh-CN';
 import { pluginsZhCN } from './plugins.zh-CN';
 import { skillsZhCN } from './skills.zh-CN';
+import { skillLibraryZhCN } from './skillLibrary.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 import { firstRunZhCN } from './firstRun.zh-CN';
+import { mcpSessionZhCN } from './mcpSession.zh-CN';
+import { mcpServersZhCN } from './mcpServers.zh-CN';
+import { mcpAddZhCN } from './mcpAdd.zh-CN';
+import { mcpServiceZhCN } from './mcpService.zh-CN';
 import { messageQueueZhCN } from './messageQueue.zh-CN';
 import { teamsZhCN } from './teams.zh-CN';
+import { guidedSignInZhCN } from './guidedSignIn.zh-CN';
+import { keptSignInsZhCN } from './keptSignIns.zh-CN';
 import { sshServersZhCN } from './sshServers.zh-CN';
 import { settingsNavigationZhCN } from './settingsNavigation.zh-CN';
 import { connectionStatusZhCN } from './connectionStatus.zh-CN';
@@ -127,11 +134,18 @@ export const zhCNCore = {
   ...composerCommandsZhCN,
   ...pluginsZhCN,
   ...skillsZhCN,
+  ...skillLibraryZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,
   ...firstRunZhCN,
+  ...mcpSessionZhCN,
+  ...mcpServersZhCN,
+  ...mcpAddZhCN,
+  ...mcpServiceZhCN,
   ...messageQueueZhCN,
   ...teamsZhCN,
+  ...guidedSignInZhCN,
+  ...keptSignInsZhCN,
   ...sshServersZhCN,
   ...settingsNavigationZhCN,
   ...connectionStatusZhCN,

@@ -274,6 +274,7 @@ function WorkspacePanelsView({
             active={open && tab === 'files'}
             requestedPath={requestedPath}
             requestToken={requestToken}
+            vscode={config?.vscode_enabled && !isArchived}
           />
         ) : null}
       </TabPanel>

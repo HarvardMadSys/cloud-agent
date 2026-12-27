@@ -1,5 +1,6 @@
-export const repositoryCreateEn = {
-  'repositoryCreate.title': 'Create repository',
+import { english } from '../english';
+
+export const repositoryCreateEn = english({
   'repositoryCreate.name': 'Repository name',
   'repositoryCreate.repositoryDescription': 'Description (optional)',
   'repositoryCreate.visibility': 'Visibility',
@@ -16,4 +17,4 @@ export const repositoryCreateEn = {
   'repositoryCreate.refreshFailed':
     'Repository created. Could not check availability; refresh to try again.',
   'repositoryCreate.notAvailable': 'This repository is not available to the GitHub App yet.',
-};
+});

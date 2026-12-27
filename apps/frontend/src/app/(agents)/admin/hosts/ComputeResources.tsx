@@ -52,12 +52,22 @@ type OpenPanel =
 
 const IN_FLIGHT = new Set(['pending', 'running', 'waiting']);
 
-function withoutSupersededInspections(operations: ComputeOperation[]): ComputeOperation[] {
-  const inspectedAllocations = new Set<string>();
+/** What a server's scheduled read or automatic renewal repeats: a newer one replaces it. */
+function repeated({ kind, request_id, allocation_id }: ComputeOperation): string | null {
+  if (allocation_id === null) return null;
+  return kind === 'inspect' || request_id.startsWith('renew:') ? `${kind} ${allocation_id}` : null;
+}
+
+/** Newest first, as the API lists them. Of older renewals, only refused ones are left out. */
+function withoutSuperseded(operations: ComputeOperation[]): ComputeOperation[] {
+  const newer = new Set<string>();
   return operations.filter((operation) => {
-    if (operation.kind !== 'inspect' || operation.allocation_id === null) return true;
-    if (inspectedAllocations.has(operation.allocation_id)) return false;
-    inspectedAllocations.add(operation.allocation_id);
+    const key = repeated(operation);
+    if (key === null) return true;
+    if (newer.has(key)) {
+      return operation.kind !== 'inspect' && !['blocked', 'failed'].includes(operation.state);
+    }
+    newer.add(key);
     return true;
   });
 }
@@ -316,10 +326,11 @@ export default function ComputeResources({
   const operationAllocation = allocations.find(
     (item) => item.id === currentOperation?.allocation_id,
   );
-  // Each scheduled inspection replaces the previous observation for that server.
+  // Each scheduled inspection replaces the previous observation for that server, and each
+  // automatic renewal the one refused before it.
   // Keep the durable attempts in the API, but do not let recurring failures fill
   // either activity view with copies of the same current condition.
-  const visibleOperations = withoutSupersededInspections(operations);
+  const visibleOperations = withoutSuperseded(operations);
   const pending = visibleOperations.filter(
     (item) => IN_FLIGHT.has(item.state) || item.allowed_actions.length > 0,
   );

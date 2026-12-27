@@ -145,3 +145,30 @@ describe('a server being created', () => {
     expect(screen.queryByText(/^Started/)).not.toBeInTheDocument();
   });
 });
+
+it('says a reason once when it is also what the operation last said', () => {
+  const refusal = 'CloudLab rejected the request';
+  render(
+    <OperationDetails
+      operation={{
+        ...operationFields,
+        id: 'op-a',
+        request_id: 'renew:resource-a:1798336500:1',
+        kind: 'extend',
+        allocation_id: 'resource-a',
+        state: 'blocked',
+        step: 'extension_rejected',
+        message: refusal,
+        created_at: '2026-12-26T01:11:00Z',
+        updated_at: '2026-12-26T01:11:00Z',
+        allowed_actions: ['retry'],
+        blocked_reasons: [
+          { code: 'request_rejected', message: refusal },
+          { code: 'storage_offline', message: 'The server storage is offline.' },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getAllByText(refusal)).toHaveLength(1);
+  expect(screen.getByText('The server storage is offline.')).toBeInTheDocument();
+});

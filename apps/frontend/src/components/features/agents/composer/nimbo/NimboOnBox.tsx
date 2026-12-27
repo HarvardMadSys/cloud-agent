@@ -1,15 +1,17 @@
 'use client';
 
 import { useRef, useState, type RefObject } from 'react';
-import dynamic from 'next/dynamic';
 import { useModelNotice } from '../SubscriptionMode';
-import { Nimbo } from './Nimbo';
+import { aside } from './aside';
+import { Nimbo, type NimboLook } from './Nimbo';
+import type { NimboRoom } from './sources';
 import { useLocalWeather } from './useLocalWeather';
-import { canLocate } from './weatherPlace';
 
 type ModelNotice = Parameters<typeof useModelNotice>;
 
-const WeatherBubble = dynamic(() => import('./WeatherBubble'), { ssr: false });
+const WeatherBubble = aside(() => import('./WeatherBubble').then((part) => part.default));
+// Its reactions are asked for once the page is drawn, and are no part of its first load.
+const NimboMind = aside(() => import('./NimboMind').then((part) => part.default));
 
 /** Nimbo's seat on the task box, left empty while a notice stands right over the box. */
 export function NimboOnBox({
@@ -20,7 +22,8 @@ export function NimboOnBox({
   modes,
   taskBox,
   cheering,
-}: {
+  reasoning,
+}: Pick<NimboRoom, 'reasoning'> & {
   account?: string;
   locked: boolean;
   noRepositories: boolean;
@@ -33,12 +36,14 @@ export function NimboOnBox({
   const modelNotice = useModelNotice(config, modes);
   const hidden = locked || noRepositories || Boolean(modelNotice);
   const available = !hidden && account !== undefined && config?.weather_enabled === true;
-  const { choice, weather, reading, lookAgain } = useLocalWeather(account, available);
+  const { weather, lookAgain } = useLocalWeather(account, available);
   const nimbo = useRef<HTMLButtonElement>(null);
   const [talks, setTalks] = useState(false);
+  const [look, setLook] = useState<NimboLook>({});
+  const [played, setPlayed] = useState(0);
+  // Once the weather has gone, it does not speak up by itself when the weather is back.
+  if (talks && !weather) setTalks(false);
   if (hidden) return null;
-  // Nothing to offer to a reader who said no, or whose browser cannot tell the place.
-  const speaks = available && choice !== 'off' && (choice !== null || canLocate());
   return (
     <>
       <Nimbo
@@ -46,17 +51,26 @@ export function NimboOnBox({
         taskBox={taskBox}
         cheering={cheering}
         weather={weather ?? undefined}
-        talks={speaks ? talks : undefined}
+        talks={weather ? talks : undefined}
+        {...look}
         onPlay={(how) => {
-          setTalks(how === 'poke' && speaks);
+          setPlayed((count) => count + 1);
+          setTalks(how === 'poke' && weather !== null);
           if (how === 'poke') lookAgain();
         }}
       />
-      {talks ? (
+      <NimboMind
+        account={account}
+        taskBox={taskBox}
+        reasoning={reasoning}
+        starting={cheering}
+        quiet={talks && weather !== null}
+        played={played}
+        onLook={setLook}
+      />
+      {talks && weather ? (
         <WeatherBubble
           weather={weather}
-          reading={reading}
-          account={account}
           nimbo={nimbo}
           taskBox={taskBox}
           onClose={() => setTalks(false)}

@@ -2,55 +2,60 @@
 
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { useWeatherSwitch } from '@/components/features/agents/composer/nimbo/useWeatherSwitch';
-import { canLocate } from '@/components/features/agents/composer/nimbo/weatherPlace';
+import { useNimboTalks } from '@/components/features/agents/composer/nimbo/useNimboTalks';
+import { useWeatherOn } from '@/components/features/agents/composer/nimbo/useLocalWeather';
 import { WeatherSource } from '@/components/features/agents/composer/nimbo/WeatherSource';
-import { ASKING, PROBLEM } from '@/components/features/agents/composer/nimbo/weatherWords';
 import { useAgentConfig } from '@/components/features/agents/useAgentConfig';
 import { Switch } from '@/components/ui/Switch';
 import '@/lib/i18n/dictionaries/nimbo';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { NimboTricks } from './NimboTricks';
 
-/** The weather Nimbo shows, where the deployment offers it. */
+/** Nimbo, the cloud on New task: whether it says lines, the weather it shows, and its tricks. */
 export function NimboSettings() {
   const t = useT();
+  const account = useSignedInAccount();
   const { data: config } = useAgentConfig();
-  const { on, asking, problem, turnOn, turnOff } = useWeatherSwitch(useSignedInAccount());
-  if (!config?.weather_enabled) return null;
-  const supported = canLocate();
-  const said = !supported
-    ? 'nimbo.weather.unsupported'
-    : asking
-      ? ASKING[asking]
-      : problem && PROBLEM[problem];
+  const [talks, setTalks] = useNimboTalks(account);
+  const [weatherOn] = useWeatherOn(account);
+  const offersWeather = config?.weather_enabled === true;
   return (
     <SettingsSection id="settings-nimbo" title={t('nimbo.weather.title')}>
       <SettingsGroup>
         <SettingsRow
-          title={t('nimbo.weather.setting')}
-          titleId="settings-nimbo-weather"
-          about={
-            <>
-              <p>{t('nimbo.weather.about')}</p>
-              <WeatherSource />
-            </>
-          }
-          description={<span aria-live="polite">{said ? t(said) : null}</span>}
-          descriptionId="settings-nimbo-weather-problem"
+          title={t('nimbo.talks.setting')}
+          titleId="settings-nimbo-talks"
+          about={<p>{t('nimbo.talks.about')}</p>}
         >
-          <Switch
-            checked={on}
-            onChange={(next) => {
-              if (next) void turnOn();
-              else turnOff();
-            }}
-            disabled={!on && !supported}
-            busy={asking !== null}
-            aria-labelledby="settings-nimbo-weather"
-            aria-describedby={said ? 'settings-nimbo-weather-problem' : undefined}
-          />
+          <Switch checked={talks} onChange={setTalks} aria-labelledby="settings-nimbo-talks" />
         </SettingsRow>
+        {offersWeather ? <WeatherRow account={account} /> : null}
+        <NimboTricks account={account} weather={offersWeather && weatherOn} />
       </SettingsGroup>
     </SettingsSection>
+  );
+}
+
+/** The weather Nimbo shows, where the deployment offers it. */
+function WeatherRow({ account }: { account?: string }) {
+  const t = useT();
+  const [on, choose] = useWeatherOn(account);
+  return (
+    <SettingsRow
+      title={t('nimbo.weather.setting')}
+      titleId="settings-nimbo-weather"
+      about={
+        <>
+          <p>{t('nimbo.weather.about')}</p>
+          <WeatherSource />
+        </>
+      }
+    >
+      <Switch
+        checked={on}
+        onChange={(next) => choose(() => next)}
+        aria-labelledby="settings-nimbo-weather"
+      />
+    </SettingsRow>
   );
 }

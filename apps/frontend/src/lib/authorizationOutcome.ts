@@ -7,39 +7,23 @@
  */
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { serviceSentence } from '@/lib/i18n/mcpServiceText';
 import '@/lib/i18n/dictionaries/integrations';
+import '@/lib/i18n/dictionaries/mcpServers';
 
 /**
  * RFC 6749 §4.1.2.1, plus the two GitHub adds; fragments, framed by the MCP section's own sentence.
  */
-const AUTHORIZATION_ERRORS = new Map<string, string>([
-  ['access_denied', 'access was cancelled or denied'],
-  ['invalid_request', 'the authorization request was refused as invalid'],
-  ['unauthorized_client', 'this app is not allowed to ask for authorization this way'],
-  ['unsupported_response_type', 'the server does not support this kind of authorization'],
-  ['invalid_scope', 'the requested permissions were refused'],
-  ['server_error', 'the server hit an error while authorizing'],
-  ['temporarily_unavailable', 'the server is temporarily unavailable'],
-  ['redirect_uri_mismatch', 'the app’s registered callback address does not match this site'],
-  ['application_suspended', 'the app has been suspended'],
-]);
-
-/**
- * The fixed reasons that `apps/backend/cloud_agent/api/mcp_authorization.py` sends back as
- * `mcp_message`. One added there and not here still shows, as unverified detail.
- */
-const MCP_CALLBACK_REASONS = new Set([
-  'GitHub sign-in was cancelled. You can try again.',
-  'missing state or code',
-  'sign in to the account that started this authorization, then sign in to the server again',
-  'this authorization expired, was already used, or was started by another account',
-  'this authorization is not for that connection',
-  'that connection was removed',
-  'the connection was reconfigured',
-  'the connection was reconnected',
-  'a newer authorization replaced this one',
-  'this flow could not be read',
-  'the connection changed during authorization',
+const AUTHORIZATION_ERRORS = new Map<string, TranslationKey>([
+  ['access_denied', 'mcpServers.auth.accessDenied'],
+  ['invalid_request', 'mcpServers.auth.invalidRequest'],
+  ['unauthorized_client', 'mcpServers.auth.unauthorizedClient'],
+  ['unsupported_response_type', 'mcpServers.auth.unsupportedResponseType'],
+  ['invalid_scope', 'mcpServers.auth.invalidScope'],
+  ['server_error', 'mcpServers.auth.serverError'],
+  ['temporarily_unavailable', 'mcpServers.auth.temporarilyUnavailable'],
+  ['redirect_uri_mismatch', 'mcpServers.auth.redirectUriMismatch'],
+  ['application_suspended', 'mcpServers.auth.applicationSuspended'],
 ]);
 
 /** The same errors as `/connected` says them, a whole sentence each. */
@@ -73,15 +57,23 @@ function quotable(text: string): string {
     : flat;
 }
 
-export function describeMcpAuthorizationFailure(message: string | null | undefined): string {
-  const generic = 'Sign-in did not complete. Try again.';
+/**
+ * From `mcp_message`: one of the fixed reasons that `mcp_authorization.py` sends back, an error
+ * code, or anything else. A reason added there and not to `mcpService.ts` shows as unverified.
+ */
+export function describeMcpAuthorizationFailure(
+  t: Translator,
+  message: string | null | undefined,
+): string {
+  const generic = t('mcpServers.auth.failed');
   const reason = message?.trim();
   if (!reason) return generic;
-  if (MCP_CALLBACK_REASONS.has(reason)) return reason;
+  const fixed = serviceSentence(reason, 'mcpService.return.');
+  if (fixed) return t(fixed);
   const known = AUTHORIZATION_ERRORS.get(reason);
-  if (known) return `Sign-in did not complete: ${known} (${reason}). Try again.`;
+  if (known) return t('mcpServers.auth.failedBecause', { why: t(known), code: reason });
   const detail = quotable(reason);
-  return detail ? `${generic} Unverified detail from the redirect: “${detail}”` : generic;
+  return detail ? t('integrations.authError.withDetail', { summary: generic, detail }) : generic;
 }
 
 /**

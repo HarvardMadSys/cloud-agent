@@ -23,6 +23,8 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import select
+import socket
 import ssl
 import sys
 import threading
@@ -37,7 +39,9 @@ from cloud_agent_host.protocol_translator import (
     LaunchError,
     LoopbackServer,
     PrefixMeter,
+    body_pieces,
     closed_while_idle,
+    early_answer,
     emit_record,
     watch_client,
 )
@@ -57,7 +61,6 @@ from cloud_agent_shared.protocol_compat import (
 from cloud_agent_shared.request_prefix import MAX_MEASURED_BODY_BYTES, protocol_for_path
 
 if TYPE_CHECKING:
-    import socket
     from collections.abc import Callable, MutableMapping
     from http.server import ThreadingHTTPServer
 
@@ -274,42 +277,78 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             return
         try:
             body = self._read_body()
-            connection = self._send(path, body)
         except _Refused as refused:
             self._refuse(refused.status, refused.message)
             return
         except _ClientGone:
             self.close_connection = True
             return
-        self._measure(path, body)
+        done = threading.Event()
         try:
-            self._answer(connection)
+            connection, early = self._send(path, body, done)
+            self._measure(path, body)
+            self._answer(connection, early)
+        except _Refused as refused:
+            self._refuse(refused.status, refused.message)
         except _ClientGone:
             _log("the client closed the request")
             self.close_connection = True
             self._drop_upstream()
+        finally:
+            done.set()
 
-    def _send(self, path: str, body: bytes) -> http.client.HTTPConnection:
-        """The request, sent upstream; a stale kept connection is replaced once."""
-        headers = _forwarded(self.headers)
+    def _send(
+        self, path: str, body: bytes, done: threading.Event
+    ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse | None]:
+        """The request, sent upstream; a stale kept connection is replaced once.
+
+        With the connection comes the answer the provider gave before it had taken the whole
+        request, if it did. Until ``done``, the CLI's close ends the request.
+        """
         for _ in range(2):
             reused = self._upstream is not None
             connection = self._connection()
             try:
-                connection.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
-                connection.putheader("Host", self.server.binding.authority)
-                for name, value in headers:
-                    connection.putheader(name, value)
-                if body or self.command in _BODY_METHODS:
-                    connection.putheader("Content-Length", str(len(body)))
-                connection.endheaders(body or None)
-                return connection
-            except (OSError, http.client.HTTPException):
+                if connection.sock is None:
+                    connection.connect()
+                else:
+                    connection.sock.settimeout(CONNECT_TIMEOUT_S)
+                watch_client(self.connection, connection.sock, done)
+                self._write_request(connection, path, body)
+                return connection, None
+            except (OSError, http.client.HTTPException) as exc:
+                early = early_answer(connection)
+                # A server that closes an idle connection may send a 408 first: that answers
+                # no request, and this one goes to a new connection.
+                if early is not None and not (reused and early.status == 408):
+                    return connection, early
                 self._drop_upstream()
-                if not reused:
+                if self._client_left():
+                    raise _ClientGone from exc
+                # A kept connection that took nothing for so long was not a stale one.
+                if not reused or isinstance(exc, TimeoutError):
                     break
         _log("the provider could not be reached")
         raise _Refused(502, "The model provider could not be reached.")
+
+    def _write_request(
+        self, connection: http.client.HTTPConnection, path: str, body: bytes
+    ) -> None:
+        connection.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
+        connection.putheader("Host", self.server.binding.authority)
+        for name, value in _forwarded(self.headers):
+            connection.putheader(name, value)
+        if body or self.command in _BODY_METHODS:
+            connection.putheader("Content-Length", str(len(body)))
+        connection.endheaders(body_pieces(body))
+
+    def _client_left(self) -> bool:
+        """Whether the CLI closed its connection: readable with nothing to read."""
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return True
 
     def _measure(self, path: str, body: bytes) -> None:
         """Record what a model request sends ahead of the conversation; never fail it."""
@@ -346,24 +385,22 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
                 self._upstream.close()
             self._upstream = None
 
-    def _answer(self, connection: http.client.HTTPConnection) -> None:
-        upstream_socket = connection.sock
-        done = threading.Event()
-        watch_client(self.connection, upstream_socket, done)
-        try:
-            if upstream_socket is not None:
-                upstream_socket.settimeout(IDLE_TIMEOUT_S)
+    def _answer(
+        self, connection: http.client.HTTPConnection, early: http.client.HTTPResponse | None
+    ) -> None:
+        response = early
+        if response is None:
             try:
+                if connection.sock is not None:
+                    connection.sock.settimeout(IDLE_TIMEOUT_S)
                 response = connection.getresponse()
             except (OSError, http.client.HTTPException):
                 _log("the provider did not answer")
                 self._drop_upstream()
-                self._refuse(502, "The model provider did not answer.")
-                return
-            if not self._relay(response) or response.will_close:
-                self._drop_upstream()
-        finally:
-            done.set()
+                raise _Refused(502, "The model provider did not answer.") from None
+        # The rest of a request answered early was never sent, so nothing can follow it.
+        if not self._relay(response) or response.will_close or early is not None:
+            self._drop_upstream()
 
     def _relay(self, response: http.client.HTTPResponse) -> bool:
         """Relay ``response`` whole; whether its upstream connection can be used again."""

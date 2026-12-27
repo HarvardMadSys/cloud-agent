@@ -39,7 +39,7 @@ from typing import Any
 import pytest
 from tests.support.compat_cli import (
     FINAL_TEXT,
-    NAMESPACED_TOOL,
+    NAMESPACED_CALL,
     PROOF_TEXT,
     FakeChatUpstream,
     write_wrapper,
@@ -81,6 +81,15 @@ def _token(thread_id: str) -> str:
 
 
 _TIMEOUT_S = 180.0
+
+#: Enough of a PDF for Claude Code to send it to the model as a document.
+_ONE_PAGE_PDF = (
+    b"%PDF-1.4\n"
+    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj\n"
+    b"trailer<</Root 1 0 R>>\n%%EOF\n"
+)
 
 
 def _pinned(name: str) -> str:
@@ -209,12 +218,12 @@ def _record(name: str, upstream: FakeChatUpstream) -> None:
         (Path(directory) / f"{name}.json").write_text(json.dumps(upstream.requests, indent=1))
 
 
-def _assert_tool_round_trip(upstream: FakeChatUpstream, workdir: Path) -> None:
+def _assert_tool_round_trip(upstream: FakeChatUpstream, workdir: Path, model: str = _MODEL) -> None:
     requests = upstream.chat_requests()
     assert requests, "the provider saw no Chat Completions request"
     assert upstream.unauthorized == 0
     assert all(r["path"] == "/v1/chat/completions" for r in upstream.requests)
-    assert all(r["body"]["model"] == _MODEL for r in requests)
+    assert all(r["body"]["model"] == model for r in requests)
     tool_results = [
         message
         for request in requests
@@ -307,34 +316,34 @@ def test_pinned_codex_app_server_runs_a_tool_on_a_chat_upstream(tmp_path: Path) 
     _assert_service_gone(origin)
 
 
-def test_pinned_claude_code_runs_a_tool_on_a_chat_upstream(tmp_path: Path) -> None:
+def _launch_claude(tmp_path: Path, upstream: FakeChatUpstream) -> subprocess.Popen[str]:
     binary = _pinned("claude")
-    upstream = FakeChatUpstream(_KEY)
     home = tmp_path / "home"
     config = home / ".claude"
     config.mkdir(parents=True)
-    runtime = ClaudeCodeRuntime()
-    argv, env = runtime.prepare_live(
+    argv, env = ClaudeCodeRuntime().prepare_live(
         workdir=str(tmp_path / "work"),
-        model="",
+        model=_MODEL,
         model_base_url=MessagesViaChatUrl(_UPSTREAM),
         credential=_KEY,
         config_dir=str(config),
     )
-    # As the resident driver pins the model: by the ``--model`` slot, behind the launcher.
-    argv[argv.index("--model") + 1] = _MODEL
-    env.update(
-        ANTHROPIC_MODEL=_MODEL,
-        ANTHROPIC_SMALL_FAST_MODEL=_MODEL,
-        CLAUDE_CODE_SUBAGENT_MODEL=_MODEL,
-    )
     assert _KEY not in " ".join(argv)
-    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    return _launch(argv, env, binary, tmp_path, upstream.port, home)
+
+
+def _claude_send(process: subprocess.Popen[str], text: str) -> None:
+    assert process.stdin is not None
+    process.stdin.write(ClaudeCodeRuntime().user_message_line(text) + "\n")
+    process.stdin.flush()
+
+
+def test_pinned_claude_code_runs_a_tool_on_a_chat_upstream(tmp_path: Path) -> None:
+    upstream = FakeChatUpstream(_KEY)
+    process = _launch_claude(tmp_path, upstream)
     try:
         lines = _Lines(process)
-        assert process.stdin is not None
-        process.stdin.write(runtime.user_message_line("Write the proof file.") + "\n")
-        process.stdin.flush()
+        _claude_send(process, "Write the proof file.")
         lines.until(lambda v: v.get("type") == "system" and v.get("subtype") == "init")
         origin = _assert_member_boundary(process.pid, "ANTHROPIC_BASE_URL", "/v1/messages")
         result = lines.until(lambda v: v.get("type") == "result")
@@ -349,6 +358,30 @@ def test_pinned_claude_code_runs_a_tool_on_a_chat_upstream(tmp_path: Path) -> No
     _assert_service_gone(origin)
 
 
+def test_a_claude_code_chat_goes_on_after_the_agent_opened_a_pdf(tmp_path: Path) -> None:
+    pdf = tmp_path / "work" / "paper.pdf"
+    pdf.parent.mkdir()
+    pdf.write_bytes(_ONE_PAGE_PDF)
+    upstream = FakeChatUpstream(_KEY, prefer_call=("Read", {"file_path": str(pdf)}))
+    process = _launch_claude(tmp_path, upstream)
+    try:
+        lines = _Lines(process)
+        for text in ("Read the paper.", "And now something else."):
+            _claude_send(process, text)
+            result = lines.until(lambda v: v.get("type") == "result")
+            assert result.get("subtype") == "success" and not result.get("is_error"), result
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+    answers = [
+        message["content"]
+        for message in upstream.chat_requests()[-1]["body"]["messages"]
+        if message["role"] == "tool"
+    ]
+    assert "A PDF was left out here" in answers[0], answers
+
+
 def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) -> None:
     """A flat ``multi_agent_v1__close_agent`` call reaches Codex as ``close_agent`` in its namespace.
 
@@ -357,7 +390,7 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
     the flat name the model called.
     """
     binary = _pinned("codex")
-    upstream = FakeChatUpstream(_KEY, prefer_tool=NAMESPACED_TOOL)
+    upstream = FakeChatUpstream(_KEY, prefer_call=NAMESPACED_CALL)
     home = tmp_path / "home"
     codex_home = home / ".codex"
     codex_home.mkdir(parents=True)
@@ -391,7 +424,7 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
         call = next(m for m in second if m.get("tool_calls"))["tool_calls"][0]
         result = next(m for m in second if m["role"] == "tool")
         # History replays under the same flat name, paired with its result.
-        assert call["function"]["name"] == NAMESPACED_TOOL
+        assert call["function"]["name"] == NAMESPACED_CALL[0]
         assert result["tool_call_id"] == call["id"]
         assert "unsupported call" not in result["content"].lower(), result
         assert "agent-that-does-not-exist" in result["content"] or "not found" in (
@@ -403,13 +436,15 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
         upstream.close()
 
 
-def _codex_home_launch(tmp_path: Path, base_url: Any) -> tuple[list[str], dict[str, str], Path]:
+def _codex_home_launch(
+    tmp_path: Path, base_url: Any, model: str = _MODEL
+) -> tuple[list[str], dict[str, str], Path]:
     """The production launch, in the one home that a chat keeps whatever its model."""
     codex_home = tmp_path / "home" / ".codex"
     codex_home.mkdir(parents=True, exist_ok=True)
     argv, env = CodexRuntime().prepare_live(
         workdir=str(tmp_path / "work"),
-        model=_MODEL,
+        model=model,
         model_base_url=base_url,
         credential=_KEY,
         session_state_dir=str(codex_home),
@@ -420,7 +455,11 @@ def _codex_home_launch(tmp_path: Path, base_url: Any) -> tuple[list[str], dict[s
 
 
 def _codex_run_turn(
-    process: subprocess.Popen[str], lines: _Lines, thread: str, request_id: int
+    process: subprocess.Popen[str],
+    lines: _Lines,
+    thread: str,
+    request_id: int,
+    model: str = _MODEL,
 ) -> list[dict[str, Any]]:
     """One turn's notifications, its end included."""
     seen: list[dict[str, Any]] = []
@@ -432,7 +471,7 @@ def _codex_run_turn(
     params = {
         "threadId": thread,
         "input": [{"type": "text", "text": "Write the proof file."}],
-        "model": _MODEL,
+        "model": model,
     }
     _codex_send(process, {"id": request_id, "method": "turn/start", "params": params})
     lines.until(done)
@@ -564,6 +603,25 @@ def test_a_codex_chat_moves_from_a_chat_model_to_a_responses_one(tmp_path: Path)
     assert "reasoning" not in kinds and "thought" not in json.dumps(sent)
 
 
+@pytest.mark.parametrize("model", ["gpt-5.5", "openai/gpt-5.6-sol"])
+def test_codex_works_with_a_model_it_knows_by_name(tmp_path: Path, model: str) -> None:
+    """Its own forms of a tool for these models exist on the Responses API alone."""
+    binary = _pinned("codex")
+    upstream = FakeChatUpstream(_KEY)
+    argv, env, home = _codex_home_launch(tmp_path, ResponsesViaChatUrl(_UPSTREAM), model)
+    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    try:
+        lines = _Lines(process)
+        thread = _codex_thread(process, lines, tmp_path, model=model)
+        turn = _codex_run_turn(process, lines, thread, 3, model)
+        assert turn[-1]["params"]["turn"]["status"] == "completed", turn[-1]
+        _assert_tool_round_trip(upstream, tmp_path / "work", model)
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+
+
 def _codex_send(process: subprocess.Popen[str], value: dict[str, Any]) -> None:
     assert process.stdin is not None
     process.stdin.write(json.dumps(value) + "\n")
@@ -571,7 +629,12 @@ def _codex_send(process: subprocess.Popen[str], value: dict[str, Any]) -> None:
 
 
 def _codex_thread(
-    process: subprocess.Popen[str], lines: _Lines, tmp_path: Path, *, resume: str | None = None
+    process: subprocess.Popen[str],
+    lines: _Lines,
+    tmp_path: Path,
+    *,
+    resume: str | None = None,
+    model: str = _MODEL,
 ) -> str:
     """Initialize the app-server and start or resume a thread, as the resident driver does."""
     _codex_send(
@@ -594,7 +657,7 @@ def _codex_thread(
             "method": "thread/resume" if resume else "thread/start",
             "params": {
                 **({"threadId": resume} if resume else {}),
-                "model": _MODEL,
+                "model": model,
                 "modelProvider": "hybridinference",
                 "cwd": str(tmp_path / "work"),
                 "approvalPolicy": "never",

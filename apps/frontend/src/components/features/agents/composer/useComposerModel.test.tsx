@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { agentConfig, providedSource, TEST_PROVIDED } from '@/test/connectionConfig';
 import { useComposerModel } from './useComposerModel';
+import { useStartModel } from './useStartModel';
 
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 
@@ -25,7 +26,9 @@ function loaded(): AgentConfigApi {
 }
 
 function composer(config: AgentConfigApi) {
-  const view = renderHook(() => useComposerModel(null, 'codex', 'models', () => {}));
+  const view = renderHook(() =>
+    useComposerModel(null, 'codex', 'models', () => {}, useStartModel()),
+  );
   act(() => view.result.current.adoptModels(config));
   return view;
 }
@@ -58,7 +61,9 @@ describe('the default model of a config that is still to be confirmed', () => {
   const newer = { ...loaded(), default_model: 'model-2' };
 
   function opened() {
-    const view = renderHook(() => useComposerModel(null, 'codex', 'models', () => {}));
+    const view = renderHook(() =>
+      useComposerModel(null, 'codex', 'models', () => {}, useStartModel()),
+    );
     act(() => view.result.current.adoptModels(loaded(), true));
     expect(view.result.current.choice).toEqual(PROVIDED);
     return view;

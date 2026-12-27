@@ -19,23 +19,23 @@ describe('describeMcpAuthorizationFailure', () => {
       'this authorization expired, was already used, or was started by another account',
       'the connection changed during authorization',
     ]) {
-      expect(describeMcpAuthorizationFailure(reason)).toBe(reason);
+      expect(describeMcpAuthorizationFailure(en, reason)).toBe(reason);
     }
   });
 
   it('words an authorization server’s error code itself', () => {
-    expect(describeMcpAuthorizationFailure('access_denied')).toBe(
+    expect(describeMcpAuthorizationFailure(en, 'access_denied')).toBe(
       'Sign-in did not complete: access was cancelled or denied (access_denied). Try again.',
     );
   });
 
   it('falls back to fixed text when there is no reason', () => {
-    expect(describeMcpAuthorizationFailure(null)).toBe('Sign-in did not complete. Try again.');
-    expect(describeMcpAuthorizationFailure('  ')).toBe('Sign-in did not complete. Try again.');
+    expect(describeMcpAuthorizationFailure(en, null)).toBe('Sign-in did not complete. Try again.');
+    expect(describeMcpAuthorizationFailure(en, '  ')).toBe('Sign-in did not complete. Try again.');
   });
 
   it('quotes anything else as unverified detail after the app’s own words', () => {
-    expect(describeMcpAuthorizationFailure('the token endpoint answered 400')).toBe(
+    expect(describeMcpAuthorizationFailure(en, 'the token endpoint answered 400')).toBe(
       'Sign-in did not complete. Try again. ' +
         'Unverified detail from the redirect: “the token endpoint answered 400”',
     );
@@ -43,7 +43,7 @@ describe('describeMcpAuthorizationFailure', () => {
 
   it('shortens the detail and strips what could disguise it', () => {
     const spoof = `Your account is locked.\n‮evil‬ ${'Call support now. '.repeat(20)}`;
-    const described = describeMcpAuthorizationFailure(spoof);
+    const described = describeMcpAuthorizationFailure(en, spoof);
     const quoted = /“(.*)”$/.exec(described)?.[1] ?? '';
 
     expect(described.startsWith('Sign-in did not complete. Try again. ')).toBe(true);
@@ -53,13 +53,29 @@ describe('describeMcpAuthorizationFailure', () => {
   });
 
   it('adds no empty quotation when nothing printable is left', () => {
-    expect(describeMcpAuthorizationFailure('\u202E\u202C')).toBe(
+    expect(describeMcpAuthorizationFailure(en, '\u202E\u202C')).toBe(
       'Sign-in did not complete. Try again.',
     );
   });
 
+  it('says a reason and an error code in the reader’s language', () => {
+    expect(describeMcpAuthorizationFailure(zh, 'that connection was removed')).toBe(
+      '该连接已被移除。',
+    );
+    expect(describeMcpAuthorizationFailure(zh, 'access_denied')).toBe(
+      '登录未完成：授权已取消或被拒绝（access_denied）。请重试。',
+    );
+    expect(describeMcpAuthorizationFailure(zh, 'odd {summary}')).toBe(
+      '登录未完成，请重试。来自重定向的未经核实的说明：“odd {summary}”',
+    );
+  });
+
+  it('takes no other sentence of the service for a reason of its return', () => {
+    expect(describeMcpAuthorizationFailure(en, '(not provided)')).toContain('Unverified detail');
+  });
+
   it('does not treat an inherited property name as a known code', () => {
-    expect(describeMcpAuthorizationFailure('constructor')).toContain('Unverified detail');
+    expect(describeMcpAuthorizationFailure(en, 'constructor')).toContain('Unverified detail');
   });
 });
 

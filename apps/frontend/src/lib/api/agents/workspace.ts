@@ -1,6 +1,6 @@
 import { fetchWithAuth } from '../client';
 import type { ApiSchemas } from '../generated';
-import { expectOk, requestJson, withQuery } from '../request';
+import { expectOk, jsonRequest, requestJson, withQuery } from '../request';
 import type { Sent } from '../sent';
 
 export type AgentJobFileStatus = NonNullable<ApiSchemas['AgentWorkspaceEntry']['status']>;
@@ -25,6 +25,18 @@ export type AgentJobFilesApi = AgentJobDirectoryApi | AgentJobFileApi | AgentJob
 
 export async function getAgentJobFiles(jobId: string, path = ''): Promise<AgentJobFilesApi> {
   return requestJson(withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, { path }));
+}
+
+/** Replaces one UTF-8 text file, or makes it in a folder that exists. */
+export async function writeAgentJobFile(
+  jobId: string,
+  path: string,
+  content: string,
+): Promise<AgentJobFilesApi> {
+  return requestJson(
+    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, { path }),
+    jsonRequest('PUT', { content }),
+  );
 }
 
 export type AgentWorkspaceImageApi = Sent<ApiSchemas['AgentWorkspaceImage']>;

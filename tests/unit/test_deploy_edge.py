@@ -60,6 +60,7 @@ STREAMS = {
     "/v1/agent/jobs/{job_id}/terminals/open",
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
     "/v1/agent/jobs/{job_id}/workspace/archive",
+    "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/stream",
 }
 
 #: Node's http server closes an idle connection after `keepAliveTimeout`, 5 s

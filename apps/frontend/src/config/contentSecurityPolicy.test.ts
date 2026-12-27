@@ -8,6 +8,7 @@ import {
   contentSecurityPolicy,
   createNonce,
   formActionFor,
+  runsWebAssembly,
 } from '@/config/contentSecurityPolicy';
 import { bootScript } from '@/lib/bootScript';
 import { middleware } from '@/middleware';
@@ -60,6 +61,17 @@ describe('contentSecurityPolicy', () => {
       formTargets: ['https://github.com'],
     });
     expect(directives(policy).get('form-action')).toEqual(["'self'", 'https://github.com']);
+  });
+
+  it('compiles WebAssembly on the VS Code page alone, and evaluates no code there either', () => {
+    expect(runsWebAssembly('/vscode/ajob_1')).toBe(true);
+    for (const other of ['/', '/ajob_1', '/vscode', '/admin/settings']) {
+      expect(runsWebAssembly(other)).toBe(false);
+    }
+    const policy = contentSecurityPolicy({ ...BASE, apiBase: '/api', webAssembly: true });
+    const scripts = directives(policy).get('script-src');
+    expect(scripts).toContain("'wasm-unsafe-eval'");
+    expect(scripts).not.toContain("'unsafe-eval'");
   });
 
   it('allows the images the app shows: avatars, previews and registry icons', () => {

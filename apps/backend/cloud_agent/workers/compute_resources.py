@@ -6,10 +6,13 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.providers.compute.compute_config import poll_seconds
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
     from cloud_agent.application.compute_reconcile import ComputeReconciler
 
@@ -37,22 +40,28 @@ class ComputeResourceWorker:
 
     async def run(self) -> None:
         """Run scheduling independently of long SSH deployment operations."""
+        succeeded = pass_recorder()
         async with asyncio.TaskGroup() as group:
-            group.create_task(self._schedule())
+            group.create_task(self._schedule(succeeded))
             for slot in range(CONCURRENCY):
                 group.create_task(self._consume(f"{self.identity}:{slot}"))
             group.create_task(self._consume(f"{self.identity}:short", SHORT_KINDS))
 
-    async def _schedule(self) -> None:
+    async def _schedule(self, succeeded: Callable[[], None]) -> None:
         while True:
+            failed = False
             try:
                 await self.reconciler.schedule()
             except Exception as exc:
+                failed = True
                 logger.error("compute_scheduler_failed", extra={"error_type": type(exc).__name__})
             try:
                 await self.autoscaler.reconcile()
             except Exception as exc:
+                failed = True
                 logger.error("compute_autoscaler_failed", extra={"error_type": type(exc).__name__})
+            if not failed:
+                succeeded()
             await asyncio.sleep(poll_seconds())
 
     async def _consume(self, worker_id: str, kinds: tuple[str, ...] | None = None) -> None:

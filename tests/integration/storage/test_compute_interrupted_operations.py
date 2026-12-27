@@ -218,7 +218,8 @@ async def test_a_server_only_observed_during_the_upgrade_keeps_its_machine(
     noted = (await shown())["policy"]
     await save({**noted, "enabled": False, "rotation_enabled": False}, "observe")
     downgrade_to(config, _BEFORE)
-    apply_migrations(config, _REVISION)
+    # To the newest: the service as it is now runs next.
+    apply_migrations(config)
 
     resumed = await run_next(r)
     assert (resumed["id"], resumed["state"]) == (release["id"], "blocked")
@@ -266,7 +267,8 @@ async def test_a_release_queued_behind_a_stopped_read_is_kept_from_running_by_ca
 
     assert (await r.repo.cancel_operation(release["id"]))["state"] == "cancelled"
     downgrade_to(config, _BEFORE)
-    apply_migrations(config, _REVISION)
+    # To the newest: the service as it is now runs next.
+    apply_migrations(config)
 
     read = await run_next(r)
     assert (read["kind"], read["state"]) == ("inspect", "succeeded")

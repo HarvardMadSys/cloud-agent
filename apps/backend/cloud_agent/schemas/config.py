@@ -168,7 +168,11 @@ class AgentConfigResponse(BaseModel):
     )
     weather_enabled: bool = Field(
         default=False,
-        description="Whether `POST /v1/agent/weather` may have weather for the mascot to show.",
+        description="Whether `GET /v1/agent/weather` may have weather for the mascot to show.",
+    )
+    vscode_enabled: bool = Field(
+        default=False,
+        description="Whether the web app offers to open a workspace in VS Code.",
     )
     # The composer is gated on these.
     #: Whether this user connected GitHub or, with no connectable App, was given a repository

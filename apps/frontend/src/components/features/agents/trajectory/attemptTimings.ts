@@ -94,13 +94,19 @@ function toolTiming(
 
 /**
  * Resource totals belong only to the attempt explicitly named by the job. `trajectory` is null
- * until the read for these jobs has ended, and leaves out the turns it failed for.
+ * until the read for these jobs has ended, and leaves out the turns it failed for. Until then, a
+ * turn whose row names no attempt, as an earlier turn's does, keeps the attempts last `shown`.
  */
 function attemptTimings(
   jobs: AgentJobApi[],
   trajectory: Map<string, AgentTrajectoryJobTimingApi> | null,
+  shown: AttemptTiming[],
 ): AttemptTiming[] {
   return jobs.flatMap((job) => {
+    if (!trajectory && job.telemetry_attempt_id == null) {
+      const kept = shown.filter((attempt) => attempt.key.startsWith(`${job.id}:`));
+      if (kept.length > 0) return kept;
+    }
     const compact = trajectory?.get(job.id);
     const attempts: Array<{
       attempt_id: number;
@@ -249,8 +255,13 @@ export function useAttemptTimings(jobs: AgentJobApi[]): AttemptTiming[] {
     };
   }, [jobs]);
 
-  return useMemo(
-    () => attemptTimings(jobs, loaded?.source === jobs ? loaded.trajectory : null),
+  const shown = useRef<AttemptTiming[]>([]);
+  const attempts = useMemo(
+    () => attemptTimings(jobs, loaded?.source === jobs ? loaded.trajectory : null, shown.current),
     [jobs, loaded],
   );
+  useEffect(() => {
+    shown.current = attempts;
+  }, [attempts]);
+  return attempts;
 }

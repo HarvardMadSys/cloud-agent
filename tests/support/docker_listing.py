@@ -12,6 +12,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_PROBE_LABEL,
     CHAT_SANDBOX_ID_LABEL,
     ENVIRONMENT_TEST_LABEL,
+    EPHEMERAL_SIGN_IN_LABEL,
 )
 
 if TYPE_CHECKING:
@@ -29,6 +30,7 @@ def listed_row(container_id: str, name: str, labels: Mapping[str, str]) -> str:
             "sandbox_id": labels.get(CHAT_SANDBOX_ID_LABEL, ""),
             "generation": labels.get(CHAT_GENERATION_LABEL, ""),
             "environment_test": labels.get(ENVIRONMENT_TEST_LABEL, ""),
+            "subscription_sign_in": labels.get(EPHEMERAL_SIGN_IN_LABEL, ""),
         }
     )
 

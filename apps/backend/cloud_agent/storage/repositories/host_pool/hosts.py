@@ -19,7 +19,7 @@ from cloud_agent.storage._sql.compute_admission import (
     lock_compute_entry,
     lock_compute_topology,
 )
-from cloud_agent.storage._sql.environment_runs import env_runs_holding_slots
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
     HOST_RETAINED_GROUP,
@@ -241,7 +241,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
-                f"{env_runs_holding_slots('$1')} AS environment_runs "
+                f"{slots_beside_turns('$1')} AS beside_turns "
                 "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
             )
@@ -277,10 +277,10 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 await cancel_enroll_tokens(conn, [host])
                 return "moving_out"
             # A running turn may leave a group here that this count did not see: one it is
-            # restoring, or a covered one it claimed before. An environment run leaves none, but
-            # a covered group should not wait for it. So a host that still runs either moves out
+            # restoring, or a covered one it claimed before. An environment run or a sign-in leaves
+            # none, but a covered group should not wait for it. So a host that still runs either moves out
             # whenever it can.
-            running = row["slots_used"] or row["environment_runs"]
+            running = row["slots_used"] or row["beside_turns"]
             moving = bool(groups["to_stop"] or running) and await move_out_possible(
                 conn, [host], need_target=True
             )
@@ -321,7 +321,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 host = candidate["host"]
                 # Not in the query above: without a removal this pass, which also recovers
                 # attempts, must not wait for the environments' own maintenance.
-                if await conn.fetchval(f"SELECT {env_runs_holding_slots('$1')}", host):
+                if await conn.fetchval(f"SELECT {slots_beside_turns('$1')}", host):
                     continue
                 async with conn.transaction():
                     # Before any row: a registration that already checked its token finishes
@@ -335,7 +335,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                     await lock_revocation_rows(conn, [host])
                     row = await conn.fetchrow(
                         "SELECT h.slots_used, h.removal_requested_at, "
-                        f"{env_runs_holding_slots('h.host')} AS environment_runs, "
+                        f"{slots_beside_turns('h.host')} AS beside_turns, "
                         "(" + _REMOVAL_WAITS_SQL + ") AS moving "
                         "FROM agent_runner_hosts h WHERE h.host = $1 FOR UPDATE",
                         host,
@@ -344,7 +344,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                         row is None
                         or row["removal_requested_at"] is None
                         or row["slots_used"]
-                        or row["environment_runs"]
+                        or row["beside_turns"]
                         or row["moving"]
                     ):
                         continue

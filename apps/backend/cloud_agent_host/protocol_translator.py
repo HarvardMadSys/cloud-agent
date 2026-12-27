@@ -51,6 +51,7 @@ from urllib.parse import urlsplit
 
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
+    CATALOG_PLACEHOLDER,
     CLIENTS,
     ENV_CLIENT,
     ENV_MODEL,
@@ -67,6 +68,7 @@ from cloud_agent_shared.protocol_compat import (
     upstream_port,
     upstream_scheme,
 )
+from cloud_agent_shared.protocol_compat.codex_models import CATALOG
 from cloud_agent_shared.protocol_compat.gate import CompatRejected, prepare
 from cloud_agent_shared.protocol_compat.stream import ClientStream, client_error, client_response
 from cloud_agent_shared.request_prefix import RECORD_VERSION, measure, record_line
@@ -85,6 +87,12 @@ MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 CONNECT_TIMEOUT_S = 30.0
+#: A request's body is sent in pieces of this size, each with the connection's timeout, so
+#: that a slow link has time for a large one and an upstream that stops reading is given up.
+SEND_PIECE_BYTES = 64 * 1024
+#: How long an answer may take that the upstream gave before it stopped taking the request:
+#: it has arrived by then, if there is one.
+EARLY_ANSWER_TIMEOUT_S = 1.0
 #: Silence allowed mid-answer (a long thinking pause).
 IDLE_TIMEOUT_S = 900.0
 MAX_IDLE_CONNECTIONS = 4
@@ -364,6 +372,7 @@ class _Handler(BaseHTTPRequestHandler):
             _log(f"refused a request ({rejected.status})")
             self._error(rejected.status, rejected.message)
             return
+        self.server.note_left_out(prepared.left_out)
         self._measure(body)
         try:
             self._relay(prepared.chat, body, prepared.names)
@@ -481,7 +490,36 @@ def shutdown_socket(sock: socket.socket | None) -> None:
     """End both directions of ``sock`` now, if there is one."""
     if sock is not None:
         with contextlib.suppress(OSError):
-            sock.shutdown(socket.SHUT_RDWR)
+            # Without taking its TLS layer off first: another thread may be using it.
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
+
+def body_pieces(body: bytes) -> Iterator[memoryview]:
+    """``body`` for ``http.client`` to send piece by piece.
+
+    A plain socket's ``sendall`` counts its timeout over all it is given.
+    """
+    view = memoryview(body)
+    for start in range(0, len(view), SEND_PIECE_BYTES):
+        yield view[start : start + SEND_PIECE_BYTES]
+
+
+def early_answer(connection: http.client.HTTPConnection) -> http.client.HTTPResponse | None:
+    """What the upstream answered to a request that could not be sent whole, if anything.
+
+    A server may refuse a request from its headers (413, 429) and close without reading the
+    rest, which fails the send. The connection cannot be used again.
+    """
+    sock = connection.sock
+    if sock is None:
+        return None
+    try:
+        sock.settimeout(EARLY_ANSWER_TIMEOUT_S)
+        response = connection.getresponse()
+        sock.settimeout(IDLE_TIMEOUT_S)
+    except (OSError, http.client.HTTPException):
+        return None
+    return response
 
 
 def closed_while_idle(sock: socket.socket | None) -> bool:
@@ -517,7 +555,7 @@ def closed_while_idle(sock: socket.socket | None) -> bool:
 def watch_client(
     client: socket.socket, upstream: socket.socket | None, done: threading.Event
 ) -> None:
-    """From the moment the request is sent until ``done``: the CLI's close cancels it."""
+    """Until ``done``, the CLI's close cancels the request: ``upstream`` is shut down."""
 
     def cancel() -> None:
         if not done.is_set():
@@ -660,14 +698,29 @@ class _Exchange:
         self._settled = threading.Event()
         self._lock = threading.Lock()
         self._cancelled = False
+        self._sent = False
         self._kept = False
 
     def send(self, path: str, body: bytes, headers: dict[str, str]) -> http.client.HTTPResponse:
         """Send the request, once, and wait for the head of its answer."""
-        self._connection.request("POST", path, body=body, headers=headers)
+        if self._connection.sock is None:
+            self._connection.connect()
         # ``http.client`` hands a close-delimited answer's socket to the response.
         self._socket = self._connection.sock
         _watch(self._client, self._settled, self._cancel)
+        try:
+            self._connection.request(
+                "POST",
+                path,
+                body=body_pieces(body),
+                headers={**headers, "content-length": str(len(body))},
+            )
+        except (OSError, http.client.HTTPException):
+            self._response = early_answer(self._connection)
+            if self._response is None:
+                raise
+            return self._response
+        self._sent = True
         if self._socket is not None:
             self._socket.settimeout(IDLE_TIMEOUT_S)
         self._response = self._connection.getresponse()
@@ -707,7 +760,7 @@ class _Exchange:
     def _read_to_end(self) -> bool:
         """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended."""
         response = self._response
-        if response is None or response.will_close or self._socket is None:
+        if response is None or not self._sent or response.will_close or self._socket is None:
             return False
         if not response.isclosed():
             self._pool.bound_drain(self._cancel)
@@ -750,6 +803,13 @@ class _Server(LoopbackServer):
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
+        self._noted: set[str] = set()
+
+    def note_left_out(self, kinds: frozenset[str]) -> None:
+        """Log each unknown kind of entry left out of a history, once: every request has it."""
+        for kind in sorted(kinds - self._noted):
+            self._noted.add(kind)
+            _log(f"left an entry of an unknown kind out of the conversation: {kind}")
 
 
 def _die_with(parent: int) -> None:
@@ -838,6 +898,21 @@ def _exec_cli(argv: list[str], env: dict[str, str], replacements: dict[str, str]
     os.execvpe(cli[0], cli, cli_env)
 
 
+def _catalog_path(env: dict[str, str]) -> str:
+    """Codex's model catalog, a file in the member's own Codex home."""
+    home = env.get("CODEX_HOME") or os.path.join(env.get("HOME", "/"), ".codex")
+    path = os.path.join(home, "chat-connection-models.json")
+    with contextlib.suppress(OSError, ValueError), open(path, encoding="utf-8") as current:
+        if current.read() == CATALOG:
+            return path
+    os.makedirs(home, exist_ok=True)
+    draft = f"{path}.{os.getpid()}"
+    with open(draft, "w", encoding="utf-8") as file:
+        file.write(CATALOG)
+    os.replace(draft, path)
+    return path
+
+
 def _replaced(value: str, replacements: dict[str, str]) -> str:
     for placeholder, actual in replacements.items():
         value = value.replace(placeholder, actual)
@@ -872,7 +947,10 @@ def launch(argv: list[str]) -> NoReturn:
         origin = _start_service(lambda sock: _Server(sock, binding))
     except OSError:
         raise LaunchError("the member's loopback service could not start") from None
-    _exec_cli(argv, env, {ORIGIN_PLACEHOLDER: origin, TOKEN_PLACEHOLDER: binding.token})
+    replacements = {ORIGIN_PLACEHOLDER: origin, TOKEN_PLACEHOLDER: binding.token}
+    if any(CATALOG_PLACEHOLDER in arg for arg in argv):
+        replacements[CATALOG_PLACEHOLDER] = _catalog_path(env)
+    _exec_cli(argv, env, replacements)
 
 
 def main(argv: list[str]) -> int:

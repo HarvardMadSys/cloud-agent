@@ -1,6 +1,7 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { modelMenuSections, type ModelMenuSections } from './modelMenu';
+import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import {
   type ComposerMode,
   findSource,
@@ -180,10 +181,12 @@ export function modelPicker(
     kept = current,
     grouped = false,
     keptSignIns = null,
+    onPlanSignIn,
   }: {
     kept?: ModelChoice;
     grouped?: boolean;
     keptSignIns?: ReadonlySet<string> | null;
+    onPlanSignIn?: (target: PreTaskSignInTarget) => void;
   } = {},
 ): ModelPickerProps {
   const missing = kept.model && !listed.some((choice) => sameChoice(choice, kept));
@@ -206,7 +209,7 @@ export function modelPicker(
   const shown = choices.find((choice) => sameChoice(choice, current));
   const sections = modelMenuSections(config, byKey, t, {
     unavailable: missing ? keyOf(kept) : undefined,
-    signIn: grouped ? { kept: keptSignIns } : undefined,
+    signIn: grouped ? { kept: keptSignIns, onPlanSignIn } : undefined,
   });
   if (grouped) shortenPlanLabels(config, byKey, optionLabels, sections.optionGroups ?? {}, t);
   return {

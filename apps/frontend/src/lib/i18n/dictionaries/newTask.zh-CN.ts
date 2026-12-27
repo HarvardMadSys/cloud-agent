@@ -9,6 +9,7 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.repositorySearch': '搜索仓库…',
   'composer.repositoryNoMatch': '没有匹配“{query}”的仓库。',
   'composer.repositoryMissing': '给 GitHub App 授权某个仓库之后，它才会出现在这里。',
+  'repositoryCreate.title': '创建仓库',
   'composer.repositoryCreate': '在 GitHub 上创建',
   'composer.repositoryConfigure': '配置仓库权限',
   'composer.repositoryRefresh': '刷新',

@@ -65,12 +65,16 @@ function signupDetails(
   userName: string,
   useCase: string,
   accepted: boolean,
+  confirmations: AuthOptions['signup_confirmations'],
   captcha: string | null,
 ): SignupDetails {
   return {
     user_name: userName.trim() || undefined,
     use_case: useCase.trim(),
     accepted_tos: accepted,
+    // Agreeing is refused until every one of them is confirmed.
+    accepted_confirmations:
+      accepted && confirmations?.length ? confirmations.map((item) => item.id) : undefined,
     turnstile_token: captcha ?? undefined,
   };
 }
@@ -291,7 +295,7 @@ function ActiveSignupForm({
 }) {
   const { locale, t } = useLocale();
   const terms = useMemo(() => shownTerms(options, locale), [options, locale]);
-  const consent = useTermsConsent(terms);
+  const consent = useTermsConsent(terms, options.signup_confirmations);
   const accepted = consent.agreed;
   const [userName, setUserName] = useState('');
   const [useCase, setUseCase] = useState('');
@@ -309,7 +313,7 @@ function ActiveSignupForm({
     setCaptchaReset((value) => value + 1);
   }, []);
   const needsCaptcha = Boolean(options.turnstile_site_key);
-  const details = signupDetails(userName, useCase, accepted, captcha);
+  const details = signupDetails(userName, useCase, accepted, options.signup_confirmations, captcha);
 
   async function submitEmail() {
     checkNewPassword(password, confirm);
@@ -330,6 +334,7 @@ function ActiveSignupForm({
       user_name: details.user_name,
       use_case: details.use_case,
       accepted_tos: details.accepted_tos,
+      accepted_confirmations: details.accepted_confirmations,
     });
     onDone('phone', res.requires_approval);
   }

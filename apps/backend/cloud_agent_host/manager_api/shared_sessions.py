@@ -75,7 +75,7 @@ class SharedSessionRoutes:
         loads_image = body.restore is not None or body.environment_snapshot is not None
         try:
             lease = await self._context.endpoint_calls.run_on(
-                self._context.archive_pool if loads_image else None,
+                self._context.archive_pool if loads_image else self._context.container_pool,
                 owner.acquire,
                 shared_spec(body),
                 thread_id=thread_id,
@@ -154,6 +154,7 @@ class SharedSessionRoutes:
                 thread_id, self._context.environment_preparation, activation_owner=body.token
             ),
             SandboxError,
+            executor=self._context.container_pool,
         )
         return {"ok": True}
 
@@ -179,7 +180,13 @@ class SharedSessionRoutes:
                 answer["launch_secrets"] = owner.borrowed_secrets(thread_id, body.token)
             return answer
 
-        return await self._context.supervisor_call(ensure, DriverError, SandboxError, ValueError)
+        return await self._context.supervisor_call(
+            ensure,
+            DriverError,
+            SandboxError,
+            ValueError,
+            executor=self._context.container_pool,
+        )
 
     @route("POST", "/shared-sandboxes/{thread_id}/interrupt")
     async def interrupt_shared_turn(
@@ -266,6 +273,7 @@ class SharedSessionRoutes:
         descriptor = await self._context.supervisor_call(
             lambda owner: owner.residency_lost(thread_id, generation=body.generation),
             SandboxError,
+            executor=self._context.container_pool,
         )
         return asdict(descriptor)
 
@@ -280,6 +288,7 @@ class SharedSessionRoutes:
             ),
             SandboxError,
             ValueError,
+            executor=self._context.container_pool,
         )
         return asdict(descriptor)
 
@@ -347,16 +356,20 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
         descriptor = await self._context.supervisor_call(
-            lambda owner: owner.abandon(thread_id, body.token, lost=body.lost), SandboxError
+            lambda owner: owner.abandon(thread_id, body.token, lost=body.lost),
+            SandboxError,
+            executor=self._context.container_pool,
         )
         return asdict(descriptor)
 
     @route("GET", "/shared-sandboxes/{thread_id}")
     async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:
         """Describe one member and its group."""
-        descriptor = await self._context.supervisor_call(
-            lambda owner: owner.status(thread_id), SandboxError
-        )
+        owner = self._context.require_shared_supervisor()
+        with supervised(SandboxError):
+            descriptor = await self._context.joined_reads.read(
+                f"status {thread_id}", self._context.container_pool, owner.status, thread_id
+            )
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/stop-idle")
@@ -365,7 +378,7 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Apply a group- and activation-fenced stop."""
         descriptor = await self._context.supervisor_call(
-            lambda owner: owner.stop_if_idle(
+            lambda owner: owner.stop_in_turn(
                 thread_id,
                 generation=body.generation,
                 activation_generation=body.activation_generation,
@@ -428,7 +441,8 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """End one failed Fork of this member, unless a request of it still runs."""
         ended = await self._context.supervisor_call(
-            lambda owner: owner.end_fork(body.operation_id, target_thread_id=body.target_thread_id)
+            lambda owner: owner.end_fork(body.operation_id, target_thread_id=body.target_thread_id),
+            executor=self._context.container_pool,
         )
         return {"ended": ended}
 
@@ -443,14 +457,20 @@ class SharedSessionRoutes:
         in ``unreadable``. The full one names there every container that could not be read: one of a
         known group is in ``sandboxes`` too, as last observed, and any other is only there.
         """
-        shared_descriptors, unreadable = await self._context.supervisor_call(
-            lambda owner: (
-                owner.inventory(background_recovery=True)
-                if thread_id is None
-                else (owner.list_for_thread(thread_id), ())
-            ),
-            SandboxError,
-        )
+        pool = self._context.container_pool
+        if thread_id is None:
+            shared_descriptors, unreadable = await self._context.supervisor_call(
+                lambda owner: owner.inventory(background_recovery=True),
+                SandboxError,
+                executor=pool,
+            )
+        else:
+            owner = self._context.require_shared_supervisor()
+            with supervised(SandboxError):
+                shared_descriptors = await self._context.joined_reads.read(
+                    f"list {thread_id}", pool, owner.list_for_thread, thread_id
+                )
+            unreadable = ()
         rows: list[dict[str, Any]] = []
         shared_groups: dict[str, list[dict[str, Any]]] = {}
         for descriptor in shared_descriptors:

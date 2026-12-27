@@ -6,6 +6,7 @@ An update has the fields and their order of OpenCode 1.18.9: the output ahead of
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -131,3 +132,46 @@ def test_commands_that_run_at_once_have_a_limit_each(tmp_path, monkeypatch):
         # Two seconds of dots, and the result.
         assert 10 <= sum(f'"callID": "{call}"' in str(row.raw_line) for row in rows) <= 12
     assert commands.turn.running_output._due == {}
+
+
+def _output(printed: str) -> dict[str, Any]:
+    return {"metadata": {"output": printed}}
+
+
+def test_updates_that_waited_count_toward_the_five_rows_a_second(monkeypatch):
+    now = 0.0
+    monkeypatch.setattr(parts, "time", SimpleNamespace(monotonic=lambda: now))
+    running = parts.RunningOutput()
+    stored: list[tuple[float, str]] = []
+
+    # Two seconds of dots, then silence, looked at after each step.
+    for step in range(400):
+        now = step / 100
+        if step < 200:
+            line = json.dumps(_output("." * (step + 1)))
+            if running.due("a", _output("." * (step + 1)), line):
+                stored.append((now, line))
+        stored += [(now, row["text"]) for row in running.overdue()]
+
+    times = [at for at, _text in stored]
+    assert all(later - at > 0.199 for at, later in pairwise(times))
+    assert 10 <= len(stored) <= 11
+    # Each says more than the one before, and the last says all.
+    assert [len(text) for _at, text in stored] == sorted({len(text) for _at, text in stored})
+    assert stored[-1][1] == json.dumps(_output("." * 200))
+
+
+def test_an_update_that_waited_and_no_longer_fits_a_row_is_the_last_one(monkeypatch):
+    now = 0.0
+    monkeypatch.setattr(parts, "time", SimpleNamespace(monotonic=lambda: now))
+    running = parts.RunningOutput()
+    stored = []
+
+    for printed in ("first", *("x" * RAW_TEXT_CHARS * count for count in (1, 2, 3))):
+        stored += [running.due("a", _output(printed), json.dumps(_output(printed)))]
+        now += 0.3
+        stored += [len(running.overdue())]
+        now -= 0.2
+
+    # The second waits and is cut: nothing after it.
+    assert stored == [True, 0, False, 1, False, 0, False, 0]

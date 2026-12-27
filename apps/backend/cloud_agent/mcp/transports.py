@@ -20,6 +20,7 @@ import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.jsonrpc import (
+    MAX_MESSAGE_BYTES,
     MAX_MESSAGE_VALUES,
     MCP_RESERVED_CODES,
     METHOD_NOT_FOUND,
@@ -50,6 +51,7 @@ from cloud_agent.mcp.protocol import (
     INITIALIZED,
     PING,
     ROOTS_LIST,
+    TOOLS_CALL,
     Handshake,
     discover_server,
     initialize,
@@ -70,6 +72,12 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_EXCHANGE_BYTES = 256 * 1024
 #: The longest that ending one session may take.
 SESSION_CLOSE_TIMEOUT_S = 2.0
+
+#: What a server answers to a request in a session it does not know: 404 by the specification, 400
+#: by older servers.
+_UNKNOWN_SESSION = frozenset({400, 404})
+#: The caller, the size of the request and its rate: nothing of these is about the session.
+_REFUSED_REQUEST = frozenset({401, 403, 413, 429})
 
 #: A server offering only the 2024-11-05 HTTP+SSE transport answers a POST with 405 or 404.
 NOT_STREAMABLE_HTTP = (
@@ -167,6 +175,16 @@ class TransportError(RuntimeError):
         self.kind = kind
         self.status = status
         self.payload = payload
+
+    @property
+    def ends_session(self) -> bool:
+        """Whether the exchange broke, or the server does not know the session any more."""
+        return self.status is None or self.status in _UNKNOWN_SESSION
+
+    @property
+    def leaves_session(self) -> bool:
+        """Whether the server's answer says nothing against the session."""
+        return self.status in _REFUSED_REQUEST
 
     def modern_error(self) -> JsonRpcError | None:
         """The MCP-reserved error in this reply's body, if there is one."""
@@ -312,14 +330,17 @@ class StreamableHttpTransport:
         *,
         expect_key: str,
         poster: Callable[[bytes], Awaitable[httpx.Response]],
+        limit: int = MAX_MESSAGE_BYTES,
     ) -> Incoming | None:
         """Read an SSE reply up to the response for ``expect_key``, if one arrives.
+
+        No event may be larger than ``limit``.
 
         Reading stops there: a server that held the stream open afterwards would
         otherwise hold this call, its socket and its session. The caller closes
         the response.
         """
-        decoder = SseDecoder()
+        decoder = SseDecoder(max_event_bytes=limit)
         try:
             async for chunk in _bounded_chunks(response, is_answer=True):
                 for event in decoder.feed(chunk):
@@ -399,13 +420,17 @@ class StreamableHttpTransport:
                 payload, method=method, params=params, input_schema=input_schema
             )
 
+        # A result may be large for its pictures, which are made smaller (``mcp.pictures``).
+        limit = MAX_RESPONSE_BYTES if method == TOOLS_CALL else MAX_MESSAGE_BYTES
         response = await post(body)
         try:
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             content_type = response.headers.get("content-type", "")
             if content_type.startswith("text/event-stream"):
-                answer = await self._drain_sse(response, expect_key=request_id, poster=post)
+                answer = await self._drain_sse(
+                    response, expect_key=request_id, limit=limit, poster=post
+                )
                 if answer is None:
                     raise TransportError(
                         f"the server did not answer {method!r} on the stream it opened",
@@ -417,7 +442,7 @@ class StreamableHttpTransport:
                 # Accepted, with no body.
                 return None
             try:
-                messages = decode(payload)
+                messages = decode(payload, limit=limit)
             except JsonRpcError as exc:
                 # The parser's own words stay in the traceback.
                 cause = exc.__cause__

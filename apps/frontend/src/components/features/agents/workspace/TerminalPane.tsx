@@ -157,6 +157,8 @@ interface TerminalPaneProps {
   onSplit: () => void;
   onKill: () => void;
   onExit?: (terminalId: string, exitCode: number) => void;
+  /** Live UTF-8 output chunks for sign-in guidance parsing. */
+  onOutputText?: (terminalId: string, text: string) => void;
 }
 
 export function TerminalPane({
@@ -178,6 +180,7 @@ export function TerminalPane({
   onSplit,
   onKill,
   onExit,
+  onOutputText,
 }: TerminalPaneProps) {
   const t = useT();
   const paneRef = useRef<HTMLElement>(null);
@@ -193,6 +196,8 @@ export function TerminalPane({
   jobIdRef.current = jobId;
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
+  const onOutputTextRef = useRef(onOutputText);
+  onOutputTextRef.current = onOutputText;
   const autoFocusRef = useRef(autoFocus);
   autoFocusRef.current = autoFocus;
   const inputLimitRef = useRef(maxInputBytes);
@@ -398,6 +403,7 @@ export function TerminalPane({
           }
         };
 
+        const outputDecoder = new TextDecoder('utf-8', { fatal: false });
         await streamAgentTerminal(jobIdRef.current, terminalId, {
           after: 0,
           signal: controller.signal,
@@ -408,7 +414,10 @@ export function TerminalPane({
             replayThrough = event.seq;
           },
           onOutput: (event) => {
-            if (!disposed) write(decodeBase64(event.data), event.seq);
+            if (disposed) return;
+            const bytes = decodeBase64(event.data);
+            write(bytes, event.seq);
+            onOutputTextRef.current?.(terminalId, outputDecoder.decode(bytes, { stream: true }));
           },
           onReset: (event) => {
             if (disposed) return;

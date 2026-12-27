@@ -10,6 +10,7 @@ import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { PLAN_SIGN_IN_HINT } from './planSignIn';
 import { modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
+import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 
 // The new-task composer's own-subscription mode (`ComposerMode`): the badge beside the run settings
 // chip names the plan and offers the way back, and a line under the controls says how the owner
@@ -17,7 +18,7 @@ import type { ComposerModes } from './useComposerMode';
 
 type Modes = Pick<
   ComposerModes,
-  'mode' | 'plan' | 'planSignIn' | 'hintId' | 'switchMode' | 'canLeavePlan'
+  'mode' | 'runtime' | 'plan' | 'planSignIn' | 'hintId' | 'switchMode' | 'canLeavePlan'
 >;
 
 /** Whether a model connection has to be set up first, which a notice over the task box says. */
@@ -98,14 +99,42 @@ export function PlanBadge({
  * Under the controls while the agent runs on the owner's own plan: how they sign in. The line
  * describes the task box too (`describedBy`).
  */
-export function PlanHint({ modes }: { modes: Modes }) {
+export function PlanHint({
+  modes,
+  onSignIn,
+}: {
+  modes: Modes;
+  onSignIn?: (target: PreTaskSignInTarget) => void;
+}) {
   const t = useT();
   if (modes.mode !== 'subscription') return null;
   const names = modes.plan ? { agent: modes.plan.agent, account: modes.plan.name } : null;
   const hint = PLAN_SIGN_IN_HINT[modes.planSignIn ?? 'unknown'];
+  const canSignInNow = Boolean(
+    onSignIn && modes.planSignIn === 'once' && modes.plan && modes.runtime,
+  );
   return (
-    <div className="flex items-center gap-0.5 px-1.5 pb-0.5 text-xs leading-5 text-secondary">
-      <p id={modes.hintId}>{names ? t(hint.line, names) : t('subscription.modeSignInFirst')}</p>
+    <div className="flex flex-wrap items-center gap-1 px-1.5 pb-0.5 text-xs leading-5 text-secondary">
+      {canSignInNow && modes.plan ? (
+        <p id={modes.hintId} className="inline-flex flex-wrap items-baseline gap-1">
+          <button
+            type="button"
+            onClick={() =>
+              onSignIn?.({
+                runtime: modes.runtime,
+                agent: modes.plan!.agent,
+                account: modes.plan!.name,
+              })
+            }
+            className="ui-focus-ring rounded font-medium text-accent hover:underline"
+          >
+            {t('subscription.signIn', { account: modes.plan.name })}
+          </button>
+          <span>{t(hint.line, names!)}</span>
+        </p>
+      ) : (
+        <p id={modes.hintId}>{names ? t(hint.line, names) : t('subscription.modeSignInFirst')}</p>
+      )}
       {names && hint.about ? (
         <About name={t('subscription.signIn', names)}>{t(hint.about, names)}</About>
       ) : null}

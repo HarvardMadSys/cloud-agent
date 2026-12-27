@@ -77,6 +77,7 @@ from cloud_agent.schemas.accounts import (
     ResetPasswordResponse,
     SetupAdminRequest,
     SignInProviderOffer,
+    SignupConfirmation,
     SignupRequest,
     TokenRequest,
 )
@@ -84,6 +85,8 @@ from cloud_agent.schemas.session import SessionUserResponse
 from cloud_agent.settings import boolean_setting, integer_setting, text_setting
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from cloud_agent.api._local_auth import RateRule
     from cloud_agent.application.accounts import EmailLink, LocalAccountFlows
 
@@ -249,6 +252,10 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         ),
         turnstile_site_key=site_key(),
         **_terms(),
+        signup_confirmations=[
+            SignupConfirmation(id=item.id, label=item.label)
+            for item in site_content().confirmations
+        ],
         setup_required=await _setup_pending(request),
         max_accounts_per_browser=MAX_ACCOUNTS_PER_BROWSER,
         sign_in_provider=offer,
@@ -269,12 +276,22 @@ def require_terms(accepted_tos: bool) -> None:
         )
 
 
-async def require_signup_consent(
-    request: Request, accepted_tos: bool, turnstile_token: str | None
-) -> None:
-    """Refuse a sign-up without the Terms agreed to, or whose captcha does not verify."""
-    require_terms(accepted_tos)
-    if not await verify_captcha(turnstile_token, get_client_ip(request)):
+def require_confirmations(accepted: Collection[str]) -> None:
+    """Refuse a sign-up that leaves one of the deployment's own statements unconfirmed."""
+    if any(item.id not in accepted for item in site_content().confirmations):
+        raise typed_error(
+            400,
+            "confirmations_required",
+            "Confirm every statement shown with the Terms of Service to create an account. "
+            "If one is missing, reload the page.",
+        )
+
+
+async def require_signup_consent(request: Request, body: SignupRequest) -> None:
+    """Refuse a sign-up without full consent, or whose captcha does not verify."""
+    require_terms(body.accepted_tos)
+    require_confirmations(body.accepted_confirmations)
+    if not await verify_captcha(body.turnstile_token, get_client_ip(request)):
         raise typed_error(400, "captcha_failed", "Captcha verification failed.")
 
 
@@ -321,7 +338,7 @@ async def sign_up(
     # The client's windows also bound the captcha checks. The mailbox's count only what mails it,
     # or a few refused forms would keep its owner from the mail they need.
     await enforce_rate_limits(request, [*signup_rules(request), *_mail_client_rules(request)])
-    await require_signup_consent(request, body.accepted_tos, body.turnstile_token)
+    await require_signup_consent(request, body)
     require_usable_signup(body.email, body.password)
     mails = require_email_verification()
     flows = local_flows(request, background, mails=mails)

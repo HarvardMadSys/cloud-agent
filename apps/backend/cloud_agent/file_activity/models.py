@@ -169,3 +169,4 @@ class OperationsCursor(BaseModel):
     scope: str
     at: datetime | None = None
     event_id: int
+    patch_index: int | None = None

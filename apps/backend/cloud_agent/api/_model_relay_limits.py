@@ -11,12 +11,9 @@ process's memory and event loop.
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import multiprocessing
-from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cloud_agent.application.process_lane import LaneFailed as ReadFailed, ProcessLane
 from cloud_agent.domain.model_request import read_model_request
 
 if TYPE_CHECKING:
@@ -47,6 +44,9 @@ READ_DEADLINE_S = 30.0
 RETRY_AFTER_S = 5
 
 
+__all__ = ["ReadFailed", "ReadLane", "RelayBusy", "RelayLimits", "RelaySlot"]
+
+
 class RelayBusy(Exception):
     """A request past one of the limits; ``message`` says which."""
 
@@ -56,17 +56,11 @@ class RelayBusy(Exception):
         self.message = message
 
 
-class ReadFailed(Exception):
-    """The lane's process ended before it decoded a body, or could not be started."""
-
-
-class ReadLane:
+class ReadLane(ProcessLane["bytes", "ModelRequest"]):
     """The one process large request bodies are decoded in, started when first needed.
 
     A process, not a thread: decoding JSON holds the interpreter lock, and a 32 MB body of empty
-    arrays stopped the event loop for over a second. A body that needs more memory than the
-    machine has ends that process, not the relay. It is handed one body at a time, so a body
-    that ends it fails alone.
+    arrays stopped the event loop for over a second.
     """
 
     def __init__(
@@ -75,65 +69,11 @@ class ReadLane:
         reader: Callable[[bytes], ModelRequest] = read_model_request,
     ) -> None:
         """Start nothing until a body needs it; ``reader``, a module's own function, decodes."""
-        self._executor: ProcessPoolExecutor | None = None
-        self._deadline_s = READ_DEADLINE_S
-        self._reader = reader
-        # Made on the loop that first reads: a lock waited on is bound to it.
-        self._turn: asyncio.Lock | None = None
-        self._turn_loop: asyncio.AbstractEventLoop | None = None
+        super().__init__(reader, deadline_s=READ_DEADLINE_S)
 
     async def read(self, body: bytes) -> ModelRequest:
         """What the relay needs of ``body``, decoded in the lane's process."""
-        async with self._turn_on(asyncio.get_running_loop()):
-            executor = self._executor
-            try:
-                if executor is None:
-                    executor = self._executor = ProcessPoolExecutor(
-                        max_workers=1,
-                        mp_context=multiprocessing.get_context("spawn"),
-                        initializer=_lane_started,
-                    )
-                async with asyncio.timeout(self._deadline_s):
-                    return await asyncio.get_running_loop().run_in_executor(
-                        executor, self._reader, body
-                    )
-            except (BrokenExecutor, OSError, MemoryError, TimeoutError) as error:
-                self._discard(executor)
-                raise ReadFailed from error
-            except asyncio.CancelledError:
-                # Left decoding, the process would hold the next body behind it.
-                self._discard(executor)
-                raise
-
-    def close(self) -> None:
-        """End the lane's process, if one was started."""
-        executor, self._executor = self._executor, None
-        if executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
-
-    def _discard(self, executor: ProcessPoolExecutor | None) -> None:
-        if executor is not None and self._executor is executor:
-            self._executor = None
-            _end(executor)
-
-    def _turn_on(self, loop: asyncio.AbstractEventLoop) -> asyncio.Lock:
-        if self._turn is None or self._turn_loop is not loop:
-            self._turn, self._turn_loop = asyncio.Lock(), loop
-        return self._turn
-
-
-def _end(executor: ProcessPoolExecutor) -> None:
-    """End ``executor`` and its process now, even one still decoding."""
-    for process in list((getattr(executor, "_processes", None) or {}).values()):
-        with contextlib.suppress(OSError, ValueError):
-            process.kill()
-    executor.shutdown(wait=False, cancel_futures=True)
-
-
-def _lane_started() -> None:
-    """In the lane's process: be the one the kernel ends first if memory runs out."""
-    with contextlib.suppress(OSError):
-        Path("/proc/self/oom_score_adj").write_text("1000")
+        return await self.run(body)
 
 
 class _Residency:
@@ -180,6 +120,10 @@ class RelaySlot:
         self._residency.held += more
         self._limits.held += more
         self._held = size
+
+    def hold_more(self, size: int) -> None:
+        """Count ``size`` bytes more than are counted now, or refuse them."""
+        self.hold(self._held + size)
 
     async def read(self, body: bytes) -> ModelRequest:
         """What the relay needs of this request's ``body``."""

@@ -22,7 +22,12 @@ from tests.support.compat_cli import write_wrapper
 from cloud_agent_host import protocol_translator as compat_server
 from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.protocol_translator import Binding, LaunchError, _Server
-from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
+from cloud_agent_shared.protocol_compat import (
+    CATALOG_PLACEHOLDER,
+    ORIGIN_PLACEHOLDER,
+    TOKEN_PLACEHOLDER,
+)
+from cloud_agent_shared.protocol_compat.codex_models import CATALOG
 from cloud_agent_shared.request_prefix import read_record
 
 if TYPE_CHECKING:
@@ -840,6 +845,46 @@ def test_the_launcher_becomes_the_cli_and_its_service_leaves_with_it(tmp_path: P
     process.kill()
     process.wait(timeout=10)
     _assert_closed(port)
+
+
+def test_an_unknown_kind_of_entry_is_logged_once(service, upstream, capfd):
+    binding, port = service
+    items = [{"type": "future_item"}, {"role": "user", "content": "hi"}]
+    for _ in range(2):
+        _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding, input=items))
+        assert "response.completed" in text
+    assert capfd.readouterr().err.count("unknown kind out of the conversation: future_item") == 1
+
+
+@pytest.mark.parametrize("before", [None, "cut off", CATALOG])
+def test_the_cli_gets_the_model_catalog_in_its_own_home(tmp_path: Path, before: str | None):
+    zipapp = tmp_path / "model-protocol-translator.pyz"
+    zipapp.write_bytes(helper_archive())
+    home = tmp_path / "codex"
+    catalog = home / "chat-connection-models.json"
+    if before is not None:
+        home.mkdir()
+        catalog.write_text(before)
+    setting = f'model_catalog_json="{CATALOG_PLACEHOLDER}"'
+    done = subprocess.run(
+        ["/usr/bin/python3", "-I", str(zipapp), "/bin/echo", "-c", setting],
+        env={
+            "PATH": os.environ["PATH"],
+            "CODEX_HOME": str(home),
+            "AGENT_COMPAT_CLIENT": "responses",
+            "AGENT_COMPAT_UPSTREAM_URL": "https://provider.example/v1",
+            "AGENT_COMPAT_UPSTREAM_KEY": _KEY,
+            "AGENT_COMPAT_MODEL": "gpt-5.5",
+            "AGENT_COMPAT_TOKEN": _TOKEN,
+        },
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    assert done.stdout.strip() == f'-c model_catalog_json="{catalog}"'
+    assert catalog.read_text() == CATALOG
+    assert list(home.iterdir()) == [catalog]
 
 
 #: The two signals CPython ignores from its start.

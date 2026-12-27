@@ -1231,25 +1231,35 @@ access and no model connection.
 
 ## Local weather
 
-Nimbo, the web app's mascot, can show the weather where a user is. A user turns
-this on in the web app, which sends no place before that. The weather comes from
-[Open-Meteo](https://open-meteo.com/), without a key.
+Nimbo, the web app's mascot, shows the weather near a user. It is on for every
+user until they turn it off under **My settings → Nimbo**, which each browser
+keeps for itself. The weather comes
+from [Open-Meteo](https://open-meteo.com/), without a key.
 
-**What is sent.** The browser sends the user's place to the control plane in the
-body of `POST /v1/agent/weather` (`latitude`, `longitude`). The control plane
-rounds both to 0.1 degree, about 11 km, and asks Open-Meteo for the weather
-there. Open-Meteo sees the rounded place and the control plane's address, and
-nothing about the user: no address, account or cookie. Its terms say that its web
-server logs can hold coordinates and are deleted after 90 days.
+**Where the place comes from.** The browser is not asked. Cloudflare estimates
+the place from the user's address and adds it to each request as `cf-iplatitude`
+and `cf-iplongitude`. This needs the managed transform
+[**Add visitor location headers**](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/#add-visitor-location-headers),
+which an administrator of the Cloudflare zone turns on under **Rules → Settings
+→ Managed Transforms**. It applies to every site in the zone. Without the two
+headers there is no weather and Nimbo looks as usual. Another proxy can set the
+same headers, and must then replace what the caller sent. A site that forwards
+its users' requests from a server of its own must pass both headers on, without
+going through Cloudflare again, or everyone gets the weather of that server. The estimate can be
+another city's, for example on a VPN or a mobile network.
 
-**What is kept.** The control plane keeps each account's last rounded place and
-its weather in memory, so for that time the account is linked with the place. It
-removes them 15 minutes after the answer, or one minute after a failed call. A
-request for another place replaces them. At most 2,048 accounts' answers are
-kept. An answer is never used for another account, which could otherwise find
-out that someone had asked about a place. The control plane also counts the
-calls each account caused, without their places. A place is never written to the
-database, a log or a metric.
+**What is sent.** `GET /v1/agent/weather` rounds the place to 0.1 degree, about
+11 km, and asks Open-Meteo for the weather there. Open-Meteo sees the rounded
+place and the control plane's address, and nothing about the user: no address,
+account or cookie. Its terms say that its web server logs can hold coordinates
+and are deleted after 90 days.
+
+**What is kept.** The control plane keeps the last answer for each rounded place
+in memory, for 15 minutes, or one minute after a failed call. Every account
+there shares it, and it does not record which accounts asked. At most 2,048
+answers are kept. The control plane also counts the calls each account caused,
+without their places. A place is never written to the database, a log or a
+metric.
 
 **Limits.** Open-Meteo's free service allows 600 calls a minute, 5,000 an hour
 and 10,000 a day from one address. A control-plane process makes at most 60 a
@@ -1269,9 +1279,47 @@ commercial deployment must turn it off.
 **Turning it off.** It is on by default. Turn off **Local weather for the
 mascot** under **Admin → Settings → General → Mascot**. The control plane then
 calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/agent/config` is
-false, so the web app does not offer it.
+false, so the web app does not show it.
 
 Source: [`weather.py`](../../apps/backend/cloud_agent/application/weather.py).
+
+## VS Code in the browser
+
+An owner can open a chat's workspace in VS Code, in a browser tab of its own:
+its files in the explorer, an editor that saves to them, and the chat's
+terminals. It is off by default. Turn on **VS Code in the browser** under
+**Admin → Settings → General → Workspace**, and the **Files** pane shows **Open
+in VS Code**.
+
+**What runs where.** The editor is VS Code's open-source workbench, which the
+web image carries as static files and the owner's browser runs. Nothing is
+added to the sandbox image or to a host, no server runs in the sandbox, and
+nothing connects to it. The page calls the owner API that the **Files** and
+**Terminal** tabs call, so the same sign-in, ownership, repository and team
+checks apply to each request, and a terminal counts against the same limits.
+The setting decides only whether the web app offers the page. Those API routes
+serve the owner either way.
+
+**What it does not do.** There is no extension host, marketplace, debugger,
+source control view or search across files. `.git` is not shown. The terminal
+adds folders and moves, renames or deletes files. A file over the preview limit
+(512 KiB at most) opens read-only, one over 10 MiB does not open, and only UTF-8
+text can be saved.
+
+**Beside the agent.** Files are saved only when the owner saves. If the agent
+changed a file since it was opened, VS Code refuses the save and offers to
+compare the two or overwrite. The check and the save are two requests, so a
+change that lands between them is overwritten. While a turn runs, the page
+reads the folders and files it has open again every five seconds, then once
+more. Between turns it asks only for the newest turn, so an open tab does not
+keep an idle sandbox up. Opening or saving a file starts a stopped one, as in
+the **Files** tab. Closing the page ends the terminals it opened.
+
+**The page's policy.** Its Content-Security-Policy also allows
+`'wasm-unsafe-eval'`, because VS Code's syntax highlighter is WebAssembly. No
+other page has it, and code from strings stays refused.
+
+Source: [`startEditor.ts`](../../apps/frontend/src/components/features/agents/vscode/startEditor.ts).
 
 ## MCP servers
 
@@ -1303,12 +1351,23 @@ characters, as four bytes each when one of them is not ASCII, and 200 bytes more
 for each of its values (the most that one takes beside its text once decoded)
 count toward 64 MiB per residency and 512 MiB in all for as long as its request
 has a place. A residency's requests for a list (`tools/list` and the like) are
-answered one after another, and requests that use a server's stored list at the
-same time share one decoded copy of it. Once the answers to a JSON-RPC batch hold
-more than 4 MiB, the messages left in it are answered with an error and not run. A
-request past a bound is answered `429` with `Retry-After: 5`, and a body that does
-not arrive within two minutes `408`. The bounds are per process: run one
-`mcp-relay` replica, or expect each to keep its own.
+answered one after another. An answer of more than 64 KiB to any other request
+counts toward the same bytes until it has been read; one past them is left out,
+and a tool's caller is told that the tool ran. Requests that use a server's
+stored list at the same time share one decoded copy of it. Once the answers to a
+JSON-RPC batch hold more than 4 MiB, the messages left in it are answered with
+an error and not run. A request past a bound is answered `429` with
+`Retry-After: 5`, and a body that does not arrive within two minutes `408`. The
+bounds are per process: run one `mcp-relay` replica, or expect each to keep its
+own.
+
+A tool result carries texts, files and structured values of up to 512 KiB each and
+4 MiB together. A longer text is cut, and another part that does not fit is
+replaced by a text that says so. A picture over 256 KiB in base64 is saved again
+as a JPEG within that size and 2,000 pixels a side, in a process of its own
+([`pictures.py`](../../apps/backend/cloud_agent/mcp/pictures.py)): a runtime sends
+the pictures of a chat again with every model call, and the model relay takes
+32 MB for one.
 
 ### Listeners and connections
 
@@ -2323,7 +2382,8 @@ Set a host's concurrency on the admin Servers page (**Execution slots**), or wit
 it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a fork's sibling
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
-budget roughly that per slot. The host reads a new limit from its next heartbeat
+budget roughly that per slot. Environment runs and [sign-ins made before a
+task](#bring-your-own-subscription) hold slots too. The host reads a new limit from its next heartbeat
 answer, so nothing restarts.
 
 Saving is not applying, and the page shows the difference. Claims admit against
@@ -2834,7 +2894,8 @@ releasing its node), its credential is revoked, and each stopped group whose
 latest checkpoint still covers it becomes `cold` in the same transaction. A
 checkpoint covers a group when it matches the group's container, generation and
 start fence, records every member's last settled turn, and has a base image
-another host can pull by digest. Other groups stay bound to the removed host and
+another host can pull by digest. For a chat that has run no turn since the Fork
+that made it, a checkpoint that records no settled turn is enough. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
 which. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),
@@ -3124,7 +3185,7 @@ These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 7200 s | One hung agent turn, which is cancelled and fenced |
+| `AGENT_TIMEOUT_S` | 7200 s | One agent turn, which is interrupted and fails. The chat goes on with the next message if the CLI ended the turn itself; otherwise its context is LOST |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |
@@ -4175,9 +4236,20 @@ accepted risks.
   (installed digest-checked at `/usr/local/libexec/`), which forks a loopback
   translator as the same member UID and execs the CLI. The translator forwards
   only to the connection's `/chat/completions`, answers only the member's own
-  token, refuses what Chat Completions cannot carry (hosted tools such as web
-  search, files, `previous_response_id`) and dies with the CLI. Codex starts
-  without web search and Claude Code without WebSearch on this path.
+  token, refuses a request for what Chat Completions cannot do (hosted tools
+  such as web search, `previous_response_id`) and dies with the CLI. Codex
+  starts without web search and Claude Code without WebSearch on this path.
+  Codex also starts with a model catalog of its own, which the launcher writes
+  to the member's Codex home, so that a model it knows by name, such as
+  `gpt-5.5`, gets the same function tools as any other: its own forms of a tool
+  exist on the Responses API alone.
+- **What a translated history leaves out.** A CLI sends the whole conversation
+  with every request, so an entry that Chat Completions has no form for is never
+  refused. A PDF, a file or a sound recording becomes a note that says it was
+  left out, Codex's freeform `apply_patch` becomes a function call, and the
+  record of a hosted tool, such as a web search on an earlier connection, is
+  dropped. An entry of a kind the translator does not know is named on the CLI's
+  stderr when it is dropped.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.
@@ -4472,39 +4544,54 @@ pays for as a subscription, and never share one owner's login with another.
 plan models in a section of their own, under **Your Claude plan**, **Your
 ChatGPT plan**, **Your Grok plan**, **Your Meta plan** or **Your Google
 plan**, which says whether the owner is signed in before the task starts:
-*Signed in* where the deployment keeps the sign-in to that agent from an
-earlier task, and otherwise *Sign in to use*, with the note that the owner
-signs in before the agent starts, in the task's **Terminal** tab (and, for an
-agent whose sign-in is kept, that later tasks then start signed in). The
-sign-in cannot run any earlier: it is the agent's own login, run as the task's
-agent in the sandbox the task's first turn creates. Choosing one of them is
-what runs the agent on the plan. The Agent menu lists every agent, and marks
-each one only a plan runs (Grok Build, Muse Code and Antigravity) with *Runs
-only on your own … plan* and the same short state: choosing it runs on that
-plan. While the agent runs on a plan, a badge beside the run settings chip
-names the plan, and a line under the controls says where the owner signs in, or
-that they are signed in; the (i) beside it says whether later tasks start signed
-in. The badge's close button, **Use *name* instead**, goes back
-to the model connection, the agent and the model the composer showed before;
-choosing a connection's model in the Model menu does the same. *name* is the
-one name the owner's enabled connections and the provided ones all go by or,
-for an owner with no connection at all, the provider the deployment offers a
+*Signed in* where the deployment keeps the sign-in to that agent, an
+interactive *Sign in* action where the deployment keeps sign-ins for that
+agent (Codex, Grok Build or Muse Code) and the owner has not signed in yet, and
+*Per-task sign-in* for Claude Code and Antigravity (whose credentials stay only
+in each task's sandbox memory). For kept-login agents, clicking **Sign in** in
+the Model menu, the composer hint line, or **Settings → Models → Your
+subscriptions** starts a disposable sandbox container on an online host under
+the same network guard (`POST /v1/agent/subscription-logins/{runtime}/sign-in`)
+running the unmodified official CLI, guides the owner through the vendor device
+code, encrypts and stores the resulting login file, and immediately destroys
+the disposable container. For per-task agents (and whenever an owner sends
+without pre-signing in), the sign-in runs inside the task's own sandbox once
+its first turn creates it, with guided copy/paste controls above the Terminal
+tab. Choosing a plan model is what runs the agent on the plan. The Agent menu
+lists every agent, and marks each one only a plan runs (Grok Build, Muse Code
+and Antigravity) with *Runs only on your own … plan* and the same short state:
+choosing it runs on that plan. While the agent runs on a plan, a badge beside
+the run settings chip names the plan, and a line under the controls says how
+the owner signs in, or that they are signed in; the (i) beside it says whether
+later tasks start signed in. The badge's close button, **Use *name* instead**,
+goes back to the model connection, the agent and the model the composer showed
+before; choosing a connection's model in the Model menu does the same. *name*
+is the one name the owner's enabled connections and the provided ones all go by
+or, for an owner with no connection at all, the provider the deployment offers a
 key at; where several names or none cover it, the composer says **a model
-connection** instead. On a connection, the composer still asks an owner with
-no model connection to set one up. New task opens in the mode the owner's
-default model runs in, or the one its kept draft was in, with the badge
-showing, and a follow-up offers only models of the kind its chat runs on,
-which names them *model · your Claude plan* and so on. Plan models run at Auto
-reasoning only, the agent choosing its own level, and the composer's
-**Reasoning** control says so instead of offering levels, except for
-Antigravity's Gemini models: for those it offers the thinking levels Google
-documents, `low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on
-Neon and Hydrogen. Antigravity's session takes the level
-apart from the model, as its own thinking level, and a level the signed-in
-session does not offer for the model fails the turn rather than run at another.
-A turn on one runs only its own agent, and nothing verifies the models: one the
-owner's plan does not include fails in the turn with the vendor's answer.
-Prompt rewriting is not offered on a subscription.
+connection** instead. On a connection, the composer still asks an owner with no
+model connection to set one up. New task opens in the mode the owner's default
+model runs in, or the one its kept draft was in, with the badge showing, on the
+first agent that runs that model unless the draft keeps another that does or a
+model of its own, and a follow-up offers only models of the kind its chat runs
+on, which names them *model · your Claude plan* and so on. Plan models run at Auto reasoning only,
+the agent choosing its own level, and the composer's **Reasoning** control says
+so instead of offering levels, except for Antigravity's Gemini models: for
+those it offers the thinking levels Google documents, `low`, `medium` and
+`high` on each, and `xhigh` (Google's Extra) on Neon and Hydrogen.
+Antigravity's session takes the level apart from the model, as its own thinking
+level, and a level the signed-in session does not offer for the model fails the
+turn rather than run at another. A turn on one runs only its own agent, and
+nothing verifies the models: one the owner's plan does not include fails in the
+turn with the vendor's answer. Prompt rewriting is not offered on a
+subscription.
+
+The sandbox of a sign-in made before a task lives for at most 16 minutes, longer
+than any vendor's code is valid, and holds one slot of its host until it is
+removed. Only a host that takes new sandboxes and has a slot free is given one;
+with none, the owner is asked to try again in a few minutes. When its
+sandbox manager starts, the host removes any that a crash left behind, and it
+tries again every minute until each is gone.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth

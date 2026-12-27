@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSignIn, listKeptSignIns, type KeptSignIn } from '@/lib/api/subscriptionLogins';
+import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
 
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
@@ -43,13 +44,11 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     vi.mocked(listKeptSignIns).mockResolvedValue([codex, grok]);
     render(<KeptSignInsCard />);
 
-    const card = await screen.findByRole('region', { name: 'Sign-ins kept for your tasks' });
-    fireEvent.click(
-      within(card).getByRole('button', { name: 'About Sign-ins kept for your tasks' }),
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    fireEvent.click(within(card).getByRole('button', { name: 'About Your subscriptions' }));
+    expect(screen.getByRole('dialog', { name: 'About Your subscriptions' })).toHaveTextContent(
+      /encrypted/,
     );
-    expect(
-      screen.getByRole('dialog', { name: 'About Sign-ins kept for your tasks' }),
-    ).toHaveTextContent(/encrypted/);
     expect(within(card).getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
     fireEvent.click(
       within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),
@@ -107,5 +106,58 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     await act(async () => {});
     expect(listKeptSignIns).toHaveBeenCalledOnce();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('lists offered subscriptions with Sign in for keepable agents and Per-task sign-in for others', async () => {
+    vi.mocked(listKeptSignIns).mockResolvedValue([]);
+    render(
+      <KeptSignInsCard
+        config={
+          {
+            kept_sign_in_runtimes: ['grok'],
+            subscription_sources: [
+              {
+                id: 'sub_grok',
+                name: 'Grok',
+                agent: 'Grok Build',
+                models: ['grok-4.7'],
+                model_runtimes: { 'grok-4.7': ['grok'] },
+                model_efforts: {},
+              },
+              {
+                id: 'sub_claude-code',
+                name: 'Claude',
+                agent: 'Claude Code',
+                models: ['opus'],
+                model_runtimes: { opus: ['claude-code'] },
+                model_efforts: {},
+              },
+            ],
+          } as never
+        }
+      />,
+    );
+
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    expect(within(card).getByRole('button', { name: 'Sign in to Grok' })).toBeVisible();
+    expect(within(card).getByText('Per-task sign-in')).toBeVisible();
+  });
+
+  it('keeps showing the empty-kept status after forgetting the last sign-in triggers a reread', async () => {
+    vi.mocked(listKeptSignIns).mockResolvedValueOnce([codex]).mockResolvedValueOnce([]);
+    vi.mocked(forgetKeptSignIn).mockImplementation(async () => {
+      notifyKeptSignInsChanged();
+    });
+    render(<KeptSignInsCard />);
+
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    fireEvent.click(
+      within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),
+    );
+
+    await waitFor(() => expect(listKeptSignIns).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('region', { name: 'Your subscriptions' })).toHaveTextContent(
+      'No sign-ins are kept for your tasks now.',
+    );
   });
 });

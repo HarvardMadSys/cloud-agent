@@ -249,6 +249,59 @@ describe('standalone pinned section', () => {
     );
   });
 
+  it('moves the Projects heading with the projects when the pins come and go', async () => {
+    // jsdom lays nothing out: each element stands 30px further down for every row before it.
+    const property = (name: 'offsetTop' | 'offsetParent', get: (element: HTMLElement) => unknown) =>
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockImplementation(function (this: HTMLElement) {
+        return get(this) as never;
+      });
+    property(
+      'offsetParent',
+      (element) => element.parentElement?.closest('aside > div') ?? document.body,
+    );
+    property('offsetTop', (element) => {
+      const rows = [...document.querySelectorAll('aside h2, aside a, aside [data-flip-key]')];
+      return 30 * rows.filter((row) => row.compareDocumentPosition(element) & 4).length;
+    });
+    const slid = new Map<Element, unknown>();
+    const { animate } = Element.prototype;
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    Element.prototype.animate = function (frames) {
+      const [{ transform }] = frames as Keyframe[];
+      if (transform) slid.set(this, transform);
+      return { finished: new Promise(() => {}), cancel() {} } as unknown as Animation;
+    };
+    const movedWith = (row: HTMLElement) =>
+      slid.get([...slid.keys()].find((element) => element.contains(row))!);
+    const project = () => screen.getByTitle('owner/quiet');
+    const heading = () => screen.getByText('Projects');
+    let answer = () => {};
+    const listed = api.list.getMockImplementation()!;
+    api.list.mockImplementation(async (query: { pinned?: boolean }) => {
+      if (query.pinned) await new Promise<void>((resolve) => (answer = resolve));
+      return listed(query);
+    });
+    try {
+      render(<AgentsSidebar />);
+      await screen.findByRole('link', { name: /Regular task/ });
+      slid.clear();
+      await act(async () => answer());
+      await screen.findByText('Pinned');
+      expect(movedWith(project())).toMatch(/translateY\(-/);
+      expect(movedWith(heading())).toBe(movedWith(project()));
+
+      slid.clear();
+      chooseRowAction('Pinned quiet task', 'Unpin task');
+      await waitFor(() => expect(screen.queryByText('Pinned')).not.toBeInTheDocument());
+      await waitFor(() => expect(movedWith(project())).toMatch(/translateY\(\d/));
+      expect(movedWith(heading())).toBe(movedWith(project()));
+    } finally {
+      Element.prototype.animate = animate;
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('keeps pins separate in flat mode and searches each task once', async () => {
     localStorage.setItem(
       sidebarPreferencesKey('pins-user'),

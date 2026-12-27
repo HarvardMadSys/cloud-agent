@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
+from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     RETAINED_GROUP_SQL,
     lock_hosts_for_revocation,
@@ -171,7 +171,7 @@ class ComputeRepositoryBase:
                 dict(r)
                 for r in await conn.fetch(
                     f"""SELECT h.host,h.status,h.compute_node_id,
-                (h.slots_used+{environment_runs.env_runs_holding_slots("h.host")}) AS slots_used,h.last_heartbeat_at,h.broker_url AS sandbox_manager_url,h.drain_fence_active,
+                (h.slots_used+{slots_beside_turns("h.host")}) AS slots_used,h.last_heartbeat_at,h.broker_url AS sandbox_manager_url,h.drain_fence_active,
                 (SELECT count(*) FROM agent_sandboxes g
                  WHERE g.host=h.host AND {RETAINED_GROUP_SQL}) AS retained_groups
                 FROM agent_runner_hosts h JOIN agent_compute_nodes n ON n.id=h.compute_node_id

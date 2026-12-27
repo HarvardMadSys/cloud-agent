@@ -694,6 +694,72 @@ def test_version_stamp_degrades_without_failing_the_heartbeat(monkeypatch, failu
     assert stamp["runtime_versions"] == {}
 
 
+@pytest.mark.parametrize("failure", ["timeout", "refusal"])
+def test_a_failed_image_inspect_is_made_again_after_some_seconds(monkeypatch, failure):
+    clock, inspects, working = [1000.0], [], [False]
+
+    def run(argv, **_kwargs):
+        if argv[1:3] != ["image", "inspect"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        inspects.append(clock[0])
+        if working[0]:
+            return SimpleNamespace(returncode=0, stdout=_inspect_json(), stderr="")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(argv, 30)
+        return SimpleNamespace(returncode=1, stdout="", stderr="daemon is busy")
+
+    monkeypatch.setattr(sandbox_mod.subprocess, "run", run)
+    monkeypatch.setattr(sandbox_mod.time, "monotonic", lambda: clock[0])
+    backend = ContainerBackend(image="img:1")
+
+    assert backend.version_stamp(downloads="skip")["sandbox_image_digest"] == ""
+    working[0] = True
+    # Beats and claims that ask meanwhile do not each wait for Docker.
+    assert backend.image_menu() == {}
+    assert len(inspects) == 1
+    clock[0] += sandbox_mod.IMAGE_INSPECT_RETRY_S
+    assert backend.image_menu()["claude-code"] == ["1.2.3"]
+    stamp = backend.version_stamp(downloads="skip")
+    assert stamp["sandbox_image_digest"] == "registry.example/sandbox@sha256:pinned"
+    clock[0] += 3600
+    backend.version_stamp(downloads="skip")
+    assert len(inspects) == 2
+
+
+def test_a_beat_and_a_second_caller_make_no_inspect_of_their_own(tmp_path):
+    """A `docker image inspect` that hangs costs one wait, and the beats none."""
+    log, answer = tmp_path / "inspects", tmp_path / "answer"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f'#!/bin/sh\necho inspect >> "{log}"\n'
+        f'while [ ! -e "{answer}" ]; do sleep 0.02; done\nexit 1\n'
+    )
+    docker.chmod(0o755)
+    backend = ContainerBackend(image="img:1", docker_binary=str(docker))
+    stamps = []
+    callers = [
+        threading.Thread(target=lambda: stamps.append(backend.version_stamp(downloads="skip")))
+        for _ in range(2)
+    ]
+    for caller in callers:
+        caller.start()
+    deadline = time.monotonic() + 10
+    while not log.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    began = time.monotonic()
+    beat = backend.version_stamp(inspect=False)
+    assert time.monotonic() - began < 1
+    assert beat["sandbox_image_digest"] == ""
+
+    answer.touch()
+    for caller in callers:
+        caller.join(10)
+    assert [stamp["sandbox_image_digest"] for stamp in stamps] == ["", ""]
+    assert backend.version_stamp(inspect=False)["sandbox_image_digest"] == ""
+    assert log.read_text().splitlines() == ["inspect"]
+
+
 # ── Downloaded versions: answered at once, read again in the background ──
 
 

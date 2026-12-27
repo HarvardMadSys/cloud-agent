@@ -606,7 +606,7 @@ Compose: they name the stack rather than configure it.
 |---|---|
 | `AGENT_HOST_CREDENTIAL` | What `/v1/agent/host/register` returns. It authenticates and names this machine's heartbeats and claims; there is no shared claim credential. Removing the host revokes it. The runner normally reads the persisted file (`AGENT_HOST_CREDENTIAL_FILE`) instead. |
 | `AGENT_LEASE_TTL` | Attempt lease length. *Host bootstrap*: the admin **Turn lease** setting (for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. Default and range: [admin pages](#sandbox-settings-from-the-admin-pages). A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
-| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn. Reaching it fails and fences the turn; it has nothing to do with chat idleness or the sandbox lifecycle. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
+| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn. Reaching it interrupts and fails the turn; the chat goes on if the CLI ended the turn itself. It has nothing to do with chat idleness or the sandbox lifecycle. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
 | `AGENT_RUNNER_HOST` | Execution environment name redeemed by `AGENT_ENROLL_TOKEN` at first registration. After enrollment the credential decides the identity, and changing this value renames nothing; use `AGENT_PHYSICAL_HOST` to group environments for display. |
 
 ### Sandbox Manager, runtime and reporting
@@ -870,6 +870,7 @@ restart. Every file is optional:
 |---|---|
 | `terms.en.txt` | Terms of Service in English, plain UTF-8 text; blank lines separate paragraphs. |
 | `terms.zh-CN.txt` | The same in Simplified Chinese. `/terms` shows the reader's language, else English. |
+| `confirmations.yaml` | Statements a new account must confirm one by one, besides agreeing to the Terms. |
 | `site.yaml` | `source_url`, the GitHub link in About and in the footer, and `members`, the Team page. |
 
 Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and `AGENT_LOCAL_TERMS_TEXT`
@@ -885,6 +886,19 @@ members:
     roles:                               # optional, at most 10
       - {en: Professor, zh-CN: 教授}
       - Visiting scholar                 # one text for every language
+```
+
+`confirmations.yaml` is a list of at most 10 statements, each at most 1,000
+characters. The sign-up form shows
+each with its own box under the Terms, and the server refuses an email or phone
+sign-up that leaves one out. Signing in with another service asks only for the
+Terms, so the Terms must also say what the statements do.
+
+```yaml
+- id: age                                # lowercase letters, digits, - and _
+  label:
+    en: I confirm that I am at least 18 years old.
+    zh-CN: 我确认自己已年满 18 周岁。
 ```
 
 A label is either text or a mapping of `en` and `zh-CN` to text. URLs must be

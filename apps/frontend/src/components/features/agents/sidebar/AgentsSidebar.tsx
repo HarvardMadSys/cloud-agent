@@ -25,6 +25,7 @@ import { GettingStarted } from './GettingStarted';
 import { PaneResizer } from '../PaneResizer';
 import { useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
+import { taskList } from '../taskList';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarRefresh } from './useSidebarRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
@@ -126,6 +127,10 @@ export function AgentsSidebar({
     reload: reloadProjects,
   } = useAgentProjects(false, active);
   const projectModals = useSidebarProjectModals(reloadProjects);
+  useEffect(() => {
+    taskList.projects = projectsLoading || projectsError ? undefined : projects;
+    taskList.changed?.();
+  }, [projects, projectsLoading, projectsError]);
   const { refresh, refreshRef, reload, activityMoved } = useSidebarRefresh({
     active,
     userId,

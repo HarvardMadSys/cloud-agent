@@ -16,8 +16,12 @@ import { trajectoryEn } from './trajectory';
 import { teamsEn } from './teams';
 import { usageEn } from './usage';
 import { integrationsEn } from './integrations';
+import { repositoryCreateEn } from './repositoryCreate';
+import { guidedSignInEn } from './guidedSignIn';
+import { keptSignInsEn } from './keptSignIns';
 import { sshServersEn } from './sshServers';
 import { settingsEn } from './settings';
+import { skillLibraryEn } from './skillLibrary';
 import { modelConnectionsEn } from './modelConnections';
 import { modelSetupEn } from './modelSetup';
 import { nimboEn } from './nimbo';
@@ -26,6 +30,10 @@ import { environmentActionsEn } from './environmentActions';
 import { taskPageEn } from './taskPage';
 import { chatStepsEn } from './chatSteps';
 import { conversationActivityEn } from './conversationActivity';
+import { mcpSessionEn } from './mcpSession';
+import { mcpServersEn } from './mcpServers';
+import { mcpAddEn } from './mcpAdd';
+import { mcpServiceEn } from './mcpService';
 import { messageQueueEn } from './messageQueue';
 import { goalEn } from './goal';
 
@@ -55,8 +63,12 @@ export const en = {
   ...teamsEn,
   ...usageEn,
   ...integrationsEn,
+  ...repositoryCreateEn,
+  ...guidedSignInEn,
+  ...keptSignInsEn,
   ...sshServersEn,
   ...settingsEn,
+  ...skillLibraryEn,
   ...modelConnectionsEn,
   ...modelSetupEn,
   ...nimboEn,
@@ -65,6 +77,10 @@ export const en = {
   ...taskPageEn,
   ...chatStepsEn,
   ...conversationActivityEn,
+  ...mcpSessionEn,
+  ...mcpServersEn,
+  ...mcpAddEn,
+  ...mcpServiceEn,
   ...messageQueueEn,
   ...goalEn,
 } as const;

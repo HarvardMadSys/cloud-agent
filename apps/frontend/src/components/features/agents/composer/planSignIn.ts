@@ -3,14 +3,15 @@ import type { AgentConfigApi } from '@/lib/api/agents/config';
 import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { keepsSignIn, subscriptionSources } from './providedModels';
+import { subscribeKeptSignInsChanged } from './subscriptionSignInEvents';
 
 /**
- * Whether an owner is signed in to an agent's vendor before a task on their own plan starts. The
- * sign-in runs inside the task's sandbox, so a plan's model is never refused beforehand. `kept`:
- * the task starts signed in; `once`: this task asks, later ones start signed in; `each`: every task
- * asks; `unknown`: not read, or could not be.
+ * Whether an owner is signed in to an agent's vendor before a task on their own plan starts.
+ * `kept`: the task starts signed in; `once`: can sign in now or in a task's Terminal tab, and
+ * later tasks start signed in; `each`: every task signs in on its own (Claude Code / Antigravity);
+ * `unknown`: not read, or could not be.
  */
-type PlanSignIn = 'kept' | 'once' | 'each' | 'unknown';
+export type PlanSignIn = 'kept' | 'once' | 'each' | 'unknown';
 
 /** What a plan's label in the new-task Model list says on hover, by state. */
 export const PLAN_SIGN_IN_NOTE: Readonly<Record<PlanSignIn, TranslationKey>> = {
@@ -28,7 +29,7 @@ export const PLAN_SIGN_IN_HINT: Readonly<
   Record<PlanSignIn, { line: TranslationKey; about?: TranslationKey }>
 > = {
   kept: { line: 'subscription.modeSignedIn' },
-  once: { line: 'subscription.modeSignInFirstNamed', about: 'subscription.modeSignInOnce' },
+  once: { line: 'subscription.modeSignInOrAfterNamed', about: 'subscription.modeSignInOnce' },
   each: { line: 'subscription.modeSignInFirstNamed', about: 'subscription.modeSignInEach' },
   unknown: { line: 'subscription.modeSignInFirstNamed' },
 };
@@ -36,8 +37,8 @@ export const PLAN_SIGN_IN_HINT: Readonly<
 /** The state's short form, beside an agent and a plan's label; none while it is unknown. */
 export const PLAN_SIGN_IN_SHORT: Readonly<Record<PlanSignIn, TranslationKey | null>> = {
   kept: 'subscription.signedIn',
-  once: 'subscription.signInToUse',
-  each: 'subscription.signInToUse',
+  once: 'subscription.signInAction',
+  each: 'subscription.perTaskSignIn',
   unknown: null,
 };
 
@@ -52,7 +53,8 @@ function keptRuntimes(config: AgentConfigApi | null): string[] {
 // One read per config read: the composer's mode and model hooks both ask with the same config.
 const reads = new WeakMap<AgentConfigApi, Promise<ReadonlySet<string>>>();
 
-function keptRead(config: AgentConfigApi): Promise<ReadonlySet<string>> {
+function keptRead(config: AgentConfigApi, force = false): Promise<ReadonlySet<string>> {
+  if (force) reads.delete(config);
   let read = reads.get(config);
   if (!read) {
     read = listKeptSignIns().then((kept) => new Set(kept.map((entry) => entry.runtime)));
@@ -63,15 +65,22 @@ function keptRead(config: AgentConfigApi): Promise<ReadonlySet<string>> {
 
 /**
  * The agents whose sign-in is kept for the owner, or null until that is read or where it could not
- * be. A read for a newer config keeps showing the last answer until its own arrives.
+ * be. Refreshes live whenever a pre-task sign-in completes or a kept sign-in is forgotten.
  */
 export function useKeptSignIns(config: AgentConfigApi | null): ReadonlySet<string> | null {
   const [kept, setKept] = useState<ReadonlySet<string> | null>(null);
+  const [revision, setRevision] = useState(0);
   const asks = config !== null && keptRuntimes(config).length > 0;
+
+  useEffect(() => {
+    if (!asks) return;
+    return subscribeKeptSignInsChanged(() => setRevision((count) => count + 1));
+  }, [asks]);
+
   useEffect(() => {
     if (!config || !asks) return;
     let live = true;
-    keptRead(config).then(
+    keptRead(config, revision > 0).then(
       (runtimes) => {
         if (live) setKept(runtimes);
       },
@@ -82,7 +91,7 @@ export function useKeptSignIns(config: AgentConfigApi | null): ReadonlySet<strin
     return () => {
       live = false;
     };
-  }, [config, asks]);
+  }, [config, asks, revision]);
   return asks ? kept : null;
 }
 

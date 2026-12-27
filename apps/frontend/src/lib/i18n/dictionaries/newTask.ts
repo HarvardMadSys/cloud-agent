@@ -8,6 +8,7 @@ export const newTaskEn = {
   'composer.repositorySearch': 'Search repositories…',
   'composer.repositoryNoMatch': 'Nothing matches “{query}”.',
   'composer.repositoryMissing': 'A repository appears here once the GitHub App has access to it.',
+  'repositoryCreate.title': 'Create repository',
   'composer.repositoryCreate': 'Create on GitHub',
   'composer.repositoryConfigure': 'Configure repository access',
   'composer.repositoryRefresh': 'Refresh',

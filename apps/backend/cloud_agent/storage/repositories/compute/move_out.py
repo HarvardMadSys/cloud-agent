@@ -134,9 +134,7 @@ _DELETED_SANDBOXES_SQL = f"""
     )
 """
 
-_RECLAIMED_DETAIL = (
-    "not run because the server holding this conversation's sandbox was reclaimed by its provider"
-)
+_RECLAIMED_CAUSE = "the server holding this conversation's sandbox was reclaimed by its provider"
 
 
 def _deletion_request(row: Any) -> dict[str, Any]:
@@ -363,7 +361,7 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             for member in members:
                 await fail_unrunnable_follow_ups(
-                    conn, thread_id=member["thread_id"], detail=_RECLAIMED_DETAIL
+                    conn, thread_id=member["thread_id"], cause=_RECLAIMED_CAUSE
                 )
         return True
 

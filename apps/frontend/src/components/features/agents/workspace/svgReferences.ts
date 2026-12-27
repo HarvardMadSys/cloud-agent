@@ -68,7 +68,9 @@ function referencesOf(element: Element) {
   for (const name of element.getAttributeNames()) {
     const attribute = `${name}=${element.getAttribute(name)}`;
     size += attribute.length / (CHARACTERS_OF.get(name) ?? CHARACTERS);
-    if (!REFERENCE.test(attribute)) continue;
+    // What a link leads to is not drawn in it.
+    const leads = element.localName === 'a' && /^(?:xlink:)?href$/.test(name);
+    if (leads || !REFERENCE.test(attribute)) continue;
     for (const [, atEnd, ...names] of attribute.matchAll(NAMED)) {
       const id = nameIn(names.join('').trim());
       const named = element.ownerDocument.getElementById(id);

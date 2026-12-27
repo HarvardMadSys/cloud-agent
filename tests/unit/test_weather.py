@@ -262,7 +262,7 @@ class _Service:
             timer.callback()
 
 
-async def test_an_account_keeps_its_answer_for_fifteen_minutes() -> None:
+async def test_an_answer_is_kept_for_fifteen_minutes() -> None:
     service_ = _Service()
     assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
     await service_.advance(service.ANSWER_SECONDS - 1)
@@ -300,36 +300,25 @@ async def test_a_failure_is_no_weather_and_is_kept_for_a_minute(failure: Excepti
     assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
 
 
-async def test_an_account_learns_nothing_about_a_place_another_asked_for() -> None:
-    """With calls left it makes its own; with none left it gets none, whoever asked before."""
+async def test_accounts_in_one_place_share_an_answer_that_names_none_of_them() -> None:
     service_ = _Service()
-    assert await service_.reader.weather(PLACE, user_id="a") == SUNNY
-    assert await service_.reader.weather(PLACE, user_id="b") == SUNNY
-    assert service_.asked == [PLACE, PLACE]
+    for name in "abc":
+        assert await service_.reader.weather(PLACE, user_id=name) == SUNNY
+    assert service_.asked == [PLACE]
+    assert list(service_.reader._answers) == [PLACE]
 
+    # Only the one that caused the call has it counted.
     for north in range(service.CALLS_PER_ACCOUNT_HOUR - 1):
-        await service_.reader.weather((float(north), 0.0), user_id="b")
-    asked = len(service_.asked)
-    unasked = (80.0, 0.0)
-    assert [await service_.reader.weather(p, user_id="b") for p in (PLACE, unasked)] == [None, None]
-    assert len(service_.asked) == asked
+        assert await service_.reader.weather((float(north), 0.0), user_id="a") == SUNNY
+    assert await service_.reader.weather((80.0, 0.0), user_id="a") is None
+    assert await service_.reader.weather((80.0, 0.0), user_id="b") == SUNNY
 
 
-async def test_an_account_learns_nothing_from_a_call_another_has_running() -> None:
-    service_ = _Service()
-    service_.gate.clear()
-    both = [asyncio.create_task(service_.reader.weather(PLACE, user_id=name)) for name in "ab"]
-    await asyncio.sleep(0.01)
-    assert service_.asked == [PLACE, PLACE]
-    service_.gate.set()
-    assert await asyncio.gather(*both) == [SUNNY, SUNNY]
-
-
-async def test_one_accounts_requests_at_once_share_a_call_that_outlives_the_first() -> None:
+async def test_requests_at_once_share_a_call_that_outlives_the_first() -> None:
     service_ = _Service()
     service_.gate.clear()
     first, *others = [
-        asyncio.create_task(service_.reader.weather(PLACE, user_id="a")) for _ in range(3)
+        asyncio.create_task(service_.reader.weather(PLACE, user_id=name)) for name in "abc"
     ]
     await asyncio.sleep(0.01)
     first.cancel()
@@ -339,36 +328,6 @@ async def test_one_accounts_requests_at_once_share_a_call_that_outlives_the_firs
     assert await asyncio.gather(*others) == [SUNNY, SUNNY]
     assert first.cancelled()
     assert service_.asked == [PLACE]
-
-
-async def test_another_place_replaces_an_answer_and_its_timer() -> None:
-    service_ = _Service()
-    other = (1.0, 2.0)
-    for place in (PLACE, other, PLACE):
-        assert await service_.reader.weather(place, user_id="a") == SUNNY
-        await service_.advance(1)
-        assert [answer.place for answer in service_.reader._answers.values()] == [place]
-        # A timer left behind would remove the newer answer early.
-        assert len(service_.pending) == 1
-    assert service_.asked == [PLACE, other, PLACE]
-
-
-async def test_another_place_replaces_a_call_that_still_runs() -> None:
-    """The first request still gets its answer, which is kept no longer than that."""
-    service_ = _Service()
-    service_.gate.clear()
-    other = (1.0, 2.0)
-    first = asyncio.create_task(service_.reader.weather(PLACE, user_id="a"))
-    await asyncio.sleep(0.01)
-    second = asyncio.create_task(service_.reader.weather(other, user_id="a"))
-    await asyncio.sleep(0.01)
-    service_.gate.set()
-
-    assert await asyncio.gather(first, second) == [SUNNY, SUNNY]
-    await asyncio.sleep(0)
-    assert service_.asked == [PLACE, other]
-    assert [answer.place for answer in service_.reader._answers.values()] == [other]
-    assert len(service_.pending) == 1
 
 
 async def test_an_answer_dropped_for_room_while_its_call_runs_logs_nothing(
@@ -382,12 +341,12 @@ async def test_an_answer_dropped_for_room_while_its_call_runs_logs_nothing(
     await asyncio.sleep(0.01)
     second = asyncio.create_task(service_.reader.weather((1.0, 2.0), user_id="b"))
     await asyncio.sleep(0.01)
-    assert list(service_.reader._answers) == ["b"]
+    assert list(service_.reader._answers) == [(1.0, 2.0)]
     service_.gate.set()
 
     assert await asyncio.gather(first, second) == [SUNNY, SUNNY]
     await asyncio.sleep(0)
-    assert list(service_.reader._answers) == ["b"]
+    assert list(service_.reader._answers) == [(1.0, 2.0)]
     assert len(service_.pending) == 1
     assert not [r for r in caplog.records if r.name != "asyncio"]
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
@@ -399,7 +358,7 @@ async def test_one_account_can_cause_only_so_many_calls_an_hour() -> None:
     shown = [await service_.reader.weather(place, user_id="a") for place in places]
     assert shown == [SUNNY] * service.CALLS_PER_ACCOUNT_HOUR + [None]
 
-    # The account's last answer costs nothing, and another account has calls of its own.
+    # An answer in memory costs nothing, and another account has calls of its own.
     assert await service_.reader.weather(places[-2], user_id="a") == SUNNY
     assert await service_.reader.weather(places[-1], user_id="b") == SUNNY
     await service_.advance(3600)
@@ -416,9 +375,10 @@ async def test_the_process_makes_only_so_many_calls(
     service_ = _Service()
 
     async def ask(count: int) -> list[Weather | None]:
-        place = (0.0, service_.now % 100)
         return [
-            await service_.reader.weather(place, user_id=f"owner-{number}")
+            await service_.reader.weather(
+                (float(number), service_.now % 100), user_id=f"owner-{number}"
+            )
             for number in range(count)
         ]
 

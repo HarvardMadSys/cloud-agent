@@ -6,26 +6,28 @@ import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useSignedInAccount, useT } from '@/components/providers';
 import { McpAddDialog } from './McpAddDialog';
 import { mcpServers } from './keptMcpConnections';
 import {
   authorizeMcpConnection,
   disconnectMcpConnection,
   testMcpConnection,
-  validateMcpAuthorizationUrl,
   enableMcpOAuth,
   setMcpConnectionEnabled,
   type McpConnectionApi,
   type McpConnectionsApi,
 } from '@/lib/api/mcp';
 import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
-import { failureText } from '@/lib/utils/errors';
+import { serviceText } from '@/lib/i18n/mcpServiceText';
+import { validateMcpAuthorizationUrl } from '@/lib/mcpSignInUrl';
+import { failure, say, type TranslationKey, type Translator } from '@/lib/i18n/translate';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import { IconButton } from '@/components/ui/IconButton';
+import '@/lib/i18n/dictionaries/mcpServers';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -33,30 +35,39 @@ interface CapabilityCounts {
   prompt_count: number;
 }
 
-function capabilitySummary(counts: CapabilityCounts): string {
+/** Something the section says, worded as it is drawn so that it follows the language on screen. */
+type Said = (t: Translator) => string;
+
+function failed(cause: unknown, key: TranslationKey): Said {
+  return (t) => say(t, failure(cause, key));
+}
+
+function about(connection: McpConnectionApi, message: Said): Said {
+  return (t) => t('mcpServers.said', { name: connection.label, message: message(t) });
+}
+
+function capabilitySummary(t: Translator, counts: CapabilityCounts): string {
+  const { tool_count: tools, resource_count: resources, prompt_count: prompts } = counts;
   const parts: string[] = [];
-  if (counts.tool_count)
-    parts.push(`${counts.tool_count} ${counts.tool_count === 1 ? 'tool' : 'tools'}`);
-  if (counts.resource_count)
+  if (tools)
+    parts.push(t(tools === 1 ? 'mcpServers.toolsOne' : 'mcpServers.tools', { count: tools }));
+  if (resources)
     parts.push(
-      `${counts.resource_count} ${counts.resource_count === 1 ? 'resource' : 'resources'}`,
+      t(resources === 1 ? 'mcpServers.resourcesOne' : 'mcpServers.resources', { count: resources }),
     );
-  if (counts.prompt_count)
-    parts.push(`${counts.prompt_count} ${counts.prompt_count === 1 ? 'prompt' : 'prompts'}`);
-  return parts.join(' · ') || 'No tools discovered';
+  if (prompts)
+    parts.push(
+      t(prompts === 1 ? 'mcpServers.promptsOne' : 'mcpServers.prompts', { count: prompts }),
+    );
+  return parts.join(' · ') || t('mcpServers.noTools');
 }
 
-/** In the owner's words: never where it is placed. */
-function connectionKind(location: string): string {
-  return location === 'remote' ? 'Online service' : 'Program';
-}
-
-function cardSummary(connection: McpConnectionApi, active: boolean): string {
+function cardSummary(t: Translator, connection: McpConnectionApi, active: boolean): string {
   // Until a chat has run a program and listed its tools, it has no server name.
   const unused = connection.location === 'sandbox' && !connection.server_name;
-  if (active && !unused) return capabilitySummary(connection);
+  if (active && !unused) return capabilitySummary(t, connection);
   if (connection.location === 'sandbox') {
-    return `${connection.argv.join(' ')} · its tools appear once a chat has used it`;
+    return t('mcpServers.unusedProgram', { command: connection.argv.join(' ') });
   }
   return connection.url ?? connection.argv.join(' ');
 }
@@ -93,23 +104,33 @@ function ServerDetails({
   onSignIn: () => void;
   onDisconnect: () => void;
 }) {
+  const t = useT();
   return (
     <div id={id}>
       <Facts look="plain">
-        <Fact label={connection.transport === 'stdio' ? 'Command' : 'URL'}>
+        <Fact
+          label={t(
+            connection.transport === 'stdio' ? 'mcpServers.fact.command' : 'mcpServers.fact.url',
+          )}
+        >
           <span className="break-all font-mono">{connection.url ?? connection.argv.join(' ')}</span>
         </Fact>
-        <Fact label="Connection">{connectionKind(connection.location)}</Fact>
+        {/* In the owner's words: never where it is placed. */}
+        <Fact label={t('mcpServers.fact.connection')}>
+          {t(
+            connection.location === 'remote' ? 'mcpServers.fact.online' : 'mcpServers.fact.program',
+          )}
+        </Fact>
         {connection.server_name ? (
-          <Fact label="Server">
+          <Fact label={t('mcpServers.fact.server')}>
             {connection.server_name} {connection.server_version}
           </Fact>
         ) : null}
         {connection.protocol_version ? (
-          <Fact label="Protocol">{connection.protocol_version}</Fact>
+          <Fact label={t('mcpServers.fact.protocol')}>{connection.protocol_version}</Fact>
         ) : null}
         {connection.has_credential ? (
-          <Fact label="Credential stored">
+          <Fact label={t('mcpServers.fact.credential')}>
             {connection.account_label ?? connection.secret_hint}
           </Fact>
         ) : null}
@@ -125,7 +146,7 @@ function ServerDetails({
               }}
               className={`${QUIET} ui-button-held`}
             >
-              Sign in again
+              {t('mcpServers.signInAgain')}
             </button>
           ) : null}
           <button
@@ -136,7 +157,7 @@ function ServerDetails({
             }}
             className={`${QUIET} ui-button-held text-status-error`}
           >
-            Disconnect
+            {t('mcpServers.disconnect')}
           </button>
         </div>
       ) : null}
@@ -149,11 +170,12 @@ export function McpConnectionsSection({
 }: {
   authorizationResult?: McpAuthorizationResult;
 }) {
+  const t = useT();
   const account = useSignedInAccount();
   const [data, setData] = useState<McpConnectionsApi | null>(() => mcpServers.last(account));
   const [loading, setLoading] = useState(data === null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Said[]>([]);
+  const [notices, setNotices] = useState<Said[]>([]);
   const [busy, setBusy] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);
   const [clientIdFor, setClientIdFor] = useState<{
@@ -165,7 +187,7 @@ export function McpConnectionsSection({
   const [clientSecret, setClientSecret] = useState('');
   const [opened, setOpened] = useState<Set<number>>(new Set());
   const authorizationNoticeChecked = useRef(false);
-  const { confirm, confirmation } = useConfirm({ cancelLabel: 'Cancel', lang: 'en' });
+  const { confirm, confirmation } = useConfirm({ cancelLabel: t('mcpServers.cancel') });
 
   // Only the read sent last may land: one from before a change would undo it on screen.
   const latest = useRef(0);
@@ -182,8 +204,8 @@ export function McpConnectionsSection({
   const check = useCallback(
     async (connections: McpConnectionApi[]) => {
       setBusy(new Set(connections.map((connection) => connection.id)));
-      setError(null);
-      setNotice(null);
+      setErrors([]);
+      setNotices([]);
       try {
         const results = await Promise.allSettled(
           connections.map(async (connection) => {
@@ -192,38 +214,43 @@ export function McpConnectionsSection({
           }),
         );
         let authorizationNeeded: McpConnectionApi | null = null;
-        const failures: string[] = [];
-        const connected: string[] = [];
+        const failures: Said[] = [];
+        const connected: Said[] = [];
         for (let index = 0; index < results.length; index++) {
           const outcome = results[index];
           if (outcome.status === 'rejected') {
             failures.push(
-              `${connections[index].label}: ${failureText(outcome.reason, 'Could not connect. Try again.')}`,
+              about(connections[index], failed(outcome.reason, 'mcpServers.failed.connect')),
             );
-          } else if (outcome.value.result.ok) {
+            continue;
+          }
+          const { connection, result } = outcome.value;
+          const answered = about(connection, (t) => serviceText(t, result.message));
+          if (result.ok) {
             // A program starts with a chat, so only a chat can list its tools.
-            connected.push(
-              outcome.value.connection.location === 'sandbox'
-                ? `${outcome.value.connection.label}: ${outcome.value.result.message}`
-                : `${outcome.value.connection.label} connected. ${capabilitySummary(outcome.value.result)}.`,
-            );
+            const summary: Said = (t) =>
+              t('mcpServers.nowConnected', {
+                name: connection.label,
+                summary: capabilitySummary(t, result),
+              });
+            connected.push(connection.location === 'sandbox' ? answered : summary);
           } else {
             if (
               connections.length === 1 &&
-              outcome.value.connection.auth_kind === 'none' &&
-              outcome.value.result.error_kind === 'needs_authorization'
+              connection.auth_kind === 'none' &&
+              result.error_kind === 'needs_authorization'
             ) {
-              authorizationNeeded = outcome.value.connection;
+              authorizationNeeded = connection;
             }
-            failures.push(`${outcome.value.connection.label}: ${outcome.value.result.message}`);
+            failures.push(answered);
           }
         }
-        if (connected.length) setNotice(connected.join(' '));
-        if (failures.length) setError(failures.join(' '));
+        setNotices(connected);
+        setErrors(failures);
         await load();
         return authorizationNeeded;
       } catch (cause: unknown) {
-        setError(failureText(cause, 'Could not refresh your servers.'));
+        setErrors([failed(cause, 'mcpServers.failed.refresh')]);
       } finally {
         setBusy(new Set());
       }
@@ -238,7 +265,7 @@ export function McpConnectionsSection({
         if (cancelled || !authorizationResult || authorizationNoticeChecked.current) return;
         authorizationNoticeChecked.current = true;
         if (!authorizationResult.ok) {
-          setError(describeMcpAuthorizationFailure(authorizationResult.message));
+          setErrors([(t) => describeMcpAuthorizationFailure(t, authorizationResult.message)]);
           return;
         }
         const connection = response.connections.find(
@@ -247,7 +274,7 @@ export function McpConnectionsSection({
         if (connection) await check([connection]);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(failureText(cause, 'Could not load your servers.'));
+        if (!cancelled) setErrors([failed(cause, 'mcpServers.failed.load')]);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -263,8 +290,8 @@ export function McpConnectionsSection({
     suppliedClientSecret?: string,
   ) {
     setBusy(new Set([connection.id]));
-    setError(null);
-    setNotice(null);
+    setErrors([]);
+    setNotices([]);
     try {
       // The user chose Sign in after learning that this URL needs OAuth. Static-token connections
       // are not changed on their behalf.
@@ -290,11 +317,16 @@ export function McpConnectionsSection({
       } else {
         setClientIdFor(null);
         setClientSecret('');
-        setNotice(result.message || `${connection.label} signed in.`);
+        setNotices([
+          (t) =>
+            result.message
+              ? serviceText(t, result.message)
+              : t('mcpServers.signedIn', { name: connection.label }),
+        ]);
       }
       await load();
     } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not start sign-in.'));
+      setErrors([failed(cause, 'mcpServers.failed.signIn')]);
       // A successful auth-kind update may precede a failed discovery request: refresh its revision
       // so a retry does not use the stale one.
       await load().catch(() => undefined);
@@ -329,25 +361,25 @@ export function McpConnectionsSection({
 
   async function disconnect(connection: McpConnectionApi) {
     const yes = await confirm({
-      title: 'Disconnect MCP server',
+      title: t('mcpServers.disconnectTitle'),
       danger: true,
-      confirmLabel: 'Disconnect',
-      children: `Disconnect ${connection.label}? Agents can no longer use it, and its stored credential is cleared.`,
+      confirmLabel: t('mcpServers.disconnect'),
+      children: t('mcpServers.disconnectConfirm', { name: connection.label }),
     });
     if (!yes) return;
     setBusy(new Set([connection.id]));
-    setError(null);
-    setNotice(null);
+    setErrors([]);
+    setNotices([]);
     try {
       await disconnectMcpConnection(connection.id);
       if (clientIdFor?.id === connection.id) {
         setClientIdFor(null);
         setClientSecret('');
       }
-      setNotice(`${connection.label} disconnected.`);
+      setNotices([(t) => t('mcpServers.nowDisconnected', { name: connection.label })]);
       await load();
     } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not disconnect the server.'));
+      setErrors([failed(cause, 'mcpServers.failed.disconnect')]);
     } finally {
       setBusy(new Set());
     }
@@ -355,19 +387,18 @@ export function McpConnectionsSection({
 
   async function toggle(connection: McpConnectionApi) {
     setBusy(new Set([connection.id]));
-    setError(null);
-    setNotice(null);
+    setErrors([]);
+    setNotices([]);
     const enabled = connection.enabled === false;
     try {
       await setMcpConnectionEnabled(connection.id, enabled);
       await load();
-      setNotice(
-        enabled
-          ? `${connection.label} is enabled. Available tools will appear with your next message.`
-          : `${connection.label} is off in all conversations. Your connection is saved.`,
-      );
+      setNotices([
+        (t) =>
+          t(enabled ? 'mcpServers.enabled' : 'mcpServers.disabled', { name: connection.label }),
+      ]);
     } catch (cause: unknown) {
-      setError(failureText(cause, 'Could not update this server.'));
+      setErrors([failed(cause, 'mcpServers.failed.update')]);
     } finally {
       setBusy(new Set());
     }
@@ -375,12 +406,12 @@ export function McpConnectionsSection({
 
   const connections = data?.connections ?? [];
   return (
-    <div lang="en">
+    <div>
       {confirmation}
       <SettingsSection
         id="mcp-servers-heading"
-        title="MCP servers"
-        about="Enabled servers are available in every task. The agent calls their tools without asking."
+        title={t('mcpServers.title')}
+        about={t('mcpServers.about')}
         action={
           <button
             type="button"
@@ -388,54 +419,57 @@ export function McpConnectionsSection({
             onClick={() => setAdding(true)}
             className={BUTTON}
           >
-            Add server
+            {t('mcpServers.add')}
           </button>
         }
       >
-        {notice ? (
+        {notices.length ? (
           <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
-            {notice}
+            {notices.map((said) => said(t)).join(' ')}
           </p>
         ) : null}
-        {error ? (
+        {errors.length ? (
           <RetryNotice
             className="mt-3 text-[13px] leading-5"
-            message={error}
-            label="Refresh"
+            message={errors.map((said) => said(t)).join(' ')}
+            label={t('mcpServers.refresh')}
             busy={busy.size > 0}
             onRetry={() => {
-              setError(null);
+              setErrors([]);
               void load().catch((cause: unknown) =>
-                setError(failureText(cause, 'Could not load your servers.')),
+                setErrors([failed(cause, 'mcpServers.failed.load')]),
               );
             }}
           />
         ) : null}
         <SettingsGroup as="ul" rows={data ? connections.map((connection) => connection.id) : null}>
           {loading && !data ? (
-            <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
+            <SettingsRow
+              as="li"
+              description={<span role="status">{t('mcpServers.loading')}</span>}
+            />
           ) : null}
           {!loading && !connections.length ? (
-            <SettingsRow as="li" description="No MCP servers yet." />
+            <SettingsRow as="li" description={t('mcpServers.empty')} />
           ) : null}
           {connections.map((connection) => {
             const working = busy.has(connection.id);
             const signIn = needsSignIn(connection) && connection.auth_kind !== 'static';
             const enabled = connection.enabled !== false;
             const active = enabled && connection.status === 'active' && !signIn;
-            const state = working
-              ? 'Connecting…'
+            const state: TranslationKey = working
+              ? 'mcpServers.state.connecting'
               : !enabled
-                ? 'Off'
+                ? 'mcpServers.state.off'
                 : signIn
-                  ? 'Sign-in required'
+                  ? 'mcpServers.state.signIn'
                   : active
-                    ? 'Connected'
+                    ? 'mcpServers.state.connected'
                     : connection.status === 'disabled'
-                      ? 'Disconnected'
+                      ? 'mcpServers.state.disconnected'
                       : connection.status === 'draft'
-                        ? 'Ready to connect'
-                        : 'Connection failed';
+                        ? 'mcpServers.state.ready'
+                        : 'mcpServers.state.failed';
             const tone: StatusTone = working
               ? 'warning'
               : !enabled
@@ -457,10 +491,10 @@ export function McpConnectionsSection({
                 title={connection.label}
                 description={
                   <>
-                    <span className="block break-all">{cardSummary(connection, active)}</span>
+                    <span className="block break-all">{cardSummary(t, connection, active)}</span>
                     {connection.error_detail && !working ? (
                       <ErrorText as="span" className="block">
-                        {connection.error_detail}
+                        {serviceText(t, connection.error_detail)}
                       </ErrorText>
                     ) : null}
                   </>
@@ -478,22 +512,19 @@ export function McpConnectionsSection({
                           }}
                         >
                           <p className="break-words text-[13px] leading-5 text-secondary">
-                            {form.message}
+                            {serviceText(t, form.message)}
                           </p>
                           {form.redirectUri ? (
-                            <FormField
-                              label="Register this OAuth redirect URI with your provider"
-                              className="mt-3"
-                            >
+                            <FormField label={t('mcpServers.client.redirect')} className="mt-3">
                               <input
-                                aria-label="OAuth redirect URI"
+                                aria-label={t('mcpServers.client.redirectName')}
                                 readOnly
                                 value={form.redirectUri}
                                 className="ui-input w-full font-mono"
                               />
                             </FormField>
                           ) : null}
-                          <FormField label="OAuth client ID" className="mt-3">
+                          <FormField label={t('mcpServers.client.id')} className="mt-3">
                             <input
                               value={clientId}
                               autoComplete="off"
@@ -503,8 +534,8 @@ export function McpConnectionsSection({
                             />
                           </FormField>
                           <FormField
-                            label="OAuth client secret"
-                            hint="Required for Slack and Google Drive. Leave blank if your provider uses a public client."
+                            label={t('mcpServers.client.secret')}
+                            hint={t('mcpServers.client.secretHint')}
                             className="mt-3"
                           >
                             <input
@@ -522,7 +553,7 @@ export function McpConnectionsSection({
                             aria-disabled={busy.size > 0}
                             className={`mt-3 ${BUTTON} ui-button-held`}
                           >
-                            Continue
+                            {t('mcpServers.client.continue')}
                           </button>
                         </form>
                       ) : null}
@@ -539,7 +570,7 @@ export function McpConnectionsSection({
                   ) : undefined
                 }
               >
-                <StatusText tone={tone}>{state}</StatusText>
+                <StatusText tone={tone}>{t(state)}</StatusText>
                 {enabled && connection.status !== 'disabled' ? (
                   <button
                     type="button"
@@ -550,28 +581,30 @@ export function McpConnectionsSection({
                     }}
                     className={`${BUTTON} ui-button-held`}
                   >
-                    {working
-                      ? 'Connecting…'
-                      : signIn
-                        ? connection.template === 'github'
-                          ? 'Sign in with GitHub'
-                          : 'Sign in'
-                        : active
-                          ? 'Refresh tools'
-                          : 'Retry connection'}
+                    {t(
+                      working
+                        ? 'mcpServers.state.connecting'
+                        : signIn
+                          ? connection.template === 'github'
+                            ? 'mcpServers.signInGitHub'
+                            : 'mcpServers.signIn'
+                          : active
+                            ? 'mcpServers.refreshTools'
+                            : 'mcpServers.retry',
+                    )}
                   </button>
                 ) : null}
                 {connection.status !== 'disabled' ? (
                   <Switch
-                    aria-label={`Enable ${connection.label}`}
+                    aria-label={t('mcpServers.enable', { name: connection.label })}
                     checked={enabled}
                     busy={busy.size > 0}
                     onChange={() => void toggle(connection)}
                   />
                 ) : null}
                 <IconButton
-                  label={`Server details: ${connection.label}`}
-                  title="Server details"
+                  label={t('mcpServers.detailsOf', { name: connection.label })}
+                  title={t('mcpServers.details')}
                   aria-expanded={open}
                   aria-controls={open ? detailsId : undefined}
                   onClick={() =>

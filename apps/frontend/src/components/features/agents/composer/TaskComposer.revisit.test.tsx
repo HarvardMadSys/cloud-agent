@@ -23,8 +23,9 @@ import { listMcpConnections } from '@/lib/api/mcp';
 import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
+import { chooseIn } from '@/test/runSettings';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
 import { githubAccessUrl, leaveFor } from '../githubAccess';
@@ -191,6 +192,50 @@ describe('a second New task page', () => {
     const { answer } = await revisit();
     await answer(config({ default_model: 'model-b' }));
     expect(settings()).toHaveAccessibleDescription(expect.stringContaining('model-b'));
+  });
+
+  describe('with a model only Codex runs beside one only Claude Code does', () => {
+    const [connection] = offering(['model-a', 'model-b']).model_connections;
+    const runtimes = { 'model-a': ['claude-code'], 'model-b': ['codex'] };
+    const both = (default_model: string) =>
+      config({
+        runtimes: ['claude-code', 'codex'],
+        model_connections: [
+          { ...connection, model_runtimes: runtimes, model_efforts: undeclaredEfforts(runtimes) },
+        ],
+        default_model,
+      });
+    const shows = (...parts: string[]) => {
+      for (const part of parts) {
+        expect(settings()).toHaveAccessibleDescription(expect.stringContaining(part));
+      }
+      expect(settings()).not.toHaveAccessibleDescription(expect.stringContaining('unavailable'));
+    };
+
+    beforeEach(() => void vi.mocked(getAgentConfig).mockResolvedValue(both('model-a')));
+
+    it('moves to an agent that runs the default model of now', async () => {
+      const { answer } = await revisit();
+      shows('Claude Code', 'model-a');
+      await answer(both('model-b'));
+      shows('Codex', 'model-b');
+    });
+
+    it('keeps an agent the owner picked, though it cannot run the default model of now', async () => {
+      const { answer } = await revisit();
+      chooseIn('Agent', 'Codex');
+      chooseIn('Agent', 'Claude Code');
+      await answer(both('model-b'));
+      expect(settings()).toHaveAccessibleDescription(expect.stringContaining('Claude Code'));
+      expect(settings()).toHaveAccessibleDescription(expect.stringContaining('unavailable'));
+    });
+
+    it('keeps the agent of a model picked before the answer', async () => {
+      const { answer } = await revisit();
+      chooseIn('Model', 'model-a');
+      await answer(both('model-b'));
+      shows('Claude Code', 'model-a');
+    });
   });
 
   it('says so when the project it opened for is gone', async () => {

@@ -30,6 +30,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_ENVIRONMENT_SNAPSHOT_LABEL,
     CHAT_NAMESPACE_LABEL,
     RetainedChatLost,
+    SandboxNotRunning,
 )
 from cloud_agent_host.container.docker_engine import run_docker
 from cloud_agent_host.container.sandbox import SandboxError
@@ -232,7 +233,7 @@ class ExactContainer:
         """Inspect the container under ``spec``'s name and require exactly its identity."""
         current = self.inspect(spec.container_name)
         if current is None:
-            raise SandboxError("chat sandbox is missing")
+            raise SandboxNotRunning("chat sandbox is missing")
         self.verify_identity(current, spec)
         return current
 
@@ -338,7 +339,7 @@ class ExactContainer:
             else self.require(spec)
         )
         if not_running is not None and not current.running:
-            raise SandboxError(not_running)
+            raise SandboxNotRunning(not_running)
         return current, None
 
     def checked_exec(
@@ -359,5 +360,5 @@ class ExactContainer:
             if current.container_id != proven.container_id:
                 raise RetainedChatLost("chat sandbox container identity changed")
             if not current.running:
-                raise SandboxError(not_running)
+                raise SandboxNotRunning(not_running)
         return result

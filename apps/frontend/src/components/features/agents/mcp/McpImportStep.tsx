@@ -12,38 +12,51 @@ import {
   type McpConnectionApi,
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
-import { failureText } from '@/lib/utils/errors';
+import { useT } from '@/components/providers';
+import { failure, say, type Translator } from '@/lib/i18n/translate';
+import { serviceText } from '@/lib/i18n/mcpServiceText';
+import { noAnswer, ownWords, Refusal } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Callout } from '@/components/ui/Callout';
+import '@/lib/i18n/dictionaries/mcpAdd';
+import '@/lib/i18n/dictionaries/mcpServers';
+
+/** What the service puts where a pasted secret has no value. */
+const NOT_PROVIDED = '(not provided)';
 
 /** A blank name shows as its card does once added. */
-function shownName(name: string): string {
-  return name || 'MCP server';
+function shownName(t: Translator, name: string): string {
+  return name || t('mcpAdd.json.unnamed');
 }
 
 function DraftBody({ draft }: { draft: McpImportDraftApi }) {
+  const t = useT();
   return (
     <Facts look="inline" className="mt-2 flex-col text-xs">
-      <Fact label={draft.argv.length ? 'Command' : 'Address'}>
+      <Fact label={t(draft.argv.length ? 'mcpServers.fact.command' : 'mcpAdd.json.address')}>
         <span className="font-mono">
-          {draft.argv.length ? draft.argv.join(' ') : (draft.url ?? 'none')}
+          {draft.argv.length ? draft.argv.join(' ') : (draft.url ?? t('mcpAdd.json.none'))}
         </span>
       </Fact>
       {draft.env_names.length ? (
-        <Fact label="Environment">{draft.env_names.join(', ')}</Fact>
+        <Fact label={t('mcpAdd.json.environment')}>{draft.env_names.join(', ')}</Fact>
       ) : null}
-      {draft.headers.length ? <Fact label="Headers">{draft.headers.join(', ')}</Fact> : null}
+      {draft.headers.length ? (
+        <Fact label={t('mcpAdd.json.headers')}>{draft.headers.join(', ')}</Fact>
+      ) : null}
       {draft.secrets.map((secret) => (
-        <Fact key={`${secret.target}:${secret.name}`} label="Secret">
+        <Fact key={`${secret.target}:${secret.name}`} label={t('mcpAdd.json.secret')}>
           <span className="font-mono">
-            {secret.name} → {secret.target} = {secret.value}
+            {secret.name} → {secret.target} = {serviceText(t, secret.value)}
           </span>
         </Fact>
       ))}
-      {draft.paths.length ? <Fact label="Paths">{draft.paths.join(', ')}</Fact> : null}
+      {draft.paths.length ? (
+        <Fact label={t('mcpAdd.json.paths')}>{draft.paths.join(', ')}</Fact>
+      ) : null}
       {draft.package ? (
-        <Fact label="Package">
+        <Fact label={t('mcpAdd.json.package')}>
           {draft.package.runner} · {draft.package.ecosystem}
         </Fact>
       ) : null}
@@ -81,6 +94,7 @@ export function McpImportStep({
   onBusyChange?: (busy: boolean) => void;
   initialText?: string;
 }) {
+  const t = useT();
   const inputId = useId();
   const [text, setText] = useState(initialText);
   const [preview, setPreview] = useState<McpImportPreviewApi | null>(null);
@@ -94,7 +108,7 @@ export function McpImportStep({
     run,
     fail,
     clear,
-  } = useAction((cause) => failureText(cause, 'Could not save this configuration.'));
+  } = useAction((cause) => say(t, failure(cause, 'mcpAdd.json.saveFailed')));
 
   useEffect(() => {
     if (!text.trim()) return;
@@ -110,7 +124,9 @@ export function McpImportStep({
           );
         })
         .catch((cause: unknown) => {
-          if (!cancelled) fail(new Error(failureText(cause, 'Could not read this configuration.')));
+          if (cancelled) return;
+          const wordless = ownWords(cause) === null && !noAnswer(cause);
+          fail(wordless ? new Refusal('mcpAdd.json.readFailed') : cause);
         })
         .finally(() => {
           if (!cancelled) setChecking(false);
@@ -134,19 +150,23 @@ export function McpImportStep({
   const missingSecrets =
     preview?.drafts.flatMap((draft) =>
       draft.secrets
-        .filter((secret) => secret.value === '(not provided)')
+        .filter((secret) => secret.value === NOT_PROVIDED)
         .map((secret) => ({ server: draft.label, name: secret.name })),
     ) ?? [];
+  const count = preview?.drafts.length ?? 0;
+  const one = count === 1;
+
+  function rejection({ name, reason }: { name: string; reason: string }): string {
+    return t('mcpServers.said', { name: shownName(t, name), message: reason });
+  }
 
   async function save() {
     onBusyChange?.(true);
     try {
       const result = await saveMcpImport(text, locations, secrets);
       if (!result.saved.length) {
-        throw new Error(
-          result.rejected.map((entry) => `${shownName(entry.name)}: ${entry.reason}`).join(' ') ||
-            'No servers were added.',
-        );
+        if (!result.rejected.length) throw new Refusal('mcpAdd.json.noneAdded');
+        throw new Error(result.rejected.map(rejection).join(' '));
       }
       onAdded(result.saved);
     } finally {
@@ -168,7 +188,7 @@ export function McpImportStep({
               onClick={() => edit(EXAMPLES.remote)}
               className="hover:text-gray-900 dark:hover:text-gray-100"
             >
-              URL example
+              {t('mcpAdd.json.urlExample')}
             </button>
             <button
               type="button"
@@ -176,13 +196,13 @@ export function McpImportStep({
               onClick={() => edit(EXAMPLES.command)}
               className="hover:text-gray-900 dark:hover:text-gray-100"
             >
-              Command example
+              {t('mcpAdd.json.commandExample')}
             </button>
           </div>
         </div>
         <textarea
           id={inputId}
-          aria-label="MCP configuration"
+          aria-label={t('mcpAdd.json.configuration')}
           value={text}
           onChange={(event) => edit(event.target.value)}
           rows={11}
@@ -194,9 +214,9 @@ export function McpImportStep({
           className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
         />
       </div>
-      <p className="mt-2 text-xs text-secondary">JSON or TOML, with one or more servers.</p>
+      <p className="mt-2 text-xs text-secondary">{t('mcpAdd.json.formats')}</p>
       {checking ? (
-        <LoadingLine className="mt-3 text-xs">Checking configuration…</LoadingLine>
+        <LoadingLine className="mt-3 text-xs">{t('mcpAdd.json.checking')}</LoadingLine>
       ) : null}
       {error ? (
         <ErrorText role="alert" className="mt-3 text-sm">
@@ -206,7 +226,7 @@ export function McpImportStep({
       {preview ? (
         <div className="mt-4">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-            {preview.drafts.length} {preview.drafts.length === 1 ? 'server' : 'servers'} found
+            {t(one ? 'mcpAdd.json.foundOne' : 'mcpAdd.json.found', { count })}
           </p>
           {preview.drafts.map((draft) => (
             <div
@@ -214,7 +234,7 @@ export function McpImportStep({
               className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
             >
               <p className="break-words text-sm font-medium text-gray-900 dark:text-gray-100">
-                {shownName(draft.label)}
+                {shownName(t, draft.label)}
               </p>
               <DraftBody draft={draft} />
               {draft.warnings.map((warning) => (
@@ -227,7 +247,7 @@ export function McpImportStep({
           {missingSecrets.map(({ server, name }) => (
             <FormField
               key={JSON.stringify([server, name])}
-              label={`${shownName(server)} · Value for ${name}`}
+              label={t('mcpAdd.json.valueFor', { server: shownName(t, server), name })}
               className="mt-3"
             >
               <input
@@ -247,11 +267,11 @@ export function McpImportStep({
           ))}
           {preview.rejected.length ? (
             <Callout role="alert" className="mt-3 text-xs">
-              <p className="font-medium">These entries will not be added</p>
+              <p className="font-medium">{t('mcpAdd.json.rejected')}</p>
               {/* Trimmed names may repeat. */}
               {preview.rejected.map((entry, index) => (
                 <p key={index} className="mt-1 break-words">
-                  {shownName(entry.name)}: {entry.reason}
+                  {rejection(entry)}
                 </p>
               ))}
             </Callout>
@@ -268,8 +288,8 @@ export function McpImportStep({
             className="ui-button ui-button-primary ui-button-held mt-4"
           >
             {saving
-              ? 'Adding servers…'
-              : `Add ${preview.drafts.length} ${preview.drafts.length === 1 ? 'server' : 'servers'}`}
+              ? t('mcpAdd.json.adding')
+              : t(one ? 'mcpAdd.json.addOne' : 'mcpAdd.json.add', { count })}
           </button>
         </div>
       ) : null}

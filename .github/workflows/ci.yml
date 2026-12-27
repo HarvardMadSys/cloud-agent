@@ -294,7 +294,7 @@ jobs:
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -386,7 +386,7 @@ jobs:
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -398,6 +398,15 @@ jobs:
 
       - name: Sync dependencies
         run: uv sync --locked
+
+      # Some tests run the product's JavaScript and TypeScript. They need no
+      # package, so nothing is cached. The pool's machines have no Node of
+      # their own; a hosted VM's may be another version.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
 
       # Four workers split the files between processes, so a file that passes
       # only because another ran first fails here.
@@ -417,7 +426,7 @@ jobs:
             mapfile -t paths <<< "${files}"
           fi
           export REPOSITORY_READS_DIR="${RUNNER_TEMP}/repository-reads"
-          uv run pytest "${record[@]}" -n 4 --dist loadfile -q -m "not external and not dbtest" "${paths[@]}"
+          uv run pytest "${record[@]}" -n 4 --dist loadfile -q -m "not external and not dbtest" --junitxml="${RUNNER_TEMP}/unit.xml" "${paths[@]}"
 
       # After the whole tier: every test file that read docs/ or
       # apps/frontend/ has to be among the ones the step above runs alone
@@ -425,6 +434,17 @@ jobs:
       - name: Every test that reads docs or the web app is selected for them
         if: needs.changes.outputs.pytest != 'readers'
         run: uv run python scripts/ci_affected.py readers-check "${RUNNER_TEMP}/repository-reads"
+
+      # A tool this job lacks would leave its tests skipped with nobody
+      # noticing. Runners are not root, have no Chromium and refuse nftables in
+      # a network namespace; any other reason to skip fails the job.
+      - name: Every other test actually ran
+        run: >-
+          uv run python scripts/ci_tests_ran.py
+          --accept "needs root"
+          --accept "needs a local Chromium"
+          --accept "gives no nftables"
+          "${RUNNER_TEMP}/unit.xml"
 
   # The checks that need a real Docker, systemd or the sandbox's own CLI, beside
   # pytest and once per commit. Only when `backend` changed: they read no docs
@@ -448,7 +468,7 @@ jobs:
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -543,7 +563,7 @@ jobs:
       # doubles cannot catch. Inference is a loopback fixture, so no API key and
       # no cost.
       - name: Set up Node for native CLI regression
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -647,7 +667,7 @@ jobs:
           } >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -773,7 +793,7 @@ jobs:
 
       - name: Set up Node
         id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Each pool runner has a cache path, and so an entry, of its own: a
@@ -987,7 +1007,7 @@ jobs:
 
       - name: Set up Node
         id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Each pool runner has a cache path, and so an entry, of its own: a
@@ -1349,7 +1369,7 @@ jobs:
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -1585,7 +1605,7 @@ jobs:
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -1665,7 +1685,7 @@ jobs:
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -1950,7 +1970,7 @@ jobs:
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true

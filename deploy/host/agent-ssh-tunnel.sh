@@ -72,6 +72,8 @@ printf '[agent-ssh-tunnel] %s -> %s:%s via %s\n' \
 # ExitOnForwardFailure: otherwise ssh stays up having bound nothing. Exiting
 # lets the restart policy supervise, the reverse forward included. It cannot see
 # a wrong GatewayPorts, which sshd reports as success.
+# ConnectTimeout covers the connection and the handshake, where ServerAlive*
+# does not count yet: a far sshd that accepts and never answers must end ssh too.
 set -- -N \
     -i /tmp/tunnel-key \
     -p "$SSH_PORT" \
@@ -80,6 +82,7 @@ set -- -N \
     -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$KNOWN_HOSTS" \
     -o ExitOnForwardFailure=yes \
+    -o ConnectTimeout=20 \
     -o ServerAliveInterval=15 \
     -o ServerAliveCountMax=3 \
     -o TCPKeepAlive=yes \

@@ -122,6 +122,11 @@ export function isReconnecting(): boolean {
   return reconnecting;
 }
 
+/** Whether a read got no answer and none has since: `isReconnecting` follows after `QUIET_MS`. */
+export function readsUnanswered(): boolean {
+  return since !== null;
+}
+
 export function onReconnectingChanged(listener: () => void): () => void {
   reconnectingListeners.add(listener);
   return () => reconnectingListeners.delete(listener);

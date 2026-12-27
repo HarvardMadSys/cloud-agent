@@ -221,7 +221,7 @@ check fails, or 200 when none does:
 | `failed` contains | Meaning |
 | --- | --- |
 | `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
-| `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, or crashed more than once in a row and has not yet run for five minutes since. |
+| `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, crashed more than once in a row and has not yet run for five minutes since, or runs without a successful pass for longer than [its limit](#loops-that-run-and-fail). |
 | `execution` | The sandbox manager credential or the host and worker signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names which, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
 
 ```json
@@ -232,9 +232,15 @@ Point external monitoring at it, and alert after a few failures in a row: a
 restarting loop or a busy pool can fail one check. Through the edge its path is
 `/api/readyz`. It needs no credential, names only the check, and asks the
 database at most once a second however many callers there are. The log event
-`agent_not_ready` names the loops. A single crash fails the check only until the loop restarts, a
-second later. Do not restart the API when it fails: a
-restart does not repair a database, and a crashed loop is restarted without it.
+`agent_not_ready` names the loops, `stopped_loops` or `failing_loops`. A single
+crash fails the check only until the loop restarts, a second later.
+
+Use `/readyz` to tell a person. Do not restart the API when it fails: a restart
+does not repair a database or a failing loop, and a crashed loop is restarted
+without it. Do not let a load balancer stop sending requests on it either: open
+chats, sign-in and the hosts' reports are still served while a background loop
+fails. Nothing in this repository's deployment does either. The edge routes
+without asking, and Compose has no health check on the control plane.
 `deploy.sh` waits on `/healthz`: the API does not start without its database,
 and the first answer after a start comes before the loops have done a pass.
 
@@ -246,6 +252,33 @@ five minutes before it crashed starts again at 1 second. Each crash is logged as
 the event `background_loop_failed` with the loop's name in `details`, and never
 the error. Each process sends it for a loop at most once per alert reminder
 interval. A loop that keeps crashing needs its cause fixed: read the traceback.
+
+### Loops that run and fail
+
+Most loops log a failed pass and go on, so they never crash. Each therefore
+records when a pass last ended without a failure, and the metric
+`cloud_agent_background_loop_last_success_timestamp_seconds` reports it. The
+three loops that `/readyz` checks may run this long without a successful pass:
+
+| Loop | One pass every | Limit |
+| --- | --- | --- |
+| `settings_task` | 5 seconds | 5 minutes |
+| `reaper_task` | 30 seconds | 10 minutes |
+| `account_access_task` | 30 seconds | 10 minutes |
+
+A pass of the reaper is five steps, and counts as successful when none of them
+failed. A single attempt or account that cannot be handled is logged and does
+not fail the pass. The time starts when the process does, so one that has just
+started is ready. Time in which the process did not run, such as while its
+virtual machine was paused, does not count.
+
+One read of the settings ends after 30 seconds and one step of the reaper after
+60, so a slow database can delay these loops and not stop them. When the
+database machine disappears without closing its connections, the API process and
+the relays replace a quiet connection after about a minute without an answer,
+and the one of a pass that ran out of time within 10 seconds. A statement that
+never reached the database, in work without a time limit, waits until the kernel
+gives up, on Linux up to about 15 minutes.
 
 ## Metrics
 
@@ -315,6 +348,7 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_db_pool_acquire_wait_seconds` | Histogram: how long callers waited for a connection. |
 | `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
 | `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
+| `cloud_agent_background_loop_last_success_timestamp_seconds{loop}` | When a pass of the loop last ended without a failure, in seconds since 1970, or when the loop was first started if none has. |
 | `cloud_agent_github_relay_certificate_end_timestamp_seconds` | When the certificate that the GitHub relay serves ends, in seconds since 1970. Only that relay has it. |
 
 The queue, turn and Host values come from one database read, at most every 10
@@ -334,8 +368,8 @@ queue monitor reports that one as `queued_without_host`
 ([above](#detection-after-deployment)), so set its webhook as well.
 
 The loop values list only the loops the API process started, and need no
-database. A loop that logs a failed pass and goes on counts as running. The
-listener opens when the API has finished starting and closes before the loops
+database. A loop that logs a failed pass and goes on counts as running, and only
+the time of its last success shows the failures. The listener opens when the API has finished starting and closes before the loops
 stop, so a scrape during a restart fails instead of showing loops as down. The
 relays run a few loops of their own, which no metric reports: a crash of one is
 in the relay's log and goes to the alert webhook.
@@ -388,6 +422,12 @@ Before you rely on the alerts:
    least 100 uses of a connection in ten minutes, and background work counts.
 4. Keep a check that runs on another machine. Prometheus cannot report that its
    own machine is down.
+
+`CloudAgentBackgroundLoopFailing` fires when a loop has run for 15 minutes
+without a successful pass. It leaves out three loops: `mcp_catalog_task` and
+`agent_memory_task`, which work once an hour, and `account_broadcast_task`, whose
+pass can take an hour when an administrator writes to many accounts. The
+dashboard shows those too.
 
 `CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
 no new turns, so it can stay silent while one drains.

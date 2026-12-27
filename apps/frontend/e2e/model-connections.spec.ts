@@ -190,7 +190,7 @@ test('the Models page asks for everything at once, and shows the last lists at o
   const menu = page.getByRole('navigation', { name: 'Settings' });
   const card = page.getByRole('article', { name: 'Fixture provider' });
   const offer = page.getByRole('button', { name: 'Add kept-model' });
-  const signIns = page.getByRole('region', { name: 'Sign-ins kept for your tasks' });
+  const signIns = page.getByRole('region', { name: 'Your subscriptions' });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1084, height: 685 });

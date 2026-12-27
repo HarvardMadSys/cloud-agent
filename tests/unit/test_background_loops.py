@@ -17,6 +17,7 @@ from cloud_agent.bootstrap.background_loops import (
     HEALTHY_AFTER_S,
     RESTART_LONGEST_S,
     BackgroundLoops,
+    RunningTime,
 )
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, Readiness
 from cloud_agent.metrics.background_loops import BackgroundLoopMetrics
@@ -100,7 +101,11 @@ class _Bench:
         self.delivery_error: Exception | None = None
         self.app = FastAPI()
         self.loops = self.app.state.background_loops = BackgroundLoops(
-            alert=self._deliver, clock=self.clock, call_later=self.clock.call_later
+            alert=self._deliver,
+            clock=self.clock,
+            call_later=self.clock.call_later,
+            # Stands still: how long a loop has not succeeded is test_loop_passes.py's subject.
+            running_time=RunningTime(_Clock()),
         )
 
     async def _deliver(self, event: str, details: dict[str, str]) -> None:

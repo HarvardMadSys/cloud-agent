@@ -12,6 +12,8 @@ export const termsReaderZhCN: Record<keyof typeof termsReaderEn, string> = {
   'terms.noneConsent': '创建账号仍需同意服务条款。',
   'terms.scrollHint': '请阅读至条款末尾，然后才能同意。',
   'terms.reachedEnd': '你已阅读至条款末尾。',
+  'terms.confirmTitle': '请逐项确认',
+  'terms.confirmHint': '请逐项确认，然后才能同意。',
   'terms.agreeButton': '同意',
   'terms.disagreeButton': '不同意',
   'terms.close': '关闭',

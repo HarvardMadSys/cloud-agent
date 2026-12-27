@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxStatus
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_preparation import prepared_in
 from cloud_agent_shared.environment import BoundEnvironment
 
@@ -174,3 +176,91 @@ def test_environment_preparation_reads_docker_outside_the_supervisor_lock(monkey
     assert outcome == {"value": {"binding_id": "binding-1", **ready}}
     assert "error" not in status_outcome
     assert locked_inspections == []
+
+
+def _held_inspections(manager, monkeypatch, name: str):
+    """Docker, whose first inspection of ``name`` shows it as it is now, but only once allowed."""
+    asked, allowed = threading.Event(), threading.Event()
+    inspections: list[str] = []
+    inspect = manager.inspect
+
+    def held(asked_for):
+        inspections.append(asked_for)
+        shown = inspect(asked_for)
+        if asked_for == name and not asked.is_set():
+            asked.set()
+            assert allowed.wait(_HELD_S)
+        return shown
+
+    monkeypatch.setattr(manager, "inspect", held)
+    return asked, allowed, inspections
+
+
+def test_a_container_docker_gives_no_answer_for_holds_up_only_its_own_readers(
+    tmp_path, monkeypatch
+):
+    manager, _supervisor, _lease, preparer = _booted(tmp_path, _installed(boot_id="boot-two"))
+    name = _spec().container_name
+    other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
+    manager.items[other.container_name] = replace(
+        manager.items[name], container_id="container-other"
+    )
+    asked, allowed, inspections = _held_inspections(manager, monkeypatch, name)
+
+    def read(spec):
+        return preparer.status(SimpleNamespace(manager=manager, spec=spec), "bound")
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        try:
+            readers = [pool.submit(read, _spec())]
+            assert asked.wait(_UNBLOCKED_S)
+            readers += [pool.submit(read, _spec()) for _ in range(3)]
+            # A turn with an environment reads the same status before it starts.
+            assert pool.submit(read, other).result(timeout=_UNBLOCKED_S) == {"ready": False}
+            assert not any(reader.done() for reader in readers)
+        finally:
+            allowed.set()
+        assert [reader.result(timeout=_UNBLOCKED_S)["ready"] for reader in readers] == [True] * 4
+
+    assert inspections == [name, other.container_name]
+
+
+def test_a_late_answer_does_not_replace_what_a_preparation_saw_after_it_was_asked(
+    tmp_path, monkeypatch
+):
+    manager, _supervisor, _lease, preparer = _booted(tmp_path, _installed())
+    name = _spec().container_name
+    backend = SimpleNamespace(manager=manager, spec=_spec())
+    manager.items[name] = replace(manager.items[name], started_at="boot-one")
+    asked, allowed, _inspections = _held_inspections(manager, monkeypatch, name)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            reader = pool.submit(preparer.status, backend, "bound")
+            assert asked.wait(_UNBLOCKED_S)
+            manager.items[name] = replace(manager.items[name], started_at="boot-two")
+            preparer.prepare(backend, BoundEnvironment(binding_id="bound", setup_script="install"))
+        finally:
+            allowed.set()
+        answer = reader.result(timeout=_UNBLOCKED_S)
+
+    assert (answer["boot_id"], answer["ready"]) == ("boot-two", True)
+    assert preparer.status(backend, "bound")["ready"] is True
+
+
+def test_a_failed_inspection_is_told_to_its_readers_and_asked_again(tmp_path):
+    manager, _supervisor, _lease, preparer = _booted(tmp_path, _installed(boot_id="boot-two"))
+    backend = SimpleNamespace(manager=manager, spec=_spec())
+    inspect = manager.inspect
+    manager.inspect = _raises(SandboxError("docker command timed out"))
+    with pytest.raises(SandboxError, match="timed out"):
+        preparer.status(backend, "bound")
+    manager.inspect = inspect
+
+    assert preparer.status(backend, "bound")["ready"] is True
+
+
+def _raises(error: Exception):
+    def call(*_args, **_kwargs):
+        raise error
+
+    return call

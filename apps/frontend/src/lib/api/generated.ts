@@ -40,19 +40,23 @@ export interface ApiSchemas {
     teams?: ApiSchemas['AccountTeam'][] | null;
     waitlist: ApiSchemas['WaitlistEntry'];
   };
-  /** How an account signs in. ``label`` is its email, else login name, else phone. */
+  /**
+   * How an account signs in. ``label`` is its email, else login name, else phone.
+   *
+   * The session answers leave out a field with no value, so each of those has a default.
+   */
   AccountIdentity: {
-    email: string | null;
+    email?: string | null;
     email_verified: boolean;
     has_password: boolean;
     identity_verified: boolean;
     label: string;
     locale?: string | null;
     locale_chosen_at?: string | null;
-    login_name: string | null;
-    phone: string | null;
+    login_name?: string | null;
+    phone?: string | null;
     provider_linked?: boolean;
-    user_name: string | null;
+    user_name?: string | null;
   };
   /** What ending the account's access, or erasing it, would reach now; it changes nothing. */
   AccountImpactResponse: {
@@ -844,7 +848,9 @@ export interface ApiSchemas {
     skill_limits?: ApiSchemas['SkillLimits'];
     /** Agents an owner may run on their own vendor subscription. */
     subscription_sources?: ApiSchemas['SubscriptionModelSource'][];
-    /** Whether `POST /v1/agent/weather` may have weather for the mascot to show. */
+    /** Whether the web app offers to open a workspace in VS Code. */
+    vscode_enabled?: boolean;
+    /** Whether `GET /v1/agent/weather` may have weather for the mascot to show. */
     weather_enabled?: boolean;
   };
   /** One conversation, with its canonical title and latest run. */
@@ -1805,6 +1811,7 @@ export interface ApiSchemas {
     require_email_verification?: boolean;
     setup_required?: boolean;
     sign_in_provider?: ApiSchemas['SignInProviderOffer'] | null;
+    signup_confirmations?: ApiSchemas['SignupConfirmation'][];
     signup_enabled: boolean;
     terms_by_locale?: Record<string, string>;
     terms_text?: string;
@@ -4301,6 +4308,7 @@ export interface ApiSchemas {
   };
   /** Sign up with a phone code. */
   PhoneSignupRequest: {
+    accepted_confirmations?: string[];
     accepted_tos?: boolean;
     code: string;
     phone: string;
@@ -4316,6 +4324,28 @@ export interface ApiSchemas {
   PlatformContext: {
     key: 'inject' | 'skill';
     tokens: number;
+  };
+  /** Whether the finished pre-task sign-in was stored encrypted for the owner's chats. */
+  PreTaskSignInCompleteResponse: {
+    kept: boolean;
+  };
+  /** Dimensions for one disposable pre-task CLI sign-in terminal. */
+  PreTaskSignInCreateRequest: {
+    cols?: number;
+    rows?: number;
+  };
+  /** One bounded base64-encoded input chunk for a running pre-task sign-in PTY. */
+  PreTaskSignInInputRequest: {
+    data: string;
+  };
+  /** Public descriptor for one disposable pre-task CLI sign-in session. */
+  PreTaskSignInSessionResponse: {
+    cols: number;
+    id: string;
+    last_seq: number;
+    rows: number;
+    runtime: string;
+    state: string;
   };
   /** One tool schema a request sent, by its name. */
   PrefixTool: {
@@ -5009,6 +5039,11 @@ export interface ApiSchemas {
     name: string;
     revision: number;
   };
+  /** Whether a task started now would start as usual. */
+  ServiceLoadResponse: {
+    /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
+    level: 'normal' | 'busy' | 'full';
+  };
   /** One category of recorded content, estimated. */
   SessionCategoryShare: {
     items: number;
@@ -5115,6 +5150,11 @@ export interface ApiSchemas {
   SignInProviderOffer: {
     name: string;
   };
+  /** A statement a new account confirms on its own. ``label`` maps a locale to its text. */
+  SignupConfirmation: {
+    id: string;
+    label: Record<string, string>;
+  };
   /** One allowed sign-up domain. */
   SignupDomainEntry: {
     created_at: string;
@@ -5133,6 +5173,7 @@ export interface ApiSchemas {
   };
   /** Email sign-up. ``use_case`` present submits the Agent application with it. */
   SignupRequest: {
+    accepted_confirmations?: string[];
     accepted_tos?: boolean;
     email: string;
     password: string;
@@ -5761,13 +5802,17 @@ export interface ApiSchemas {
   VerificationRefusalBody: {
     error: ApiSchemas['VerificationRefusal'];
   };
-  /** An account's Agent application and review; ``version`` is its one edit version. */
+  /**
+   * An account's Agent application and review; ``version`` is its one edit version.
+   *
+   * The session answers leave out a field with no value, so each of those has a default.
+   */
   WaitlistEntry: {
     purpose: string;
-    review_reason: string | null;
-    reviewed_at: string | null;
+    review_reason?: string | null;
+    reviewed_at?: string | null;
     status: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
-    submitted_at: string | null;
+    submitted_at?: string | null;
     version: number;
   };
   /** Apply for Agent use, or apply again after a rejection or revocation. */
@@ -5791,16 +5836,9 @@ export interface ApiSchemas {
     temperature_c: number;
     wind_kmh: number;
   };
-  /** Where the reader is; the server rounds it before it uses it. */
-  WeatherRequest: {
-    /** Degrees north. Rounded to 0.1. */
-    latitude: number;
-    /** Degrees east. Rounded to 0.1. */
-    longitude: number;
-  };
   /** The weather, or null when there is none to show. */
   WeatherResponse: {
-    /** Null while the deployment has weather turned off, when the weather service gave no usable answer, and when a limit on asking it was reached. */
+    /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
   };
   /** What the owner's recent requests show, for the home page and avatar. */

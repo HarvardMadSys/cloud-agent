@@ -223,3 +223,15 @@ async def test_a_terminal_sign_in_is_kept_for_its_owner_as_a_new_one(job_store):
     # A copy held before, taken again, changes nothing.
     assert await _keep_owner(job_store, claim["id"], digest=_SECOND) == "kept"
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == "d" * 64
+
+
+async def test_a_pre_task_sign_in_without_a_job_is_kept_for_its_owner(job_store):
+    logins = job_store.subscription_logins
+    assert await _keep_owner(job_store, None, digest=_FIRST, runtime="grok") == "kept"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="grok")
+    assert row is not None and row["login_digest"] == _FIRST
+    # Replacing after Forget works directly without a chat job.
+    assert await logins.forget_login(user_id=OWNER_ID, runtime="grok") is True
+    assert await _keep_owner(job_store, None, digest=_SECOND, runtime="grok") == "kept"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="grok")
+    assert row is not None and row["login_digest"] == _SECOND

@@ -217,20 +217,47 @@ describe('TaskComposer model sources', () => {
     expect(chosen('Model')).toHaveAccessibleName('shared · My provider');
   });
 
-  it('starts on a remembered connection, and asks again for an agent it cannot serve', async () => {
+  it('starts on a remembered connection and an agent it serves, and asks again for one it does not', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ default_model: 'mine', default_model_connection_id: CONNECTION }),
     );
     render(<TaskComposer />);
     await chooseRepository();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on my key' } });
-    // Claude Code is the first agent, and no connection serves it.
-    expect(chosen('Agent')).toHaveAccessibleName('Claude Code');
-    expect(chosen('Model')).toHaveAccessibleName('mine (unavailable)');
-    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
-    choose('Agent', 'Codex');
+    // Claude Code is the first agent, and the connection does not serve it.
+    expect(chosen('Agent')).toHaveAccessibleName('Codex');
     expect(chosen('Model')).toHaveAccessibleName('mine');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
+    choose('Agent', 'Claude Code');
+    expect(chosen('Model')).toHaveAccessibleName('mine (unavailable)');
+    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
+  });
+
+  it('starts on the first agent, and asks, where none runs the remembered model', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ default_model: 'gone', default_model_connection_id: CONNECTION }),
+    );
+    render(<TaskComposer />);
+    await chooseRepository();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on my key' } });
+    expect(chosen('Agent')).toHaveAccessibleName('Claude Code');
+    expect(chosen('Model')).toHaveAccessibleName('gone (unavailable)');
+    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
+  });
+
+  it('keeps the agent and model it opened on when a re-read resolves another default', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ default_model: 'mine', default_model_connection_id: CONNECTION }),
+    );
+    render(<TaskComposer />);
+    await chooseRepository();
+    expect(chosen('Agent')).toHaveAccessibleName('Codex');
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    const reads = vi.mocked(getAgentConfig).mock.calls.length;
+    act(() => announceModelConnectionsChanged());
+    await waitFor(() => expect(vi.mocked(getAgentConfig).mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(chosen('Model')).toHaveAccessibleName('mine'));
+    expect(chosen('Agent')).toHaveAccessibleName('Codex');
   });
 
   it('restores a personal pick from the GitHub return receipt', async () => {

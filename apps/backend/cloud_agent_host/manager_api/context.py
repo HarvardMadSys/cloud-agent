@@ -49,7 +49,12 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
-    from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
+    from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
+    from cloud_agent_host.manager_api.calls import (
+        _CommandSlots,
+        _EndpointLifecycleCalls,
+        _JoinedReads,
+    )
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
     from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
@@ -316,21 +321,28 @@ class ManagerContext:
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager
+    ephemeral_sign_ins: EphemeralSignInManager
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
     command_slots: _CommandSlots
     #: Owners' file and terminal requests. The programs of a sandbox decide how long one takes; on
-    #: the loop's default executor they would hold up turn starts, Stop and the health check.
+    #: the loop's default executor they would hold up Stop and the health check.
     owner_pool: ThreadPoolExecutor
     owner_gate: WorkspaceGate
     #: Archive and restore calls. Each can wait minutes for the host's one capture slot; on the
-    #: loop's default executor they would hold up turn starts and interrupts.
+    #: loop's default executor they would hold up Stop, and on ``container_pool`` turn starts.
     archive_pool: ThreadPoolExecutor
     #: Environment preparations, and the shorter steps that wait for a sandbox's own programs. A
-    #: preparation can run its scripts for half an hour, and its cancel, turn starts and
-    #: interrupts use the loop's default executor.
+    #: preparation can run its scripts for half an hour, and its cancel and Stop use the
+    #: loop's default executor.
     preparation_pool: ThreadPoolExecutor
     step_gate: WorkspaceGate
+    #: A turn's own steps, and reads of the host's containers. Docker can take half a minute to give
+    #: up on one container; on the loop's default executor a few of them would hold up Stop and the
+    #: health check.
+    container_pool: ThreadPoolExecutor
+    #: The reads a page or the control plane repeats, one at a time for each sandbox.
+    joined_reads: _JoinedReads
     #: Requested group stops. One can wait for the capture slot behind every restore; on
     #: ``archive_pool`` waiting stops would keep the restores someone waits for from asking for it.
     stop_pool: ThreadPoolExecutor
@@ -364,7 +376,8 @@ class ManagerContext:
         """Run ``operation`` on the supervisor, once its archive policy lets it start.
 
         It runs on ``executor``, or the loop's default one, as a call shutdown refuses or waits
-        for, and its ``translated`` failures answer as :func:`supervised` says.
+        for, and its ``translated`` failures answer as :func:`supervised` says. An operation that
+        may ask Docker about a container needs an ``executor``.
         """
         supervisor = self.require_shared_supervisor()
         with supervised(*translated, safe_detail=safe_detail):

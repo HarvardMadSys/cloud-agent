@@ -34,6 +34,7 @@ from cloud_agent.api.auth import (
     FIFTEEN_MIN,
     HOUR,
     record_sign_in,
+    require_confirmations,
     require_terms,
     signed_in_response,
     signup_rules,
@@ -164,6 +165,7 @@ async def phone_sign_up(
         raise typed_error(403, "signup_disabled", "Sign-up is not open on this deployment.")
     await enforce_rate_limits(request, signup_rules(request))
     require_terms(body.accepted_tos)
+    require_confirmations(body.accepted_confirmations)
     phone = normalize_phone(body.phone)
     await enforce_code_checks(request, phone)
     outcome = await flows.sign_up(
