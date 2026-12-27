@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from cloud_agent.domain.backoff import doubling_backoff
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
@@ -916,10 +917,12 @@ class McpCatalog:
 
     async def run(self) -> None:
         """Refresh forever, backing off after failures and going straight on after an unfinished scan."""
+        succeeded = pass_recorder()
         failures = 0
         while True:
             try:
                 await self.refresh()
+                succeeded()
                 failures = 0
                 age = (
                     (datetime.now(UTC) - self.snapshot.synced_at).total_seconds()

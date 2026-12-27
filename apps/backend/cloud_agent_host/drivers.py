@@ -437,6 +437,11 @@ class HarnessTurn(Generic[_RuntimeT]):
         if invalidate_activation:
             self._session.end_activation(self)
 
+    @property
+    def cancelled(self) -> bool:
+        """Whether a Stop has claimed this turn."""
+        return self._cancelled
+
     def _begin_cancel(self) -> bool:
         """Claim the one cancellation attempt without holding a lock over I/O."""
         with self._cancel_lock:

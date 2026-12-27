@@ -58,7 +58,11 @@ class _Network:
         with contextlib.suppress(OSError):
             while True:
                 near, _ = self._listener.accept()
-                far = socket.create_connection(("127.0.0.1", self._target))
+                try:
+                    far = socket.create_connection(("127.0.0.1", self._target))
+                except ConnectionRefusedError:
+                    near.close()  # sshd is still starting. The tunnel tries again.
+                    continue
                 self._sockets += [near, far]
                 threading.Thread(target=self._carry, args=(near, far), daemon=True).start()
 

@@ -232,6 +232,9 @@ def test_a_pull_request_on_the_pool_saves_no_dependency_cache() -> None:
             if uses.startswith("astral-sh/setup-uv@"):
                 option, off, on = "save-cache", False, True
             elif uses.startswith("actions/setup-node@"):
+                if options.get("package-manager-cache") is False:
+                    assert "cache" not in options, name
+                    continue
                 option, off, on = "cache", "", "npm"
             else:
                 assert not re.match(r"actions/cache(/save)?@", uses), (name, uses)

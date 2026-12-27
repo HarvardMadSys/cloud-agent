@@ -27,6 +27,13 @@ logger = get_logger(__name__)
 
 ENFORCEMENT_INTERVAL_S = 30.0
 ENFORCEMENT_BATCH = 50
+#: A pass begins with no further account after this long; the next pass takes the ones left first.
+ACCOUNTS_START_FOR_S = 15.0
+#: Longest one account may take, most of it waiting for hosts that do not answer.
+ACCOUNT_DEADLINE_S = 40.0
+#: Longest one pass may take. Accounts whose hosts stay away use up no pass, since the limits above
+#: end it first; this is for a database that does not answer.
+ENFORCEMENT_DEADLINE_S = 60.0
 #: How long one attempt waits for a host to clean up one sandbox group; the next retries it.
 HOST_TIMEOUT_S = 10.0
 GROUP_CLEANUP_CONCURRENCY = 16
@@ -162,11 +169,16 @@ async def _record(
 
 
 async def _terminate_each(storage: Storage, targets: list[tuple[str, int | None]]) -> int:
-    """Terminate the accounts in turn; how many were handled without an error."""
+    """Terminate the accounts in turn while there is time; how many went without an error."""
+    clock = asyncio.get_running_loop().time
+    last_start = clock() + ACCOUNTS_START_FOR_S
     handled = 0
     for user_id, generation in targets:
+        if clock() > last_start:
+            break
         try:
-            await terminate_owner_access(storage, user_id, generation)
+            async with asyncio.timeout(ACCOUNT_DEADLINE_S):
+                await terminate_owner_access(storage, user_id, generation)
         except Exception:
             logger.warning(
                 "agent_owner_access_termination_failed",
