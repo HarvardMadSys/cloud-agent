@@ -464,8 +464,9 @@ async def test_a_stopped_turn_or_a_rotated_residency_buys_nothing() -> None:
     stopped = await _send(_Store(running=False), provider)
     rotated = await _send(_Store(), provider, bearer=_placeholder(generation=3))
     for response in (stopped, rotated):
-        assert response.status_code == 401
-        assert response.json()["error"]["code"] == "invalid_credential"
+        # Not a 401, which a CLI reports as a refused key: the turn may be back in a moment.
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "no_running_turn"
     assert provider.requests == []
 
 

@@ -607,9 +607,10 @@ async def _admit(
             residency_generation=residency["residency_generation"],
         )
         if caller is None:
+            # Not a 401, which a CLI reports as a bad API key.
             raise _Refused(
-                401,
-                "invalid_credential",
+                409,
+                "no_running_turn",
                 "This chat has no running turn, so it cannot reach a model.",
             )
         connection = _live_connection(caller)

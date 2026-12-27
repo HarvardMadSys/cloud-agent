@@ -1504,9 +1504,11 @@ seconds plus up to 25% jitter, honoring an integer `Retry-After` of up to 60
 seconds. Retries keep completed tool calls and the native session; when they run
 out, the turn fails with its context kept, and the runner never resends the
 prompt. HTTP 400 and 403 are not retried. A 401 is retried too, and on a vendor
-sign-in the CLI renews its credential meanwhile. A fixed API key cannot be
-renewed, so there the turn ends once the provider has refused three requests in a
-row with a 401, about two seconds, and names the key as the reason. The runner's
+sign-in the CLI renews its credential meanwhile. The owner's own API key cannot be
+renewed, so there the turn ends once the provider has refused a request three times
+in a row with a 401, about two seconds, also inside a subagent, and names the key as
+the reason. The model relay answers a request of a chat with no running turn with a
+409, which is retried and does not count as a refused key. The runner's
 execution timeout still bounds the turn, owner cancellation still interrupts a
 backoff, and the chat shows each retry.
 

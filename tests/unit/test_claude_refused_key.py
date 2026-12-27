@@ -30,6 +30,20 @@ def _retry(attempt: int, status: int | None) -> dict[str, Any]:
     }
 
 
+def _agent_retry(attempt: int, status: int | None, agent: str = "a1") -> dict[str, Any]:
+    """A retry inside a subagent, which the CLI reports as that agent's progress."""
+    retry = _retry(attempt, status)
+    return {
+        "type": "tool_progress",
+        "tool_use_id": "agent_msg_1",
+        "tool_name": "Agent",
+        "parent_tool_use_id": f"call-{agent}",
+        "subagent_retry": {"agent_id": agent, "attempt": attempt, "error_status": status},
+        "session_id": "s",
+        "uuid": f"{agent}-{retry['attempt']}",
+    }
+
+
 def _result(**fields: Any) -> dict[str, Any]:
     return {"type": "result", "subtype": "success", "is_error": False, "result": "", **fields}
 
@@ -43,8 +57,9 @@ _ANSWER = [
 class _Claude(_LiveProcess):
     """A CLI that writes ``records``, and ends the turn at once when it is interrupted."""
 
-    def __init__(self, *records: dict[str, Any]) -> None:
+    def __init__(self, *records: dict[str, Any], ends: bool = True) -> None:
         super().__init__()
+        self.ends = ends
         self.feed = [json.dumps(record) for record in records]
         self.interrupts = 0
 
@@ -60,23 +75,25 @@ class _Claude(_LiveProcess):
             json.dumps(record)
             for record in (
                 {"type": "control_response", "response": response},
+                # With the prompt answered, no result has to follow.
                 {"type": "user", "message": {"role": "user", "content": [text_block]}},
                 _result(
                     subtype="error_during_execution",
                     is_error=True,
                     terminal_reason="aborted_streaming",
                 ),
-            )
+            )[: 3 if self.ends else 2]
         ]
 
 
-def _turn(claude: _Claude, tmp_path, *, subscription: bool = False):
+def _turn(claude: _Claude, tmp_path, *, subscription: bool = False, provided: bool = False):
     context = LaunchContext(
         workdir="/w",
         model_base_url=SubscriptionBaseUrl("https://claude.test")
         if subscription
         else connection_url("claude-code"),
         credential="",
+        provided=provided,
         state_dir=str(tmp_path),
         member_config_dir=str(tmp_path),
         spawn_live=lambda _argv, _env: claude,
@@ -113,8 +130,6 @@ def test_a_key_refused_three_times_in_a_row_ends_the_turn_and_is_named(tmp_path)
         # The provider was also busy, or another request was answered.
         [(1, 401), (2, 401), (3, 503), (4, 401), (5, 401)],
         [(1, 401), (2, 401), None, (1, 401), (2, 401)],
-        # Three agents' requests, each refused once.
-        [(1, 401), (1, 401), (1, 401)],
         [(attempt, 503) for attempt in range(1, 10)],
         [(attempt, None) for attempt in range(1, 10)],
     ],
@@ -127,6 +142,54 @@ def test_a_turn_whose_provider_answers_in_the_end_goes_on(tmp_path, retries):
 
     assert turn.wait().status == "completed"
     assert _errors(events) == [] and claude.interrupts == 0
+
+
+def test_a_key_refused_to_a_subagent_ends_the_turn(tmp_path):
+    claude = _Claude(*(_agent_retry(attempt, 401) for attempt in range(1, 16)))
+    session, turn = _turn(claude, tmp_path)
+    events = list(turn.iter_events())
+
+    assert turn.wait().status == "failed" and _errors(events) == [KEY_REFUSED_TEXT]
+    assert claude.interrupts == 1 and session.retire_after_turn
+
+
+def test_requests_of_several_agents_that_are_each_refused_twice_are_not_added_up(tmp_path):
+    agents = [None, "a1", "a2"]
+    claude = _Claude(
+        *(
+            _agent_retry(attempt, 401, agent) if agent else _retry(attempt, 401)
+            for attempt in (1, 2)
+            for agent in agents
+        ),
+        *_ANSWER,
+    )
+    _session, turn = _turn(claude, tmp_path)
+    events = list(turn.iter_events())
+
+    assert turn.wait().status == "completed"
+    assert _errors(events) == [] and claude.interrupts == 0
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_key_refused_after_the_answer_is_named_while_an_agent_still_works(tmp_path, ends):
+    """The CLI answers a finished command then, and its answer to the interrupt ends the turn."""
+    tasks = [{"task_id": "a1", "task_type": "local_agent", "status": "running"}]
+    working = {"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}
+    claude = _Claude(working, *_ANSWER, *(_retry(n, 401) for n in range(1, 16)), ends=ends)
+    _session, turn = _turn(claude, tmp_path)
+    events = list(turn.iter_events())
+
+    result = turn.wait()
+    assert (result.status, result.native_turn_settled) == ("failed", True)
+    assert _errors(events) == [KEY_REFUSED_TEXT] and claude.interrupts == 1
+
+
+def test_a_provided_connection_has_no_key_of_the_owners_to_update(tmp_path):
+    claude = _Claude(*(_retry(attempt, 401) for attempt in range(1, 10)), *_ANSWER)
+    _session, turn = _turn(claude, tmp_path, provided=True)
+    list(turn.iter_events())
+
+    assert turn.wait().status == "completed" and claude.interrupts == 0
 
 
 def test_a_vendor_sign_in_keeps_the_clis_own_refresh(tmp_path):
