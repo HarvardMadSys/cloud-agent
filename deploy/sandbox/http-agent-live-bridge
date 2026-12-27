@@ -22,6 +22,7 @@ import re
 import secrets
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -1266,6 +1267,29 @@ class TurnErrors:
             self.timer = None
 
 
+#: A library that both CLIs unpack into ``TMPDIR`` at every start, 5 to 10 MB each, under a
+#: new name. They load it at once and leave it there.
+UNPACKED_LIBRARY = re.compile(r"\.[0-9a-f]{16}-[0-9a-f]{8}\.so")
+#: A process that starts just now may not have loaded its own yet.
+UNPACKED_LIBRARY_AGE_S = 60.0
+
+
+def _remove_unpacked_libraries() -> None:
+    """Remove those of earlier starts. A process that has loaded one keeps it."""
+    folder = os.environ.get("TMPDIR")
+    if not folder:
+        return
+    with contextlib.suppress(OSError), os.scandir(folder) as entries:
+        for entry in entries:
+            if not UNPACKED_LIBRARY.fullmatch(entry.name):
+                continue
+            with contextlib.suppress(OSError):
+                found = entry.stat(follow_symlinks=False)
+                own = stat.S_ISREG(found.st_mode) and found.st_uid == os.getuid()
+                if own and time.time() - found.st_mtime > UNPACKED_LIBRARY_AGE_S:
+                    os.unlink(entry.path)
+
+
 class Bridge:
     #: Replaced at each admission.
     _errors = TurnErrors()
@@ -1621,6 +1645,7 @@ class Bridge:
         ]
         if PIECE_FILE is not None:
             _beside("loaded").unlink(missing_ok=True)
+        _remove_unpacked_libraries()
         # Released only now, for the server to bind next.
         self._port_reservation.close()
         self.child = subprocess.Popen(
