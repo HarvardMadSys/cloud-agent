@@ -50,6 +50,21 @@ function sendShellOnce(config) {
   };
 }
 
+/**
+ * Sends VS Code as one file. Next.js makes some twenty of it, and the script that every page loads
+ * first lists each file by its name. The page's own runtime, because a worker has its own copy.
+ */
+function sendVsCodeAsOne(config) {
+  config.optimization.splitChunks.cacheGroups.vscode = {
+    name: 'vscode',
+    enforce: true,
+    // Above the large libraries, which Next.js gives files of their own.
+    priority: 50,
+    chunks: (chunk) => !chunk.canBeInitial() && chunk.runtime === 'webpack',
+    test: /[\\/]@codingame[\\/]/,
+  };
+}
+
 /** Has `next/dynamic` send preload links that the Content-Security-Policy allows. */
 const PRELOAD_NONCE_RULE = {
   test: /[\\/]next[\\/]dist[\\/]shared[\\/]lib[\\/]lazy-dynamic[\\/]preload-chunks\.js$/,
@@ -112,7 +127,10 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer, webpack }) {
     leaveOutNodeParts(config, webpack);
-    if (!dev && !isServer) sendShellOnce(config);
+    if (!dev && !isServer) {
+      sendShellOnce(config);
+      sendVsCodeAsOne(config);
+    }
     config.module.rules.push(AGENT_API_RULE);
     config.module.rules.push(PDF_DATA_RULE);
     config.module.rules.push(VSCODE_LEFT_OUT_RULE);
