@@ -345,7 +345,7 @@ def test_an_open_renewal_is_tried_sooner_near_the_end(minutes, expected):
     ("kind", "code", "expected"),
     [
         ("extend", "invalid_response", 120),
-        ("inspect", "invalid_response", 600),
+        ("inspect", "invalid_response", 120),
         ("extend", "capacity_unavailable", 120),
         ("inspect", "capacity_unavailable", 300),
     ],
