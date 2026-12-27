@@ -4337,6 +4337,13 @@ accepted risks.
   the conversation and goes on. Codex shows no wait, so it is told of one only
   at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
   chat of each.
+- **Pictures and a model that reads none.** Both CLIs let the agent open a
+  picture with any model, and it stays in the conversation. When a translated
+  turn's provider refuses a request because its model reads no images, the
+  translator sends it once more with a note in place of each image. When that
+  is answered, it leaves the images out at once until the CLI's process ends.
+  On the other connections such a chat goes on only with a model that reads
+  images.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by

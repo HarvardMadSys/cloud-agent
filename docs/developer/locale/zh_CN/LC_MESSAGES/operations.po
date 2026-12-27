@@ -9231,6 +9231,19 @@ msgstr ""
 "`protocol_compat/refusals.py` 列出了各种说法）。转换器会用 CLI 认识的说法告诉它，于是 Claude Code "
 "会总结对话并继续。Codex 等待时不作任何提示，所以只在 429 时把等待时间转达给它，并且在得到回答之前合计不超过 60 秒。Claude Code 会把每次等待告诉对话。"
 
+#: ../developer/operations.md:4239
+msgid ""
+"**Pictures and a model that reads none.** Both CLIs let the agent open a "
+"picture with any model, and it stays in the conversation. When a "
+"translated turn's provider refuses a request because its model reads no "
+"images, the translator sends it once more with a note in place of each "
+"image. When that is answered, it leaves the images out at once until the "
+"CLI's process ends. On the other connections such a chat goes on only with"
+" a model that reads images."
+msgstr ""
+"**图片与不能读图的模型**。无论使用什么模型，两个 CLI 都允许 agent 打开图片，图片会留在对话里。经转换的轮次中，如果提供方因为模型不能读图而拒绝请求，转换器会把每张图片换成一条说明，再发送一次。这次得到回答后，在该 "
+"CLI 进程结束之前，都会直接去掉图片。在其他连接上，这样的对话只有换成能读图的模型才能继续。"
+
 #: ../developer/operations.md:4241
 msgid ""
 "**What a translated history leaves out.** A CLI sends the whole "
