@@ -17,6 +17,7 @@ from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import (
     BOOT_TIMEOUT,
     HOST_NOT_ANSWERING,
+    UNLISTED_SINCE,
     boot_look,
     boot_overdue,
     boot_retried,
@@ -27,6 +28,7 @@ from cloud_agent.application.compute_creation_progress import (
     provider_name,
 )
 from cloud_agent.application.compute_diagnostic_values import (
+    provider_diagnostic_result,
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.compute_release import acknowledged_release
@@ -367,16 +369,14 @@ class ComputeAcquisition:
             )
             return False
         if not observation.scope_complete:
-            raise ProviderError(
-                "resource_scope_incomplete",
-                "The provider has not reported the complete resource inventory.",
-                diagnostics=self._diagnostics(allocation, observation, "incomplete_resource_scope"),
-            )
+            # A provider may show a server as ready a moment before it lists its nodes.
+            await self._wait_for_boot(operation, allocation, observation)
+            return False
         await self.steps.checkpoint(
             operation,
             "resource_ready",
             {"external_pending": False, **boot_wait_begins(_now())},
-            drop=("gave_up",),
+            drop=("gave_up", UNLISTED_SINCE),
         )
         self._require_one_node(allocation, observation)
         return True
@@ -389,11 +389,43 @@ class ComputeAcquisition:
     ) -> None:
         """Let the provider take the server's next step, or give up once it had its time."""
         if operation["kind"] == "acquire":
-            await self.steps.checkpoint(operation, operation["step"], boot_look(operation, _now()))
+            unlisted = observation.state == "ready"
+            earlier = (operation.get("result") or {}).get(UNLISTED_SINCE)
+            await self.steps.checkpoint(
+                operation,
+                operation["step"],
+                {
+                    **boot_look(operation, _now()),
+                    **({UNLISTED_SINCE: earlier or _now().isoformat()} if unlisted else {}),
+                },
+                drop=() if unlisted else (UNLISTED_SINCE,),
+            )
             if boot_overdue(operation):
                 await self._give_up_boot(operation, allocation, observation)
         await self.advance(operation, allocation, observation)
-        await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
+        if observation.state != "ready":
+            await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
+            return
+        await self.steps.wait(
+            operation,
+            "waiting_for_resource",
+            f"{provider_name(allocation.get('provider_id'))} shows this server as ready, and has "
+            "not listed all its nodes yet.",
+            result={
+                "external_pending": True,
+                **provider_diagnostic_result(
+                    ProviderError(
+                        "resource_scope_incomplete",
+                        "The provider has not reported the complete resource inventory.",
+                        diagnostics=self._diagnostics(
+                            allocation, observation, "incomplete_resource_scope"
+                        ),
+                    ),
+                    operation,
+                    outcome="waiting",
+                ),
+            },
+        )
 
     async def _give_up_boot(
         self,
@@ -410,17 +442,26 @@ class ComputeAcquisition:
         """
         if _pool_gives_up(operation, allocation):
             await self._give_up(operation, allocation, observation, BOOT_TIMEOUT)
+        unlisted = observation.state == "ready"
         if not (operation.get("parameters") or {}).get("rotation_operation_id"):
             # The move that asked for a replacement node has its own limit and alert.
             await self.steps.notify(
-                "compute_server_boot_timeout", allocation, "not ready after 2 hours"
+                "compute_server_boot_timeout",
+                allocation,
+                "nodes not listed after 2 hours" if unlisted else "not ready after 2 hours",
             )
         # Release needs the complete node scope, which a provider shows only once it is ready.
         raise ProviderError(
             BOOT_TIMEOUT,
-            f"{provider_name(allocation.get('provider_id'))} has not made this server ready for "
-            "2 hours. Look it up there. Retry to wait 2 more hours. If it will not boot, delete "
-            "it there, then choose Remove server and Force removal here.",
+            f"{provider_name(allocation.get('provider_id'))} "
+            + (
+                "shows this server as ready, but has not listed all its nodes within 2 hours. Look "
+                "it up there. Retry to wait 2 more hours. If they do not appear, delete "
+                if unlisted
+                else "has not made this server ready for 2 hours. Look it up there. Retry to wait "
+                "2 more hours. If it will not boot, delete "
+            )
+            + "it there, then choose Remove server and Force removal here.",
             diagnostics=self._diagnostics(allocation, observation, BOOT_TIMEOUT),
         )
 
@@ -487,10 +528,13 @@ class ComputeAcquisition:
 
     @staticmethod
     def _why_released(operation: dict[str, Any], allocation: dict[str, Any]) -> str:
-        gave_up = str((operation.get("result") or {}).get("gave_up") or "")
+        result = operation.get("result") or {}
+        gave_up = str(result.get("gave_up") or "")
+        provider = provider_name(allocation.get("provider_id"))
         return {
-            BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
-            "server ready within 2 hours",
+            BOOT_TIMEOUT: f"{provider} did not list this server's nodes within 2 hours"
+            if result.get(UNLISTED_SINCE)
+            else f"{provider} did not make this server ready within 2 hours",
             REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
             HOST_NOT_ANSWERING: "The control plane did not reach this server's Host within 30 "
             "minutes of its deployment",
