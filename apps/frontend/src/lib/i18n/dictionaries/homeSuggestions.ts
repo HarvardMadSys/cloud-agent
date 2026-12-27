@@ -1,10 +1,11 @@
+import { english } from '../english';
+
 // Keep in step with the English of `cloud_agent/insights/work_insights.py`. A `starter` is what a
 // chip puts in the task box.
 
-export const homeSuggestionsEn = {
+export const homeSuggestionsEn = english({
   'home.suggestions.source': 'Suggested from your recent requests',
   'home.suggestions.title': 'Suggestions for your next request',
-  'home.suggestions.loading': 'Loading your suggestions…',
   'home.suggestions.error': 'Could not load your suggestions. You can still start a task.',
   'home.suggestions.retry': 'Retry suggestions',
   'home.suggestion.tip': '{reason} {action}',
@@ -41,4 +42,4 @@ export const homeSuggestionsEn = {
   'home.suggestion.reviewScope.action':
     'Name the files or pull request and the risks you want the review to examine.',
   'home.suggestion.reviewScope.starter': 'Review scope: ',
-};
+});

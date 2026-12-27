@@ -1,23 +1,7 @@
+import { elapsedLabel } from '@/lib/elapsedLabel';
 import type { Translator } from '@/lib/i18n/translate';
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-const FORMS = {
-  short: {
-    now: 'sidebar.justNow',
-    minutes: 'sidebar.minutesAgo',
-    hours: 'sidebar.hoursAgo',
-    days: 'sidebar.daysAgo',
-  },
-  ago: {
-    now: 'sidebar.agoJustNow',
-    minutes: 'sidebar.agoMinutes',
-    hours: 'sidebar.agoHours',
-    days: 'sidebar.agoDays',
-  },
-} as const;
+const WEEK = 7 * 24 * 60 * 60_000;
 
 /**
  * When a conversation last moved, as the short label a list row can afford: `3m`, `2h`, `5d`, then
@@ -27,16 +11,12 @@ export function activityLabel(
   iso: string | null | undefined,
   now: number,
   t: Translator,
-  form: keyof typeof FORMS = 'short',
+  form: 'short' | 'ago' = 'short',
 ): string | null {
   const time = Date.parse(iso ?? '');
   if (!Number.isFinite(time)) return null;
   const elapsed = Math.max(0, now - time);
-  const keys = FORMS[form];
-  if (elapsed < MINUTE) return t(keys.now);
-  if (elapsed < HOUR) return t(keys.minutes, { count: Math.floor(elapsed / MINUTE) });
-  if (elapsed < DAY) return t(keys.hours, { count: Math.floor(elapsed / HOUR) });
-  if (elapsed < 7 * DAY) return t(keys.days, { count: Math.floor(elapsed / DAY) });
+  if (elapsed < WEEK) return elapsedLabel(elapsed, t, form);
   const date = new Date(time);
   const vars = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
   return date.getFullYear() === new Date(now).getFullYear()

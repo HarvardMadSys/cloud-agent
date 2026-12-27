@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useT } from '@/components/providers';
 import { GitHubMark } from '@/components/ui/icons';
+import '@/lib/i18n/dictionaries/sourceControlNotice';
 
 const COPY = {
   repositories: {
@@ -15,6 +16,10 @@ const COPY = {
     title: 'connect.titleTemporarilyUnavailable',
     body: 'connect.bodyTemporarilyUnavailable',
   },
+  reading: {
+    title: 'connect.titleReading',
+    body: 'connect.bodyReading',
+  },
   github: {
     title: 'connect.titleUnreachable',
     body: 'connect.bodyUnreachable',
@@ -24,8 +29,8 @@ const COPY = {
 } as const;
 
 // A notice above the composer for what a repository still `needs` before it can be chosen: the
-// App's access to it, the deployment's App to load again, which needs nothing from the user, or
-// GitHub to answer, which the user may ask for again.
+// App's access to it, the deployment's App to load again or GitHub to finish its list, which need
+// nothing from the user, or GitHub to answer, which the user may ask for again.
 export function ConnectSourceControl({
   needs,
   onAction,

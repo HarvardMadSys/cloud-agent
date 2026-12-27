@@ -78,7 +78,6 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     allowed: {
       'app/(agents)/admin/AccountAnchor.tsx': 'an account’s initial',
       'components/features/agents/attachments/AttachmentStrip.tsx': 'laid on a picture',
-      'components/features/agents/composer/SubscriptionMode.tsx': 'in a chip of the accent’s tint',
       'components/features/agents/job-detail/HeaderControls.tsx':
         'a 36px toggle of the task header',
       'components/features/agents/sidebar/ForkChevron.tsx': 'laid over the end of a row',

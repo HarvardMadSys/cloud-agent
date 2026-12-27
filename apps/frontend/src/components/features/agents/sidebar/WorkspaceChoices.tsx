@@ -1,83 +1,44 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
-import {
-  MENU_EMPTY,
-  menuRowClass,
-  MENU_FOOTER_ACTION_ACCENT,
-  MENU_ROW,
-  MENU_SCROLL,
-} from '@/components/ui/menuStyles';
+import { MENU_EMPTY } from '@/components/ui/menuStyles';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { CheckIcon } from '@/components/ui/icons';
-import { SearchField } from '@/components/ui/SearchField';
+import { namedProjectKey } from '@/lib/temporaryWorkspace';
+import { ProjectDialog } from '../projects/ProjectDialog';
+import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
-import { reposIncomplete } from '../composer/repositoryChoice';
+import { usePoll } from '@/lib/usePoll';
+import '@/lib/i18n/dictionaries/sourceControlNotice';
+import { sourceControlState, withKnownRepos } from '../composer/repositoryChoice';
+import { REPOSITORIES_RECHECK_MS, REPOSITORIES_RECHECKS_FAILED } from '../sourceControlRecovery';
 
-/** Under the repositories: why there are none, or that some may be missing. */
-function ListNote({
-  config,
-  empty,
-  reading,
-  onRetry,
-}: {
-  config: AgentConfigApi;
-  empty: boolean;
-  reading: boolean;
-  onRetry: () => void;
-}) {
-  const t = useT();
-  if (reposIncomplete(config)) {
-    return (
-      <RetryNotice
-        layout="inline"
-        tone="quiet"
-        className={MENU_EMPTY}
-        message={t('connect.titleUnreachable')}
-        onRetry={onRetry}
-        busy={reading}
-      />
-    );
-  }
-  if (config.github_connected && !empty) return null;
-  return (
-    <p className={`${MENU_EMPTY} !py-3`}>
-      {t(config.github_connected ? 'sidebar.noRepositories' : 'temporaryWorkspace.connect')}
-    </p>
-  );
-}
-
-/** What the New project panel holds: the account's repositories, read as it opens, and a search. */
-export function WorkspaceChoices({
-  existing,
-  onSelect,
-  onCreate,
-  onClose,
-}: {
-  existing: string[];
-  onSelect: (repo: string) => void;
-  onCreate: () => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
-  const [retry, setRetry] = useState(0);
+function useWorkspaceConfig() {
+  const [asked, setAsked] = useState({ retry: false });
+  const askAgain = () => setAsked({ retry: true });
   const [reading, setReading] = useState(false);
-  const [{ config, error }, setData] = useState<{ config?: AgentConfigApi; error?: Message }>({});
+  // `failed`: the reads in a row that found no more of a list still being read.
+  const [{ config, error }, setData] = useState<{
+    config?: AgentConfigApi;
+    error?: Message;
+    failed?: number;
+  }>({});
   useEffect(() => {
     let cancelled = false;
     setData((shown) => ({ ...shown, error: undefined }));
     setReading(true);
-    getAgentConfig()
+    getAgentConfig(asked)
       .then((config) => {
-        if (!cancelled) setData({ config });
+        if (!cancelled) setData((before) => ({ config: withKnownRepos(config, before.config) }));
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setData({ error: failure(cause, 'composer.loadConfigFailed') });
+        if (cancelled) return;
+        setData(({ config, failed = 0 }) =>
+          config && sourceControlState(config).reading && failed + 1 < REPOSITORIES_RECHECKS_FAILED
+            ? { config, failed: failed + 1 }
+            : { config, error: failure(cause, 'composer.loadConfigFailed') },
+        );
       })
       .finally(() => {
         if (!cancelled) setReading(false);
@@ -85,88 +46,81 @@ export function WorkspaceChoices({
     return () => {
       cancelled = true;
     };
-  }, [retry]);
-  useEffect(() => input.current?.focus(), []);
-  // A Retry goes once it is not needed, and took the focus with it.
-  useEffect(() => {
-    if (document.activeElement === document.body) input.current?.focus();
-  }, [config, error]);
-  const matches = [...new Set(config?.repos ?? [])].filter((repo) =>
-    repo.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  }, [asked]);
+  usePoll(
+    () => setAsked({ retry: false }),
+    !reading && !error && config && sourceControlState(config).reading
+      ? REPOSITORIES_RECHECK_MS
+      : null,
   );
+  return { config, error, askAgain, reading, setData };
+}
+
+export function WorkspaceChoices({
+  existing,
+  trigger,
+  onSelect,
+  onClose,
+}: {
+  existing: string[];
+  trigger: RefObject<HTMLButtonElement>;
+  onSelect: (repo: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const { config, error, askAgain, reading, setData } = useWorkspaceConfig();
+  const [creating, setCreating] = useState(false);
+  const [addedRepo, setAddedRepo] = useState<string | null>(null);
+  const state = sourceControlState(config ?? null);
+  const notice = error ? (
+    <RetryNotice
+      layout="inline"
+      className={MENU_EMPTY}
+      message={say(t, error)}
+      onRetry={askAgain}
+    />
+  ) : state.reading ? (
+    <p role="status" className={MENU_EMPTY}>
+      {t('connect.stillReading')}
+    </p>
+  ) : state.needs === 'github' ? (
+    <RetryNotice
+      layout="inline"
+      tone="quiet"
+      className={MENU_EMPTY}
+      message={t('connect.titleUnreachable')}
+      onRetry={askAgain}
+      busy={reading}
+    />
+  ) : null;
+
   return (
     <>
-      <SearchField
-        ref={input}
-        size="menu"
-        type="text"
-        value={query}
-        label={t('sidebar.searchRepositories')}
-        onChange={setQuery}
+      <ProjectDialog
+        availableRepos={config?.repos ?? []}
+        existingProjectNames={(config?.named_projects ?? []).map((item) => item.name)}
+        existingSingleRepos={existing}
+        addedRepo={addedRepo}
+        onConsumedAddedRepo={() => setAddedRepo(null)}
+        reposLoading={!config && error === undefined}
+        reposNotice={notice}
+        githubConnected={config?.github_connected ?? true}
+        showManageLink={Boolean(config)}
+        onCreateRepository={config ? () => setCreating(true) : undefined}
+        returnFocus={trigger}
+        onClose={onClose}
+        onSelectSingleRepo={onSelect}
+        onSaved={(saved) => onSelect(namedProjectKey(saved.id))}
       />
-      <div className={`${MENU_SCROLL} border-t border-border pt-1`}>
-        {!config && error === undefined && (
-          <p role="status" className={MENU_EMPTY}>
-            {t('common.loading')}
-          </p>
-        )}
-        {error !== undefined && (
-          <RetryNotice
-            layout="inline"
-            className={MENU_EMPTY}
-            message={say(t, error)}
-            onRetry={() => setRetry((v) => v + 1)}
-          />
-        )}
-        {config?.github_connected &&
-          matches.map((repo) => (
-            <button
-              key={repo}
-              type="button"
-              data-workspace-option
-              title={repo}
-              aria-label={
-                existing.includes(repo) ? `${repo} · ${t('sidebar.workspaceAdded')}` : repo
-              }
-              className={MENU_ROW}
-              onClick={() => {
-                onSelect(repo);
-                onClose();
-              }}
-            >
-              <span className="truncate">{repo}</span>
-              {existing.includes(repo) && <CheckIcon />}
-            </button>
-          ))}
-        {config && (
-          <ListNote
-            config={config}
-            empty={!matches.length}
-            reading={reading}
-            onRetry={() => setRetry((v) => v + 1)}
-          />
-        )}
-      </div>
-      {config && (
-        <div className="shrink-0 border-t border-border p-1.5">
-          <Link
-            href="/settings/integrations"
-            onClick={onClose}
-            className={MENU_FOOTER_ACTION_ACCENT}
-          >
-            {t('sidebar.manageRepositories')}
-          </Link>
-          {config.github_connected && (
-            <button
-              type="button"
-              onClick={onCreate}
-              className={`${menuRowClass({ accent: true })} font-medium`}
-            >
-              {t('repositoryCreate.title')}
-            </button>
-          )}
-        </div>
-      )}
+      <DeferredCreateRepositoryDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        onAvailable={(repo, freshConfig) => {
+          setData({ config: freshConfig });
+          setCreating(false);
+          setAddedRepo(repo);
+        }}
+      />
     </>
   );
 }

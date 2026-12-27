@@ -851,6 +851,12 @@ follow-up's line ends with the size of the tool schemas in the latest
 request's run, when the request meter measured them. Its tooltip says that the
 size is estimated.
 
+An agent outside the config's `goal_runtimes`, such as Grok Build, has no goal
+in the slash commands or the **+** menu. A `/goal` typed anyway is not sent, and
+a line under the box says why. The API refuses such a goal with
+`goal_unsupported`, at the start of a task, in a set and in a resume. A goal that
+such a chat already has can only be paused and cleared.
+
 On the Trajectory and Context tabs the composer is one line high, with no
 controls, until it is used. Focus, a draft, an attachment or open prompt options keep it
 whole. It folds again once focus has left it and the press that moved focus

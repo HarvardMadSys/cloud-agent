@@ -7,7 +7,11 @@ from typing import Any
 from tests.support.owners import connection_access
 
 from cloud_agent.domain.runtimes import resolve_runtime_version
-from cloud_agent.schemas.workers import WorkerClaimAttestation, WorkerClaimResponse
+from cloud_agent.schemas.workers import (
+    WorkerClaimAttestation,
+    WorkerClaimRepository,
+    WorkerClaimResponse,
+)
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.sandbox import (
     RUNTIME_VERSION_LABEL_PREFIX,
@@ -344,6 +348,7 @@ def _full_claim() -> WorkerClaimResponse:
             "process_generation": 1,
         },
         clone_token="c",
+        repositories=[WorkerClaimRepository(repo="owner/api", mount_path="api", clone_token="c2")],
         mcp_bindings=["docs"],
         sandbox_mcp_servers=[
             SandboxMcpServer(alias="browser", command="npx", args=("-y", "@playwright/mcp@0.0.83"))

@@ -5,10 +5,12 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { Badge } from '@/components/ui/Badge';
 import type { StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
-import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { isTemporaryWorkspace, namedProjectId } from '@/lib/temporaryWorkspace';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { getAgentConfig } from '@/lib/api/agents';
+import { getNamedProject, type NamedProjectApi } from '@/lib/api/projects';
 import {
   getEnvironmentActionRun,
   getGlobalEnvironment,
@@ -34,6 +36,7 @@ import {
   type Translator,
 } from '@/lib/i18n/translate';
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
+import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
 import { emptyEnvironment } from './emptyEnvironment';
 import {
   ACTIVE_STATES,
@@ -107,6 +110,55 @@ function bumpRunVersion(versions: Map<string, number>, actionId: string): void {
   versions.set(actionId, (versions.get(actionId) ?? 0) + 1);
 }
 
+function workspaceEditLabel(
+  temporary: boolean,
+  projectId: string | null,
+  bound: EnvironmentBinding,
+): TranslationKey {
+  if (temporary) return 'environment.editGlobals';
+  if (projectId) return 'projects.environmentAction';
+  if (bound.environment_id && !bound.environment_archived) {
+    return bound.team ? 'environment.openTeamSaved' : 'environment.editSaved';
+  }
+  return 'environment.createForRepository';
+}
+
+function WorkspaceEnvironmentDialogs({
+  editing,
+  editingProject,
+  onSaved,
+  onCloseEnvironment,
+  onCloseProject,
+}: {
+  editing: { config: EnvironmentConfig; globals: EnvironmentConfig } | null;
+  editingProject: { project: NamedProjectApi; repos: string[] } | null;
+  onSaved: () => void;
+  onCloseEnvironment: () => void;
+  onCloseProject: () => void;
+}) {
+  return (
+    <>
+      {editing ? (
+        <DeferredEnvironmentDialog
+          initial={editing.config}
+          globals={editing.globals}
+          onSaved={onSaved}
+          onClose={onCloseEnvironment}
+        />
+      ) : null}
+      {editingProject ? (
+        <DeferredProjectDialog
+          project={editingProject.project}
+          availableRepos={editingProject.repos}
+          initialTab="environment"
+          onEnvironmentSaved={onSaved}
+          onClose={onCloseProject}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function WorkspaceEnvironment({
   jobId,
   repo,
@@ -121,6 +173,7 @@ export function WorkspaceEnvironment({
   const t = useT();
   const phase = usePhaseLabel();
   const temporary = isTemporaryWorkspace(repo);
+  const projectId = namedProjectId(repo);
   const [bound, setBound] = useState<EnvironmentBinding | null>(null);
   const {
     busy,
@@ -143,6 +196,10 @@ export function WorkspaceEnvironment({
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
+  } | null>(null);
+  const [editingProject, setEditingProject] = useState<{
+    project: NamedProjectApi;
+    repos: string[];
   } | null>(null);
   useLoadWhen(visible, DeferredEnvironmentDialog);
   useEffect(() => {
@@ -272,6 +329,14 @@ export function WorkspaceEnvironment({
         setEditing({ config: globals, globals });
         return;
       }
+      if (projectId) {
+        const [project, cfg] = await Promise.all([
+          getNamedProject(projectId),
+          getAgentConfig().catch(() => ({ repos: [] as string[] })),
+        ]);
+        setEditingProject({ project, repos: cfg.repos });
+        return;
+      }
       const result = await listEnvironments(repo);
       const saved = result.environments.find((e) => e.id === bound?.environment_id);
       setEditing({ config: saved ?? emptyEnvironment(repo), globals: result.globals });
@@ -297,13 +362,7 @@ export function WorkspaceEnvironment({
   const sourceLabel = (source: EnvironmentVariable['source']) =>
     source === 'global' ? t('environment.sourceGlobal') : (bound.environment_name ?? '');
   // Whether you may change a team's environment is known once it is opened.
-  const editLabel: TranslationKey = temporary
-    ? 'environment.editGlobals'
-    : bound.environment_id && !bound.environment_archived
-      ? bound.team
-        ? 'environment.openTeamSaved'
-        : 'environment.editSaved'
-      : 'environment.createForRepository';
+  const editLabel = workspaceEditLabel(temporary, projectId, bound);
   return (
     <section className="space-y-5 p-4" aria-label={t('environment.workspaceTitle')}>
       <div className="space-y-3 rounded-lg border border-border p-3">
@@ -561,14 +620,13 @@ export function WorkspaceEnvironment({
           {shownError}
         </ErrorText>
       ) : null}
-      {editing ? (
-        <DeferredEnvironmentDialog
-          initial={editing.config}
-          globals={editing.globals}
-          onSaved={() => setReload((v) => v + 1)}
-          onClose={() => setEditing(null)}
-        />
-      ) : null}
+      <WorkspaceEnvironmentDialogs
+        editing={editing}
+        editingProject={editingProject}
+        onSaved={() => setReload((v) => v + 1)}
+        onCloseEnvironment={() => setEditing(null)}
+        onCloseProject={() => setEditingProject(null)}
+      />
     </section>
   );
 }

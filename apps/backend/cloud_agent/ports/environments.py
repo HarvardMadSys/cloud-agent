@@ -31,6 +31,22 @@ class EnvironmentConfigurationRepository(Protocol):
         """Read personal global variables, or the empty configuration without creating one."""
         ...
 
+    async def get_project_environment(self, user_id: str, project_id: str) -> dict[str, Any]:
+        """Read a Named Project's built-in 1:1 environment plus personal global variables."""
+        ...
+
+    async def save_project_environment(
+        self,
+        user_id: str,
+        project_id: str,
+        *,
+        revision: int,
+        document: dict[str, Any],
+        edits: builtins.list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Create or publish a new revision of a Named Project's built-in 1:1 environment."""
+        ...
+
     async def save_environment(
         self,
         user_id: str,

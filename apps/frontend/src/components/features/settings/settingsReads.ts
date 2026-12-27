@@ -8,7 +8,6 @@ import { getAuthOptions } from '@/lib/api/accounts';
 import { getOwnAccount } from '@/lib/api/accountSelf';
 import { listEnvironments } from '@/lib/api/environments';
 import { listSshServers } from '@/lib/api/sshServers';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import {
   listInvitations,
   listJoinRequests,
@@ -30,7 +29,7 @@ export const memoryProjects = keptRead('memory-projects', (signal) => getMemoryP
 export const integrations = keptRead('integrations', () => getAgentIntegrations());
 export const sshServers = keptRead('ssh-servers', () => listSshServers());
 export const environments = keptRead('environments', () => listEnvironments());
-export const keptSignIns = keptRead('kept-sign-ins', (signal) => listKeptSignIns(signal));
+export { subscriptionState } from '../agents/subscriptionState';
 
 export const ownTeams = keptRead('own-teams', async (signal) => {
   const [teams, requests] = await Promise.all([listTeams(signal), listOwnJoinRequests(signal)]);

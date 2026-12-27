@@ -1,7 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import type { ApiSchemas } from '../generated';
 import { getJsonOrNull, requestJson, withQuery } from '../request';
-import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { isNamedProject, isTemporaryWorkspace, namedProjectId } from '@/lib/temporaryWorkspace';
 import type { AgentJobApi } from './jobs';
 
 /** A thread's messages are only ever the user's or the assistant's. */
@@ -27,7 +27,11 @@ export type AgentConversationApi = Omit<ApiSchemas['AgentConversation'], 'job'> 
 export const CONVERSATION_SEARCH_MAX_CHARS = 200;
 
 export const repoQuery = (repo?: string) =>
-  isTemporaryWorkspace(repo) ? { temporary: true } : { repo };
+  isTemporaryWorkspace(repo)
+    ? { temporary: true }
+    : isNamedProject(repo)
+      ? { project_id: namedProjectId(repo) ?? undefined }
+      : { repo };
 
 export async function listAgentConversations(
   options: {

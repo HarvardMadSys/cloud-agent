@@ -16,7 +16,11 @@ from cloud_agent.api._job_views import (
 )
 from cloud_agent.api._owner_auth import _owned_job, _require_owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
-from cloud_agent.api._project_filter import TemporaryFilter, require_single_project_filter
+from cloud_agent.api._project_filter import (
+    ProjectIdFilter,
+    TemporaryFilter,
+    require_single_project_filter,
+)
 from cloud_agent.api._workspace_access import _registered_sandbox_manager, _workspace_id
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
@@ -31,7 +35,7 @@ from cloud_agent.application.terminal_coordination import resume_settled_termina
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.source_control import REPO_PATTERN
-from cloud_agent.goals.models import GoalConflict
+from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.conversations import (
     AgentThreadArchiveResponse,
@@ -76,6 +80,7 @@ if TYPE_CHECKING:
         McpConnectionRepository,
         ModelConnectionRepository,
         PendingMessageRepository,
+        ProjectRepository,
         SandboxRepository,
         SkillRepository,
         SourceControlRepository as SourceControlPort,
@@ -106,6 +111,7 @@ class _JobsStorage(Protocol):
     mcp: McpConnectionRepository
     model_connections: ModelConnectionRepository
     pending_messages: PendingMessageRepository
+    projects: ProjectRepository
     sandbox: SandboxRepository
     skills: SkillRepository
 
@@ -140,15 +146,21 @@ async def list_agent_jobs(
     limit: int = Query(50, ge=1, le=200),
     archived: bool = Query(False),
     repo: str | None = Query(None, pattern=REPO_PATTERN, max_length=140),
+    project_id: ProjectIdFilter = None,
     temporary: TemporaryFilter = False,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentJobListResponse:
     """List jobs from the authenticated user's active or archived threads."""
-    require_single_project_filter(repo, temporary)
+    require_single_project_filter(repo, temporary, project_id)
     job_store = require_store(store)
     jobs = await job_store.conversation_queries.list_jobs(
-        user_id=user["user_id"], limit=limit, archived=archived, repo=repo, temporary=temporary
+        user_id=user["user_id"],
+        limit=limit,
+        archived=archived,
+        repo=repo,
+        **({"project_id": project_id} if project_id is not None else {}),
+        temporary=temporary,
     )
     return AgentJobListResponse(jobs=[_job_response(job) for job in jobs])
 
@@ -422,6 +434,19 @@ def _goal_conflict_error() -> HTTPException:
     )
 
 
+async def _require_goal_support(
+    job_store: _JobsStorage, thread_id: str, user: dict[str, Any]
+) -> None:
+    """Refuse a goal that would pause after one round: the agent cannot say how it goes."""
+    state = await job_store.goals.get_thread_goal_state(
+        user_id=user["user_id"], thread_id=thread_id
+    )
+    if state is None:
+        raise no_such_thread_error(thread_id)
+    if state["runtime"] not in GOAL_REPORT_RUNTIMES:
+        raise typed_error(400, "goal_unsupported", GOAL_UNSUPPORTED)
+
+
 def _goal_response(thread_id: str, goal: dict[str, Any]) -> GoalResponse:
     return GoalResponse(thread_id=thread_id, goal=_goal_view(goal), revision=int(goal["revision"]))
 
@@ -481,9 +506,11 @@ async def set_agent_goal(
     Editing only the bound leaves both alone, unless the goal was complete: that authorizes it
     again, as a new goal. The goal is active afterwards, except that a paused one stays paused
     until it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,
-    it overwrites whatever the goal currently says.
+    it overwrites whatever the goal currently says. A 400 refuses a goal for an agent that cannot
+    report its progress.
     """
     job_store = require_store(store)
+    await _require_goal_support(job_store, thread_id, user)
     try:
         goal = await job_store.goals.set_goal(
             thread_id=thread_id,
@@ -550,6 +577,7 @@ async def resume_agent_goal(
         # Active needs nothing; complete needs a new authorization, which is a set, not a
         # resume.
         return _goal_response(thread_id, goal)
+    await _require_goal_support(job_store, thread_id, user)
     resumed = await job_store.goals.resume_goal(
         thread_id=thread_id, user_id=user["user_id"], revision=int(goal["revision"])
     )

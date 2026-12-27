@@ -22,6 +22,7 @@ from cloud_agent_host.driver_errors import (
     AgentChoiceRefused,
     DriverError,
     ForkPointTooFar,
+    ForkPointUnknown,
     NativeSessionGone,
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
@@ -88,8 +89,8 @@ _OWNER_READABLE = (
     SessionLeaseLost,
     SubscriptionSignInRequired,
 )
-#: A fork also says that its turn could not be found in time.
-_FORK_READABLE = (*_OWNER_READABLE, ForkPointTooFar)
+#: A fork also says that its turn could not be found, or not in time.
+_FORK_READABLE = (*_OWNER_READABLE, ForkPointTooFar, ForkPointUnknown)
 #: A run also records why the agent refused what the owner chose for it.
 _RUN_READABLE = (*_OWNER_READABLE, AgentChoiceRefused)
 #: The most of a hidden failure's text one log record holds.

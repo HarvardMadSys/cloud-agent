@@ -11,7 +11,7 @@ import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
 import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import { getSubscriptionState } from '@/lib/api/subscriptionLogins';
 import { getUserProfile } from '@/lib/api/userProfile';
 
 import { TaskComposer } from './TaskComposer';
@@ -44,15 +44,33 @@ vi.mock('@/lib/api/mcp', () => ({
   getMcpConnectionCapabilities: vi.fn(),
 }));
 vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
-vi.mock('@/lib/api/subscriptionLogins', () => ({ listKeptSignIns: vi.fn() }));
+vi.mock('@/lib/api/subscriptionLogins', () => ({ getSubscriptionState: vi.fn() }));
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 /** The way back names the owner's one connection. */
 const LEAVE = 'Use My provider instead';
-/** How a task on a plan signs in, once the owner sends. */
-const HINT = 'After you send, sign in to';
-/** A plan's state under its heading: Claude Code's sign-in is never kept. */
+const HINT = 'Sign in per task';
+const CLAUDE = 'Task account · Claude · Sign in per task';
+const GROK = 'Task account · Grok · Sign in per task';
+
+function openAccount() {
+  fireEvent.click(screen.getByRole('button', { name: /^Task account ·/ }));
+  return within(screen.getByRole('menu', { name: 'Task account' }));
+}
+
+function expectLeave() {
+  expect(openAccount().getByRole('menuitem', { name: new RegExp(LEAVE) })).toBeVisible();
+  close();
+}
+
+function expectConnection() {
+  expect(
+    screen.getByRole('button', { name: /^Task account · (?:My provider|Model connection)/ }),
+  ).toBeVisible();
+  expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+}
+
 const EACH =
   'Per-task sign-in: to follow vendor terms, credentials stay in each task’s sandbox memory only. Sign in after you send.';
 const OWN = 'Your connection · My provider';
@@ -132,11 +150,13 @@ function choose(label: 'Agent' | 'Model', option: string) {
   close();
 }
 
-async function chooseRepository() {
+async function chooseRepository({ withPlans = true } = {}) {
   fireEvent.click(await screen.findByRole('button', { name: /^Project:/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Project' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'owner/repository' }));
   await screen.findByLabelText('Branch');
+  // The account control downloads independently of the project and branch controls.
+  if (withPlans) await screen.findByRole('button', { name: /^Task account ·/ });
 }
 
 function savedDraft(): Record<string, unknown> {
@@ -153,7 +173,7 @@ beforeEach(() => {
   vi.mocked(listSkills).mockResolvedValue([]);
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
-  vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([]);
+  vi.mocked(getSubscriptionState).mockReset().mockResolvedValue({ kept: [], snapshots: [] });
   vi.mocked(listEnvironments).mockResolvedValue(environmentList());
   vi.mocked(listRepoBranches)
     .mockReset()
@@ -195,21 +215,25 @@ describe('TaskComposer own-subscription mode', () => {
     expect(chosen('Model')).toHaveAccessibleName('opus');
     expect(composerControl('Model')).toHaveFocus();
     close();
-    expect(screen.getByText('Your Claude plan')).toBeVisible();
-    expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
-    expect(screen.getByText(new RegExp(HINT))).toBeVisible();
+    expect(screen.getByRole('button', { name: CLAUDE })).toBeVisible();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp(HINT));
-    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent(
-      'After you send, sign in to Claude on the task’s Terminal tab.',
+    expect(screen.queryByText(/After you send/)).toBeNull();
+    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    const account = openAccount();
+    expect(account.getByText(/Sign in after you run this task/)).toBeVisible();
+    expect(account.getByRole('menuitem', { name: new RegExp(LEAVE) })).toHaveTextContent(
+      'Claude Code · sonnet-5',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Claude' }));
-    expect(screen.getByRole('dialog', { name: 'About Sign in to Claude' })).toHaveTextContent(
-      'Each Claude Code task signs in on its own; credentials never leave the task’s sandbox.',
+    expect(account.getByRole('menuitem', { name: 'Manage subscriptions' })).toHaveAttribute(
+      'href',
+      '/settings/models#settings-subscriptions',
     );
+    close();
+    expect(screen.getByRole('button', { name: CLAUDE })).toHaveFocus();
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'subscription' }));
 
     choose('Agent', 'Grok Build');
-    expect(screen.getByText('Your Grok plan')).toBeVisible();
+    expect(screen.getByRole('button', { name: GROK })).toBeVisible();
     // The Claude plan's model cannot run with Grok Build: it stays, marked, and holds Run.
     const kept = 'opus · your Claude plan (unavailable)';
     expect(chosen('Model')).toHaveAccessibleName(kept);
@@ -231,19 +255,23 @@ describe('TaskComposer own-subscription mode', () => {
 
   it('says a task on a kept sign-in starts signed in', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_sign_in_runtimes: ['grok'] }));
-    vi.mocked(listKeptSignIns).mockResolvedValue([
-      { runtime: 'grok', agent: 'Grok Build', account: 'Grok' },
-    ]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [{ runtime: 'grok', agent: 'Grok Build', account: 'Grok' }],
+      snapshots: [],
+    });
     render(<TaskComposer />);
     await chooseRepository();
     choose('Agent', 'Grok Build');
     choose('Model', 'grok-4.7');
-    expect(await screen.findByText('Signed in to Grok')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Task account · Grok' })).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(/Signed in to Grok/);
+    expect(openAccount().getByRole('menuitem', { name: 'Sign in again' })).toBeVisible();
+    close();
     expect(screen.queryByRole('button', { name: /^About/ })).toBeNull();
     choose('Agent', 'Claude Code');
     choose('Model', 'opus');
-    expect(screen.getByText(new RegExp(HINT))).toHaveTextContent('sign in to Claude on');
-    expect(listKeptSignIns).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: CLAUDE })).toBeVisible();
+    expect(getSubscriptionState).toHaveBeenCalledOnce();
   });
 
   it('keeps the reasoning control on a plan at Auto, and says why', async () => {
@@ -265,15 +293,17 @@ describe('TaskComposer own-subscription mode', () => {
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('reasoning_effort');
   });
 
-  it('gives each mode back the agent and model it showed, from the badge or the menu', async () => {
+  it('gives each mode back the agent and model it showed, from the account or model menu', async () => {
     render(<TaskComposer />);
     await chooseRepository();
     choose('Agent', 'Codex');
     choose('Model', 'gpt-6');
     choose('Agent', 'Grok Build');
     choose('Model', 'grok-4.7');
-    fireEvent.click(screen.getByRole('button', { name: LEAVE }));
-    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    const change = openAccount().getByRole('menuitem', { name: new RegExp(LEAVE) });
+    expect(change).toHaveTextContent('Codex · gpt-6');
+    fireEvent.click(change);
+    expectConnection();
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
     expect(chosen('Agent')).toHaveAccessibleName('Codex');
     expect(chosen('Model')).toHaveAccessibleName('gpt-6');
@@ -285,9 +315,9 @@ describe('TaskComposer own-subscription mode', () => {
 
     choose('Agent', 'Claude Code');
     choose('Model', 'opus');
-    expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
+    expectLeave();
     choose('Model', 'sonnet-5');
-    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    expectConnection();
     await waitFor(() =>
       expect(savedDraft()).toMatchObject({ mode: 'models', chosenModel: 'sonnet-5' }),
     );
@@ -313,9 +343,9 @@ describe('TaskComposer own-subscription mode', () => {
       }),
     );
     render(<TaskComposer />);
-    expect(await screen.findByText('Your Grok plan')).toBeVisible();
-    expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
-    expect(screen.getByText(new RegExp(HINT))).toBeVisible();
+    expect(await screen.findByRole('button', { name: GROK })).toBeVisible();
+    expectLeave();
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp(HINT));
     await waitFor(() => expect(chosen('Agent')).toHaveAccessibleName('Grok Build'));
     expect(chosen('Model')).toHaveAccessibleName('grok-4.7');
   });
@@ -334,16 +364,16 @@ describe('TaskComposer own-subscription mode', () => {
     expect(modelSections()).toEqual([['Your Claude plan', 'opus']]);
     choose('Model', 'opus');
     expect(screen.queryByText('Connect your model to start a task')).toBeNull();
-    expect(screen.getByText('Your Claude plan')).toBeVisible();
+    expect(await screen.findByRole('button', { name: CLAUDE })).toBeVisible();
   });
 
   it('opens in the mode an owner’s default model runs in, and names what the way back runs on, or a model connection where no one name does', async () => {
     const onPlan = { default_model: 'opus', default_model_connection_id: 'sub_claude-code' };
     vi.mocked(getAgentConfig).mockResolvedValue(config(onPlan));
     const { unmount } = render(<TaskComposer />);
-    expect(await screen.findByText('Your Claude plan')).toBeVisible();
-    expect(screen.getByText(new RegExp(HINT))).toBeVisible();
-    expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
+    expect(await screen.findByRole('button', { name: CLAUDE })).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp(HINT));
+    expectLeave();
     await chooseRepository();
     expect(chosen('Model')).toHaveAccessibleName('opus');
     unmount();
@@ -354,8 +384,10 @@ describe('TaskComposer own-subscription mode', () => {
       config({ ...onPlan, model_connections: [mine, other] }),
     );
     render(<TaskComposer />);
-    expect(await screen.findByText(new RegExp(HINT))).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Use a model connection instead' }));
+    expect(await screen.findByRole('button', { name: CLAUDE })).toBeVisible();
+    fireEvent.click(
+      openAccount().getByRole('menuitem', { name: /^Use a model connection instead/ }),
+    );
     expect(composerControl('Model')).toHaveFocus();
     close();
     expect(screen.queryByText('Your Claude plan')).toBeNull();
@@ -368,7 +400,7 @@ describe('TaskComposer own-subscription mode', () => {
     );
     render(<TaskComposer />);
     // Claude Code runs on a plan too, and is listed first.
-    expect(await screen.findByText('Your Grok plan')).toBeVisible();
+    expect(await screen.findByRole('button', { name: GROK })).toBeVisible();
     await chooseRepository();
     expect(chosen('Agent')).toHaveAccessibleName('Grok Build');
     expect(chosen('Model')).toHaveAccessibleName('grok-4.7');
@@ -378,12 +410,12 @@ describe('TaskComposer own-subscription mode', () => {
     render(<TaskComposer />);
     await chooseRepository();
     choose('Model', 'opus');
-    expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
+    expectLeave();
     choose('Agent', 'Codex');
-    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    expectConnection();
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'models', runtime: 'codex' }));
     choose('Agent', 'Claude Code');
-    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    expectConnection();
     expect(chosen('Model')).toHaveAccessibleName('sonnet-5');
     // Only a plan runs Grok Build: choosing it enters the plans, as choosing a
     // plan's model does, and Claude Code stays on its plan afterwards.
@@ -392,7 +424,7 @@ describe('TaskComposer own-subscription mode', () => {
       expect(savedDraft()).toMatchObject({ mode: 'subscription', runtime: 'grok' }),
     );
     choose('Agent', 'Claude Code');
-    expect(screen.getByText('Your Claude plan')).toBeVisible();
+    expect(screen.getByRole('button', { name: CLAUDE })).toBeVisible();
     expect(chosen('Model')).toHaveAccessibleName('opus');
   });
 
@@ -402,8 +434,9 @@ describe('TaskComposer own-subscription mode', () => {
     await chooseRepository();
     expect(chosen('Agent')).toHaveAccessibleName('Grok Build');
     close();
-    expect(screen.getByText('Your Grok plan')).toBeVisible();
-    expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
+    expect(screen.getByRole('button', { name: GROK })).toBeVisible();
+    expect(openAccount().queryByRole('menuitem', { name: /instead/ })).toBeNull();
+    close();
     choose('Model', 'grok-4.7');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'On my own plan' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
@@ -415,6 +448,20 @@ describe('TaskComposer own-subscription mode', () => {
     });
   });
 
+  it('keeps the repository read status in the project picker beside the task account', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_reading: true }),
+    );
+    render(<TaskComposer />);
+    await screen.findByRole('button', { name: /^Task account ·/ });
+    fireEvent.click(screen.getByRole('button', { name: /^Project:/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Project' });
+    expect(dialog).toHaveTextContent('Still reading your repositories…');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'owner/repository' }));
+    expect(await screen.findByLabelText('Branch')).toBeVisible();
+    expectConnection();
+  });
+
   it('offers no plan where no agent runs on one', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({
@@ -424,14 +471,46 @@ describe('TaskComposer own-subscription mode', () => {
       }),
     );
     render(<TaskComposer />);
-    await chooseRepository();
+    await chooseRepository({ withPlans: false });
     expect(options('Agent')).toEqual([
       'Claude Code Anthropic’s coding agent',
       'Codex OpenAI’s coding agent',
     ]);
     expect(modelSections()).toEqual([[OWN, 'sonnet-5']]);
+    expect(screen.queryByRole('button', { name: /^Task account/ })).toBeNull();
     expect(screen.queryByText(/your own plan|Your Claude plan/)).toBeNull();
-    expect(listKeptSignIns).not.toHaveBeenCalled();
+    expect(getSubscriptionState).not.toHaveBeenCalled();
+  });
+
+  it('adds the quota warning to a saved plan without a second sign-in read', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_sign_in_runtimes: ['grok'] }));
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [{ runtime: 'grok', agent: 'Grok Build', account: 'Grok' }],
+      snapshots: [
+        {
+          runtime: 'grok',
+          account_label: null,
+          plan_tier: null,
+          updated_at: new Date().toISOString(),
+          windows: [
+            {
+              id: '5h',
+              label: '5h',
+              used_percent: 85,
+              status: 'warning',
+              resets_at: new Date(Date.now() + 3_600_000).toISOString(),
+            },
+          ],
+        },
+      ],
+    });
+    render(<TaskComposer />);
+    await chooseRepository();
+    choose('Agent', 'Grok Build');
+    fireEvent.click(composerControl('Model'));
+    const group = screen.getByRole('group', { name: 'Your Grok plan' });
+    await waitFor(() => expect(group).toHaveAccessibleDescription(/Signed in.*15% left/));
+    expect(getSubscriptionState).toHaveBeenCalledOnce();
   });
 
   it('says whether the owner is signed in to a plan whose sign-in is kept, before the task starts', async () => {
@@ -439,7 +518,7 @@ describe('TaskComposer own-subscription mode', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(grokKept);
     const { unmount } = render(<TaskComposer />);
     await chooseRepository();
-    await waitFor(() => expect(listKeptSignIns).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getSubscriptionState).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(options('Agent')).toContain(
         'Grok Build xAI’s coding agent · Runs only on your own Grok plan · Sign in',
@@ -454,15 +533,15 @@ describe('TaskComposer own-subscription mode', () => {
     expect(within(grokGroup).getByRole('button', { name: 'Sign in to Grok' })).toBeVisible();
     close();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(new RegExp('Sign in to Grok'));
-    fireEvent.click(screen.getByRole('button', { name: 'About Sign in to Grok' }));
-    expect(screen.getByRole('dialog', { name: 'About Sign in to Grok' })).toHaveTextContent(
-      'Sign in once and your later tasks on Grok Build start signed in.',
-    );
+    expect(screen.getByRole('button', { name: 'Sign in to Grok' })).toBeVisible();
+    expect(openAccount().getByText(once)).toBeVisible();
+    close();
     unmount();
 
-    vi.mocked(listKeptSignIns).mockResolvedValue([
-      { runtime: 'grok', agent: 'Grok Build', account: 'Grok' },
-    ]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [{ runtime: 'grok', agent: 'Grok Build', account: 'Grok' }],
+      snapshots: [],
+    });
     vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_sign_in_runtimes: ['grok'] }));
     render(<TaskComposer />);
     await chooseRepository();

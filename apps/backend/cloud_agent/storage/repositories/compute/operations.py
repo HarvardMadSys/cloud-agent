@@ -25,6 +25,7 @@ from cloud_agent.domain.compute import (
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.compute_inventory import load_taken_as_gone
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
 from cloud_agent.storage._sql.rows import load_json
@@ -132,7 +133,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         """Keep one day of a server's ended reads: each one's outcome is on the server's own row.
 
         A read that an administrator retried or stopped stays: the audit log takes the result of
-        that request from it. The open states are named, because a refused read ends ``blocked``.
+        that request from it. So does a look that learned something about a server taken as gone.
+        The open states are named, because a refused read ends ``blocked``.
         """
         await conn.execute(
             """DELETE FROM agent_compute_operations WHERE id IN (
@@ -140,6 +142,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    WHERE o.allocation_id=$1 AND o.kind='inspect'
                      AND o.state NOT IN ('pending','running','waiting','unknown')
                      AND o.created_at<NOW()-INTERVAL '1 day'
+                     AND NOT o.result ? 'taken_as_gone'
                      AND NOT EXISTS (SELECT 1 FROM agent_admin_audit_log l
                                      WHERE l.correlation_id=o.id)
                    FOR UPDATE OF o SKIP LOCKED)""",
@@ -191,6 +194,11 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     "SELECT * FROM agent_compute_operations WHERE id=$1", operation_id
                 )
             )
+
+    @override
+    async def taken_as_gone(self, allocation_id: str) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            return await load_taken_as_gone(conn, allocation_id)
 
     @override
     async def list_operations(
@@ -245,6 +253,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                       AND (busy.state='running' OR busy.state='unknown' OR (busy.state='waiting' AND busy.result->>'external_pending'='true'))
                       AND NOT (o.kind='rotate' AND busy.kind='extend'
                                AND busy.state='waiting')
+                      -- It asks for another resource than the one that is waited for.
+                      AND NOT (o.parameters ? 'looks_for_gone' AND busy.state<>'running')
                       AND NOT (busy.state='running' AND busy.lease_expires_at<=clock_timestamp()
                                AND o.state='running' AND o.created_at<busy.created_at))
                 ORDER BY (o.state='running') DESC,o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED""",

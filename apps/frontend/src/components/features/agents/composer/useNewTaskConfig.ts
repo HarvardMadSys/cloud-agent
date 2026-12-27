@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { failure, say, type Translator } from '@/lib/i18n/translate';
-import { withKnownRepos } from './repositoryChoice';
+import { failure, type Message } from '@/lib/i18n/translate';
+import { REPOSITORIES_RECHECK_MS, SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
+import { sourceControlState, withKnownRepos } from './repositoryChoice';
 import { useComposerConfig } from './useComposerConfig';
 
 /**
  * New task's read of the account's choices: each answer is applied to the repository, agent and
- * models on screen, and a failed read says so. `locked` while the configured GitHub App failed to
- * load.
+ * models on screen, and a failed read says so in `loadError`, until the next answer. `locked` while
+ * the configured GitHub App failed to load.
  */
 export function useNewTaskConfig({
   config,
@@ -20,8 +21,6 @@ export function useNewTaskConfig({
   configRead,
   settleRepo,
   setRuntime,
-  setError,
-  t,
   userId,
 }: {
   config: AgentConfigApi | null;
@@ -32,13 +31,10 @@ export function useNewTaskConfig({
   configRead: (config: AgentConfigApi) => void;
   settleRepo: (config: AgentConfigApi) => void;
   setRuntime: Dispatch<SetStateAction<string>>;
-  setError: (error: string | null) => void;
-  t: Translator;
   userId?: string;
 }) {
-  // Depending on `t` would refetch the config on every language change.
-  const tRef = useRef(t);
-  tRef.current = t;
+  // On its own: an answer must not take away what sending the task or an upload said.
+  const [loadError, setLoadError] = useState<Message | null>(null);
 
   const applyConfig = useCallback(
     (cfg: AgentConfigApi, kept = false) => {
@@ -49,6 +45,7 @@ export function useNewTaskConfig({
       adoptModels(cfg, kept);
       // What a kept answer does not offer may have been added since: it takes no choice away.
       if (kept) return;
+      setLoadError(null);
       configRead(cfg);
       // A re-read keeps every choice still on offer and drops only the others.
       settleRepo(cfg);
@@ -69,14 +66,18 @@ export function useNewTaskConfig({
     (cause) => {
       setProvisional(false);
       setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
-      setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
+      setLoadError(failure(cause, 'composer.loadConfigFailed'));
     },
-    locked,
+    locked
+      ? SOURCE_CONTROL_RECHECK_MS
+      : sourceControlState(config).reading
+        ? REPOSITORIES_RECHECK_MS
+        : null,
     userId,
     // However recent, the kept answer can predate the owner's newest turn, whose model a new task
     // starts on.
     true,
   );
 
-  return { applyConfig, locked, loading, configRefreshing, refreshConfig };
+  return { applyConfig, locked, loading, loadError, configRefreshing, refreshConfig };
 }

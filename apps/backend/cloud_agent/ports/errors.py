@@ -50,6 +50,7 @@ class ConflictCode(StrEnum):
     DEPLOYMENT_PROFILE_RESERVED = "deployment_profile_reserved"
     ENROLLMENT_TOKEN_REMOVED = "enrollment_token_removed"
     EXTERNAL_OPERATION_UNRESOLVED = "external_operation_unresolved"
+    DELETION_NOT_CONFIRMED = "deletion_not_confirmed"
     HOST_DRAIN_FENCED = "host_drain_fenced"
     HOST_IDENTITY_CONFLICT = "host_identity_conflict"
     HOST_NOT_FOUND = "host_not_found"

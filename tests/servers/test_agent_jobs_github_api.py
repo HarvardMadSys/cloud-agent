@@ -1468,7 +1468,15 @@ async def test_a_list_that_github_did_not_complete_says_so(
         app_creds.unreachable = unreachable
         config = (await client.get("/v1/agent/config")).json()
         integrations = (await client.get("/v1/agent/integrations")).json()
+        # GitHub is back. The failure is still the answer, until its reader asks again.
+        app_creds.unreachable = set()
+        config_after = (await client.get("/v1/agent/config")).json()
+        config_again = (await client.get("/v1/agent/config?retry=true")).json()
 
+    assert config_after["repos"] == listed
+    assert config_after["repos_incomplete"] is bool(unreachable)
+    assert config_again["repos"] == ["acme/service", "octo/app"]
+    assert not config_again["repos_incomplete"]
     assert config["github_connected"] is True
     assert config["repos"] == listed
     assert config["repos_incomplete"] is bool(unreachable)
@@ -1487,11 +1495,12 @@ async def test_a_list_that_github_takes_too_long_over_is_answered_without_the_re
     An installation that takes longer than one answer waits is listed by a later one: ended with
     each answer, its listing would never be whole.
     """
-    from cloud_agent.api import config as config_api
+    from cloud_agent.api import config as config_api, source_control as source_control_api
 
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     monkeypatch.setattr(config_api, "_LISTING_WAIT_S", 0.05)
+    monkeypatch.setattr(source_control_api, "_PAGE_LISTING_WAIT_S", 0.05)
 
     class SlowApp(_FakeGitHubApp):
         async def writable_repositories_for_user(self, user_token: str, installation_id: int):
@@ -1518,12 +1527,16 @@ async def test_a_list_that_github_takes_too_long_over_is_answered_without_the_re
         for _ in range(2):
             config = (await client.get("/v1/agent/config")).json()
             assert (config["github_connected"], config["repos_incomplete"]) == (True, True)
+            assert config["repos_reading"]
+        [github, _] = (await client.get("/v1/agent/integrations")).json()["providers"]
+        assert (github["repositories_reading"], github["error_code"]) == (True, None)
         # The connect asked too. Every answer since waited for the listing it left running.
         assert asked == [77]
 
         answers.set()
         config = (await client.get("/v1/agent/config")).json()
     assert (config["repos"], config["repos_incomplete"]) == (["acme/service"], False)
+    assert not config["repos_reading"]
 
 
 async def test_a_stored_token_that_cannot_be_read_asks_for_a_new_connection(

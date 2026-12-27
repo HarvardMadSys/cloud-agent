@@ -10,7 +10,6 @@ import asyncpg
 from cloud_agent.domain.conversation_refusals import (
     ClientRequestConflict,
     SandboxContextLost,
-    SelectedSessionForking,
     SelectedSessionsNotFound,
     SessionArchived,
     TurnAlreadyWaiting,
@@ -18,27 +17,25 @@ from cloud_agent.domain.conversation_refusals import (
 from cloud_agent.domain.execution import QUEUED, SUCCEEDED
 from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.domain.ids import new_job_id, new_thread_id
-from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
+from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.requests import check_client_request
 from cloud_agent.ports.conversation_commands import ConversationCommands
 from cloud_agent.storage._sql.attachments import claim_attachments
-from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.goals import (
-    CANCEL_QUEUED_GOAL_ROUNDS_SQL,
-    PAUSE_GOALS_SQL,
-    arm_goal_wakeup,
+from cloud_agent.storage._sql.conversation_ends import (
+    delete_conversations,
+    lock_with_side_chats,
+    set_archived,
 )
+from cloud_agent.storage._sql.fences import leased_attempt_sql
+from cloud_agent.storage._sql.goals import arm_goal_wakeup
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
-from cloud_agent.storage._sql.jobs import JOB_SELECT, SESSION_FORKING_SQL, read_job
+from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
 from cloud_agent.storage._sql.mcp import write_mcp_bindings
-from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.queued_turns import require_queue_room
 from cloud_agent.storage._sql.read_receipts import merge_read_receipts
-from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
-from cloud_agent.storage._sql.sandbox import lock_memberships
 from cloud_agent.storage._sql.ssh import enable_ssh_servers
 from cloud_agent.storage.repositories.environments import bind_environment
 from cloud_agent.storage.repositories.goals import new_goal_id
@@ -49,78 +46,15 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.goals import GoalInput
 
 
-async def _lock_with_side_chats(
-    conn: asyncpg.Connection, thread_ids: list[str], user_id: str
-) -> list[str] | None:
-    """Lock the owner's selected conversations and their side chats, in id order.
-
-    Returns the selection followed by the side chats it did not name, or ``None`` when a
-    selected conversation is not the owner's or is deleted.
-
-    A Fork holds its source while it inserts a side chat, and the statement that waited for
-    that source returns only rows its own snapshot had. So the side chats are read again under
-    the locks, and when one is missing everything is given back to a savepoint and locked again
-    in one statement, which keeps id order. ``FOR NO KEY UPDATE``, because the Fork's foreign
-    key check must not wait for a main conversation held here.
-    """
-    while True:
-        savepoint = conn.transaction()
-        await savepoint.start()
-        rows = await conn.fetch(
-            "SELECT id FROM agent_threads "
-            "WHERE user_id = $2 AND deleted_at IS NULL "
-            "AND (id = ANY($1::text[]) OR side_chat_of = ANY($1::text[])) "
-            "ORDER BY id FOR NO KEY UPDATE",
-            thread_ids,
-            user_id,
-        )
-        locked = {str(row["id"]) for row in rows}
-        if not locked.issuperset(thread_ids):
-            await savepoint.commit()
-            return None
-        current = await conn.fetch(
-            "SELECT id FROM agent_threads "
-            "WHERE user_id = $2 AND deleted_at IS NULL "
-            "AND side_chat_of = ANY($1::text[])",
-            thread_ids,
-            user_id,
-        )
-        if locked.issuperset(str(row["id"]) for row in current):
-            await savepoint.commit()
-            selected = set(thread_ids)
-            return [*thread_ids, *(str(row["id"]) for row in rows if row["id"] not in selected)]
-        await savepoint.rollback()
-
-
-async def _set_archived(
-    conn: asyncpg.Connection, thread_ids: list[str], user_id: str, *, archived: bool
-) -> dict[str, dict[str, Any]]:
-    """Archive or restore locked conversations; each one's new state by id.
-
-    Automatic rounds do not belong in an archived conversation: its goal is paused for the
-    owner to resume. Waiting messages stay waiting, and stay stopped after a restore.
-    """
-    updated = await conn.fetch(
-        """
-        UPDATE agent_threads
-        SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, NOW()) ELSE NULL END
-        WHERE id = ANY($1::text[]) AND user_id = $2
-        RETURNING id AS thread_id, archived_at
-        """,
-        thread_ids,
+async def _require_project(conn: asyncpg.Connection, user_id: str, project_id: str) -> None:
+    """Refuse a project deleted since the submission was checked, and hold off its deletion."""
+    if not await conn.fetchval(
+        "SELECT TRUE FROM agent_projects "
+        "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR SHARE",
+        project_id,
         user_id,
-        archived,
-    )
-    if archived:
-        await conn.execute(
-            PAUSE_GOALS_SQL,
-            thread_ids,
-            "archived",
-            "the conversation was archived; resume the goal to continue it",
-        )
-        await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
-        await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
-    return {str(row["thread_id"]): dict(row) for row in updated}
+    ):
+        raise ProjectNotFound("Project not found.")
 
 
 class PostgresConversationCommands(ConversationCommands):
@@ -153,6 +87,8 @@ class PostgresConversationCommands(ConversationCommands):
         *,
         user_id: str,
         repo: str | None,
+        project_id: str | None = None,
+        thread_repositories: list[dict[str, Any]] | None = None,
         task_prompt: str,
         runtime: str,
         model: str,
@@ -190,16 +126,20 @@ class PostgresConversationCommands(ConversationCommands):
         user_input_seq = 1 if goal is not None else 0
         try:
             async with self._pool.acquire() as conn, conn.transaction():
-                binding_id = await bind_environment(conn, user_id, repo, environment_selection)
+                binding_id = await bind_environment(
+                    conn, user_id, repo, environment_selection, project_id=project_id
+                )
+                if project_id is not None:
+                    await _require_project(conn, user_id, project_id)
                 await conn.execute(
                     """
                     INSERT INTO agent_threads
-                        (id, user_id, repo, title, title_source,
+                        (id, user_id, repo, project_id, title, title_source,
                          execution_profile,
                          goal_id, goal_objective, goal_state, goal_max_rounds,
                          goal_revision, goal_created_at, goal_updated_at,
                          user_input_seq, plugins, environment_binding_id)
-                    VALUES ($1, $2, $3, $4, 'fallback', $5,
+                    VALUES ($1, $2, $3, $12, $4, 'fallback', $5,
                             CASE WHEN $6::text IS NULL THEN NULL ELSE $8 END,
                             $6, CASE WHEN $6::text IS NULL THEN NULL ELSE 'active' END,
                             $7,
@@ -220,7 +160,27 @@ class PostgresConversationCommands(ConversationCommands):
                     user_input_seq,
                     json.dumps(plugins or []),
                     binding_id,
+                    project_id,
                 )
+                if thread_repositories:
+                    await conn.executemany(
+                        """
+                        INSERT INTO agent_thread_repositories
+                            (thread_id, user_id, repo, mount_path, base_sha, ordinal)
+                        VALUES ($1, $2, $3, $4, $5, $6)
+                        """,
+                        [
+                            (
+                                thread_id,
+                                user_id,
+                                item["repo"],
+                                item["mount_path"],
+                                item.get("base_sha"),
+                                int(item.get("ordinal", idx)),
+                            )
+                            for idx, item in enumerate(thread_repositories)
+                        ],
+                    )
                 await write_mcp_bindings(conn, thread_id=thread_id, bindings=mcp_bindings)
                 if ssh_server_ids:
                     await enable_ssh_servers(
@@ -318,85 +278,21 @@ class PostgresConversationCommands(ConversationCommands):
         self, *, thread_ids: list[str], user_id: str, archived: bool
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
-            locked = await _lock_with_side_chats(conn, thread_ids, user_id)
+            locked = await lock_with_side_chats(conn, thread_ids, user_id)
             if locked is None:
                 raise SelectedSessionsNotFound
-            updated = await _set_archived(conn, locked, user_id, archived=archived)
+            updated = await set_archived(conn, locked, user_id, archived=archived)
         return {"sessions": [updated[thread_id] for thread_id in dict.fromkeys(thread_ids)]}
 
     @override
     async def delete_sessions(self, *, thread_ids: list[str], user_id: str) -> dict[str, Any]:
-        selection = thread_ids
         async with self._pool.acquire() as conn, conn.transaction():
-            locked = await _lock_with_side_chats(conn, thread_ids, user_id)
+            locked = await lock_with_side_chats(conn, thread_ids, user_id)
             if locked is None:
                 raise SelectedSessionsNotFound
-            thread_ids = locked
-            if await conn.fetchval(
-                f"""
-                SELECT EXISTS (
-                    SELECT 1 FROM unnest($1::text[]) AS t(session_id) WHERE {SESSION_FORKING_SQL}
-                )
-                """,
-                thread_ids,
-            ):
-                raise SelectedSessionForking
-            await conn.execute(
-                "UPDATE agent_threads SET deleted_at = NOW() "
-                "WHERE id = ANY($1::text[]) AND user_id = $2",
-                thread_ids,
-                user_id,
-            )
-            # Claims read the tombstone only for an automatic round, so any other queued turn
-            # is cancelled here. A running one stops through its worker's fenced transition.
-            await conn.execute(
-                "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-                "terminal_resume_pending = TRUE, updated_at = NOW() "
-                "WHERE thread_id = ANY($1::text[]) AND state = 'queued'",
-                thread_ids,
-            )
-            await conn.execute(
-                "UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW() "
-                "WHERE thread_id = ANY($1::text[]) AND state = 'running'",
-                thread_ids,
-            )
-            await conn.execute(
-                PAUSE_GOALS_SQL, thread_ids, "cancelled", "the conversation was deleted"
-            )
-            # Memberships in thread order first, as a heartbeat extending several takes them:
-            # the update's plan picks its own order.
-            await lock_memberships(conn, thread_ids)
-            ended = await end_residencies(conn, thread_ids)
-            # The owner's content, not an audit row like the job rows the soft delete keeps,
-            # and the foreign key's cascade never fires while those survive.
-            await conn.execute(
-                "DELETE FROM agent_job_attachments WHERE thread_id = ANY($1::text[]) "
-                "AND user_id = $2",
-                thread_ids,
-                user_id,
-            )
-            # So are messages never sent, and the uploads they hold, staged without a thread.
-            await conn.execute(
-                """
-                DELETE FROM agent_job_attachments
-                WHERE user_id = $2 AND pending_message_id IN (
-                    SELECT id FROM agent_pending_messages WHERE thread_id = ANY($1::text[])
-                )
-                """,
-                thread_ids,
-                user_id,
-            )
-            await conn.execute(
-                "DELETE FROM agent_pending_messages WHERE thread_id = ANY($1::text[])",
-                thread_ids,
-            )
-            # And the keys of those taken or deleted before: each has a hash of the message's text.
-            await conn.execute(
-                "DELETE FROM agent_spent_message_keys WHERE thread_id = ANY($1::text[])",
-                thread_ids,
-            )
+            ended = await delete_conversations(conn, locked, user_id)
         return {
-            "thread_ids": selection,
+            "thread_ids": thread_ids,
             "released_residencies": ended.released,
             "stopping_turns": ended.stopping,
         }
@@ -413,10 +309,10 @@ class PostgresConversationCommands(ConversationCommands):
             )
             if thread_id is None:
                 return None
-            thread_ids = await _lock_with_side_chats(conn, [thread_id], user_id)
+            thread_ids = await lock_with_side_chats(conn, [thread_id], user_id)
             if thread_ids is None:
                 return None
-            updated = await _set_archived(conn, thread_ids, user_id, archived=archived)
+            updated = await set_archived(conn, thread_ids, user_id, archived=archived)
             return updated[thread_id]
 
     @override

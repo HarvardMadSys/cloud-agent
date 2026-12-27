@@ -1,8 +1,17 @@
 export const newTaskEn = {
+  'home.suggestions.loading': 'Loading your suggestions…',
   'composer.heading': 'What shall we build?',
   'composer.subheadingFirstVisit':
     'The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
   'composer.placeholder': 'Describe a task',
+  'projects.unnamed': 'Project',
+  'projects.createAction': 'New project…',
+  'projects.createTitle': 'Create Project',
+  'projects.editTitle': 'Project settings',
+  'projects.settingsAction': 'Project settings',
+  'projects.environmentAction': 'Project environment',
+  'projects.deleteAction': 'Delete project…',
+  'projects.builtinEnvironment': 'Built-in environment',
   'composer.repository': 'Project',
   'composer.repositoryPlaceholder': 'Select project',
   'composer.repositorySearch': 'Search repositories…',
@@ -30,13 +39,7 @@ export const newTaskEn = {
   'composer.loadConfigFailed': 'could not load config',
   'composer.startFailed': 'could not start the task',
 
-  'connect.titleTemporarilyUnavailable': 'GitHub is temporarily unavailable',
-  'connect.titleUnreachable': 'GitHub cannot be reached',
   'connect.bodyUnreachable': 'Some of your repositories may be missing.',
-  'connect.titleRepositories': 'Give the GitHub App access to a repository',
-  'connect.bodyRepositories':
-    'Choose which repositories the agent may work on, your own or an organization’s.',
-  'connect.actionRepositories': 'Configure repository access',
+  'connect.stillReading': 'Still reading your repositories…',
   'connect.leaving': 'Opening GitHub…',
-  'connect.bodyTemporarilyUnavailable': 'Try again in a minute.',
 };

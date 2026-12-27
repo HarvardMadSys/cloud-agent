@@ -113,7 +113,7 @@ class _Host(httpx.AsyncBaseTransport):
         self._cli_started = threading.Event()
         self._unread: list[asyncio.Task[httpx.Response]] = []
 
-    def _native_fork(self, _spec, _source, operation_id: str, _launch, _turn_no) -> str:
+    def _native_fork(self, _spec, _source, operation_id: str, _launch, *_turn_nos) -> str:
         self.native_forks.append(operation_id)
         self._cli_started.set()
         assert self.cli_may_finish.wait(timeout=20)

@@ -1634,6 +1634,19 @@ msgstr ""
 
 #: ../developer/web-app.md:854
 msgid ""
+"An agent outside the config's `goal_runtimes`, such as Grok Build, has no"
+" goal in the slash commands or the **+** menu. A `/goal` typed anyway is "
+"not sent, and a line under the box says why. The API refuses such a goal "
+"with `goal_unsupported`, at the start of a task, in a set and in a "
+"resume. A goal that such a chat already has can only be paused and "
+"cleared."
+msgstr ""
+"不在配置的 `goal_runtimes` 里的 Agent（例如 Grok Build）在斜杠命令和 **+** 菜单中都没有目标。如果仍然输入"
+" `/goal`，它不会被发送，消息框下方会说明原因。无论是新建任务、设置目标还是恢复目标，API 都会以 `goal_unsupported` "
+"拒绝这样的目标。这样的对话已有的目标只能暂停和清除。"
+
+#: ../developer/web-app.md:854
+msgid ""
 "On the Trajectory and Context tabs the composer is one line high, with no"
 " controls, until it is used. Focus, a draft, an attachment or open prompt"
 " options keep it whole. It folds again once focus has left it and the "

@@ -355,8 +355,14 @@ class PostgresSessionForkRepository(SessionForkRepository):
             _refuse_if(_member_refusal(row))
             latest_settled = await conn.fetchrow(
                 """
-                SELECT turn_no, native_turn_no FROM agent_jobs
-                WHERE id = $1 AND thread_id = $2
+                -- A settled turn whose prompt the CLI lost has no number of its own.
+                SELECT latest.turn_no, (
+                    SELECT MAX(numbered.native_turn_no) FROM agent_jobs numbered
+                    WHERE numbered.thread_id = latest.thread_id
+                      AND numbered.turn_no <= latest.turn_no
+                ) AS native_turn_no
+                FROM agent_jobs latest
+                WHERE latest.id = $1 AND latest.thread_id = $2
                 """,
                 row["last_settled_job_id"],
                 source["thread_id"],
@@ -398,8 +404,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # The child exists from here on: a thread with no turns, invisible to every
             # owner-facing list until finalization copies the history in.
             source_thread = await conn.fetchrow(
-                "SELECT repo, title, execution_profile, plugins, environment_binding_id, "
-                "goal_objective, goal_max_rounds, side_chat_of "
+                "SELECT repo, project_id, title, execution_profile, plugins, "
+                "environment_binding_id, goal_objective, goal_max_rounds, side_chat_of "
                 "FROM agent_threads WHERE id = $1",
                 source["thread_id"],
             )
@@ -408,13 +414,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
             await conn.execute(
                 """
                 INSERT INTO agent_threads
-                    (id, user_id, repo, title, title_source,
+                    (id, user_id, repo, project_id, title, title_source,
                      execution_profile,
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
                      goal_created_at, goal_updated_at, plugins, environment_binding_id,
                      side_chat_of)
-                VALUES ($1, $2, $3, $4, 'inherited', $5,
+                VALUES ($1, $2, $3, $12, $4, 'inherited', $5,
                         CASE WHEN $6::text IS NULL THEN NULL ELSE $8 END,
                         $6, CASE WHEN $6::text IS NULL THEN NULL ELSE 'paused' END,
                         CASE WHEN $6::text IS NULL THEN NULL ELSE 'fork' END,
@@ -436,6 +442,17 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 json.dumps(load_json(source_thread["plugins"]) or []),
                 source_thread["environment_binding_id"],
                 (source_thread["side_chat_of"] or source["thread_id"]) if side_chat else None,
+                source_thread["project_id"],
+            )
+            await conn.execute(
+                """
+                INSERT INTO agent_thread_repositories
+                    (thread_id, user_id, repo, mount_path, base_sha, ordinal)
+                SELECT $1, user_id, repo, mount_path, base_sha, ordinal
+                FROM agent_thread_repositories WHERE thread_id = $2
+                """,
+                target_thread_id,
+                source["thread_id"],
             )
             await conn.execute(
                 """
@@ -1232,4 +1249,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # From the native settlement, not the job's final state: a lease may expire between the
             # two, and later turns must still resolve to the provider's ordinal.
             result["source_native_turn_no"] = int(source["native_turn_no"] or 0)
+            # The CLI's history has to hold as many prompts, or the number finds another turn.
+            result["latest_native_turn_no"] = await conn.fetchval(
+                "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
+                operation["source_thread_id"],
+            )
         return result

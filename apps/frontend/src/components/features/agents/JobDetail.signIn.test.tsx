@@ -104,9 +104,7 @@ describe('the sign-in on a turn that failed for want of it', () => {
   it('opens the Terminal with the login running, then sends the message again', async () => {
     render(<JobDetail userId="alice" job={FAILED} />);
     expect(
-      await screen.findByText(
-        'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
-      ),
+      await screen.findByText('Your task starts automatically once you sign in.'),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));

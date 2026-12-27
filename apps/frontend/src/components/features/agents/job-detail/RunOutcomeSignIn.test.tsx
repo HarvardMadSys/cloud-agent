@@ -41,7 +41,9 @@ describe('the card of a turn that waits for a sign-in', () => {
     const offer: OutcomeSignIn = { ...signIn('manual'), waiting: true };
     render(<OutcomeCard job={waiting(turnNo)} onOpenDiff={vi.fn()} signIn={offer} />);
     expect(screen.getByText('Sign in to ChatGPT to start Codex')).toBeInTheDocument();
-    expect(screen.getByText(/your message runs as soon as you are signed in/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Your task starts automatically once you sign in.'),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
     expect(offer.onSignIn).toHaveBeenCalledOnce();
   });
@@ -58,9 +60,7 @@ describe('the card of a turn that failed for want of a sign-in', () => {
     render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={offer} />);
     expect(screen.getByText('Sign in to ChatGPT to start Codex')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
-      ),
+      screen.getByText('Your task starts automatically once you sign in.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Run failed')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
@@ -83,7 +83,7 @@ describe('the card of a turn that failed for want of a sign-in', () => {
     render(<OutcomeCard job={later} onOpenDiff={vi.fn()} signIn={offer} />);
     expect(screen.getByText('Codex is not signed in to ChatGPT in this task')).toBeInTheDocument();
     expect(
-      screen.getByText('Sign in, and your message is sent again once you are signed in.'),
+      screen.getByText('Your message will be sent again automatically after sign-in.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Run failed')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
@@ -108,7 +108,7 @@ describe('the card of a turn that failed for want of a sign-in', () => {
         screen.getByText(/^Your access token could not be refreshed\. This may pass/),
       ).toBeVisible();
       expect(
-        screen.getByText('Sign in, and your message is sent again once you are signed in.'),
+        screen.getByText('Your message will be sent again automatically after sign-in.'),
       ).toBeInTheDocument();
     },
   );

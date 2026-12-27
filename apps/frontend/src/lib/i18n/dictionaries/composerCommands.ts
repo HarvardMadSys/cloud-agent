@@ -27,5 +27,6 @@ export const composerCommandsEn = {
   'context.command.close': 'Close',
 
   'goal.commandFailed': 'Could not set the goal',
+  'goal.agentUnsupported': 'This agent cannot report progress on a goal.',
   'goal.needsObjective': 'Add what “done” means — e.g. /goal make the unit tests pass',
 };

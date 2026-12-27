@@ -1,9 +1,18 @@
 import type { newTaskEn } from './newTask';
 
 export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
+  'home.suggestions.loading': '正在加载建议…',
   'composer.heading': '我们来做点什么？',
   'composer.subheadingFirstVisit': 'agent 在隔离沙箱里修改你仓库的副本，你让它开 PR 时再开。',
   'composer.placeholder': '描述一个任务',
+  'projects.unnamed': '项目',
+  'projects.createAction': '新建项目…',
+  'projects.createTitle': '新建项目',
+  'projects.editTitle': '项目设置',
+  'projects.settingsAction': '项目设置',
+  'projects.environmentAction': '项目环境',
+  'projects.deleteAction': '删除项目…',
+  'projects.builtinEnvironment': '内置项目环境',
   'composer.repository': '项目',
   'composer.repositoryPlaceholder': '选择项目',
   'composer.repositorySearch': '搜索仓库…',
@@ -31,12 +40,7 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.loadConfigFailed': '无法加载配置',
   'composer.startFailed': '无法启动任务',
 
-  'connect.titleTemporarilyUnavailable': 'GitHub 暂时不可用',
-  'connect.titleUnreachable': '无法连接 GitHub',
   'connect.bodyUnreachable': '你的部分仓库可能没有列出。',
-  'connect.titleRepositories': '给 GitHub App 授权仓库',
-  'connect.bodyRepositories': '选择 agent 可以工作的仓库，个人仓库和组织仓库都可以。',
-  'connect.actionRepositories': '配置仓库权限',
+  'connect.stillReading': '仍在读取你的仓库…',
   'connect.leaving': '正在打开 GitHub…',
-  'connect.bodyTemporarilyUnavailable': '请稍后再试。',
 };

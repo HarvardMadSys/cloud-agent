@@ -30,6 +30,8 @@ class ConversationCommands(Protocol):
         *,
         user_id: str,
         repo: str | None,
+        project_id: str | None = None,
+        thread_repositories: list[dict[str, Any]] | None = None,
         task_prompt: str,
         runtime: str,
         model: str,
@@ -61,6 +63,9 @@ class ConversationCommands(Protocol):
         ``ssh_server_ids`` are enabled for the new chat in this transaction,
         so its first claim already carries them; any that is not the owner's
         ready server raises ``SshServerUnavailable`` and nothing is created.
+
+        ``project_id`` is held while the chat is created: one that was deleted
+        meanwhile raises ``ProjectNotFound`` and nothing is created.
 
         ``goal`` sets the conversation's completion condition in the same
         transaction that creates it, so the first turn is already working

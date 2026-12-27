@@ -429,6 +429,7 @@ class SharedSessionRoutes:
                 operation_id=body.operation_id,
                 source_native_session_id=body.source_native_session_id,
                 source_native_turn_no=body.source_native_turn_no,
+                latest_native_turn_no=body.latest_native_turn_no,
                 target_thread_id=body.target_thread_id,
                 target_slot_id=body.target_slot_id,
                 source_launch=resident_launch(thread_id, body.source_launch),

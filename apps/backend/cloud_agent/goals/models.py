@@ -19,6 +19,10 @@ MAX_REASON_CHARS = 2000
 #: The runtimes whose final message is attributable enough to read a report from,
 #: verified per pinned version. On any other a goal pauses, ``runtime_unsupported``.
 GOAL_REPORT_RUNTIMES = frozenset({"claude-code", "codex", "kilo", "opencode", "pi"})
+GOAL_UNSUPPORTED = (
+    "This task's agent cannot report progress on a goal, so it cannot have one. "
+    "Start a task with another agent to use a goal."
+)
 
 GoalState = Literal["active", "paused", "complete"]
 #: The model said so in a valid report; the platform verifies nothing itself.
@@ -55,6 +59,7 @@ class GoalView(BaseModel):
 
 __all__ = [
     "GOAL_REPORT_RUNTIMES",
+    "GOAL_UNSUPPORTED",
     "MAX_OBJECTIVE_CHARS",
     "MAX_REASON_CHARS",
     "CompletionBasis",

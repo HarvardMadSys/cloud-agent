@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
-import { useT } from '@/components/providers';
+import { useLocale } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { PLAN_SIGN_IN_SHORT, planSignIn, useKeptSignIns } from './planSignIn';
+import { PLAN_SIGN_IN_SHORT, planSignIn, useSubscriptionPlanState } from './planSignIn';
 import {
   agentMode,
   composerAgents,
@@ -103,8 +103,9 @@ export function useComposerMode(
   config: AgentConfigApi | null,
   drafted: DraftedMode | null,
   start: StartModel,
+  account?: string,
 ) {
-  const t = useT();
+  const { t } = useLocale();
   const [chosen, setChosen] = useState<ComposerMode | null>(() => {
     if (drafted?.mode) return drafted.mode;
     return drafted?.chosenModel ? sourceMode(drafted.chosenModelConnectionId) : null;
@@ -124,7 +125,8 @@ export function useComposerMode(
     if (runtime) shown.current[mode] = runtime;
   }, [mode, runtime]);
   const hintId = useId();
-  const kept = useKeptSignIns(config);
+  const subscriptions = useSubscriptionPlanState(config, account);
+  const { kept } = subscriptions;
 
   /** The owner's choice of an agent, by itself or by a model or mode chosen beside it. */
   function pick(agent: string) {
@@ -132,12 +134,16 @@ export function useComposerMode(
     if (agent) setOwned(true);
   }
 
-  /** The owner's choice of a mode, or of a model in it. The agent on screen stays where it can. */
-  function switchMode(next: ComposerMode) {
+  function runtimeFor(next: ComposerMode) {
     const offered = modeRuntimes(config, next);
-    const before = shown.current[next];
-    if (!runtime || offered.includes(runtime)) pick(runtime);
-    else pick(before && offered.includes(before) ? before : (offered[0] ?? runtime));
+    if (!runtime || offered.includes(runtime)) return runtime;
+    const previous = shown.current[next];
+    return previous && offered.includes(previous) ? previous : (offered[0] ?? runtime);
+  }
+
+  /** Preview and commit a switch with the same agent selection. */
+  function switchMode(next: ComposerMode) {
+    pick(runtimeFor(next));
     setChosen(next);
   }
 
@@ -158,11 +164,13 @@ export function useComposerMode(
     setRuntime,
     chooseAgent,
     switchMode,
+    runtimeFor,
     /** Whether `switchMode('models')` leads anywhere: some agent runs on a model connection. */
     canLeavePlan: !config || modeRuntimes(config, 'models').length > 0,
-    /** The owner's plan the agent runs on in `subscription`, which the badge names. */
+    /** The owner's plan the agent runs on in `subscription`, which the account menu names. */
     plan: mode === 'subscription' ? runtimeSubscription(config, runtime) : undefined,
     planSignIn: mode === 'subscription' ? planSignIn(config, runtime, kept) : undefined,
+    subscriptions,
     /** The id of the subscription mode's text, which describes the task box too. */
     hintId,
     describedBy: (base: string) => (mode === 'subscription' ? `${base} ${hintId}` : base),

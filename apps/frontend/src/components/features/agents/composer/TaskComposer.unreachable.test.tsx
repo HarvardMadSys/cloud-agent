@@ -161,7 +161,7 @@ describe('New task while GitHub cannot be reached', () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(notice()).toBeNull());
-    expect(getAgentConfig).toHaveBeenLastCalledWith({ fresh: false });
+    expect(getAgentConfig).toHaveBeenLastCalledWith({ retry: true });
     expect(project()).toHaveAccessibleName('Project: Select project');
     expect(screen.getByText(/^owner\/gone is not available to you/)).toBeVisible();
   });
@@ -201,7 +201,7 @@ describe('New task while GitHub cannot be reached', () => {
     ).not.toHaveFocus();
     expect(await box()).toHaveFocus();
     // GitHub is still being asked for the list, and a fresh read would begin that again.
-    expect(getAgentConfig).toHaveBeenLastCalledWith({ fresh: false });
+    expect(getAgentConfig).toHaveBeenLastCalledWith({ retry: true });
   });
 
   it('keeps the known list when a repository was created meanwhile', async () => {
@@ -238,6 +238,110 @@ describe('New task while GitHub cannot be reached', () => {
     const status = title.closest<HTMLElement>('[role="status"]')!;
     expect(status).toHaveTextContent('你的部分仓库可能没有列出。');
     expect(within(status).getByRole('button', { name: '重试' })).toBeEnabled();
+  });
+});
+
+describe('New task while GitHub is still listing the repositories', () => {
+  const READING = config({ repos: [], repos_incomplete: true, repos_reading: true });
+  const reading = () =>
+    screen.queryByRole('heading', { name: 'Reading your repositories from GitHub' });
+  const recheck = () => act(async () => vi.advanceTimersByTimeAsync(3_000));
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it('says so without a warning, and looks again until it has them all', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(READING);
+    render(<TaskComposer />);
+    await waitFor(() => expect(reading()).toBeInTheDocument());
+    expect(notice()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(project()).toHaveAccessibleName('Project: Select project');
+
+    await recheck();
+    expect(getAgentConfig).toHaveBeenCalledTimes(2);
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    await recheck();
+    await waitFor(() => expect(reading()).toBeNull());
+    expect(offered()).toEqual(['Scratch', 'owner/a', 'owner/b']);
+    await recheck();
+    await recheck();
+    expect(getAgentConfig).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops looking once GitHub has failed', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValueOnce(READING);
+    render(<TaskComposer />);
+    await waitFor(() => expect(reading()).toBeInTheDocument());
+    await recheck();
+    await waitFor(() => expect(notice()).toBeInTheDocument());
+    await recheck();
+    expect(getAgentConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the last list meanwhile, and a task can start during a read', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue({ ...READING, repos: ['owner/a'] });
+    render(<TaskComposer initialRepo="owner/a" />);
+    fireEvent.change(await box(), { target: { value: 'Fix the flaky test' } });
+    await waitFor(() => expect(project()).toHaveAccessibleName('Project: owner/a'));
+    expect(reading()).toBeNull();
+    expect(offered()).toEqual(['Scratch', 'owner/a']);
+    expect(screen.getByRole('dialog', { name: 'Project' })).toHaveTextContent(
+      'Still reading your repositories…',
+    );
+    vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+    await recheck();
+    expect(getAgentConfig).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
+  });
+});
+
+describe('New task after its choices could not be loaded', () => {
+  const recheck = () => act(async () => vi.advanceTimersByTimeAsync(3_000));
+  const failed = () => screen.queryByText('The service is down.');
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  /** Reads that fail behind a list still being read, until the page says so. */
+  async function loseTheService() {
+    vi.mocked(getAgentConfig).mockRejectedValue(new Error('The service is down.'));
+    for (let read = 0; read < 3; read += 1) await recheck();
+    await waitFor(() => expect(failed()).toBeInTheDocument());
+  }
+
+  it('says so no longer once a return to the tab has loaded them', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_reading: true }),
+    );
+    render(<TaskComposer />);
+    await waitFor(() => expect(project()).toBeEnabled());
+    await loseTheService();
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(failed()).toBeNull());
+    expect(offered()).toEqual(['Scratch', 'owner/a', 'owner/b']);
+  });
+
+  it('keeps what sending the task said, through a failed load and Retry', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_reading: true }),
+    );
+    vi.mocked(createAgentJob).mockRejectedValue(new Error('No sandbox is free.'));
+    render(<TaskComposer initialRepo="owner/a" />);
+    fireEvent.change(await box(), { target: { value: 'Fix the flaky test' } });
+    const run = screen.getByRole('button', { name: 'Run' });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    expect(await screen.findByText('No sandbox is free.')).toBeInTheDocument();
+    await recheck();
+    expect(screen.getByText('No sandbox is free.')).toBeInTheDocument();
+
+    await loseTheService();
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(failed()).toBeNull());
+    expect(screen.getByText('No sandbox is free.')).toBeInTheDocument();
   });
 });
 

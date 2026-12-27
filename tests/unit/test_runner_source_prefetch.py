@@ -25,6 +25,7 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
 from cloud_agent_host.turn.source_preparation import RepositoryNotFetched, WorktreeError
+from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -199,6 +200,61 @@ def test_a_new_chat_clones_while_its_container_starts(monkeypatch):
     assert source.limits == [64 * 1024 * 1024], "the turn's import limit reaches the archive"
     assert source.archives[0].closed
     assert not os.path.exists(source.workdirs[0]), "the clone's directory is removed"
+
+
+def test_a_stop_ends_a_turn_whose_repositories_are_still_cloned(monkeypatch):
+    """A clone may take minutes, and a project has several of them."""
+    source = Source(hold=True)
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def owner_stops() -> None:
+        assert source.started.wait(5)
+        heart.cancel_requested = True
+
+    def configure(manager: Mock, _supervisor: Mock) -> None:
+        # The last step before the turn waits for its source.
+        manager.reset_unsettled_state.side_effect = lambda *_args, **_kwargs: owner_stops()
+
+    turn = _run_turn(monkeypatch, source, heart=heart, configure=configure)
+
+    assert turn.result == 0
+    assert turn.finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    assert turn.imported == []
+    assert not turn.control.release_turn.called
+    for thread in _prefetch_threads():
+        thread.join(5)
+    assert len(source.workdirs) == 1 and not os.path.exists(source.workdirs[0])
+
+
+def test_a_stop_ends_a_turn_that_waits_to_choose_its_environment_snapshot(monkeypatch):
+    """The snapshot is chosen by files of the checkout, before the container is asked for."""
+    source = Source(hold=True)
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def owner_stops() -> None:
+        assert source.started.wait(5)
+        heart.cancel_requested = True
+
+    owner = threading.Thread(target=owner_stops)
+    owner.start()
+
+    turn = _run_turn(
+        monkeypatch,
+        source,
+        heart=heart,
+        job_changes={
+            "environment": BoundEnvironment(
+                binding_id="b", setup_script="make deps", setup_fingerprint="f" * 64
+            ),
+            "environment_snapshot": SimpleNamespace(base_image=_stamp()["sandbox_image_digest"]),
+        },
+    )
+    owner.join(5)
+
+    assert turn.result == 0
+    assert turn.finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    assert not turn.supervisor.acquire_shared.called
+    assert not turn.control.release_turn.called
 
 
 def test_a_failed_clone_fails_the_turn_at_its_checkout(monkeypatch):

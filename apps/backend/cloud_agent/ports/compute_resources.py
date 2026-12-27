@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -16,6 +16,8 @@ class ComputeSchedulingSnapshot:
     allocations: list[dict[str, Any]]
     operations: dict[str, list[dict[str, Any]]]
     lifecycle_operations: dict[str, list[dict[str, Any]]]
+    #: As ``ComputeResourceRepository.taken_as_gone`` returns it, for every server.
+    taken_as_gone: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ComputeResourceRepository(Protocol):
@@ -478,6 +480,14 @@ class ComputeResourceRepository(Protocol):
         worker_id: str,
     ) -> None:
         """Pin the host key a node registered, for this exact node instance only."""
+        ...
+
+    async def taken_as_gone(self, allocation_id: str) -> list[dict[str, Any]]:
+        """What this server's operations took as gone without proof and still look for.
+
+        One row, or none: ``entries`` is the newest record of each resource, and ``looking`` says whether a look
+        for them has not ended.
+        """
         ...
 
     async def claim_operation(

@@ -42,7 +42,7 @@ export type ContextComposition = Sent<ApiSchemas['ContextComposition']>;
 /** `prompt_tokens` is as the provider reported it, summed over the day's requests. */
 export type ContextActivityDay = Sent<ApiSchemas['ContextActivityDay']>;
 
-/** `repo` null is the temporary workspaces. */
+/** A repository, or a named project (`project_id`), or with neither the temporary workspaces. */
 export type ContextProject = Sent<ApiSchemas['ContextProject']>;
 
 /** Applied by the server, over the whole range. */
@@ -50,6 +50,8 @@ export interface ContextInsightsFilters {
   q: string;
   repo: string | null;
   temporary: boolean;
+  /** A named project; the name is for the control that shows it. */
+  project: { id: string; name: string } | null;
   day: string | null;
 }
 
@@ -90,13 +92,14 @@ export async function getContextInsights(options: {
   filters?: Partial<ContextInsightsFilters>;
   signal?: AbortSignal;
 }): Promise<ContextInsightsPage> {
-  const { q, repo, temporary, day } = options.filters ?? {};
+  const { q, repo, temporary, project, day } = options.filters ?? {};
   const path = withQuery(`${USAGE}/context`, {
     range: options.range,
     sort: options.sort,
     q: q?.trim(),
     repo,
     temporary: (!repo && temporary) || undefined,
+    project_id: project?.id,
     day,
     cursor: options.cursor,
     limit: options.limit,

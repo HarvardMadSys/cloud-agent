@@ -39,7 +39,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
-from cloud_agent.application.model_connections import residency_credential
+from cloud_agent.application.model_connections import ResidencyGone, residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
@@ -118,6 +118,7 @@ if TYPE_CHECKING:
         GoalWakeupRepository,
         OperationMeasurements,
         PendingMessageRepository,
+        ProjectRepository,
         ResidencyRepository,
         SandboxRepository,
         SkillRepository,
@@ -184,6 +185,7 @@ class _WorkerStorage(ClaimStorage, Protocol):
     goals: GoalRepository
     operation_measurements: OperationMeasurements
     pending_messages: PendingMessageRepository
+    projects: ProjectRepository
     residency: ResidencyRepository
     sandbox: SandboxRepository
     skills: SkillRepository
@@ -722,13 +724,16 @@ async def worker_establish_shared_sandbox_residency(
     )
     if row is None:
         raise _lease_lost()
-    credential, revision, plan = await residency_credential(
-        job_store,
-        job=row,
-        row=row,
-        host=str(host["host"]),
-        fence={"job_id": job_id, **claims},
-    )
+    try:
+        credential, revision, plan = await residency_credential(
+            job_store,
+            job=row,
+            row=row,
+            host=str(host["host"]),
+            fence={"job_id": job_id, **claims},
+        )
+    except ResidencyGone as exc:
+        raise _lease_lost() from exc
     if not credential and not is_subscription_source(row.get("model_connection_id")):
         # A resident process outlives an attempt-scoped token. Only an owner's own
         # subscription has no credential to hand over.
@@ -823,6 +828,22 @@ async def worker_admit_thread_sandbox_turn(
     return WorkerAckResponse(ok=True)
 
 
+async def _record_repository_bases(
+    job_store: _WorkerStorage,
+    job_id: str,
+    claims: dict[str, Any],
+    bases: dict[str, str] | None,
+) -> None:
+    """Fence the starting commits against the same attempt at settle and finish."""
+    if not bases:
+        return
+    recorded = await job_store.projects.record_thread_repository_bases(
+        job_id=job_id, **claims, repository_bases=list(bases.items())
+    )
+    if not recorded:
+        raise _lease_lost()
+
+
 @router.post(
     "/worker/jobs/{job_id}/sandbox/settle",
     response_model=WorkerThreadSandbox,
@@ -837,6 +858,7 @@ async def worker_settle_thread_sandbox(
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
         **claims,
@@ -848,6 +870,7 @@ async def worker_settle_thread_sandbox(
         native_session_id=body.native_session_id,
         base_sha=body.base_sha,
         idle_timeout_seconds=body.idle_timeout_seconds,
+        prompt_lost=body.prompt_lost,
     )
     if row is None:
         raise _lease_lost()
@@ -1121,6 +1144,7 @@ async def worker_finish(
     # Read before the outcome commits, so both land in one transaction.
     goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
     try:
+        await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,
             **claims,

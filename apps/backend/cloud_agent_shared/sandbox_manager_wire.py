@@ -54,7 +54,8 @@ def member_manifest(members: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
 class HeartbeatMember(BaseModel):
     """What a host heartbeat carries of one listed member: only what the control plane reads."""
 
-    thread_id: StorableName
+    # Bounded as the answer that names a lost residency is.
+    thread_id: StorableName = Field(..., min_length=1, max_length=128)
     activation_generation: DbBigint = Field(0, ge=0)
     process_generation: DbBigint = Field(0, ge=0)
     residency_generation: DbBigint = Field(0, ge=0)

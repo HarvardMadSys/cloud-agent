@@ -303,7 +303,7 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
     job_pool, job_store: Storage, next_action: str, claim_coordinator: bool
 ):
     """A failed hidden child remains history but cannot occupy the host manifest."""
-    from cloud_agent_host.turn.shared_live_attempt import _shared_group_manifest
+    from cloud_agent_host.turn.group_reservation import shared_group_manifest
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
     job, claim, sandbox = await _reserve_shared_chat(job_store)
@@ -405,7 +405,7 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
         raise AssertionError(next_action)
     # Exercise the strict runner projection and the host HTTP schema. Both
     # reject the NULL slot that an unfiltered tombstone used to contribute.
-    manifest = _shared_group_manifest(observed, thread_id=job["thread_id"])
+    manifest = shared_group_manifest(observed, thread_id=job["thread_id"])
     wire_members = [SharedMember.model_validate(member) for member in manifest]
     assert {member.thread_id for member in wire_members} == expected_members
     assert all(member.resident_slot_id is not None for member in wire_members)

@@ -5,11 +5,12 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import { memoryProjectLabel } from '@/lib/api/memoryProjectLabels';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { memoryProjects } from './settingsReads';
 
-/** Per-repository memory, chosen from the repositories the user has worked in. */
+/** Per-repository or Named Project memory, chosen from scopes the user works in. */
 export function ProjectMemorySettings() {
   const { state } = useAuth();
   const { t } = useLocale();
@@ -63,7 +64,6 @@ function ProjectMemorySelector({ account }: { account: string }) {
     };
   }, [loadProjects]);
 
-  // A line under the label with a project chosen, else the group's one row.
   const notice = loading ? (
     <span role="status">{t('settings.projectMemory.loadingProjects')}</span>
   ) : error ? (
@@ -72,8 +72,8 @@ function ProjectMemorySelector({ account }: { account: string }) {
     </ErrorText>
   ) : null;
 
-  // Drawn here, not by the panel, so the select keeps focus when the project changes. The panel
-  // puts Clear in `slot`.
+  const selectedLabel = memoryProjectLabel(repo);
+
   return (
     <SettingsSection
       title={t('settings.projectMemory.hint')}
@@ -93,7 +93,10 @@ function ProjectMemorySelector({ account }: { account: string }) {
               ...(projects.length
                 ? []
                 : [{ value: '', label: t('settings.projectMemory.select') }]),
-              ...projects.map((project) => ({ value: project, label: project })),
+              ...projects.map((project) => ({
+                value: project,
+                label: memoryProjectLabel(project),
+              })),
             ]}
           />
           <RefreshButton
@@ -106,7 +109,13 @@ function ProjectMemorySelector({ account }: { account: string }) {
       }
     >
       {repo ? (
-        <MemoryScopePanel key={repo} account={account} repo={repo} headerSlot={slot} />
+        <MemoryScopePanel
+          key={repo}
+          account={account}
+          repo={repo}
+          scopeLabel={selectedLabel}
+          headerSlot={slot}
+        />
       ) : (
         <SettingsGroup>
           <SettingsRow description={notice ?? t('settings.projectMemory.noProjects')} />

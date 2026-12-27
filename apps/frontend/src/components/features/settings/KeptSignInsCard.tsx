@@ -3,10 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { Badge } from '@/components/ui/Badge';
+import { subscriptionSources } from '../agents/composer/providedModels';
 import { ErrorText } from '@/components/ui/ErrorText';
 import type { AgentConfigApi } from '@/lib/api/agents/config';
-import { forgetKeptSignIn, type KeptSignIn } from '@/lib/api/subscriptionLogins';
+import {
+  forgetKeptSignIn,
+  type KeptSignIn,
+  type SubscriptionSnapshot,
+} from '@/lib/api/subscriptionLogins';
 import { subscribeKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
 import { useAction } from '@/lib/useAction';
 import { useRefocus } from '@/lib/useRefocus';
@@ -14,146 +18,66 @@ import {
   PreTaskSignInDialog,
   type PreTaskSignInTarget,
 } from '../agents/workspace/PreTaskSignInDialog';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { keptSignIns } from './settingsReads';
+import { SettingsGroup, SettingsSection } from './layout';
+import { subscriptionState } from './settingsReads';
+import { useQuotaClock } from './SubscriptionQuotaBars';
+import { SubscriptionRow, type SubscriptionEntry } from './SubscriptionRow';
+import { SUBSCRIPTIONS_ANCHOR } from './navigation';
 import '@/lib/i18n/dictionaries/keptSignIns';
 
 const NONE = 'none';
-const forgetOf = (runtime: string) => `forget:${runtime}`;
-const signInOf = (runtime: string) => `signin:${runtime}`;
 const listed = (kept: KeptSignIn[] | null) => (kept?.length ? kept : null);
-
-interface SubscriptionEntry {
-  runtime: string;
-  agent: string;
-  account: string;
-  keepable: boolean;
-  signedIn: boolean;
-}
-
-function subscriptionRowDescription(
-  item: SubscriptionEntry,
-  hasOfferedSources: boolean,
-  t: ReturnType<typeof useT>,
-): string | undefined {
-  if (!hasOfferedSources) return undefined;
-  if (!item.keepable) return t('subscription.keptPerTaskNote');
-  const key = item.signedIn ? 'subscription.keptSignedInNote' : 'subscription.keptNotSignedInNote';
-  return t(key, { agent: item.agent });
-}
-
-function SubscriptionRow({
-  item,
-  hasOfferedSources,
-  busy,
-  onSignIn,
-  onForget,
-}: {
-  item: SubscriptionEntry;
-  hasOfferedSources: boolean;
-  busy: boolean;
-  onSignIn: () => void;
-  onForget: () => void;
-}) {
-  const t = useT();
-  const description = subscriptionRowDescription(item, hasOfferedSources, t);
-
-  return (
-    <SettingsRow
-      as="li"
-      plain
-      title={t('subscription.keptItem', { agent: item.agent, account: item.account })}
-      description={description}
-    >
-      {!item.keepable ? (
-        <Badge tone="neutral">{t('subscription.perTaskSignIn')}</Badge>
-      ) : item.signedIn ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {hasOfferedSources ? (
-            <>
-              <Badge tone="accent">{t('subscription.signedIn')}</Badge>
-              <button
-                type="button"
-                data-focus={signInOf(item.runtime)}
-                className="ui-button ui-button-secondary ui-button-held shrink-0"
-                aria-disabled={busy}
-                onClick={() => {
-                  if (!busy) onSignIn();
-                }}
-              >
-                {t('subscription.signInAgain')}
-              </button>
-            </>
-          ) : null}
-          <button
-            type="button"
-            data-focus={forgetOf(item.runtime)}
-            className="ui-button ui-button-secondary ui-button-held shrink-0"
-            aria-disabled={busy}
-            aria-label={t('subscription.keptForgetLabel', {
-              agent: item.agent,
-              account: item.account,
-            })}
-            onClick={onForget}
-          >
-            {t('subscription.keptForget')}
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          data-focus={signInOf(item.runtime)}
-          className="ui-button ui-button-primary shrink-0"
-          onClick={onSignIn}
-        >
-          {t('subscription.signIn', { account: item.account })}
-        </button>
-      )}
-    </SettingsRow>
-  );
-}
 
 /**
  * Subscription sign-ins on Settings → Models: lists every offered vendor subscription so owners
  * can connect kept-login agents (Codex, Grok Build, Muse Code) upfront, forget existing sign-ins,
- * and see why per-task agents (Claude Code, Antigravity) keep credentials only in sandbox memory.
- * When no subscription is offered and none was ever kept, renders nothing.
+ * see passive account & remaining quota snapshots, and see why per-task agents (Claude Code,
+ * Antigravity) keep credentials only in sandbox memory. When no subscription is offered and none
+ * was ever kept, renders nothing.
  */
 export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | null }) {
   const t = useT();
   const account = useSignedInAccount();
-  const [kept, setKept] = useState<KeptSignIn[] | null>(() => listed(keptSignIns.last(account)));
+  const now = useQuotaClock();
+  const [kept, setKept] = useState<KeptSignIn[] | null>(() =>
+    listed(subscriptionState.last(account)?.kept ?? null),
+  );
+  const [snapshots, setSnapshots] = useState<SubscriptionSnapshot[]>(
+    () => subscriptionState.last(account)?.snapshots ?? [],
+  );
   const [signInTarget, setSignInTarget] = useState<PreTaskSignInTarget | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const { busy, error, run } = useAction(() => t('subscription.keptForgetFailed'));
 
   /** A read sent before a sign-in was forgotten would bring it back. */
-  const outdated = useRef(false);
+  const version = useRef(0);
+
+  useEffect(() => subscribeKeptSignInsChanged(() => setRefreshTick((tick) => tick + 1)), []);
 
   useEffect(() => {
-    if (typeof subscribeKeptSignInsChanged !== 'function') return;
-    return subscribeKeptSignInsChanged(() => setRefreshTick((tick) => tick + 1));
-  }, []);
-
-  useEffect(() => {
-    outdated.current = false;
-    const promise = refreshTick > 0 ? keptSignIns.reread(account) : keptSignIns.read(account);
+    const requested = ++version.current;
+    const promise =
+      refreshTick > 0 ? subscriptionState.reread(account) : subscriptionState.read(account);
     promise
-      .then((list) => {
-        if (!outdated.current) {
-          setKept((current) => (current !== null ? list : listed(list)));
-        }
+      .then((state) => {
+        if (requested !== version.current) return;
+        setKept((current) => (current !== null ? state.kept : listed(state.kept)));
+        setSnapshots(state.snapshots);
       })
       .catch(() => {});
     return () => {
-      outdated.current = true;
+      version.current += 1;
     };
   }, [account, refreshTick]);
 
   const card = useRef<HTMLDivElement>(null);
   const refocus = useRefocus(card);
 
-  const offeredSources = useMemo(() => config?.subscription_sources ?? [], [config]);
+  const offeredSources = useMemo(() => subscriptionSources(config), [config]);
+  const snapshotByRuntime = useMemo(
+    () => new Map(snapshots.map((snapshot) => [snapshot.runtime, snapshot])),
+    [snapshots],
+  );
   const entries = useMemo<SubscriptionEntry[]>(() => {
     const signedSet = new Set((kept ?? []).map((item) => item.runtime));
     const keepableSet = new Set(config?.kept_sign_in_runtimes ?? []);
@@ -167,6 +91,7 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
         agent: source.agent,
         account: source.name,
         keepable: keepableSet.has(runtime),
+        offered: true,
         signedIn: signedSet.has(runtime),
       });
     }
@@ -177,30 +102,47 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
         agent: item.agent,
         account: item.account,
         keepable: true,
+        offered: false,
         signedIn: true,
       });
     }
     return [...byRuntime.values()];
   }, [config, kept, offeredSources]);
 
-  if (kept === null && entries.length === 0) return null;
+  const visible = kept !== null || entries.length > 0;
+  useEffect(() => {
+    if (!visible || window.location.hash !== SUBSCRIPTIONS_ANCHOR) return;
+    document.getElementById(SUBSCRIPTIONS_ANCHOR.slice(1))?.scrollIntoView?.({ block: 'start' });
+  }, [visible]);
+
+  if (!visible) return null;
 
   const forget = async (runtime: string, nextForget?: string) => {
     await forgetKeptSignIn(runtime);
-    outdated.current = true;
-    const without = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
-    setKept((current) => (current ? without(current) : []));
-    keptSignIns.keep(account, without(keptSignIns.last(account) ?? kept ?? []));
+    version.current += 1;
+    const withoutKept = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
+    const withoutSnap = (list: SubscriptionSnapshot[]) =>
+      list.filter((item) => item.runtime !== runtime);
+    const latest = subscriptionState.last(account);
+    const nextKept = withoutKept(latest?.kept ?? kept ?? []);
+    const nextSnapshots = withoutSnap(latest?.snapshots ?? snapshots);
+    setKept((current) => (current ? withoutKept(current) : []));
+    setSnapshots((current) => withoutSnap(current));
+    subscriptionState.keep(account, { kept: nextKept, snapshots: nextSnapshots });
     const staysListed = offeredSources.some((source) =>
       Object.values(source.model_runtimes).flat().includes(runtime),
     );
-    refocus(nextForget ? forgetOf(nextForget) : staysListed ? signInOf(runtime) : NONE);
+    refocus(staysListed ? runtime : (nextForget ?? NONE));
   };
 
   const signedEntries = entries.filter((entry) => entry.keepable && entry.signedIn);
 
   return (
-    <SettingsSection title={t('subscription.keptTitle')} about={t('subscription.keptDescription')}>
+    <SettingsSection
+      id={SUBSCRIPTIONS_ANCHOR.slice(1)}
+      title={t('subscription.keptTitle')}
+      about={t('subscription.keptDescription')}
+    >
       <div ref={card}>
         <SettingsGroup as="ul" rows={entries.map((item) => item.runtime)}>
           {entries.length === 0 ? (
@@ -223,9 +165,10 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
                 : undefined;
             return (
               <SubscriptionRow
-                key={item.runtime}
+                key={`${item.runtime}:${item.signedIn}`}
                 item={item}
-                hasOfferedSources={offeredSources.length > 0}
+                snapshot={snapshotByRuntime.get(item.runtime)}
+                now={now}
                 busy={busy}
                 onSignIn={() =>
                   setSignInTarget({

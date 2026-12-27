@@ -64,6 +64,10 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ConflictCode.EXTERNAL_OPERATION_UNRESOLVED: (
         "The external operation is unresolved; reconcile its result before continuing."
     ),
+    ConflictCode.DELETION_NOT_CONFIRMED: (
+        "The provider did not confirm that it deleted this server, so Cloud Agent still looks for "
+        "it there. Its records are removed by themselves afterwards, usually within an hour."
+    ),
     ConflictCode.OPERATION_IN_FLIGHT: "The operation is running; wait for its result.",
     ConflictCode.RESOURCE_RELEASE_REQUIRED: (
         "Release cloud resources or disable attached hosts before removing this server's records."

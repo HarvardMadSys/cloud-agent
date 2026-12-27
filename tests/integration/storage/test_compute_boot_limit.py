@@ -152,14 +152,15 @@ async def _failures(r) -> dict:
     return (await r.repo.get_cloudlab_autoscaling())["runtime"]["last_decision"]["failed_servers"]
 
 
-async def _pause_ends(db) -> None:
-    """The cooldown is over, and the last failure is more than a minute ago."""
+async def _pause_ends(db, *, seconds: int = 61) -> None:
+    """The cooldown is over, and the last failure is that long ago."""
     async with db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_runtime
                SET cooldown_until=NOW()-INTERVAL '1 second',last_decision=jsonb_set(
                    last_decision,'{failed_servers,failed_at}',
-                   to_jsonb(NOW()-INTERVAL '61 seconds'))"""
+                   to_jsonb(NOW()-make_interval(secs => $1)))""",
+            seconds,
         )
 
 
@@ -260,6 +261,12 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
     assert len(await r.repo.list_operations()) == 1
     alert.assert_awaited_once()
 
+    async with host_pool_db.acquire() as conn:
+        # Tries that got no node had also made the next one wait for longer.
+        await conn.execute(
+            """UPDATE agent_cloudlab_autoscaling_runtime
+               SET last_decision=jsonb_set(last_decision,'{failed_servers,unplaced}','5')"""
+        )
     await r.repo.update_cloudlab_autoscaling(
         expected_revision=pool["policy"]["revision"],
         policy={**pool["policy"], "max_hosts": 2},
@@ -271,7 +278,8 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
 
     pool = await r.repo.get_cloudlab_autoscaling()
     assert pool["runtime"]["blocker_code"] is None
-    assert (await _failures(r))["count"] == 0
+    failures = await _failures(r)
+    assert (failures["count"], failures["unplaced"]) == (0, 0)
     assert len(await r.repo.list_operations()) == 2
 
 
@@ -339,7 +347,12 @@ async def test_a_pool_whose_servers_fail_at_once_waits_between_them_and_stops_un
         for _ in range(3):
             await autoscaler.reconcile()
         assert len(await r.repo.list_operations()) == number
-        await _pause_ends(host_pool_db)
+        # The pause is a minute, and doubles while no node is free.
+        pause = 60 if placed else 60 * 2 ** (number - 1)
+        await _pause_ends(host_pool_db, seconds=pause - 5)
+        await autoscaler.reconcile()
+        assert len(await r.repo.list_operations()) == number
+        await _pause_ends(host_pool_db, seconds=pause + 1)
         await autoscaler.reconcile()
         if len(await r.repo.list_operations()) == number:
             break

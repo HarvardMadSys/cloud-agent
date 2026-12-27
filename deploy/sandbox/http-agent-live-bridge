@@ -22,6 +22,7 @@ import re
 import secrets
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -53,6 +54,10 @@ _RUNTIMES = {
 
 class BridgeError(RuntimeError):
     """A local protocol or server error that must fail closed."""
+
+
+class ForkPointUnknown(BridgeError):
+    """The history does not hold the chat's turns, so none can be found in it by its number."""
 
 
 class ForeignSocket(BridgeError):
@@ -110,6 +115,13 @@ GO_ON = {
     "synthetic": True,
     "text": "[Note: the conversation before the user's message above was summarized to fit the "
     "context window.]",
+}
+#: The same for Kilo when the agent had begun to work on the message, which may follow.
+GO_ON_WORKING = {
+    "type": "text",
+    "synthetic": True,
+    "text": "[Note: the conversation and your work so far were summarized to fit the context "
+    "window. Go on with your work on the user's last message.]",
 }
 #: On a prompt's text: the model for which not even the smallest pieces could be summarized.
 IN_VAIN = "cloud_agent_pieces_in_vain"
@@ -369,6 +381,10 @@ def _without_middle(text: str) -> str:
     )
 
 
+#: As in Kilo's wrapper, which tells it no smaller size.
+MIN_TOLD_CONTEXT_WINDOW = 32_768
+#: How many of the newest messages are searched for the last answer.
+ANSWER_LOOKBACK = 10
 #: The least that one summary is asked for, in characters. A model whose window is too small
 #: for that has no room for the agent's own instructions either.
 MIN_PIECE_CHARS = 8000
@@ -390,8 +406,144 @@ def _summarized_chars(message: dict[str, Any]) -> int:
 
 
 def _refused_for_length(messages: list[dict[str, Any]]) -> bool:
-    errors = [message["info"].get("error") for message in messages]
-    return any(isinstance(e, dict) and e.get("name") == "ContextOverflowError" for e in errors)
+    return any(is_full_context(message["info"].get("error")) for message in messages)
+
+
+#: The next constants are those of ``cloud_agent_shared.protocol_compat.refusals``.
+FULL_CONTEXT_CODES = frozenset(
+    {"context_length_exceeded", "model_context_window_exceeded", "exceed_context_size_error"}
+)
+FULL_CONTEXT_PHRASES = (
+    "maximum context length",
+    "maximum context limit",
+    "the model's context length is only",
+    "exceed context limit",
+    "exceeds the context window",
+    "context window exceeds limit",
+    "contextwindowexceedederror",
+    "prompt is too long",
+    "prompt too long",
+    "prompt exceeds max length",
+    "input is too long for requested model",
+    "exceeds the maximum number of tokens allowed",
+    "maximum prompt length",
+    "reduce the length of the messages",
+    "maximum allowed input length",
+    "longer than the model's context length",
+    "longer than the maximum model length",
+    "exceeds the available context size",
+    "greater than the context length",
+    "exceeded model token limit",
+    "range of input length should be",
+    "input tokens exceed the configured limit",
+    "`inputs` tokens + `max_new_tokens` must be",
+    "tokens in the prompt cannot exceed",
+    "prompt token count of",
+)
+OTHER_REASONS = (
+    "rate limit",
+    "too many requests",
+    "per minute",
+    "string too long",
+    "policy_blocked",
+    "dlp_request_denied",
+)
+ANSWER_LIMIT = re.compile(r"\bmax_(?:completion_|output_|new_)?tokens\b|maxoutputtokens")
+INPUT_COUNT = re.compile(
+    r"(\d+) (?:in the messages|input tokens|tokens from the input messages|`inputs` tokens)"
+    r"|(?:resulted in|exceed context limit:) (\d+) (?:tokens|\+)"
+)
+OPENROUTER_INPUT_COUNT = re.compile(r"(\d+) of (?:text|tool|image) input")
+ECHO = re.compile(r"\s*(?:\[\s*\{|\d+ validation errors?\b)")
+MAX_REFUSAL_CHARS = 1000
+#: How both servers report an error object in a stream that they cannot read.
+UNREADABLE = re.compile(r"Type validation failed: Value: (.*?)\.\nError message:", re.DOTALL)
+
+
+def is_full_context(error: Any) -> bool:
+    """Whether a server's error means that the request did not fit the model's window.
+
+    Both servers know that only by the words of some providers, and never when it is said
+    inside a stream. Every other refusal of this kind has the name of any failed request.
+    """
+    if not isinstance(error, dict):
+        return False
+    if error.get("name") == "ContextOverflowError":
+        return True
+    data = error.get("data")
+    if not isinstance(data, dict):
+        return False
+    if data.get("responseBody"):
+        return _says_full_context(_parsed(data["responseBody"]))
+    said = data.get("message")
+    unreadable = UNREADABLE.match(said) if isinstance(said, str) else None
+    if unreadable:
+        return _says_full_context(_parsed(unreadable[1]))
+    # Else the message of the object, as JSON or not.
+    return _says_full_context({"message": _parsed(said) or said})
+
+
+def _provider_words(error: dict[str, Any]) -> str | None:
+    """What the provider said, which the servers leave in the answer they could not read."""
+    data = error.get("data")
+    if not isinstance(data, dict):
+        return None
+    message = data.get("message")
+    message = message if isinstance(message, str) else None
+    unreadable = UNREADABLE.match(message or "")
+    answer = _parsed(data.get("responseBody") or (unreadable[1] if unreadable else message))
+    keys = ("message", "error", "detail")
+    texts = (each.get(key) for each in reversed(_said(answer)) for key in keys)
+    said = next((text for text in (answer, *texts) if isinstance(text, str) and text), None)
+    return (said or message or "")[:MAX_REFUSAL_CHARS] or None
+
+
+def _parsed(text: Any) -> Any:
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+def _said(answer: Any) -> list[dict[str, Any]]:
+    """The objects an answer keeps its reason in, a gateway's nested one included."""
+    if isinstance(answer, list):  # Gemini
+        answer = answer[0] if answer else None
+    if not isinstance(answer, dict):
+        return []
+    said = [answer]
+    error = answer.get("error")
+    if isinstance(error, dict):
+        said.append(error)
+        metadata = error.get("metadata")
+        raw = metadata.get("raw") if isinstance(metadata, dict) else None  # OpenRouter
+        if isinstance(raw, str):
+            nested = _parsed(raw)
+            said += _said(nested) if isinstance(nested, dict) else [{"message": raw}]
+    return said
+
+
+def _says_full_context(answer: Any) -> bool:
+    said = _said(answer)
+    texts = [each.get(key) for each in said for key in ("message", "error", "detail")]
+    texts = [
+        text[:MAX_REFUSAL_CHARS].lower()
+        for text in texts
+        if isinstance(text, str) and not ECHO.match(text)
+    ]
+    if any(reason in text for text in texts for reason in OTHER_REASONS):
+        return False
+    if FULL_CONTEXT_CODES & {str(each.get(key)) for each in said for key in ("code", "type")}:
+        return True
+    return any(
+        any(phrase in text for phrase in FULL_CONTEXT_PHRASES)
+        # A refusal of the longest answer alone does not count the input.
+        and (
+            not ANSWER_LIMIT.search(text)
+            or bool(INPUT_COUNT.search(text) or OPENROUTER_INPUT_COUNT.search(text))
+        )
+        for text in texts
+    )
 
 
 def _is_conversation(message: dict[str, Any]) -> bool:
@@ -502,15 +654,28 @@ def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
     return users
 
 
-def fork_payload(messages: Any, source_native_turn_no: int) -> dict[str, str]:
-    """Resolve one settled ordinal to the servers' exclusive fork boundary."""
+def fork_payload(
+    messages: Any, source_native_turn_no: int, latest_native_turn_no: int | None = None
+) -> dict[str, str]:
+    """Resolve one settled ordinal to the servers' exclusive fork boundary.
+
+    ``latest_native_turn_no`` is the chat's highest number, or None from an older control
+    plane. A history with another count of prompts lacks one that has a number, or holds one
+    that has none. Nothing tells where, so only the turn that ends it can be found.
+    """
     if source_native_turn_no < 1:
         raise BridgeError("fork source_native_turn_no must be positive")
     if not isinstance(messages, list):
         raise BridgeError("native message history has an invalid shape")
     user_messages = _platform_users(messages)
+    if latest_native_turn_no not in {None, len(user_messages)}:
+        if source_native_turn_no == latest_native_turn_no > len(user_messages) > 0:
+            return {}
+        raise ForkPointUnknown(
+            f"native history holds {len(user_messages)} prompts for {latest_native_turn_no} turns"
+        )
     if source_native_turn_no > len(user_messages):
-        raise BridgeError(
+        raise ForkPointUnknown(
             "native history does not contain the requested fork turn "
             f"({source_native_turn_no} of {len(user_messages)})"
         )
@@ -537,6 +702,10 @@ CONTEXT_READ_MAX_BYTES = 8 * 1024 * 1024
 CONTEXT_READ_TIMEOUT_S = 5.0
 #: As ``cloud_agent_shared.sandbox_mcp.SANDBOX_TOOLS_LIMIT_S``.
 SANDBOX_TOOLS_LIMIT_S = 180
+#: How many of the newest messages are searched for the prompt of a run that was not seen.
+PROMPT_LOOKBACK = 10
+#: How long a server that is given up may still take to store the prompt it accepted.
+PROMPT_STORE_LIMIT_S = 3.0
 #: The server may list the turn's prompt a moment after accepting it.
 CONTEXT_PROMPT_POLLS = 10
 CONTEXT_PROMPT_POLL_S = 0.2
@@ -1018,6 +1187,8 @@ PIECE_TIMEOUT_S = 3600
 
 #: How long a new prompt waits for what an ended turn left running in the server.
 REST_TIMEOUT_S = 10.0
+#: How long a server may take to store an error after it has reported it.
+ERROR_STORE_LIMIT_S = 3.0
 
 #: How long the model provider may fail without any progress of the model before
 #: the turn fails with its message. Both servers would try again for ever.
@@ -1042,14 +1213,18 @@ def _is_model_progress(event_type: str, properties: dict[str, Any]) -> bool:
     )
 
 
-def _window_too_small(error: dict[str, Any]) -> str:
+def _window_too_small(error: dict[str, Any], *, compacted: bool = True) -> str:
     """Why a turn that keeps exceeding the context window ends, with the provider's words."""
-    data = error.get("data")
-    message = data.get("message") if isinstance(data, dict) else None
+    message = _provider_words(error)
     said = f" The model provider said: {message}" if message else ""
+    why = (
+        "the request still did not fit after the conversation was compacted"
+        if compacted
+        else "the conversation could not be compacted to fit"
+    )
     return (
-        "The model's context window is too small for this chat: the request still did not fit "
-        f"after the conversation was compacted. Choose a model with a larger window.{said}"
+        f"The model's context window is too small for this chat: {why}. "
+        f"Choose a model with a larger window.{said}"
     )
 
 
@@ -1060,6 +1235,8 @@ class TurnErrors:
     #: The overflow the server has yet to compact for. It becomes the turn's
     #: error if no compaction follows.
     overflow: dict[str, Any] | None = None
+    #: Whether the server took it for another error, and so ends its run instead.
+    unnamed: bool = False
     #: Overflows since the last finished answer, those of a compaction left out.
     overflows: int = 0
     #: Whether a compaction finished and the model has not answered since.
@@ -1079,6 +1256,10 @@ class TurnErrors:
     piece_chars: int | None = None
     #: The prompt that the server was asked to go on with behind them.
     gone_on_with: str | None = None
+    #: The request that sends the prompt, while the prompt is out of the chat and Kilo
+    #: summarizes what comes before it. ``storing`` is held to change either.
+    unsent: dict[str, Any] | None = None
+    storing: Any = field(default_factory=threading.Lock)
     #: Their ``session.compacted``, kept until all are made: the owner is told of one.
     compacted: dict[str, Any] | None = None
     #: When the provider began to fail without progress since, on the monotonic
@@ -1096,6 +1277,29 @@ class TurnErrors:
         if self.timer is not None:
             self.timer.cancel()
             self.timer = None
+
+
+#: A library that both CLIs unpack into ``TMPDIR`` at every start, 5 to 10 MB each, under a
+#: new name. They load it at once and leave it there.
+UNPACKED_LIBRARY = re.compile(r"\.[0-9a-f]{16}-[0-9a-f]{8}\.so")
+#: A process that starts just now may not have loaded its own yet.
+UNPACKED_LIBRARY_AGE_S = 60.0
+
+
+def _remove_unpacked_libraries() -> None:
+    """Remove those of earlier starts. A process that has loaded one keeps it."""
+    folder = os.environ.get("TMPDIR")
+    if not folder:
+        return
+    with contextlib.suppress(OSError), os.scandir(folder) as entries:
+        for entry in entries:
+            if not UNPACKED_LIBRARY.fullmatch(entry.name):
+                continue
+            with contextlib.suppress(OSError):
+                found = entry.stat(follow_symlinks=False)
+                own = stat.S_ISREG(found.st_mode) and found.st_uid == os.getuid()
+                if own and time.time() - found.st_mtime > UNPACKED_LIBRARY_AGE_S:
+                    os.unlink(entry.path)
 
 
 class Bridge:
@@ -1116,6 +1320,8 @@ class Bridge:
     _context_reader: threading.Thread | None = None
     #: The ``serve`` process, once ``start`` has spawned it.
     child: subprocess.Popen[str] | None = None
+    #: When the active turn's prompt was sent. A user message from then on is that prompt.
+    _admitted_ms = 0.0
     #: Every process of this UID when the active turn was admitted.
     _turn_baseline: frozenset[ProcessIdentity] = frozenset()
 
@@ -1278,8 +1484,11 @@ class Bridge:
 
     def _run_started_locked(self) -> bool:
         """Whether an abort finds the turn's run, or something else that ends it."""
-        errors = self._errors
-        return self._turn_saw_busy or errors.piece_ended is not None or errors.aborted
+        errors, summary = self._errors, self._errors.piece_ended
+        if summary is not None and self.runtime == "kilo":
+            # The summary may be the server's first run, which an abort before it breaks.
+            return self._turn_saw_busy or summary.is_set() or errors.aborted
+        return self._turn_saw_busy or summary is not None or errors.aborted
 
     def _stop_once_running(self, turn_id: str, command_id: str) -> None:
         """Stop a turn whose prompt the server has taken and not started yet.
@@ -1287,6 +1496,7 @@ class Bridge:
         An abort before the run is lost in OpenCode, which then runs the prompt. In Kilo it
         can drop the run without a word, or never return.
         """
+        self._put_back(self._errors)
         deadline = time.monotonic() + RUN_START_LIMIT_S
         while time.monotonic() < deadline:
             with self._turn_lock:
@@ -1309,6 +1519,7 @@ class Bridge:
         timer.daemon = True
         timer.start()
         try:
+            self._put_back(errors)
             self._abort_session(timeout=30)
             self.emit({"bridge": "interrupt_accepted", "id": command_id})
             deadline = time.monotonic() + 30
@@ -1337,13 +1548,41 @@ class Bridge:
         """
         self._log("the turn's run may still go on; ending the server")
         self._events_connected.clear()
+        settled = {"bridge": "settled", "turn_id": turn_id, "status": status, "retire": True}
+        stored = self._put_back(self._errors)
+        if not stored or (not self._turn_saw_busy and self._prompt_is_missing()):
+            settled["prompt_lost"] = True
         self._stop_processes(self._turn_processes())
         self.stop()
-        self.emit({"bridge": "settled", "turn_id": turn_id, "status": status, "retire": True})
+        self.emit(settled)
         self._turn_id = None
         self._turn_saw_busy = False
         self._turn_failed = False
         self._questions.clear()
+
+    def _prompt_is_missing(self) -> bool:
+        """Whether the server has not stored the active turn's prompt. If it does not say, no.
+
+        Kilo stores the prompt of its first run only as the run starts. OpenCode stores a
+        message at once and its parts a moment later, and a Fork counts none that has no parts.
+        """
+        deadline = time.monotonic() + PROMPT_STORE_LIMIT_S
+        try:
+            while not self._prompt_is_stored():
+                if time.monotonic() >= deadline:
+                    return True
+                time.sleep(0.05)
+        except Exception as exc:
+            self._log(f"the turn's prompt could not be looked up: {type(exc).__name__}: {exc}")
+        return False
+
+    def _prompt_is_stored(self) -> bool:
+        messages = self._get_bounded(f"{self._session_path('message')}?limit={PROMPT_LOOKBACK}")
+        if not isinstance(messages, list):
+            raise TypeError(f"the answer is a {type(messages).__name__}")
+        users = [message for message in messages if message["info"]["role"] == "user"]
+        prompts = [message["info"] for message in users if _is_platform_user(message)]
+        return any(info["time"]["created"] >= self._admitted_ms for info in prompts)
 
     def _abort_session(self, *, timeout: float, stop_rest: bool = True) -> None:
         """POST the session-wide abort, and end what the turn left running.
@@ -1424,6 +1663,7 @@ class Bridge:
         ]
         if PIECE_FILE is not None:
             _beside("loaded").unlink(missing_ok=True)
+        _remove_unpacked_libraries()
         # Released only now, for the server to bind next.
         self._port_reservation.close()
         self.child = subprocess.Popen(
@@ -1610,6 +1850,7 @@ class Bridge:
             # ``detail`` is the turn's error now.
             self._errors.overflow = None
             self._errors.aborted = True
+            self._put_back(self._errors)
             if self._errors.stopped and not self._turn_saw_busy:
                 # The run may not have started, and an abort would then be lost.
                 self._give_up_locked(turn_id)
@@ -1624,6 +1865,10 @@ class Bridge:
             except BridgeError as abort_error:
                 if self._errors.stopped:
                     self._give_up_locked(turn_id)
+                    return
+                if settle_without_idle and not self._turn_saw_busy:
+                    # Kilo may never answer an abort that comes before the run.
+                    self._give_up_locked(turn_id, "failed")
                     return
                 self._events_connected.clear()
                 self._turn_id = None
@@ -1823,6 +2068,9 @@ class Bridge:
                 self._compaction_open = True
                 # The owner is told that the server compacted for the refused request.
                 forward = self._errors.refusal is None or part.get("overflow") is not None
+                if self.runtime == "kilo" and self._errors.piece_ended is not None:
+                    part.update(auto=True, overflow=True)
+                    forward = True
         if failure is not None:
             self._fail_active_turn(active, failure, settle_without_idle=False, cause="model")
         if forward:
@@ -1896,13 +2144,16 @@ class Bridge:
         errors = self._errors
         self._idle_doubtful = self._idle_doubtful or errors.compacting
         name = error.get("name") if isinstance(error, dict) else None
-        if name == "ContextOverflowError":
+        if is_full_context(error):
             if errors.aborted:
                 return False, None
             if errors.overflow is None:
                 errors.overflow = event
             if not errors.compacting:
                 errors.overflows += 1
+                errors.unnamed = name != "ContextOverflowError"
+            if errors.unnamed:
+                return False, None
             if errors.overflows >= MAX_CONTEXT_OVERFLOWS:
                 return False, _window_too_small(error)
             return False, None
@@ -1920,11 +2171,21 @@ class Bridge:
         return not repeated, None
 
     def _report_overflow(self, turn_id: str) -> None:
-        """Report the overflow that no compaction followed; the caller holds the turn lock."""
+        """Report the overflow that no compaction followed; the caller holds the turn lock.
+
+        The server says itself what an error of its own name means. Any other one is the
+        failed request's, whose message may be no more than the name of its status.
+        """
         event, self._errors.overflow = self._errors.overflow, None
-        if event is not None:
-            self._turn_failed = True
+        if event is None:
+            return
+        self._turn_failed = True
+        error = event["properties"]["error"]
+        if error.get("name") == "ContextOverflowError":
             self.emit({"bridge": "event", "turn_id": turn_id, "event": event})
+            return
+        detail = _window_too_small(error, compacted=False)
+        self.emit({"bridge": "diagnostic", "turn_id": turn_id, "detail": detail, "cause": "model"})
 
     def _note_message(self, info: Any) -> None:
         """Follow which assistant message the server writes; the caller holds the turn lock."""
@@ -1948,12 +2209,22 @@ class Bridge:
     def _prompt_body(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
         return {"model": self._model(), "parts": parts}
 
+    def _run_body(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
+        body = self._prompt_body(parts)
+        if self.runtime == "kilo":
+            # Kilo otherwise stops a turn whose first snapshot takes over 10 s to ask
+            # whether to keep snapshots, and its "disable" answer writes .kilo/kilo.json
+            # into the user's repository.
+            body["snapshotInitialization"] = "wait"
+            body["tools"] = dict.fromkeys(KILO_INTERFACE_TOOLS, False)
+        return body
+
     def _admission(self, prompt: str, lead: Any) -> dict[str, Any]:
         """The request that sends ``prompt``; the caller holds the turn lock."""
         text: dict[str, Any] = {"type": "text", "text": prompt}
         if isinstance(lead, list) and any(lead):
             text["metadata"] = {LEAD: lead}
-        body = self._prompt_body([text])
+        body = self._run_body([text])
         if not self._compaction_open:
             return body
         try:
@@ -2016,8 +2287,9 @@ class Bridge:
         self._compaction_open = False
         return body
 
-    def _delete(self, message: dict[str, Any]) -> None:
-        self.request("DELETE", self._session_path("message", message["info"]["id"]))
+    def _delete(self, message: dict[str, Any], *, timeout: float = 30) -> None:
+        path = self._session_path("message", message["info"]["id"])
+        self.request("DELETE", path, timeout=timeout)
 
     def _has_pieces(self) -> bool:
         """Whether the server has the plugin without which each piece is the whole again."""
@@ -2044,6 +2316,237 @@ class Bridge:
         errors.piece_ended = threading.Event()
         threading.Thread(target=self._go_on_in_pieces, args=(turn_id, errors), daemon=True).start()
         return True
+
+    def _compact_locked(self, turn_id: str) -> bool:
+        """Whether the server's idle ends only a refusal that it did not know, and the turn goes on."""
+        errors = self._errors
+        event, unnamed = errors.overflow, errors.unnamed
+        errors.unnamed = False
+        if event is None or not unnamed or errors.aborted or errors.stopped or self._turn_failed:
+            return False
+        # Kilo is sent the same request behind the first summary, so a second would not help.
+        if errors.overflows >= (2 if self.runtime == "kilo" else MAX_CONTEXT_OVERFLOWS):
+            detail = _window_too_small(event["properties"]["error"])
+            self.emit(
+                {"bridge": "diagnostic", "turn_id": turn_id, "detail": detail, "cause": "model"}
+            )
+            errors.overflow, self._turn_failed = None, True
+            return False
+        if self.runtime == "kilo":
+            errors.refusal, errors.overflow = errors.overflow, None
+            self._summarize_first_locked(turn_id)
+            return True
+        threading.Thread(target=self._compact, args=(turn_id, errors), daemon=True).start()
+        return True
+
+    def _compact(self, turn_id: str, errors: TurnErrors) -> None:
+        """Have the server compact the chat and repeat the prompt, as after a refusal it knows."""
+        body = None
+        try:
+            body = self._ask_to_compact()
+        except Exception as exc:
+            self._log(f"compaction: {exc!r}")
+        with self._turn_lock:
+            if self._turn_id != turn_id or self._errors is not errors:
+                return
+            try:
+                if body and not (errors.stopped or errors.aborted):
+                    self.request("POST", self._session_path("prompt_async"), body)
+                    return
+                if body:
+                    self._delete({"info": {"id": body["messageID"]}})
+            except Exception as exc:
+                self._log(f"compaction: {exc!r}")
+            self._turn_saw_busy = True
+            self._settle_locked(turn_id)
+
+    def _compacts_first(self) -> bool:
+        """Whether Kilo compacts before it sends the next prompt, as in a smaller model's window."""
+        listed = os.environ.get("KILO_GATEWAY_CONTEXT_WINDOW", "")
+        window = int(listed) if listed.isdecimal() else 0
+        if window < MIN_TOLD_CONTEXT_WINDOW:
+            return False
+        try:
+            path = f"{self._session_path('message')}?limit={ANSWER_LOOKBACK}"
+            infos = [message["info"] for message in _history(self.request("GET", path))]
+            last = next((info for info in reversed(infos) if _step_finished(info)), {})
+            if last.get("summary") is True:
+                return False
+            tokens = last.get("tokens") or {}
+            cache = tokens.get("cache") or {}
+            used = tokens.get("total") or sum(
+                each or 0
+                for each in (
+                    tokens.get("input"),
+                    tokens.get("output"),
+                    cache.get("read"),
+                    cache.get("write"),
+                )
+            )
+            return used >= window
+        except (BridgeError, AttributeError, LookupError, TypeError) as exc:
+            self._log(f"size of the chat: {exc!r}")
+            return False
+
+    def _summarize_first_locked(self, turn_id: str, body: dict[str, Any] | None = None) -> None:
+        """Have Kilo summarize the chat, and then send ``body``, or else the refused prompt.
+
+        In a compaction that repeats the prompt by itself, Kilo has a model summarize the
+        prompt too if it is long or the window is not known. It then sends the summaries
+        alone, without the messages that it keeps behind them. After a compaction that
+        repeats nothing, the next prompt is sent whole and those messages with it.
+        """
+        self._errors.piece_ended = threading.Event()
+        self._errors.unsent = body
+        args = (turn_id, self._errors, body)
+        threading.Thread(target=self._send_behind_summary, args=args, daemon=True).start()
+
+    def _send_behind_summary(
+        self, turn_id: str, errors: TurnErrors, body: dict[str, Any] | None
+    ) -> None:
+        first, summarized = body is not None, None
+        try:
+            body = body or self._take_back_prompt(errors)
+            self.emit({"bridge": "summarizing", "turn_id": turn_id})
+            summarized = self._summarize_chat(errors)
+            if summarized and body is None:
+                body = self._run_body(self._go_on_working())
+        except Exception as exc:
+            self._log(f"compaction: {exc!r}")
+        with self._turn_lock:
+            # Until then every idle of the server is taken for the end of the summary.
+            errors.piece_ended = None
+            if self._turn_id == turn_id and self._errors is errors:
+                # If it could not be asked for, Kilo may still take the prompt as it is.
+                goes_on = summarized or (first and summarized is None)
+                self._end_summary_locked(turn_id, body if goes_on else None)
+                if first and errors.unanswered:
+                    self._start_context_read(turn_id, body["parts"][0]["text"], self._admitted_ms)
+
+    def _end_summary_locked(self, turn_id: str, body: dict[str, Any] | None) -> None:
+        """Send ``body``, or end the turn and leave the prompt in the chat."""
+        errors = self._errors
+        try:
+            if body and not (errors.stopped or errors.aborted or self._turn_failed):
+                self.request("POST", self._session_path("prompt_async"), body)
+                errors.unsent = None
+                errors.unanswered = True
+                return
+        except Exception as exc:
+            self._log(f"compaction: {exc!r}")
+        self._put_back(errors)
+        if not errors.stopped and not self._turn_failed:
+            errors.overflow = errors.overflow or errors.refusal
+            self._turn_failed = True
+        self._turn_saw_busy = True
+        self._settle_locked(turn_id)
+
+    def _put_back(self, errors: TurnErrors) -> bool:
+        """Store the prompt if it is out of the chat; whether it is in the chat then.
+
+        For a turn that will not send it. This comes before an abort, which makes Kilo refuse
+        to store a message for a time, or for good if the server had not run anything yet.
+        """
+        deadline = time.monotonic() + ERROR_STORE_LIMIT_S
+        with errors.storing:
+            while errors.unsent is not None:
+                try:
+                    # A request that failed may have stored it.
+                    if not self._prompt_is_stored():
+                        body = {**errors.unsent, "noReply": True}
+                        self.request("POST", self._session_path("message"), body, timeout=5)
+                    errors.unsent = None
+                except Exception as exc:
+                    self._log(f"compaction: {exc!r}")
+                    if time.monotonic() >= deadline:
+                        return False
+                    time.sleep(0.1)
+        return True
+
+    def _take_back_prompt(self, errors: TurnErrors) -> dict[str, Any] | None:
+        """The request that sends the refused prompt again, which is no longer in the chat.
+
+        None if the agent has begun to work on it: then it stays, and so do the steps. So
+        does a request to go on that Kilo wrote itself.
+        """
+        rows = self._refused_history()
+        if is_full_context(rows[-1]["info"].get("error")):
+            self._delete(rows.pop())
+        at = max(i for i, message in enumerate(rows) if _asked([message]))
+        parts = _plain_parts(rows[at])
+        if not parts or any(_step_finished(message["info"]) for message in rows[at + 1 :]):
+            return None
+        if not _asked(rows[:at]):
+            raise BridgeError("nothing comes before the prompt that does not fit")
+        for message in reversed(rows[at + 1 :]):
+            self._delete(message)
+        body = self._run_body(parts)
+        with errors.storing:
+            if errors.stopped or errors.aborted:
+                return None
+            errors.unsent = body
+            # A Stop waits for this.
+            self._delete(rows[at], timeout=5)
+        return body
+
+    def _go_on_working(self) -> list[dict[str, Any]]:
+        """What has the agent go on: also the owner's words, where only the summary has them."""
+        rows = _history(self.request("GET", self._session_path("message")))
+        prompt = [message for message in rows if _is_platform_user(message)][-1]
+        if prompt in carried_messages(rows):
+            return [GO_ON_WORKING]
+        # Marked as the server's own, they are no further prompt of the chat.
+        words = [{**part, "synthetic": True} for part in _plain_parts(prompt)]
+        return [GO_ON_WORKING, *words]
+
+    def _summarize_chat(self, errors: TurnErrors) -> bool:
+        """Have Kilo summarize the chat as the owner of its own interface can; whether it did."""
+        ended = errors.piece_ended
+        if ended is None or errors.stopped or errors.aborted:
+            return False
+        path = self._session_path("summarize")
+        self.request("POST", path, self._model(), timeout=PIECE_TIMEOUT_S)
+        ended.wait(REST_TIMEOUT_S)
+        rows = _history(self.request("GET", self._session_path("message")))
+        last = rows[-1]["info"] if rows else {}
+        return last.get("summary") is True and _finished(last)
+
+    def _refused_history(self) -> list[dict[str, Any]]:
+        """The session's messages, once the last answer holds the error that ended it.
+
+        The servers report the error, and that they are idle, just before they store it.
+        """
+        deadline = time.monotonic() + ERROR_STORE_LIMIT_S
+        while True:
+            history = _history(self.request("GET", self._session_path("message")))
+            last = history[-1]["info"] if history else {}
+            open_ = last.get("role") == "assistant" and not (last.get("finish") or last.get("error"))
+            if not open_ or time.monotonic() >= deadline:
+                return history
+            time.sleep(0.05)
+
+    def _ask_to_compact(self) -> dict[str, Any]:
+        """Write the request for a compaction that both servers write themselves; what runs it."""
+        refused = self._refused_history()[-1]
+        if is_full_context(refused["info"].get("error")):
+            self._delete(refused)
+        # A Stop from here on may leave the request behind.
+        self._compaction_open = True
+        written = self.request(
+            "POST", self._session_path("message"), {**self._prompt_body([GO_ON]), "noReply": True}
+        )
+        message_id, [part] = written["info"]["id"], written["parts"]
+        self.request(
+            "PATCH",
+            self._session_path("message", message_id, "part", str(part["id"])),
+            {
+                **{key: part[key] for key in ("id", "messageID", "sessionID")},
+                "type": "compaction",
+                "auto": True,
+                "overflow": True,
+            },
+        )
+        return {**self._prompt_body([]), "messageID": message_id}
 
     def _report_pieces(self, turn_id: str) -> None:
         """Report the summaries made in pieces as one; the caller holds the turn lock."""
@@ -2091,12 +2594,18 @@ class Bridge:
         prompt from the first piece on. A piece that is refused is halved, and every other
         one takes in a message at least, so the requests have a bound.
         """
-        history = self.request("GET", self._session_path("message"))
+        history = self._refused_history()
         left = unfinished_compaction(history)
         if left is None or not left.repeats or not _refused_for_length(left.leftovers):
             return None
         if self.model in left.in_vain_for:
             return None
+        part = _compaction_part(left.request) or {}
+        if part.pop("tail_start_id", None):
+            # OpenCode notes what stays behind a summary also when the summary was refused in
+            # words that it does not know, and then leaves out everything before that.
+            path = self._session_path("message", left.request["info"]["id"], "part", part["id"])
+            self.request("PATCH", path, part)
         self.emit({"bridge": "summarizing", "turn_id": turn_id})
         prompt = left.prompts[-1]
         prompt_id = prompt["info"]["id"]
@@ -2395,7 +2904,7 @@ class Bridge:
         # it.
         if not self._turn_saw_busy:
             return
-        if self._in_pieces_locked(turn_id):
+        if self._compact_locked(turn_id) or self._in_pieces_locked(turn_id):
             self._turn_saw_busy = False
             return
         self._report_pieces(turn_id)
@@ -2407,7 +2916,9 @@ class Bridge:
                 {"bridge": "diagnostic", "turn_id": turn_id, "detail": detail, "cause": "model"}
             )
         status = "failed" if self._turn_failed else "completed"
-        settled = {"bridge": "settled", "turn_id": turn_id, "status": status}
+        settled: dict[str, Any] = {"bridge": "settled", "turn_id": turn_id, "status": status}
+        if self._errors.unsent is not None:
+            settled["prompt_lost"] = True
         cut_short = self._errors.stopped or self._errors.aborted
         if self.runtime == "kilo" and cut_short and not self._server_answered:
             # Kilo keeps what its first run sets up. If that run is aborted before its first
@@ -2451,22 +2962,15 @@ class Bridge:
                     if self.child is not None
                     else frozenset()
                 )
-                admitted_ms = time.time() * 1000 - 1
+                admitted_ms = self._admitted_ms = time.time() * 1000 - 1
                 try:
                     body = self._admission(prompt, command.get("prompt_lead"))
-                    if self.runtime == "kilo":
-                        # Kilo otherwise stops a turn whose first snapshot takes over
-                        # 10 s to ask whether to keep snapshots, and its "disable"
-                        # answer writes .kilo/kilo.json into the user's repository.
-                        body["snapshotInitialization"] = "wait"
-                        body["tools"] = dict.fromkeys(KILO_INTERFACE_TOOLS, False)
                     # Held through admission: a concurrent stream loss waits here
                     # and then aborts this turn.
-                    self.request(
-                        "POST",
-                        f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/prompt_async",
-                        body,
-                    )
+                    if self.runtime == "kilo" and self._compacts_first():
+                        self._summarize_first_locked(command_id, body)
+                    else:
+                        self.request("POST", self._session_path("prompt_async"), body)
                 except Exception:
                     self._turn_id = None
                     self._turn_saw_busy = False
@@ -2474,7 +2978,8 @@ class Bridge:
                     self._questions.clear()
                     raise
                 self.emit({"bridge": "turn_accepted", "turn_id": command_id})
-                self._start_context_read(command_id, prompt, admitted_ms)
+                if self._errors.piece_ended is None:
+                    self._start_context_read(command_id, prompt, admitted_ms)
             return
         if kind == "interrupt":
             with self._turn_lock:
@@ -2532,7 +3037,9 @@ class Bridge:
                 "GET",
                 f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/message",
             )
-            payload = fork_payload(messages, source_native_turn_no)
+            payload = fork_payload(
+                messages, source_native_turn_no, command.get("latest_native_turn_no")
+            )
             child = self.request(
                 "POST",
                 f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/fork?"
@@ -2567,7 +3074,10 @@ class Bridge:
                 command_id = ""
                 with contextlib.suppress(Exception):
                     command_id = str(value.get("id") or "")  # type: ignore[possibly-undefined]
-                self.emit({"bridge": "command_error", "id": command_id, "detail": str(exc)})
+                failure = {"bridge": "command_error", "id": command_id, "detail": str(exc)}
+                if isinstance(exc, ForkPointUnknown):
+                    failure["fork_point_unknown"] = True
+                self.emit(failure)
         self.stop()
 
     def stop(self) -> None:

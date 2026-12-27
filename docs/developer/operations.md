@@ -1029,10 +1029,13 @@ history waits for all of it, and Context insights fills in as it asks again.
 | Claude Code | Anthropic counters per response, and at the end of a turn for everything it spent, subagents and compactions included: uncached input, cache reads, cache writes, output | The three input counters added |
 | pi | The same counters per assistant message | The three input counters added |
 | Codex (0.145.0, 0.174.0) | `thread/tokenUsage/updated` per model call: `inputTokens` (cached included), `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens` | `inputTokens` |
+| Grok Build (1.0.92) | At the end of each prompt, a failed one included, for the prompt and the subagents it waited for: `inputTokens` (cached included), `cachedReadTokens`, `cacheCreationTokens`, `outputTokens`, `reasoningTokens` | `inputTokens` |
+| Antigravity (1.5.25) | With the answer to each prompt, a failed one included, for the main conversation: `inputTokens`, `cachedReadTokens`, `cachedWriteTokens`, `outputTokens`, `thoughtTokens` | The three input counters added |
+| Muse Code (1.4.25) | Nothing | None |
 | OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
 
-Only Codex reports reasoning tokens, which are part of the output and shown
-beside it. No agent reports a cost or a request count, so those are always null.
+Codex, Grok Build and Antigravity report reasoning tokens, which are part of the
+output and shown beside it. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
@@ -1051,6 +1054,10 @@ leaves the call of `/compact` out of the total, so that call is not counted;
 
 pi reports no usage for the model call that writes a compaction's summary, so that
 call is not counted.
+
+Grok Build leaves the subagents it runs in the background out of what it reports,
+and Antigravity leaves out all of its subagents. What these two spend by
+themselves between two runs is not counted either.
 
 ### The admin Usage page
 

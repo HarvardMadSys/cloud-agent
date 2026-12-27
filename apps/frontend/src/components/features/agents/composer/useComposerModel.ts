@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useLocale } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import {
   listedChoices,
@@ -10,10 +10,28 @@ import {
   storedChoice,
   type ModelChoice,
 } from './modelSource';
-import { useKeptSignIns } from './planSignIn';
+import type { SubscriptionPlanState } from './planSignIn';
 import { sourceMode, type ComposerMode } from './providedModels';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import type { useStartModel } from './useStartModel';
+
+/** Use the same rules for the account menu's preview and the model sent with a task. */
+function selectionFor(
+  mode: ComposerMode,
+  listed: ModelChoice[],
+  chosen: ModelChoice | undefined,
+  start: ModelChoice,
+) {
+  for (const candidate of [chosen, start]) {
+    if (!candidate?.model || sourceMode(candidate.connectionId) !== mode) continue;
+    if (listed.some((option) => sameChoice(option, candidate))) {
+      return { choice: candidate, unavailable: null };
+    }
+    // A pick with no connection gives way. A missing source must never silently bill another.
+    if (candidate.connectionId) return { choice: NO_MODEL, unavailable: candidate };
+  }
+  return { choice: NO_MODEL, unavailable: null };
+}
 
 /** The pick a draft kept, with its source; see `NewTaskDraft`. */
 interface DraftedPick {
@@ -37,8 +55,9 @@ export function useComposerModel(
   switchMode: (mode: ComposerMode) => void,
   { start, adoptStart }: ReturnType<typeof useStartModel>,
   onPlanSignIn?: (target: PreTaskSignInTarget) => void,
+  subscriptions?: SubscriptionPlanState,
 ) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // One pick per mode, each kept while the owner is in the other.
   const [picks, setPicks] = useState<Partial<Record<ComposerMode, ModelChoice>>>(() => {
@@ -67,25 +86,13 @@ export function useComposerModel(
   const listed = useMemo(() => listedChoices(config, runtime, mode), [config, runtime, mode]);
   // The menu lists the other mode's sources too, which the owner can switch to.
   const offered = useMemo(() => listedChoices(config, runtime), [config, runtime]);
-  let choice = NO_MODEL;
-  let unavailable: ModelChoice | null = null;
-  for (const candidate of [chosen, start.choice]) {
-    if (!candidate.model || sourceMode(candidate.connectionId) !== mode) continue;
-    if (listed.some((option) => sameChoice(option, candidate))) {
-      choice = candidate;
-      break;
-    }
-    // A pick with no connection cannot run, and gives way.
-    if (candidate.connectionId) {
-      unavailable = candidate;
-      break;
-    }
-  }
+  const { choice, unavailable } = selectionFor(mode, listed, chosen, start.choice);
   const missingModel = !choice.model && (offered.length > 0 || unavailable !== null);
-  const keptSignIns = useKeptSignIns(config);
   const picker = modelPicker(config, offered, unavailable ?? choice, choose, t, {
     grouped: true,
-    keptSignIns,
+    keptSignIns: subscriptions?.kept ?? null,
+    quotaNotice: (runtime) =>
+      subscriptions?.formatNotice?.(subscriptions.snapshots.get(runtime), t, locale),
     onPlanSignIn,
   });
   // Said beside the composer while a pick that cannot run holds Run.
@@ -101,6 +108,16 @@ export function useComposerModel(
   );
   return {
     choice,
+    /** Preview the exact destination before a source switch. Never pick an arbitrary model. */
+    destination: (next: ComposerMode, agent: string) => {
+      const { choice } = selectionFor(
+        next,
+        listedChoices(config, agent, next),
+        picks[next],
+        start.choice,
+      );
+      return choice.model ? choice : null;
+    },
     draftFields,
     requestFields: {
       model: choice.model,

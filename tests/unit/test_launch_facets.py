@@ -97,6 +97,7 @@ def _hand_list(held: ResidentLaunch, launch: ResidentLaunch) -> tuple[str, ...]:
         ("mcp", same_mcp),
         ("github", same_github),
         ("github_repo", held.github_repo == launch.github_repo),
+        ("github_repositories", held.github_repositories == launch.github_repositories),
         ("environment", held.environment == launch.environment),
         ("slot_id", held.slot_id == launch.slot_id),
     )
@@ -158,6 +159,7 @@ _CHANGES: dict[str, list[dict[str, object]]] = {
         {"github_credential": _fake("not-a-placeholder")},
     ],
     "github_repo": [{"github_repo": ""}, {"github_repo": "owner/other"}],
+    "github_repositories": [{"github_repositories": (("owner/api", "api"),)}],
     "git_author_name": [{"git_author_name": ""}, {"git_author_name": "Other"}],
     "git_author_email": [{"git_author_email": "other@example.com"}],
     "git_coauthor": [{"git_coauthor": ""}],

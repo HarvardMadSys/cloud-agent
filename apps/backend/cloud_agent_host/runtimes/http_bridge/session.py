@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.driver_errors import ForkPointUnknown
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.sandbox import SandboxProcess
+
+logger = logging.getLogger(__name__)
 
 
 def _http_agent_error_text(error: Any) -> str:
@@ -323,6 +327,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             if value.get("retire") is True:
                 # The server would not run the next turn. A new one goes on with the chat.
                 self.retire_after_turn = True
+            turn.prompt_lost = value.get("prompt_lost") is True
             return True, value.get("status") != "completed" or turn.cut_off is not None, True
         if one_of(bridge, {"fatal", "command_error"}) and _ends_turn(value, turn):
             return True, True, False
@@ -681,8 +686,12 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         source_session_id: str,
         operation_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None = None,
     ) -> str:
-        """Create an OpenCode/Kilo child at one settled native turn."""
+        """Create an OpenCode/Kilo child at one settled native turn.
+
+        Refused if the history does not hold ``latest_native_turn_no`` prompts.
+        """
         if source_session_id != self.runtime.session_id:
             raise DriverError(f"{self.runtime.name} fork source no longer matches")
         request_id = self._request_id(f"fork-{operation_id}")
@@ -691,6 +700,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 "id": request_id,
                 "type": "fork",
                 "source_native_turn_no": source_native_turn_no,
+                "latest_native_turn_no": latest_native_turn_no,
             }
         )
         response = self._read_until(
@@ -699,6 +709,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 and (value.get("id") is None or one_of(value.get("id"), {"", request_id}))
             )
         )
+        if response.get("fork_point_unknown") is True:
+            logger.warning("%s fork refused: %s", self.runtime.name, response.get("detail"))
+            raise ForkPointUnknown
         if response.get("bridge") != "fork_result":
             raise DriverError(f"{self.runtime.name} fork failed: {response.get('detail')}")
         child_id = str(response.get("session_id") or "")

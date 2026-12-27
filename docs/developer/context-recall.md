@@ -135,6 +135,17 @@ say otherwise. When Muse Code answers that the process has not loaded the
 session or cannot write it, the process is replaced and the next message resumes
 the session in a new one.
 
+Grok Build repeats a failed model request up to 50 times, which takes 23 minutes
+while the vendor is down. The host reports each repeat as `api_retry`. Once the
+vendor has failed the main agent for five minutes without any progress, the host
+cancels the prompt and fails the turn with the vendor's reason. The session is
+kept. If the prompt was answered and Grok only took up a subagent's result, the
+turn ends with that answer. The requests of a subagent have no such limit, since
+the cancel would also end what the main agent does meanwhile. Grok gives up on
+them by itself. Muse Code and Antigravity also repeat
+requests but do not report it, and they have no such limit: silence can also be a
+long command.
+
 When one of these agents refuses to resume a session, the chat loses its context
 only if the agent says that it has no such session. Any other refusal, such as
 files that cannot be read now, fails the turn, and the next message tries again.
@@ -216,6 +227,15 @@ That a model refused even the smallest piece is noted on the prompt in the chat
 itself, before the turn fails. So the next message has earlier ones cut, in a new
 server process too, and the pieces are not asked for again until a summary was made or
 the model has changed.
+
+The bridge starts a compaction in Kilo too: after a refusal in words that Kilo does not
+know, and before the first prompt to a model whose window the chat exceeds. A compaction
+that repeats the prompt by itself often replaces a long prompt by a summary of it. So the
+bridge takes the prompt out of the session, has Kilo summarize what comes before, and sends
+the prompt again as it was written. After a Stop or a failure it puts the prompt back. If
+the agent had begun to work on the prompt, the prompt stays where it is, and a message of
+the bridge behind the summary repeats the owner's words. A prompt that does not fit behind
+the summary either fails and asks for a model with a larger window.
 
 The limit of a piece is set by our plugin `opencode-summary-pieces.ts`. With a plugin,
 OpenCode does not start before it has installed `@opencode-ai/plugin` from npm, so

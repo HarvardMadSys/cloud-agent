@@ -10,7 +10,9 @@ the release for hours.
 
 A server that got no node does not count. Usually none was free, and one may be later, so the
 pool goes on trying. After any failure it waits for its cooldown, and for ``FAILURE_PAUSE`` when
-the cooldown is shorter or off.
+the cooldown is shorter or off. That pause doubles with each server in a row that the provider
+accepted and then failed without a node, up to ``LONGEST_PAUSE``. A refused credential, quota or
+profile stops the acquisition instead, and with it the pool.
 
 The count is kept with the pool's last decision, and with it when and why the last server failed,
 because the records of a released server are deleted about an hour later.
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
 MAX_FAILED_SERVERS = 3
 #: The least time between a failed acquisition and the next server.
 FAILURE_PAUSE = timedelta(seconds=60)
+LONGEST_PAUSE = timedelta(hours=1)
 #: The pool's blocker code, and the key of what is kept in its last decision.
 FAILED_SERVERS = "failed_servers"
 
@@ -44,6 +47,12 @@ def last_failure(decision: Mapping[str, Any]) -> datetime | None:
     return moment((decision.get(FAILED_SERVERS) or {}).get("failed_at"))
 
 
+def failure_pause(decision: Mapping[str, Any]) -> timedelta:
+    """The least time to wait after ``last_failure``."""
+    unplaced = int((decision.get(FAILED_SERVERS) or {}).get("unplaced") or 0)
+    return min(FAILURE_PAUSE * 2 ** min(max(unplaced - 1, 0), 10), LONGEST_PAUSE)
+
+
 def counted_failures(decision: Mapping[str, Any], members: list[dict[str, Any]]) -> dict[str, Any]:
     """What to keep in the next decision: the count with the acquisitions that ended since.
 
@@ -52,6 +61,7 @@ def counted_failures(decision: Mapping[str, Any], members: list[dict[str, Any]])
     kept = decision.get(FAILED_SERVERS) or {}
     until = moment(kept.get("until"))
     count = int(kept.get("count") or 0)
+    unplaced = int(kept.get("unplaced") or 0)
     reason = str(kept.get("reason") or "")
     failed_at = last_failure(decision)
     ended = [
@@ -70,12 +80,14 @@ def counted_failures(decision: Mapping[str, Any], members: list[dict[str, Any]])
             )
         failed = member.get("latest_acquire_state") == "failed" or member.get("given_up")
         failed_at = at if failed else None
+        unplaced = unplaced + 1 if member.get("latest_acquire_unplaced") else 0
         until = at
     if until is None or (not kept and failed_at is None and not count):
         return {}
     return {
         FAILED_SERVERS: {
             "count": count,
+            "unplaced": unplaced,
             "until": until.isoformat(),
             "reason": reason,
             "failed_at": None if failed_at is None else failed_at.isoformat(),

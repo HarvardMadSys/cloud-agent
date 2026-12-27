@@ -11,6 +11,7 @@ import itertools
 import json
 import random
 import threading
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -48,12 +49,13 @@ class Killed(BaseException):
     """The bridge and its server are killed."""
 
 
-#: The bridge's work on a chat to be summarized in pieces, done once the test has got to it.
+#: The bridge's work between two runs of the server, done once the test has got to it.
 WORK: list[Callable[[], None]] = []
 
 
 def _thread(*, target: Callable[..., None], args: tuple[Any, ...] = (), daemon: bool) -> Any:
-    if getattr(target, "__name__", "") != "_go_on_in_pieces":
+    by_hand = {"_go_on_in_pieces", "_compact", "_send_behind_summary"}
+    if getattr(target, "__name__", "") not in by_hand:
         return threading.Thread(target=target, args=args, daemon=daemon)
     return SimpleNamespace(start=lambda: WORK.append(lambda: target(*args)))
 
@@ -63,6 +65,8 @@ def _by_hand(monkeypatch, tmp_path):
     timer = SimpleNamespace(start=lambda: None, daemon=True)
     names = {"Thread": _thread, "Event": threading.Event, "Timer": lambda *_args, **_kwargs: timer}
     monkeypatch.setitem(BRIDGE_NAMES, "threading", SimpleNamespace(**names))
+    clocks = {"monotonic": time.monotonic, "time": time.time, "sleep": lambda _s: time.sleep(0.001)}
+    monkeypatch.setitem(BRIDGE_NAMES, "time", SimpleNamespace(**clocks))
     monkeypatch.setitem(BRIDGE_NAMES, "PIECE_FILE", tmp_path / "summary-piece.json")
     monkeypatch.setitem(BRIDGE_NAMES, "REST_TIMEOUT_S", 0)
     WORK.clear()
@@ -91,6 +95,9 @@ def _size(messages: list[dict[str, Any]], output: int = WINDOW) -> int:
 class OpenCode(Server):
     """The server's side of a session, whose turns run to their end one at a time."""
 
+    #: The error for a request that does not fit. It compacts only for one with this name.
+    refusal = OVERFLOW
+
     def __init__(self, *, slow: bool) -> None:
         super().__init__()
         self.ids = itertools.count(1)
@@ -103,6 +110,8 @@ class OpenCode(Server):
         self.answer()
         self.status("idle")
         self.sent: list[str] = []
+        #: Errors that were reported and are stored only after the next read of the session.
+        self.unstored: list[tuple[dict[str, Any], dict[str, Any]]] = []
         self.window = WINDOW
         #: Whether the plugin that limits a summary is loaded, and whether its hooks are called.
         self.plugin = self.hooks = True
@@ -143,6 +152,9 @@ class OpenCode(Server):
         if path.endswith("/summarize"):
             self._summarize()
             return True
+        if path.endswith("/message") and payload and "messageID" not in payload:
+            assert payload["noReply"] is True
+            return copy.deepcopy(self.add("user", *payload["parts"]))
         writing = self.piece_file is not None and self.piece_file.exists()
         if method == "PATCH" and writing:
             until = json.loads(self.piece_file.read_text())["until"]
@@ -156,14 +168,26 @@ class OpenCode(Server):
         if goes_on and self._faulty("go on"):
             raise Killed
         answer = super()._request(method, path, payload, timeout=timeout)
+        if method == "GET":
+            self._store_errors()
         for message in self.history:
             for part in message["parts"]:
                 self._own(part, message["info"]["id"])
         return answer
 
+    def _store_errors(self) -> None:
+        for info, error in self.unstored:
+            info["error"] = error
+        self.unstored.clear()
+
+    def _refuse(self, info: dict[str, Any]) -> None:
+        """Report a refusal that the server took for any failed request."""
+        self.event("session.error", error=self.refusal)
+        self.unstored.append((info, self.refusal))
+
     def _own(self, part: dict[str, Any], message_id: str) -> None:
         part.setdefault("id", f"p-{next(self.ids):05}")
-        part["messageID"] = message_id
+        part.update(messageID=message_id, sessionID="session-a")
 
     def add(self, role: str, *parts: dict[str, Any], **info: Any) -> dict[str, Any]:
         message = {"info": {"id": f"m-{next(self.ids):05}", "role": role, **info}, "parts": []}
@@ -178,6 +202,7 @@ class OpenCode(Server):
 
         The result is ``answered``, ``too long``, or the fault that ended the turn.
         """
+        self._store_errors()
         if self.renewed:
             self.renew()
         if self.piece_file is not None:
@@ -205,12 +230,13 @@ class OpenCode(Server):
                 self.kind = "killed"
                 break
             if not self.asked:
-                break
-            self.add("user", *copy.deepcopy(self.asked["parts"]))
+                continue
+            if self.asked["parts"]:
+                self.add("user", *copy.deepcopy(self.asked["parts"]))
+                self.resumed = True
+                self.in_pieces.add(prompt[:20])
             self.status("busy")
-            self.resumed = True
             answered = self._run(0)
-            self.in_pieces.add(prompt[:20])
         if self.stopping is not None:
             self.stopping.join()
             self.stopping = None
@@ -267,6 +293,8 @@ class OpenCode(Server):
         return {} if kind == "killed" else {"error": error}
 
     def _respond(self, parent: str, output: int) -> str:
+        if self.compactions or self.pieces:
+            self.check_view(self.history, "request")
         carried = BRIDGE["carried_messages"](self.history)
         reply = self.add("assistant", parentID=parent, modelID=self.bridge.model)
         info = reply["info"]
@@ -281,7 +309,10 @@ class OpenCode(Server):
             info.update(self._failed(fault))
             return "error"
         if OVERHEAD + _size(carried) > self.window:
-            self.event("session.error", error=OVERFLOW)
+            if self.refusal is not OVERFLOW:
+                self._refuse(info)
+                return "error"
+            self.event("session.error", error=self.refusal)
             request = self.add("user", {"type": "compaction", "auto": True, "overflow": True})
             part = {**request["parts"][0], "sessionID": "session-a"}
             self.event("message.part.updated", part=part)
@@ -312,15 +343,19 @@ class OpenCode(Server):
             info.update(self._failed(fault))
             return False
         if self.refusing or _size(head[:tail_at], TOOL_OUTPUT) + TOOL_OUTPUT > self.window:
-            info.update(finish="error", error=OVERFLOW)
-            self.event("session.error", error=OVERFLOW)
+            if self.refusal is not OVERFLOW:
+                self._refuse(info)
+                # It goes on as after an error that is not about the length.
+                self._keep_tail(request, head, tail_at)
+                return False
+            info.update(finish="error", error=self.refusal)
+            self.event("session.error", error=self.refusal)
             self.message(info["id"], summary=True, mode="compaction", finish="error")
             return False
         info["finish"] = "stop"
         self.summarized |= {m["info"]["id"] for m in head[:tail_at]}
         summary["parts"].append({"type": "text", "text": "a summary " * 200})
-        if tail_at is not None:
-            request["parts"][0]["tail_start_id"] = head[tail_at]["info"]["id"]
+        self._keep_tail(request, head, tail_at)
         if repeat is None:
             self.add("user", {"type": "text", "text": "Continue", "synthetic": True})
         else:
@@ -355,16 +390,29 @@ class OpenCode(Server):
         if fault == "error" or (fault == "stop" and self.slow):
             info.update(self._failed(fault))
         elif self.refusing or size + TOOL_OUTPUT > self.window:
-            info.update(finish="error", error=OVERFLOW)
-            self.event("session.error", error=OVERFLOW)
+            if self.refusal is OVERFLOW:
+                info.update(finish="error", error=self.refusal)
+                self.event("session.error", error=self.refusal)
+            else:
+                self._refuse(info)
+                self._keep_tail(request, head, tail_at)
         else:
             info["finish"] = "stop"
             self.summarized |= {message["info"]["id"] for message in taken}
             summary["parts"].append({"type": "text", "text": "a summary " * 200})
-            if tail_at is not None:
-                request["parts"][0]["tail_start_id"] = head[tail_at]["info"]["id"]
+            self._keep_tail(request, head, tail_at)
             self.event("session.compacted")
         self.status("idle")
+        # The answer to the bridge's request comes last.
+        self._store_errors()
+
+    @staticmethod
+    def _keep_tail(
+        request: dict[str, Any], head: list[dict[str, Any]], tail_at: int | None
+    ) -> None:
+        """Note on the request which end of the conversation stays behind its summary."""
+        if tail_at is not None:
+            request["parts"][0]["tail_start_id"] = head[tail_at]["info"]["id"]
 
     @staticmethod
     def _tail(head: list[dict[str, Any]]) -> int | None:
@@ -389,16 +437,24 @@ class OpenCode(Server):
             if sum(prompt.startswith(begins) for prompt in self.sent) == 1:
                 assert _seen(history, begins) <= 1, (case, begins)
 
+    def _mended(self) -> list[dict[str, Any]]:
+        """The session without a compaction left at its end, as the next prompt meets it."""
+        left = BRIDGE["unfinished_compaction"](self.history)
+        if left is None:
+            return self.history
+        return [m for m in self.history if m not in (left.request, *left.leftovers)]
+
     def check(self, case: Any) -> None:
         """Every message of the owner is there, and each counts as one turn."""
         texts = [part["text"] for m in self.history for part in m["parts"] if "text" in part]
         for prompt in self.sent:
             ends = (prompt[:20], prompt[-20:])
             assert any(t.startswith(ends[0]) and t.endswith(ends[1]) for t in texts), case
-        self.check_view(self.history, case)
-        assert BRIDGE["fork_payload"](self.history, len(self.sent)) == {}, case
+        self.check_view(self._mended(), case)
+        turns = len(self.sent)
+        assert BRIDGE["fork_payload"](self.history, turns, turns) == {}, case
         with pytest.raises(BRIDGE["BridgeError"]):
-            BRIDGE["fork_payload"](self.history, len(self.sent) + 1)
+            BRIDGE["fork_payload"](self.history, turns + 1)
 
 
 def _seen(history: list[dict[str, Any]], begins: str) -> int:

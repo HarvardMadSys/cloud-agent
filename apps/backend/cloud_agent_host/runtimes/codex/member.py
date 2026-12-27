@@ -119,6 +119,7 @@ class CodexMember(MemberLaunch):
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None,
         baseline: set[str] | None,
     ) -> str:
         try:
@@ -129,6 +130,7 @@ class CodexMember(MemberLaunch):
                 operation_id=operation_id,
                 source_id=source_id,
                 source_native_turn_no=source_native_turn_no,
+                latest_native_turn_no=latest_native_turn_no,
                 baseline=baseline,
             )
         except Exception:

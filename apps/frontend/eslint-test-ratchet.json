@@ -16,10 +16,6 @@
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
       "rules": { "max-lines": ["error", { "max": 1207 }] }
-    },
-    {
-      "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1201 }] }
     }
   ]
 }

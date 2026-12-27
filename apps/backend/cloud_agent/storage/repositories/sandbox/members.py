@@ -379,6 +379,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None = None,
+        prompt_lost: bool = False,
     ) -> ThreadSandboxRow | None:
         native_session_id = (native_session_id or "").strip() or None
         async with self._pool.acquire() as conn, conn.transaction():
@@ -490,7 +491,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if shared is None:
                 return None
-            native_turn_no = await conn.fetchval(
+            if not prompt_lost and not await conn.fetchval(
                 """
                 UPDATE agent_jobs current_job
                 SET native_turn_no = COALESCE(
@@ -507,13 +508,27 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 """,
                 thread_id,
                 job_id,
-            )
-            if native_turn_no is None:
+            ):
                 raise ValueError("shared workspace settlement has no native turn ordinal")
             if base_sha is None:
                 base_sha = await conn.fetchval(
                     "SELECT base_sha FROM agent_jobs WHERE id = $1",
                     job_id,
+                )
+            if base_sha is None:
+                base_sha = await conn.fetchval(
+                    """
+                    SELECT encode(
+                        sha256(
+                            string_agg(repo || ':' || base_sha, E'\\n' ORDER BY ordinal)::bytea
+                        ),
+                        'hex'
+                    )
+                    FROM agent_thread_repositories
+                    WHERE thread_id = $1
+                    HAVING COUNT(*) > 0 AND BOOL_AND(base_sha IS NOT NULL)
+                    """,
+                    thread_id,
                 )
             group = await conn.fetchrow(
                 SETTLE_THREAD_SANDBOX_GROUP_SQL,

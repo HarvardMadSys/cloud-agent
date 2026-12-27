@@ -73,6 +73,7 @@ async function readyToRun() {
   fireEvent.change(taskBox(), { target: { value: DRAFT } });
   await waitFor(() => expect(runButton()).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
+  await screen.findByRole('button', { name: 'Improve prompt' });
 }
 
 function optimize() {
@@ -148,6 +149,21 @@ describe('Improve prompt in the new-task composer', () => {
     fireEvent.click(runButton());
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ task_prompt: DRAFT });
+  });
+
+  it('keeps the original draft for Revert after closing and reopening prompt options', async () => {
+    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+    render(<TaskComposer />);
+    await readyToRun();
+    await act(async () => optimize());
+    fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+    const options = screen.getByRole('button', { name: 'Prompt options' });
+    fireEvent.click(options);
+    expect(options).toHaveAttribute('aria-expanded', 'false');
+    expect(taskBox()).toHaveValue(OPTIMIZED);
+    fireEvent.click(options);
+    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(taskBox()).toHaveValue(DRAFT);
   });
 
   it('sends the improved prompt once it is used', async () => {

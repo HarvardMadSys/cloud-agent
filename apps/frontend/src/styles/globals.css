@@ -722,6 +722,70 @@
     }
   }
 
+  /* Preserve space for both the project and the account in narrow task panes. */
+  .ui-task-accounts {
+    container: task-accounts / inline-size;
+  }
+
+  .ui-task-project > button + button {
+    max-width: 42%;
+  }
+
+  @container task-accounts (width < 28rem) {
+    .ui-task-project [data-composer-optional] {
+      display: none;
+    }
+
+    .ui-task-project > button {
+      gap: 0.25rem;
+      padding-inline: 0.25rem;
+    }
+  }
+
+  @container task-accounts (width < 23.5rem) {
+    [data-task-login] > .truncate,
+    [data-task-login] > svg:first-child {
+      display: none;
+    }
+
+    [data-task-login] > [data-short-account] {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+  }
+
+  @container task-accounts (width < 20rem) {
+    .ui-task-project [data-popup-chevron] {
+      display: none;
+    }
+  }
+
+  /* Keep the model visible beside Run, even in the smallest phone layout. */
+  .ui-task-model {
+    container: task-model / inline-size;
+  }
+
+  @container task-model (width < 11.5rem) {
+    .ui-task-model > button {
+      gap: 0.25rem;
+      padding-inline: 0.25rem;
+    }
+
+    .ui-task-model [data-run-mark] {
+      display: inline-flex;
+    }
+
+    [data-run-agent] {
+      display: none;
+    }
+
+    .ui-task-model [data-run-model] {
+      margin-inline-start: 0;
+      color: inherit;
+    }
+  }
+
   /*
    * The new-task box: 16px corners, concentric with the 8px controls 8px inside them. The caret
    * starts in it, so focus deepens its shadow instead of drawing a ring.

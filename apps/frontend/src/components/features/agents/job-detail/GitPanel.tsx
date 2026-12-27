@@ -7,9 +7,16 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { useLoadWhen } from '@/lib/onDemand';
-import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { AgentDiffFile, AgentJob } from '../types';
+import { projectLabel, projectTitle } from '../sidebar/conversations';
+import type { AgentDiffFile, AgentJob, AgentWorkspacePullRequest } from '../types';
+import {
+  filterGitWorkspaceByMount,
+  gitRepoPills,
+  GitRepoFilterBar,
+  type GitRepoPill,
+} from './GitRepoFilterBar';
 import { DeferredChangedFilePreview } from '../workspace/DeferredChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
@@ -43,10 +50,8 @@ const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 
 /** About how tall a file's diff is drawn: its labels, its pictures and its lines. */
 const diffHeight = (file: AgentDiffFile, pictures: boolean) => {
-  // Not `file.lines`: a binary patch runs to thousands of lines, and none is drawn.
   const { lines, facts } = diffDisplay(file);
   const shown = lines.slice(0, MAX_DIFF_LINES);
-  // A hunk's own line has room around it.
   const rows = shown.length * 1.22 + shown.filter(({ marker }) => marker === 'hunk').length * 0.5;
   const labels = facts.length || !lines.length ? 2.4 : 0;
   return `${(labels + (pictures && changedPicture(file) ? 19.5 : 0) + rows).toFixed(2)}rem`;
@@ -80,7 +85,6 @@ function DiffLinesView({
   const region = useRef<HTMLPreElement>(null);
   const { lines, facts } = diffDisplay(file);
   const picture = jobId === null ? null : changedPicture(file);
-  // Rows the owner has asked to see. A new diff of the file starts again from its first rows.
   const [drawn, setDrawn] = useState({ file, rows: MAX_DIFF_LINES });
   const current = drawn.file === file;
   if (!current) setDrawn({ file, rows: MAX_DIFF_LINES });
@@ -126,7 +130,6 @@ function DiffLinesView({
           <ShowMore
             look="button"
             onClick={() => {
-              // The last rows take this button away; the reader stays in the diff.
               if (remaining <= MAX_DIFF_LINES) region.current?.focus({ preventScroll: true });
               setDrawn({ file, rows: shown.length + MAX_DIFF_LINES });
             }}
@@ -142,18 +145,14 @@ function DiffLinesView({
   );
 }
 
-// Drawn again only when its diff changes or more of it is asked for.
 const DiffLines = memo(DiffLinesView);
 
-/**
- * What the changes belong to: a repository and its branch, or a temporary workspace, which offers
- * its download.
- */
 function GitHeading({
   job,
   live,
 }: {
-  job: Pick<AgentJob, 'id' | 'repo' | 'branch'>;
+  job: Pick<AgentJob, 'id' | 'repo' | 'branch'> &
+    Partial<Pick<AgentJob, 'projectName' | 'repositories'>>;
   live: AgentGitWorkspaceApi | null;
 }) {
   const t = useT();
@@ -166,7 +165,6 @@ function GitHeading({
           </p>
           <About name={t('temporaryWorkspace.name')}>
             <p>{t('gitPanel.scratchFiles')}</p>
-            {/* The host's Git leaves these out, as a repository's .gitignore would. */}
             <p>{t('gitPanel.scratchIgnored')}</p>
           </About>
         </div>
@@ -174,9 +172,15 @@ function GitHeading({
       </>
     );
   }
+  const heading = isNamedProject(job.repo) ? projectLabel(job.repo, t, job.projectName) : job.repo;
+  const tooltip = isNamedProject(job.repo)
+    ? projectTitle(job.repo, t, job.projectName, job.repositories)
+    : job.repo;
   return (
     <div className="min-w-0">
-      <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">{job.repo}</p>
+      <p title={tooltip} className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
+        {heading}
+      </p>
       <p className="truncate font-mono text-xs text-secondary">
         {live?.available ? live.branch || 'detached HEAD' : job.branch}
       </p>
@@ -184,7 +188,6 @@ function GitHeading({
   );
 }
 
-/** The number of files the panel lists or, while it has read none, what the page's badge says. */
 function useFileCount(
   files: AgentDiffFile[],
   {
@@ -201,51 +204,173 @@ function useFileCount(
   return t(loading ? 'jobPage.countingChanges' : count);
 }
 
-export function GitPanel({
-  job,
-  changeCount,
-  active,
+function resolveActiveMount(selected: string | null, pills: GitRepoPill[]): string | null {
+  return selected && pills.some((pill) => pill.mountPath === selected) ? selected : null;
+}
+
+function GitReviewPullRequests({
+  prUrl,
+  workspacePrUrl,
+  workspacePullRequests,
   onReview,
   onWatchPr,
-  onOpenFile,
-  onShowFiles,
 }: {
-  job: Pick<
-    AgentJob,
-    | 'id'
-    | 'threadId'
-    | 'sandboxId'
-    | 'repo'
-    | 'branch'
-    | 'baseRef'
-    | 'baseSha'
-    | 'prUrl'
-    | 'diffFileDetails'
-    | 'workspaceGitChanges'
-    | 'workspaceGitRevision'
-    | 'workspaceGitMetadataPending'
-    | 'workspaceGitAvailable'
-    | 'workspaceGitTooLarge'
-  >;
-  /** The changed files as the page counts them. */
-  changeCount?: ShownChangeCount;
-  active: boolean;
+  prUrl?: string;
+  workspacePrUrl?: string;
+  workspacePullRequests?: AgentWorkspacePullRequest[];
   onReview?: () => void;
   onWatchPr?: () => void;
-  onOpenFile?: (path: string) => void;
-  /** Open the Files tab, where a change too large to show here is listed. */
-  onShowFiles?: () => void;
 }) {
   const t = useT();
-  const scratch = isTemporaryWorkspace(job.repo);
-  const views = scratch ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
-  useLoadWhen(scratch, DeferredChangedFilePreview);
-  const [view, setView] = useState<GitView>(views[0]);
-  const gitId = useId();
+  const prs = workspacePullRequests ?? [];
+  if (prs.length > 1) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {prs.map((pr) => (
+          <a
+            key={`${pr.repo}#${pr.number}`}
+            href={pr.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ui-button ui-button-secondary text-[13px]"
+          >
+            {t('outcome.openPrFor', { repo: pr.repo, number: pr.number })}
+          </a>
+        ))}
+        <ReviewButton onReview={onReview} />
+        <WatchPullRequestButton onWatchPr={onWatchPr} />
+      </div>
+    );
+  }
+  const primary = prUrl ?? workspacePrUrl ?? prs[0]?.url;
+  if (!primary) {
+    return <p className="text-xs text-secondary">{t('gitPanel.noPullRequest')}</p>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <a
+        href={primary}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="ui-button ui-button-secondary text-[13px]"
+      >
+        {t('turnResults.pullRequest')}
+      </a>
+      <ReviewButton onReview={onReview} />
+      <WatchPullRequestButton onWatchPr={onWatchPr} />
+    </div>
+  );
+}
+
+function GitCommitsSection({ live }: { live: AgentGitWorkspaceApi | null }) {
+  const t = useT();
+  return (
+    <section className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
+      {live?.available && live.commits.length ? (
+        <ul className="divide-y divide-gray-100 dark:divide-white/5">
+          {live.commits.map((commit) => (
+            <li key={commit.sha} className="px-4 py-3">
+              <div className="flex items-start gap-3">
+                <span className="font-mono text-xs text-muted">{commit.short_sha}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-gray-700 dark:text-gray-300">
+                    {commit.subject}
+                  </p>
+                  <p className="mt-1 text-[12px] text-secondary">
+                    <CommitByline commit={commit} />
+                  </p>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-5 py-12 text-center text-sm text-secondary">{t('gitPanel.noCommits')}</p>
+      )}
+    </section>
+  );
+}
+
+function GitReviewSection({
+  changedFiles,
+  baseLabel,
+  stat,
+  files,
+  job,
+  onReview,
+  onWatchPr,
+}: {
+  changedFiles: string;
+  baseLabel: string;
+  stat: { add: number; del: number };
+  files: AgentDiffFile[];
+  job: Pick<AgentJob, 'prUrl'> &
+    Partial<Pick<AgentJob, 'workspacePrUrl' | 'workspacePullRequests'>>;
+  onReview?: () => void;
+  onWatchPr?: () => void;
+}) {
+  const t = useT();
+  return (
+    <section className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-5">
+      <div className="flex items-center gap-3">
+        <div>
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{changedFiles}</p>
+          <p className="mt-1 text-xs text-secondary">
+            {t('gitPanel.comparedWith', { base: baseLabel })}
+          </p>
+        </div>
+        <LineCounts of={stat} className="ml-auto text-xs" />
+      </div>
+      {files.length ? (
+        <ul className="divide-y divide-gray-100 dark:divide-white/5 border-y border-gray-100 dark:border-white/5">
+          {files.map((file) => (
+            <li key={file.path} className="flex gap-3 py-2.5 font-mono text-xs">
+              <span className="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-400">
+                {file.path}
+              </span>
+              <LineCounts of={file} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <GitReviewPullRequests
+        prUrl={job.prUrl}
+        workspacePrUrl={job.workspacePrUrl}
+        workspacePullRequests={job.workspacePullRequests}
+        onReview={onReview}
+        onWatchPr={onWatchPr}
+      />
+    </section>
+  );
+}
+
+type GitPanelJob = Pick<
+  AgentJob,
+  | 'id'
+  | 'threadId'
+  | 'sandboxId'
+  | 'repo'
+  | 'branch'
+  | 'baseRef'
+  | 'baseSha'
+  | 'prUrl'
+  | 'diffFileDetails'
+  | 'workspaceGitChanges'
+  | 'workspaceGitRevision'
+  | 'workspaceGitMetadataPending'
+  | 'workspaceGitAvailable'
+  | 'workspaceGitTooLarge'
+> &
+  Partial<
+    Pick<
+      AgentJob,
+      'projectId' | 'projectName' | 'repositories' | 'workspacePullRequests' | 'workspacePrUrl'
+    >
+  >;
+
+function useWorkspaceGitRead(job: GitPanelJob, active: boolean) {
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
-  // What the status read already says of the full one is there from the first frame.
   const [loading, setLoading] = useState(() => !knownTooLarge(job));
-  // Translated as it is shown, so a change of language does not read the workspace again.
   const [error, setError] = useState<GitReadFailure | null>(() =>
     knownTooLarge(job) ? 'too-large' : null,
   );
@@ -261,6 +386,7 @@ export function GitPanel({
     }),
     [job.id, job.sandboxId, job.threadId, job.workspaceGitRevision, job.workspaceGitTooLarge],
   );
+
   useEffect(() => {
     if (!active || job.workspaceGitMetadataPending) return undefined;
     const refresh = refreshKey > appliedRefresh.current;
@@ -280,13 +406,13 @@ export function GitPanel({
       setError(null);
       return undefined;
     }
-    let cancelled = false;
     if (!refresh && knownTooLarge(gitTarget)) {
       setLive(null);
       setLoading(false);
       setError('too-large');
       return undefined;
     }
+    let cancelled = false;
     setLoading(true);
     setError(null);
     loadWorkspaceGit(gitTarget, { refresh })
@@ -316,11 +442,59 @@ export function GitPanel({
     refreshKey,
   ]);
 
-  const files = useMemo(
+  return {
+    live,
+    loading,
+    error,
+    refreshKey,
+    triggerRefresh: () => {
+      if (!loading) setRefreshKey((value) => value + 1);
+    },
+  };
+}
+
+export function GitPanel({
+  job,
+  changeCount,
+  active,
+  onReview,
+  onWatchPr,
+  onOpenFile,
+  onShowFiles,
+}: {
+  job: GitPanelJob;
+  /** The changed files as the page counts them. */
+  changeCount?: ShownChangeCount;
+  active: boolean;
+  onReview?: () => void;
+  onWatchPr?: () => void;
+  onOpenFile?: (path: string) => void;
+  /** Open the Files tab, where a change too large to show here is listed. */
+  onShowFiles?: () => void;
+}) {
+  const t = useT();
+  const scratch = isTemporaryWorkspace(job.repo);
+  const views = scratch ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
+  useLoadWhen(scratch, DeferredChangedFilePreview);
+  const [view, setView] = useState<GitView>(views[0]);
+  const gitId = useId();
+  const { live, loading, error, refreshKey, triggerRefresh } = useWorkspaceGitRead(job, active);
+
+  const allFiles = useMemo(
     () => (live?.available ? fullViewFiles(live) : (job.diffFileDetails ?? [])),
     [job.diffFileDetails, live],
   );
-  // The file the stack brings into view next.
+  const pills = useMemo(
+    () => gitRepoPills(live, allFiles, job.repositories),
+    [allFiles, job.repositories, live],
+  );
+  const [selectedMount, setSelectedMount] = useState<string | null>(null);
+  const activeMount = resolveActiveMount(selectedMount, pills);
+  const { files, view: filteredLive } = useMemo(
+    () => filterGitWorkspaceByMount(live, allFiles, activeMount),
+    [activeMount, allFiles, live],
+  );
+  const totalRepoChanges = allFiles.length + (live?.left_out?.length ?? 0);
   const [reveal, setReveal] = useState<{ path: string } | null>(null);
   const stat = useMemo(
     () =>
@@ -332,8 +506,12 @@ export function GitPanel({
   );
 
   const source = pictureSource(job, live, refreshKey);
-  const read = { live, loading, failure: error };
-  const changedFiles = useFileCount(files, { live, loading, changeCount });
+  const read = { live: filteredLive, loading, failure: error };
+  const changedFiles = useFileCount(files, {
+    live: filteredLive,
+    loading,
+    changeCount: activeMount ? files.length : changeCount,
+  });
 
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>
@@ -342,9 +520,7 @@ export function GitPanel({
         <GitReadChip read={read} />
         <button
           type="button"
-          onClick={() => {
-            if (!loading) setRefreshKey((value) => value + 1);
-          }}
+          onClick={triggerRefresh}
           aria-disabled={loading}
           className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 ui-button-held"
         >
@@ -369,81 +545,30 @@ export function GitPanel({
         ) : null}
       </div>
 
+      <GitRepoFilterBar
+        pills={pills}
+        totalCount={totalRepoChanges}
+        selected={activeMount}
+        onSelect={setSelectedMount}
+      />
+
       <GitReadNotice failure={error} scratch={scratch} onShowFiles={onShowFiles} />
 
-      {view === 'commits' ? null : <LeftOutChanges of={live} />}
+      {view === 'commits' ? null : <LeftOutChanges of={filteredLive} />}
 
       <div id={`${gitId}-panel`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (
-          <section className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-5">
-            <div className="flex items-center gap-3">
-              <div>
-                <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                  {changedFiles}
-                </p>
-                <p className="mt-1 text-xs text-secondary">
-                  {t('gitPanel.comparedWith', {
-                    base: job.baseRef || job.baseSha || t('gitPanel.pinnedBase'),
-                  })}
-                </p>
-              </div>
-              <LineCounts of={stat} className="ml-auto text-xs" />
-            </div>
-            {files.length ? (
-              <ul className="divide-y divide-gray-100 dark:divide-white/5 border-y border-gray-100 dark:border-white/5">
-                {files.map((file) => (
-                  <li key={file.path} className="flex gap-3 py-2.5 font-mono text-xs">
-                    <span className="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-400">
-                      {file.path}
-                    </span>
-                    <LineCounts of={file} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {job.prUrl ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <a
-                  href={job.prUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ui-button ui-button-secondary text-[13px]"
-                >
-                  {t('turnResults.pullRequest')}
-                </a>
-                <ReviewButton onReview={onReview} />
-                <WatchPullRequestButton onWatchPr={onWatchPr} />
-              </div>
-            ) : (
-              <p className="text-xs text-secondary">{t('gitPanel.noPullRequest')}</p>
-            )}
-          </section>
+          <GitReviewSection
+            changedFiles={changedFiles}
+            baseLabel={job.baseRef || job.baseSha || t('gitPanel.pinnedBase')}
+            stat={stat}
+            files={files}
+            job={job}
+            onReview={onReview}
+            onWatchPr={onWatchPr}
+          />
         ) : view === 'commits' ? (
-          <section className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
-            {live?.available && live.commits.length ? (
-              <ul className="divide-y divide-gray-100 dark:divide-white/5">
-                {live.commits.map((commit) => (
-                  <li key={commit.sha} className="px-4 py-3">
-                    <div className="flex items-start gap-3">
-                      <span className="font-mono text-xs text-muted">{commit.short_sha}</span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm text-gray-700 dark:text-gray-300">
-                          {commit.subject}
-                        </p>
-                        <p className="mt-1 text-[12px] text-secondary">
-                          <CommitByline commit={commit} />
-                        </p>
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="px-5 py-12 text-center text-sm text-secondary">
-                {t('gitPanel.noCommits')}
-              </p>
-            )}
-          </section>
+          <GitCommitsSection live={filteredLive} />
         ) : files.length ? (
           <ChangedFilesStack
             files={files}

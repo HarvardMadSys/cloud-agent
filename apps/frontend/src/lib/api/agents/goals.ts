@@ -1,6 +1,8 @@
 import type { ApiSchemas } from '../generated';
 import { jsonRequest, requestJson, requestOk } from '../request';
 import type { Sent } from '../sent';
+import { GOAL_REFUSALS } from './jobs';
+import { worded } from '@/lib/utils/errors';
 
 /** `max_rounds` is the owner's own bound; null when they stated none. */
 export type GoalApi = Sent<ApiSchemas['GoalView']>;
@@ -27,7 +29,9 @@ export async function getAgentGoal(threadId: string): Promise<GoalResponseApi> {
 }
 
 export async function setAgentGoal(threadId: string, body: GoalWriteApi): Promise<GoalResponseApi> {
-  return requestJson(goalPath(threadId), jsonRequest('PUT', body));
+  return requestJson<GoalResponseApi>(goalPath(threadId), jsonRequest('PUT', body)).catch(
+    worded(GOAL_REFUSALS),
+  );
 }
 
 export async function pauseAgentGoal(threadId: string): Promise<GoalResponseApi> {
@@ -37,9 +41,9 @@ export async function pauseAgentGoal(threadId: string): Promise<GoalResponseApi>
 }
 
 export async function resumeAgentGoal(threadId: string): Promise<GoalResponseApi> {
-  return requestJson(goalPath(threadId, '/resume'), {
+  return requestJson<GoalResponseApi>(goalPath(threadId, '/resume'), {
     method: 'POST',
-  });
+  }).catch(worded(GOAL_REFUSALS));
 }
 
 /** `revision` is the goal the owner confirmed removing: one edited or replaced since is refused. */

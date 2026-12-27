@@ -43,6 +43,7 @@ from cloud_agent_host.runtimes import (
     THINKING,
     TOOL_RESULT,
     TOOL_USE,
+    USAGE,
     cut_by_runner,
     one_of,
     sent_whole_chars,
@@ -50,6 +51,7 @@ from cloud_agent_host.runtimes import (
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
 from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.acp.own_turns import GrokWork, OwnCalls, SharedOutput
+from cloud_agent_host.runtimes.acp.reports import exit_code
 from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_OBJECT,
@@ -93,6 +95,9 @@ _STOPPED = {
 }
 #: The permission options allowed, best first: once, so nothing is remembered.
 _ALLOW_KINDS = ("allow_once", "allow_always")
+#: A vendor that has failed for this long without one answer fails the turn. Grok Build would
+#: go on for 23 minutes (1.0.92).
+FAILING_S = 5 * 60.0
 #: The requests that open an existing session.
 _RESUMES = ("session/resume", "session/load")
 #: The updates by which an agent shows that it works.
@@ -157,6 +162,9 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
         self.sent_again = False
         #: Whether the agent worked on the prompt since it was sent.
         self.worked = False
+        #: Since when the vendor has failed without an answer, and why the turn was given up.
+        self.failing_since: float | None = None
+        self.gave_up = ""
         #: Whether the agent has said that the owner's prompt runs, and has answered it.
         self.begun = self.answered = False
         #: Whether a command of an earlier turn ended during this one.
@@ -164,6 +172,10 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
         #: The prompt whose updates are shown, and whether a new one began.
         self.shown_prompt: str | None = None
         self.new_prompt = False
+        #: The file of a call that the agent named only after the call's use.
+        self.tool_files: dict[str, str] = {}
+        #: A call that came without its kind, until the next update, which adds it.
+        self.unkinded: dict[str, Any] | None = None
 
     @property
     def stopped(self) -> bool:
@@ -174,6 +186,12 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
     def settled(self) -> bool:
         """Whether the agent answered the prompt, so that its session goes on."""
         return self._saw_native_result
+
+    def flush_events(self) -> list[HarnessEvent]:
+        """Show the call that still waits for its kind too."""
+        session = self._session
+        assert isinstance(session, AcpSession)
+        return [*super().flush_events(), *session.held_use(self, "")]
 
 
 class AcpSession(JsonResidentSession[AcpRuntime]):
@@ -528,18 +546,46 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if time.monotonic() - self._stopped_at >= STOP_AGAIN_S:
             self._stop_own_work()
 
+    def _shortened(self, update: dict[str, Any]) -> dict[str, Any]:
+        """An update of a call without what no row shows, and a long one with its output cut.
+
+        Grok repeats a command's output as a list of bytes, several times as long.
+        """
+        output, failed = self._outcome(update)
+        if "rawOutput" in update:
+            block = {"type": "text", "text": output}
+            file = _named_file(update)
+            update = {
+                **{key: value for key, value in update.items() if key != "rawOutput"},
+                "status": "failed" if failed else update.get("status"),
+                "content": [block],
+                "locations": [file] if file else [],
+            }
+        if len(json.dumps(update)) <= _KEPT_UPDATE_CHARS:
+            return update
+        shown = {"title": str(update.get("title") or ""), "output": output}
+        shown = cut_by_runner(shown, title=_TOOL_NAME_CHARS, output=_TOOL_OUTPUT_CHARS)
+        file = _named_file(update)
+        return {
+            **{key: update.get(key) for key in ("sessionUpdate", "toolCallId", "kind")},
+            "status": "failed" if failed else update.get("status"),
+            "title": shown["title"],
+            "content": [{"type": "text", "text": shown["output"]}],
+            "locations": [file] if file else [],
+        }
+
     def _keep_for_next_turn(self, update: dict[str, Any], line: str) -> None:
         """Keep the name the agent gave its session, and the calls it made by itself."""
         kind, call_id = update.get("sessionUpdate"), str(update.get("toolCallId") or "")
         if kind == "session_info_update" and session_title_payload(update.get("title")):
             self._named = line
         elif kind == "tool_call" and call_id and call_id not in self._own_calls:
-            self._own_calls.begin(call_id, _shortened(update))
+            self._own_calls.begin(call_id, self._shortened(update))
         elif kind == "tool_call_update" and call_id in self._own_calls:
             if _finished(update):
-                self._own_calls.end(call_id, _shortened(update))
+                self._own_calls.end(call_id, self._shortened(update))
             else:
-                self._own_calls.add(call_id, _shortened(update))
+                self._own_calls.add(call_id, self._shortened(update))
 
     def _kept_lines(self) -> Iterator[str]:
         """What the agent did between the turns, for the turn that begins."""
@@ -592,25 +638,56 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             if self._work.note(value, self.runtime.session_id):
                 self._owners_prompt_runs(turn)
             turn.worked = turn.worked or self._works_on(value, turn)
+            self._limit_retries(value, turn)
             if answer is None and self._cancelled_unasked(value, turn):
                 if self._sent_again(turn):
                     yield line
                     continue
                 if not turn.stopped:
-                    reason = _CUT_SHORT if turn.worked else _CANCELLED
-                    line = self._failed_answer(turn, {"message": reason})
+                    reason = turn.gave_up or (_CUT_SHORT if turn.worked else _CANCELLED)
+                    line = self._failed_answer(line, {"message": reason})
             if answer is None and self._answers_too_early(value, turn):
                 answer, turn.answered, self._work.error = line, True, None
                 continue
             yield line
         assert answer is not None
-        if self._work.error is not None:
-            answer = self._failed_answer(turn, self._work.error)
+        # Given up only now, the prompt's own answer still stands.
+        if self._work.error is not None and not turn.gave_up:
+            answer = self._failed_answer(answer, self._work.error)
         yield answer
 
     @staticmethod
-    def _failed_answer(turn: AcpTurn, error: dict[str, Any]) -> str:
-        return json.dumps({"jsonrpc": "2.0", "id": turn.protocol_turn_id, "error": error})
+    def _failed_answer(answer: str, error: dict[str, Any]) -> str:
+        """The prompt's answer as a failure. Its result stays, since that can hold the usage."""
+        return json.dumps({**json.loads(answer), "error": error})
+
+    def _limit_retries(self, value: dict[str, Any], turn: AcpTurn) -> None:
+        """Stop the turn once the vendor has failed the session for too long.
+
+        A subagent's requests count for nothing: the agent that waits for it can be at work
+        itself, and the cancel would end that too. Nor does a request beside a running call.
+        """
+        params = _mapping(value.get("params"))
+        if params.get("sessionId") != self.runtime.session_id:
+            return
+        retry = self.runtime.model_retry(value)
+        if retry is None:
+            update = _mapping(params.get("update"))
+            if value.get("method") == "session/update" and one_of(
+                update.get("sessionUpdate"), _WORKS
+            ):
+                turn.failing_since = None
+            return
+        if turn.unkinded is not None or not turn.reported_tools <= turn.finished_tools:
+            return
+        now = time.monotonic()
+        turn.failing_since = turn.failing_since or now
+        if turn.gave_up or now - turn.failing_since < FAILING_S:
+            return
+        turn.gave_up = retry["message"] or "the model provider keeps failing"
+        with contextlib.suppress(StaleActivationWrite):  # The owner stopped it just now.
+            cancelled = {"sessionId": self.runtime.session_id}
+            self._send({"method": "session/cancel", "params": cancelled}, activation=turn)
 
     def _works_on(self, value: dict[str, Any], turn: AcpTurn) -> bool:
         """Whether a line shows that the agent has begun the turn's prompt.
@@ -643,7 +720,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _sent_again(self, turn: AcpTurn) -> bool:
         """Send the prompt once more, unless the agent has begun it or a Stop came meanwhile."""
-        if turn.worked or turn.sent_again:
+        if turn.worked or turn.sent_again or turn.gave_up:
             return False
         turn.sent_again, answered = True, turn.protocol_turn_id
         try:
@@ -668,6 +745,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         return (
             self._work.goes_on
             and not turn.stopped
+            and not turn.gave_up
             and self._answers_prompt(value, turn)
             and value.get("error") is None
             and self._prompt_failure(value) is None
@@ -802,8 +880,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             failure = self._prompt_failure(value)
             if failure is not None:
                 self._notice = ""
-            events = self._end_block(turn, line)
+            events = [*self._end_block(turn, line), *self.held_use(turn, line)]
             turn.preview.clear()
+            events += self._usage(value, line)
             if failure is not None:
                 events.append(HarnessEvent(ERROR, failure, raw_line=line))
             return events or [HarnessEvent(LINE, raw_line=line)]
@@ -818,7 +897,27 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             or params.get("sessionId") != self.runtime.session_id
             or self._is_elsewhere(value, update, turn)
         ):
-            return [HarnessEvent(LINE, raw_line=line)]
+            retry = self.runtime.model_retry(value)
+            if retry is not None:
+                retry = cut_by_runner(retry, message=_ERROR_MESSAGE_CHARS)
+                return [_event(LIFECYCLE, retry, line)]
+            return self._usage(value, line) or [HarnessEvent(LINE, raw_line=line)]
+        return [
+            *self.held_use(turn, line, update),
+            *self._update_events(update, turn, line),
+        ]
+
+    def _usage(self, value: dict[str, Any], line: str) -> list[HarnessEvent]:
+        """What a prompt spent in all its model calls, where the agent says so."""
+        usage = self.runtime.prompt_usage(value)
+        if usage is None:
+            return []
+        return [HarnessEvent(USAGE, {"usage": usage, "usage_scope": "attempt"}, raw_line=line)]
+
+    def _update_events(
+        self, update: dict[str, Any], turn: AcpTurn, line: str
+    ) -> list[HarnessEvent]:
+        """The events of one update of the session's."""
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
             return self._message_chunk(update, turn, line)
@@ -828,11 +927,15 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             self._gather(turn, _content_text(update.get("content")), limit=_GATHERED_THINKING_CHARS)
             return events or [HarnessEvent(LINE, raw_line=line)]
         if kind == "tool_call":
+            if update.get("toolCallId") and not update.get("kind") and not _finished(update):
+                turn.unkinded = update
+                return self._end_block(turn, line) or [HarnessEvent(LINE, raw_line=line)]
             tool_events = self._tool_events(update, turn, line)
             return [*self._end_block(turn, line), *tool_events]
         if kind == "tool_call_update":
             call_id = str(update.get("toolCallId") or "")
             if not _finished(update) or call_id in turn.finished_tools:
+                self._note_file(call_id, update, turn)
                 return [HarnessEvent(LINE, raw_line=line)]
             tool_events = self._tool_events(update, turn, line)
             return [*self._end_block(turn, line), *tool_events]
@@ -847,7 +950,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             if text:
                 plan = _text_event(THINKING, text, line)
                 return [*self._end_block(turn, line), plan]
-        elif kind == "session_info_update":
+        elif kind == "session_info_update" and self.runtime.names_sessions:
             # The control plane may name the conversation after it.
             payload = session_title_payload(update.get("title"))
             if payload is not None:
@@ -903,6 +1006,31 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
         return events
 
+    def held_use(
+        self, turn: AcpTurn, line: str, update: dict[str, Any] | None = None
+    ) -> list[HarnessEvent]:
+        """The use of a call that came without its kind, at the line after it.
+
+        Grok Build sends the kind, a title for people and the file in an update of their own,
+        right after the call (1.0.92). An update names only what it changes.
+        """
+        call, turn.unkinded = turn.unkinded, None
+        if call is None:
+            return []
+        if update is not None and update.get("toolCallId") == call["toolCallId"]:
+            named = ("title", "kind", "locations", "content")
+            call = {**call, **{key: update[key] for key in named if update.get(key)}}
+        return self._tool_events({**call, "status": None}, turn, line)
+
+    @staticmethod
+    def _note_file(call_id: str, update: dict[str, Any], turn: AcpTurn) -> None:
+        """Keep the file that an update names for a call, for the call's result."""
+        path = _named_file(update).get("path")
+        if path is None or not call_id or call_id in turn.finished_tools:
+            return
+        turn.ids_held.change(added=path, dropped=turn.tool_files.get(call_id, ""))
+        turn.tool_files[call_id] = path
+
     def _tool_events(self, update: dict[str, Any], turn: AcpTurn, line: str) -> list[HarnessEvent]:
         """A tool call's use the first time it is seen, and its result once it has one."""
         call_id = str(update.get("toolCallId") or "")
@@ -919,13 +1047,38 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 turn.ids_held.hold_new(call_id, turn.finished_tools)
                 turn.finished_tools.add(call_id)
             name = turn.tool_names.get(call_id) or str(update.get("title") or "tool")
-            events.append(_tool_result(update, name, line))
+            events.append(self._tool_result(update, name, turn.tool_files.get(call_id), line))
         return events
 
     def _signed_out(self) -> SubscriptionSignInRequired:
         """The refusal of an agent that says it holds no login."""
         kept = self._context.keeps_sign_in
         return SubscriptionSignInRequired(self.runtime.vendor, kept=kept)
+
+    def _outcome(self, update: dict[str, Any]) -> tuple[str, bool]:
+        """What a finished call printed, and whether it failed."""
+        raw = update.get("rawOutput")
+        code, content = exit_code(raw), _content_text(update.get("content"))
+        if code or not content:
+            own = self.runtime.tool_output(raw)
+            content = own if own is not None else content or _payload_text(raw)
+        return content, update.get("status") == "failed" or code != 0
+
+    def _tool_result(
+        self, update: dict[str, Any], name: str, path: str | None, line: str
+    ) -> HarnessEvent:
+        """A finished ``tool_call`` or ``tool_call_update`` as its result."""
+        content, failed = self._outcome(update)
+        payload = {
+            "tool_use_id": update.get("toolCallId"),
+            "name": name,
+            "is_error": failed,
+            "content": content,
+            **({"path": path} if path else {}),
+            **_named_file(update),
+        }
+        payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
+        return _event(TOOL_RESULT, payload, line)
 
     def _prompt_failure(self, value: dict[str, Any]) -> dict[str, Any] | None:
         """The error the owner reads when the prompt failed or stopped short, else ``None``."""
@@ -1020,22 +1173,6 @@ def _finished(update: dict[str, Any]) -> bool:
     return one_of(update.get("status"), {"completed", "failed"})
 
 
-def _shortened(update: dict[str, Any]) -> dict[str, Any]:
-    """A long update of a call with only what its row shows, its output cut."""
-    if len(json.dumps(update)) <= _KEPT_UPDATE_CHARS:
-        return update
-    output = _content_text(update.get("content")) or _payload_text(update.get("rawOutput"))
-    shown = {"title": str(update.get("title") or ""), "output": output}
-    shown = cut_by_runner(shown, title=_TOOL_NAME_CHARS, output=_TOOL_OUTPUT_CHARS)
-    file = _named_file(update)
-    return {
-        **{key: update.get(key) for key in ("sessionUpdate", "toolCallId", "status", "kind")},
-        "title": shown["title"],
-        "content": [{"type": "text", "text": shown["output"]}],
-        "locations": [file] if file else [],
-    }
-
-
 def _named_file(update: dict[str, Any]) -> dict[str, str]:
     """The first file a tool call names, where it works or in a diff it made, as ``path``.
 
@@ -1060,22 +1197,6 @@ def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
         **_named_file(update),
     }
     return _event(TOOL_USE, cut_by_runner(payload, name=_TOOL_NAME_CHARS), line)
-
-
-def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
-    """A finished ``tool_call`` or ``tool_call_update`` as its result."""
-    content = _content_text(update.get("content"))
-    if not content:
-        content = _payload_text(update.get("rawOutput"))
-    payload = {
-        "tool_use_id": update.get("toolCallId"),
-        "name": name,
-        "is_error": update.get("status") == "failed",
-        "content": content,
-        **_named_file(update),
-    }
-    payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
-    return _event(TOOL_RESULT, payload, line)
 
 
 def _text_event(kind: str, text: str, line: str, preview_id: str | None = None) -> HarnessEvent:

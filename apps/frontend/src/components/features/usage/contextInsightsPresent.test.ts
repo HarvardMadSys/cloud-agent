@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ContextComposition } from '@/lib/api/ownerUsage';
+import type { ContextComposition, ContextProject } from '@/lib/api/ownerUsage';
 import {
   HEATMAP_WEEKS,
   activityLevel,
@@ -77,19 +77,41 @@ describe('heatmapWeeks', () => {
 });
 
 describe('project choice', () => {
-  it('round-trips all, one repository and the no-repository bucket', () => {
-    for (const filters of [
-      { repo: null, temporary: false },
-      { repo: 'acme/web', temporary: false },
-      { repo: null, temporary: true },
-    ]) {
-      expect(projectFilters(projectChoice(filters))).toEqual(filters);
-    }
-    // A repository literally named "temporary" is still a repository.
-    expect(projectFilters(projectChoice({ repo: 'temporary', temporary: false }))).toEqual({
-      repo: 'temporary',
-      temporary: false,
+  const row = (target: Partial<ContextProject>): ContextProject => ({
+    repo: null,
+    project_id: null,
+    project_name: null,
+    conversations: 1,
+    turns: 1,
+    main_requests: 0,
+    compactions: 0,
+    peak_prompt_tokens: null,
+    last_turn_at: '2026-10-28T09:00:00Z',
+    ...target,
+  });
+
+  it('selects all, one repository, one named project and the no-repository bucket', () => {
+    const all = { repo: null, project: null, temporary: false };
+    const named = { project_id: 'aproj_1', project_name: 'Checkout' };
+    expect(projectFilters()).toEqual(all);
+    expect(projectFilters(row({ repo: 'acme/web' }))).toEqual({ ...all, repo: 'acme/web' });
+    expect(projectFilters(row(named))).toEqual({
+      ...all,
+      project: { id: 'aproj_1', name: 'Checkout' },
     });
+    expect(projectFilters(row({}))).toEqual({ ...all, temporary: true });
+  });
+
+  it('gives each its own option, a repository named "temporary" too', () => {
+    const rows = [
+      row({ repo: 'acme/web' }),
+      row({ repo: 'temporary' }),
+      row({ project_id: 'aproj_1', project_name: 'Same' }),
+      row({ project_id: 'aproj_2', project_name: 'Same' }),
+      row({}),
+    ];
+    const choices = [undefined, ...rows].map((project) => projectChoice(projectFilters(project)));
+    expect(new Set(choices).size).toBe(6);
   });
 });
 

@@ -196,7 +196,8 @@ class EnvironmentRepositoryBase:
         """The current version of the account's global variables, if it has any."""
         return await conn.fetchval(
             "SELECT v.id FROM agent_environments e JOIN agent_environment_versions v "
-            "ON v.environment_id=e.id AND v.revision=e.revision WHERE e.user_id=$1 AND e.repo IS NULL",
+            "ON v.environment_id=e.id AND v.revision=e.revision "
+            "WHERE e.user_id=$1 AND e.repo IS NULL AND e.project_id IS NULL",
             user_id,
         )
 

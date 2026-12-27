@@ -12,6 +12,7 @@ from cloud_agent.api.deps import (
     get_github_app_state,
     get_storage,
 )
+from cloud_agent.api.projects import _project_response
 from cloud_agent.application.kept_logins import kept_sign_in_runtimes
 from cloud_agent.application.kept_models import readable_connections
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
@@ -24,6 +25,7 @@ from cloud_agent.application.operator_models import (
 )
 from cloud_agent.application.subscriptions import subscription_sources
 from cloud_agent.application.weather import weather_enabled
+from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profile.model_preference import resolve_connection_default
 from cloud_agent.schemas.config import (
@@ -103,6 +105,13 @@ async def get_agent_config(
             "last minute's answer — for a repository just given to the App."
         ),
     ),
+    retry: bool = Query(
+        False,
+        description=(
+            "Ask GitHub again if it just failed to list this user's repositories. Without it, that "
+            "failure answers for half a minute, so that a read that waits for a listing sees it."
+        ),
+    ),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ConfigStorage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
@@ -110,14 +119,18 @@ async def get_agent_config(
     """What this deployment will actually accept."""
     if fresh and github.credentials is not None:
         github.credentials.forget_user(user["user_id"])
+    elif retry and github.credentials is not None:
+        github.credentials.listings.retry(user["user_id"])
     (
         (listed_repos, github_account),
+        named_projects,
         preference,
         model_connections,
         provided,
         listed,
     ) = await asyncio.gather(
         _repositories_and_account(store, github, user["user_id"]),
+        _named_projects_for_user(store, user["user_id"]),
         _model_preference_for_user(store, user["user_id"]),
         _model_connections_for_user(store, user["user_id"]),
         _provided_sources(store),
@@ -173,6 +186,8 @@ async def get_agent_config(
     return AgentConfigResponse(
         repos=listed_repos.names,
         repos_incomplete=github_connected and not listed_repos.complete,
+        repos_reading=github_connected and listed_repos.reading,
+        named_projects=named_projects,
         runtimes=runtimes,
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
         kept_sign_in_runtimes=kept_sign_in_runtimes(),
@@ -205,6 +220,7 @@ async def get_agent_config(
         provided_sources=sources,
         subscription_sources=subscribed,
         mcp_runtimes=runtimes_supporting_mcp(),
+        goal_runtimes=sorted(GOAL_REPORT_RUNTIMES),
         weather_enabled=weather_enabled(),
         vscode_enabled=boolean_setting("vscode_enabled"),
         vscode_extensions=[
@@ -282,3 +298,12 @@ async def _listed_subscription_models(
     if store is None:
         return {}
     return await store.subscription_models.listed_models(user_id=user_id)
+
+
+async def _named_projects_for_user(store: _ConfigStorage | None, user_id: str) -> list[Any]:
+    """The owner's active named projects; none when the store does not carry them."""
+    projects = getattr(store, "projects", None)
+    list_fn = getattr(projects, "list_named_projects", None)
+    if list_fn is None:
+        return []
+    return [_project_response(row) for row in await list_fn(user_id=user_id)]

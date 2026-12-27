@@ -49,12 +49,15 @@ import { archiveZhCN } from './archive.zh-CN';
 import { turnNavigationZhCN } from './turnNavigation.zh-CN';
 import { conversationZhCN } from './conversation.zh-CN';
 import { newTaskZhCN } from './newTask.zh-CN';
+import { projectsZhCN } from './projects.zh-CN';
+import { sourceControlNoticeZhCN } from './sourceControlNotice.zh-CN';
 import { repositoryCreateZhCN } from './repositoryCreate.zh-CN';
 import { temporaryWorkspaceZhCN } from './temporaryWorkspace.zh-CN';
 import { composerCommandsZhCN } from './composerCommands.zh-CN';
 import { pluginsZhCN } from './plugins.zh-CN';
 import { skillsZhCN } from './skills.zh-CN';
 import { skillLibraryZhCN } from './skillLibrary.zh-CN';
+import { forkBlockedZhCN } from './forkBlocked.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 import { firstRunZhCN } from './firstRun.zh-CN';
@@ -129,12 +132,15 @@ export const zhCNCore = {
   ...turnNavigationZhCN,
   ...conversationZhCN,
   ...newTaskZhCN,
+  ...projectsZhCN,
+  ...sourceControlNoticeZhCN,
   ...repositoryCreateZhCN,
   ...temporaryWorkspaceZhCN,
   ...composerCommandsZhCN,
   ...pluginsZhCN,
   ...skillsZhCN,
   ...skillLibraryZhCN,
+  ...forkBlockedZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,
   ...firstRunZhCN,

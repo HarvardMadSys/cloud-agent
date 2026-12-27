@@ -86,6 +86,15 @@ class _TurnOutcome(NamedTuple):
         )
 
     @property
+    def prompt_lost(self) -> bool:
+        """Whether the CLI's history has no turn for this one, which therefore takes no number."""
+        return (
+            self.exit_code != 0
+            and isinstance(self.result_frame, dict)
+            and self.result_frame.get("prompt_lost") is True
+        )
+
+    @property
     def settled_stop(self) -> bool:
         """Whether the CLI itself ended the stopped turn, so the next message is a follow-up."""
         return self.exit_code == 130 and self.native_boundary

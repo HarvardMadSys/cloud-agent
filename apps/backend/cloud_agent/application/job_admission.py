@@ -17,9 +17,11 @@ from cloud_agent.domain.execution_profiles import (
     default_execution_profile,
 )
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
+from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
         ConversationCommands,
         McpConnectionRepository,
         ModelConnectionRepository,
+        ProjectRepository,
         SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
@@ -60,6 +63,7 @@ class _JobCreationStorage(Protocol):
     conversation_commands: ConversationCommands
     mcp: McpConnectionRepository
     model_connections: ModelConnectionRepository
+    projects: ProjectRepository
     attachments: AttachmentRepository
     skills: SkillRepository
     source_control: SourceControlPort
@@ -242,6 +246,34 @@ async def _admit_repository(
     return base_sha
 
 
+async def _admit_project(
+    project_id: str,
+    user: dict[str, Any],
+    *,
+    projects: ProjectRepository,
+    source_control: SourceControlPort,
+    app_credentials: Any | None,
+) -> list[dict[str, Any]]:
+    """Verify the owner's named project and current access to every bound repository."""
+    project = await projects.get_named_project(user_id=user["user_id"], project_id=project_id)
+    if project is None:
+        raise Refused("not_found", "project_not_found", "Project not found.")
+    repos = list(project.get("repositories") or [])
+    if not repos:
+        raise _invalid("This project has no repositories configured.")
+    for item in repos:
+        try:
+            await require_entitled_repo(
+                item["repo"],
+                user["user_id"],
+                store=source_control,
+                app_credentials=app_credentials,
+            )
+        except RepoNotAllowed as exc:
+            raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
+    return repos
+
+
 async def create_job_as(
     body: AgentJobCreate,
     user: dict[str, Any],
@@ -299,6 +331,8 @@ async def _admit_and_create_job(
     fingerprint: str | None = None,
 ) -> JobRow:
     require_registered_runtime(body.runtime)
+    if body.goal is not None and body.runtime not in GOAL_REPORT_RUNTIMES:
+        raise Refused("invalid", "goal_unsupported", GOAL_UNSUPPORTED)
     try:
         plugins = validate_sandbox_plugins(body.runtime, body.plugins or [])
     except ValueError as exc:
@@ -308,10 +342,20 @@ async def _admit_and_create_job(
             str(exc),
         ) from exc
     reasoning_effort = await _admit_effort(body, user, connections=job_store.model_connections)
-    if body.repo is None:
+    thread_repositories: list[dict[str, Any]] | None = None
+    if body.project_id is not None:
+        thread_repositories = await _admit_project(
+            body.project_id,
+            user,
+            projects=job_store.projects,
+            source_control=job_store.source_control,
+            app_credentials=app_credentials,
+        )
+        base_sha: str | None = None
+    elif body.repo is None:
         # The one empty commit every temporary workspace starts from, recorded so that
         # later turns and forks carry it like any other base.
-        base_sha: str | None = TEMPORARY_WORKSPACE_BASE_SHA
+        base_sha = TEMPORARY_WORKSPACE_BASE_SHA
     else:
         base_sha = await _admit_repository(
             body,
@@ -345,6 +389,8 @@ async def _admit_and_create_job(
         job = await job_store.conversation_commands.create_job(
             user_id=user["user_id"],
             repo=body.repo,
+            project_id=body.project_id,
+            thread_repositories=thread_repositories,
             task_prompt=body.task_prompt,
             runtime=body.runtime,
             model=body.model,
@@ -372,6 +418,8 @@ async def _admit_and_create_job(
             ssh_server_ids=body.ssh_server_ids,
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
         )
+    except ProjectNotFound as exc:
+        raise Refused("not_found", "project_not_found", str(exc)) from exc
     except SshServerUnavailable as exc:
         raise _invalid(
             "Only your SSH servers that passed their check can be selected: "

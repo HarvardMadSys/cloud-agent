@@ -13,6 +13,35 @@ import {
 } from './jobState';
 import { toTurnResources } from './resources';
 
+function projectFields(
+  job: AgentJobApi,
+): Partial<Pick<AgentJob, 'projectId' | 'projectName' | 'repositories' | 'workspacePullRequests'>> {
+  const out: Partial<
+    Pick<AgentJob, 'projectId' | 'projectName' | 'repositories' | 'workspacePullRequests'>
+  > = {};
+  if (job.project_id) out.projectId = job.project_id;
+  if (job.project_name) out.projectName = job.project_name;
+  if (job.repositories?.length) {
+    out.repositories = job.repositories.map((item) => ({
+      repo: item.repo,
+      mountPath: item.mount_path,
+      baseSha: item.base_sha,
+      ordinal: item.ordinal,
+    }));
+  }
+  if (job.workspace_pull_requests?.length) {
+    out.workspacePullRequests = job.workspace_pull_requests.map((pr) => ({
+      repo: pr.repo,
+      number: pr.number,
+      url: pr.url,
+      headRef: pr.head_ref,
+      baseRef: pr.base_ref,
+      draft: pr.draft,
+    }));
+  }
+  return out;
+}
+
 /** What the reader asked for, and with what. */
 function request(job: AgentJobApi) {
   const attachments = attachedFiles(job);
@@ -21,7 +50,8 @@ function request(job: AgentJobApi) {
     title: job.title ?? promptTitle(job.task_prompt),
     prompt: job.task_prompt,
     ...(attachments ? { attachmentCount: attachments.length, attachments } : {}),
-    repo: projectKey(job.repo),
+    repo: projectKey(job.repo, job.project_id),
+    ...projectFields(job),
     baseRef: job.base_ref ?? undefined,
     baseSha: (job.base_sha ?? '').slice(0, 7),
     branch: job.output_branch ?? '',

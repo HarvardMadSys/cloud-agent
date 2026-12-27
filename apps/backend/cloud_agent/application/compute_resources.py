@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import re
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
 )
+from cloud_agent.application.compute_gone import LOOKS_FOR_GONE
 from cloud_agent.application.compute_setup import (
     load_control_plane_host_release,
     validate_host_bundle,
@@ -50,6 +52,7 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, ResourceRef
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import observation_seconds
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import (
     AddComputeConnection,
@@ -554,11 +557,13 @@ class ComputeCommands:
         """Rotate in place without returning credentials or trusting stale editors."""
         old = await self._connection(connection_id)
         entry = self.registry.get(old["provider_id"])
-        secret = (
-            request.secret.get_secret_value()
-            if request.secret is not None
-            else self.secrets.decrypt(connection_id, entry.id, old["secret_ciphertext"])
-        )
+        ciphertext: str | None = old["secret_ciphertext"]
+        if request.secret is None:
+            secret = self.secrets.decrypt(connection_id, entry.id, old["secret_ciphertext"])
+        else:
+            secret = request.secret.get_secret_value()
+            if not self._same_secret(old, secret):
+                ciphertext = None
         configuration = entry.validate_secret(
             old["configuration"] if request.configuration is None else request.configuration,
             secret,
@@ -569,7 +574,8 @@ class ComputeCommands:
             name=request.name or old["name"],
             provider_id=entry.id,
             configuration=configuration,
-            secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
+            # Encrypting it again would make the same secret look like a new one.
+            secret_ciphertext=ciphertext or self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
             # Renaming the account must not make a refused credential usable again.
             status=(
@@ -599,6 +605,16 @@ class ComputeCommands:
                     }:
                         raise
         return public_connection(row)
+
+    def _same_secret(self, connection: dict[str, Any], secret: str) -> bool:
+        """Whether this secret is the stored one; one that cannot be read any more is another."""
+        try:
+            stored = self.secrets.decrypt(
+                connection["id"], connection["provider_id"], connection["secret_ciphertext"]
+            )
+        except ComputeSecretError:
+            return False
+        return hmac.compare_digest(stored.encode(), secret.encode())
 
     async def validate_connection(self, connection_id: str) -> dict[str, Any]:
         """Check credential material; cloud adapters may additionally verify access."""
@@ -1086,9 +1102,13 @@ class ComputeCommands:
         )
         return await self.operation_view(resolved)
 
-    async def queue_inspection(self, row: dict[str, Any], *, request_key: str) -> None:
-        """Schedule an observation without mutating the external resource."""
-        parameters = {"allocation_id": row["id"]}
+    async def queue_inspection(
+        self, row: dict[str, Any], *, request_key: str, looks_for_gone: bool = False
+    ) -> None:
+        """Queue a read of the server, or a look for one taken as gone (``ComputeGone``)."""
+        parameters: dict[str, Any] = {"allocation_id": row["id"]}
+        if looks_for_gone:
+            parameters[LOOKS_FOR_GONE] = True
         await self.repository.create_operation(
             request_id=request_key,
             fingerprint=fingerprint("inspect", parameters),

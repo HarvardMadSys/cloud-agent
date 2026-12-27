@@ -363,6 +363,12 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
         )
     walk = _Walk(references=await _references(conn), owned=await owner_tables(conn))
     await conn.execute(f"SELECT set_config('{ERASING_SETTING}', $1, true)", account_id)
+    # The projects before their conversations, as deleting a project takes them. Not ``FOR UPDATE``:
+    # a request that holds a conversation may still check its foreign key to the project.
+    await conn.execute(
+        "SELECT id FROM agent_projects WHERE user_id = $1 ORDER BY id FOR NO KEY UPDATE",
+        account_id,
+    )
     # Deleting a turn writes its conversation's activity time, and the walk
     # reaches the turns before the conversations: take the conversations
     # first, in id order, as every writer of a turn does.

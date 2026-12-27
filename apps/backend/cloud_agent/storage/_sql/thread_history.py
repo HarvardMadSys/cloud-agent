@@ -11,12 +11,30 @@ from cloud_agent.domain.thread_history import (
     parse_history_cursor,
 )
 from cloud_agent.storage._sql.jobs import JOB_SUMMARY_SELECT
-from cloud_agent.storage._sql.rows import job_row_to_dict, sandbox_row_to_dict
+from cloud_agent.storage._sql.rows import job_row_to_dict, load_json, sandbox_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 
 _PHASE = "CASE WHEN m.role = 'user' AND NOT m.mid_turn THEN 0 ELSE 1 END"
 _OWNER_THREAD = """
-SELECT t.id, t.repo, t.title, t.created_at, t.updated_at,
+SELECT t.id, t.repo, t.project_id,
+       CASE WHEN t.project_id IS NULL THEN NULL
+            ELSE (SELECT p.name FROM agent_projects p WHERE p.id = t.project_id)
+       END AS project_name,
+       CASE WHEN t.project_id IS NULL THEN '[]'::jsonb
+            ELSE COALESCE((
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'repo', tr.repo,
+                        'mount_path', tr.mount_path,
+                        'base_sha', tr.base_sha,
+                        'ordinal', tr.ordinal
+                    ) ORDER BY tr.ordinal
+                )
+                FROM agent_thread_repositories tr
+                WHERE tr.thread_id = t.id
+            ), '[]'::jsonb)
+       END AS thread_repositories,
+       t.title, t.created_at, t.updated_at,
        t.pinned_at, t.archived_at,
        latest.id AS current_job_id, latest.turn_no AS current_turn_no, j.turn_no AS anchor_turn_no,
        fork_origin.job_id AS forked_from_job_id, fork_origin.thread_id AS forked_from_thread_id,
@@ -149,6 +167,7 @@ async def read_thread_page(
                 row["thread_sandbox"] = sandbox_row_to_dict(sandbox)
     return {
         **dict(thread),
+        "thread_repositories": load_json(thread["thread_repositories"]) or [],
         "jobs": rows,
         "messages": [
             dict(row)

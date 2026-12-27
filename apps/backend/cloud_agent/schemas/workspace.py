@@ -173,6 +173,8 @@ class AgentGitChange(BaseModel):
 
     code: str
     path: str
+    repo: str | None = Field(None, exclude_if=lambda value: value is None)
+    mount_path: str | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class AgentGitCommit(BaseModel):
@@ -183,16 +185,42 @@ class AgentGitCommit(BaseModel):
     subject: str
     author: str
     authored_at: str
+    repo: str | None = Field(None, exclude_if=lambda value: value is None)
+    mount_path: str | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class AgentGitLeftOut(BaseModel):
     """A path whose changes the patch cannot hold."""
 
     path: str = Field(description="A directory's ends with a slash.")
-    reason: Literal["unreadable", "no_commit"] = Field(
+    reason: Literal["unreadable", "no_commit", "no_repository", "too_slow"] = Field(
         description="unreadable: only the user that owns it may read it. no_commit: it is a "
-        "repository of its own without a commit."
+        "repository of its own without a commit. no_repository: Git cannot compare the "
+        "project's repository there, or its folder is gone. too_slow: the time to read the "
+        "project's repositories ran out."
     )
+    repo: str | None = Field(None, exclude_if=lambda value: value is None)
+    mount_path: str | None = Field(None, exclude_if=lambda value: value is None)
+
+
+class AgentGitRepositoryMetadata(BaseModel):
+    """Per-repository metadata summary in a multi-repository Named Project workspace."""
+
+    repo: str
+    mount_path: str
+    base_sha: str | None = None
+    revision: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+    branch: str = ""
+    changes: list[AgentGitChange] = Field(default_factory=list)
+    change_count: int = Field(0, ge=0)
+
+
+class AgentGitRepositoryWorkspace(AgentGitRepositoryMetadata):
+    """Per-repository status, unified diff and commits in a Named Project workspace."""
+
+    patch: str = ""
+    left_out: list[AgentGitLeftOut] = Field(default_factory=list)
+    commits: list[AgentGitCommit] = Field(default_factory=list)
 
 
 class _AgentGitWorkspaceState(BaseModel):
@@ -218,6 +246,9 @@ class AgentGitWorkspaceMetadataResponse(_AgentGitWorkspaceState):
         description="The full Git view is known to pass its size limit. Answered only with "
         "changes_limit; false when that is not known.",
     )
+    repositories: list[AgentGitRepositoryMetadata] | None = Field(
+        None, exclude_if=lambda value: value is None
+    )
 
 
 class AgentGitWorkspaceResponse(_AgentGitWorkspaceState):
@@ -226,3 +257,6 @@ class AgentGitWorkspaceResponse(_AgentGitWorkspaceState):
     patch: str = ""
     left_out: list[AgentGitLeftOut] = Field(default_factory=list)
     commits: list[AgentGitCommit] = Field(default_factory=list)
+    repositories: list[AgentGitRepositoryWorkspace] | None = Field(
+        None, exclude_if=lambda value: value is None
+    )

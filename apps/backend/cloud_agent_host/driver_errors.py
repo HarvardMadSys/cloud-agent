@@ -37,6 +37,19 @@ class ForkPointTooFar(DriverError):
         )
 
 
+class ForkPointUnknown(DriverError):
+    """The agent's history does not hold the chat's turns, so the Fork's turn cannot be found.
+
+    The Fork's owner reads the message.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This chat cannot be forked at this message, because the agent's own history does not "
+            "match the chat. You can go on with the chat, and fork it at a message sent from now on."
+        )
+
+
 class UnreadableLine(DriverError):
     """A line that may have ended the turn, or awaits an answer, could not be read."""
 

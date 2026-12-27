@@ -20,6 +20,7 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
 from cloud_agent.application.compute_extension import ComputeExtension
+from cloud_agent.application.compute_gone import LOOKS_FOR_GONE, ComputeGone
 from cloud_agent.application.compute_passing_errors import (
     PASSING_ERRORS,
     PASSING_TRIES,
@@ -241,6 +242,7 @@ class ComputeReconciler:
         self.update_recovery = ComputeUpdateRecovery(self)
         self.rotation = ComputeRotation(self)
         self.release = ComputeRelease(self)
+        self.gone = ComputeGone(self)
         self.acquisition = ComputeAcquisition(self)
         self.retirement = ComputeRetirement(self)
         self.extension = ComputeExtension(self)
@@ -265,11 +267,13 @@ class ComputeReconciler:
             snapshot.allocations, load_control_plane_host_release
         )
         self._ended_tries = 0
+        looked_for = await self.gone.queue_looks(snapshot, now)
         for row in snapshot.allocations:
             if row.get("observed_state") == "terminated":
                 await self._lose_reclaimed_groups(row)
             if row.get("observed_state") in {"terminated", "absent"}:
-                await self._remove_ended(row, now)
+                if row["id"] not in looked_for:
+                    await self._remove_ended(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
             lease_end = _moment(row.get("expires_at"))
@@ -453,10 +457,7 @@ class ComputeReconciler:
             if kind in {"acquire", "import"}:
                 await self.acquisition.acquire(operation, allocation)
             elif kind == "inspect":
-                await self.inspect(operation, allocation)
-                await self.steps.finish(
-                    operation, "succeeded", "observed", "Resource state refreshed."
-                )
+                await self._look(operation, allocation)
             elif kind == "extend":
                 await self.extension.run(operation, allocation)
             elif kind == "retire":
@@ -941,6 +942,14 @@ class ComputeReconciler:
             "The control plane cannot reach the Host sandbox manager",
             retryable=True,
         )
+
+    async def _look(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
+        """Read the server, or look for one that was taken as gone."""
+        if operation["parameters"].get(LOOKS_FOR_GONE):
+            await self.gone.look(operation, allocation)
+            return
+        await self.inspect(operation, allocation)
+        await self.steps.finish(operation, "succeeded", "observed", "Resource state refreshed.")
 
     async def inspect(
         self, operation: dict[str, Any], allocation: dict[str, Any]

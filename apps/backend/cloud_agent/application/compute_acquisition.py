@@ -31,10 +31,21 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
     provider_receipt_diagnostic_result,
 )
+from cloud_agent.application.compute_gone import (
+    NOT_SHOWN,
+    SHOWN_TO,
+    gone_observation,
+    shown_to,
+)
 from cloud_agent.application.compute_release import acknowledged_release
 from cloud_agent.application.compute_steps import name_at_provider, server_name
 from cloud_agent.application.host_commands import HostCommands
-from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
+from cloud_agent.domain.compute import (
+    OBSERVATION_FRESH_SECONDS,
+    chosen_node_type,
+    observation_error_blocks,
+    prefers_node_types,
+)
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -128,21 +139,12 @@ _NEXT_TYPE_SECONDS = 5
 _PLACEMENT_POLL_SECONDS = 15
 
 
-def chosen_node_type(configuration: dict[str, Any]) -> str | None:
-    """The node type a provider configuration's hardware binding names, if any."""
-    binding = configuration.get("node_type_binding") or "phystype"
-    value = (configuration.get("bindings") or {}).get(binding)
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
 def picks_node_type(allocation: dict[str, Any], provider: ComputeProvider) -> bool:
     """Whether the provider picks this server's node type from its preference list."""
-    configuration = allocation.get("configuration") or {}
     return (
         allocation.get("mode") == "provision"
         and allocation.get("management_mode") == "manage"
-        and bool(configuration.get("node_types"))
-        and chosen_node_type(configuration) is None
+        and prefers_node_types(allocation.get("configuration") or {})
         # The others refuse at once a type they cannot place.
         and provider.capabilities().places_after_accepting
     )
@@ -279,23 +281,13 @@ class ComputeAcquisition:
             if operation.get("step") == "releasing_failed":
                 observation = await self._inspect_deleted(operation, allocation, ref)
             else:
-                observation = await provider.inspect(ref)
+                observation = await self._read_new(operation, allocation, provider, ref)
         elif operation.get("result", {}).get("resource_ref"):
             ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
             if operation.get("step") == "releasing_unplaced":
                 await self.release_unplaced(operation, allocation, ref)
                 return None
-            try:
-                observation = await provider.inspect(ref)
-            except ProviderError as exc:
-                # CloudLab removes an experiment it failed on its own. Gone before its
-                # failure was seen, it gives way to the next type.
-                if exc.code != "resource_visibility_unknown" or not picks_node_type(
-                    allocation, provider
-                ):
-                    raise
-                await self.release_unplaced(operation, allocation, ref)
-                return None
+            observation = await self._read_new(operation, allocation, provider, ref)
         else:
             if operation.get("step") != "pending":
                 receipt = await self._recovered_receipt(operation, allocation, provider)
@@ -306,6 +298,42 @@ class ComputeAcquisition:
             raise ProviderError(
                 "result_unknown", "The provider did not return an identifiable resource"
             )
+        return observation
+
+    async def _read_new(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        provider: ComputeProvider,
+        ref: ResourceRef,
+    ) -> ResourceObservation:
+        """Read a server being acquired; one that never had a node and is not shown has failed.
+
+        CloudLab removes an experiment that it could not place, perhaps before its failure was
+        read. A failed one is deleted, whether or not it is still there. A server with a fixed type
+        that an administrator added has no other type or server after it, so it stops instead, and
+        Retry reads it again.
+        """
+        try:
+            observation = await provider.inspect(ref)
+        except ProviderError as exc:
+            replaced = (
+                allocation.get("autoscaling_owned")
+                or (operation.get("parameters") or {}).get("rotation_operation_id")
+                or picks_node_type(allocation, provider)
+            )
+            if (
+                exc.code != NOT_SHOWN
+                or not replaced
+                or not await self.reconciler.gone.never_placed(operation, allocation, provider, ref)
+            ):
+                raise
+            return ResourceObservation(
+                ref=ref, state="failed", raw_state="not_found", observed_at=_now()
+            )
+        shown = shown_to(allocation, ref)
+        if not observation.nodes and (operation.get("result") or {}).get(SHOWN_TO) != shown:
+            await self.steps.checkpoint(operation, operation["step"], {SHOWN_TO: shown})
         return observation
 
     async def _create(
@@ -905,23 +933,16 @@ class ComputeAcquisition:
         """
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         gone = operation.get("step") == "releasing_unplaced" and await self._no_longer_shown(
-            provider, ref
+            operation, allocation, provider, ref
         )
         if not gone:
             await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
-            try:
-                receipt = await provider.release(
-                    ref, self.reconciler.operation_intent(operation, allocation)
-                )
-            except ProviderError as exc:
-                if exc.code != "request_rejected":
-                    raise
-                receipt = None
+            deleted = await self.reconciler.release.send_delete(
+                provider, operation, allocation, ref
+            )
             gone = (
-                receipt is not None
-                and receipt.observation is not None
-                and receipt.observation.state == "terminated"
-            ) or await self._no_longer_shown(provider, ref)
+                deleted is not None and deleted.state == "terminated"
+            ) or await self._no_longer_shown(operation, allocation, provider, ref)
         if not gone:
             raise ProviderError(
                 "release_pending",
@@ -937,7 +958,7 @@ class ComputeAcquisition:
             operation,
             "pending",
             {"external_pending": False, "unplaced_node_types": unplaced},
-            drop=("resource_ref", "external_id"),
+            drop=("resource_ref", "external_id", "release_evidence"),
         )
         skipped = {entry["node_type"] for entry in unplaced}
         remaining = [
@@ -955,13 +976,24 @@ class ComputeAcquisition:
             retry=_NEXT_TYPE_SECONDS,
         )
 
-    @staticmethod
-    async def _no_longer_shown(provider: ComputeProvider, ref: ResourceRef) -> bool:
-        """Whether the provider shows an experiment it never placed as ended, or not at all."""
+    async def _no_longer_shown(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        provider: ComputeProvider,
+        ref: ResourceRef,
+    ) -> bool:
+        """Whether the provider shows an experiment it never placed as ended, or not at all.
+
+        One that is not shown is looked for afterwards (``ComputeGone``), which may also refuse to
+        take it as ended.
+        """
         try:
             return (await provider.inspect(ref)).state == "terminated"
         except ProviderError as exc:
-            if exc.code != "resource_visibility_unknown":
+            if exc.code != NOT_SHOWN or not await self.reconciler.gone.accept(
+                operation, allocation, provider, ref
+            ):
                 raise
             return True
 
@@ -992,13 +1024,9 @@ class ComputeAcquisition:
                     },
                 },
             )
-            receipt = await provider.release(
-                ref, self.reconciler.operation_intent(operation, allocation)
-            )
-            await self.reconciler.release.keep_receipt(operation, ref, receipt)
-            observation = receipt.observation or await self._inspect_deleted(
-                operation, allocation, ref
-            )
+            observation = await self.reconciler.release.send_delete(
+                provider, operation, allocation, ref
+            ) or await self._inspect_deleted(operation, allocation, ref)
         await self.reconciler.save_observation(operation, allocation, observation)
         if observation.state != "terminated":
             raise ProviderError(
@@ -1017,13 +1045,17 @@ class ComputeAcquisition:
 
         Not found does not prove it gone: what the account sees can change. The server keeps its
         place in the auto-scaling pool's maximum until its lease has ended or an administrator
-        says that it is gone.
+        says that it is gone. One that never had a node ends here instead, and is looked for
+        afterwards (``ComputeGone``).
         """
+        source = self.commands.registry.get(allocation["provider_id"]).provider
         try:
-            return await self.commands.registry.get(allocation["provider_id"]).provider.inspect(ref)
+            return await source.inspect(ref)
         except ProviderError as exc:
-            if exc.code != "resource_visibility_unknown":
+            if exc.code != NOT_SHOWN:
                 raise
+            if await self.reconciler.gone.accept(operation, allocation, source, ref):
+                return gone_observation(ref)
             provider = provider_name(allocation.get("provider_id"))
             if not (operation.get("parameters") or {}).get("rotation_operation_id"):
                 # The move that asked for a replacement node has its own alert.
@@ -1151,6 +1183,7 @@ class ComputeAcquisition:
                 {
                     "resource_ref": receipt.resource.model_dump(mode="json"),
                     "external_id": receipt.resource.external_id,
+                    SHOWN_TO: shown_to(allocation, receipt.resource),
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
                 # The create is identified, so nothing is unresolved.
@@ -1160,7 +1193,7 @@ class ComputeAcquisition:
             return receipt.observation
         if receipt.resource is not None:
             provider = self.commands.registry.get(allocation["provider_id"]).provider
-            return await provider.inspect(receipt.resource)
+            return await self._read_new(operation, allocation, provider, receipt.resource)
         if receipt.outcome == "unknown" and receipt.diagnostics:
             raise ProviderError(
                 "result_unknown",

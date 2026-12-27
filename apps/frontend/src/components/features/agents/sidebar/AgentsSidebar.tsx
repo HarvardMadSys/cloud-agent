@@ -15,7 +15,7 @@ import { say } from '@/lib/i18n/translate';
 import { SIDEBAR_WIDTH_STORAGE_KEY, SIDEBAR_WIDTHS } from '@/lib/sidebarPlace';
 import { useWasDrawn } from '../opening';
 import { useAgentReads } from '../AgentReadProvider';
-import { scratchJobIds } from '@/lib/temporaryWorkspace';
+import { isNamedProject, scratchJobIds } from '@/lib/temporaryWorkspace';
 import { DeferredArchiveDeleteDialog } from './DeferredArchiveDeleteDialog';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
@@ -423,10 +423,13 @@ export function AgentsSidebar({
               existing={baseFolders.map((folder) => folder.repo)}
               onSelect={(repo) => {
                 closeSearch();
+                if (isNamedProject(repo)) reloadProjects();
                 updatePreferences((old) => ({
                   ...old,
                   group: 'project',
-                  addedProjects: [...new Set([...old.addedProjects, repo])],
+                  addedProjects: isNamedProject(repo)
+                    ? old.addedProjects
+                    : [...new Set([...old.addedProjects, repo])],
                   expanded: { ...old.expanded, [repo]: true },
                 }));
               }}
@@ -539,9 +542,9 @@ export function AgentsSidebar({
               {folders.map((folder) => (
                 <ProjectFolder
                   key={folder.repo}
-                  repo={folder.repo}
+                  folder={folder}
+                  reloadProjects={reloadProjects}
                   active={activeRepo === folder.repo}
-                  activeCount={folder.active_count}
                   expanded={preferences.expanded[folder.repo] ?? folder.repo === defaultRepo}
                   onToggle={() =>
                     updatePreferences((old) => ({

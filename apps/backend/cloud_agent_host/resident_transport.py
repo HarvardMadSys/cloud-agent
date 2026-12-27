@@ -159,6 +159,7 @@ class ResidentLaunch:
     # environment, never in shared workspace or image config.
     github_credential: str = field(default="", repr=False)
     github_repo: str = ""
+    github_repositories: tuple[tuple[str, str], ...] = ()
     # The owner as commit author, and the co-author line for the agent.
     git_author_name: str = ""
     git_author_email: str = ""
@@ -646,6 +647,13 @@ class ResidentTransportFactory:
         if github.credential and not relay_configured():
             github = replace(github, credential="")
         base_env.update(github.env())
+        # The sandbox user owns the checkout, not the member. Each repository of a project is
+        # named, since the image's Git knows no pattern for the folders in one.
+        count = int(base_env["GIT_CONFIG_COUNT"])
+        for number, (mount_path, _repo) in enumerate(launch.github_repositories, start=count):
+            base_env[f"GIT_CONFIG_KEY_{number}"] = "safe.directory"
+            base_env[f"GIT_CONFIG_VALUE_{number}"] = f"{CHAT_WORKDIR}/{mount_path}"
+        base_env["GIT_CONFIG_COUNT"] = str(count + len(launch.github_repositories))
         if launch.runtime_version:
             base_env["PATH"] = (
                 f"{runtime_bin_dir(runtime_id, launch.runtime_version)}:{base_env['PATH']}"
@@ -857,6 +865,7 @@ class ResidentTransportFactory:
         operation_id: str,
         target_launch: ResidentLaunch,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None = None,
     ) -> str:
         """Materialize or recover one prompt-free, journaled native fork."""
         source_id = self._check_fork_request(
@@ -892,7 +901,13 @@ class ResidentTransportFactory:
 
         if not child_id:
             child_id = self._make_fork_child(
-                spec, source, operation_id, source_id, source_native_turn_no, baseline
+                spec,
+                source,
+                operation_id,
+                source_id,
+                source_native_turn_no,
+                latest_native_turn_no,
+                baseline,
             )
         if not child_id or child_id == source_id:
             raise DriverError(f"runtime {runtime_id!r} returned an invalid fork child id")
@@ -969,6 +984,7 @@ class ResidentTransportFactory:
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None,
         baseline: set[str] | None,
     ) -> str:
         """Ask the runtime for the fork's child session and return its id."""
@@ -979,6 +995,7 @@ class ResidentTransportFactory:
             operation_id=operation_id,
             source_id=source_id,
             source_native_turn_no=source_native_turn_no,
+            latest_native_turn_no=latest_native_turn_no,
             baseline=baseline,
         )
 

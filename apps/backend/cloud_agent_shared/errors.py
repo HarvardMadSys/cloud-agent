@@ -12,3 +12,7 @@ class SourceRefused(SandboxError):
 
     It names a limit or a file of the owner's own, and nothing Docker or the host said.
     """
+
+
+class SourceTooLarge(SourceRefused):
+    """A checkout or its archive is over a limit of this host."""

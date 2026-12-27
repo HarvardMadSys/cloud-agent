@@ -30,6 +30,7 @@ def sandbox_row_to_dict(row: Any) -> ThreadSandboxRow:
     result = dict(row)
     result["group_members"] = load_json(result["group_members"]) or []
     result["restore"] = load_json(result["restore"])
+    result["workspace_pull_requests"] = load_json(result.get("workspace_pull_requests")) or []
     return cast("ThreadSandboxRow", result)
 
 
@@ -76,6 +77,9 @@ def job_row_to_dict(row: Any) -> JobRow:
         "native_turn_no": row["native_turn_no"],
         "user_id": row["user_id"],
         "repo": row["repo"],
+        "project_id": row.get("project_id"),
+        "project_name": row.get("project_name"),
+        "thread_repositories": load_json(row.get("thread_repositories")) or [],
         "base_sha": row["base_sha"],
         "task_prompt": row["task_prompt"],
         "title": row.get("title") or row.get("session_title"),

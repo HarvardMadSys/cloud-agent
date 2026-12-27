@@ -12,7 +12,7 @@ import {
   type KeptModelOffer,
   type ModelConnectionList,
 } from '@/lib/api/modelConnections';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import { getSubscriptionState } from '@/lib/api/subscriptionLogins';
 import { agentConfig } from '@/test/connectionConfig';
 import { held } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
@@ -30,7 +30,7 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   addConnectionModel: vi.fn(),
 }));
 vi.mock('@/lib/api/subscriptionLogins', () => ({
-  listKeptSignIns: vi.fn(),
+  getSubscriptionState: vi.fn(),
   forgetKeptSignIn: vi.fn(),
 }));
 let account: string | undefined = 'owner-1';
@@ -79,16 +79,17 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(connectionList([mine]));
   vi.mocked(listKeptModels).mockReset().mockResolvedValue([offer]);
-  vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([]);
+  vi.mocked(getSubscriptionState).mockReset().mockResolvedValue({ kept: [], snapshots: [] });
 });
 afterEach(cleanup);
 
 describe('the first visit', () => {
   it('asks for everything at once, and draws the lists as they land', async () => {
     const reads = holdReads();
-    vi.mocked(listKeptSignIns).mockResolvedValue([
-      { runtime: 'codex', agent: 'Codex', account: 'ChatGPT' },
-    ]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }],
+      snapshots: [],
+    });
     render(<ModelsSettingsView />);
 
     expect(getAgentConfig).toHaveBeenCalledTimes(1);
@@ -108,9 +109,10 @@ describe('the first visit', () => {
 
   it('says there are no connections only once told so, and draws nothing under the list until then', async () => {
     const reads = holdReads();
-    vi.mocked(listKeptSignIns).mockResolvedValue([
-      { runtime: 'codex', agent: 'Codex', account: 'ChatGPT' },
-    ]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }],
+      snapshots: [],
+    });
     render(<ModelsSettingsView />);
     await reads.config.answer(config);
 
