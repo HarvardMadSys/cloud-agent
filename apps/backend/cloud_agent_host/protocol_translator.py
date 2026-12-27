@@ -92,6 +92,9 @@ CLIENT_PATHS = {RESPONSES: "/v1/responses", ANTHROPIC_MESSAGES: "/v1/messages"}
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+#: How long a provider may send only comments. They keep the CLI waiting, so without this
+#: limit a provider that lost the request would hold the turn until its time is up.
+MAX_COMMENTS_S = 1800.0
 CONNECT_TIMEOUT_S = 30.0
 #: A request's body is sent in pieces of this size, each with the connection's timeout, so
 #: that a slow link has time for a large one and an upstream that stops reading is given up.
@@ -284,7 +287,9 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
 
     ``None`` for a comment, which a provider sends to show that it is still at work.
     ``ValueError`` for an unreadable line: the answer is then unreadable, never shorter.
+    ``TimeoutError`` when lines but no payload came for ``MAX_COMMENTS_S``.
     """
+    heard = time.monotonic()
     while True:
         line = response.readline(MAX_LINE_BYTES + 1)
         if not line:
@@ -292,9 +297,11 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
         if len(line) > MAX_LINE_BYTES:
             raise ValueError("upstream line too long")
         text = line.decode("utf-8").strip()
-        if text.startswith(":"):
-            yield None
         if not text.startswith("data:"):
+            if time.monotonic() - heard > MAX_COMMENTS_S:
+                raise TimeoutError("the upstream sent no data")
+            if text.startswith(":"):
+                yield None
             continue
         data = text[5:].strip()
         if data == "[DONE]":
@@ -303,6 +310,7 @@ def _sse_payloads(response: http.client.HTTPResponse) -> Iterator[dict[str, Any]
         payload = json.loads(data)
         if not isinstance(payload, dict):
             raise ValueError("upstream payload is not an object")
+        heard = time.monotonic()
         yield payload
 
 
