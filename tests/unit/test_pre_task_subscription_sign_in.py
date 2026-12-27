@@ -142,6 +142,9 @@ class _StubSupervisor:
     def refuse_deleted(self, _predicate: Any) -> None:
         return None
 
+    def refuse_waiting_stops(self) -> None:
+        return None
+
     def stop_running_for_shutdown(self) -> None:
         return None
 

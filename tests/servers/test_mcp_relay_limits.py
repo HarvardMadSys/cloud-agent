@@ -24,6 +24,7 @@ from tests.servers.test_mcp_relay_host import (
 from cloud_agent.api import mcp_relay
 from cloud_agent.api._model_relay_limits import RelayLimits
 from cloud_agent.api.deps import get_storage
+from cloud_agent.mcp import host as host_module
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -222,6 +223,68 @@ async def test_a_batch_runs_nothing_more_once_its_answers_are_large(
     assert first["id"] == 1 and "upstream says hi" in json.dumps(first["result"])
     assert second["id"] == 2 and "in another request" in second["error"]["message"]
     assert len(host.called) == 1
+
+
+async def test_large_answers_count_until_they_are_read(
+    store: FakeStore,  # noqa: F811
+    host: StubHost,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Many pictures at once stay within what a residency may hold; the calls still say they ran."""
+    limits, relay = _limits(monkeypatch, residency_body_bytes=2_500_000), _SlowReader(store)
+    picture = host_module.ContentBlock(type="image", data="a" * 1_000_000, mime_type="image/png")
+
+    async def call_tool(_session: Any, **_kwargs: Any) -> Any:
+        return host_module.ToolResult(content=(picture,))
+
+    monkeypatch.setattr(host, "call_tool", call_tool)
+    async with (
+        asyncio.timeout(10),
+        AsyncClient(transport=ASGITransport(app=relay), base_url="http://test") as api,
+    ):
+        calls = [
+            asyncio.ensure_future(api.post(_HOST_URL, json=_CALL, headers=_auth()))
+            for _ in range(4)
+        ]
+        for _ in calls:
+            await relay.answered.acquire()
+        assert 2_000_000 < limits.held < 2_500_000
+        relay.read.set()
+        answers = [answered.json()["result"] for answered in await asyncio.gather(*calls)]
+    kinds = [answer["content"][0]["type"] for answer in answers]
+    assert sorted(kinds) == ["image", "image", "text", "text"]
+    told = answers[kinds.index("text")]
+    assert told["isError"] is False
+    assert told["content"][0]["text"].startswith("The tool ran, but its result is left out")
+    assert (limits.in_flight, limits.held) == (0, 0)
+
+
+@pytest.mark.parametrize("accept", [{}, _SSE], ids=["json", "event-stream"])
+async def test_a_web_search_whose_answer_does_not_fit_is_told_to_have_run(
+    client: AsyncClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    accept: dict[str, str],
+) -> None:
+    """Its answer has no ``isError``, and its quota is spent: "try again" would spend it twice."""
+    limits = _limits(monkeypatch, body_bytes=100_000)
+    searched: list[Any] = []
+
+    async def search(arguments: Any, *, client: Any = None) -> dict[str, Any]:
+        searched.append(arguments)
+        return {"organic": [{"snippet": "x" * 100_000}]}
+
+    monkeypatch.setattr(mcp_relay.web_search, "configured", lambda: True)
+    monkeypatch.setattr(mcp_relay.web_search, "search", search)
+    call = _rpc("tools/call", name="web_search", arguments={"query": "release"})
+    answer = await client.post(_HOST_URL, json=call, headers={**_auth(), **accept})
+    text = answer.text if not accept else answer.text.split("data: ", 1)[1]
+    result = json.loads(text)["result"]
+    assert result["isError"] is False
+    assert result["content"][0]["text"] == (
+        "The tool ran, but its result is left out: "
+        "the relay already holds as many unread answers as it may."
+    )
+    assert len(searched) == 1 and (limits.in_flight, limits.held) == (0, 0)
 
 
 async def test_a_body_that_does_not_arrive_in_time_is_answered_408(

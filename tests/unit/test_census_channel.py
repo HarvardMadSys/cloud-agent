@@ -800,6 +800,7 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
         incidents=SimpleNamespace(close=lambda: None),
         supervisor_start=SimpleNamespace(ready=True),
         supervisor=SimpleNamespace(
+            refuse_waiting_stops=lambda: None,
             close=lambda: events.append("supervisor.close"),
         ),
         archive_controller=None,
