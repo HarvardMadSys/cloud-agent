@@ -4,28 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useT, useTheme } from '@/components/providers';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
-import { getAgentJob } from '@/lib/api/agents';
-import { pollWhileVisible } from '@/lib/visiblePolling';
 
-import { isBusyJob } from '../conversationJob';
+import { followAgent } from './followAgent';
 import { startEditor, type WorkspaceEditor } from './startEditor';
 import { StartingVsCode } from './StartingVsCode';
-
-/** How often the page asks whether the agent is at work, and then reads its changes. */
-const FOLLOW_MS = 5000;
-
-/** Reads the workspace again while the agent works, and once more when it has finished. */
-function followAgent(jobId: string, editor: WorkspaceEditor): () => void {
-  let wasBusy = false;
-  return pollWhileVisible(async () => {
-    // Only the turn's row is read while nothing runs, so an open page does not keep an idle
-    // sandbox up.
-    const busy = isBusyJob(await getAgentJob(jobId));
-    if (busy || wasBusy) await editor.refresh();
-    wasBusy = busy;
-    return FOLLOW_MS;
-  }, FOLLOW_MS);
-}
 
 export function VsCodeEditor({ jobId }: { jobId: string }) {
   const t = useT();
@@ -60,7 +42,7 @@ export function VsCodeEditor({ jobId }: { jobId: string }) {
 
   useEffect(() => {
     if (!editor) return undefined;
-    const stop = followAgent(jobId, editor);
+    const stop = followAgent(jobId, () => editor.refresh());
     const ask = (event: BeforeUnloadEvent) => {
       if (editor.hasUnsaved()) event.preventDefault();
     };

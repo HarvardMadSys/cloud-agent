@@ -1309,11 +1309,11 @@ text can be saved.
 **Beside the agent.** Files are saved only when the owner saves. If the agent
 changed a file since it was opened, VS Code refuses the save and offers to
 compare the two or overwrite. The check and the save are two requests, so a
-change that lands between them is overwritten. While a turn runs, the page reads
-the folders and files it has open again every five seconds. Between turns it
-reads only the task's own row, so an open tab does not keep an idle sandbox up.
-Opening or saving a file starts a stopped one, as in the **Files** tab. Closing
-the page ends the terminals it opened.
+change that lands between them is overwritten. While a turn runs, the page
+reads the folders and files it has open again every five seconds, then once
+more. Between turns it asks only for the newest turn, so an open tab does not
+keep an idle sandbox up. Opening or saving a file starts a stopped one, as in
+the **Files** tab. Closing the page ends the terminals it opened.
 
 **The page's policy.** Its Content-Security-Policy also allows
 `'wasm-unsafe-eval'`, because VS Code's syntax highlighter is WebAssembly. No
