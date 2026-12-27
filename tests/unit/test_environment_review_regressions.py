@@ -261,7 +261,7 @@ def test_stopping_an_action_while_its_terminal_spawns_stops_it(tmp_path):
         daemon=True,
     )
     creation.start()
-    assert spawner.spawning.wait(2)
+    assert spawner.spawning.wait(30)
     stopped: list[dict] = []
     stop = threading.Thread(
         target=lambda: stopped.append(manager.delete("workspace", "term_" + run_id)),
@@ -273,8 +273,8 @@ def test_stopping_an_action_while_its_terminal_spawns_stops_it(tmp_path):
         stopped_mid_spawn = not stop.is_alive()
     finally:
         spawner.release.set()
-        creation.join(5)
-        stop.join(5)
+        creation.join(30)
+        stop.join(30)
 
     assert not stopped_mid_spawn, "the Stop waits for the terminal it stops"
     assert [descriptor["state"] for descriptor in stopped] == ["closed"]

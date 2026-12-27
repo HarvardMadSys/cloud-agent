@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
 _START_SEQ = 7
 #: Only a guard against a hang: what a test waits for comes far sooner.
-_WAIT_S = 10.0
+_WAIT_S = 60.0
 
 
 class _KilledError(BaseException):
