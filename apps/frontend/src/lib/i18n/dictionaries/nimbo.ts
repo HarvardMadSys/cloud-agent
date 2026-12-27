@@ -6,7 +6,7 @@ export const nimboEn = english({
   'nimbo.weather.title': 'Nimbo',
   'nimbo.weather.setting': 'Local weather',
   'nimbo.weather.about':
-    'Nimbo, the cloud on New task, shows the weather near you. The place is estimated from your internet address, so it can be wrong, for example on a VPN. Our server rounds it to about 11 km and asks Open-Meteo for the weather there, without saying who you are. Open-Meteo may keep the place in its logs for 90 days.',
+    'Nimbo shows the weather near you. The place is estimated from your internet address, so it can be wrong. Only the rounded place (about 11 km) is sent to Open-Meteo, which may keep it in its logs for 90 days.',
   'nimbo.weather.turnOff': 'You can turn this off in My settings.',
   'nimbo.talks.setting': 'Nimbo talks',
   'nimbo.talks.about':
