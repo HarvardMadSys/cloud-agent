@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import threading
 from contextlib import nullcontext
@@ -15,15 +16,20 @@ from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess
-from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
+from tests.support.supervisor_stand_ins import (
+    StandInManager,
+    StandInTransport,
+    StandInTransportFactory,
+)
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 
 from cloud_agent_host import kept_logins
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import ProcessBackend
+from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
 from cloud_agent_host.manager_api.context import supervisor_error
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import attempt_lease
@@ -368,10 +374,10 @@ def test_the_new_sign_in_survives_the_kept_one_of_the_claim(
     assert (login / KEPT_LOGIN_MARKER).read_text() == marker
 
 
-def test_the_claims_own_kept_sign_in_would_not_have_spared_it() -> None:
-    """Why the second start carries none: the marker the page leaves is no kept file's any more."""
+def test_the_claims_own_state_would_not_always_have_spared_it() -> None:
+    """Why the second start carries none: a claim made before it may say to drop the chat's login."""
     new = login_digest(b'{"tokens":"just made"}')
-    assert kept_login_action(_KEPT, new, new) == "restore"
+    assert kept_login_action(_KEPT, new, new) is None
     assert kept_login_action(KeptLogin(runtime="codex", state="off"), new, new) == "forget"
 
 
@@ -390,10 +396,21 @@ class _LocalSandbox:
         )
 
 
+def _starting(state: Any, member: Any) -> Any:
+    """The CLI's own start, which borrows no live process."""
+    return member_sign_ins.starting_cli(
+        state, SimpleNamespace(), member, SimpleNamespace(kept_login=None), borrow_only=False
+    )
+
+
 def test_the_clis_start_waits_for_a_sign_in_being_copied_out(monkeypatch, tmp_path) -> None:
     """A start ends every process of the member, the copy's own steps included."""
     member = SimpleNamespace(
-        resident_slot_id=2, login_lock=threading.Lock(), sign_ins=1, thread_id=_THREAD
+        resident_slot_id=2,
+        login_lock=threading.Lock(),
+        sign_ins=1,
+        process_generation=0,
+        thread_id=_THREAD,
     )
     state = SimpleNamespace(
         lock=nullcontext(), member=lambda _thread: (SimpleNamespace(spec=None), member)
@@ -412,7 +429,7 @@ def test_the_clis_start_waits_for_a_sign_in_being_copied_out(monkeypatch, tmp_pa
         take_new_sign_in(state, _LocalSandbox(), _THREAD, runtime_id="codex", slot_id=2)  # type: ignore[arg-type]
 
     def start() -> None:
-        with member_sign_ins.starting_cli(state, member):  # type: ignore[arg-type]
+        with _starting(state, member):
             order.append("started")
 
     threads = [threading.Thread(target=take), threading.Thread(target=start)]
@@ -428,13 +445,15 @@ def test_the_clis_start_waits_for_a_sign_in_being_copied_out(monkeypatch, tmp_pa
 
 
 def test_a_copy_does_not_wait_for_a_start_for_ever(monkeypatch) -> None:
-    member = SimpleNamespace(resident_slot_id=2, login_lock=threading.Lock(), sign_ins=0)
+    member = SimpleNamespace(
+        resident_slot_id=2, login_lock=threading.Lock(), sign_ins=0, process_generation=0
+    )
     state = SimpleNamespace(
         lock=nullcontext(), member=lambda _thread: (SimpleNamespace(spec=None), member)
     )
     monkeypatch.setattr(kept_logins, "TAKE_WAIT_S", 0.01)
     with (
-        member_sign_ins.starting_cli(state, member),  # type: ignore[arg-type]
+        _starting(state, member),
         pytest.raises(SessionBusy),
     ):
         take_new_sign_in(state, _LocalSandbox(), _THREAD, runtime_id="codex", slot_id=2)  # type: ignore[arg-type]
@@ -602,16 +621,19 @@ def test_a_terminal_counts_once_however_often_it_reports_its_end() -> None:
     state = SimpleNamespace(
         lock=nullcontext(),
         members={
-            _THREAD: SimpleNamespace(members={_THREAD: (member := SimpleNamespace(sign_ins=0))})
+            _THREAD: SimpleNamespace(
+                members={_THREAD: (member := SimpleNamespace(sign_ins=0, open_sign_ins=0))}
+            )
         },
     )
     ended = member_sign_ins.on_sign_in_end(state, _THREAD)  # type: ignore[arg-type]
+    assert member.open_sign_ins == 1
     ended({"exit_code": 0})
     ended({"exit_code": 0})
     assert member.sign_ins == 1
     for code in (1, None):
         member_sign_ins.on_sign_in_end(state, _THREAD)({"exit_code": code})  # type: ignore[arg-type]
-    assert member.sign_ins == 1
+    assert (member.sign_ins, member.open_sign_ins) == (1, 0)
     # A chat that has left the sandbox.
     member_sign_ins.on_sign_in_end(state, "athr_gone")({"exit_code": 0})  # type: ignore[arg-type]
 
@@ -634,3 +656,270 @@ def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:
     sent = httpx.Response(503, headers=answer.headers)
     assert _sign_ins(sent) == 3
     assert _sign_ins(httpx.Response(503)) is None
+
+
+# ── a newer sign-in and a live process ─────────────────────────────────────
+
+
+def _login(name: str, *before: str) -> KeptLogin:
+    """The sign-in ``name`` as a claim carries it, with the ones kept before it."""
+    data = f'{{"tokens":"{name}"}}'.encode()
+    return KeptLogin(
+        runtime="codex",
+        state="kept",
+        content=encode_login(data),
+        digest=login_digest(data),
+        previous=tuple(login_digest(f'{{"tokens":"{old}"}}'.encode()) for old in before),
+    )
+
+
+class _LiveChat:
+    """One chat's turns, through the runner and a real sandbox manager, on one login dir."""
+
+    def __init__(self, monkeypatch: Any, manager: Any, login: Any) -> None:
+        self.monkeypatch, self.manager, self.login = monkeypatch, manager, login
+        self.host = _Host(monkeypatch, refusals=0)
+        #: How many of the next steps on the login, at a start, fail.
+        self.failing_starts = 0
+        self.clock = 1000.0
+        monkeypatch.setattr(member_sign_ins, "time", SimpleNamespace(monotonic=lambda: self.clock))
+        self.backend = SimpleNamespace(gid=1)
+        _through(self.host, manager)
+        self.actions: list[str] = []
+        self.compared = 0
+        self.residency = 10
+        self.sandbox: dict[str, Any] | None = None
+        manager.cli.signed_in = True
+        monkeypatch.setattr(kept_logins, "member_login_dir", lambda *_: str(login))
+        # The stand-in compares every field; the product's transport names what keeps a process.
+        monkeypatch.setattr(
+            StandInTransport,
+            "compatible_with",
+            lambda held, launch: not held.incompatible_fields(launch),
+        )
+        monkeypatch.setattr(StandInManager, "exec_capture", self._exec, raising=False)
+        opened = manager.cli.open
+
+        def takes_the_kept_one_in(spec: Any, launch: Any, *, deadline: Any = None) -> Any:
+            # As the product's own transports do before they start the CLI.
+            failed = False
+            if launch.kept_login is not None:
+                failed = not ResidentTransportFactory(self)._take_kept_login(  # type: ignore[arg-type]
+                    spec, launch, launch.kept_login, 1
+                )
+            transport = opened(spec, launch, deadline=deadline)
+            transport.kept_login_failed = failed
+            return transport
+
+        monkeypatch.setattr(manager.cli, "open", takes_the_kept_one_in)
+        configure = self.host.configure
+
+        def recorded(control: Any, supervisor: Any, finish: Any) -> None:
+            configure(control, supervisor, finish)
+            ensure = supervisor.ensure_shared_resident.side_effect
+            control.mark_chat_sandbox_running.return_value = {
+                "residency_generation": self.residency
+            }
+            control.establish_shared_residency.side_effect = self._next_residency
+
+            def answer(*args: Any, **kwargs: Any) -> Any:
+                found = ensure(*args, **kwargs)
+                self.actions.append(found["resident_action"])
+                return {**found, "context_status": found["context_status"] or "live"}
+
+            supervisor.ensure_shared_resident.side_effect = answer
+            supervisor.settle_shared.side_effect = lambda thread, **kwargs: {
+                **manager.client.settle_shared(thread, **kwargs),
+                "native_session_id": "native-existing",
+            }
+
+        self.configure = recorded
+
+    def _next_residency(self, **_sandbox: Any) -> dict[str, Any]:
+        self.residency += 1
+        return {"generation": self.residency, "credential": ""}
+
+    def exec_capture(self, spec: Any, argv: list[str], **options: Any) -> Any:
+        """A step on the login while the CLI starts."""
+        if self.failing_starts:
+            self.failing_starts -= 1
+            raise SandboxError("the sandbox did not answer")
+        return _LocalSandbox().exec_capture(spec, argv, **options)
+
+    def _exec(self, _spec: Any, argv: list[str], **options: Any) -> Any:
+        self.compared += 1
+        return _LocalSandbox().exec_capture(_spec, argv, **options)
+
+    def turn(self, kept: KeptLogin) -> str:
+        """Run a turn whose claim brings ``kept``; how it came by its process."""
+        attempt = len(self.actions) + 1
+        result, control, _supervisor, _finish = _run_shared_boundary_case(
+            self.monkeypatch,
+            0,
+            None,
+            "codex",
+            configure=self.configure,
+            heart=self.host.heart,
+            thread_sandbox=self.sandbox,
+            job_changes=_ON_A_PLAN
+            | {"kept_login": kept, "attempt_id": attempt, "job_id": f"ajob_{attempt}"},
+        )
+        assert result == 0
+        self.sandbox = {
+            **control.reserve_chat_sandbox.call_args.args[0],
+            "generation": 1,
+            "container_id": "container-shared",
+        }
+        return self.actions[-1]
+
+    def holds(self, name: str, marker: str | None = None) -> None:
+        """What a CLI or a login command wrote; ``marker`` as the host marked it since."""
+        self.login.mkdir(exist_ok=True)
+        (self.login / "auth.json").write_bytes(f'{{"tokens":"{name}"}}'.encode())
+        if marker is not None:
+            (self.login / KEPT_LOGIN_MARKER).write_text(marker)
+
+    @property
+    def held(self) -> str:
+        return json.loads((self.login / "auth.json").read_bytes())["tokens"]
+
+
+@pytest.fixture
+def chat(monkeypatch, manager, tmp_path) -> _LiveChat:
+    """A chat that has run a turn on the kept sign-in ``first``; its process is alive."""
+    live = _LiveChat(monkeypatch, manager, tmp_path / "logins")
+    live.turn(_login("first"))
+    assert live.held == "first"
+    return live
+
+
+def test_a_live_chat_starts_again_on_a_sign_in_kept_since(chat) -> None:
+    """Another chat refreshed it, or the owner signed in again in Settings."""
+    second = _login("second", "first")
+    assert chat.turn(second) == "resume"
+    assert chat.held == "second"
+    assert chat.turn(second) == "reuse"
+    assert chat.compared == 1
+
+
+def test_a_live_chat_starts_again_on_a_sign_in_made_in_its_terminal(chat) -> None:
+    chat.manager.sign_in()
+    chat.holds("in the terminal", login_digest(b'{"tokens":"in the terminal"}'))
+    # This claim was made before the sign-in was kept: it does not put the older one back.
+    assert chat.turn(_login("first")) == "resume"
+    assert chat.held == "in the terminal"
+    assert chat.turn(_login("in the terminal", "first")) == "reuse"
+
+
+def test_an_agent_that_reads_its_new_login_itself_keeps_running() -> None:
+    """Claude Code does, and a restart would end the commands it left in the background."""
+    member = SimpleNamespace(
+        transport=SimpleNamespace(alive=True, kept_login_failed=False),
+        sign_ins=1,
+        cli_sign_ins=0,
+        cli_compared="",
+        cli_compare_after=0.0,
+        open_sign_ins=0,
+        process_generation=1,
+        login_lock=threading.Lock(),
+        thread_id=_THREAD,
+        resident_slot_id=0,
+    )
+    state = SimpleNamespace(lock=nullcontext())
+    for runtime, restarts in (("claude-code", False), ("antigravity", True), ("codex", True)):
+        launch = SimpleNamespace(runtime_id=runtime, kept_login=None, inference_subscription=True)
+        refused = pytest.raises(SandboxError, match="differs: sign_in")
+        with (
+            refused if restarts else nullcontext(),
+            member_sign_ins.starting_cli(
+                state,  # type: ignore[arg-type]
+                SimpleNamespace(),  # type: ignore[arg-type]
+                member,  # type: ignore[arg-type]
+                launch,  # type: ignore[arg-type]
+                borrow_only=True,
+            ),
+        ):
+            pass
+
+
+def test_a_chats_own_refresh_does_not_restart_its_agent(chat) -> None:
+    refreshed = _login("refreshed", "first")
+    chat.holds("refreshed", refreshed.digest)
+    assert chat.turn(refreshed) == "reuse"
+    # A claim made before the refresh was stored changes nothing either.
+    assert chat.turn(_login("first")) == "reuse"
+    assert chat.held == "refreshed"
+
+
+def test_a_refresh_not_given_yet_is_not_replaced(chat) -> None:
+    chat.holds("refreshed")
+    assert chat.turn(_login("first")) == "reuse"
+    assert chat.held == "refreshed"
+
+
+@pytest.mark.parametrize("state", ["none", "forgotten"])
+def test_a_forgotten_sign_in_leaves_a_live_chat_until_its_next_start(chat, state) -> None:
+    gone = KeptLogin(runtime="codex", state=state, previous=(_login("first").digest,))
+    assert chat.turn(gone) == "reuse"
+
+
+def test_a_live_chat_that_could_not_be_compared_is_compared_again_later(chat, monkeypatch) -> None:
+    second = _login("second", "first")
+
+    def fails(*_args: Any, **_options: Any) -> Any:
+        chat.compared += 1
+        raise SandboxError("the sandbox did not answer")
+
+    with monkeypatch.context() as slow:
+        slow.setattr(StandInManager, "exec_capture", fails, raising=False)
+        assert chat.turn(second) == "reuse"
+        # A slow sandbox is not asked again with each message.
+        assert chat.turn(second) == "reuse"
+    assert chat.compared == 1
+    chat.clock += 60
+    assert chat.turn(second) == "resume"
+    assert chat.held == "second"
+
+
+def test_a_start_that_could_not_take_the_new_sign_in_is_made_good_later(chat) -> None:
+    second = _login("second", "first")
+    chat.failing_starts = 1
+    assert chat.turn(second) == "resume"
+    assert chat.held == "first"
+    assert chat.turn(second) == "reuse"
+    chat.clock += 60
+    assert chat.turn(second) == "resume"
+    assert chat.held == "second"
+    chat.clock += 60
+    assert chat.turn(second) == "reuse"
+
+
+def test_a_live_chat_does_not_start_again_while_a_sign_in_is_open_in_its_terminal(chat) -> None:
+    """The start would end the login command, and the vendor's code with it."""
+    ended = chat.manager.supervisor.on_sign_in_end(_THREAD)
+    second = _login("second", "first")
+    assert chat.turn(second) == "reuse"
+    ended({"exit_code": 1})
+    assert chat.turn(second) == "resume"
+    assert chat.held == "second"
+
+
+def test_a_sign_in_whose_terminal_could_not_open_is_not_open(chat, monkeypatch) -> None:
+    def refuses(*_args: Any, **_options: Any) -> Any:
+        raise SandboxError("no terminal here")
+
+    monkeypatch.setattr(RetainedChatBackend, "spawn_terminal", refuses)
+    answer = chat.manager.client._client.post(
+        f"http://testserver/workspaces/{_THREAD}/terminals",
+        json={"sign_in": {"runtime_id": "codex", "slot_id": 0, "thread_id": _THREAD}},
+    )
+    assert answer.status_code >= 400
+    assert chat.turn(_login("second", "first")) == "resume"
+
+
+def test_a_live_chat_whose_refresh_was_kept_and_not_marked_is_marked(chat) -> None:
+    """The answer to its copy was lost. Its next refresh has to name that copy as its base."""
+    chat.holds("refreshed")
+    refreshed = _login("refreshed", "first")
+    assert chat.turn(refreshed) == "reuse"
+    assert (chat.login / KEPT_LOGIN_MARKER).read_text() == refreshed.digest

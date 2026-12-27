@@ -11,16 +11,14 @@ from __future__ import annotations
 
 from typing import Any
 
-#: How many copies a row remembers having held, newest first. A chat gives one
-#: again at the end of its next turn, far fewer changes later than this.
-REMEMBERED_COPIES = 32
+from cloud_agent_shared.kept_logins import REMEMBERED_COPIES
 
 
 def forget_sql(copies: str) -> str:
     """The ``SET`` clause that forgets a row's copy; ``copies`` binds :data:`REMEMBERED_COPIES`."""
     return (
         f"SET previous_digests = (ARRAY[login_digest] || previous_digests)[1:{copies}::int], "
-        "login_ciphertext = NULL, login_digest = NULL, updated_at = NOW()"
+        "login_ciphertext = NULL, login_digest = NULL, signed_in_at = NOW(), updated_at = NOW()"
     )
 
 

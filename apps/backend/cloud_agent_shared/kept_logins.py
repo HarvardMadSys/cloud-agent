@@ -7,15 +7,20 @@ masked in output.
 
 Beside the login, the chat's *marker* (:data:`KEPT_LOGIN_MARKER`) says where it
 comes from: a kept file's SHA-256 it descends from, :data:`KEPT_LOGIN_NEW` for a
-Terminal sign-in not given to the control plane yet, or nothing for the chat's
-own login, made where nothing was kept, which is never read or replaced.
+new sign-in not sent yet, ``new`` and a SHA-256 for one that was sent as that file
+and is not known to be stored, or nothing for the chat's own login, made where
+nothing was kept, which is never read or replaced. The file time of a ``new``
+marker is when its owner signed in.
 
 - **Out**, when a Terminal sign-in succeeds and at the end of each turn. A new
-  sign-in goes with no base, so the latest wins, and the chat is marked before
-  it is sent, so a lost answer never sends a refresh with no base. A refresh
-  goes with the file it descends from as its base, and loses to another chat's
-  change since then.
-- **In**, before the CLI starts (:func:`kept_login_action`).
+  sign-in goes with its time, and the owner's latest sign-in or Forget wins. The
+  chat is marked before it is sent. While its answer is unknown it is given again
+  with the SHA-256 it was first sent as, so a copy that did arrive is recognised,
+  and one that did not still counts as new. A refresh goes with the file it
+  descends from as its base, and loses to another chat's change since then.
+- **In**, before the CLI starts (:func:`kept_login_action`). A claim can be older than the
+  chat's login, so it says which copies came before its own (``KeptLogin.previous``) and when
+  the owner last signed in or forgot, and only an older login is ever replaced or dropped.
 - **Forgotten** by the owner, or keeping **off**: each chat drops a login that
   descends from a kept file at its CLI's next start.
 """
@@ -38,14 +43,16 @@ KEPT_LOGIN_MAX_BYTES = 64 * 1024
 KEPT_LOGIN_MAX_CHARS = 4 * ((KEPT_LOGIN_MAX_BYTES + 2) // 3)
 #: Beside the login, in the member's login dir. Not a secret.
 KEPT_LOGIN_MARKER = ".kept-login"
-#: The marker of a Terminal sign-in not given to the control plane yet.
+#: The marker of a new sign-in not given to the control plane yet. With a SHA-256 after it, of one
+#: that was given as that file and is not known to be stored.
 KEPT_LOGIN_NEW = "new"
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
+#: How many of the copies it held before the control plane remembers. A chat gives one again at
+#: the end of its next turn, far fewer changes later than this.
+REMEMBERED_COPIES = 32
 #: How long the sandbox of a sign-in made before a task may live. The longest vendor code, Codex's,
 #: is valid for 15 minutes from when the CLI prints it, some seconds after the sandbox starts.
 SIGN_IN_SANDBOX_MAX_S = 16 * 60.0
-#: What a chat's marker may be set to.
-MARKER_PATTERN = rf"^(?:[0-9a-f]{{64}}|{KEPT_LOGIN_NEW})$"
 
 #: What the control plane holds for an owner and an agent; ``off`` while it keeps none.
 KeptLoginState = Literal["kept", "none", "forgotten", "off"]
@@ -105,6 +112,12 @@ class KeptLogin(BaseModel):
     digest: str = Field(
         default="", pattern=r"^([0-9a-f]{64})?$", exclude_if=lambda value: not value
     )
+    #: The SHA-256s of the copies held before this one, or before it was forgotten.
+    previous: tuple[Annotated[str, Field(pattern=DIGEST_PATTERN)], ...] = Field(
+        default=(), max_length=REMEMBERED_COPIES, exclude_if=lambda value: not value
+    )
+    #: When the owner last signed in or forgot, in whole seconds since 1970.
+    signed_in_at: int = Field(default=0, ge=0, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def _consistent(self) -> KeptLogin:
@@ -173,26 +186,52 @@ def _tokens(text: str) -> list[str]:
     return found
 
 
+def is_new_sign_in(marker: str | None) -> bool:
+    """Whether a chat's marker is of a sign-in the control plane is not known to have stored."""
+    return marker is not None and marker.startswith(KEPT_LOGIN_NEW)
+
+
+def given_as(marker: str | None) -> str | None:
+    """The SHA-256 a new sign-in was sent as, when its marker says that it was sent."""
+    if marker is None or not is_new_sign_in(marker):
+        return None
+    return marker.removeprefix(KEPT_LOGIN_NEW) or None
+
+
 def kept_login_action(
-    kept: KeptLogin, current: str | None, marker: str | None
+    kept: KeptLogin, current: str | None, marker: str | None, marked_at: int = 0
 ) -> KeptLoginAction | None:
     """What the host does to a chat's login before its CLI starts; ``None`` is nothing.
 
-    ``current`` is the SHA-256 of the chat's login file and ``marker`` its
-    marker. A new sign-in, the chat's own login and an ungiven refresh of the
-    kept file always stay. When nothing is kept, a login that descends from a
-    kept file is kept again, as a new sign-in.
+    ``current`` is the SHA-256 of the chat's login file, ``marker`` its marker and
+    ``marked_at`` the marker's time, in whole seconds. The chat's own login and an
+    ungiven refresh of the kept file always stay. So does a new sign-in, unless its
+    owner signed in elsewhere or forgot after it, and a login that descends from a
+    file the control plane had not stored when it read ``kept``: the chat's is the
+    newer. When nothing is kept, a login that descends from a kept file is kept
+    again, as a new sign-in.
     """
     if kept.state == "kept":
         if current == kept.digest:
             return None if marker == kept.digest else "mark"
         if current is None:
             return "restore"
-        if marker in (None, KEPT_LOGIN_NEW, kept.digest):
-            return None
-        return "restore"
-    if marker is None or marker == KEPT_LOGIN_NEW:
+    sent_as = given_as(marker)
+    if sent_as is not None and (sent_as == kept.digest or sent_as in kept.previous):
+        marker = sent_as  # It was stored after all.
+    if marker is None:
         return None
+    if is_new_sign_in(marker):
+        if kept.state == "off":
+            return "forget" if sent_as is not None else None  # It may have been stored.
+        if kept.state == "none" or marked_at >= kept.signed_in_at:
+            return None
+        return "restore" if kept.state == "kept" else "forget"
+    if kept.state == "kept":
+        return "restore" if marker in kept.previous else None
+    if kept.state == "forgotten" and current is not None and marker not in kept.previous:
+        # Signed in since. A full list has dropped its oldest copies: such a login goes.
+        return "forget" if len(kept.previous) == REMEMBERED_COPIES else None
     if kept.state in ("forgotten", "off") or current is None:
         return "forget"
     return "renew"

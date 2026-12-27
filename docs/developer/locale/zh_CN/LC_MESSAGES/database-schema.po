@@ -1401,6 +1401,17 @@ msgid ""
 "never changes the host's status."
 msgstr "对主机能接纳什么的一项限制（不再创建新组，或完全不再认领），由某一种用途持有（引导、租期截止、退役、轮换、自动扩缩容或迁出），直到该用途解除它。这种限制从不改变主机的状态。"
 
+msgid "`agent_sign_in_slots`"
+msgstr "`agent_sign_in_slots`"
+
+msgid ""
+"One slot that a sign-in made before a task holds on its host, until the "
+"sandbox is removed or `expires_at` passes. It names no account."
+msgstr "任务开始前的一次登录在其主机上占用的一个槽位，直到沙箱被移除或 `expires_at` 已过。它不记录任何账户。"
+
+msgid "`0182_sign_in_slots.py`"
+msgstr "`0182_sign_in_slots.py`"
+
 #: ../developer/database-schema.md
 msgid "`agent_host_capacity_history`"
 msgstr ""
@@ -1964,12 +1975,11 @@ msgid ""
 "One owner's sign-in to one agent on their own subscription (Codex, Grok "
 "Build or Muse Code), kept across their chats: the agent's login file, "
 "encrypted, and its SHA-256, which a chat's copy replaces only from the "
-"version it names. Forgetting the sign-in, or a password reset that "
-"reclaims the account, clears both and keeps the row."
-msgstr ""
-"某个所有者用自己的订阅登录某个 agent（Codex、Grok Build 或 Muse Code）后，在其各个对话之间保留的登录：该 "
-"agent 的登录文件（已加密）及其 "
-"SHA-256；对话提交的副本只有基于当前保存的版本时才会替换它。忘记该登录，或通过重置密码收回账号时，两者都会被清除，行本身保留。"
+"version it names, and when the owner last signed in or forgot "
+"(`signed_in_at`, added in `0183_kept_login_signed_in_at.py`). Forgetting "
+"the sign-in, or a password reset that reclaims the account, clears both "
+"and keeps the row."
+msgstr "某个所有者用自己的订阅登录某个 agent（Codex、Grok Build 或 Muse Code）后，在其各个对话之间保留的登录：该 agent 的登录文件（已加密）及其 SHA-256；对话提交的副本只有基于当前保存的版本时才会替换它；还有所有者最近一次登录或忘记登录的时间（`signed_in_at`，由 `0183_kept_login_signed_in_at.py` 增加）。忘记该登录，或通过重置密码收回账号时，登录文件和 SHA-256 都会被清除，行本身保留。"
 
 #: ../developer/database-schema.md
 msgid "`0145_subscription_logins.py`"
@@ -2410,13 +2420,4 @@ msgstr ""
 #~ "ran without tool approvals."
 #~ msgstr "未使用：没有代码写入或读取它。在 agent 不再需要工具审批之前，它记录等待所有者批准的 MCP 调用。"
 
-msgid "`agent_sign_in_slots`"
-msgstr "`agent_sign_in_slots`"
 
-msgid "`0182_sign_in_slots.py`"
-msgstr "`0182_sign_in_slots.py`"
-
-msgid ""
-"One slot that a sign-in made before a task holds on its host, until the "
-"sandbox is removed or `expires_at` passes. It names no account."
-msgstr "任务开始前的一次登录在其主机上占用的一个槽位，直到沙箱被移除或 `expires_at` 已过。它不记录任何账户。"

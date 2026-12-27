@@ -7,6 +7,7 @@ handed out, and a turn runs on its chat's own sign-in.
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.subscriptions import subscription_offer
@@ -16,7 +17,6 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipherError,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.settings import setting_env
 from cloud_agent_shared.kept_logins import (
     KeptLogin,
@@ -77,10 +77,22 @@ async def claim_kept_login(store: _Storage, *, user_id: str, runtime: str) -> Ke
     if row is None:
         return KeptLogin(runtime=runtime, state="none")
     if row["login_ciphertext"] is None:
-        return KeptLogin(runtime=runtime, state="forgotten")
+        return KeptLogin(
+            runtime=runtime,
+            state="forgotten",
+            previous=row["previous_digests"],
+            signed_in_at=int(row["signed_in_at"].timestamp()),
+        )
     try:
         content = cipher.decrypt(row["login_ciphertext"])
-        return KeptLogin(runtime=runtime, state="kept", content=content, digest=row["login_digest"])
+        return KeptLogin(
+            runtime=runtime,
+            state="kept",
+            content=content,
+            digest=row["login_digest"],
+            previous=row["previous_digests"],
+            signed_in_at=int(row["signed_in_at"].timestamp()),
+        )
     except (CredentialCipherError, ValueError):
         logger.warning("agent_kept_login_unreadable", extra={"runtime": runtime})
         return KeptLogin(runtime=runtime, state="none")
@@ -111,6 +123,7 @@ async def keep_chat_login(
     runtime: str,
     content: str,
     base_digest: str | None,
+    signed_in_at: int | None,
 ) -> KeepOutcome | None:
     """Store a host's copy of a chat's login for the owner; ``None`` when nothing is kept.
 
@@ -127,6 +140,7 @@ async def keep_chat_login(
         ciphertext=ciphertext,
         digest=login_digest(decode_login(content)),
         base_digest=base_digest,
+        signed_in_at=signed_in_at,
     )
 
 
@@ -137,10 +151,11 @@ async def keep_new_sign_in(
     job_id: str | None = None,
     runtime: str,
     content: str,
+    signed_in_at: int | None = None,
 ) -> KeepOutcome | None:
-    """Store a sign-in the owner just made; ``None`` when nothing is kept.
+    """Store a sign-in the owner made at ``signed_in_at``, or now; ``None`` when nothing is kept.
 
-    With no base: the latest sign-in wins. Raises like :func:`keep_chat_login`.
+    The latest sign-in wins. Raises like :func:`keep_chat_login`.
     """
     ciphertext = _keepable(runtime, content)
     if ciphertext is None:
@@ -151,12 +166,13 @@ async def keep_new_sign_in(
         runtime=runtime,
         ciphertext=ciphertext,
         digest=login_digest(decode_login(content)),
+        signed_in_at=int(time.time()) if signed_in_at is None else signed_in_at,
     )
 
 
 class _NewSignInSource(Protocol):
     async def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
+        self, thread_id: str, *, runtime_id: str, slot_id: int
     ) -> dict[str, Any]: ...
 
 
@@ -173,32 +189,29 @@ async def keep_terminal_sign_in(
     """Keep the sign-in the owner just made in a chat's Terminal; whether it is now kept.
 
     The host marks the chat with the sign-in as it is taken, before it is stored, so a
-    later refresh is sent with this copy as its base and never lands over a Forget. A
-    copy certainly not stored is given back, marked new again. Raises the sandbox
-    manager's error when the chat cannot be read.
+    later refresh names this copy as its base and never lands over a Forget. A copy that is
+    not stored is given again when the chat's next turn ends. Raises the sandbox manager's
+    error when the chat cannot be read.
     """
     if not keeps_sign_in(runtime):
         return False
     answer = await sandbox_manager.new_sign_in(thread_id, runtime_id=runtime, slot_id=slot_id)
-    content, digest = answer.get("content"), answer.get("digest")
-    if not answer.get("changed") or not isinstance(content, str) or not isinstance(digest, str):
+    content, signed_in_at = answer.get("content"), answer.get("signed_in_at")
+    if not answer.get("changed") or not isinstance(content, str):
         return False
     try:
         outcome = await keep_new_sign_in(
-            store, user_id=user_id, job_id=job_id, runtime=runtime, content=content
+            store,
+            user_id=user_id,
+            job_id=job_id,
+            runtime=runtime,
+            content=content,
+            signed_in_at=signed_in_at if isinstance(signed_in_at, int) else None,
         )
     except ValueError:
         logger.warning("agent_kept_sign_in_invalid", extra={"runtime": runtime})
-        outcome = None
-    if outcome == "kept":
-        return True
-    try:
-        await sandbox_manager.new_sign_in(
-            thread_id, runtime_id=runtime, slot_id=slot_id, give_back=digest
-        )
-    except SandboxManagerError:
-        logger.warning("agent_kept_sign_in_not_given_back", extra={"runtime": runtime})
-    return False
+        return False
+    return outcome == "kept"
 
 
 async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, Any]]:

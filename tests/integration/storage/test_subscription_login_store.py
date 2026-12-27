@@ -10,6 +10,8 @@ nothing.
 
 from __future__ import annotations
 
+import time
+
 import asyncpg
 import pytest
 from tests.support.agent_jobs import claim_job, create_job
@@ -35,7 +37,12 @@ async def _running_turn(store, *, owner=OWNER_ID, runtime="codex", source=None) 
     return claim
 
 
-async def _keep(store, claim, *, digest, base, runtime="codex", ciphertext=None) -> str:
+async def _keep(
+    store, claim, *, digest, base, runtime="codex", ciphertext=None, signed_in_at=None
+) -> str:
+    """``base`` ``None`` is a new sign-in, made now unless ``signed_in_at`` says otherwise."""
+    if base is None and signed_in_at is None:
+        signed_in_at = int(time.time()) + 5  # Never later than the database's own clock.
     return await store.subscription_logins.keep_login(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
@@ -44,6 +51,7 @@ async def _keep(store, claim, *, digest, base, runtime="codex", ciphertext=None)
         ciphertext=ciphertext or f"ciphertext-{digest[0]}",
         digest=digest,
         base_digest=base,
+        signed_in_at=signed_in_at,
     )
 
 
@@ -152,6 +160,47 @@ async def test_a_copy_held_before_changes_nothing_when_a_chat_gives_it_again(job
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == _THIRD
 
 
+async def test_a_sign_in_given_late_gives_way_to_what_its_owner_did_after_it(job_store):
+    claim = await _running_turn(job_store)
+    logins = job_store.subscription_logins
+    long_ago = 1_700_000_000
+    assert await _keep(job_store, claim, digest=_FIRST, base=None, signed_in_at=long_ago) == "kept"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert int(row["signed_in_at"].timestamp()) == long_ago
+    # A refresh is no sign-in: one made in a chat after the first, and given only now, wins.
+    assert await _keep(job_store, claim, digest=_SECOND, base=_FIRST) == "kept"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert int(row["signed_in_at"].timestamp()) == long_ago
+    third = {"digest": _THIRD, "base": None, "signed_in_at": long_ago + 10}
+    assert await _keep(job_store, claim, **third) == "kept"
+    # One made before it does not, refreshed since or not. It is remembered, so its chat drops it.
+    late, refreshed = "d" * 64, "e" * 64
+    older = {"base": late, "signed_in_at": long_ago + 5}
+    assert await _keep(job_store, claim, digest=refreshed, **older) == "conflict"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert (row["login_digest"], row["previous_digests"][0]) == (_THIRD, late)
+    # Nor does it undo a Forget made after it.
+    assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is True
+    again = {"base": None, "signed_in_at": long_ago + 20}
+    assert await _keep(job_store, claim, digest="f" * 64, **again) == "conflict"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert (row["login_digest"], row["previous_digests"][0]) == (None, "f" * 64)
+
+
+async def test_a_new_sign_in_given_again_is_known_by_the_file_it_was_first_sent_as(job_store):
+    claim = await _running_turn(job_store)
+    now = int(time.time())
+    assert await _keep(job_store, claim, digest=_FIRST, base=None) == "kept"
+    # It never arrived: it is a new sign-in still, refreshed meanwhile or not.
+    sent = {"base": _SECOND, "signed_in_at": now + 5}
+    assert await _keep(job_store, claim, digest=_THIRD, **sent) == "kept"
+    # It had arrived, and was replaced since: the refresh of it changes nothing.
+    sent = {"base": _FIRST, "signed_in_at": now + 5}
+    assert await _keep(job_store, claim, digest="d" * 64, **sent) == "conflict"
+    row = await job_store.subscription_logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert row["login_digest"] == _THIRD
+
+
 async def test_a_row_remembers_only_its_latest_copies(job_store, job_pool):
     claim = await _running_turn(job_store)
     digests = [f"{index:064x}" for index in range(40)]
@@ -197,6 +246,7 @@ async def _keep_owner(store, job_id, *, digest, owner=OWNER_ID, runtime="codex")
         runtime=runtime,
         ciphertext=f"ciphertext-{digest[0]}",
         digest=digest,
+        signed_in_at=int(time.time()) + 5,
     )
 
 

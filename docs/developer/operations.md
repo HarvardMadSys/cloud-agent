@@ -4696,10 +4696,12 @@ it, and Meta's written permission comes first.
    the chat's login directory, as a regular file of at most 64 KiB, and nothing
    else there. The host marks the chat with the file's SHA-256 as it hands it
    over, and the control plane keeps one copy per owner and agent, encrypted
-   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A copy it
-   certainly did not store is marked new again. A sign-in this does not reach
-   (the page was closed, or the host did not answer) is sent at the end of the
-   chat's next turn, while the turn still holds its lease.
+   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A sign-in
+   this does not reach (the page was closed, or the host did not answer), or
+   that is not known to be stored, is sent at the end of the chat's next turn,
+   while the turn still holds its lease. It carries the time it was made, so one
+   that arrives late never replaces a later sign-in or undoes a later
+   **Forget**.
 2. A later turn of any of the owner's chats on the agent carries the copy to
    its host, which writes it into that chat's login directory, as the chat's
    member, before the status check and the CLI start. The chat starts signed
@@ -4707,8 +4709,19 @@ it, and Meta's written permission comes first.
 3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
    file, and the control plane takes it in place of the copy the chat started
    from. Where another chat's refresh or sign-in came first, the other chat's
-   copy stands, and this chat takes it at its next start. A sign-in made in any
-   chat's **Terminal** tab replaces the copy, whatever the other chats hold.
+   copy stands. A sign-in made in any chat's **Terminal** tab replaces the copy,
+   whatever the other chats hold.
+4. A chat whose agent is still running takes a newer copy with its next message:
+   the host closes the agent's process and resumes the session in a new one. It
+   does the same after a sign-in in the chat's own **Terminal** tab. The chat's
+   own refresh restarts nothing, and neither does a sign-in to Claude Code, which
+   reads its new login by itself. A claim names the copies that came before its
+   own, by SHA-256, and the host replaces only one of those, or a sign-in made
+   before the owner's last one, so a claim made before the chat signed in or
+   refreshed never puts an older login back. While a sign-in is open in the
+   chat's **Terminal** tab the agent keeps its process, because a new one would
+   end the sign-in. A shell in the tab runs as another user, and a new process
+   of the agent leaves it and its commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -4726,7 +4739,7 @@ gives it again at the end of a turn.
 An owner also accepts that anything that runs as the member of
 any one of their chats on the agent can change the sign-in that all their other
 chats start with. Two chats that refresh the same copy may sign one of them out
-until its next start, where the vendor accepts each refresh token only once.
+until its next message, where the vendor accepts each refresh token only once.
 Muse Code's `muse/auth.json` alone has not been checked with a signed-in Meta
 account: if Muse Code keeps more of its sign-in elsewhere in its configuration
 directory, a chat that takes the copy still asks for a sign-in. On every
