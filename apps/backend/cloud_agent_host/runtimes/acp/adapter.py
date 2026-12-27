@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from cloud_agent_host.runtimes.acp.failures import antigravity_failure, grok_error
+from cloud_agent_host.runtimes.acp.reports import antigravity_usage, grok_output, grok_usage
 from cloud_agent_shared.runtime_catalog import ANTIGRAVITY, GROK, MUSE
 from cloud_agent_shared.subscriptions import (
     ANTIGRAVITY_SUBSCRIPTION,
@@ -46,6 +47,8 @@ class AcpRuntime(AgentRuntime):
     #: Whether the agent starts a turn of its own as it resumes a session whose last process was
     #: killed during a command.
     works_when_resumed: ClassVar[bool] = False
+    #: Whether the agent names a session after what its owner asked for.
+    names_sessions: ClassVar[bool] = True
     #: The vendor the CLI signs in to.
     vendor: ClassVar[SubscriptionVendor]
     #: The variable naming the member's own home for the chat, where its sessions are kept.
@@ -143,6 +146,14 @@ class AcpRuntime(AgentRuntime):
         """Whether an error answering a prompt says that only this process lacks the session."""
         return False
 
+    def prompt_usage(self, line: Mapping[str, Any]) -> dict[str, int] | None:
+        """The tokens one prompt spent, if ``line`` reports them."""
+        return None
+
+    def tool_output(self, raw: object) -> str | None:
+        """A finished call's output where its content has none, or not all of it."""
+        return None
+
 
 class GrokRuntime(AcpRuntime):
     """Grok Build (``grok agent stdio``).
@@ -189,6 +200,14 @@ class GrokRuntime(AcpRuntime):
         data = error.get("data")
         return isinstance(data, dict) and data.get("code") == "FS_NOT_FOUND"
 
+    def prompt_usage(self, line: Mapping[str, Any]) -> dict[str, int] | None:
+        """From the notification that ends a prompt."""
+        return grok_usage(line, self.session_id)
+
+    def tool_output(self, raw: object) -> str | None:
+        """From ``rawOutput``."""
+        return grok_output(raw)
+
 
 class MuseRuntime(AcpRuntime):
     """Muse Code (``muse acp``).
@@ -206,6 +225,8 @@ class MuseRuntime(AcpRuntime):
     vendor = MUSE_SUBSCRIPTION
     #: The writer's lease is held elsewhere, several logs match, or the session is not loaded.
     _SESSION_ELSEWHERE = (-32021, -32022, -32024)
+    #: It draws two random words as the session opens, before the first prompt (1.4.25).
+    names_sessions = False
 
     def live_argv(self, model: str) -> list[str]:
         """The ACP mode, its own sandbox, questions and workflows off."""
@@ -275,3 +296,7 @@ class AntigravityRuntime(AcpRuntime):
     def session_gone(self, error: Mapping[str, Any]) -> bool:
         """``Session not found``, which only ``session/load`` answers (1.5.25)."""
         return error.get("code") == -32002
+
+    def prompt_usage(self, line: Mapping[str, Any]) -> dict[str, int] | None:
+        """From the prompt's answer."""
+        return antigravity_usage(line)

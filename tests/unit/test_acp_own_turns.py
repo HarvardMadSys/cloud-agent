@@ -184,6 +184,23 @@ def test_a_long_output_between_turns_is_cut_and_the_next_call_shown(tmp_path) ->
     assert second_end["tool_use_id"] == "c2"
 
 
+def test_an_output_between_turns_counts_as_the_text_that_is_shown(tmp_path, monkeypatch) -> None:
+    """Grok repeats a command's output as a list of bytes."""
+    monkeypatch.setattr(own_turns, "OWN_CALLS_CHARS", 3_000)
+    raw = {"type": "Bash", "output": [120] * 2_000, "output_for_prompt": "exit: 3\nx"}
+    end = _update(
+        "tool_call_update",
+        toolCallId="c1",
+        status="completed",
+        rawOutput={**raw, "exit_code": 3},
+    )
+
+    rows = _between(tmp_path, _call("c1"), end, _call("c2"), _call_ends("c2"))
+
+    assert [row.get("id") or row["tool_use_id"] for row in rows] == ["c1", "c1", "c2", "c2"]
+    assert (rows[1]["is_error"], rows[1]["content"]) == (True, "exit: 3\nx")
+
+
 def test_calls_past_the_limit_between_turns_are_counted(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(own_turns, "OWN_CALLS_CHARS", 700)
     rows = _between(

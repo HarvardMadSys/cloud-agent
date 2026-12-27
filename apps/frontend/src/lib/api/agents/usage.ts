@@ -11,7 +11,7 @@ export type AgentUsageTotalsApi = ApiSchemas['UsageSums'];
 
 /**
  * Across the job's retries; a counter that no call reported is null. `reasoning_tokens` is part of
- * `output_tokens` (Codex only); `normalized_input_tokens` is cache-inclusive, null when the agent's
+ * `output_tokens`; `normalized_input_tokens` is cache-inclusive, null when the agent's
  * counters cannot establish it. `source` null reads as `personal`, the owner's own connection.
  */
 export type AgentJobUsageApi = Sent<ApiSchemas['JobUsageResponse']>;
