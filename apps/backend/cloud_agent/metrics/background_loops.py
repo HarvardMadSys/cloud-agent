@@ -36,6 +36,11 @@ class BackgroundLoopHealth(Protocol):
         """How often it was started again after a crash, since the process started."""
         ...
 
+    @property
+    def succeeded_at(self) -> float:
+        """When a pass last ended without a failure, in seconds since 1970."""
+        ...
+
 
 class BackgroundLoopStates(Protocol):
     """What this process knows of its loops, which its lifespan keeps."""
@@ -74,8 +79,16 @@ class BackgroundLoopMetrics:
             "Times a background loop was started again after a crash.",
             labels=("loop",),
         )
+        succeeded = GaugeMetricFamily(
+            "cloud_agent_background_loop_last_success_timestamp_seconds",
+            "When a pass of a background loop last ended without a failure, or when the loop was "
+            "first started if none has.",
+            labels=("loop",),
+        )
         for loop in self._loops.states():
             up.add_metric((loop.name,), int(loop.working))
             restarts.add_metric((loop.name,), loop.restarts)
+            succeeded.add_metric((loop.name,), loop.succeeded_at)
         yield up
         yield restarts
+        yield succeeded

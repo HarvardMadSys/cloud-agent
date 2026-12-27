@@ -191,6 +191,23 @@ groups:
             It restarted about {{ $value | humanize }} times in the last hour. The control
             plane's log has the traceback of each crash.
 
+      # A loop that logs a failed pass and goes on is up in both rules above, and so is one whose pass never ends. The
+      # value is the time since a pass last ended without a failure. 15 minutes is many times the interval of every loop
+      # but the three left out: two work once an hour, and mail to many accounts can take an hour. Raise it if you set
+      # the queue check interval to more than 5 minutes.
+      - alert: CloudAgentBackgroundLoopFailing
+        expr: |
+          time() - cloud_agent_background_loop_last_success_timestamp_seconds{loop!~"account_broadcast_task|agent_memory_task|mcp_catalog_task"} > 900
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The background loop {{ $labels.loop }} has not succeeded for {{ $value | humanizeDuration }}
+          description: >-
+            It runs, but each pass fails or does not end. The control plane's log has the
+            error of each pass. Requests are still served, so do not restart the control
+            plane before you have read it.
+
   - name: cloud-agent-certificates
     rules:
       # 30 days before the end, as the relay's own log. The certificate lasts 397 days and nothing renews it. The value

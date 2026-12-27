@@ -496,6 +496,7 @@ def test_the_readers_alone_run_in_one_shard_without_recording(tmp_path: Path) ->
     assert commands[0] == "run python scripts/ci_affected.py readers"
     assert commands[1] == (
         "run pytest -n 4 --dist loadfile -q -m not external and not dbtest "
+        f"--junitxml={tmp_path}/unit.xml "
         "tests/unit/test_reads_docs.py tests/unit/test_reads web.py"
     )
     assert len(commands) == 2

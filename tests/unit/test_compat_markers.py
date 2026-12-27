@@ -11,7 +11,7 @@ and the first test below fails once that date has passed: remove the shim,
 or move the date with the reason it must stay. Every text file under the
 scanned roots is read, whatever its name, and a line that says COMPAT in any
 case is taken for a marker, so one written any other way is reported rather
-than skipped.
+than skipped. Only ``"compat"``, a key of another program's settings, is not.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCANNED = ("apps/backend", "apps/frontend/src", "deploy", "scripts")
-CANDIDATE = re.compile(r"\bCOMPAT\b", re.IGNORECASE)
+CANDIDATE = re.compile(r"(?!(?<=\")compat\")\b(?i:COMPAT)\b")
 MARKER = re.compile(r"COMPAT\(remove-after=(?P<date>\d{4}-\d{2}-\d{2})\): \S")
 
 
@@ -91,6 +91,21 @@ def test_any_spelling_of_the_marker_is_found_and_only_one_is_valid(tmp_path: Pat
         (f"deploy/shim.sh:{number}", line) for number, (line, _valid) in enumerate(lines, 1)
     ]
     assert [(line, _removal_date(line) is not None) for line, _valid in lines] == lines
+
+
+def test_a_settings_key_of_that_name_is_no_marker(tmp_path: Path) -> None:
+    lines = [
+        '"compat": {"supportsDeveloperRole": False},',
+        '"compat": {},  # COMPAT: someday.',
+        '"COMPAT": 1,',
+    ]
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy/settings.py").write_text("".join(f"{line}\n" for line in lines))
+
+    assert [place for place, _line in _marker_lines(tmp_path)] == [
+        "deploy/settings.py:2",
+        "deploy/settings.py:3",
+    ]
 
 
 def test_every_text_file_is_read_whatever_its_name_and_no_binary_one(tmp_path: Path) -> None:

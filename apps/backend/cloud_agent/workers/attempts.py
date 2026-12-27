@@ -12,7 +12,7 @@ from cloud_agent.application.session_fork import end_given_up_forks
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
-from cloud_agent.workers.periodic import run_now_and_every
+from cloud_agent.workers.periodic import Pass, run_every, run_now_and_every
 from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
     _reconcile_settled_terminals,
@@ -28,6 +28,9 @@ logger = get_logger("cloud_agent.app")
 
 
 REAP_INTERVAL_S = 30.0
+#: Longest one pass of the reaper may take. A database connection that stopped answering would
+#: otherwise hold every lease's end; what a pass cut off here did not reach is left to the next.
+REAP_PASS_DEADLINE_S = 60.0
 RESIDENCY_CLEANUP_CONCURRENCY = 16
 #: How long to wait for a host to stop one fenced-out member process. The call
 #: only makes prompt what the host's next heartbeat would do, and most hosts
@@ -154,26 +157,32 @@ async def _run_attempt_reaper(
 ) -> None:
     """Recover attempts and related resources whose leases or work stalled.
 
-    Each pass runs alone: one that fails is logged and the ones after it still run.
+    Each pass runs alone: one that fails or takes too long is logged and the ones after it still
+    run.
     """
-    passes: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
+    await run_every(
+        interval_seconds,
         # Hosts first, or requeued work goes straight back to the host that lost it.
-        ("Host reaper pass", lambda: _reap_offline_hosts(store.host_pool)),
+        _reaper_pass("Host reaper pass", partial(_reap_offline_hosts, store.host_pool)),
         # Before attempts: a lapsed sandbox must lose its generation before
         # anything that might route back to it is requeued.
-        ("Residency reaper pass", lambda: _reap_lapsed_residencies(store.residency)),
-        ("Agent attempt reaper pass", lambda: _reap_expired_attempts(store, max_attempts)),
-        ("Stalled Fork reaper pass", lambda: _reconcile_stalled_session_forks(store)),
+        _reaper_pass("Residency reaper pass", partial(_reap_lapsed_residencies, store.residency)),
+        _reaper_pass(
+            "Agent attempt reaper pass", partial(_reap_expired_attempts, store, max_attempts)
+        ),
+        _reaper_pass("Stalled Fork reaper pass", partial(_reconcile_stalled_session_forks, store)),
         # Abandoned staged uploads count against the staging quota.
-        ("Staged upload purge", lambda: _purge_stale_staged_uploads(store)),
+        _reaper_pass("Staged upload purge", partial(_purge_stale_staged_uploads, store)),
     )
-    while True:
-        await asyncio.sleep(interval_seconds)
-        for description, reap in passes:
-            try:
-                await reap()
-            except Exception:
-                logger.warning("%s failed", description, exc_info=True)
+
+
+def _reaper_pass(description: str, operation: Callable[[], Awaitable[None]]) -> Pass:
+    return Pass(
+        operation,
+        deadline_seconds=REAP_PASS_DEADLINE_S,
+        description=description,
+        event=f"agent_{description.lower().replace(' ', '_')}",
+    )
 
 
 async def _reap_expired_attempts(store: Storage, max_attempts: int | None) -> None:

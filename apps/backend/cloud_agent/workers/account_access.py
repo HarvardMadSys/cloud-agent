@@ -6,6 +6,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from cloud_agent.application.owner_termination import (
+    ENFORCEMENT_DEADLINE_S,
     ENFORCEMENT_INTERVAL_S,
     enforce_ended_access,
 )
@@ -21,7 +22,7 @@ async def run_account_access_enforcement(storage: Storage) -> None:
         ENFORCEMENT_INTERVAL_S,
         Pass(
             partial(enforce_ended_access, storage),
-            deadline_seconds=max(ENFORCEMENT_INTERVAL_S, 10.0),
+            deadline_seconds=ENFORCEMENT_DEADLINE_S,
             description="Account access enforcement",
             event="agent_account_access_enforcement",
         ),

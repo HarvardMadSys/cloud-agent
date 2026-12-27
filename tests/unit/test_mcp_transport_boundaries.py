@@ -68,9 +68,8 @@ def _compressed_reply(body: _UnconsumedBody, content_type: str = "application/js
     )
 
 
-def test_sse_bounds_one_event_across_many_short_complete_lines(monkeypatch):
-    monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 100)
-    decoder = sse.SseDecoder()
+def test_sse_bounds_one_event_across_many_short_complete_lines():
+    decoder = sse.SseDecoder(max_event_bytes=100)
     for _ in range(3):
         assert decoder.feed(b"data: " + b"x" * 32 + b"\n") == []
     with pytest.raises(sse.SseTooLarge, match="event is larger"):
@@ -78,32 +77,31 @@ def test_sse_bounds_one_event_across_many_short_complete_lines(monkeypatch):
     assert sum(len(value) for value in decoder._data) == 96
 
 
-def test_sse_counts_fields_and_resets_the_event_bound(monkeypatch):
-    monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
-    decoder = sse.SseDecoder()
+def test_sse_counts_fields_and_resets_the_event_bound():
+    decoder = sse.SseDecoder(max_event_bytes=32)
     decoder.feed(b"id: 1234\nevent: response\n")
     with pytest.raises(sse.SseTooLarge, match="event is larger"):
         decoder.feed(b"data: " + b"x" * 24 + b"\n")
-    decoder = sse.SseDecoder()
+    decoder = sse.SseDecoder(max_event_bytes=32)
     for _ in range(20):
         assert decoder.feed(b"data: 12345678901234567890\n\n")[0].data == "12345678901234567890"
         assert decoder.feed(b": keepalive\n") == []
 
 
-def test_sse_bounds_complete_lines_as_well_as_unfinished_tails(monkeypatch):
-    monkeypatch.setattr(sse, "_MAX_LINE_BYTES", 16)
+def test_sse_bounds_complete_lines_as_well_as_unfinished_tails():
+    decoder = sse.SseDecoder(max_event_bytes=16)
+    assert decoder.feed(b"data: " + b"x" * 9) == []
     with pytest.raises(sse.SseTooLarge, match="line longer"):
-        sse.SseDecoder().feed(b"data: " + b"x" * 17 + b"\n\n")
-    decoder = sse.SseDecoder()
+        decoder.feed(b"x" * 8 + b"\n\n")
+    decoder = sse.SseDecoder(max_event_bytes=16)
     assert decoder.feed(b"data: " + b"x" * 10) == []
     with pytest.raises(sse.SseTooLarge, match="line longer"):
         decoder.feed(b"x" * 10)
 
 
-def test_sse_refuses_a_chunk_larger_than_one_event_even_of_short_events(monkeypatch):
-    monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
+def test_sse_refuses_a_chunk_larger_than_one_event_even_of_short_events():
     with pytest.raises(sse.SseTooLarge, match="chunk is larger"):
-        sse.SseDecoder().feed(b"data: a\n\n" * 4)
+        sse.SseDecoder(max_event_bytes=32).feed(b"data: a\n\n" * 4)
 
 
 @pytest.mark.parametrize("text", ["café", "👩🏽‍💻"])
@@ -213,13 +211,13 @@ async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limi
     if limit == "retry":
         body = b"retry: " + b"9" * 5000 + b"\n"
     elif limit == "complete_line":
-        monkeypatch.setattr(sse, "_MAX_LINE_BYTES", 32)
+        monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
         body = b":" + b"x" * 33 + b"\n"
     elif limit == "stream":
         monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
         body = b": keep-alive\n" * 3
     else:
-        monkeypatch.setattr(sse, "MAX_EVENT_BYTES", 32)
+        monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
         body = b"data: " + b"x" * 32
         if limit == "event":
             body = (b"data: " + b"x" * 16 + b"\n") * 3
