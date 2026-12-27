@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, TypeGuard
 from urllib.parse import urlparse
 
 from cloud_agent_host.bounded_output import pump_process
@@ -509,6 +509,18 @@ def _branch_refs_conflict(left: str, right: str) -> bool:
     return bool(a) and bool(b) and (a == b or b.startswith(f"{a}/") or a.startswith(f"{b}/"))
 
 
+def _can_pin(base_ref: str | None, output_branch: str | None) -> TypeGuard[str]:
+    """Whether ``base_ref`` can be a branch beside the workspace's own, if Git takes the name."""
+    # ``--branch`` takes the name as its next argument, so a leading ``-`` would
+    # be parsed as an option.
+    return (
+        base_ref is not None
+        and base_ref != ""
+        and not base_ref.startswith("-")
+        and (output_branch is None or not _branch_refs_conflict(base_ref, output_branch))
+    )
+
+
 def pin_base_branch(
     workdir: str,
     base_ref: str | None,
@@ -523,11 +535,7 @@ def pin_base_branch(
     skipped: the conversation still has its commit. A name git accepts but
     cannot update fails the checkout, rather than leaving a review with no base.
     """
-    # ``--branch`` takes the name as its next argument, so a leading ``-`` would
-    # be parsed as an option.
-    if not base_ref or base_ref.startswith("-") or not _COMMIT_SHA.fullmatch(commit):
-        return
-    if output_branch is not None and _branch_refs_conflict(base_ref, output_branch):
+    if not _can_pin(base_ref, output_branch) or not _COMMIT_SHA.fullmatch(commit):
         return
     checked = _run_git(["check-ref-format", "--branch", base_ref], cwd=workdir, stop=stop)
     if checked.returncode != 0:
@@ -855,6 +863,12 @@ def import_retained_base(
                 spec,
                 bundle,
                 commit=resolved,
+                base_ref=(
+                    request.base_ref
+                    if request.repo is not None
+                    and _can_pin(request.base_ref, branch_name_for(spec.thread_id))
+                    else None
+                ),
                 env=dict(SANDBOX_GIT_ENV),
             )
     return resolved

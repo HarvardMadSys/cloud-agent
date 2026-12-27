@@ -1196,6 +1196,8 @@ def test_the_commands_a_turn_leaves_in_the_background_outlive_the_turns_after_it
     assert run(CommandsLeft.ALL) == ("reap-leaving-commands", 0, resident, with_server, True)
     assert run(CommandsLeft.EARLIER) == ("reap-leaving-commands", 0, resident, with_server, False)
     assert run(CommandsLeft.NONE) == ("reap-except", 0, with_server)
+    # The cleanup is told of the CLI's own processes there too: none of them is a sign-in.
+    assert manager.reaped_beside == [resident]
     assert supervisor.status("athr_source").resident_state == "live"
 
 

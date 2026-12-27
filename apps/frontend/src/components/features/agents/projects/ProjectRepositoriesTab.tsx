@@ -1,12 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import { IconButton } from '@/components/ui/IconButton';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SearchField } from '@/components/ui/SearchField';
 import { CheckIcon, CloseIcon, GitHubMark, PlusIcon } from '@/components/ui/icons';
 import { moveFocusAmong } from '@/components/ui/listKeys';
@@ -129,8 +128,7 @@ function InlineRepoPicker({
   existingSingleRepos,
   busy,
   reposLoading,
-  reposError,
-  onRetryRepos,
+  reposNotice,
   githubConnected,
   showManageLink,
   onCreateRepository,
@@ -143,8 +141,7 @@ function InlineRepoPicker({
   existingSingleRepos: readonly string[];
   busy: boolean;
   reposLoading: boolean;
-  reposError: string | null;
-  onRetryRepos?: () => void;
+  reposNotice?: ReactNode;
   githubConnected: boolean;
   showManageLink: boolean;
   onCreateRepository?: () => void;
@@ -158,10 +155,13 @@ function InlineRepoPicker({
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!reposLoading && !reposError && githubConnected) {
+    if (!reposLoading && githubConnected) {
       searchRef.current?.focus();
     }
-  }, [reposLoading, reposError, githubConnected]);
+  }, [reposLoading, githubConnected]);
+  useEffect(() => {
+    if (!reposNotice && document.activeElement === document.body) searchRef.current?.focus();
+  }, [reposNotice]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -174,19 +174,6 @@ function InlineRepoPicker({
         <p role="status" className={MENU_EMPTY}>
           {t('common.loading')}
         </p>
-      </div>
-    );
-  }
-
-  if (reposError) {
-    return (
-      <div className="bg-surface p-3">
-        <RetryNotice
-          layout="inline"
-          className={MENU_EMPTY}
-          message={reposError}
-          onRetry={onRetryRepos ?? (() => {})}
-        />
       </div>
     );
   }
@@ -239,7 +226,7 @@ function InlineRepoPicker({
         ) : null}
       </div>
       <div className="max-h-48 overflow-y-auto p-1">
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && !reposNotice ? (
           <p className={`${MENU_EMPTY} !py-3`}>{t('sidebar.noRepositories')}</p>
         ) : (
           filtered.map((repo) => {
@@ -269,6 +256,7 @@ function InlineRepoPicker({
             );
           })
         )}
+        {reposNotice}
       </div>
       <InlineRepoPickerFooter
         githubConnected={githubConnected}
@@ -291,8 +279,7 @@ export function ProjectRepositoriesTab({
   isEdit,
   busy,
   reposLoading = false,
-  reposError = null,
-  onRetryRepos,
+  reposNotice,
   githubConnected = true,
   showManageLink = false,
   onCreateRepository,
@@ -311,8 +298,7 @@ export function ProjectRepositoriesTab({
   isEdit: boolean;
   busy: boolean;
   reposLoading?: boolean;
-  reposError?: string | null;
-  onRetryRepos?: () => void;
+  reposNotice?: ReactNode;
   githubConnected?: boolean;
   showManageLink?: boolean;
   onCreateRepository?: () => void;
@@ -384,8 +370,7 @@ export function ProjectRepositoriesTab({
               existingSingleRepos={existingSingleRepos}
               busy={busy}
               reposLoading={reposLoading}
-              reposError={reposError}
-              onRetryRepos={onRetryRepos}
+              reposNotice={reposNotice}
               githubConnected={githubConnected}
               showManageLink={showManageLink}
               onCreateRepository={onCreateRepository}

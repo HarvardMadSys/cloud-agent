@@ -36,6 +36,7 @@ import { subscriptionSignInZhCN } from './subscriptionSignIn.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { contextRequestZhCN } from './contextRequest.zh-CN';
 import { commandExecutionsZhCN } from './commandExecutions.zh-CN';
+import { sandboxIncidentsZhCN } from './sandboxIncidents.zh-CN';
 import { contextParityZhCN } from './contextParity.zh-CN';
 import { contextDashboardZhCN } from './contextDashboard.zh-CN';
 import { contextMeterZhCN } from './contextMeter.zh-CN';
@@ -49,12 +50,14 @@ import { turnNavigationZhCN } from './turnNavigation.zh-CN';
 import { conversationZhCN } from './conversation.zh-CN';
 import { newTaskZhCN } from './newTask.zh-CN';
 import { projectsZhCN } from './projects.zh-CN';
+import { sourceControlNoticeZhCN } from './sourceControlNotice.zh-CN';
 import { repositoryCreateZhCN } from './repositoryCreate.zh-CN';
 import { temporaryWorkspaceZhCN } from './temporaryWorkspace.zh-CN';
 import { composerCommandsZhCN } from './composerCommands.zh-CN';
 import { pluginsZhCN } from './plugins.zh-CN';
 import { skillsZhCN } from './skills.zh-CN';
 import { skillLibraryZhCN } from './skillLibrary.zh-CN';
+import { forkBlockedZhCN } from './forkBlocked.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 import { firstRunZhCN } from './firstRun.zh-CN';
@@ -116,6 +119,7 @@ export const zhCNCore = {
   ...modelSelectionZhCN,
   ...contextRequestZhCN,
   ...commandExecutionsZhCN,
+  ...sandboxIncidentsZhCN,
   ...contextParityZhCN,
   ...contextDashboardZhCN,
   ...contextMeterZhCN,
@@ -129,12 +133,14 @@ export const zhCNCore = {
   ...conversationZhCN,
   ...newTaskZhCN,
   ...projectsZhCN,
+  ...sourceControlNoticeZhCN,
   ...repositoryCreateZhCN,
   ...temporaryWorkspaceZhCN,
   ...composerCommandsZhCN,
   ...pluginsZhCN,
   ...skillsZhCN,
   ...skillLibraryZhCN,
+  ...forkBlockedZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,
   ...firstRunZhCN,

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import type { NamedProjectApi } from '@/lib/api/projects';
 import { namedProjectKey, TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { splitRepository, TemporaryMark } from './RepositoryLabel';
@@ -243,8 +244,34 @@ function NamedProjectsSection({
   );
 }
 
+/** Under the repositories: why there are none, and why some may be missing. */
+function ListNotes({
+  query,
+  empty,
+  note,
+}: {
+  query: string;
+  empty: boolean;
+  note: TranslationKey | null;
+}) {
+  const t = useT();
+  const notes = [
+    empty && query ? t('composer.repositoryNoMatch', { query }) : null,
+    empty && !query && !note ? t('composer.repositoryMissing') : null,
+    note && t(note),
+  ];
+  return notes.map((note) =>
+    note ? (
+      <p key={note} className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
+        {note}
+      </p>
+    ) : null,
+  );
+}
+
 export interface RepositoryPanelProps {
   repos: string[];
+  note?: TranslationKey | null;
   namedProjects?: NamedProjectApi[];
   value: string;
   onChange: (repo: string) => void;
@@ -271,6 +298,7 @@ export function RepositoryPanel({
   panel,
   id,
   repos,
+  note = null,
   namedProjects = [],
   value,
   onChange,
@@ -398,13 +426,7 @@ export function RepositoryPanel({
           );
         })}
         {needle ? temporaryRow : null}
-        {nothingToChoose ? (
-          <p className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
-            {needle
-              ? t('composer.repositoryNoMatch', { query: query.trim() })
-              : t('composer.repositoryMissing')}
-          </p>
-        ) : null}
+        <ListNotes query={query.trim()} empty={nothingToChoose} note={note} />
       </div>
       <RepositoryPickerFooter
         disconnected={disconnected}

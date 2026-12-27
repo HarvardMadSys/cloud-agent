@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from cloud_agent_shared.protocol_compat import ANTHROPIC_MESSAGES, RESPONSES
-from cloud_agent_shared.protocol_compat.refusals import full_context
+from cloud_agent_shared.protocol_compat.refusals import full_context, takes_no_images
 from cloud_agent_shared.protocol_compat.stream import ClientStream
 
 
@@ -311,3 +311,83 @@ def test_a_full_context_said_inside_the_stream_reaches_the_client(client):
         assert "prompt is too long: 130504 tokens > 128000 maximum" in said
         assert '"type": "invalid_request_error"' in said
     assert "reduce the length" not in said
+
+
+_TEXT_ONLY = {
+    "openai": "Invalid content type. image_url is only supported by certain models.",
+    "deepseek": "Failed to deserialize the JSON body into the target type: messages[4]: unknown "
+    "variant `image_url`, expected `text` at line 1 column 2035",
+    "openrouter": "No endpoints found that support image input",
+    "vllm": "qwen3-8b is not a multimodal model",
+    "vllm-limit": "At most 0 image(s) may be provided in one prompt.",
+    "sglang": "image input is not supported for this model",
+    "llama.cpp": "image input is not supported - hint: if this is unexpected, you may need to "
+    "provide the mmproj",
+    "mistral": "Image input is not enabled for this model",
+    "groq": "'messages.2' : for 'role:user' the following must be satisfied[('messages.2.content' "
+    ": value must be a string)]",
+    "content-type": "Content type 'image_url' is not supported by this model",
+    "does-not-support": "The model `m` does not support image inputs.",
+    "gateway": "Only 'text' content type is supported.",
+    "litellm": "litellm.BadRequestError: OpenAIException - glm-4.6 does not support images",
+    "bare": "Images are not supported",
+    "two-sentences": "This model doesn't support image input. Remove the image and try again.",
+    "chinese": "该模型不支持图片",
+}
+
+
+@pytest.mark.parametrize("name", _TEXT_ONLY)
+def test_a_model_that_reads_no_images_is_recognized(name):
+    assert takes_no_images(json.dumps(_openai(_TEXT_ONLY[name])).encode())
+    assert takes_no_images(json.dumps({"error": _TEXT_ONLY[name]}).encode())
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Invalid value for 'temperature': must be at most 2.",
+        "This model does not support image format image/webp.",
+        "Unsupported image format. Images must be PNG or JPEG.",
+        "The model does not support image URLs, please send base64 data.",
+        "At most 1 image(s) may be provided in one request.",
+        "Invalid request: prepare image failed: failed to decode image",
+        "The image data you provided does not represent a valid image.",
+        "messages.4: image exceeds 5 MB maximum",
+        "Your request was rejected by the safety system. The image may be against our policy.",
+        "Cannot process image at index 0.",
+        "cannot read image: invalid data",
+        "The model cannot read image: invalid data",
+        "The model cannot process image at index 0",
+        "The model cannot process image",
+        "The model cannot read image - invalid data",
+        "This model does not support images larger than 5 MB",
+        "Image inputs are not supported for batch requests",
+        "Animated images are not supported",
+        "CMYK images are not supported",
+        "Failed to process image: image content is not supported",
+        "GIF: images are not supported",
+        "image/webp - image is not supported",
+        "Invalid image data: image data is not supported",
+        "Remote images are not supported",
+        "Image inputs are not supported in JSON mode",
+        "JSON mode: image inputs are not supported",
+        "When tools are used, this model does not support images.",
+        "Tool calling with image inputs is not supported",
+        "This model does not support image detail 'original'",
+        "Images are not supported in the system message",
+        "'messages.0' : for 'role:system' the following must be satisfied[('messages.0.content' : "
+        "value must be a string)]",
+        "At most 10 image(s) may be provided in one prompt.",
+        "This model does not support tools.",
+        "tool_choice is not supported for this model",
+        "This model's maximum context length is 65536 tokens. However, your messages resulted in "
+        "70211 tokens.",
+    ],
+)
+def test_another_refusal_does_not_make_a_model_text_only(message):
+    assert not takes_no_images(json.dumps(_openai(message)).encode())
+
+
+@pytest.mark.parametrize("body", [b"", b"image input is not supported", b"[]", b"{}", b"null"])
+def test_only_an_error_object_says_that_a_model_reads_no_images(body):
+    assert not takes_no_images(body)

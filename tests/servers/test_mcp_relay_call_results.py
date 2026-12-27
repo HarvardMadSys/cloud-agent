@@ -316,7 +316,7 @@ async def test_an_answer_of_too_many_values_still_says_the_tool_ran(client, stor
         pytest.param(
             True,
             MAX_RESPONSE_BYTES,
-            "this server sent more data than the platform will read for one request",
+            "the server sent an oversized SSE event",
             id="event",
         ),
     ],

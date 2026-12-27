@@ -52,7 +52,7 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.runtime_catalog import CODEX, PI
+from cloud_agent_shared.runtime_catalog import CODEX, KILO, OPENCODE, PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -342,9 +342,10 @@ def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refuse
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
 
 
-#: The CLIs that compact a chat by the size they are told, and assume one for a model they do
-#: not know: 128,000 tokens in pi and 272,000 in Codex.
-_TOLD_CONTEXT_LENGTH = frozenset({PI.name, CODEX.name})
+#: The CLIs told the size. pi and Codex compact a chat by it, and assume one for a model they
+#: do not know: 128,000 tokens in pi and 272,000 in Codex. For OpenCode and Kilo it settles how
+#: long an answer to ask for, and Kilo also plans the summary of a full chat by it.
+_TOLD_CONTEXT_LENGTH = frozenset({PI.name, CODEX.name, OPENCODE.name, KILO.name})
 
 
 async def _context_length(
@@ -439,6 +440,10 @@ async def connection_residency_credential(
     return access
 
 
+class ResidencyGone(Exception):
+    """The new residency was released before its connection was bound to it."""
+
+
 async def residency_credential(
     store: _TurnResidencyStorage,
     *,
@@ -452,16 +457,24 @@ async def residency_credential(
     The host matches both to its claim, since either may have changed while the turn was
     starting. When the connection cannot serve it, the residency is released before
     anything holds a credential and the turn ends with the reason.
+
+    Raises:
+        ResidencyGone: The residency had already been released, as when its chat was deleted.
+            Whatever released it decides how the turn ends.
     """
     try:
         access = await connection_residency_credential(store, job, row=row)
     except (ModelConnectionUnusable, CredentialCipherError) as exc:
+        released = True
         with contextlib.suppress(Exception):
-            await store.residency.release_residency(
+            released = await store.residency.release_residency(
                 thread_id=str(row["thread_id"]), generation=int(row["generation"]), host=host
             )
         if isinstance(exc, CredentialCipherError):
             raise Unavailable(None, "Model connection keys cannot be read") from None
+        if exc.reason == "changed" and not released:
+            # The binding is refused for this too, and the connection may be unchanged.
+            raise ResidencyGone from None
         await store.attempt_commands.transition(
             job_id=fence["job_id"],
             attempt_id=fence["attempt_id"],

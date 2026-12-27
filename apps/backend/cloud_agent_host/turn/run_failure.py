@@ -7,15 +7,22 @@ cause of any other failure goes to this host's log.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import httpx
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
-from cloud_agent_host.turn.source_preparation import CheckoutTooLarge, RepositoryNotFetched
+from cloud_agent_host.turn.source_preparation import (
+    CheckoutTooLarge,
+    RepositoryNotFetched,
+    SandboxGitError,
+)
 from cloud_agent_shared.errors import SourceRefused
 
 if TYPE_CHECKING:
@@ -27,6 +34,8 @@ logger = get_logger("cloud_agent_host.runner")
 #: ``cloud_agent.domain.turn_failures`` and the web app's ``ownerFailureMessage`` match them.
 SANDBOX_NOT_PREPARED = "sandbox could not be prepared for this message"
 AGENT_NOT_STARTED = "agent could not be started for this message"
+SANDBOX_PROCESSES_FULL = "sandbox has no process left for this message"
+SANDBOX_DISK_FULL = "sandbox has no disk space left for this message"
 SANDBOX_FAILED = "sandbox failed: the response could not be finished"
 UNEXPECTED = "shared live chat failed unexpectedly"
 
@@ -39,6 +48,11 @@ _OWNER_READABLE = (
     SessionLeaseLost,
     SourceRefused,
 )
+#: Errors a command in the sandbox can end in. A checkout on the host's own disk raises others.
+_FROM_SANDBOX = (DriverError, SandboxError, SandboxGitError, SandboxManagerError)
+_NO_DISK_SPACE = re.compile(r"no space left on device|disk quota exceeded", re.IGNORECASE)
+#: Docker writes this before an error of its own, which is about the host's disk.
+_FROM_DOCKER = "error response from daemon"
 #: The most of a hidden cause one log record holds.
 _LOGGED_CAUSE_CHARS = 2000
 
@@ -48,6 +62,21 @@ def owner_text(exc: BaseException) -> str | None:
     if isinstance(exc, SandboxManagerError):
         return exc.message if exc.owner_readable else None
     return str(exc) if isinstance(exc, _OWNER_READABLE) else None
+
+
+def from_sandbox(exc: BaseException) -> bool:
+    """Whether a command in the sandbox may have failed, whose text the owner does not read."""
+    return isinstance(exc, _FROM_SANDBOX) and owner_text(exc) is None
+
+
+def out_of_disk_space(exc: BaseException) -> bool:
+    """Whether a command in the sandbox found a disk full, its own or another."""
+    text = str(exc)
+    return (
+        from_sandbox(exc)
+        and _NO_DISK_SPACE.search(text) is not None
+        and _FROM_DOCKER not in text.lower()
+    )
 
 
 def control_plane_failure(exc: Exception) -> str | None:

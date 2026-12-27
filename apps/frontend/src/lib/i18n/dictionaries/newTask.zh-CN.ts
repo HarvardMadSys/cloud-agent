@@ -40,10 +40,7 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.loadConfigFailed': '无法加载配置',
   'composer.startFailed': '无法启动任务',
 
-  'connect.titleTemporarilyUnavailable': 'GitHub 暂时不可用',
-  'connect.titleRepositories': '给 GitHub App 授权仓库',
-  'connect.bodyRepositories': '选择 agent 可以工作的仓库，个人仓库和组织仓库都可以。',
-  'connect.actionRepositories': '配置仓库权限',
+  'connect.bodyUnreachable': '你的部分仓库可能没有列出。',
+  'connect.stillReading': '仍在读取你的仓库…',
   'connect.leaving': '正在打开 GitHub…',
-  'connect.bodyTemporarilyUnavailable': '请稍后再试。',
 };

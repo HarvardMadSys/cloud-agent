@@ -21,6 +21,8 @@ CREATION_PATIENCE_SECONDS = 600
 BOOT_LIMIT = timedelta(hours=2)
 #: An administrator's server still not ready after ``BOOT_LIMIT``; a retry waits as long again.
 BOOT_TIMEOUT: Final = "boot_timeout"
+#: The result that says since when the provider has shown the server ready without all its nodes.
+UNLISTED_SINCE: Final = "unlisted_since"
 #: How long a deployed Host may take to be reached. Its own checks have passed by then, and it
 #: sends its first heartbeat within a minute of starting.
 HOST_LIMIT = timedelta(minutes=30)

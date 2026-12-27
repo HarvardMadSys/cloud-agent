@@ -257,7 +257,8 @@ class _RetainedTerminalProcess(TerminalProcess):
         script = (
             'attempt=0; while [ ! -r "$1" ]; do '
             'attempt=$((attempt + 1)); test "$attempt" -lt 100 || exit 3; '
-            'sleep 0.05; done; pid=$(cat "$1") || exit 4; '
+            # Builtins only: in a sandbox at its limit of processes the shell can start none.
+            'sleep 0.05; done; read -r pid < "$1" || exit 4; '
             'case "$pid" in ""|*[!0-9]*) exit 2;; esac; '
             # The sandbox image has no /bin/kill; the shell builtin takes a process group.
             f'kill -{signal_name} -"$pid" 2>/dev/null'

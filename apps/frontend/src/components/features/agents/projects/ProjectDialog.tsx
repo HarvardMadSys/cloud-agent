@@ -2,7 +2,7 @@
 
 import '@/lib/i18n/dictionaries/projects';
 
-import { useEffect, useId, useMemo, useState, type RefObject } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -168,8 +168,7 @@ export function ProjectDialog({
   addedRepo,
   onConsumedAddedRepo,
   reposLoading = false,
-  reposError = null,
-  onRetryRepos,
+  reposNotice,
   githubConnected = true,
   showManageLink = false,
   onCreateRepository,
@@ -188,8 +187,7 @@ export function ProjectDialog({
   addedRepo?: string | null;
   onConsumedAddedRepo?: () => void;
   reposLoading?: boolean;
-  reposError?: string | null;
-  onRetryRepos?: () => void;
+  reposNotice?: ReactNode;
   githubConnected?: boolean;
   showManageLink?: boolean;
   onCreateRepository?: () => void;
@@ -344,8 +342,7 @@ export function ProjectDialog({
         isEdit={isEdit}
         busy={busy}
         reposLoading={reposLoading}
-        reposError={reposError}
-        onRetryRepos={onRetryRepos}
+        reposNotice={reposNotice}
         githubConnected={githubConnected}
         showManageLink={showManageLink}
         onCreateRepository={onCreateRepository}

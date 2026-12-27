@@ -20,6 +20,7 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
 from cloud_agent.application.compute_extension import ComputeExtension
+from cloud_agent.application.compute_gone import LOOKS_FOR_GONE, ComputeGone
 from cloud_agent.application.compute_passing_errors import (
     PASSING_ERRORS,
     PASSING_TRIES,
@@ -207,10 +208,24 @@ def _confirms_without_node_list(operation: dict[str, Any], exc: ProviderError) -
     )
 
 
-def _retry_delay(streak: dict[str, Any]) -> float:
-    """The wait before the next try: doubling from the first, up to the cap."""
+def _retry_delay(operation: dict[str, Any], code: str, streak: dict[str, Any]) -> float:
+    """The wait before the next try: doubling from the first, up to the cap.
+
+    A read waits no longer than between two reads of a server whose provider answers. The server
+    takes no new sandbox without a recent read, so a longer wait would keep it closed after the
+    provider has come back. An extension that was sent waits as a read does: it reads first, and
+    no other read of the server runs meanwhile. A provider that limits requests gets the longer
+    waits.
+    """
+    longest = _RETRY_BACKOFF_CAP_SECONDS
+    reads = operation["kind"] == "inspect" or (
+        operation["kind"] == "extend"
+        and bool((operation.get("result") or {}).get("extension_requested"))
+    )
+    if reads and code != "rate_limited":
+        longest = min(longest, compute_config.observation_seconds())
     exponent = min(int(streak["count"]) - 1, 16)
-    return float(min(_RETRY_FIRST_SECONDS * 2**exponent, _RETRY_BACKOFF_CAP_SECONDS))
+    return float(min(_RETRY_FIRST_SECONDS * 2**exponent, longest))
 
 
 class ComputeReconciler:
@@ -227,6 +242,7 @@ class ComputeReconciler:
         self.update_recovery = ComputeUpdateRecovery(self)
         self.rotation = ComputeRotation(self)
         self.release = ComputeRelease(self)
+        self.gone = ComputeGone(self)
         self.acquisition = ComputeAcquisition(self)
         self.retirement = ComputeRetirement(self)
         self.extension = ComputeExtension(self)
@@ -251,11 +267,13 @@ class ComputeReconciler:
             snapshot.allocations, load_control_plane_host_release
         )
         self._ended_tries = 0
+        looked_for = await self.gone.queue_looks(snapshot, now)
         for row in snapshot.allocations:
             if row.get("observed_state") == "terminated":
                 await self._lose_reclaimed_groups(row)
             if row.get("observed_state") in {"terminated", "absent"}:
-                await self._remove_ended(row, now)
+                if row["id"] not in looked_for:
+                    await self._remove_ended(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
             lease_end = _moment(row.get("expires_at"))
@@ -439,10 +457,7 @@ class ComputeReconciler:
             if kind in {"acquire", "import"}:
                 await self.acquisition.acquire(operation, allocation)
             elif kind == "inspect":
-                await self.inspect(operation, allocation)
-                await self.steps.finish(
-                    operation, "succeeded", "observed", "Resource state refreshed."
-                )
+                await self._look(operation, allocation)
             elif kind == "extend":
                 await self.extension.run(operation, allocation)
             elif kind == "retire":
@@ -529,7 +544,7 @@ class ComputeReconciler:
                     # A new count may alert again.
                     **(self.steps.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
                 },
-                retry=_retry_delay(interruptions),
+                retry=_retry_delay(operation, _INTERNAL_ERROR, interruptions),
             )
 
     async def _stop_move(self, operation: dict[str, Any], exc: Exception) -> bool:
@@ -928,6 +943,14 @@ class ComputeReconciler:
             retryable=True,
         )
 
+    async def _look(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
+        """Read the server, or look for one that was taken as gone."""
+        if operation["parameters"].get(LOOKS_FOR_GONE):
+            await self.gone.look(operation, allocation)
+            return
+        await self.inspect(operation, allocation)
+        await self.steps.finish(operation, "succeeded", "observed", "Resource state refreshed.")
+
     async def inspect(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> ResourceObservation:
@@ -1256,7 +1279,7 @@ class ComputeReconciler:
                 # A new run of them may alert again.
                 **(self.steps.untold(operation, code) if tries == 1 else {}),
             },
-            retry=_retry_delay(streak),
+            retry=_retry_delay(operation, code, streak),
         )
         return streak
 
@@ -1305,7 +1328,7 @@ class ComputeReconciler:
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                     "retry_streak": streak,
                 },
-                retry=_retry_delay(streak),
+                retry=_retry_delay(operation, code, streak),
             )
         elif code == "result_unknown":
             await self.steps.finish(
@@ -1341,7 +1364,7 @@ class ComputeReconciler:
             retry: float | None = None
             if streak is not None:
                 busy = code == "capacity_unavailable"
-                retry = _CAPACITY_RECHECK_SECONDS if busy else _retry_delay(streak)
+                retry = _CAPACITY_RECHECK_SECONDS if busy else _retry_delay(operation, code, streak)
                 if operation["kind"] == "extend":
                     retry = retry_before_end(retry, allocation, _now())
             await self.steps.finish(

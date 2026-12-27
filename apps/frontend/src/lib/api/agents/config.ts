@@ -46,7 +46,16 @@ export type AgentConfigApi = Sent<Omit<ApiSchemas['AgentConfigResponse'], 'named
   named_projects?: Sent<ApiSchemas['NamedProjectResponse']>[];
 };
 
-/** `fresh` asks GitHub again instead of reusing the service's minute-old answer. */
-export async function getAgentConfig(options: { fresh?: boolean } = {}): Promise<AgentConfigApi> {
-  return requestJson(`/v1/agent/config${options.fresh ? '?fresh=true' : ''}`);
+export interface AgentConfigRead {
+  /** Ask GitHub again instead of reusing the service's minute-old answer. */
+  fresh?: boolean;
+  /** Ask GitHub again if it has just failed. That failure answers for half a minute otherwise. */
+  retry?: boolean;
+}
+
+export async function getAgentConfig({
+  fresh,
+  retry,
+}: AgentConfigRead = {}): Promise<AgentConfigApi> {
+  return requestJson(`/v1/agent/config${fresh ? '?fresh=true' : retry ? '?retry=true' : ''}`);
 }

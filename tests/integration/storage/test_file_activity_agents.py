@@ -9,8 +9,9 @@ from typing import Any
 import pytest
 from tests.integration.storage.test_file_activity_queries import _view, events, result
 from tests.support.file_activity import conversation
+from tests.unit.test_acp_session import _MODEL, _AcpProcess, _answer, _opened, _session, _update
 
-from cloud_agent_host.runtimes.acp.session import _tool_result, _tool_use
+from cloud_agent_host.drivers import TurnInput
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -55,24 +56,32 @@ _FILES: dict[str, dict[str, Counts]] = {
 }
 
 
-def _stored(agent: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def _told(tmp_path: Path, *lines: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The rows of an ACP agent's calls, from the updates it sent in a turn."""
+    process = _AcpProcess(*_opened(), *lines, _answer("prompt-3", {"stopReason": "end_turn"}))
+    session, _ = _session(process, tmp_path)
+    turn = session.start_turn(TurnInput(prompt="go", model=_MODEL))
+    told = [(event.event_type, event.payload) for event in turn.iter_events()]
+    return [row for row in told if row[0] in {"tool_use", "tool_result"}]
+
+
+def _stored(agent: dict[str, Any], tmp_path: Path) -> list[tuple[str, dict[str, Any]]]:
     """The agent's calls, each followed by its result."""
     rows: list[tuple[str, dict[str, Any]]] = []
     for kind, payload in agent.get("events", ()):
         rows.append((kind, payload))
         if kind == "tool_use":
             rows.append(result(payload["id"]))
-    for update in agent.get("updates", ()):
-        use = _tool_use(update, "")
-        done = _tool_result(update, use.payload["name"], "")
-        rows += [(use.event_type, use.payload), (done.event_type, done.payload)]
-    return rows
+    updates = agent.get("updates", ())
+    return rows + _told(tmp_path, *(_update("tool_call", **update) for update in updates))
 
 
 @pytest.mark.parametrize("agent", list(_AGENTS))
-async def test_the_files_an_agents_own_calls_name_are_listed(ledger_db, ledger_store, agent):
+async def test_the_files_an_agents_own_calls_name_are_listed(
+    ledger_db, ledger_store, agent, tmp_path
+):
     [job] = await conversation(ledger_db, ledger_store, "fa_agent")
-    await events(ledger_db, job, _stored(_AGENTS[agent]))
+    await events(ledger_db, job, _stored(_AGENTS[agent], tmp_path))
 
     view = await _view(ledger_store, job)
 
@@ -89,7 +98,9 @@ async def test_the_files_an_agents_own_calls_name_are_listed(ledger_db, ledger_s
     assert view.totals.unknown_path_operations == 0
 
 
-async def test_a_file_an_acp_agent_names_only_with_the_result_is_listed(ledger_db, ledger_store):
+async def test_a_file_an_acp_agent_names_only_with_the_result_is_listed(
+    ledger_db, ledger_store, tmp_path
+):
     """A call may be announced before the agent knows which file it works on."""
     [job] = await conversation(ledger_db, ledger_store, "fa_acp_late")
     announced = {"toolCallId": "t1", "title": "Edit", "kind": "edit", "status": "pending"}
@@ -98,8 +109,8 @@ async def test_a_file_an_acp_agent_names_only_with_the_result_is_listed(ledger_d
         "status": "completed",
         "content": [{"type": "diff", "path": "/workspace/app.py", "newText": "b\n"}],
     }
-    use, done = _tool_use(announced, ""), _tool_result(finished, "Edit", "")
-    await events(ledger_db, job, [(use.event_type, use.payload), (done.event_type, done.payload)])
+    lines = [_update("tool_call", **announced), _update("tool_call_update", **finished)]
+    await events(ledger_db, job, _told(tmp_path, *lines))
 
     view = await _view(ledger_store, job)
 

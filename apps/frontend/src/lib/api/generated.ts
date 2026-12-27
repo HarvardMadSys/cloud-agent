@@ -375,7 +375,7 @@ export interface ApiSchemas {
   AdminRunFailure: {
     /** The exit code the message names, for an agent or setup exit. */
     exit_code?: number | null;
-    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'sandbox_not_prepared' | 'agent_not_started' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
+    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'sandbox_not_prepared' | 'sandbox_processes_full' | 'sandbox_disk_full' | 'agent_not_started' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
   };
   /** A stable creation-time window and a keyset page within it. */
   AdminRunList: {
@@ -817,6 +817,8 @@ export interface ApiSchemas {
     github_install_url?: string | null;
     github_load_status: 'unconfigured' | 'unavailable' | 'ready';
     goal_limits?: ApiSchemas['GoalLimits'];
+    /** Runtimes that can work toward a goal; a goal on any other is refused. */
+    goal_runtimes?: string[];
     /** Whether `/v1/agent/model-connections/kept-models` may have models to add. */
     kept_models?: boolean;
     /** Runtimes whose owner sign-in this deployment keeps across chats. */
@@ -839,6 +841,10 @@ export interface ApiSchemas {
     provided_sources?: ApiSchemas['ProvidedModelSource'][];
     /** Repositories this deployment is entitled to work on. Empty means none. */
     repos?: string[];
+    /** Whether GitHub could not be asked for all of the connected user's repositories, so that one missing from `repos` may still be theirs. */
+    repos_incomplete?: boolean;
+    /** Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more. */
+    repos_reading?: boolean;
     /** Effort levels each runtime can express. */
     runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
@@ -3121,6 +3127,7 @@ export interface ApiSchemas {
     added: number;
     added_unknown_files: number;
     files: number;
+    incomplete_changes: number;
     removed: number;
     removed_unknown_files: number;
     search_unknown_scope: number;
@@ -5287,10 +5294,12 @@ export interface ApiSchemas {
     connect_url?: string | null;
     connected: boolean;
     error?: string | null;
+    error_code?: 'unreachable' | 'reconnect' | null;
     load_status: 'unconfigured' | 'unavailable' | 'ready';
     manage_url?: string | null;
     provider: 'github' | 'gitlab';
     repositories?: ApiSchemas['SourceControlRepository'][];
+    repositories_reading?: boolean;
   };
   /** A provider-attested repository safe to render in the UI. */
   SourceControlRepository: {
@@ -6165,6 +6174,7 @@ export interface ApiSchemas {
     context_status: 'new' | 'live' | 'restored';
     idle_timeout_seconds?: number;
     native_session_id?: string | null;
+    prompt_lost?: boolean;
     repository_bases?: Record<string, unknown> | null;
     residency_generation: number;
     sandbox_generation: number;

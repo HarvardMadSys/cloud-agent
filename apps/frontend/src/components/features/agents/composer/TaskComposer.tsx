@@ -24,6 +24,7 @@ import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
+import { takesGoals } from '../goal/takesGoals';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
@@ -40,8 +41,8 @@ import { NewTaskNotices } from './NewTaskNotices';
 import { NewTaskPrompt } from './NewTaskPrompt';
 import { NewTaskStatus } from './NewTaskStatus';
 import { NimboOnBox } from './nimbo/NimboOnBox';
-import { SourceControlNotice } from './SourceControlNotice';
-import { selectableRepos } from './repositoryChoice';
+import { DeferredSourceControlNotice } from './DeferredSourceControlNotice';
+import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
@@ -242,8 +243,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // The config is the account's last answer, and the read that confirms it is on its way.
   const [provisional, setProvisional] = useState(false);
-  const repository = useRepositoryChoice(draft?.repo, config, provisional, initialRepo);
-  const { repo, setRepo } = repository;
+  const repository = useRepositoryChoice(draft, config, provisional, initialRepo);
+  const { repo, setRepo, settleRepo } = repository;
   const temporary = repo === TEMPORARY_WORKSPACE;
   const selectedProjectId = namedProjectId(repo);
   const { namedProjects } = useNamedProjects(userId, config);
@@ -299,6 +300,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     JSON.stringify({
       task,
       repo: where,
+      repoLost: (!where && repository.asked) || undefined,
       ...modes.draftFields,
       runtime,
       ...draftFields,
@@ -314,6 +316,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     config,
     provisional,
     chosen: repository.chosen,
+    asked: repository.asked,
     draft,
     setRuntime,
     setRepo: repository.applyRepo,
@@ -326,19 +329,18 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     if (draft) forgetComposerDraft(userId);
   }, [draft, userId]);
 
-  const { applyConfig, locked, loading, configRefreshing, refreshConfig } = useNewTaskConfig({
-    config,
-    setConfig,
-    setProvisional,
-    taskBox,
-    adoptModels: composerModel.adoptModels,
-    configRead: firstRun.configRead,
-    setRepo,
-    setRuntime,
-    setError,
-    t,
-    userId,
-  });
+  const { applyConfig, locked, loading, loadError, configRefreshing, refreshConfig } =
+    useNewTaskConfig({
+      config,
+      setConfig,
+      setProvisional,
+      taskBox,
+      adoptModels: composerModel.adoptModels,
+      configRead: firstRun.configRead,
+      settleRepo,
+      setRuntime,
+      userId,
+    });
 
   // A switch to a pair without the chosen level puts it back on Auto.
   const effortChoice = useOfferedEffort(
@@ -395,13 +397,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setHint: setGoalHint,
     onApply: send.applyGoalObjective,
     onError: setError,
+    goals: takesGoals(config, runtime),
     onContext: contextCommand.open,
   });
 
+  const { needs, note } = sourceControlState(config);
   const disconnected = config?.github_connected === false;
   const canConnect = Boolean(config?.github_install_url) && !locked;
-  // Connected, but the App has been given no repository yet.
-  const noRepositories = config?.github_connected === true && config.repos.length === 0;
   const { busy, missingRepository, canRun } = runReadiness({
     config,
     repo,
@@ -442,15 +444,15 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setUnavailableRepo(null);
   }
 
-  /** Read the repository list again, for a repository just given to the App. */
+  /**
+   * Read the repository list again, for a repository just given to the App. A list that GitHub has
+   * yet to complete is asked for as it is: `fresh` would begin it again.
+   */
   async function refreshRepositories() {
-    const cfg = await refreshConfig({ fresh: true });
-    if (cfg) {
-      setError(null);
-      if (unavailableRepo && cfg.repos.includes(unavailableRepo)) {
-        setRepo(unavailableRepo);
-        setUnavailableRepo(null);
-      }
+    const cfg = await refreshConfig(note ? { retry: true } : { fresh: true });
+    if (cfg && unavailableRepo && cfg.repos.includes(unavailableRepo)) {
+      setRepo(unavailableRepo);
+      setUnavailableRepo(null);
     }
   }
 
@@ -480,13 +482,15 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
       <ComposerModeNotices config={config} modes={modes} />
 
-      <SourceControlNotice
-        locked={locked}
-        noRepositories={noRepositories}
+      <DeferredSourceControlNotice
+        needs={needs}
         leaving={leaving}
         submitting={submitting}
         goToGitHub={goToGitHub}
         setCreateRepositoryOpen={setCreateRepositoryOpen}
+        taskBox={taskBox}
+        onRetry={() => void runRefresh(refreshRepositories)}
+        retrying={refreshing}
       />
 
       <div
@@ -494,13 +498,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         aria-disabled={locked || undefined}
         {...drop.handlers}
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
-        className={`${taskBoxClass(still)} ${drop.className} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`${taskBoxClass(still)} ${drop.className} ${needs ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         {/* Before the prompt, where the caret starts: Tab goes on to the task's own controls. */}
         <NimboOnBox
           account={userId}
           locked={locked}
-          noRepositories={noRepositories}
+          noRepositories={Boolean(needs)}
           config={config}
           modes={modes}
           taskBox={taskBox}
@@ -596,6 +600,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                   <RepositoryPicker
                     repos={selectableRepos(config)}
                     namedProjects={namedProjects}
+                    note={note}
                     value={repo}
                     onChange={chooseRepository}
                     open={repoPickerOpen}
@@ -716,6 +721,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         unavailableHint={composerModel.unavailableHint}
         unavailableRepo={unavailableRepo}
         disconnected={disconnected}
+        loadError={loadError}
         error={error}
         config={config}
         refreshing={refreshing}

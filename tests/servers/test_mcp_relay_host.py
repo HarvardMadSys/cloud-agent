@@ -215,8 +215,21 @@ class FakeStore(AllCapabilities):
             "user_id": _OWNER,
             "job_id": job_id,
             "thread_id": _THREAD,
-            "mcp_bindings": [dict(binding) for binding in self.bindings],
+            "mcp_bindings": [self._joined(binding) for binding in self.bindings],
             "model": "glm-5.1",
+        }
+
+    def _joined(self, binding: dict[str, Any]) -> dict[str, Any]:
+        """The binding with the columns that the query reads from its connection."""
+        connection = self.connections.get(int(binding["connection_id"]), {})
+        return {
+            **binding,
+            "connection_enabled": connection.get("enabled", True),
+            "connection_status": connection.get("status"),
+            "deleted_at": binding.get("deleted_at") or connection.get("deleted_at"),
+            "connection_config_revision": connection.get("config_revision"),
+            "connection_authorization_epoch": connection.get("authorization_epoch"),
+            "connection_credential_version": connection.get("credential_version"),
         }
 
     async def get_mcp_connection(
@@ -271,7 +284,11 @@ class StubHost:
         self.prompts: list[dict[str, Any]] = []
         self.result = ToolResult(content=(ContentBlock(type="text", text="upstream says hi"),))
 
-    async def open(self, connection: Any, *, secret: str | None, key: Any) -> Session:
+    async def open(
+        self, connection: Any, *, secret: str | None, key: Any, still_in_force: Any = None
+    ) -> Session:
+        if still_in_force is not None:
+            await still_in_force()
         self.opened.append({"connection": connection, "secret": secret, "key": key})
         return Session(
             key=key,

@@ -135,6 +135,17 @@ say otherwise. When Muse Code answers that the process has not loaded the
 session or cannot write it, the process is replaced and the next message resumes
 the session in a new one.
 
+Grok Build repeats a failed model request up to 50 times, which takes 23 minutes
+while the vendor is down. The host reports each repeat as `api_retry`. Once the
+vendor has failed the main agent for five minutes without any progress, the host
+cancels the prompt and fails the turn with the vendor's reason. The session is
+kept. If the prompt was answered and Grok only took up a subagent's result, the
+turn ends with that answer. The requests of a subagent have no such limit, since
+the cancel would also end what the main agent does meanwhile. Grok gives up on
+them by itself. Muse Code and Antigravity also repeat
+requests but do not report it, and they have no such limit: silence can also be a
+long command.
+
 When one of these agents refuses to resume a session, the chat loses its context
 only if the agent says that it has no such session. Any other refusal, such as
 files that cannot be read now, fails the turn, and the next message tries again.

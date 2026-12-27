@@ -32,6 +32,7 @@ from tests.external.test_agent_mcp_end_to_end import (
     _Recorder,
     _rotate_residency,
     _seed,
+    _tool_params,
 )
 from tests.support.claude_cli import sse
 from tests.support.db import db_config
@@ -705,7 +706,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         calls = [call for call in upstream.mcp_calls if call["method"] == "tools/call"]
         assert len(calls) == expected_calls, (calls, upstream.tool_results)
         assert all(
-            call["params"] == {"name": tool_name, "arguments": {"number": 7}} for call in calls
+            _tool_params(call) == {"name": tool_name, "arguments": {"number": 7}} for call in calls
         )
         assert _TOOL_TEXT in " ".join(upstream.tool_results)
         assert _RESOURCE_TEXT in " ".join(upstream.tool_results)

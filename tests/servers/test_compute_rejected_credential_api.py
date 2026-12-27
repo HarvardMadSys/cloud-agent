@@ -195,3 +195,28 @@ async def test_a_server_on_a_rejected_account_is_neither_extended_nor_moved(comp
         assert refused.status_code == 422, refused.text
         assert refused.json()["detail"]["code"] == "connection_rejected"
     assert {row["kind"] for row in repo.operations.values()} == {"acquire"}
+
+
+async def test_the_stored_secret_changes_only_with_another_secret(compute_api):
+    """It says which credential a server was seen with, whatever else of the account changed."""
+    client, repo, _ = compute_api
+    connection_id = await connection(client)
+
+    async def save(**body) -> str:
+        """The stored secret after saving that."""
+        response = await client.patch(
+            f"/admin/agent/compute-connections/{connection_id}",
+            headers=ADMIN,
+            json={"expected_revision": repo.connections[connection_id]["revision"], **body},
+        )
+        assert response.status_code == 200, response.text
+        return repo.connections[connection_id]["secret_ciphertext"]
+
+    first = repo.connections[connection_id]["secret_ciphertext"]
+    replaced = await save(secret="another-token")
+    assert replaced != first
+    assert await save(name="Renamed") == replaced
+    assert await save(secret="another-token") == replaced
+    # One that cannot be decrypted any more can still be replaced.
+    repo.connections[connection_id]["secret_ciphertext"] = "unreadable"
+    assert await save(secret="another-token") != "unreadable"

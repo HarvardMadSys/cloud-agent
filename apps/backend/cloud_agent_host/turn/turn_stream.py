@@ -20,6 +20,7 @@ from cloud_agent_host.sandbox_manager_client import (
 )
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -82,6 +83,15 @@ class _TurnOutcome(NamedTuple):
             and self.native_boundary
             and isinstance(self.result_frame, dict)
             and self.result_frame.get("status") == "failed"
+        )
+
+    @property
+    def prompt_lost(self) -> bool:
+        """Whether the CLI's history has no turn for this one, which therefore takes no number."""
+        return (
+            self.exit_code != 0
+            and isinstance(self.result_frame, dict)
+            and self.result_frame.get("prompt_lost") is True
         )
 
     @property
@@ -349,7 +359,12 @@ class _TurnRelay:
             self._control.flush()
         if self._agent_error:
             error = self._control.redactor.head(self._agent_error, 900)
-            prefix = "" if error.startswith(SERVER_FAILED_PREFIX) else "agent reported an error: "
+            # The first is the host's own words, and so is one that asks for a sign-in. Admin tells
+            # both kinds apart from the errors of an agent by how the message begins.
+            hosts_own = error.startswith(SERVER_FAILED_PREFIX) or error.endswith(
+                f"({SIGN_IN_REQUIRED})"
+            )
+            prefix = "" if hosts_own else "agent reported an error: "
             reported = f"{prefix}{error}"
         elif self._sandbox_error:
             reported = self._sandbox_error

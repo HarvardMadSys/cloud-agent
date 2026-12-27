@@ -50,6 +50,8 @@ class Operation(Enum):
     STOP = "stop"
     #: Stop the group because it is idle.
     IDLE_STOP = "idle_stop"
+    #: Stop the group because its sandbox has no process left, whatever its terminals run.
+    FULL_STOP = "full_stop"
     #: Take the group's stop for a final archive retry, under the caller's own lifecycle check.
     TAKE_STOP = "take_stop"
     #: Take the group's stop for the shutdown's final archive retry, which holds no check.
@@ -84,6 +86,8 @@ class Blocker(Enum):
     NOT_RUNNING = "not_running"
     #: An operation or holder keeps the group from being quiescent.
     NOT_QUIESCENT = "not_quiescent"
+    #: A member's activation, its turn or a workspace operation is using the group.
+    WORKING = "working"
     #: A workspace operation or terminal is open on the group.
     OPEN_MUTATIONS = "open_mutations"
 
@@ -214,6 +218,10 @@ ADMISSION: Final[dict[Operation, tuple[Refusal, ...]]] = {
         *_STOP,
         _busy(Blocker.NOT_QUIESCENT, message="shared sandbox group still has active members"),
     ),
+    Operation.FULL_STOP: (
+        *_STOP,
+        _busy(Blocker.WORKING, message="shared sandbox group still has active members"),
+    ),
     Operation.TAKE_STOP: _TAKE_STOP,
     Operation.SHUTDOWN_TAKE_STOP: (
         *_STOP,
@@ -254,6 +262,7 @@ _HOLDS: Final[dict[Blocker, _Holds]] = {
     Blocker.ARCHIVE_REQUEST: lambda life, _: life.group.life.archive_request_id is not None,
     Blocker.NOT_RUNNING: lambda life, _: not life.group.inspection.running,
     Blocker.NOT_QUIESCENT: lambda life, allow: not life.is_quiescent(allow_lifecycle_check=allow),
+    Blocker.WORKING: lambda life, _: life.is_working(),
     Blocker.OPEN_MUTATIONS: lambda life, _: bool(
         life.group.operation_tokens or life.group.terminal_tokens
     ),
@@ -269,6 +278,13 @@ class GroupLifecycle:
 
     group: _Group
 
+    def is_working(self) -> bool:
+        """Whether a member's activation, its turn or a workspace operation is using the group."""
+        return bool(self.group.operation_tokens) or any(
+            member.lease_token is not None or member.current_turn is not None
+            for member in self.group.members.values()
+        )
+
     def is_quiescent(self, *, allow_lifecycle_check: bool = False) -> bool:
         """Whether no operation in progress and no holder is using the group."""
         group = self.group
@@ -278,12 +294,8 @@ class GroupLifecycle:
             and life.exclusive is None
             and life.start is None
             and life.stop is None
-            and not group.operation_tokens
             and not group.terminal_tokens
-            and all(
-                member.lease_token is None and member.current_turn is None
-                for member in group.members.values()
-            )
+            and not self.is_working()
         )
 
     def holds(self, blocker: Blocker, *, allow_lifecycle_check: bool = False) -> bool:

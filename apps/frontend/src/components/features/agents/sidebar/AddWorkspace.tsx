@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useT } from '@/components/providers';
+import { PartWaiting } from '@/components/ui/PartWaiting';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
+import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
-import { failure, say, type Message } from '@/lib/i18n/translate';
-import { namedProjectKey } from '@/lib/temporaryWorkspace';
-import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
-import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
+import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 
 export function AddWorkspaceIcon() {
@@ -28,6 +27,49 @@ export function AddWorkspaceIcon() {
   );
 }
 
+type ChoicesProps = ComponentProps<typeof import('./WorkspaceChoices').WorkspaceChoices>;
+
+function LoadingChoices({
+  trigger,
+  onClose,
+  waiting,
+}: Pick<ChoicesProps, 'trigger' | 'onClose'> & { waiting: Waiting }) {
+  const t = useT();
+  const panel = useRef<HTMLDivElement>(null);
+  useDismissOutside(true, [panel, trigger], onClose);
+  useTopLayerEscape(true, onClose, trigger);
+  useEffect(() => panel.current?.focus(), []);
+  return (
+    <div
+      ref={panel}
+      role="dialog"
+      aria-label={t('sidebar.addWorkspace')}
+      tabIndex={-1}
+      className="fixed left-1/2 top-1/2 z-50 w-72 max-w-full -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-3 shadow-lg"
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        if (
+          event.shiftKey
+            ? event.target !== panel.current
+            : event.target === panel.current && waiting.retry
+        )
+          return;
+        if (event.shiftKey) event.preventDefault();
+        onClose();
+      }}
+    >
+      <PartWaiting {...waiting} />
+    </div>
+  );
+}
+
+const Choices = onDemand<ChoicesProps>(
+  () => import('./WorkspaceChoices').then((module) => module.WorkspaceChoices),
+  ({ trigger, onClose }, waiting) => (
+    <LoadingChoices trigger={trigger} onClose={onClose} waiting={waiting} />
+  ),
+);
+
 /** Add a single-repository or multi-repository project to this account's sidebar. */
 export function AddWorkspace({
   userId,
@@ -41,41 +83,13 @@ export function AddWorkspace({
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
-  const [creatingFor, setCreatingFor] = useState<string | null>(null);
-  const [addedRepo, setAddedRepo] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
-  const [data, setData] = useState<{
-    userId?: string;
-    config?: AgentConfigApi;
-    error?: Message;
-  }>({});
-
+  const [near, setNear] = useState(false);
+  useLoadWhen(near, Choices);
   const open = Boolean(openFor && openFor === userId);
-  const config = data.userId === userId ? data.config : undefined;
-  const error = data.userId === userId ? data.error : undefined;
-
   const close = () => {
     setOpenFor(null);
-    setAddedRepo(null);
     trigger.current?.focus();
   };
-
-  useEffect(() => {
-    if (!open || !userId) return;
-    let cancelled = false;
-    setData({ userId });
-    getAgentConfig()
-      .then((nextConfig) => {
-        if (!cancelled) setData({ userId, config: nextConfig });
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setData({ userId, error: failure(cause, 'composer.loadConfigFailed') });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, userId, retry]);
-
   return (
     <>
       <Tooltip content={t('sidebar.addWorkspace')}>
@@ -87,11 +101,11 @@ export function AddWorkspace({
           aria-expanded={open}
           disabled={!userId}
           className={`${SIDEBAR_ICON_BUTTON} disabled:opacity-50`}
+          onPointerEnter={() => setNear(true)}
+          onFocus={() => setNear(true)}
           onClick={() => {
             if (open) return close();
             if (!userId) return;
-            setAddedRepo(null);
-            setData({ userId });
             setOpenFor(userId);
           }}
         >
@@ -99,36 +113,8 @@ export function AddWorkspace({
         </button>
       </Tooltip>
       {open ? (
-        <DeferredProjectDialog
-          availableRepos={config?.repos ?? []}
-          existingProjectNames={(config?.named_projects ?? []).map((item) => item.name)}
-          existingSingleRepos={existing}
-          addedRepo={addedRepo}
-          onConsumedAddedRepo={() => setAddedRepo(null)}
-          reposLoading={!config && error === undefined}
-          reposError={error !== undefined ? say(t, error) : null}
-          onRetryRepos={() => setRetry((value) => value + 1)}
-          githubConnected={config ? config.github_connected : true}
-          showManageLink
-          onCreateRepository={() => {
-            if (userId) setCreatingFor(userId);
-          }}
-          returnFocus={trigger}
-          onClose={close}
-          onSelectSingleRepo={(repo) => onSelect(repo)}
-          onSaved={(saved) => onSelect(namedProjectKey(saved.id))}
-        />
+        <Choices existing={existing} trigger={trigger} onSelect={onSelect} onClose={close} />
       ) : null}
-      <DeferredCreateRepositoryDialog
-        key={userId}
-        open={Boolean(userId && creatingFor === userId)}
-        onClose={() => setCreatingFor(null)}
-        onAvailable={(repo, freshConfig) => {
-          setData({ userId, config: freshConfig });
-          setCreatingFor(null);
-          setAddedRepo(repo);
-        }}
-      />
     </>
   );
 }

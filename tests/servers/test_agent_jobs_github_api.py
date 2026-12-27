@@ -56,8 +56,10 @@ class _FakeGitHubApp:
         login="octocat",
         pushable=None,
     ):
+        from cloud_agent.source_control.repository_listings import RepositoryListings
         from cloud_agent.source_control.source_control import SourceControlCipher
 
+        self.listings = RepositoryListings()
         self.installations = installations
         self.repos = repos_by_installation
         self.pushable = pushable
@@ -68,6 +70,8 @@ class _FakeGitHubApp:
         self.revoked: list[str] = []
         self.refused_tokens: set[str] = set()
         self.forgotten: list[str] = []
+        #: The installations GitHub does not answer for.
+        self.unreachable: set[int] = set()
         self.cipher = SourceControlCipher("test-source-control-key")
 
     async def exchange_user_code(self, code: str) -> Any:
@@ -88,10 +92,15 @@ class _FakeGitHubApp:
         return {"id": 583231, "login": self.login}
 
     async def writable_repositories_for_user(self, user_token: str, installation_id: int):
-        from cloud_agent.source_control.github_app import UserAuthorizationRevoked
+        from cloud_agent.source_control.github_app import (
+            GitHubAppError,
+            UserAuthorizationRevoked,
+        )
 
         if user_token in self.refused_tokens:
             raise UserAuthorizationRevoked("GitHub refused the user's token")
+        if installation_id in self.unreachable:
+            raise GitHubAppError("could not list repositories (503)", status=503)
         self.listed_with.append(user_token)
         if self.pushable is not None:
             return list(self.pushable.get(installation_id, []))
@@ -1429,3 +1438,176 @@ async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
     [refusal] = newline.json()["detail"]
     assert refusal["loc"] == ["query", "repo"]
     assert asked == ["owner/name"]
+
+
+@pytest.mark.parametrize(
+    ("unreachable", "listed"),
+    [(set(), ["acme/service", "octo/app"]), ({88}, ["acme/service"]), ({77, 88}, [])],
+    ids=["all-answer", "one-does-not", "none-answers"],
+)
+async def test_a_list_that_github_did_not_complete_says_so(
+    store: FakeStorage, monkeypatch, unreachable, listed
+):
+    """Otherwise an outage reads as a connection that covers no repository."""
+    monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
+    monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
+    app_creds = _FakeGitHubApp(
+        installations=[
+            {"installation_id": 77, "account_login": "acme"},
+            {"installation_id": 88, "account_login": "octo"},
+        ],
+        repos_by_installation={77: ["acme/service"], 88: ["octo/app"]},
+    )
+    app = _connectable_app(_store_with_grants(store), app_creds)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await client.post(
+            "/v1/agent/integrations/github/connect",
+            json={"code": "abc123", "state": "test-state-value-123456"},
+        )
+        app_creds.unreachable = unreachable
+        config = (await client.get("/v1/agent/config")).json()
+        integrations = (await client.get("/v1/agent/integrations")).json()
+        # GitHub is back. The failure is still the answer, until its reader asks again.
+        app_creds.unreachable = set()
+        config_after = (await client.get("/v1/agent/config")).json()
+        config_again = (await client.get("/v1/agent/config?retry=true")).json()
+
+    assert config_after["repos"] == listed
+    assert config_after["repos_incomplete"] is bool(unreachable)
+    assert config_again["repos"] == ["acme/service", "octo/app"]
+    assert not config_again["repos_incomplete"]
+    assert config["github_connected"] is True
+    assert config["repos"] == listed
+    assert config["repos_incomplete"] is bool(unreachable)
+    row = integrations["providers"][0]
+    assert row["connected"] is True
+    assert [repo["name"] for repo in row["repositories"]] == listed
+    assert row["error_code"] == ("unreachable" if unreachable else None)
+    assert bool(row["error"]) is bool(unreachable)
+
+
+async def test_a_list_that_github_takes_too_long_over_is_answered_without_the_rest(
+    store: FakeStorage, monkeypatch
+):
+    """New task starts nothing while it waits for this answer, and the listing goes on without it.
+
+    An installation that takes longer than one answer waits is listed by a later one: ended with
+    each answer, its listing would never be whole.
+    """
+    from cloud_agent.api import config as config_api, source_control as source_control_api
+
+    monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
+    monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
+    monkeypatch.setattr(config_api, "_LISTING_WAIT_S", 0.05)
+    monkeypatch.setattr(source_control_api, "_PAGE_LISTING_WAIT_S", 0.05)
+
+    class SlowApp(_FakeGitHubApp):
+        async def writable_repositories_for_user(self, user_token: str, installation_id: int):
+            asked.append(installation_id)
+            await answers.wait()
+            return await super().writable_repositories_for_user(user_token, installation_id)
+
+    asked: list[int] = []
+    answers = asyncio.Event()
+    app_creds = SlowApp(
+        installations=[{"installation_id": 77, "account_login": "acme"}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+    app = _connectable_app(_store_with_grants(store), app_creds)
+    transport = ASGITransport(app=app)
+    async with (
+        asyncio.timeout(20),
+        AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
+        await client.post(
+            "/v1/agent/integrations/github/connect",
+            json={"code": "abc123", "state": "test-state-value-123456"},
+        )
+        for _ in range(2):
+            config = (await client.get("/v1/agent/config")).json()
+            assert (config["github_connected"], config["repos_incomplete"]) == (True, True)
+            assert config["repos_reading"]
+        [github, _] = (await client.get("/v1/agent/integrations")).json()["providers"]
+        assert (github["repositories_reading"], github["error_code"]) == (True, None)
+        # The connect asked too. Every answer since waited for the listing it left running.
+        assert asked == [77]
+
+        answers.set()
+        config = (await client.get("/v1/agent/config")).json()
+    assert (config["repos"], config["repos_incomplete"]) == (["acme/service"], False)
+    assert not config["repos_reading"]
+
+
+async def test_a_stored_token_that_cannot_be_read_asks_for_a_new_connection(
+    store: FakeStorage, monkeypatch
+):
+    """No waiting mends it, so it is not reported as GitHub's outage."""
+    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "lab/shared")
+    monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
+    from cloud_agent.source_control import entitlement
+    from cloud_agent.source_control.source_control import SourceControlError
+
+    app_creds = _FakeGitHubApp(
+        installations=[{"installation_id": 77, "account_login": "acme"}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+    connected = _store_with_grants(store)
+    app = _connectable_app(connected, app_creds)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await client.post(
+            "/v1/agent/integrations/github/connect",
+            json={"code": "abc123", "state": "test-state-value-123456"},
+        )
+
+        async def unreadable(*_: Any, **__: Any) -> None:
+            raise SourceControlError("stored source-control credential could not be decrypted")
+
+        monkeypatch.setattr(entitlement, "user_access_token", unreadable)
+        config = (await client.get("/v1/agent/config")).json()
+        integrations = (await client.get("/v1/agent/integrations")).json()
+        with pytest.raises(entitlement.GitHubReconnectRequired):
+            await entitlement.require_entitled_repo(
+                "acme/service",
+                next(iter(store.grants)),
+                store=connected.source_control,
+                app_credentials=app_creds,
+            )
+
+    assert (config["github_connected"], config["repos_incomplete"]) == (False, False)
+    assert config["repos"] == ["lab/shared"]
+    row = integrations["providers"][0]
+    assert (row["connected"], row["error_code"]) == (True, "reconnect")
+    assert row["connect_url"]
+
+
+async def test_a_token_that_cannot_be_renewed_now_leaves_the_list_incomplete(
+    store: FakeStorage, monkeypatch
+):
+    """The connection stands, but GitHub could not be asked for anything."""
+    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "lab/shared")
+    monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
+    from cloud_agent.source_control import entitlement
+    from cloud_agent.source_control.github_user_token import UserTokenUnavailable
+
+    app_creds = _FakeGitHubApp(
+        installations=[{"installation_id": 77, "account_login": "acme"}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+    app = _connectable_app(_store_with_grants(store), app_creds)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await client.post(
+            "/v1/agent/integrations/github/connect",
+            json={"code": "abc123", "state": "test-state-value-123456"},
+        )
+
+        async def unavailable(*_: Any, **__: Any) -> None:
+            raise UserTokenUnavailable("GitHub did not renew the token")
+
+        monkeypatch.setattr(entitlement, "user_access_token", unavailable)
+        config = (await client.get("/v1/agent/config")).json()
+
+    assert config["github_connected"] is True
+    assert (config["repos"], config["repos_incomplete"]) == (["lab/shared"], True)

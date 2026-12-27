@@ -28,6 +28,7 @@ from cloud_agent_host.archive.checkpoint_retries import (
     MAX_FAILED_BEGINNINGS,
 )
 from cloud_agent_host.archive.sandbox_archive_presigned import S3ArchiveUnreachable
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionInTransition
@@ -44,8 +45,9 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 _FAILED = "sandbox_checkpoint_failed"
-#: How long an owner may wait for a retry to give way, and the retry to end.
-_AT_ONCE_S = 2.0
+#: How long an owner may wait for a retry to give way, and the retry to end. A loaded machine takes
+#: seconds for it, and a retry that nobody ends takes ``_WAIT_S``.
+_AT_ONCE_S = 20.0
 
 
 class _Steps(_FakeDocker):
@@ -170,6 +172,8 @@ class _LeavableUploader(_StorageUploader):
 @pytest.fixture
 def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Machine]:
     monkeypatch.setattr(checkpoint_retry_worker, "CHECKPOINT_RETRY_POLL_S", 0.01)
+    # So that whoever waits for a retry to end by itself waits far longer than ``_AT_ONCE_S``.
+    monkeypatch.setattr(shared_session_state, "CHECKPOINT_RETRY_END_S", _WAIT_S)
     machine = _Machine(tmp_path)
     machine.images = _Steps()
     machine.storage = _Uploads(machine)
@@ -331,7 +335,7 @@ def test_another_chats_stop_never_waits_for_a_running_retry(
     assert machine.state(other) == "uploaded"
     _open_file(host, other)
 
-    assert time.monotonic() - began < _AT_ONCE_S + 1
+    assert time.monotonic() - began < _AT_ONCE_S
     owed = machine.owed(host, owing)
     assert owed is not None and owed.recoveries == 0
     host.supervisor._checkpoints.start()
@@ -394,6 +398,73 @@ def test_a_retry_begins_only_after_the_finals_that_are_queued(machine) -> None:
     host.supervisor._checkpoints.run_due()
     assert machine.owed(host, owing) is None
     assert set(machine.storage.checkpoints) == {spec.sandbox_id for spec in (owing, first, second)}
+
+
+def test_a_retry_that_gives_way_again_and_again_waits_longer_each_time(
+    machine, monkeypatch
+) -> None:
+    """Each try commits and exports the sandbox again, however busy the host is."""
+    (spec,) = machine.groups("chat")
+    machine.owing_checkpoints(spec)
+    host = machine.manager()
+    host.supervisor.reconcile()
+    current = host.controller._current
+    assert current is not None
+
+    def gives_way(*_args: Any, retry: Any, **_kwargs: Any) -> None:
+        retry.abandon()
+        raise SandboxError("the capture was abandoned")
+
+    waits = []
+    with monkeypatch.context() as patch:
+        patch.setattr(current.service, "capture_checkpoint", gives_way)
+        for _ in range(8):
+            host.supervisor._checkpoints.run_due()
+            waits.append(0)
+            while not host.controller.checkpoints_due():
+                host.now[0] += 60
+                waits[-1] += 60
+
+    assert waits == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+    owed = machine.owed(host, spec)
+    assert owed is not None and owed.recoveries == 0
+    host.supervisor._checkpoints.run_due()
+    machine.assert_everything_is_stored(host, spec)
+
+
+@pytest.mark.parametrize("room", ["for both", "for one"])
+def test_a_restore_ends_a_retry_only_when_the_state_disk_has_no_room_for_both(
+    machine, monkeypatch, room: str
+) -> None:
+    """Both spool in the host's state. The disk of the temporary files says nothing of it."""
+    (spec,) = machine.groups("chat")
+    machine.owing_checkpoints(spec)
+    host = machine.manager()
+    host.supervisor.reconcile()
+    current = host.controller._current
+    assert current is not None
+    spool = host.controller._checkpoint_capture.spool_dir()
+    needed = 2 * machine.policy.max_archive_bytes + 10
+    free = needed if room == "for both" else needed - 1
+    gate = CaptureGate(
+        1,
+        spool_budget_bytes=1 << 40,
+        disk=lambda directory: (1, free) if directory == spool else (2, 1 << 40),
+    )
+    monkeypatch.setattr(current.service, "_capture_slots", gate)
+    there = _at_step(machine, "upload", monkeypatch)
+    retry = threading.Thread(target=host.supervisor._checkpoints.run_due)
+    retry.start()
+    assert there.wait(timeout=_WAIT_S)
+
+    slot = gate.acquire(timeout=_WAIT_S, urgent=True, spool_bytes=10, spool_dir=spool)
+
+    assert slot is not None and slot.beside is (room == "for both")
+    machine.storage.open.set()
+    retry.join(timeout=_WAIT_S)
+    assert (machine.owed(host, spec) is None) is (room == "for both")
+    gate.release(slot)
+    host.close()
 
 
 def test_a_try_that_found_the_hosts_slot_taken_is_not_counted(machine) -> None:

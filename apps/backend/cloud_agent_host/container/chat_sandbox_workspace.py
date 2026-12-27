@@ -31,7 +31,13 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_shared.git.branches import branch_name_for
 from cloud_agent_shared.git.source_archive import MAX_UPLOAD_NAME_BYTES, upload_name_too_long
+from cloud_agent_shared.git.temporary_workspace import (
+    TEMPORARY_WORKSPACE_BASE_SHA,
+    TEMPORARY_WORKSPACE_BRANCH,
+    TEMPORARY_WORKSPACE_IGNORES,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -213,6 +219,84 @@ SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 #: Left in ``/uploads`` for the agent when files of the conversation could not be written there.
 SKIPPED_UPLOADS_NOTE = "FILES-NOT-IMPORTED.txt"
+
+
+def _import_base_script() -> str:
+    """Imports the bundle on stdin, whose HEAD is the commit ``$1`` (``$2`` is ``$1^{commit}``).
+
+    A workspace without a repository gets one, with ``$WORKSPACE_BRANCH`` checked out and
+    ``$BASE_BRANCH``, if any, on that commit. It is made beside ``.git`` and moved there whole, so
+    a failed import leaves nothing half made. A repository that Git cannot read is left alone: it
+    may hold the agent's commits. Two chats of one sandbox may run this at the same time.
+    """
+    return f"""set -eu
+expected="$1"; object="$2"; new=
+umask 077
+# What a killed import left. One that still runs is younger: it has five minutes.
+find {ACTIVATION_TMPFS} -maxdepth 1 -name 'base-*.bundle' -mmin +10 -delete \
+  2>/dev/null || true
+bundle=$(mktemp {ACTIVATION_TMPFS}/base-XXXXXX.bundle)
+trap 'rm -rf "$bundle" ${{new:+"$new"}}' EXIT HUP INT TERM
+cat > "$bundle"
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  # Without a target, a link is no repository either.
+  if [ -L .git ] && [ ! -e .git ]; then rm -f .git || true; fi
+  if [ ! -e .git ] || rmdir .git 2>/dev/null; then
+    # Every agent of the sandbox shares it through the group.
+    new=$(mktemp -d "$PWD/.git-new-XXXXXX")
+    umask 007
+    git init --quiet --shared=group "$new"
+    export GIT_DIR="$new/.git" GIT_WORK_TREE="$PWD"
+  fi
+fi
+set -- $(git bundle list-heads "$bundle" HEAD)
+test "$#" -eq 2; test "$1" = "$expected"; test "$2" = HEAD
+git bundle verify "$bundle" >/dev/null
+git bundle unbundle "$bundle" >/dev/null
+git cat-file -e "$object"
+if [ -n "$new" ]; then
+  # The bundle ends where the host's shallow checkout did: Git has to know which commits lack
+  # their parents, or it fails on the history.
+  parents() {{ git cat-file commit "$1" 2>/dev/null | sed -n '/^$/q; s/^parent //p'; }}
+  for commit in "$expected" $(parents "$expected"); do
+    for parent in $(parents "$commit"); do
+      git cat-file -e "$parent" 2>/dev/null || {{ echo "$commit"; break; }}
+    done
+  done | sort -u > "$new/shallow"
+  if [ -s "$new/shallow" ]; then mv "$new/shallow" "$GIT_DIR/shallow"; fi
+  mkdir -p "$GIT_DIR/info"
+  echo '/.git-new-*/' >> "$GIT_DIR/info/exclude"
+  if [ "$expected" = {TEMPORARY_WORKSPACE_BASE_SHA} ]; then
+    printf '%s\\n' {shlex.join(TEMPORARY_WORKSPACE_IGNORES)} >> "$GIT_DIR/info/exclude"
+  fi
+  git symbolic-ref HEAD "refs/heads/$WORKSPACE_BRANCH"
+  git update-ref HEAD "$expected"
+  if [ -n "$BASE_BRANCH" ] && git check-ref-format --branch "$BASE_BRANCH" >/dev/null 2>&1; then
+    git update-ref --no-deref "refs/heads/$BASE_BRANCH" "$expected"
+  fi
+  git read-tree HEAD
+  # A submodule's repository was inside the deleted one. Git reads nothing past the file that
+  # still names it; without that file the submodule counts as not initialised. A file that names
+  # any other place stays.
+  git -c core.quotePath=false ls-files --stage | sed -n 's/^160000 [^\t]*\t//p' |
+    while IFS= read -r path; do
+      if [ -L "$path" ] || [ -L "$path/.git" ] || [ ! -f "$path/.git" ]; then continue; fi
+      target=$(sed -n 's/\\r$//; s/^gitdir: //p' -- "$path/.git" 2>/dev/null) || continue
+      case "$target" in /*) ;; *) target="$PWD/$path/$target" ;; esac
+      target=$(realpath -m -- "$target") || continue
+      case "$target" in "$(pwd -P)"/.git/modules/*) ;; *) continue ;; esac
+      [ -e "$target" ] || rm -f -- "$path/.git" || true
+    done
+  # Now, once, and not in every view. It fails where a file differs, which is the agent's work.
+  git update-index -q --refresh >/dev/null || true
+  if ! mv -T "$GIT_DIR" .git 2>/dev/null; then
+    # Another chat's import was first: its repository is the one both share.
+    unset GIT_DIR GIT_WORK_TREE
+    git bundle unbundle "$bundle" >/dev/null
+    git cat-file -e "$object"
+  fi
+fi
+"""
 
 
 @contextlib.contextmanager
@@ -481,36 +565,39 @@ class WorkspaceFilesMixin(MemberExecMixin):
         bundle: BinaryIO,
         *,
         commit: str,
+        base_ref: str | None = None,
         env: dict[str, str] | None = None,
         workdir: str = CHAT_WORKDIR,
     ) -> None:
         """Import a follow-up's base objects without changing workspace Git state.
 
-        ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay.
+        ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay. Where the
+        agent deleted the repository, a new one takes its place, on that commit and beside the
+        files as they are: no later turn could start without one. It has the branches of a new
+        chat's workspace, ``base_ref`` included.
         """
         if bundle.seek(0, os.SEEK_END) == 0:
             raise ValueError("base bundle must be non-empty")
         bundle.seek(0)
         if not _FULL_OBJECT_ID.fullmatch(commit):
             raise ValueError("base bundle commit must be a full Git object id")
-        script = (
-            'set -eu; expected="$1"; object="$2"; '
-            f"bundle={ACTIVATION_TMPFS}/base.bundle; "
-            "umask 077; trap 'rm -f \"$bundle\"' EXIT HUP INT TERM; "
-            'cat > "$bundle"; '
-            'set -- $(git bundle list-heads "$bundle" HEAD); '
-            'test "$#" -eq 2; test "$1" = "$expected"; test "$2" = HEAD; '
-            'git bundle verify "$bundle" >/dev/null; '
-            'git bundle unbundle "$bundle" >/dev/null; '
-            'git cat-file -e "$object"'
+        branch = (
+            TEMPORARY_WORKSPACE_BRANCH
+            if commit == TEMPORARY_WORKSPACE_BASE_SHA
+            else branch_name_for(spec.thread_id)
         )
         # A partial clone fetches a missing prerequisite through a transport the workspace's own
         # config names (``remote.*.uploadpack``, ``core.sshCommand``). An empty
         # ``GIT_ALLOW_PROTOCOL`` allows none, whatever ``protocol.*.allow`` says.
         result = self.exec_capture(
             spec,
-            ["/bin/sh", "-c", script, "sh", commit, f"{commit}^{{commit}}"],
-            env={**(env or {}), "GIT_ALLOW_PROTOCOL": ""},
+            ["/bin/sh", "-c", _import_base_script(), "sh", commit, f"{commit}^{{commit}}"],
+            env={
+                **(env or {}),
+                "GIT_ALLOW_PROTOCOL": "",
+                "WORKSPACE_BRANCH": branch,
+                "BASE_BRANCH": base_ref or "",
+            },
             workdir=workdir,
             timeout_s=300,
             stdin=bundle,

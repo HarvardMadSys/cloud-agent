@@ -192,6 +192,7 @@ function filesPage(): FileActivityApi {
       added_unknown_files: 0,
       removed_unknown_files: 0,
       unknown_path_operations: 0,
+      incomplete_changes: 0,
       search_unknown_scope: 0,
     },
     filter_counts: { all: 1, read: 0, written: 1, searched: 0, images: 0 },

@@ -979,8 +979,8 @@ msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
 
 #: ../developer/code-structure.md
 msgid ""
-"`stream_deltas`, `stream_redaction`, `bounded_output`, `guest_json`, "
-"`atomic_file`, `logging_utils`"
+"`stream_deltas`, `stream_redaction`, `bounded_output`, "
+"`shortened_record`, `guest_json`, `atomic_file`, `logging_utils`"
 msgstr ""
 
 #: ../developer/code-structure.md

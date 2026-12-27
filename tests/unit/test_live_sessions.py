@@ -7,12 +7,14 @@ import queue
 import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess, pi_answer
 
+from cloud_agent_host.driver_errors import ForkPointTooFar
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     TURN_FAILED,
@@ -38,6 +40,7 @@ from cloud_agent_host.runtimes.codex.session import CodexAppServerSession
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
+from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
@@ -831,6 +834,96 @@ def test_codex_app_server_two_turns_and_prompt_free_fork(tmp_path):
     assert fork["params"]["lastTurnId"] == "turn-a"
     assert fork["params"]["excludeTurns"] is True
     assert all("one" not in json.dumps(line) for line in sent if line is fork)
+
+
+def test_codex_forks_a_chat_whose_turns_do_not_fit_on_one_line(tmp_path):
+    """The answer that holds the turns passed the limit on a line, and lost the last ones."""
+    process, turn = _codex_turn(tmp_path)
+    process.feed.extend(
+        _turn_lines(
+            {
+                "method": "turn/completed",
+                "params": {"turn": {"id": "turn-a", "status": "completed"}},
+            }
+        )
+    )
+    turn.wait()
+    cut = {SHORTENED: True, LISTS_CUT: True}
+
+    def message(turn_id: str, **fields: object) -> dict[str, object]:
+        return {"id": turn_id, "items": [{"type": "userMessage"}], **fields}
+
+    full = {"codexErrorInfo": "contextWindowExceeded"}
+    turns = [message("turn-a", error=full), {"id": "shortening", "items": []}, message("turn-b")]
+    read = {"thread": {"id": "thread-a", "turns": [*turns, {"id": "turn-c", "items": []}]}}
+    fork = turn._session.fork_native
+
+    process.feed = _turn_lines(
+        {"id": "fork-read-near-4", "result": read, **cut},
+        {"id": "fork-near-5", "result": {"thread": {"id": "child"}}},
+    )
+    child = fork(source_session_id="thread-a", operation_id="near", source_native_turn_no=2)
+    assert child == "child"
+    assert json.loads(process.sent[-1])["params"]["lastTurnId"] == "turn-b"
+
+    # The turn that shortened the thread is on another page than the one before it. The second
+    # page is too large for a line as well.
+    pages = [
+        {"id": "fork-list-far-7", "result": {"data": turns[:1], "nextCursor": "more"}},
+        {"id": "fork-list-far-8", "result": {"data": turns[1:2], "nextCursor": "lost"}, **cut},
+        {"id": "fork-list-far-9", "result": {"data": turns[1:], "nextCursor": "last"}},
+        {"id": "fork-list-far-10", "result": {"data": [message("turn-c")], "nextCursor": None}},
+    ]
+    process.feed = _turn_lines(
+        {"id": "fork-read-far-6", "result": read, **cut},
+        *pages,
+        {"id": "fork-far-11", "result": {"thread": {"id": "child"}}},
+    )
+    fork(source_session_id="thread-a", operation_id="far", source_native_turn_no=3)
+    *listed, forked = (json.loads(line)["params"] for line in process.sent[-5:])
+    assert [(page.get("cursor"), page["limit"]) for page in listed] == [
+        (None, 100),
+        ("more", 100),
+        ("more", 50),
+        ("last", 50),
+    ]
+    assert {(page["itemsView"], page["sortDirection"]) for page in listed} == {("summary", "asc")}
+    assert forked["lastTurnId"] == "turn-c"
+
+    process.feed = _turn_lines(
+        {"id": "fork-read-none-12", "result": read, **cut},
+        *(
+            {**page, "id": f"fork-list-none-{number}"}
+            for number, page in enumerate(pages, start=13)
+        ),
+    )
+    with pytest.raises(DriverError, match="4 of 3"):
+        fork(source_session_id="thread-a", operation_id="none", source_native_turn_no=4)
+
+
+def test_codex_gives_a_fork_up_whose_turn_is_not_found_in_time(tmp_path, monkeypatch):
+    """The control plane stops waiting after 180 s, and the listing holds the chat until its end."""
+    process, turn = _codex_turn(tmp_path)
+    ended = {"turn": {"id": "turn-a", "status": "completed"}}
+    process.feed.extend(_turn_lines({"method": "turn/completed", "params": ended}))
+    turn.wait()
+    clock = iter(range(0, 1000, 40))
+    time = SimpleNamespace(monotonic=lambda: float(next(clock)))
+    monkeypatch.setattr("cloud_agent_host.runtimes.codex.session.time", time)
+    read = {"thread": {"id": "thread-a", "turns": []}}
+    page = {"data": [{"id": "turn-a", "items": [{"type": "userMessage"}]}]}
+    process.feed = _turn_lines(
+        {"id": "fork-read-far-4", "result": read, SHORTENED: True, LISTS_CUT: True},
+        *(
+            {"id": f"fork-list-far-{number}", "result": {**page, "nextCursor": f"{number}"}}
+            for number in range(5, 30)
+        ),
+    )
+    with pytest.raises(ForkPointTooFar, match="too long to fork"):
+        turn._session.fork_native(
+            source_session_id="thread-a", operation_id="far", source_native_turn_no=99
+        )
+    assert sum("thread/turns/list" in line for line in process.sent) == 2
 
 
 def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(tmp_path):

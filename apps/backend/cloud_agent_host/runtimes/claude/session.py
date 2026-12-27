@@ -13,7 +13,7 @@ import time
 import uuid
 from collections import deque
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
@@ -39,6 +39,7 @@ from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.observe.tool_windows import hook_settings
 from cloud_agent_host.runtimes import (
     ERROR,
+    LIFECYCLE,
     ClaudeCodeRuntime,
     one_of,
 )
@@ -52,6 +53,8 @@ from cloud_agent_host.runtimes.claude.background import (
 )
 from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
+from cloud_agent_host.shortened_record import SHORTENED
+from cloud_agent_host.subscription_sign_in import refused_sign_in
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -80,6 +83,16 @@ CLAUDE_IDLE_POLL_S = 0.1
 CLAUDE_MODELS_S = 5.0
 #: Claude Code's alias for whichever model it would choose, listed beside that model.
 _DEFAULT_ALIAS = "default"
+
+
+#: How many requests in a row the provider refuses with a 401 before the turn ends: about two
+#: seconds of the CLI's retries.
+KEY_REFUSALS = 3
+#: What the owner reads then.
+KEY_REFUSED_TEXT = (
+    "The model provider refused the connection's API key (HTTP 401). Update the key in "
+    "Settings → Models, then send your message again."
+)
 
 
 #: The lines that only report on the turn: neither the answer nor the end.
@@ -191,6 +204,22 @@ def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInpu
 CLAUDE_STATE_CONFIG_DIR = f"{STATE_MOUNT_TARGET}/claude"
 
 
+def _login_refused(record: dict[str, Any]) -> Literal["over", "refused"] | None:
+    """Whether an answer of Claude's says that its own login was refused (2.1.337), and for good.
+
+    Claude reports every 401 and 403 of its vendor as ``authentication_failed``. A login that the
+    vendor refused to renew has no status; one it could not ask about is sent as it is, and is a
+    401. A 403 is about what the account may do, a region or a proxy, unless Claude names the
+    token. What a tool or an MCP server was refused is that tool's result, never one of these.
+    """
+    if record.get("error") != "authentication_failed":
+        return None
+    status = record.get("api_error_status")
+    if status is None or record.get("api_error") == "token_revoked":
+        return "over"
+    return "refused" if status == 401 else None
+
+
 class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     """One turn on a resident process: borrows the shared stdout, ends as ``claude -p`` would."""
 
@@ -208,7 +237,14 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._stop_missed = False
         self._saw_result = False
         self._error_result = False
+        #: What Claude's last answer says of its own login, when that was refused.
+        self._login_refused: Literal["over", "refused"] | None = None
         self._saw_api_retry = False
+        #: How often in a row the provider refused the current request of an agent with a 401,
+        #: by the agent's id, whether that ended the turn, and whether the owner was told.
+        self._key_refusals: dict[str | None, int] = {}
+        self._key_refused = False
+        self._key_refused_told = False
         #: Whether the line being normalized settles the turn, while ``raw_lines`` pumps it.
         self._result_boundary_settles: bool | None = None
         self._prompt_read = False
@@ -270,12 +306,68 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if record is not None:
             if record.get("type") == "system" and record.get("subtype") == "api_retry":
                 self._saw_api_retry = True
+                self._note_key_refusal(None, record)
+            elif isinstance(retry := record.get("subagent_retry"), dict):
+                self._note_key_refusal(str(retry.get("agent_id")), retry)
+            elif record.get("type") == "assistant":
+                self._key_refusals.clear()
+            if self._key_refused:
+                event = self._refused_key_event(record, event)
+            if record.get("type") == "assistant" and not record.get("parent_tool_use_id"):
+                self._login_refused = _login_refused(record)
             if record.get("type") == "result":
-                self._note_result(failed=event.event_type == ERROR)
-                if self._result_boundary_settles is False:
-                    # The page would otherwise show the run as finishing while it goes on.
-                    event = replace(event, payload={**event.payload, "settles_turn": False})
+                event = self._result_event(event)
         return event
+
+    def _result_event(self, event: HarnessEvent) -> HarnessEvent:
+        """``event`` of a result, with what this turn knows about it."""
+        failed = event.event_type == ERROR
+        self._note_result(failed=failed)
+        if failed and self._login_refused and self._session.on_subscription:
+            kept = self._session._context.keeps_sign_in
+            over = self._login_refused == "over"
+            event = refused_sign_in(event, self._runtime.name, kept=kept, over=over)
+        if self._result_boundary_settles is False:
+            # The page would otherwise show the run as finishing while it goes on.
+            event = replace(event, payload={**event.payload, "settles_turn": False})
+        return event
+
+    def _refused_key_event(self, record: dict[str, Any], event: HarnessEvent) -> HarnessEvent:
+        """``event`` in a turn ended because its key is refused, which Claude reports as stopped."""
+        kind = record.get("type")
+        # The answer to the interrupt settles the turn when only agents were still at work, and a
+        # result may follow it.
+        if kind == "result" or self._result_boundary_settles:
+            if self._key_refused_told:
+                return HarnessEvent(LINE, raw_line=event.raw_line)
+            self._key_refused_told = True
+            payload = {**event.payload, "text": KEY_REFUSED_TEXT}
+            return replace(event, event_type=ERROR, payload=payload)
+        if kind == "user" and event.event_type == LIFECYCLE:
+            return HarnessEvent(LINE, raw_line=event.raw_line)  # "Request interrupted by user".
+        return event
+
+    def _note_key_refusal(self, agent: str | None, retry: dict[str, Any]) -> None:
+        """End the turn once the provider has refused its owner's key several times in a row.
+
+        The CLI retries a 401 as it does a busy provider, for six minutes. It can renew a vendor
+        sign-in meanwhile, but not a key, and one 401 may be the provider's own mistake.
+        A provided connection's 401 is not its provider's, which the model relay keeps.
+        """
+        if not self._session.on_owner_key:
+            return
+        attempt = retry.get("attempt")
+        if retry.get("error_status") != 401 or not isinstance(attempt, int):
+            self._key_refusals.pop(agent, None)
+            return
+        # Several requests may be refused at once, each for the first time.
+        refusals = min(self._key_refusals.get(agent, 0) + 1, attempt)
+        self._key_refusals[agent] = refusals
+        if refusals < KEY_REFUSALS or not self._begin_cancel():
+            return
+        self._key_refused = self._saw_api_retry = True
+        with contextlib.suppress(OSError, DriverError):
+            self._send_interrupt()
 
     def _note_result(self, *, failed: bool) -> None:
         """Keep a failure of this turn for :meth:`wait`: the process survives an API failure.
@@ -545,14 +637,18 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self._result = replace(
                 self._build_result(exit_code), native_turn_settled=self._saw_result
             )
+            if self._key_refused:
+                self._result = replace(self._result, status="failed", exit_code=1)
             self._clear_questions()
             self._session.turn_finished()
         return self._result
 
     def interrupt(self) -> None:
         """Send Claude's control ``interrupt`` without killing the session."""
-        if not self._begin_cancel():
-            return
+        if self._begin_cancel():
+            self._send_interrupt()
+
+    def _send_interrupt(self) -> None:
         self._clear_questions(invalidate_activation=False)
         with self._input_lock:
             self._held.clear()
@@ -588,6 +684,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             or not isinstance(request, dict)
             or request.get("subtype") != "can_use_tool"
         ):
+            return
+        if record.get(SHORTENED):
+            # An approval sends the input back, which is no longer whole.
+            message = "The request is too large. Ask the user in chat instead."
+            self._reply_permission(native_id, {"behavior": "deny", "message": message})
             return
         original = request.get("input")
         tool_name = request.get("tool_name")
@@ -1200,6 +1301,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             assert self._context.spawn_live is not None
             self._process = self._context.spawn_live(argv, {**self._context.base_env, **extra_env})
             self._input_writer = NativeProcessInput(self._process.write_line, self._process.kill)
+            self._process.shorten_line = self.runtime.shorten_line
             self._lines = self._process.lines()
             self._model = model
             self._reasoning_effort = reasoning_effort

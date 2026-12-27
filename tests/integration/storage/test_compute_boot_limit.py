@@ -152,14 +152,15 @@ async def _failures(r) -> dict:
     return (await r.repo.get_cloudlab_autoscaling())["runtime"]["last_decision"]["failed_servers"]
 
 
-async def _pause_ends(db) -> None:
-    """The cooldown is over, and the last failure is more than a minute ago."""
+async def _pause_ends(db, *, seconds: int = 61) -> None:
+    """The cooldown is over, and the last failure is that long ago."""
     async with db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_runtime
                SET cooldown_until=NOW()-INTERVAL '1 second',last_decision=jsonb_set(
                    last_decision,'{failed_servers,failed_at}',
-                   to_jsonb(NOW()-INTERVAL '61 seconds'))"""
+                   to_jsonb(NOW()-make_interval(secs => $1)))""",
+            seconds,
         )
 
 
@@ -260,6 +261,12 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
     assert len(await r.repo.list_operations()) == 1
     alert.assert_awaited_once()
 
+    async with host_pool_db.acquire() as conn:
+        # Tries that got no node had also made the next one wait for longer.
+        await conn.execute(
+            """UPDATE agent_cloudlab_autoscaling_runtime
+               SET last_decision=jsonb_set(last_decision,'{failed_servers,unplaced}','5')"""
+        )
     await r.repo.update_cloudlab_autoscaling(
         expected_revision=pool["policy"]["revision"],
         policy={**pool["policy"], "max_hosts": 2},
@@ -271,7 +278,8 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
 
     pool = await r.repo.get_cloudlab_autoscaling()
     assert pool["runtime"]["blocker_code"] is None
-    assert (await _failures(r))["count"] == 0
+    failures = await _failures(r)
+    assert (failures["count"], failures["unplaced"]) == (0, 0)
     assert len(await r.repo.list_operations()) == 2
 
 
@@ -339,7 +347,12 @@ async def test_a_pool_whose_servers_fail_at_once_waits_between_them_and_stops_un
         for _ in range(3):
             await autoscaler.reconcile()
         assert len(await r.repo.list_operations()) == number
-        await _pause_ends(host_pool_db)
+        # The pause is a minute, and doubles while no node is free.
+        pause = 60 if placed else 60 * 2 ** (number - 1)
+        await _pause_ends(host_pool_db, seconds=pause - 5)
+        await autoscaler.reconcile()
+        assert len(await r.repo.list_operations()) == number
+        await _pause_ends(host_pool_db, seconds=pause + 1)
         await autoscaler.reconcile()
         if len(await r.repo.list_operations()) == number:
             break
@@ -375,3 +388,66 @@ async def test_a_pool_without_a_cooldown_still_pauses_after_each_failure(
     assert (await _look(r, host_pool_db))["state"] == "failed"
     await autoscaler.reconcile()
     assert len(await r.repo.list_operations()) == 2
+
+
+def _without_nodes(r) -> None:
+    """The provider shows the server as ready and does not list its nodes."""
+    ((external_id, experiment),) = r.cloud.experiments.items()
+    r.cloud.experiments[external_id] = experiment.model_copy(
+        update={"state": "ready", "raw_state": "ready", "scope_complete": False, "nodes": ()}
+    )
+
+
+async def test_a_new_server_shown_ready_before_its_nodes_is_set_up_once_they_are_listed(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    ((external_id, experiment),) = r.cloud.experiments.items()
+    _without_nodes(r)
+
+    early = await _look(r, host_pool_db)
+
+    assert (early["state"], early["step"], _reasons(early)) == (
+        "waiting",
+        "waiting_for_resource",
+        [],
+    )
+    assert early["message"].endswith("has not listed all its nodes yet.")
+    r.cloud.experiments[external_id] = experiment
+    await r.cloud.finish_boot(external_id)
+    assert (await _look(r, host_pool_db))["state"] == "succeeded"
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+async def test_a_server_whose_nodes_are_never_listed_ends_like_one_that_never_boots(
+    host_pool_db, host_pool_store, hosts, monkeypatch, pooled
+):
+    told = []
+
+    async def deliver(event, details):
+        if event == "compute_server_boot_timeout":
+            told.append(details["reason"])
+
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    if pooled:
+        await _pool(r, host_pool_db)
+    _without_nodes(r)
+    late = await _look(r, host_pool_db, waited=BOOT_LIMIT - timedelta(minutes=1))
+    assert late["state"] == "waiting"
+
+    ended = await _look(r, host_pool_db, waited=BOOT_LIMIT)
+
+    assert (ended["state"], _reasons(ended)) == (
+        ("failed", ["resource_failed"]) if pooled else ("blocked", ["boot_timeout"])
+    )
+    assert bool(r.cloud.released) is pooled
+    # It is ready, so nobody is told that it does not boot.
+    assert ended["message"].startswith(
+        "CloudLab did not list this server's nodes within 2 hours; it was released"
+        if pooled
+        else "CloudLab shows this server as ready, but has not listed all its nodes within 2 hours."
+    )
+    assert told == ([] if pooled else ["nodes not listed after 2 hours"])

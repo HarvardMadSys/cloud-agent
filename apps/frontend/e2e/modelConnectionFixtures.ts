@@ -158,6 +158,7 @@ export function agentConfig(fields: Record<string, unknown>) {
     repos: [],
     runtimes: [],
     mcp_runtimes: ALL_AGENTS,
+    goal_runtimes: ALL_AGENTS,
     plugin_runtimes: [],
     runtime_reasoning_efforts: {},
     default_model: null,

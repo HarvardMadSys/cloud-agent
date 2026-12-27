@@ -8,24 +8,28 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
+import time
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host.container import chat_sandbox_members
+from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MEMBER_TMPFS_ROOT,
 )
+from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.environment_process import ACTION_UIDS
 from cloud_agent_host.member_setup.member_homes import (
@@ -34,6 +38,10 @@ from cloud_agent_host.member_setup.member_homes import (
     member_tmpdir,
 )
 from cloud_agent_host.resident_transport import MEMBER_CLI_UMASK
+from cloud_agent_host.turn.sandbox_room import sandbox_room
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 pytestmark = pytest.mark.external
 
@@ -211,7 +219,7 @@ time.sleep(600)
 #: Stands in for a sign-in in the owner's Terminal, which the host runs as the member.
 _SIGN_IN = "sleep 600 & echo $! $$; wait"
 
-#: Every live process of the caller's UID but the caller: its PID, start time and parent.
+#: Every live process of the caller's UID but the caller: its PID, start time, parent and terminal.
 _CENSUS = r"""
 import json, os
 from pathlib import Path
@@ -222,7 +230,7 @@ for entry in Path("/proc").iterdir():
         try:
             fields = (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
             if entry.stat().st_uid == os.getuid() and fields[0] not in (b"Z", b"X"):
-                found.append([int(entry.name), int(fields[19]), int(fields[1])])
+                found.append([int(entry.name), int(fields[19]), int(fields[1]), int(fields[4])])
         except (OSError, IndexError):
             pass
 print(json.dumps(found))
@@ -232,7 +240,10 @@ print(json.dumps(found))
 def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The reaper's rules rest on what the kernel records of an exec, a command and an orphan."""
+    """The reaper's rules rest on what the kernel records of an exec, a command and an orphan.
+
+    So does the end of a turn, which spares a sign-in opened while it ran by its terminal.
+    """
     image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
     if not image:
         pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux process regression")
@@ -251,7 +262,8 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         "user_gid": manager.backend.gid,
     }
     member = ["docker", "exec", "--interactive", f"--user={who['user_uid']}:{who['user_gid']}"]
-    execs: list[subprocess.Popen[str]] = []
+    execs: list[subprocess.Popen[Any]] = []
+    terminals: list[int] = []
 
     def start(*argv: str) -> str:
         """Run ``argv`` as the member for the rest of the test; its first line."""
@@ -271,10 +283,32 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
             check=False,
         )
 
-    def census() -> dict[int, tuple[int, int]]:
+    def sign_in_terminal() -> list[int]:
+        """Open a sign-in as the host does, on a terminal that stays outside the sandbox."""
+        ours, theirs = os.openpty()
+        terminals.append(ours)
+        try:
+            execs.append(
+                subprocess.Popen(
+                    [*member, "--tty", container, "sh", "-c", _SIGN_IN],
+                    stdin=theirs,
+                    stdout=theirs,
+                    stderr=theirs,
+                    start_new_session=True,
+                )
+            )
+        finally:
+            os.close(theirs)
+        line = b""
+        while not line.endswith(b"\n"):
+            assert select.select([ours], [], [], 60)[0], "the sign-in printed nothing"
+            line += os.read(ours, 1)
+        return [int(pid) for pid in line.split()]
+
+    def census() -> dict[int, tuple[int, int, int]]:
         answer = run(["python3", "-I", "-c", _CENSUS])
         assert answer.returncode == 0, answer.stderr
-        return {pid: (started, parent) for pid, started, parent in json.loads(answer.stdout)}
+        return {pid: (*of_it,) for pid, *of_it in json.loads(answer.stdout)}
 
     monkeypatch.setattr(
         manager,
@@ -292,16 +326,19 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         timeout=60,
     )
     try:
-        sign_in = [int(pid) for pid in start("sh", "-c", _SIGN_IN).split()]
+        sign_in = sign_in_terminal()
         before = census()
         # As the host starts a CLI: a session leader under the exec's own shell.
         started = json.loads(
             start("sh", "-c", 'setsid --fork --wait "$@"; :', "sh", "python3", "-c", _CLI)
         )
+        cli_exec = execs[-1]
+        during = sign_in_terminal()
         table = census()
         assert table[sign_in[1]][1] == 0, "an exec of the host's has a parent in the sandbox"
         (cli,) = {table[pid][1] for pid in started["commands"][::2]}
         assert table[started["detached"][0]][1] == 1
+        assert {pid for pid, process in table.items() if process[2]} == {*sign_in, *during}
         resident = {cli, table[cli][1], table[table[cli][1]][1]} - {0}
 
         def identities(pids: set[int]) -> tuple[tuple[int, int], ...]:
@@ -314,15 +351,25 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
             baseline=identities(resident | set(before)),
             started_too=True,
         )
-        assert set(census()) == {*resident, *started["commands"], *sign_in}
+        assert set(census()) == {*resident, *started["commands"], *sign_in, *during}
 
         run(["sh", "-c", f"kill -KILL -{cli}"])
-        execs[-1].wait(timeout=30)
+        cli_exec.wait(timeout=30)
         left = census()
-        assert set(left) == {*started["commands"], *sign_in}, "a killed CLI's commands go on"
+        assert set(left) == {*started["commands"], *sign_in, *during}, (
+            "a killed CLI's commands go on"
+        )
 
         manager.reap_after_member_cli(spec, **who)
-        assert set(census()) == set(sign_in)
+        assert set(census()) == {*sign_in, *during}
+
+        # The turn of a CLI that leaves no command in the background.
+        run(["sh", "-c", "setsid sleep 600 >/dev/null 2>&1 &"])
+        assert len(census()) == len(sign_in) + len(during) + 1
+        manager.reap_member_processes_except(
+            spec, **who, baseline=identities(set(sign_in)), resident=()
+        )
+        assert set(census()) == {*sign_in, *during}
     finally:
         subprocess.run(
             ["docker", "rm", "--force", "--volumes", container],
@@ -332,6 +379,8 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         )
         for process in execs:
             process.communicate(timeout=30)
+        for terminal in terminals:
+            os.close(terminal)
 
 
 #: Stands in for a CLI: it writes to the workspace, its home and its temporary directory, and says
@@ -455,3 +504,173 @@ def test_the_group_uses_a_running_clis_files_and_reads_nothing_private(
             timeout=60,
             check=False,
         )
+
+
+#: Leaves detached processes in the background, as a call that has ended, until none is left.
+#: Fills the sandbox; with an argument it takes every place that gets free after that, too.
+_FILL = r"""
+import os, sys, time
+
+keeps_starting = len(sys.argv) > 1
+if keeps_starting and os.fork():
+    os._exit(0)
+try:
+    while os.fork():
+        pass
+except OSError:
+    if not keeps_starting:
+        os._exit(0)
+    os.setsid()
+    os.closerange(0, 3)
+    while True:
+        try:
+            if not os.fork():
+                break
+        except OSError:
+            time.sleep(0.01)
+    time.sleep(600)
+os.setsid()
+os.closerange(0, 3)
+time.sleep(600)
+"""
+
+
+class _Sandbox:
+    """A container with a sandbox's own limit of processes, reached as the host reaches one."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, container: str) -> None:
+        self.container = container
+        self.manager = ChatSandboxManager(ContainerBackend(image="unused"))
+        self.spec = ChatSandboxSpec(
+            thread_id="athr_full",
+            sandbox_id="asbx_full",
+            generation=1,
+            runtime_id="claude-code",
+            resident_slot_capacity=2,
+        )
+        self.member: dict[str, Any] = {
+            "user_uid": MEMBER_UID_BASE + 1,
+            "user_gid": self.manager.backend.gid,
+        }
+        self.current = SimpleNamespace(container_id=container, running=True)
+        exact = self.manager.exact
+        monkeypatch.setattr(exact, "exec_target", lambda *_args, **_kwargs: (self.current, None))
+        monkeypatch.setattr(exact, "require", lambda _spec: self.current)
+        for module in (chat_sandbox, chat_sandbox_members):
+            monkeypatch.setattr(
+                module, "spawn_target", lambda _manager, _spec, env, **_kwargs: (self.current, env)
+            )
+
+    def docker(self, *argv: str) -> str:
+        return subprocess.run(
+            ["docker", *argv, self.container],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout.strip()
+
+    def limit(self) -> int:
+        return int(self.docker("inspect", "--format={{.HostConfig.PidsLimit}}"))
+
+    def has_room(self) -> bool:
+        return sandbox_room(self.manager, self.spec).processes
+
+    def fill(self, *keeps_starting: str) -> None:
+        argv = ["python3", "-I", "-c", _FILL, *keeps_starting]
+        filled = self.manager.exec_capture(self.spec, argv, workdir="/", **self.member)
+        assert filled.returncode == 0, filled.stderr
+
+    def command(self) -> int:
+        """Run a command as the host starts one in the sandbox, under its process receipt."""
+        process = self.manager.spawn(
+            self.spec,
+            ["true"],
+            env={},
+            process_pidfile=f"{MEMBER_TMPFS_ROOT}/1/resident-{'0' * 32}.pid",
+            **self.member,
+        )
+        return process.wait()
+
+
+@pytest.fixture
+def sandbox(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Sandbox]:
+    image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
+    if not image:
+        pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux process limit regression")
+    container = f"full-sandbox-test-{uuid.uuid4().hex}"
+    subprocess.run(
+        [
+            *("docker", "run", "--detach", "--init", "--pull=never", f"--name={container}"),
+            *("--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges"),
+            *(f"--pids-limit={SANDBOX_PIDS_LIMIT}", f"--tmpfs={ACTIVATION_TMPFS}:mode=0777"),
+            f"--tmpfs={MEMBER_TMPFS_ROOT}/1:mode=0777",
+            "--tmpfs=/workspace:mode=0777",
+            *("--entrypoint=sleep", image, "300"),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    try:
+        yield _Sandbox(monkeypatch, container)
+    finally:
+        subprocess.run(
+            ["docker", "rm", "--force", "--volumes", container],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+
+def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(sandbox: _Sandbox) -> None:
+    """At the limit Docker starts no command, so the host's own get room for a moment.
+
+    That is enough to pause and close a terminal and to end the commands a member's CLI left.
+    """
+    assert sandbox.command() == 0
+    assert sandbox.has_room()
+    terminal = sandbox.manager.spawn_terminal(sandbox.spec, workdir="/", rows=24, cols=80)
+    terminal.suspend()
+    terminal.resume()
+    sandbox.fill()
+
+    assert sandbox.command() != 0
+    assert not sandbox.has_room()
+    terminal.suspend()
+    # What the sandbox runs may take that room, and keeps it when the limit is lowered again.
+    sandbox.docker("update", f"--pids-limit={SANDBOX_PIDS_LIMIT + 128}")
+    sandbox.fill()
+    sandbox.docker("update", f"--pids-limit={SANDBOX_PIDS_LIMIT}")
+    assert (sandbox.manager.process_count(sandbox.spec) or 0) > SANDBOX_PIDS_LIMIT + 100
+    terminal.resume()
+    terminal.kill()
+    assert sandbox.limit() == SANDBOX_PIDS_LIMIT
+    assert not sandbox.has_room()
+
+    sandbox.manager.reap_after_member_cli(sandbox.spec, slot_id=1, **sandbox.member)
+    assert sandbox.has_room()
+    assert sandbox.command() == 0
+
+
+def test_a_sandbox_that_keeps_starting_processes_stops_with_its_final_archive_marked(
+    sandbox: _Sandbox,
+) -> None:
+    """No room lasts there, so the stop needs no program of its own in the sandbox."""
+    manager, spec = sandbox.manager, sandbox.spec
+    expected = {"expected_container_id": sandbox.container}
+    assert manager.read_running_final_archive_marker(spec, **expected) is None
+    manager.write_final_archive_marker(spec, b"earlier", **expected)
+    sandbox.fill("keeps starting")
+    deadline = time.monotonic() + 30
+    while sandbox.has_room():
+        assert time.monotonic() < deadline
+
+    assert sandbox.command() != 0
+    assert manager.read_running_final_archive_marker(spec, **expected) == b"earlier"
+    manager.write_final_archive_marker(spec, b"this stop", **expected)
+    assert manager.read_running_final_archive_marker(spec, **expected) == b"this stop"
+    sandbox.docker("stop", "--time=1")
+
+    sandbox.current.running = False
+    assert manager.read_final_archive_marker(spec, **expected) == b"this stop"

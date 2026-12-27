@@ -90,6 +90,50 @@ describe('the card of a turn that failed for want of a sign-in', () => {
     expect(offer.onSignIn).toHaveBeenCalledOnce();
   });
 
+  it.each([1, 2])(
+    'says what the agent said when its sign-in was refused, on turn %i',
+    (turn_no) => {
+      const detail =
+        'ChatGPT did not accept the sign-in that Codex uses in this chat. Codex says: “Your access ' +
+        'token could not be refreshed.” Send your message again. (subscription_sign_in_required)';
+      const refused = toDisplayJob(
+        { ...RUNNING_JOB, runtime: 'codex', turn_no, state: 'failed', detail },
+        {},
+      );
+      render(<OutcomeCard job={refused} onOpenDiff={vi.fn()} signIn={signIn('auto')} />);
+      expect(
+        screen.getByText('ChatGPT did not accept the sign-in Codex uses in this task'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/^Your access token could not be refreshed\. This may pass/),
+      ).toBeVisible();
+      expect(
+        screen.getByText('Sign in, and your message is sent again once you are signed in.'),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('sends the message again from the card when the refusal may pass', () => {
+    const run = vi.fn();
+    const recovery = { retry: { run, blocked: null, busy: false } };
+    const card = (next: string) => {
+      const detail =
+        'Claude did not accept the sign-in that Claude Code uses in this chat. Claude Code says: ' +
+        `“Refused.” ${next} (subscription_sign_in_required)`;
+      const job = toDisplayJob({ ...RUNNING_JOB, state: 'failed', detail }, {});
+      return (
+        <OutcomeCard job={job} onOpenDiff={vi.fn()} signIn={signIn('auto')} recovery={recovery} />
+      );
+    };
+    const { rerender } = render(card('Send your message again.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
+    expect(run).toHaveBeenCalledOnce();
+    // Only a new sign-in helps one that is over.
+    rerender(card("Open this chat's Terminal tab."));
+    expect(screen.getByText('Refused.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument();
+  });
+
   it('leaves a message it cannot send again to its owner', () => {
     render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={signIn('manual')} />);
     expect(screen.getByText('Sign in, then send your message again.')).toBeInTheDocument();

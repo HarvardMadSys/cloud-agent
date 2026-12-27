@@ -355,8 +355,14 @@ class PostgresSessionForkRepository(SessionForkRepository):
             _refuse_if(_member_refusal(row))
             latest_settled = await conn.fetchrow(
                 """
-                SELECT turn_no, native_turn_no FROM agent_jobs
-                WHERE id = $1 AND thread_id = $2
+                -- A settled turn whose prompt the CLI lost has no number of its own.
+                SELECT latest.turn_no, (
+                    SELECT MAX(numbered.native_turn_no) FROM agent_jobs numbered
+                    WHERE numbered.thread_id = latest.thread_id
+                      AND numbered.turn_no <= latest.turn_no
+                ) AS native_turn_no
+                FROM agent_jobs latest
+                WHERE latest.id = $1 AND latest.thread_id = $2
                 """,
                 row["last_settled_job_id"],
                 source["thread_id"],

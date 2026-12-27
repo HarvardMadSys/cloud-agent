@@ -165,7 +165,7 @@ class SharedIdleStopRequest(BaseModel):
     generation: int = Field(..., ge=1)
     # Zero names a container that only a file or terminal wake has started.
     activation_generation: int = Field(..., ge=0)
-    reason: Literal["idle", "orphaned_attempt", "lost"] = "idle"
+    reason: Literal["idle", "full", "orphaned_attempt", "lost"] = "idle"
     member_activation_generations: (
         dict[Annotated[str, Field(min_length=1, max_length=256)], Annotated[int, Field(ge=0)]]
         | None
@@ -315,9 +315,10 @@ class SharedTurnRequest(SharedLeaseRequest):
 
 
 class SharedKeptLoginRequest(SharedLeaseRequest):
-    """Copy a member's changed login out, or make ``mark`` its marker."""
+    """Copy a member's changed login out, or make ``mark`` its marker in place of ``over``."""
 
     mark: str | None = Field(None, pattern=DIGEST_PATTERN)
+    over: str = Field("", pattern=r"^((new)?[0-9a-f]{64})?$")
 
 
 class SharedNewSignInRequest(BaseModel):

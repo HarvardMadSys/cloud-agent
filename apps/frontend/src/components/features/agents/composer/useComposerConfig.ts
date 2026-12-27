@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
+import { getAgentConfig, type AgentConfigApi, type AgentConfigRead } from '@/lib/api/agents';
 import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig, keepComposerConfig, keptComposerConfig } from './keptComposerConfig';
+import { reposIncomplete, withKnownRepos } from './repositoryChoice';
 import { onModelConnectionsChanged } from './modelConnectionEvents';
-import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
+import { REPOSITORIES_RECHECK_MS, REPOSITORIES_RECHECKS_FAILED } from '../sourceControlRecovery';
 
 /**
  * Returning to the tab re-reads the choices only when the last good read was sent longer ago than
@@ -32,11 +33,18 @@ export const RETURN_DEDUPE_MS = 2_000;
  *
  * `confirm` takes the last answer however old, and always sends the read on mount behind it.
  * `onLoaded` is then told that the answer is `provisional`; `onLoaded` or `onError` follows.
+ *
+ * `recheckMs` reads again at that pace. A read for the rest of the repositories holds no control
+ * and leaves a failure to the next one, up to `REPOSITORIES_RECHECKS_FAILED` in a row: the choices
+ * on screen can be used meanwhile.
+ *
+ * An answer that GitHub left without some repositories keeps the ones known before it, and is read
+ * again on the next return or mount, however recent.
  */
 export function useComposerConfig(
   onLoaded: (config: AgentConfigApi, provisional: boolean) => void,
   onError: (cause: unknown) => void,
-  retrySourceControl = false,
+  recheckMs: number | null = null,
   reuseFor?: string,
   confirm = false,
 ) {
@@ -50,26 +58,38 @@ export function useComposerConfig(
   // When the latest read was sent, and when the read behind the choices on screen was.
   const sentAt = useRef(Number.NEGATIVE_INFINITY);
   const loadedAt = useRef(Number.NEGATIVE_INFINITY);
+  // The quiet reads that failed since an answer.
+  const failed = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const refresh = useCallback(async (options: { fresh?: boolean } = {}) => {
+  const refresh = useCallback(async (options: AgentConfigRead = {}, quiet = false) => {
     const request = ++latest.current;
     const sent = Date.now();
     sentAt.current = sent;
     pendingLatest.current = true;
-    setRefreshing(true);
+    if (!quiet) setRefreshing(true);
     try {
-      const config = await getAgentConfig(options);
+      const answer = await getAgentConfig(options);
       if (request !== latest.current) return undefined;
-      loadedAt.current = sent;
+      failed.current = 0;
+      const account = owner.current;
+      const config = withKnownRepos(
+        answer,
+        account ? keptComposerConfig(account)?.config : undefined,
+      );
+      const settledAt = reposIncomplete(config) ? Number.NEGATIVE_INFINITY : sent;
+      loadedAt.current = settledAt;
       // An answer that reports GitHub's outage would lock the next composer after it has ended.
       if (config.github_load_status === 'unavailable') forgetComposerConfig();
-      else if (owner.current) keepComposerConfig(owner.current, { config, sentAt: sent });
+      else if (account) keepComposerConfig(account, { config, sentAt: settledAt });
       handlers.current.onLoaded(config, false);
       return config;
     } catch (cause) {
-      if (request === latest.current) {
+      if (
+        request === latest.current &&
+        !(quiet && ++failed.current < REPOSITORIES_RECHECKS_FAILED)
+      ) {
         // The screen now shows the failure, so the next return reads at once.
         sentAt.current = Number.NEGATIVE_INFINITY;
         loadedAt.current = Number.NEGATIVE_INFINITY;
@@ -103,7 +123,7 @@ export function useComposerConfig(
       const now = Date.now();
       if (now - sentAt.current < RETURN_DEDUPE_MS) return;
       if (!pendingLatest.current && now - loadedAt.current < RETURN_REFRESH_MS) return;
-      void refresh();
+      void refresh({ retry: loadedAt.current < 0 });
     };
     if (confirm || loadedAt.current === Number.NEGATIVE_INFINITY) void refresh();
     const unlisten = onModelConnectionsChanged(() => void refresh());
@@ -118,8 +138,8 @@ export function useComposerConfig(
   }, [refresh, reuseFor, confirm]);
 
   usePoll(
-    () => (pendingLatest.current ? undefined : refresh()),
-    retrySourceControl ? SOURCE_CONTROL_RECHECK_MS : null,
+    () => (pendingLatest.current ? undefined : refresh({}, recheckMs === REPOSITORIES_RECHECK_MS)),
+    recheckMs,
   );
 
   return { loading, refreshing, refresh };

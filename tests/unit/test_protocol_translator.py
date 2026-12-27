@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -289,14 +290,20 @@ def test_a_broken_stream_is_a_failure_not_a_success(service, upstream, data):
         assert "event: error" in text and "message_stop" not in text
 
 
-def test_codex_hears_of_everything_a_quiet_provider_sends(service, upstream):
-    """Codex counts the time since the last event: a comment, or a chunk that says nothing, is one."""
-    binding, port = service
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+def test_a_cli_hears_of_everything_a_quiet_provider_sends(upstream, client):
+    """It counts the time since the last event: a comment, or a chunk that says nothing, is one."""
+    binding = _binding(client)
+    server, port = _serve(binding)
     quiet = b": working\n\n" + _sse(_chunk(""), done=False) + b": working\n\n"
     upstream.respond = lambda handler, body: upstream.stream(
         handler, quiet + _sse(_chunk("hi"), _chunk(None, "stop"))
     )
-    _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+    try:
+        _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+    finally:
+        server.shutdown()
+        server.server_close()
     events = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: {")]
     kinds = [event["type"] for event in events]
     if binding.client == "responses":
@@ -305,6 +312,110 @@ def test_codex_hears_of_everything_a_quiet_provider_sends(service, upstream):
         assert [event["sequence_number"] for event in events] == list(range(len(events)))
     else:
         assert "keepalive" not in kinds
+        # One of them before the answer begins.
+        assert kinds[: kinds.index("message_start")] == ["ping"]
+        assert kinds[: kinds.index("content_block_delta")].count("ping") == 2
+        assert kinds[-1] == "message_stop"
+
+
+@pytest.mark.parametrize("quiet", [b": working\n\n", b"\n", b"event: ping\n\n"])
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+def test_a_provider_that_sends_only_signs_of_life_is_given_up(upstream, monkeypatch, client, quiet):
+    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 0.6)
+    binding = _binding(client)
+    server, port = _serve(binding)
+    comments = [quiet] * 4
+
+    def slow(handler, _body):
+        """Two pauses under the limit with a word between them."""
+        handler.send_response(200)
+        handler.end_headers()
+        for piece in (*comments, _sse(_chunk("hi"), done=False), *comments):
+            handler.wfile.write(piece)
+            handler.wfile.flush()
+            time.sleep(0.1)
+        handler.wfile.write(_sse(_chunk(None, "stop")))
+        handler.close_connection = True
+
+    def lost(handler, _body):
+        handler.send_response(200)
+        handler.end_headers()
+        with contextlib.suppress(OSError):
+            for _ in range(80):
+                handler.wfile.write(quiet)
+                handler.wfile.flush()
+                time.sleep(0.1)
+        handler.close_connection = True
+
+    try:
+        upstream.respond = slow
+        _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+        assert "response.completed" in text or "message_stop" in text
+        upstream.respond = lost
+        started = time.monotonic()
+        _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+        assert time.monotonic() - started < 4.0
+        assert "response.failed" in text or "event: error" in text
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+def test_the_tries_of_one_request_share_one_limit(upstream, monkeypatch, client):
+    """A CLI tries again after each wait, and a lost request would hold the turn for hours."""
+    monkeypatch.setattr(compat_server, "MAX_QUIET_S", 60.0)
+    monkeypatch.setattr(compat_server, "MAX_QUIET_TRY_S", 0.4)
+    binding = _binding(client)
+    server, port = _serve(binding)
+
+    def lost(handler, _body):
+        handler.send_response(200)
+        handler.end_headers()
+        with contextlib.suppress(OSError):
+            for _ in range(40):
+                handler.wfile.write(b": working\n\n")
+                handler.wfile.flush()
+                time.sleep(0.05)
+        handler.close_connection = True
+
+    def ask(**changes: Any) -> tuple[int, str]:
+        return _call(port, _path(binding), token=_TOKEN, body=_body(binding, **changes))
+
+    def spend(seconds: float) -> None:
+        spent = server.patience._spent
+        assert len(spent) == 1, "one request waits"
+        ((key, (counted, ended)),) = spent.items()
+        assert 0.4 <= counted < 2.0, "the silence of the try is counted"
+        spent[key] = (seconds, ended)
+
+    try:
+        upstream.respond = lost
+        status, _text = ask()
+        assert status == 200
+        # Another request has its own time, and an answer ends the count.
+        spend(60.0)
+        answer = _sse(_chunk("hi"), _chunk(None, "stop"))
+        upstream.respond = lambda handler, _body: upstream.stream(handler, answer)
+        key = "input" if client == "responses" else "messages"
+        other = [{"role": "user", "content": "another"}]
+        status, text = ask(**{key: other})
+        assert status == 200 and "hi" in text
+        # The CLI streams no answer in its next try, and it is the same request.
+        asked = len(upstream.requests)
+        for streaming in (False, True):
+            status, text = ask(stream=streaming)
+            assert status == 400
+            assert "The model provider sent no answer for 1 minutes." in text
+        assert len(upstream.requests) == asked, "the provider is not asked again"
+        # That failed the turn. The owner may send the same again later.
+        monkeypatch.setattr(compat_server, "SAME_REQUEST_S", 0.0)
+        status, text = ask()
+        assert status == 200 and "hi" in text
+        assert not server.patience._spent
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def _wait_for_client_close(handler, seen: list[float]) -> None:

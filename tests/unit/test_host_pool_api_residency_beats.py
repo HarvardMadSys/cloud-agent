@@ -110,6 +110,39 @@ async def test_every_live_member_of_a_beat_is_extended_in_one_batch(residency_cl
     assert store.release_calls == []
 
 
+@pytest.mark.parametrize("unusable", ["", "a" * 129], ids=["empty", "too-long"])
+async def test_a_member_without_a_usable_name_costs_no_other_chat_its_lease(
+    residency_client, unusable: str
+):
+    client, store = residency_client
+    credential = await _enroll(client, store)
+    store.beat_extends = {("athr_a", 1), ("athr_b", 2)}
+
+    response = await client.post(
+        "/v1/agent/host/heartbeat",
+        json={
+            "retained_sandboxes": [
+                _shared_group(
+                    "asbx_one",
+                    running=True,
+                    members=[
+                        _shared_member("athr_a", 1, "live"),
+                        _shared_member(unusable, 5, "live"),
+                    ],
+                ),
+                _shared_group(
+                    "asbx_two", running=True, members=[_shared_member("athr_b", 2, "live")]
+                ),
+            ]
+        },
+        headers={"Authorization": f"Bearer {credential}"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert store.beat_batches == [[("athr_a", 1), ("athr_b", 2)]]
+    assert response.json()["residencies_lost"] == []
+
+
 async def test_a_failed_residency_beat_is_never_answered_as_lost():
     """The host tears a sandbox down on a lost answer; a database failure is not one."""
 

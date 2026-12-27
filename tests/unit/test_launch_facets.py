@@ -202,6 +202,8 @@ _CHANGES: dict[str, list[dict[str, object]]] = {
             "inference_local_token": "",
         }
     ],
+    # Only what a refusal says about the owner's other chats.
+    "keeps_sign_in": [{"keeps_sign_in": True}],
 }
 
 #: What the runner's probe looks like: no residency credentials, no identity.

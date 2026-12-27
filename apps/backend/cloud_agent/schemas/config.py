@@ -102,6 +102,20 @@ class AgentConfigResponse(BaseModel):
         default_factory=list,
         description="Repositories this deployment is entitled to work on. Empty means none.",
     )
+    repos_incomplete: bool = Field(
+        False,
+        description=(
+            "Whether GitHub could not be asked for all of the connected user's repositories, so "
+            "that one missing from `repos` may still be theirs."
+        ),
+    )
+    repos_reading: bool = Field(
+        False,
+        description=(
+            "Whether `repos` is incomplete only because GitHub is still listing the repositories: "
+            "a later read finds more."
+        ),
+    )
     named_projects: list[NamedProjectResponse] = Field(
         default_factory=list,
         exclude_if=lambda value: not value,
@@ -165,6 +179,10 @@ class AgentConfigResponse(BaseModel):
     mcp_runtimes: list[str] = Field(
         default_factory=list,
         description="Runtimes that can be given MCP servers; others refuse a job that names any.",
+    )
+    goal_runtimes: list[str] = Field(
+        default_factory=list,
+        description="Runtimes that can work toward a goal; a goal on any other is refused.",
     )
     weather_enabled: bool = Field(
         default=False,

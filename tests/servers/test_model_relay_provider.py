@@ -285,6 +285,7 @@ async def test_a_401_the_key_does_not_explain_marks_nothing(listing) -> None:
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "provider_refused_request"
+    assert "x-should-retry" not in response.headers
     assert _KEY not in response.text
     assert store.key_refused == [] and store.charges == []
 
@@ -296,6 +297,8 @@ async def test_a_key_the_provider_refuses_on_its_own_listing_is_marked(listing) 
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "provider_refused_credential"
+    # Claude Code would otherwise try a 502 again for six minutes.
+    assert response.headers["x-should-retry"] == "false"
     assert store.key_refused == [True] and store.charges == []
 
 

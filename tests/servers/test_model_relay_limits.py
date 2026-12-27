@@ -178,7 +178,7 @@ def _nothing_held(limits: RelayLimits) -> bool:
 @pytest.mark.parametrize(
     ("change", "path", "query", "status"),
     [
-        pytest.param({"running": False}, "/v1/chat/completions", b"", 401, id="turn-over"),
+        pytest.param({"running": False}, "/v1/chat/completions", b"", 409, id="turn-over"),
         pytest.param({"enabled": False}, "/v1/chat/completions", b"", 403, id="disabled"),
         pytest.param({}, "/v1/embeddings", b"", 404, id="unlisted-path"),
         pytest.param({}, "/v1/chat/completions", b"model=model-9", 400, id="unsent-query"),

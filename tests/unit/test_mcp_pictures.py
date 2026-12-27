@@ -76,7 +76,7 @@ def test_a_picture_with_16_bits_a_pixel_keeps_what_it_shows():
     assert (dark, light) == (pytest.approx(10_000 / 257, abs=6), pytest.approx(15_100 / 257, abs=6))
 
 
-@pytest.mark.parametrize("kind", ["PNG", "WEBP"])
+@pytest.mark.parametrize("kind", ["PNG", "WEBP", "GIF"])
 def test_an_animation_becomes_its_first_frame_and_says_so(kind):
     output = io.BytesIO()
     frames = [Image.new("RGB", (64, 64), colour) for colour in ("red", "blue", "green")]
@@ -86,6 +86,17 @@ def test_an_animation_becomes_its_first_frame_and_says_so(kind):
     assert picture.reduced == "This is only the first of the 3 frames of an animation."
     red, _green, blue = _opened(picture).getpixel((32, 32))
     assert red > 200 and blue < 50
+
+
+def test_a_photo_with_a_second_picture_inside_is_no_animation():
+    """Many phones save a photo this way (MPO)."""
+    output = io.BytesIO()
+    photo, inner = (Image.new("RGB", (64, 64), colour) for colour in ("red", "blue"))
+    photo.save(output, "MPO", save_all=True, append_images=[inner])
+    with Image.open(io.BytesIO(output.getvalue())) as saved:
+        assert saved.n_frames == 2
+    picture = smaller_picture(base64.b64encode(output.getvalue()).decode())
+    assert picture is not None and not picture.reduced
 
 
 @pytest.mark.parametrize(

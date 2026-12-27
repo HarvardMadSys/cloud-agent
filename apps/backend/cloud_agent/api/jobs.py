@@ -35,7 +35,7 @@ from cloud_agent.application.terminal_coordination import resume_settled_termina
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.source_control import REPO_PATTERN
-from cloud_agent.goals.models import GoalConflict
+from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.conversations import (
     AgentThreadArchiveResponse,
@@ -434,6 +434,19 @@ def _goal_conflict_error() -> HTTPException:
     )
 
 
+async def _require_goal_support(
+    job_store: _JobsStorage, thread_id: str, user: dict[str, Any]
+) -> None:
+    """Refuse a goal that would pause after one round: the agent cannot say how it goes."""
+    state = await job_store.goals.get_thread_goal_state(
+        user_id=user["user_id"], thread_id=thread_id
+    )
+    if state is None:
+        raise no_such_thread_error(thread_id)
+    if state["runtime"] not in GOAL_REPORT_RUNTIMES:
+        raise typed_error(400, "goal_unsupported", GOAL_UNSUPPORTED)
+
+
 def _goal_response(thread_id: str, goal: dict[str, Any]) -> GoalResponse:
     return GoalResponse(thread_id=thread_id, goal=_goal_view(goal), revision=int(goal["revision"]))
 
@@ -493,9 +506,11 @@ async def set_agent_goal(
     Editing only the bound leaves both alone, unless the goal was complete: that authorizes it
     again, as a new goal. The goal is active afterwards, except that a paused one stays paused
     until it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,
-    it overwrites whatever the goal currently says.
+    it overwrites whatever the goal currently says. A 400 refuses a goal for an agent that cannot
+    report its progress.
     """
     job_store = require_store(store)
+    await _require_goal_support(job_store, thread_id, user)
     try:
         goal = await job_store.goals.set_goal(
             thread_id=thread_id,
@@ -562,6 +577,7 @@ async def resume_agent_goal(
         # Active needs nothing; complete needs a new authorization, which is a set, not a
         # resume.
         return _goal_response(thread_id, goal)
+    await _require_goal_support(job_store, thread_id, user)
     resumed = await job_store.goals.resume_goal(
         thread_id=thread_id, user_id=user["user_id"], revision=int(goal["revision"])
     )

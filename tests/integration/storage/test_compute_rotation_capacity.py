@@ -137,7 +137,7 @@ class PortalCloud(FakeCloud):
     async def inspect(self, ref):
         if ref.external_id in self.reads:
             return await self._adapter().inspect(ref)
-        observation = self.experiments[ref.external_id]
+        observation = await super().inspect(ref)
         return observation.model_copy(update={"observed_at": datetime.now(UTC)})
 
 
@@ -800,3 +800,45 @@ async def test_two_scheduled_moves_reuse_profiles_and_copy_only_the_current_node
     assert r.nodes.data[node_2] == "written-on-first-target"
     assert r.cloud.posts == ["first", "t1", "t2", "t1", "t2"]
     assert r.cloud.released == [original["external_id"], target_1["external_id"]]
+
+
+@pytest.mark.parametrize(("minutes", "given_up"), [(25, False), (35, True)])
+async def test_a_replacement_without_its_nodes_leaves_time_for_another(
+    host_pool_db, host_pool_store, hosts, monkeypatch, minutes, given_up
+):
+    """The old server's lease ends an hour after the replacement was first shown ready."""
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
+    acquire, inspect = r.cloud.acquire, r.cloud.inspect
+
+    async def without_nodes(call, *args):
+        answer = await call(*args)
+        observation = answer.observation if call == acquire else answer
+        if observation.ref.config["bindings"]["phystype"] != "t1":
+            return answer
+        listed = observation.model_copy(update={"scope_complete": False, "nodes": ()})
+        return answer.model_copy(update={"observation": listed}) if call == acquire else listed
+
+    monkeypatch.setattr(r.cloud, "acquire", lambda *args: without_nodes(acquire, *args))
+    monkeypatch.setattr(r.cloud, "inspect", lambda *args: without_nodes(inspect, *args))
+    await move(r)
+    await settle(r, host_pool_db, passes=8)
+    first = (await rotation_of(r, r.allocation_id))["result"]["candidate"]["id"]
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET expires_at=NOW()+INTERVAL '1 hour' WHERE id=$1",
+            r.allocation_id,
+        )
+    await settle(r, host_pool_db, passes=8)
+    assert (await rotation_of(r, r.allocation_id))["result"]["candidate"]["id"] == first
+
+    later = datetime.now(UTC) + timedelta(minutes=minutes)
+    monkeypatch.setattr("cloud_agent.application.compute_rotation._now", lambda: later)
+    await settle(r, host_pool_db, passes=8)
+
+    attempts = (await rotation_of(r, r.allocation_id))["result"].get("attempts") or []
+    assert [(attempt["node_type"], attempt["code"]) for attempt in attempts] == (
+        [("t1", "candidate_timeout")] if given_up else []
+    )
+    replaced = await r.repo.get_allocation(first)
+    assert (replaced["external_id"] in r.cloud.released) is given_up
+    assert r.cloud.posts == (["first", "t1", "t2"] if given_up else ["first", "t1"])

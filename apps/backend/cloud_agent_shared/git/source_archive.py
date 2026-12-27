@@ -319,7 +319,8 @@ def build_base_bundle(
         if size > max_bytes:
             raise SourceRefused(
                 f"retained base bundle ({_human_size(size)}) exceeds the "
-                f"{_human_size(max_bytes)} import size limit"
+                f"{_human_size(max_bytes)} import size limit: the workspace no longer has the "
+                "commit this chat started from. Start a new task"
             )
         return bundle_path.open("rb")
     except (OSError, subprocess.TimeoutExpired) as exc:

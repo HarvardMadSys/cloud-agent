@@ -51,14 +51,15 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
 )
 from cloud_agent_host.archive.sandbox_checkpoint_store import (
     CheckpointArchiveInvalid,
+    CheckpointHasNoRoom,
     CheckpointNotLoaded,
+    CheckpointTooLarge,
     SandboxCheckpointError,
     SandboxCheckpointStore,
     checkpoint_members,
 )
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
-    ArchiveExportTooLarge,
 )
 from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_IMAGE_REPOSITORY,
@@ -99,6 +100,8 @@ _IMAGE_REMOVE_TIMEOUT_S: Final = 120.0
 _IMAGE_LIST_TIMEOUT_S: Final = 30.0
 _PULL_TIMEOUT_S: Final = 1800.0
 _LOAD_TIMEOUT_S: Final = 1800.0
+#: What Docker says of a load that found its disk or its quota full.
+_DISK_FULL: Final = ("no space left on device", "disk quota exceeded")
 
 
 class ContainerdContentStore:
@@ -226,6 +229,11 @@ class SandboxCheckpointCapture:
         self._base_lock = threading.Lock()
         #: The images of the commits that were given up, and until when each is looked for.
         self._late_images: dict[str, float] = {}
+
+    def spool_dir(self) -> Path:
+        """The directory that archives are built in and downloaded to, made if it is missing."""
+        self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return self._spool_dir
 
     def receipt_start_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
@@ -404,7 +412,7 @@ class SandboxCheckpointCapture:
             raise SandboxCheckpointError("sandbox checkpoint commit failed")
         durations["commit"] = self._elapsed_ms(started)
         try:
-            self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.spool_dir()
             with tempfile.TemporaryFile(dir=self._spool_dir, prefix="checkpoint-") as spool:
                 sink = BoundedDigestWriter(
                     spool,
@@ -459,7 +467,7 @@ class SandboxCheckpointCapture:
         if not size.isdecimal():
             raise SandboxCheckpointError("Docker did not say how large the sandbox is")
         if int(size) > limit:
-            raise ArchiveExportTooLarge("sandbox checkpoint exceeds the archive size limit")
+            raise CheckpointTooLarge
         return int(size)
 
     def _commit(
@@ -636,7 +644,7 @@ class SandboxCheckpointCapture:
         if not base_layers:
             # Read from this host's Docker, so it says nothing of the archive.
             raise SandboxCheckpointError("restore needs the sandbox image's layers")
-        self._spool_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.spool_dir()
         # For the object as downloaded and as checked. A refusal says nothing of the archive.
         _require_room(2 * size_bytes, directory=self._spool_dir)
         # Unnamed: the spool directory is durable, and a process killed mid-restore runs no cleanup.
@@ -682,6 +690,8 @@ class SandboxCheckpointCapture:
         except (subprocess.TimeoutExpired, SandboxCheckpointError) as exc:
             raise CheckpointNotLoaded("sandbox checkpoint was not loaded in time") from exc
         if not present:
+            if any(reason in loaded.stderr.lower() for reason in _DISK_FULL):
+                raise CheckpointHasNoRoom("Docker has no room for the sandbox checkpoint")
             raise CheckpointNotLoaded("sandbox checkpoint could not be loaded")
 
     def _image_present(self, image: str, deadline: float) -> bool:

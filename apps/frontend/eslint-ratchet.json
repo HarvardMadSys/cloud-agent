@@ -61,6 +61,7 @@
     },
     {
       "files": [
+        "src/components/features/agents/composer/TaskComposer.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx"
       ],
@@ -71,10 +72,7 @@
       "rules": { "complexity": ["error", 23] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/settings/AgentVersions.tsx",
-        "src/components/features/agents/composer/TaskComposer.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/settings/AgentVersions.tsx"],
       "rules": { "complexity": ["error", 24] }
     },
     {
@@ -126,14 +124,15 @@
       "rules": { "complexity": ["error", 34] }
     },
     {
+      "files": ["src/components/features/agents/goal/GoalBar.tsx"],
+      "rules": { "complexity": ["error", 36] }
+    },
+    {
       "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
       "rules": { "complexity": ["error", 37] }
     },
     {
-      "files": [
-        "src/components/features/agents/goal/GoalBar.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": { "complexity": ["error", 38] }
     },
     {

@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from cloud_agent_host.container.sandbox import SandboxProcess
+    from cloud_agent_host.shortened_record import ShortenedRecord
 
 
 class DialectRuntime(Protocol):
@@ -108,7 +109,7 @@ class ResidentLiveRuntime(DialectRuntime, Protocol):
         """Build the argv and environment a resident live process starts with."""
         ...
 
-    def shorten_line(self, start: str) -> str | None:
+    def shorten_line(self, start: str) -> str | ShortenedRecord | None:
         """See :meth:`AgentRuntime.shorten_line`."""
         ...
 
@@ -305,6 +306,8 @@ class TurnResult:
     exit_code: int
     # The CLI returned a native turn boundary, even if the request failed.
     native_turn_settled: bool = False
+    # The CLI ended the turn without keeping its prompt, so its history has no such turn.
+    prompt_lost: bool = False
 
     def __post_init__(self) -> None:
         if self.status == "completed" and not self.final_output.strip():
@@ -339,8 +342,12 @@ class LaunchContext:
     member_login_dir: str | None = None
     #: The model's context size in tokens, as its provider lists it; ``None`` if unknown.
     model_context_length: int | None = None
+    #: Whether the deployment keeps that login across its owner's chats.
+    keeps_sign_in: bool = False
     #: The CLI version this member runs, which decides the flags a launch may pass.
     runtime_version: str | None = None
+    #: Whether the deployment provides the model connection, so that the key is not the owner's.
+    provided: bool = False
     #: Every value this launch brings into the sandbox, masked in quoted diagnostics.
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
 
@@ -692,6 +699,11 @@ class HarnessSession(Generic[_RuntimeT]):
         """Whether the CLI runs on its owner's own vendor sign-in."""
         return isinstance(self._context.model_base_url, SubscriptionBaseUrl)
 
+    @property
+    def on_owner_key(self) -> bool:
+        """Whether the CLI's requests go out with a key that its owner saved."""
+        return not self.on_subscription and not self._context.provided
+
     def list_models(self, values: list[object]) -> None:
         """Keep the models the CLI just listed, for the next turn to report.
 
@@ -853,6 +865,8 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         self._session: JsonResidentSession[_LiveRuntimeT] = session
         self._saw_result = False
         self._saw_native_result = False
+        #: Set with the settling line, by a CLI that says so.
+        self.prompt_lost = False
         self._protocol_failed = False
         self._answer_unreadable = False
         self.protocol_turn_id: str | None = None
@@ -1067,7 +1081,9 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             else:
                 exit_code = self._process.wait() or 1
             self._result = replace(
-                self._build_result(exit_code), native_turn_settled=self._saw_native_result
+                self._build_result(exit_code),
+                native_turn_settled=self._saw_native_result,
+                prompt_lost=self.prompt_lost,
             )
             self._clear_questions()
             self._session.turn_finished()

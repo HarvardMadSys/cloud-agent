@@ -143,10 +143,12 @@ class ComputeRepositoryBase:
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_REMOVED)
 
     async def _allocation(self, conn: Any, allocation_id: str) -> dict[str, Any] | None:
-        # The provider account's status and revision say whether a refusal still applies.
+        # The provider account's status and revision say whether a refusal still applies. The hash
+        # changes only when another secret is saved.
         result = _optional_row(
             await conn.fetchrow(
-                """SELECT a.*, c.status AS connection_status, c.revision AS connection_revision
+                """SELECT a.*, c.status AS connection_status, c.revision AS connection_revision,
+                          md5(c.secret_ciphertext) AS connection_secret_hash
                    FROM agent_compute_allocations a
                    LEFT JOIN agent_compute_connections c ON c.id=a.connection_id
                    WHERE a.id=$1""",

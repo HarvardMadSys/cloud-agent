@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -379,3 +380,73 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
         assert not current.transport.closed
     assert app.state.mcp_maintenance_task.cancelled()
     assert current.transport.closed
+
+
+@pytest.mark.parametrize("live", [True, False])
+async def test_a_call_in_a_replaced_session_ends_with_its_right(monkeypatch, live):
+    """A renewed token replaces the session, and calls that run in the old one may finish."""
+    built, (first,) = await _opened(monkeypatch, "job:1")
+    first.transport.release.clear()
+    calling = asyncio.create_task(built.call_tool(first, name="slow"))
+    await first.transport.started.wait()
+    second = await built.open(_connection(), secret="renewed", key=first.key)
+    assert second is not first and not first.transport.closed
+    assert built.session_keys() == [first.key] * 2
+
+    assert await built.reap_inactive(AsyncMock(return_value=live)) == (0 if live else 2)
+    assert first.transport.closed is second.transport.closed is not live
+    first.transport.release.set()
+    if live:
+        await calling
+        assert first.transport.closed and second.reusable
+    else:
+        with pytest.raises((host.HostError, AssertionError)):
+            await calling
+    await built.reap_inactive(AsyncMock(return_value=True))
+    assert built.session_keys() == ([second.key] if live else [])
+    await built.aclose()
+
+
+@pytest.mark.parametrize("change", [None, "config_revision", "authorization_epoch"])
+async def test_a_call_in_a_replaced_session_outlives_a_failed_connect(monkeypatch, change):
+    """Only a change of the address or the authorization ends it, not a server that was busy."""
+    built, (first,) = await _opened(monkeypatch, "job:1")
+    first.transport.release.clear()
+    calling = asyncio.create_task(built.call_tool(first, name="slow"))
+    await first.transport.started.wait()
+    connect = built._connect
+    monkeypatch.setattr(built, "_connect", AsyncMock(side_effect=host.HostError("answered 429")))
+    for _ in range(2):
+        with pytest.raises(host.HostError, match="429"):
+            await built.open(_connection(), secret="renewed", key=first.key)
+        assert not first.transport.closed and first.busy
+
+    monkeypatch.setattr(built, "_connect", connect)
+    now = _connection() if change is None else replace(_connection(), **{change: 2})
+    second = await built.open(now, secret="renewed", key=first.key)
+    assert first.transport.closed is (change is not None)
+    first.transport.release.set()
+    if change is None:
+        await calling
+        assert first.transport.closed
+    else:
+        with pytest.raises((host.HostError, AssertionError)):
+            await calling
+    assert second.reusable
+    await built.aclose()
+
+
+async def test_the_reaper_leaves_the_calls_of_a_session_that_another_call_ended(monkeypatch):
+    built, (current,) = await _opened(monkeypatch, "job:1")
+    current.transport.release.clear()
+    calling = asyncio.create_task(built.call_tool(current, name="slow"))
+    await current.transport.started.wait()
+    with pytest.raises(host.HostError):
+        async with current.using():
+            raise transports.TransportError("connection closed")
+    assert not current.reusable
+    assert await built.reap_inactive(AsyncMock(return_value=True)) == 0
+    assert not current.transport.closed
+    current.transport.release.set()
+    await calling
+    await built.aclose()

@@ -236,6 +236,31 @@ describe('the sign-in a turn that failed for want of it offers', () => {
     expect(requestSignIn).not.toHaveBeenCalled();
   });
 
+  it('leaves the sign-in to its button when the one the agent holds was refused', () => {
+    const detail =
+      'ChatGPT did not accept the sign-in that Codex uses in this chat. Codex says: “Expired.” ' +
+      'Send your message again. (subscription_sign_in_required)';
+    const { result, rerender, requestSignIn, queue } = render(
+      failedTurn({ state: 'running', detail: null }),
+    );
+    rerender({ job: failedTurn({ detail }), queue });
+    expect(requestSignIn).not.toHaveBeenCalled();
+    act(() => result.current.outcome?.onSignIn());
+    act(() => result.current.signedIn());
+    expect(submitThreadMessage).toHaveBeenCalledOnce();
+  });
+
+  it('opens the sign-in when the one the agent holds is over', () => {
+    const detail =
+      'Claude did not accept the sign-in that Claude Code uses in this chat. Claude Code says: ' +
+      "“Revoked.” Open this chat's Terminal tab. (subscription_sign_in_required)";
+    const { rerender, requestSignIn, queue } = render(
+      failedTurn({ state: 'running', detail: null }),
+    );
+    rerender({ job: failedTurn({ detail }), queue });
+    expect(requestSignIn).toHaveBeenCalledOnce();
+  });
+
   it('leaves the sign-in to its button where the message would not go by itself', () => {
     const queue = pendingQueue({ latestJobId: 'ajob_2' });
     const { rerender, requestSignIn } = render(failedTurn({ state: 'running', detail: null }), {

@@ -38,7 +38,7 @@ export function runReadiness({
   model,
 }: RunInputs) {
   const busy = starting || Boolean(repo && environmentStatus === 'loading');
-  const missingRepository = config?.github_connected === true && !repo;
+  const missingRepository = config !== null && !repo;
   const canRun =
     canRunInRepository(config, repo, configRefreshing) &&
     task.trim().length > 0 &&

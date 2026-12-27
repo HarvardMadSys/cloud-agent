@@ -17,6 +17,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_UID_BASE,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.network.chat_sandbox_network import CHAT_BOOTSTRAP_NETWORK, CHAT_OFFLINE_DNS
@@ -141,7 +142,7 @@ class ContainerCreationMixin:
             "--security-opt",
             "no-new-privileges",
             "--pids-limit",
-            "512",
+            str(SANDBOX_PIDS_LIMIT),
             "--stop-timeout",
             str(spec.stop_timeout_s),
             "--tmpfs",

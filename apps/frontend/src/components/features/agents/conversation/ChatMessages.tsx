@@ -288,7 +288,14 @@ function EventRowView({
 }) {
   const t = useT();
   if (event.kind === 'lifecycle')
-    return <LifecycleRow text={event.text} blockKey={blockKey} firstRun={firstRun} />;
+    return (
+      <LifecycleRow
+        text={event.text}
+        message={event.message}
+        blockKey={blockKey}
+        firstRun={firstRun}
+      />
+    );
   if (event.kind === 'message') {
     return (
       <AssistantMessage

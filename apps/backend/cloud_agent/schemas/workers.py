@@ -396,6 +396,8 @@ class WorkerSandboxSettleRequest(BaseModel):
     base_sha: StorableName | None = Field(None, min_length=7, max_length=64)
     repository_bases: dict[StorableName, StorableName] | None = Field(None, max_length=10)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
+    #: The CLI kept no record of the turn's prompt, so the turn gets no native number.
+    prompt_lost: bool = False
 
     @field_validator("repository_bases")
     @classmethod

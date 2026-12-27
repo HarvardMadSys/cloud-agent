@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.unit.test_agent_runner_capabilities import _configure_host, _stamp
+from tests.unit.test_inference_variable_handoff import _launch_context
 
 from cloud_agent_host.claimed_job import (
     ClaimedJob,
@@ -190,6 +191,13 @@ def _launch(**changes: Any) -> ResidentLaunch:
         **changes,
     }
     return ResidentLaunch(**fields)
+
+
+def test_the_cli_is_told_whose_key_its_requests_go_out_with() -> None:
+    """Only an owner's own key is theirs to update when its provider refuses it."""
+    for source, provided in ((f"{_PROVIDED}@3", True), (f"{_OWNER}@3", False)):
+        context, _events = _launch_context(inference_source=source)
+        assert context.provided is provided
 
 
 def test_a_process_is_never_borrowed_across_the_two_kinds_of_source() -> None:

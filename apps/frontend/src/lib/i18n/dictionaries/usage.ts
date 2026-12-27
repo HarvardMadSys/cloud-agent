@@ -37,7 +37,7 @@ export const usageEn = english({
   'usage.history': 'History',
   'usage.cost': 'Model cost',
   'usage.costProvider': 'Your provider',
-  'usage.reasoningNotReported': 'Codex only',
+  'usage.reasoningNotReported': 'Not reported',
   'usage.tokens': 'Tokens',
   'usage.tokensInOut': '{in} in · {out} out',
   'usage.cacheHitRate': 'Cache hit rate',
@@ -70,7 +70,7 @@ export const usageEn = english({
   'usage.otherModels': 'Other models',
   'usage.noData': 'No runs in this period.',
   'usage.reportedNote':
-    'Tokens are what each agent reported, and reasoning tokens are part of output tokens. Some Codex subagent calls and calls from an earlier agent session are not counted, so your provider may bill more.',
+    'Tokens are what each agent reported, and reasoning tokens are part of output tokens. Some subagent calls and calls from an earlier agent session are not counted, so your provider may bill more.',
   'usage.utcNote':
     'Days start at 00:00 UTC. A run counts on the day it started, CPU and memory on the day they were used.',
   'usage.utcNoteLocal':

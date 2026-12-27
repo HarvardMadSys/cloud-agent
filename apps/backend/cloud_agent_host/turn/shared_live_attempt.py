@@ -64,13 +64,18 @@ from cloud_agent_host.turn.group_reservation import (
 )
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
+    SANDBOX_DISK_FULL,
     SANDBOX_NOT_PREPARED,
+    SANDBOX_PROCESSES_FULL,
     UNEXPECTED,
     control_plane_failure,
+    from_sandbox,
     log_hidden_cause,
+    out_of_disk_space,
     owner_text,
     with_reason,
 )
+from cloud_agent_host.turn.sandbox_room import SandboxRoom, sandbox_room
 from cloud_agent_host.turn.sign_in_wait import open_resident_signed_in
 from cloud_agent_host.turn.source_preparation import (
     GitSourcePrefetch,
@@ -82,6 +87,7 @@ from cloud_agent_host.turn.source_preparation import (
     import_retained_base,
 )
 from cloud_agent_host.turn.startup_requests import (
+    SANDBOX_OUT_OF_PROCESSES,
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
@@ -114,6 +120,12 @@ if TYPE_CHECKING:
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
 
 logger = get_logger("cloud_agent_host.runner")
+
+#: How long the end of a turn may take to give the chat's login, a failed turn's, and one that its
+#: owner stopped and waits for.
+_LOGIN_S = 60.0
+_FAILED_LOGIN_S = 5.0
+_STOPPED_LOGIN_S = 2.0
 
 
 def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str | None:
@@ -344,6 +356,7 @@ class _SharedLiveAttempt:
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
         self.workspace_prepared = False  # prepared one here
         self.binary_found: bool | None = None  # until the container was asked
+        self.sandbox_full = False  # it had no process left for this turn
 
     def run(self) -> int:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
@@ -357,7 +370,7 @@ class _SharedLiveAttempt:
         except HandBack as exc:
             return self._hand_back(exc)
         except Exception as exc:
-            return self._fail_unfinished(exc, self._owner_detail(exc))
+            return self._end_failed(exc)
         finally:
             self._close()
 
@@ -873,7 +886,9 @@ class _SharedLiveAttempt:
         self._record_resident(resident_descriptor, resident_call)
         return None
 
-    def _give_kept_login(self, supervisor: SandboxManagerClient, token: str) -> None:
+    def _give_kept_login(
+        self, supervisor: SandboxManagerClient, token: str, *, within_s: float = _LOGIN_S
+    ) -> None:
         """Give the control plane the chat's login when it changed in this chat.
 
         Copied out while this turn still holds the member. Any error but a lost
@@ -882,13 +897,20 @@ class _SharedLiveAttempt:
 
         A new sign-in is marked as sent before it is sent (``take_kept_login``) and keeps that
         mark until the control plane says that it has it, so one whose upload failed is given
-        again as new.
+        again as new. ``within_s`` bounds the whole of it, and a Stop's own limit is lower.
         """
         job = self.job
+        if self.heart.cancel_requested:
+            within_s = min(within_s, _STOPPED_LOGIN_S)
+        deadline = time.monotonic() + within_s
+
+        def left(most: float) -> float:
+            return max(0.1, min(most, deadline - time.monotonic()))
+
         if job.kept_login is None or not job.kept_login.keeping:
             return
         try:
-            copy = supervisor.capture_kept_login(job.thread_id, token=token)
+            copy = supervisor.capture_kept_login(job.thread_id, token=token, timeout_s=left(30.0))
             if not copy.get("changed"):
                 return
             kept = self.control.keep_subscription_login(
@@ -896,9 +918,16 @@ class _SharedLiveAttempt:
                 content=str(copy["content"]),
                 base_digest=copy.get("base"),
                 signed_in_at=copy.get("signed_in_at"),
+                timeout_s=left(10.0),
             )
             if kept:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+                supervisor.mark_kept_login(
+                    job.thread_id,
+                    token=token,
+                    digest=str(copy["digest"]),
+                    over=str(copy["marker"]),
+                    timeout_s=left(30.0),
+                )
             logger.info(
                 "chat sign-in given to the control plane",
                 extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},
@@ -942,6 +971,7 @@ class _SharedLiveAttempt:
             residency_generation=int(self.running.get("residency_generation") or 0),
             # A process that runs on an older one is not lent.
             kept_login=job.kept_login,
+            keeps_sign_in=job.kept_login is not None and job.kept_login.keeping,
             **model_connection_launch(job),
         )
 
@@ -1187,6 +1217,7 @@ class _SharedLiveAttempt:
                 base_sha=self.base_sha,
                 **({"repository_bases": self.repository_bases} if self.repository_bases else {}),
                 idle_timeout_seconds=self.idle_timeout_s,
+                prompt_lost=outcome.prompt_lost,
             ),
             heart=self.heart,
         )
@@ -1230,7 +1261,37 @@ class _SharedLiveAttempt:
         self._finish_decided("failed", detail, self.base_sha)
         return code
 
-    def _owner_detail(self, exc: Exception) -> str:
+    def _end_failed(self, exc: Exception) -> int:
+        """End an attempt that failed; the turn goes back if a sandbox without processes did it."""
+        unadmitted = not (self.admission_asked or self.context_invalid)
+        room = SandboxRoom()
+        if unadmitted and self.supervisor is not None and from_sandbox(exc):
+            room = sandbox_room(self.manager, self.spec)
+        if room.processes:
+            return self._fail_unfinished(exc, self._owner_detail(exc, room))
+        self.sandbox_full = True
+        full = HandBack(SANDBOX_OUT_OF_PROCESSES, SANDBOX_PROCESSES_FULL)
+        full.__cause__ = exc
+        return self._hand_back(full)
+
+    def _make_room(self) -> None:
+        """Stop the sandbox if it still has no process left once this chat's own have ended.
+
+        What fills it then belongs to a terminal, a service or another chat, whose commands end
+        too: nothing else can start beside them. It stays up while another chat's turn runs.
+        """
+        if self.supervisor is None or sandbox_room(self.manager, self.spec).processes:
+            return
+        try:
+            self.supervisor.stop_full_sandbox(
+                self.job.thread_id,
+                generation=self.spec.generation,
+                activation_generation=self.activation_generation,
+            )
+        except Exception as exc:
+            _log_control_failure("full_sandbox_stop", self.job.job_id, exc)
+
+    def _owner_detail(self, exc: Exception, room: SandboxRoom) -> str:
         """The reason recorded for a failure: its own text only if that is written for the owner."""
         written = owner_text(exc)
         if written is not None:
@@ -1239,6 +1300,8 @@ class _SharedLiveAttempt:
             exc, (DriverError, SandboxError, SandboxManagerError, WorktreeError)
         ):
             return with_reason(UNEXPECTED, control_plane_failure(exc))
+        if out_of_disk_space(exc) and self.spec.disk_limit_mib and not room.disk:
+            return SANDBOX_DISK_FULL
         return AGENT_NOT_STARTED if self.stage == "resident_start" else SANDBOX_NOT_PREPARED
 
     def _log_failure(self, exc: Exception) -> None:
@@ -1327,12 +1390,21 @@ class _SharedLiveAttempt:
             and self.lease_token is not None
             and not self.locally_settled
         ):
+            if self.turn_admitted and lost and not self.heart.lease_lost:
+                # The CLI ran, and the chat runs no other turn: a login it refreshed is given now
+                # or never. The sandbox manager refuses while the turn still runs there.
+                with contextlib.suppress(LeaseLost):  # what follows meets it too
+                    self._give_kept_login(
+                        self.supervisor, self.lease_token, within_s=_FAILED_LOGIN_S
+                    )
             try:
                 self.supervisor.abandon_shared(
                     self.job.thread_id, token=self.lease_token, lost=lost
                 )
             except Exception as exc:
                 _log_control_failure("supervisor_abandon", self.job.job_id, exc)
+        if self.sandbox_full:
+            self._make_room()
         self.abandoned = True
 
         def abandon() -> dict[str, Any]:
