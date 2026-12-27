@@ -107,6 +107,15 @@ describe('owner failure wording', () => {
     expect(ownerFailureMessage('shared Agent CLI turn exceeded its execution timeout')).toBe(
       'This response took too long and was stopped.',
     );
+    const settled = (seconds: number) =>
+      ownerFailureMessage(
+        `shared Agent CLI turn exceeded its execution timeout of ${seconds} seconds; send a message to continue`,
+      );
+    expect(settled(7200)).toBe(
+      'This response reached the time limit of 2 hours and was stopped. Send a message to continue.',
+    );
+    expect(settled(60)).toContain('the time limit of 1 minute and');
+    expect(settled(90)).toContain('the time limit of 90 seconds and');
     expect(ownerFailureMessage('cancelled after an indeterminate retained Agent CLI turn')).toBe(
       'This response was stopped at your request.',
     );

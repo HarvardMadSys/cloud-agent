@@ -89,6 +89,11 @@ class _TurnOutcome(NamedTuple):
         """Whether the CLI itself ended the stopped turn, so the next message is a follow-up."""
         return self.exit_code == 130 and self.native_boundary
 
+    @property
+    def settled_timeout(self) -> bool:
+        """Whether the CLI itself ended the turn its time limit stopped, as for a Stop."""
+        return self.exit_code == 124 and self.native_boundary
+
 
 class _Interrupter:
     """Interrupts the running turn, and asks again while the request does not land."""

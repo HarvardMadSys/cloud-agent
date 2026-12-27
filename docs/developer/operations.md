@@ -3173,7 +3173,7 @@ These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 7200 s | One hung agent turn, which is cancelled and fenced |
+| `AGENT_TIMEOUT_S` | 7200 s | One agent turn, which is interrupted and fails. The chat goes on with the next message if the CLI ended the turn itself; otherwise its context is LOST |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |

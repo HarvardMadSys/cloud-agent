@@ -82,6 +82,16 @@ export function siteMisconfiguredReason(detail: string): string {
   return reason.charAt(0).toUpperCase() + reason.slice(1);
 }
 
+/** The agent ended the turn itself when its time limit stopped it, so the chat goes on. */
+const TIME_LIMIT = /^shared Agent CLI turn exceeded its execution timeout of (\d+) seconds/i;
+
+function limitText(seconds: number): string {
+  const [size, unit] =
+    seconds % 3600 === 0 ? [3600, 'hour'] : seconds % 60 === 0 ? [60, 'minute'] : [1, 'second'];
+  const count = seconds / size;
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
 /** Translate infrastructure failures only; task errors stay as they are. */
 export function ownerFailureMessage(detail: string): string {
   if (SCRIPT_FAILED.test(detail)) return scriptFailureMessage(detail) ?? detail;
@@ -106,6 +116,11 @@ export function ownerFailureMessage(detail: string): string {
     const [, size, limit] = tooLarge;
     const sizes = [size, `the limit is ${limit}`].filter(Boolean).join('; ');
     return `This repository is larger than this server allows (${sizes}).`;
+  }
+  const timeLimit = TIME_LIMIT.exec(detail);
+  if (timeLimit) {
+    const limit = limitText(Number(timeLimit[1]));
+    return `This response reached the time limit of ${limit} and was stopped. Send a message to continue.`;
   }
   if (/^shared Agent CLI turn exceeded its execution timeout/i.test(detail)) {
     return 'This response took too long and was stopped.';
