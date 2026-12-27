@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -20,9 +21,10 @@ from tests.servers.test_mcp_relay_host import (
 from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import runtime as mcp_runtime
-from cloud_agent.mcp.host import McpHost
+from cloud_agent.mcp.host import HostError, McpHost
 from cloud_agent.mcp.jsonrpc import JsonRpcError
 from cloud_agent.mcp.protocol import Handshake, ProtocolError
+from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import TransportError
 
 pytestmark = pytest.mark.asyncio
@@ -218,3 +220,51 @@ async def test_a_tool_denied_after_the_catalogue_was_read_is_not_called(
     response = await client.post("/v1/agent/mcp", json=_CALL, headers=_auth())
     assert "error" in response.json() and "result" not in response.json()
     assert upstream.called == []
+
+
+@pytest.mark.parametrize(
+    ("change", "secret", "refusal"),
+    [
+        ({"credential_version": 2}, "renewed", None),
+        ({"capability_revision": 2}, "GitHub-secret", None),
+        ({"url": "http://127.0.0.1:10/mcp", "config_revision": 2}, None, "was changed"),
+        ({"authorization_epoch": 2}, None, "was changed"),
+        ({"enabled": False}, None, "right to use this connection ended"),
+        ({"deleted_at": "2026-12-27"}, None, "right to use this connection ended"),
+        ("turn", None, "right to use this connection ended"),
+        ("database", None, "could not be read again"),
+    ],
+    ids=["token", "tools", "address", "authorization", "disabled", "deleted", "turn", "database"],
+)
+async def test_the_rest_of_a_long_answer_needs_the_right_to_the_server_as_it_is_now(
+    client, store, monkeypatch, change, secret, refusal
+):
+    """Whatever changed while the tool ran; an old address or credential is not used again."""
+    used = []
+
+    class LongHost(StubHost):
+        async def call_tool(self, session, **kwargs):
+            if change == "turn":
+                store.live = False
+            elif change == "database":
+                monkeypatch.setattr(
+                    store, "get_mcp_connection", AsyncMock(side_effect=OSError("restarting"))
+                )
+            else:
+                store.connections[7].update(change)
+            if secret == "renewed":
+                store.connections[7]["access_token_ciphertext"] = mcp_cipher().encrypt(secret)
+            try:
+                used.append(await kwargs["secret_in_force"]())
+            except TransportError as exc:
+                raise HostError(str(exc)) from exc
+            return await super().call_tool(session, **kwargs)
+
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", LongHost())
+    reply = (await client.post("/v1/agent/mcp", json=_CALL, headers=_auth())).json()
+    if refusal is None:
+        assert used == [secret]
+        assert reply["result"]["content"][0]["text"] == "upstream says hi"
+    else:
+        assert not used
+        assert refusal in reply["error"]["message"]

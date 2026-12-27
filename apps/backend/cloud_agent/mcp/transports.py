@@ -49,6 +49,7 @@ from cloud_agent.mcp.net_policy import (
 )
 from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.protocol import (
+    CANCELLED,
     INITIALIZE,
     INITIALIZED,
     PING,
@@ -85,6 +86,20 @@ SESSION_CLOSE_TIMEOUT_S = 2.0
 _UNKNOWN_SESSION = frozenset({400, 404})
 #: The caller, the size of the request and its rate: nothing of these is about the session.
 _REFUSED_REQUEST = frozenset({401, 403, 413, 429})
+#: The most one tool call may take while its server reports that it is at work. Every CLI waits 26
+#: minutes for a tool (``MCP_TOOL_TIMEOUT`` in the runner), and must get the answer before that.
+MAX_TOOL_CALL_S = 24 * 60.0
+#: Between two requests for the rest of a stream, unless the server names another delay.
+_RESUME_DELAY_S = 1.0
+_MAX_RESUME_DELAY_S = 30.0
+#: How often in a row the rest of a stream may be refused.
+_MAX_REFUSED_RESUMES = 3
+#: The longest event id sent back in a header. The SDKs' own have under 100 characters.
+_MAX_EVENT_ID = 1024
+#: The failures of a request before any of it left.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+#: The answers of a proxy that gave up on the server behind it, which may still be at work.
+_GATEWAY_GAVE_UP = frozenset({502, 504})
 
 #: A server offering only the 2024-11-05 HTTP+SSE transport answers a POST with 405 or 404.
 NOT_STREAMABLE_HTTP = (
@@ -162,13 +177,16 @@ async def _bounded_chunks(
                     )
             yield chunk
     except httpx.HTTPError as exc:
-        raise TransportError(
+        raise ReplyBroken(
             f"the server stopped answering while it was replying: {network_failure(exc)}"
         ) from exc
 
 
 class TransportError(RuntimeError):
-    """Raised when a transport cannot carry a request; ``payload`` is an HTTP error's body."""
+    """Raised when a transport cannot carry a request; ``payload`` is an HTTP error's body.
+
+    ``session_lives`` says that the server has since taken a message in the same session.
+    """
 
     def __init__(
         self,
@@ -177,8 +195,10 @@ class TransportError(RuntimeError):
         kind: str = "unreachable",
         status: int | None = None,
         payload: bytes = b"",
+        session_lives: bool = False,
     ) -> None:
         super().__init__(message)
+        self.session_lives = session_lives
         self.kind = kind
         self.status = status
         self.payload = payload
@@ -186,12 +206,14 @@ class TransportError(RuntimeError):
     @property
     def ends_session(self) -> bool:
         """Whether the exchange broke, or the server does not know the session any more."""
-        return self.status is None or self.status in _UNKNOWN_SESSION
+        if self.status is None:
+            return not self.session_lives
+        return self.status in _UNKNOWN_SESSION
 
     @property
     def leaves_session(self) -> bool:
         """Whether the server's answer says nothing against the session."""
-        return self.status in _REFUSED_REQUEST
+        return self.session_lives or self.status in _REFUSED_REQUEST
 
     def modern_error(self) -> JsonRpcError | None:
         """The MCP-reserved error in this reply's body, if there is one."""
@@ -200,6 +222,10 @@ class TransportError(RuntimeError):
         except JsonRpcError:
             return None
         return next((error for error in errors if error.code in MCP_RESERVED_CODES), None)
+
+
+class ReplyBroken(TransportError):
+    """The connection failed in the middle of a reply."""
 
 
 class SessionEnded(TransportError):
@@ -239,6 +265,88 @@ async def _call_deadline(method: str) -> AsyncIterator[None]:
             yield
     except TimeoutError as exc:
         raise TransportError(f"the server did not answer {method!r} before the timeout") from exc
+
+
+class Allowance:
+    """What one tool call may take in all, over every request that it makes.
+
+    ``secret_in_force`` reads the credential again, or raises a :class:`TransportError` when the
+    right to the server has ended. It is asked before a call goes on after a wait.
+    """
+
+    def __init__(self, secret_in_force: Callable[[], Awaitable[str | None]] | None = None) -> None:
+        self.secret_in_force = secret_in_force
+        self.ends = asyncio.get_running_loop().time() + max(
+            MAX_TOOL_CALL_S, number_setting("mcp_request_timeout_s")
+        )
+        #: For the answer, and as much for what the server reports before it.
+        self.bytes_left = 2 * MAX_RESPONSE_BYTES
+
+
+class _Call:
+    """One request to a server: its time, and what is known of the server's work on it."""
+
+    def __init__(self, method: str, allowance: Allowance | None) -> None:
+        self.method = method
+        self.allowance = allowance or Allowance()
+        self.request_id = ""
+        #: The session the request was sent in.
+        self.session_id: str | None = None
+        #: Whether the server may still be at work on it: it was sent, and not answered or refused.
+        self.running = False
+        #: Where the answer's stream can be taken up again: the last event the server numbered.
+        self.event_id = ""
+        self.resume_delay_s = _RESUME_DELAY_S
+        self._silence_s = number_setting("mcp_request_timeout_s")
+        now = asyncio.get_running_loop().time()
+        if method != TOOLS_CALL:
+            self.allowance.ends = now + self._silence_s
+            self.allowance.bytes_left = MAX_RESPONSE_BYTES
+        #: Ends a request whose server is silent for the request timeout, whatever keeps the
+        #: connection open, and a tool call after :data:`MAX_TOOL_CALL_S` in any case.
+        self.limit = asyncio.timeout(self._until_silence(now))
+
+    def _until_silence(self, now: float) -> float:
+        return min(self._silence_s, self.allowance.ends - now)
+
+    async def trace(self, name: str, _info: Mapping[str, Any]) -> None:
+        """Follow the HTTP client: nothing is sent while it opens a new connection."""
+        if name.endswith("connect_tcp.started"):
+            self.running = False
+        elif name.endswith("send_request_headers.started"):
+            self.running = True
+
+    def heard(self, event: SseEvent, messages: list[Incoming]) -> None:
+        """Remember where the stream is, and wait on for a server that reports its work.
+
+        A ping says only that the server is there.
+        """
+        if event.id:
+            sendable = event.id.isascii() and event.id.isprintable()
+            self.event_id = event.id if sendable and len(event.id) <= _MAX_EVENT_ID else ""
+        if event.retry is not None:
+            self.resume_delay_s = min(max(event.retry / 1000, _RESUME_DELAY_S), _MAX_RESUME_DELAY_S)
+        if any(message.method != PING for message in messages):
+            now = asyncio.get_running_loop().time()
+            self.limit.reschedule(now + self._until_silence(now))
+
+    def overdue(self) -> str:
+        """Why :attr:`limit` ended the call."""
+        if self.method == TOOLS_CALL and asyncio.get_running_loop().time() >= self.allowance.ends:
+            return f"the server was still running this tool after {MAX_TOOL_CALL_S / 60:g} minutes"
+        return f"the server did not answer {self.method!r} before the timeout"
+
+    def failure(self, exc: TransportError, *, session_lives: bool) -> TransportError:
+        """``exc``, with what an agent has to know before it calls the tool again."""
+        if self.method != TOOLS_CALL:
+            return exc
+        return TransportError(
+            f"{exc}. The tool may have run: check before calling it again.",
+            kind=exc.kind,
+            status=exc.status,
+            payload=exc.payload,
+            session_lives=session_lives,
+        )
 
 
 def _auth_headers(config: RemoteTransportConfig) -> dict[str, str]:
@@ -338,6 +446,7 @@ class StreamableHttpTransport:
         expect_key: str,
         poster: Callable[[bytes], Awaitable[httpx.Response]],
         limit: int = MAX_MESSAGE_BYTES,
+        call: _Call | None = None,
     ) -> Incoming | None:
         """Read an SSE reply up to the response for ``expect_key``, if one arrives.
 
@@ -349,9 +458,13 @@ class StreamableHttpTransport:
         """
         decoder = SseDecoder(max_event_bytes=limit)
         try:
-            async for chunk in _bounded_chunks(response, is_answer=True):
+            # Too much on the stream says nothing about the answer, which may still come.
+            left = MAX_RESPONSE_BYTES if call is None else max(1, call.allowance.bytes_left)
+            async for chunk in _bounded_chunks(response, left, is_answer=False):
+                if call is not None:
+                    call.allowance.bytes_left -= len(chunk)
                 for event in decoder.feed(chunk):
-                    for message in _messages(event):
+                    for message in _messages(event, call):
                         if message.is_response:
                             if message.key == expect_key:
                                 return message
@@ -359,7 +472,7 @@ class StreamableHttpTransport:
                             # A stateless-era server may send no request of its own.
                             await read_bounded(await poster(_answer(message)))
             for event in decoder.close():
-                for message in _messages(event):
+                for message in _messages(event, call):
                     if message.is_response and message.key == expect_key:
                         return message
         except SseTooLarge as exc:
@@ -376,17 +489,64 @@ class StreamableHttpTransport:
         params: Mapping[str, Any] | None = None,
         *,
         input_schema: Mapping[str, Any] | None = None,
+        allowance: Allowance | None = None,
     ) -> Any:
-        """Send one request and return its result, within the call's deadline.
+        """Send one request and return its result, within the call's limits.
 
         One the server refused because it had ended the session is sent once more, in a new one.
+        One that is given up while the server may be at work on it is cancelled there.
+        ``allowance`` is shared by the requests of one tool call.
         """
-        async with _call_deadline(method):
+        call = _Call(method, allowance)
+        try:
             try:
-                return await self._exchange(method, params, input_schema=input_schema)
-            except SessionEnded as exc:
-                await self._replace_session(exc.session_id)
-            return await self._exchange(method, params, input_schema=input_schema)
+                async with call.limit:
+                    try:
+                        return await self._exchange(call, params, input_schema)
+                    except SessionEnded as exc:
+                        await self._replace_session(exc.session_id)
+                    return await self._exchange(call, params, input_schema)
+            except TimeoutError as exc:
+                raise TransportError(call.overdue()) from exc
+        except BaseException as exc:
+            if not call.running:
+                raise
+            told = await self._cancel(call)
+            if isinstance(exc, TransportError):
+                # A broken reply may be the end of the session; a slow tool is not.
+                lives = told and call.limit.expired()
+                raise call.failure(exc, session_lives=lives) from exc
+            raise
+
+    async def _cancel(self, call: _Call) -> bool:
+        """Tell the server to stop work that nobody waits for, also when the caller has gone.
+
+        Whether it took that, which a server does only in a session it knows.
+
+        A stateless server is told by the end of the stream, and ``initialize`` may not be
+        cancelled.
+        """
+        if self.stateless or call.method == INITIALIZE:
+            return False
+
+        async def tell() -> bool:
+            with contextlib.suppress(Exception):
+                async with asyncio.timeout(SESSION_CLOSE_TIMEOUT_S):
+                    if self._config.session_id != call.session_id:
+                        return False
+                    params = {"requestId": call.request_id, "reason": "the caller stopped waiting"}
+                    payload = encode_notification(CANCELLED, params)
+                    response = await self._post(payload, method=CANCELLED, params=params)
+                    await read_bounded(response)
+                    return response.is_success
+            return False
+
+        telling = asyncio.create_task(tell())
+        try:
+            return await asyncio.shield(telling)
+        except asyncio.CancelledError:
+            await asyncio.shield(telling)
+            raise
 
     async def _replace_session(self, ended: str) -> None:
         """Agree a new session in place of ``ended``, unless a concurrent call already has.
@@ -411,40 +571,40 @@ class StreamableHttpTransport:
 
     async def _exchange(
         self,
-        method: str,
+        call: _Call,
         params: Mapping[str, Any] | None,
-        *,
         input_schema: Mapping[str, Any] | None,
     ) -> Any:
+        method = call.method
         self._next_id += 1
-        request_id = f"c{self._next_id}"
-        if self.stateless:
-            params = {**(params or {}), "_meta": request_meta(self.protocol_version)}
+        request_id = call.request_id = f"c{self._next_id}"
+        meta = request_meta(self.protocol_version) if self.stateless else {}
+        if method == TOOLS_CALL:
+            # Without it a server reports no progress.
+            meta["progressToken"] = request_id
+        if meta:
+            params = {**(params or {}), "_meta": meta}
         body = encode_request(request_id, method, params)
 
-        async def post(payload: bytes) -> httpx.Response:
+        async def post(payload: bytes, call: _Call | None = None) -> httpx.Response:
             return await self._post(
-                payload, method=method, params=params, input_schema=input_schema
+                payload, method=method, params=params, input_schema=input_schema, call=call
             )
 
         # A result may be large for its pictures, which are made smaller (``mcp.pictures``).
         limit = MAX_RESPONSE_BYTES if method == TOOLS_CALL else MAX_MESSAGE_BYTES
-        response = await post(body)
+        response = await post(body, call)
         try:
+            call.running = response.status_code < 400 or response.status_code in _GATEWAY_GAVE_UP
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
+            call.session_id = response.headers.get(SESSION_ID_HEADER) or call.session_id
             content_type = response.headers.get("content-type", "")
             if content_type.startswith("text/event-stream"):
-                answer = await self._drain_sse(
-                    response, expect_key=request_id, limit=limit, poster=post
-                )
-                if answer is None:
-                    raise TransportError(
-                        f"the server did not answer {method!r} on the stream it opened",
-                        kind="protocol_incompatible",
-                    )
+                answer = await self._streamed_answer(response, call=call, limit=limit, poster=post)
                 return answer.result()
             payload = await read_bounded(response, is_answer=True)
+            call.running = False
             if response.status_code == 202:
                 # Accepted, with no body.
                 return None
@@ -463,8 +623,80 @@ class StreamableHttpTransport:
                 f"the server's reply to {method!r} did not carry that request's id",
                 kind="protocol_incompatible",
             )
+        except MessageTooLarge:
+            call.running = False
+            raise
         finally:
             await response.aclose()
+
+    async def _streamed_answer(
+        self,
+        response: httpx.Response,
+        *,
+        call: _Call,
+        limit: int,
+        poster: Callable[[bytes], Awaitable[httpx.Response]],
+    ) -> Incoming:
+        """Read the answer from its stream, and from the streams that go on with it.
+
+        A server may close a stream whose events it numbers and work on, to save the connection,
+        and a connection may fail. The rest of the stream is then asked for.
+        """
+        while True:
+            try:
+                answer = await self._drain_sse(
+                    response, expect_key=call.request_id, limit=limit, poster=poster, call=call
+                )
+                if answer is not None:
+                    call.running = False
+                    return answer
+                ended = TransportError(
+                    f"the server did not answer {call.method!r} on the stream it opened",
+                    kind="protocol_incompatible",
+                )
+            except ReplyBroken as exc:
+                ended = exc
+            finally:
+                await response.aclose()
+            if self.stateless or not call.event_id:
+                raise ended
+            response = await self._rest_of_stream(call, ended)
+
+    async def _rest_of_stream(self, call: _Call, ended: TransportError) -> httpx.Response:
+        """Open the stream that goes on after the last event of ``call``, or raise ``ended``.
+
+        A refusal here never sends the request again: the server has run it.
+        """
+        secret_in_force = call.allowance.secret_in_force
+        for _ in range(_MAX_REFUSED_RESUMES):
+            await asyncio.sleep(call.resume_delay_s)
+            secret = self._config.secret if secret_in_force is None else await secret_in_force()
+            if self._closed or self._config.session_id != call.session_id:
+                break
+            try:
+                await self._guard()
+                config = replace(self._config, secret=secret)
+                headers = {
+                    "accept": "text/event-stream",
+                    "last-event-id": call.event_id,
+                }
+                request = self._client.build_request(
+                    "GET",
+                    config.endpoint.url,
+                    headers=merge_headers(build_headers(config, body=False), headers),
+                    timeout=_http_timeout(),
+                )
+                response = await self._client.send(request, stream=True)
+            except (httpx.HTTPError, TransportError):
+                continue
+            if response.status_code == 200 and response.headers.get("content-type", "").startswith(
+                "text/event-stream"
+            ):
+                return response
+            await response.aclose()
+            if response.status_code < 500 and response.status_code not in (409, 429):
+                break
+        raise ended
 
     async def notify(self, method: str) -> None:
         """Send one notification, which expects no reply."""
@@ -484,6 +716,7 @@ class StreamableHttpTransport:
         method: str,
         params: Mapping[str, Any] | None,
         input_schema: Mapping[str, Any] | None = None,
+        call: _Call | None = None,
     ) -> httpx.Response:
         await self._guard()
         if self._closed:
@@ -500,12 +733,17 @@ class StreamableHttpTransport:
             content=payload,
             headers=headers,
             timeout=_http_timeout(),
+            extensions={} if call is None else {"trace": call.trace},
         )
+        if call is not None:
+            call.running, call.session_id = True, config.session_id
         try:
             # Streamed: read_bounded bounds the body, and a server may hold it open for an answer to
             # its own request.
             return await self._client.send(request, stream=True)
         except httpx.HTTPError as exc:
+            if call is not None and isinstance(exc, _NOT_SENT):
+                call.running = False
             raise TransportError(
                 f"the server could not be reached: {network_failure(exc)}"
             ) from exc
@@ -564,17 +802,18 @@ class StreamableHttpTransport:
                 self._config = replace(self._config, session_id=None)
 
 
-def _messages(event: SseEvent) -> list[Incoming]:
-    """The JSON-RPC messages one SSE event carries; what is not one is skipped."""
-    if not event.data:
-        return []
-    check_values(event.data)
-    try:
-        payload = event.json()
-    except SseError:
-        return []
-    items = payload if isinstance(payload, list) else [payload]
-    return [parsed_message(item) for item in items if isinstance(item, Mapping)]
+def _messages(event: SseEvent, call: _Call | None) -> list[Incoming]:
+    """The JSON-RPC messages one SSE event carries, noted in ``call``; the rest is skipped."""
+    messages: list[Incoming] = []
+    if event.data:
+        check_values(event.data)
+        with contextlib.suppress(SseError):
+            payload = event.json()
+            items = payload if isinstance(payload, list) else [payload]
+            messages = [parsed_message(item) for item in items if isinstance(item, Mapping)]
+    if call is not None:
+        call.heard(event, messages)
+    return messages
 
 
 def _answer(message: Incoming) -> bytes:

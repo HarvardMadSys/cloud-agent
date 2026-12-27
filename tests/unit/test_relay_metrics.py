@@ -451,7 +451,7 @@ def _forwarding(monkeypatch):
         return httpx.Response(200, stream=_Upstream())
 
     async def allowed(*_args: Any) -> dict[str, Any]:
-        return {"thread_id": "athr_1", "residency_generation": 2}
+        return {"thread_id": "athr_1", "residency_generation": 2, "user_id": "owner"}
 
     async def endless(**_kwargs: Any) -> None:
         await asyncio.Event().wait()
