@@ -1415,7 +1415,9 @@ async def test_only_a_host_that_reads_the_context_size_is_sent_it(monkeypatch):
     [
         ("codex", {}, {"context_length": 65_536}),
         ("pi", {}, {"context_length": 65_536}),
-        ("opencode", {}, {}),
+        ("opencode", {}, {"context_length": 65_536}),
+        ("kilo", {}, {"context_length": 65_536}),
+        ("claude-code", {}, {}),
         # The provider lists none, or what is stored is no size.
         ("codex", {"context_length": None}, {}),
         ("codex", {"context_length": "65536"}, {}),
