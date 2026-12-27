@@ -270,8 +270,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     onContext: contextCommand.open,
   });
 
-  const sourceControl = sourceControlState(config);
-  const { disconnected, noRepositories, unreachable } = sourceControl;
+  const { needs, note } = sourceControlState(config);
+  const disconnected = config?.github_connected === false;
   const canConnect = Boolean(config?.github_install_url) && !locked;
   const { busy, missingRepository, canRun } = runReadiness({
     config,
@@ -318,7 +318,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
    * yet to complete is asked for as it is: `fresh` would begin it again.
    */
   async function refreshRepositories() {
-    const cfg = await refreshConfig({ fresh: !unreachable });
+    const cfg = await refreshConfig(note ? { retry: true } : { fresh: true });
     if (cfg) {
       setError(null);
       if (unavailableRepo && cfg.repos.includes(unavailableRepo)) {
@@ -355,10 +355,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <ComposerModeNotices config={config} modes={modes} />
 
       <DeferredSourceControlNotice
-        show={sourceControl.notice}
-        locked={locked}
-        noRepositories={noRepositories}
-        unreachable={unreachable}
+        needs={needs}
         leaving={leaving}
         submitting={submitting}
         goToGitHub={goToGitHub}
@@ -373,13 +370,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         aria-disabled={locked || undefined}
         {...drop.handlers}
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
-        className={`${taskBoxClass(still)} ${drop.className} ${sourceControl.notice ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`${taskBoxClass(still)} ${drop.className} ${needs ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         {/* Before the prompt, where the caret starts: Tab goes on to the task's own controls. */}
         <NimboOnBox
           account={userId}
           locked={locked}
-          noRepositories={noRepositories || unreachable}
+          noRepositories={Boolean(needs)}
           config={config}
           modes={modes}
           taskBox={taskBox}
@@ -472,7 +469,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                   </ComposerOptionsPanel>
                   <RepositoryPicker
                     repos={selectableRepos(config)}
-                    incomplete={unreachable}
+                    note={note}
                     value={repo}
                     onChange={chooseRepository}
                     open={repoPickerOpen}

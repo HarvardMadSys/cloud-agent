@@ -108,6 +108,13 @@ class AgentConfigResponse(BaseModel):
             "that one missing from `repos` may still be theirs."
         ),
     )
+    repos_reading: bool = Field(
+        False,
+        description=(
+            "Whether `repos` is incomplete only because GitHub is still listing the repositories: "
+            "a later read finds more."
+        ),
+    )
     runtimes: list[str] = Field(default_factory=list, description="Runtime ids that can run here.")
     sign_in_only_runtimes: list[str] = Field(
         default_factory=list,

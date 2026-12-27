@@ -4941,6 +4941,12 @@
             "title": "Repos Incomplete",
             "type": "boolean"
           },
+          "repos_reading": {
+            "default": false,
+            "description": "Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more.",
+            "title": "Repos Reading",
+            "type": "boolean"
+          },
           "runtime_reasoning_efforts": {
             "additionalProperties": {
               "items": {
@@ -29441,6 +29447,11 @@
             },
             "title": "Repositories",
             "type": "array"
+          },
+          "repositories_reading": {
+            "default": false,
+            "title": "Repositories Reading",
+            "type": "boolean"
           }
         },
         "required": [
@@ -44030,6 +44041,18 @@
               "default": false,
               "description": "Ask GitHub again for this user's repositories instead of reusing the last minute's answer — for a repository just given to the App.",
               "title": "Fresh",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+            "in": "query",
+            "name": "retry",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+              "title": "Retry",
               "type": "boolean"
             }
           },

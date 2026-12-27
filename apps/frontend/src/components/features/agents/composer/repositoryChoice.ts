@@ -1,4 +1,5 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
 /**
@@ -17,19 +18,28 @@ export function reposIncomplete(config: AgentConfigApi | null): boolean {
   return Boolean(config?.github_connected && config.repos_incomplete);
 }
 
-/** What New task says of GitHub, over the task box where there is a `notice`. */
+/** What stands between the account and its repositories, which New task says over the task box. */
+export type SourceControlNeed = 'service' | 'github' | 'reading' | 'repositories';
+
+/**
+ * What the pages say of GitHub. `reading`: only the list is not complete yet. `note` is what the
+ * list says of itself then, and where GitHub did not answer.
+ */
 export function sourceControlState(config: AgentConfigApi | null) {
-  const locked = config?.github_load_status === 'unavailable';
-  const connected = config?.github_connected === true;
-  const unreachable = !locked && reposIncomplete(config);
-  // Connected, but the App has been given no repository yet.
-  const noRepositories = connected && config.repos.length === 0 && !unreachable;
-  return {
-    disconnected: config?.github_connected === false,
-    unreachable,
-    noRepositories,
-    notice: locked || unreachable || noRepositories,
-  };
+  const incomplete = reposIncomplete(config);
+  const reading = incomplete && Boolean(config!.repos_reading);
+  let needs: SourceControlNeed | null = null;
+  if (config?.github_load_status === 'unavailable') needs = 'service';
+  else if (incomplete && !reading) needs = 'github';
+  // A list still being read says so itself, once there is one.
+  else if (config?.github_connected && !config.repos.length)
+    needs = reading ? 'reading' : 'repositories';
+  const note: TranslationKey | null = reading
+    ? 'connect.stillReading'
+    : incomplete
+      ? 'connect.bodyUnreachable'
+      : null;
+  return { needs, reading, note };
 }
 
 /** An incomplete `config` with the repositories of the answer `before` it added to its own. */

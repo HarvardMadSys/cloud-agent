@@ -78,13 +78,13 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/app/(agents)/admin/hosts/page.tsx"
+        "src/app/(agents)/admin/hosts/page.tsx",
+        "src/components/features/agents/composer/TaskComposer.tsx"
       ],
       "rules": { "complexity": ["error", 26] }
     },
     {
       "files": [
-        "src/components/features/agents/composer/TaskComposer.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],

@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { MENU_HEADING, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
@@ -84,6 +84,11 @@ export function AddWorkspace({
     trigger.current?.focus();
   };
   useLoadWhen(near, Choices);
+  // The choices take the focus to their search. Until they are there, or where they could not be
+  // downloaded, the panel has it, and Tab goes to its buttons.
+  useEffect(() => {
+    if (open && !panel.current!.contains(document.activeElement)) panel.current!.focus();
+  }, [open]);
   return (
     <>
       <Tooltip content={t('sidebar.addWorkspace')}>
@@ -121,7 +126,8 @@ export function AddWorkspace({
                 // The panel is portalled, so tabbing out of it closes it and the tab order resumes
                 // from its button.
                 const stops = tabStops(panel.current!);
-                if (document.activeElement !== (event.shiftKey ? stops[0] : stops.at(-1))) return;
+                const leaves = event.shiftKey ? [panel.current, stops[0]] : [stops.at(-1)];
+                if (!leaves.includes(document.activeElement as HTMLElement)) return;
                 if (event.shiftKey) event.preventDefault();
                 close();
                 return;

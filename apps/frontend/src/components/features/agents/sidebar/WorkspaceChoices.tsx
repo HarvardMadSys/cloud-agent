@@ -15,7 +15,10 @@ import { CheckIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
-import { reposIncomplete } from '../composer/repositoryChoice';
+import { usePoll } from '@/lib/usePoll';
+import '@/lib/i18n/dictionaries/sourceControlNotice';
+import { sourceControlState } from '../composer/repositoryChoice';
+import { REPOSITORIES_RECHECK_MS, REPOSITORIES_RECHECKS_FAILED } from '../sourceControlRecovery';
 
 /** Under the repositories: why there are none, or that some may be missing. */
 function ListNote({
@@ -30,7 +33,15 @@ function ListNote({
   onRetry: () => void;
 }) {
   const t = useT();
-  if (reposIncomplete(config)) {
+  const state = sourceControlState(config);
+  if (state.reading) {
+    return (
+      <p role="status" className={`${MENU_EMPTY} !py-3`}>
+        {t('connect.stillReading')}
+      </p>
+    );
+  }
+  if (state.needs === 'github') {
     return (
       <RetryNotice
         layout="inline"
@@ -65,19 +76,30 @@ export function WorkspaceChoices({
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [asked, setAsked] = useState({ retry: false });
+  const askAgain = () => setAsked({ retry: true });
   const [reading, setReading] = useState(false);
-  const [{ config, error }, setData] = useState<{ config?: AgentConfigApi; error?: Message }>({});
+  // `failed`: the reads in a row that found no more of a list still being read.
+  const [{ config, error }, setData] = useState<{
+    config?: AgentConfigApi;
+    error?: Message;
+    failed?: number;
+  }>({});
   useEffect(() => {
     let cancelled = false;
     setData((shown) => ({ ...shown, error: undefined }));
     setReading(true);
-    getAgentConfig()
+    getAgentConfig(asked)
       .then((config) => {
         if (!cancelled) setData({ config });
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setData({ error: failure(cause, 'composer.loadConfigFailed') });
+        if (cancelled) return;
+        setData(({ config, failed = 0 }) =>
+          config && sourceControlState(config).reading && failed + 1 < REPOSITORIES_RECHECKS_FAILED
+            ? { config, failed: failed + 1 }
+            : { config, error: failure(cause, 'composer.loadConfigFailed') },
+        );
       })
       .finally(() => {
         if (!cancelled) setReading(false);
@@ -85,7 +107,13 @@ export function WorkspaceChoices({
     return () => {
       cancelled = true;
     };
-  }, [retry]);
+  }, [asked]);
+  usePoll(
+    () => setAsked({ retry: false }),
+    !reading && !error && config && sourceControlState(config).reading
+      ? REPOSITORIES_RECHECK_MS
+      : null,
+  );
   useEffect(() => input.current?.focus(), []);
   // A Retry goes once it is not needed, and took the focus with it.
   useEffect(() => {
@@ -115,7 +143,7 @@ export function WorkspaceChoices({
             layout="inline"
             className={MENU_EMPTY}
             message={say(t, error)}
-            onRetry={() => setRetry((v) => v + 1)}
+            onRetry={askAgain}
           />
         )}
         {config?.github_connected &&
@@ -138,13 +166,8 @@ export function WorkspaceChoices({
               {existing.includes(repo) && <CheckIcon />}
             </button>
           ))}
-        {config && (
-          <ListNote
-            config={config}
-            empty={!matches.length}
-            reading={reading}
-            onRetry={() => setRetry((v) => v + 1)}
-          />
+        {config && !error && (
+          <ListNote config={config} empty={!matches.length} reading={reading} onRetry={askAgain} />
         )}
       </div>
       {config && (

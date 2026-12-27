@@ -99,6 +99,8 @@ _TURN_WAIT_S = 30.0
 #: How long the answer to a disconnect waits for one provider's repositories. A token that is due
 #: may wait far longer to be renewed, and its renewal goes on without this answer.
 _LISTING_WAIT_S = 10.0
+#: The same for GitHub's repositories as the page opens, which reads again while they are listed.
+_PAGE_LISTING_WAIT_S = 5.0
 #: The same for the answer to a connect: the connection is saved, and its owner is waiting to be
 #: told so. The next page lists the repositories itself.
 _CONNECT_LISTING_WAIT_S = 2.0
@@ -411,13 +413,14 @@ async def _source_control_providers(
     gitlab_oauth: GitLabOAuthClient | None,
     github_load_status: LoadStatus,
     gitlab_load_status: LoadStatus,
-    listing_wait_s: float | None = None,
+    github_wait_s: float,
+    gitlab_wait_s: float | None = None,
 ) -> list[SourceControlProviderResponse]:
     """Build user-scoped provider status with no credential material.
 
     An unavailable provider has no client, so it offers no connect link, while the user's own
-    connections still come from their records. A provider whose repositories take longer than
-    ``listing_wait_s`` is answered without them.
+    connections still come from their records. GitLab is answered without its repositories when they
+    take longer than ``gitlab_wait_s``; GitHub's go on being read after ``github_wait_s``.
     """
     github_install_url = (setting_env("AGENT_GITHUB_APP_INSTALL_URL") or "").strip()
     github_configured = github_connect_configured(app_credentials)
@@ -461,13 +464,13 @@ async def _source_control_providers(
         store=store.source_control,
         app_credentials=app_credentials,
         env={"AGENT_REPO_ALLOWLIST": ""},
-        wait_s=listing_wait_s,
+        wait_s=github_wait_s,
     )
     github_error_code: Literal["unreachable", "reconnect"] | None = None
     if github_connected and listed.reconnect and github_error is None:
         github_error_code = "reconnect"
         github_error = "GitHub access has ended. Reauthorize GitHub."
-    elif github_connected and not listed.complete and github_error is None:
+    elif github_connected and not (listed.complete or listed.reading) and github_error is None:
         github_error_code = "unreachable"
         github_error = "GitHub repositories are temporarily unavailable."
     return [
@@ -495,6 +498,7 @@ async def _source_control_providers(
             ],
             error=github_error,
             error_code=github_error_code,
+            repositories_reading=github_connected and listed.reading,
             load_status=github_load_status,
         ),
         await _gitlab_provider(
@@ -502,7 +506,7 @@ async def _source_control_providers(
             store=store,
             gitlab_oauth=gitlab_oauth,
             load_status=gitlab_load_status,
-            listing_wait_s=listing_wait_s,
+            listing_wait_s=gitlab_wait_s,
         ),
     ]
 
@@ -582,6 +586,7 @@ async def list_source_control_integrations(
             gitlab_oauth=gitlab_oauth,
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
+            github_wait_s=_PAGE_LISTING_WAIT_S,
         ),
     )
 
@@ -752,7 +757,8 @@ async def disconnect_gitlab_integration(
             gitlab_oauth=gitlab_oauth,
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
-            listing_wait_s=_LISTING_WAIT_S,
+            github_wait_s=_LISTING_WAIT_S,
+            gitlab_wait_s=_LISTING_WAIT_S,
         ),
     )
 
@@ -827,7 +833,8 @@ async def disconnect_github_account(
             gitlab_oauth=gitlab_oauth,
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
-            listing_wait_s=_LISTING_WAIT_S,
+            github_wait_s=_LISTING_WAIT_S,
+            gitlab_wait_s=_LISTING_WAIT_S,
         ),
     )
 

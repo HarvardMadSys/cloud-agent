@@ -49,6 +49,7 @@ import { archiveZhCN } from './archive.zh-CN';
 import { turnNavigationZhCN } from './turnNavigation.zh-CN';
 import { conversationZhCN } from './conversation.zh-CN';
 import { newTaskZhCN } from './newTask.zh-CN';
+import { sourceControlNoticeZhCN } from './sourceControlNotice.zh-CN';
 import { repositoryCreateZhCN } from './repositoryCreate.zh-CN';
 import { temporaryWorkspaceZhCN } from './temporaryWorkspace.zh-CN';
 import { composerCommandsZhCN } from './composerCommands.zh-CN';
@@ -130,6 +131,7 @@ export const zhCNCore = {
   ...turnNavigationZhCN,
   ...conversationZhCN,
   ...newTaskZhCN,
+  ...sourceControlNoticeZhCN,
   ...repositoryCreateZhCN,
   ...temporaryWorkspaceZhCN,
   ...composerCommandsZhCN,

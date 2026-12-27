@@ -3,7 +3,8 @@
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
-import { withKnownRepos } from './repositoryChoice';
+import { REPOSITORIES_RECHECK_MS, SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
+import { sourceControlState, withKnownRepos } from './repositoryChoice';
 import { useComposerConfig } from './useComposerConfig';
 
 /**
@@ -71,7 +72,11 @@ export function useNewTaskConfig({
       setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
       setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
     },
-    locked,
+    locked
+      ? SOURCE_CONTROL_RECHECK_MS
+      : sourceControlState(config).reading
+        ? REPOSITORIES_RECHECK_MS
+        : null,
     userId,
     // However recent, the kept answer can predate the owner's newest turn, whose model a new task
     // starts on.

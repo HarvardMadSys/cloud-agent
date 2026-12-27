@@ -104,6 +104,13 @@ async def get_agent_config(
             "last minute's answer — for a repository just given to the App."
         ),
     ),
+    retry: bool = Query(
+        False,
+        description=(
+            "Ask GitHub again if it just failed to list this user's repositories. Without it, that "
+            "failure answers for half a minute, so that a read that waits for a listing sees it."
+        ),
+    ),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ConfigStorage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
@@ -111,6 +118,8 @@ async def get_agent_config(
     """What this deployment will actually accept."""
     if fresh and github.credentials is not None:
         github.credentials.forget_user(user["user_id"])
+    elif retry and github.credentials is not None:
+        github.credentials.listings.retry(user["user_id"])
     (
         (listed_repos, github_account),
         preference,
@@ -174,6 +183,7 @@ async def get_agent_config(
     return AgentConfigResponse(
         repos=listed_repos.names,
         repos_incomplete=github_connected and not listed_repos.complete,
+        repos_reading=github_connected and listed_repos.reading,
         runtimes=runtimes,
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
         kept_sign_in_runtimes=kept_sign_in_runtimes(),

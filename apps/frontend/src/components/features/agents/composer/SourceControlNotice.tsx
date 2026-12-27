@@ -3,11 +3,10 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { ConnectSourceControl } from './ConnectSourceControl';
+import type { SourceControlNeed } from './repositoryChoice';
 
 export function SourceControlNotice({
-  locked,
-  noRepositories,
-  unreachable,
+  needs,
   leaving,
   submitting,
   goToGitHub,
@@ -16,10 +15,7 @@ export function SourceControlNotice({
   onRetry,
   retrying,
 }: {
-  locked: boolean;
-  noRepositories: boolean;
-  /** GitHub did not answer for all of the account's repositories. */
-  unreachable: boolean;
+  needs: SourceControlNeed;
   leaving: 'connect' | 'manage' | null;
   submitting: boolean;
   goToGitHub: (kind: 'connect' | 'manage') => Promise<void>;
@@ -41,11 +37,9 @@ export function SourceControlNotice({
   }, [taskBox]);
   return (
     <div ref={root} className="mt-5">
-      {locked ? (
-        <ConnectSourceControl needs="service" />
-      ) : unreachable ? (
+      {needs === 'github' ? (
         <ConnectSourceControl needs="github" onAction={onRetry} pending={retrying} />
-      ) : noRepositories ? (
+      ) : needs === 'repositories' ? (
         <>
           <ConnectSourceControl
             needs="repositories"
@@ -63,7 +57,9 @@ export function SourceControlNotice({
             {t('repositoryCreate.title')}
           </button>
         </>
-      ) : null}
+      ) : (
+        <ConnectSourceControl needs={needs} />
+      )}
     </div>
   );
 }
