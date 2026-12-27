@@ -8,7 +8,12 @@ type Props = ComponentProps<typeof import('./PromptRewrite').PromptRewrite>;
 
 const Rewrite = onDemand<Props>(
   () => import('./PromptRewrite').then((module) => module.PromptRewrite),
-  (_, waiting) => <PartWaiting {...waiting} />,
+  // Reserve both control rows while loading so the popover makes room above a phone keyboard.
+  (_, waiting) => (
+    <div className="flow-root min-h-16 px-3 [@media(pointer:coarse)]:min-h-24">
+      <PartWaiting {...waiting} />
+    </div>
+  ),
 );
 
 /** Load on first open and keep the original draft available for Revert across toggles. */
