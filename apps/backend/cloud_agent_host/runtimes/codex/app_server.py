@@ -19,11 +19,26 @@ FULL_CONTEXT_TEXT = (
     "The chat no longer fits the model's context window. Codex is shortening it now: "
     "send your message again."
 )
+#: And when the thread was shortened already, or cannot be. Codex keeps up to 20,000 tokens of
+#: the owner's messages, which can be more than a small model takes.
+NO_ROOM_TEXT = (
+    "The chat no longer fits the model's context window, and shortening it does not help. "
+    "Choose a model with a larger context window, or start a new task."
+)
 
 
 def is_full_context(error: Any) -> bool:
     """Whether a ``TurnError`` says that the thread no longer fits the model."""
     return isinstance(error, dict) and error.get("codexErrorInfo") == "contextWindowExceeded"
+
+
+def read_history(printed: Any) -> dict[str, Any]:
+    """What :data:`HISTORY_SCRIPT` printed; empty when it failed."""
+    try:
+        found = load_guest_json(printed)
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def codex_error_text(error: dict[str, Any]) -> str:
@@ -119,11 +134,13 @@ _CALL_COUNTS = {
 }
 _TOTAL_COUNTS = {**_CALL_COUNTS, "totalTokens": "total_tokens"}
 
-#: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread.
-#: A quoted word inside a message is escaped there, so the search passes over it.
-LAST_TOTAL_SCRIPT = r"""
+#: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread,
+#: and the model that last shortened the thread, unless one has answered since. A quoted word
+#: inside a message is escaped there, so the search passes over it.
+HISTORY_SCRIPT = r"""
 import json, mmap, sys
 
+total = shortened_on = None
 with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text:
     start = len(text)
     while (found := text.rfind(b'"token_count"', 0, start)) >= 0:
@@ -131,10 +148,27 @@ with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.AC
         try:
             payload = json.loads(text[start : end if end >= 0 else len(text)])["payload"]
             if payload["type"] == "token_count" and payload["info"]:
-                print(json.dumps(payload["info"]["total_token_usage"]))
+                total = payload["info"]["total_token_usage"]
                 break
         except (KeyError, RecursionError, TypeError, ValueError):
             continue
+    found = text.rfind(b'"type":"compacted"')
+    text.seek(found if found >= 0 else len(text))
+    text.readline()
+    while line := text.readline():
+        try:
+            record = json.loads(line)
+            kind, item = record["type"], record["payload"]
+            if kind == "turn_context":
+                shortened_on = shortened_on or item["model"]
+            elif kind == "response_item" and (
+                item["type"] != "message" or item["role"] == "assistant"
+            ):
+                shortened_on = None
+                break
+        except (KeyError, RecursionError, TypeError, ValueError):
+            continue
+print(json.dumps({"total": total, "shortened_on": shortened_on}))
 """
 
 
@@ -157,12 +191,8 @@ class CodexTurnUsage:
         #: The turn that first reported each thread's latest total, and that total, both as JSON.
         self._latest: dict[str, tuple[str, str]] = {}
 
-    def resumed(self, thread_id: str, printed: Any) -> None:
-        """Take the total ``thread_id`` had before this process, as the script printed it."""
-        try:
-            counts = load_guest_json(printed)
-        except (TypeError, ValueError):
-            return
+    def resumed(self, thread_id: str, counts: Any) -> None:
+        """Take the total ``thread_id`` had before this process, as its history has it."""
         if isinstance(counts, dict):
             total = {name: counts.get(stored) for name, stored in _TOTAL_COUNTS.items()}
             self._keep_latest(thread_id, json.dumps(None), _total(total))

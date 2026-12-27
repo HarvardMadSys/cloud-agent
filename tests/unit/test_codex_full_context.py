@@ -8,6 +8,8 @@ message of the chat is refused too.
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -15,12 +17,17 @@ from tests.unit.test_live_sessions import _LiveProcess, _protocol_context
 
 from cloud_agent_host.drivers import TurnInput
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
-from cloud_agent_host.runtimes.codex.app_server import FULL_CONTEXT_TEXT
+from cloud_agent_host.runtimes.codex.app_server import (
+    FULL_CONTEXT_TEXT,
+    HISTORY_SCRIPT,
+    NO_ROOM_TEXT,
+)
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 _THREAD = "thread-a"
 _FULL = {
@@ -41,10 +48,13 @@ class _Codex(_LiveProcess):
         self.error: dict[str, Any] | None = error or _FULL
         self.compaction_error: dict[str, Any] | None = None
         self.refuses_compaction = False
+        #: Whether the model takes a message once the thread is shortened.
+        self.helped = True
         #: Called as each line leaves, with what the platform would do then.
         self.on_line: Callable[[dict[str, Any]], None] = lambda _line: None
         self.turns: list[dict[str, Any]] = []
         self.interrupted: list[str] = []
+        self.history: Path | None = None
 
     def lines(self):
         while self.feed:
@@ -83,6 +93,9 @@ class _Codex(_LiveProcess):
     def _thread_start(self, request, _params) -> None:
         self._answer(request, {"thread": {"id": _THREAD}})
 
+    def _thread_resume(self, request, _params) -> None:
+        self._answer(request, {"thread": {"id": _THREAD, "path": str(self.history)}})
+
     def _thread_read(self, request, _params) -> None:
         self._answer(request, {"thread": {"id": _THREAD, "turns": self.turns}})
 
@@ -93,7 +106,13 @@ class _Codex(_LiveProcess):
         native = self._new_turn("userMessage")
         self._answer(request, {"turn": {"id": native["id"]}})
         self._put("turn/started", turn={"id": native["id"]})
+        if self.error is None:
+            self._put("item/completed", turnId=native["id"], item={"type": "agentMessage"})
         self._end(native, self.error)
+
+    def _command_exec(self, request, params) -> None:
+        ran = subprocess.run([sys.executable, *params["command"][1:]], capture_output=True)
+        self._answer(request, {"exitCode": ran.returncode, "stdout": ran.stdout.decode()})
 
     def _thread_compact_start(self, request, _params) -> None:
         if self.refuses_compaction:
@@ -104,7 +123,7 @@ class _Codex(_LiveProcess):
         self._put("turn/started", turn={"id": native["id"]})
         self._put("item/completed", turnId=native["id"], item={"type": "contextCompaction"})
         self._end(native, self.compaction_error)
-        if self.compaction_error is None:
+        if self.compaction_error is None and self.helped:
             self.error = None
 
     def _turn_interrupt(self, request, params) -> None:
@@ -163,12 +182,17 @@ def test_any_other_failure_leaves_the_thread_as_it_is(tmp_path):
 def test_a_thread_codex_cannot_shorten_still_ends_its_turn(tmp_path, error):
     codex = _Codex()
     codex.compaction_error = error
-    turn, events = _run(_session(codex, tmp_path))
+    session = _session(codex, tmp_path)
+    turn, events = _run(session)
 
     result = turn.wait()
     assert (result.status, result.native_turn_settled) == ("failed", True)
-    # The last reason is Codex's own: sending the message again would not help.
-    assert _texts(events) == [FULL_CONTEXT_TEXT, error["message"]]
+    # The last reason is why: sending the message again would not help.
+    why = NO_ROOM_TEXT if error is _FULL else error["message"]
+    assert _texts(events) == [FULL_CONTEXT_TEXT, why]
+    # A failure that says nothing of the thread's length is worth another try.
+    _run(session, "again")
+    assert codex.methods().count("thread/compact/start") == (1 if error is _FULL else 2)
 
 
 def test_a_codex_that_refuses_to_shorten_the_thread_still_ends_its_turn(tmp_path):
@@ -178,6 +202,74 @@ def test_a_codex_that_refuses_to_shorten_the_thread_still_ends_its_turn(tmp_path
 
     result = turn.wait()
     assert (result.status, result.native_turn_settled) == ("failed", True)
+
+
+def test_a_thread_that_is_full_again_at_once_is_not_shortened_again(tmp_path):
+    """What Codex keeps of the owner's messages can be more than a small model takes."""
+    codex = _Codex()
+    codex.helped = False
+    session = _session(codex, tmp_path)
+    assert _texts(_run(session)[1]) == [FULL_CONTEXT_TEXT]
+    for prompt in ("again", "and again"):
+        turn, events = _run(session, prompt)
+        result = turn.wait()
+        assert (result.status, result.native_turn_settled) == ("failed", True)
+        assert _texts(events) == [NO_ROOM_TEXT]
+    assert codex.methods().count("thread/compact/start") == 1
+
+    # Once a model has answered, a full thread has something new to shorten.
+    codex.error = None
+    assert _run(session)[0].wait().status == "completed"
+    codex.error = _FULL
+    assert _texts(_run(session)[1]) == [FULL_CONTEXT_TEXT]
+
+
+@pytest.mark.parametrize(
+    ("shortened_on", "answered", "shortens"),
+    [
+        ("gpt", False, False),
+        ("gpt", True, True),
+        # The owner chose a larger model, which may shorten it further.
+        ("small", False, True),
+    ],
+)
+def test_a_resumed_thread_knows_whether_it_was_just_shortened(
+    tmp_path, shortened_on, answered, shortens
+):
+    def message(role: str) -> dict[str, Any]:
+        text = [{"type": "text", "text": '"type":"compacted"'}]
+        return {
+            "type": "response_item",
+            "payload": {"type": "message", "role": role, "content": text},
+        }
+
+    codex = _Codex()
+    codex.history = tmp_path / "rollout.jsonl"
+    records = [
+        message("assistant"),
+        {"type": "compacted", "payload": {"replacement_history": []}},
+        {"type": "turn_context", "payload": {"model": shortened_on}},
+        message("user"),
+        *([{"type": "response_item", "payload": {"type": "reasoning"}}] if answered else []),
+        {"type": "event_msg", "payload": {"type": "task_complete"}},
+    ]
+    codex.history.write_text(
+        "".join(json.dumps(record, separators=(",", ":")) + "\n" for record in records)
+    )
+    context, _spawned = _protocol_context(codex, tmp_path)
+    session = driver_for(CodexRuntime()).launch_resident_live(context, session_id=_THREAD)
+
+    _turn, events = _run(session)
+    assert _texts(events) == [FULL_CONTEXT_TEXT if shortens else NO_ROOM_TEXT]
+    assert ("thread/compact/start" in codex.methods()) == shortens
+
+
+def test_a_history_without_a_shortening_is_read_as_such(tmp_path):
+    history = tmp_path / "rollout.jsonl"
+    history.write_text('{"type":"event_msg","payload":{"type":"task_started"}}\n')
+    argv = [sys.executable, "-I", "-c", HISTORY_SCRIPT, str(history)]
+    ran = subprocess.run(argv, capture_output=True, text=True, check=True)
+    assert json.loads(ran.stdout) == {"total": None, "shortened_on": None}
 
 
 @pytest.mark.parametrize(
@@ -202,9 +294,14 @@ def test_a_stop_reaches_codex_while_it_shortens_the_thread(tmp_path, at, stopped
             turn.interrupt()
 
     codex.on_line = stop
-    list(turn.iter_events())
+    events = list(turn.iter_events())
 
-    assert turn.wait().status == "cancelled"
+    result = turn.wait()
+    # Codex ended it, so the chat goes on; the time limit interrupts a turn in the same way.
+    assert (result.status, result.native_turn_settled) == ("cancelled", True)
+    # Nothing is promised when nothing was asked.
+    before = stopped == ["turn-0"]
+    assert _texts(events) == [_FULL["message"] if before else FULL_CONTEXT_TEXT]
     assert codex.interrupted == stopped
     assert ("thread/compact/start" in codex.methods()) == (stopped != ["turn-0"])
 

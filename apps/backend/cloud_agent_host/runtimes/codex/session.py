@@ -42,12 +42,14 @@ from cloud_agent_host.runtimes import (
 )
 from cloud_agent_host.runtimes.codex.app_server import (
     FULL_CONTEXT_TEXT,
-    LAST_TOTAL_SCRIPT,
+    HISTORY_SCRIPT,
+    NO_ROOM_TEXT,
     CodexTurnUsage,
     codex_error_text,
     codex_tool_output,
     is_full_context,
     message_turns,
+    read_history,
 )
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
@@ -125,14 +127,16 @@ def _turn_error_event(note: _Notification, *, shortening: bool) -> HarnessEvent 
     """The error that fails the turn; a retried one, or a subagent's, stays raw.
 
     ``shortening`` says that it came while Codex shortened the thread, which then did not help.
+    Otherwise the turn's end says what becomes of a thread that is full.
     """
     if note.params.get("willRetry") is True or note.owner:
         return None
     error = _mapping(note.params.get("error"))
     if not error.get("message"):
         return None
-    makes_room = is_full_context(error) and not shortening
-    text = FULL_CONTEXT_TEXT if makes_room else codex_error_text(error)
+    if is_full_context(error) and not shortening:
+        return HarnessEvent(LINE, raw_line=note.line)
+    text = NO_ROOM_TEXT if is_full_context(error) else codex_error_text(error)
     return HarnessEvent(
         ERROR,
         cut_by_runner({"text": text, "error": error}, text=2000),
@@ -341,6 +345,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._reasoning = OpenReasoning() if translated else None
         #: The latest thread shortened because a turn found it full.
         self._shortening: _Shortening | None = None
+        #: The model for which the thread was shortened, or could not be, until a model answers.
+        self._no_room_on: str | None = None
+        #: What the owner reads at the end of the turn that found the thread full.
+        self._full_context: HarnessEvent | None = None
 
     def turn_lines(self, turn: JsonResidentTurn[CodexRuntime]) -> Iterator[str]:
         """Yield the turn's lines, and the end of each reasoning item a translated answer left open."""
@@ -435,7 +443,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             raise DriverError("Codex resumed a different native thread")
         self.runtime.session_id = str(session_id)
         if self._resume_session_id and thread.get("path"):
-            self._read_last_total(str(session_id), str(thread["path"]))
+            self._read_history(str(session_id), str(thread["path"]))
 
         if self._context.mcp_config.server_ids:
             status = self._call(
@@ -453,20 +461,23 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             if status.get("error") or not serving:
                 raise DriverError("Codex could not initialize the session MCP relay")
 
-    def _read_last_total(self, thread_id: str, history: str) -> None:
-        """Have Codex print the resumed thread's total, which its own answer leaves out.
+    def _read_history(self, thread_id: str, history: str) -> None:
+        """Have Codex print what its own answer leaves out of a resumed thread.
 
         The history file moves with the chat to another host and into a checkpoint. Without the
-        total, a call Codex repeats before the first new one would count again.
+        thread's total, a call Codex repeats before the first new one would count again.
         """
         params = {
-            "command": ["python3", "-I", "-c", LAST_TOTAL_SCRIPT, history],
+            "command": ["python3", "-I", "-c", HISTORY_SCRIPT, history],
             "timeoutMs": LAST_TOTAL_TIMEOUT_MS,
             # As in the thread itself: the sandbox around the member is the boundary.
             "sandboxPolicy": {"type": "dangerFullAccess"},
         }
-        done = _mapping(self._call("last-total", "command/exec", params).get("result"))
-        self._usage.resumed(thread_id, done.get("stdout"))
+        done = _mapping(self._call("history", "command/exec", params).get("result"))
+        found = read_history(done.get("stdout"))
+        self._usage.resumed(thread_id, found.get("total"))
+        if isinstance(found.get("shortened_on"), str):
+            self._no_room_on = found["shortened_on"]
 
     def _list_models(self) -> None:
         """Ask which models the owner's ChatGPT sign-in offers; an error answer lists nothing."""
@@ -507,6 +518,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if self._shortens(turn) and self._shortening_failed(value, turn):
             return True, True, True
         require(value, "method", str)
+        self._note_answered(value)
         if value.get("method") == "item/tool/requestUserInput":
             require(value, "id", str, int)  # Codex waits for an answer to it.
         if value.get("method") != "turn/completed":
@@ -518,14 +530,12 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         require(completed, "id", str)
         if not completed or completed.get("id") != turn.protocol_turn_id:
             return False, False, False
-        if self._shortens(turn):
-            return True, True, True
         status = str(completed.get("status") or "").lower()
-        if (
-            status == "failed"
-            and is_full_context(completed.get("error"))
-            and self._shorten_thread(turn)
-        ):
+        full = status == "failed" and is_full_context(completed.get("error"))
+        if self._shortens(turn):
+            self._no_room_on = self._model if full or status == "completed" else None
+            return True, True, True
+        if full and self._makes_room(completed["error"], turn):
             return False, False, False
         return True, status not in {"completed", "interrupted"}, True
 
@@ -540,6 +550,29 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             and not note.owner
             and _mapping(note.params.get("turn")).get("id") != self._shortening.failed_turn_id
         )
+
+    def _note_answered(self, value: dict[str, Any]) -> None:
+        """Remember whether a model has answered since the thread was last shortened."""
+        method, params = value.get("method"), _mapping(value.get("params"))
+        if method not in ("item/started", "item/completed") or self._thread_owner(params):
+            return
+        kind = _mapping(params.get("item")).get("type")
+        if kind == "contextCompaction":
+            if method == "item/completed":
+                self._no_room_on = self._model
+        elif kind != "userMessage":
+            self._no_room_on = None
+
+    def _makes_room(self, error: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]) -> bool:
+        """Whether Codex now shortens the thread this turn found full, and what the owner reads."""
+        asked = self._no_room_on != self._model and self._shorten_thread(turn)
+        if asked:
+            text = FULL_CONTEXT_TEXT
+        else:
+            text = NO_ROOM_TEXT if self._no_room_on == self._model else codex_error_text(error)
+        payload = cut_by_runner({"text": text, "error": error}, text=2000)
+        self._full_context = HarnessEvent(ERROR, payload)
+        return asked
 
     def _shorten_thread(self, turn: JsonResidentTurn[CodexRuntime]) -> bool:
         """Have Codex summarize a thread the model refused as too long; whether it was asked.
@@ -670,6 +703,14 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             and isinstance(item, dict)
             and one_of(item.get("type"), self._REPORTED_ITEMS)
         )
+
+    def events_for_protocol_line(
+        self, line: str, turn: JsonResidentTurn[CodexRuntime]
+    ) -> list[HarnessEvent]:
+        """Normalize one line, and say what becomes of a full thread at the end of its turn."""
+        full, self._full_context = self._full_context, None
+        events = super().events_for_protocol_line(line, turn)
+        return events if full is None else [full, *events]
 
     def event_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
