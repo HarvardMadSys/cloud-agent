@@ -544,7 +544,13 @@ class ControlPlane:
         )
 
     def keep_subscription_login(
-        self, *, runtime: str, content: str, base_digest: str | None, signed_in_at: int | None
+        self,
+        *,
+        runtime: str,
+        content: str,
+        base_digest: str | None,
+        signed_in_at: int | None,
+        timeout_s: float = 10.0,
     ) -> bool:
         """Give the control plane a chat's changed login for its owner; whether it is kept.
 
@@ -562,7 +568,7 @@ class ControlPlane:
                     "base_digest": base_digest,
                     "signed_in_at": signed_in_at,
                 },
-                timeout=10.0,
+                timeout=timeout_s,
             )
         )
         return response.json()["kept"]
