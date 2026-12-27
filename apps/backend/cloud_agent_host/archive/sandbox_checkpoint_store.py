@@ -37,6 +37,10 @@ class CheckpointNotLoaded(SandboxCheckpointError):
     """An archive that is what its record says could not become an image on this host."""
 
 
+class CheckpointHasNoRoom(CheckpointNotLoaded):
+    """Docker's disk could not take the image of an archive that is what its record says."""
+
+
 class OwedCheckpoint(BaseModel):
     """The checkpoint of one clean stop, from before its final archive until it ended.
 

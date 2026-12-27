@@ -34,7 +34,6 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 )
 from cloud_agent_host.archive.sandbox_archives import (
     SCRATCH_DISK_RESERVE_BYTES,
-    ArchiveNoSpace,
     SandboxArchiveService,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
@@ -304,6 +303,8 @@ class _Docker:
     def __init__(self, *, present: set[str], load_ok: bool = True, spool: Any = None) -> None:
         self.present = set(present)
         self.load_ok = load_ok
+        #: Whether its disk has no room for an image now.
+        self.full: Any = lambda: False
         self.commands: list[list[str]] = []
         self.loaded: list[bytes] = []
         self.spool = spool
@@ -327,6 +328,11 @@ class _Docker:
             # The checked archive arrives on standard input, never by a name.
             assert "--input" not in argv
             self.loaded.append(_kwargs["stdin"].read())
+            if self.full():
+                error = (
+                    "Error processing tar file(exit status 1): write /a: no space left on device"
+                )
+                return subprocess.CompletedProcess(argv, 1, "", error)
             if self.load_ok:
                 manifest = json.loads(_entries(self.loaded[-1])["manifest.json"])
                 self.present.update(manifest[0]["RepoTags"])
@@ -859,10 +865,9 @@ def test_a_failed_restore_says_so_without_losing_the_chat(error, valid):
     assert failed.value.checkpoint_valid is valid
     assert manager.created == []
     # The group can restore on any host next; this one would keep the image for
-    # good: a failed restore keeps no image. An older container goes only for a checkpoint
-    # that was read and checked.
+    # good: a failed restore keeps no image.
     assert manager.removed_images == [_CHECKPOINT]
-    assert manager.kept == ([None] if valid else [])
+    assert manager.kept == []
     # Nothing is left registered: the next attempt starts from the checkpoint again.
     assert "asbx_shared" not in supervisor.state.groups
     with pytest.raises(SandboxRestoreFailed, match="archives are disabled"):
@@ -871,57 +876,95 @@ def test_a_failed_restore_says_so_without_losing_the_chat(error, valid):
         )
 
 
-@pytest.mark.parametrize("error", [SandboxCheckpointError, CheckpointArchiveInvalid])
-def test_a_checkpoint_that_cannot_be_read_costs_no_older_container(error):
-    """A chat can come back to a host that still has its container, with every file."""
-    manager, spec = _RestoringManager(), _moved_spec()
-    older = manager._inspection(replace(spec, generation=1))
-    manager.items[spec.container_name] = older
-    held: list[bool] = []
+class _HostWithTheOlderContainer:
+    """A host that still has the chat's container, and whose own disks and Docker can be full."""
 
-    def unreadable(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
-        raise error("checkpoint object is no longer stored")
+    def __init__(self, tmp_path, monkeypatch) -> None:
+        self.spec = _moved_spec()
+        self.manager = _RestoringManager()
+        self.older = self.manager._inspection(replace(self.spec, generation=1))
+        self.manager.items[self.spec.container_name] = self.older
+        self.docker = _Docker(present={_BASE_IMAGE})
+        self.spool_room = 1 << 40
+        #: What each download raises, the first one first.
+        self.faults: list[Exception | None] = []
+        self.downloads = 0
+        spool, capture = tmp_path / "spool", _capture(tmp_path, self.docker)
+        monkeypatch.setattr(
+            sandbox_archives.shutil,
+            "disk_usage",
+            lambda path: SimpleNamespace(free=self.spool_room if path == spool else 1 << 40),
+        )
+        self.supervisor = hooked_supervisor(
+            self.manager,
+            restore_checkpoint=lambda sandbox_id, checkpoint: capture.restore(
+                sandbox_id, checkpoint, download=self._download, max_bytes=10**6, deadline=1e3
+            ),
+        )
+
+    def _download(self, *, output: Any, **_kwargs: Any) -> None:
+        self.downloads += 1
+        fault = self.faults.pop(0) if self.faults else None
+        if fault is not None:
+            raise fault
+        output.write(_checkpoint_archive())
+
+    def restore(self) -> None:
+        self.supervisor.register_manifest(self.spec, _members(), restore=_restore())
+
+    def holds(self) -> str:
+        return self.manager.items[self.spec.container_name].container_id
+
+
+@pytest.mark.parametrize(
+    ("fault", "downloads"),
+    [("no room", 0), ("cut download", 1), ("object gone", 1), ("Docker refuses", 1)],
+)
+def test_a_failed_restore_keeps_the_older_container(
+    tmp_path, monkeypatch, fault: str, downloads: int
+) -> None:
+    """It can hold the only good copy, and a later restore still takes its place."""
+    host = _HostWithTheOlderContainer(tmp_path, monkeypatch)
+    if fault == "no room":
+        host.spool_room = SCRATCH_DISK_RESERVE_BYTES
+    elif fault == "cut download":
+        host.faults = [SandboxArchiveDownloadCut("the connection was cut")]
+    elif fault == "object gone":
+        host.faults = [SandboxArchiveDownloadError("no such version")]
+    else:
+        host.docker.load_ok = False
 
     with pytest.raises(SandboxRestoreFailed):
-        hooked_supervisor(manager, restore_checkpoint=unreadable).register_manifest(
-            spec, _members(), restore=_restore()
-        )
-    assert manager.items == {spec.container_name: older}
+        host.restore()
+    assert host.manager.items == {host.spec.container_name: host.older}
+    assert host.downloads == downloads
 
-    def readable(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
-        held.append(spec.container_name in manager.items)
-        return _REFERENCE
+    host.spool_room, host.docker.load_ok = 1 << 40, True
+    host.restore()
+    assert host.holds() == f"container-{host.spec.generation}"
 
-    hooked_supervisor(manager, restore_checkpoint=readable).register_manifest(
-        spec, _members(), restore=_restore()
+
+@pytest.mark.parametrize("second", ["loads", "is cut", "has no room either"])
+def test_an_older_container_makes_room_in_docker_for_a_checked_checkpoint(
+    tmp_path, monkeypatch, second: str
+) -> None:
+    """The checkpoint was read whole by then, so the container is no longer the only good copy."""
+    host = _HostWithTheOlderContainer(tmp_path, monkeypatch)
+    host.docker.full = lambda: (
+        second == "has no room either" or host.spec.container_name in host.manager.items
     )
-    assert held == [True]
-    assert manager.items[spec.container_name].container_id == f"container-{spec.generation}"
+    if second == "is cut":
+        host.faults = [None, SandboxArchiveDownloadCut("the connection was cut")]
 
-
-@pytest.mark.parametrize("holds_older", [True, False])
-def test_an_older_container_makes_room_for_the_checkpoint(holds_older: bool):
-    """A disk that cannot hold both must still be able to restore the chat."""
-    manager, spec = _RestoringManager(), _moved_spec()
-    if holds_older:
-        manager.items[spec.container_name] = manager._inspection(replace(spec, generation=1))
-    tries: list[bool] = []
-
-    def restore(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
-        tries.append(spec.container_name in manager.items)
-        if len(tries) == 1:
-            raise ArchiveNoSpace(2, free_bytes=1)
-        return _REFERENCE
-
-    supervisor = hooked_supervisor(manager, restore_checkpoint=restore)
-    if not holds_older:
+    if second == "loads":
+        host.restore()
+        assert host.holds() == f"container-{host.spec.generation}"
+    else:
         with pytest.raises(SandboxRestoreFailed) as failed:
-            supervisor.register_manifest(spec, _members(), restore=_restore())
-        assert (failed.value.checkpoint_valid, tries) == (None, [False])
-        return
-    supervisor.register_manifest(spec, _members(), restore=_restore())
-    assert tries == [True, False]
-    assert manager.created == [{"image": _REFERENCE, "checkpoint_id": _CHECKPOINT}]
+            host.restore()
+        assert failed.value.checkpoint_valid is (None if second == "is cut" else True)
+        assert host.manager.items == {}
+    assert host.downloads == 2
 
 
 def test_a_failed_restore_leaves_no_checkpoint_image_behind():

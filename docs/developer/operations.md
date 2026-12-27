@@ -2961,9 +2961,11 @@ not claimed again for 30 seconds after its first failure, 5 minutes after its
 second and 30 minutes after each later one. While another enrolled host reports
 heartbeats, the host that just failed waits 5 minutes longer, so the others get
 the group first. A host that still holds the group's older container keeps it
-until it has read and checked the checkpoint, because the container can be the
-only good copy. It removes the container earlier only when the checkpoint has no
-room beside it.
+until the checkpoint is loaded, because the container can be the only good copy.
+It removes the container before that only when it has checked the whole
+checkpoint and Docker has no room to load it, and then loads it again. A host
+whose archive state directory has no room for the download fails the restore
+(`ArchiveNoSpace` in its log) and keeps the container.
 
 Restores go on until one works. Only a checkpoint that is itself invalid ends
 them. A host reports it invalid when S3 answers that the recorded object or

@@ -51,6 +51,7 @@ from cloud_agent_host.archive.sandbox_checkpoint_oci import (
 )
 from cloud_agent_host.archive.sandbox_checkpoint_store import (
     CheckpointArchiveInvalid,
+    CheckpointHasNoRoom,
     CheckpointNotLoaded,
     SandboxCheckpointError,
     SandboxCheckpointStore,
@@ -99,6 +100,8 @@ _IMAGE_REMOVE_TIMEOUT_S: Final = 120.0
 _IMAGE_LIST_TIMEOUT_S: Final = 30.0
 _PULL_TIMEOUT_S: Final = 1800.0
 _LOAD_TIMEOUT_S: Final = 1800.0
+#: What Docker says of a load that found its disk or its quota full.
+_DISK_FULL: Final = ("no space left on device", "disk quota exceeded")
 
 
 class ContainerdContentStore:
@@ -682,6 +685,8 @@ class SandboxCheckpointCapture:
         except (subprocess.TimeoutExpired, SandboxCheckpointError) as exc:
             raise CheckpointNotLoaded("sandbox checkpoint was not loaded in time") from exc
         if not present:
+            if any(reason in loaded.stderr.lower() for reason in _DISK_FULL):
+                raise CheckpointHasNoRoom("Docker has no room for the sandbox checkpoint")
             raise CheckpointNotLoaded("sandbox checkpoint could not be loaded")
 
     def _image_present(self, image: str, deadline: float) -> bool:

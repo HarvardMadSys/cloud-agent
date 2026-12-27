@@ -13,9 +13,9 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.action_receipts import ActionReceipts
-from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointArchiveInvalid,
+    CheckpointHasNoRoom,
     CheckpointNotLoaded,
     CheckpointRestore,
 )
@@ -210,12 +210,14 @@ class GroupRegistration:
         this restore loaded is removed, since any host may claim the next try.
 
         An older generation's container here may hold the only good copy of the
-        files, so it stays until the checkpoint has been read and checked.
+        files, so it stays until the checkpoint is loaded, or was checked and has
+        no room in Docker beside it.
         """
         valid: bool | None = None
+        loaded = False
         try:
             image = self._load_checkpoint(spec, restore)
-            valid = True
+            valid = loaded = True
             self._remove_superseded(spec, restore)
             with self._manager.network.prepared_beside(spec, observer=observer):
                 return self._manager.create(
@@ -240,7 +242,7 @@ class GroupRegistration:
             )
             if isinstance(exc, (CheckpointArchiveInvalid, CheckpointNotLoaded)):
                 valid = isinstance(exc, CheckpointNotLoaded)
-            if valid:
+            if loaded:
                 with contextlib.suppress(Exception):
                     self._manager.remove_superseded(spec)
             with contextlib.suppress(Exception):
@@ -251,10 +253,13 @@ class GroupRegistration:
             ) from exc
 
     def _load_checkpoint(self, spec: ChatSandboxSpec, restore: CheckpointRestore) -> str:
-        """Load a checkpoint beside an older container, or in its place if only that has room."""
+        """Load a checkpoint beside an older container, or in its place if Docker is full.
+
+        Docker is given a checkpoint only once all of its content was checked.
+        """
         try:
             return self._archive.restore_checkpoint(spec.sandbox_id, restore)
-        except ArchiveNoSpace:
+        except CheckpointHasNoRoom:
             if not self._remove_superseded(spec, restore):
                 raise
         return self._archive.restore_checkpoint(spec.sandbox_id, restore)

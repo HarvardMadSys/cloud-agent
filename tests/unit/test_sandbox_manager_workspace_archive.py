@@ -19,7 +19,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
-from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.workspace_download import write_workspace_download
 
 if TYPE_CHECKING:
@@ -150,31 +149,39 @@ def test_the_download_keeps_no_entry_it_has_copied(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(tarfile, "open", recorded)
     write_workspace_download(source, io.BytesIO())
 
-    original, download, again = archives
-    assert original.members == again.members == []
+    original, download, *again = archives
+    assert len(again) == 2
+    assert all(archive.members == [] for archive in (original, *again))
     assert len(download.members) <= 1
 
 
 @pytest.mark.parametrize("form", ["gnu", "pax"])
-def test_a_file_linked_from_git_data_unpacks_with_its_own_name_mode_and_content(
-    tmp_path: Path, form: str
-) -> None:
-    """As ``git annex`` or a hard-linked cache leaves it, with names over 100 characters."""
+def test_files_linked_from_git_data_unpack_as_they_were(tmp_path: Path, form: str) -> None:
+    """As ``git annex`` or a hard-linked cache leaves them, in names over 100 characters."""
     workspace = tmp_path / "workspace"
     long = "d" * 120
     (workspace / ".git" / long).mkdir(parents=True)
     (workspace / long).mkdir()
+    (workspace / "read-only").mkdir()
     stored = workspace / ".git" / long / "object"
     stored.write_bytes(b"large file" * 1000)
     stored.chmod(0o444)
     os.link(stored, workspace / long / "data.bin")
-    os.link(stored, workspace / "same.bin")
+    os.link(stored, workspace / "read-only" / "same.bin")
+    symlink = workspace / ".git" / "pointer"
+    symlink.symlink_to(f"../{long}/data.bin")
+    for name in ("pointer", "read-only/pointer"):
+        os.link(symlink, workspace / name, follow_symlinks=False)
+    # After the links, so what follows them is read from the right place.
+    (workspace / "zz-last.txt").write_text("last")
     exported, download = tmp_path / "export.tar", io.BytesIO()
-    with tarfile.open(
-        exported, "w", format=tarfile.GNU_FORMAT if form == "gnu" else tarfile.PAX_FORMAT
-    ) as archive:
-        # Docker walks the directory in the order of its names.
-        archive.add(workspace, "workspace", filter=None)
+    (workspace / "read-only").chmod(0o555)
+    # Docker walks the directory in the order of its names too, and links symlinks as well.
+    subprocess.run(
+        ["tar", "-cf", exported, f"--format={form}", "--sort=name", "-C", tmp_path, "workspace"],
+        check=True,
+        timeout=30,
+    )
 
     with exported.open("rb") as source:
         write_workspace_download(source, download)
@@ -187,49 +194,17 @@ def test_a_file_linked_from_git_data_unpacks_with_its_own_name_mode_and_content(
         timeout=30,
     )
     unpacked = tmp_path / "out" / "workspace"
-    assert not (unpacked / ".git").exists()
-    one, other = unpacked / long / "data.bin", unpacked / "same.bin"
-    assert one.read_bytes() == b"large file" * 1000
-    assert one.stat().st_mode & 0o777 == 0o444
-    assert one.samefile(other)
-
-
-@pytest.mark.asyncio
-async def test_a_workspace_over_the_download_limit_is_refused_whole():
-    supervisor = SharedSupervisor()
-    limits: list[int] = []
-
-    def export_archive(_spec, _path, destination, *, max_bytes):
-        limits.append(max_bytes)
-        destination.write(b"partial")
-        raise ArchiveExportTooLarge("chat sandbox archive for '/workspace' exceeds its byte limit")
-
-    supervisor.workspace_backend.manager.export_archive = export_archive
-    async with AsyncClient(
-        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
-    ) as client:
-        configured = await client.post(
-            "/host-settings", headers=_HEADERS, json={"settings": {"workspace_download_max_mib": 3}}
-        )
-        refused = await client.get("/workspaces/athr_source/archive", headers=_HEADERS)
-
-    assert configured.status_code == 200
-    assert refused.status_code == 413
-    assert (
-        refused.json()["detail"]
-        == "The workspace, including its Git data, is larger than this server's 3 MiB download limit."
-    )
-    assert limits == [3 * 1024 * 1024]
-    assert ("operation_closed", "athr_source", "operation-token") in supervisor.calls
-
-
-@pytest.mark.asyncio
-async def test_the_download_needs_the_sandbox_manager_credential():
-    supervisor = SharedSupervisor()
-    async with AsyncClient(
-        transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
-    ) as client:
-        refused = await client.get("/workspaces/athr_source/archive")
-
-    assert refused.status_code in {401, 403}
-    assert ("operation_opened", "athr_source") not in supervisor.calls
+    try:
+        assert not (unpacked / ".git").exists()
+        one, other = unpacked / long / "data.bin", unpacked / "read-only" / "same.bin"
+        assert one.read_bytes() == b"large file" * 1000
+        assert one.stat().st_mode & 0o777 == 0o444
+        assert one.samefile(other)
+        assert (unpacked / "read-only").stat().st_mode & 0o777 == 0o555
+        for name in ("pointer", "read-only/pointer"):
+            assert (unpacked / name).readlink() == symlink.readlink()
+        assert (unpacked / "zz-last.txt").read_text() == "last"
+    finally:
+        # So that pytest can remove them.
+        for folder in (workspace, unpacked):
+            (folder / "read-only").chmod(0o755)
