@@ -726,17 +726,38 @@ def test_a_failed_image_inspect_is_made_again_after_some_seconds(monkeypatch, fa
     assert len(inspects) == 2
 
 
-def test_a_failed_inspect_does_not_replace_what_another_thread_read(monkeypatch):
-    backend = ContainerBackend(image="img:1")
-    read = {"sandbox_image_digest": "sha256:read"}
+def test_a_beat_and_a_second_caller_make_no_inspect_of_their_own(tmp_path):
+    """A `docker image inspect` that hangs costs one wait, and the beats none."""
+    log, answer = tmp_path / "inspects", tmp_path / "answer"
+    docker = tmp_path / "docker"
+    docker.write_text(
+        f'#!/bin/sh\necho inspect >> "{log}"\n'
+        f'while [ ! -e "{answer}" ]; do sleep 0.02; done\nexit 1\n'
+    )
+    docker.chmod(0o755)
+    backend = ContainerBackend(image="img:1", docker_binary=str(docker))
+    stamps = []
+    callers = [
+        threading.Thread(target=lambda: stamps.append(backend.version_stamp(downloads="skip")))
+        for _ in range(2)
+    ]
+    for caller in callers:
+        caller.start()
+    deadline = time.monotonic() + 10
+    while not log.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
 
-    def fail(argv, **_kwargs):
-        backend._version_stamp = read
-        raise subprocess.TimeoutExpired(argv, 30)
+    began = time.monotonic()
+    beat = backend.version_stamp(inspect=False)
+    assert time.monotonic() - began < 1
+    assert beat["sandbox_image_digest"] == ""
 
-    monkeypatch.setattr(sandbox_mod.subprocess, "run", fail)
-
-    assert backend.version_stamp(downloads="skip")["sandbox_image_digest"] == "sha256:read"
+    answer.touch()
+    for caller in callers:
+        caller.join(10)
+    assert [stamp["sandbox_image_digest"] for stamp in stamps] == ["", ""]
+    assert backend.version_stamp(inspect=False)["sandbox_image_digest"] == ""
+    assert log.read_text().splitlines() == ["inspect"]
 
 
 # ── Downloaded versions: answered at once, read again in the background ──

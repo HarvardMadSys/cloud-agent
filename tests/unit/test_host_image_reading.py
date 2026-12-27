@@ -30,10 +30,15 @@ def _beat() -> dict[str, Any]:
 def test_a_host_that_could_not_read_its_image_reports_it_until_it_can(service, monkeypatch):
     backend = ContainerBackend(image="sandbox")
     renewed = {**_READ, "sandbox_image_digest": "sha256:renewed"}
-    stamp, waits, claims = [dict(_READ)], [], []
+    stamp, waits, claims, asked = [dict(_READ)], [], [], []
     qualification = FakeQualification(backend, [True] * 9, [])
     monkeypatch.setattr(backend, "check_network", lambda: None)
-    monkeypatch.setattr(backend, "version_stamp", lambda: dict(stamp[0]))
+
+    def version_stamp(**how):
+        asked.append(how)
+        return dict(stamp[0])
+
+    monkeypatch.setattr(backend, "version_stamp", version_stamp)
     monkeypatch.setattr(host_service, "HostQualification", lambda _backend, **_k: qualification)
     monkeypatch.setattr(
         host_service,
@@ -52,6 +57,7 @@ def test_a_host_that_could_not_read_its_image_reports_it_until_it_can(service, m
             stamp[0] = _FAILED if len(claims) == 1 else renewed
             return
         waits.append((_beat(), FakeHeartbeat.last.wakes))
+        assert asked[-1] == {"inspect": False}, "a beat waits for no inspect"
         if len(waits) == 3:
             stamp[0] = renewed
 

@@ -609,7 +609,8 @@ def _host_heartbeat(
 
     def report() -> BeatReport:
         settings_applied, settings_local = runtime_settings.report()
-        stamp, current = status.stamp, backend.version_stamp()
+        # The claim loop reads the image. A beat never waits for Docker to inspect it.
+        stamp, current = status.stamp, backend.version_stamp(inspect=False)
         return {
             "slots_total": status.limit,
             "launch_error": status.qualification_error
