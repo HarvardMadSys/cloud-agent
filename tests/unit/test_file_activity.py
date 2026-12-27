@@ -672,6 +672,25 @@ def test_operations_page_continues_without_repeating():
     assert ids == [4, 3, 2, 1, 0]
 
 
+def test_operations_page_continues_within_one_patch():
+    """A patch may change one file in several sections, which share their event and time."""
+    section = op("/w/a.py", "edit", event=2)
+    operations = [
+        op("/w/a.py", "read", event=1),
+        *(section.model_copy(update={"patch_index": index}) for index in (1, 2, 3)),
+    ]
+    seen: list[tuple[int, int | None]] = []
+    cursor = None
+    for _ in operations:
+        page = build_operations_page(
+            path="/w/a.py", operations=operations, cursor=cursor, limit=1, scope="s"
+        )
+        seen += [(operation.event_id, operation.patch_index) for operation in page.operations]
+        cursor = decode_cursor(page.next_cursor, OperationsCursor, "s")
+    assert seen == [(2, 1), (2, 2), (2, 3), (1, None)]
+    assert cursor is None
+
+
 def test_coverage_reports_its_events_and_cap():
     view = build_view(
         operations=[op("/w/a.py")],
