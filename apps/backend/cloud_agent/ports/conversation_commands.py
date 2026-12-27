@@ -64,6 +64,9 @@ class ConversationCommands(Protocol):
         so its first claim already carries them; any that is not the owner's
         ready server raises ``SshServerUnavailable`` and nothing is created.
 
+        ``project_id`` is held while the chat is created: one that was deleted
+        meanwhile raises ``ProjectNotFound`` and nothing is created.
+
         ``goal`` sets the conversation's completion condition in the same
         transaction that creates it, so the first turn is already working
         toward it rather than learning about it one turn later.
