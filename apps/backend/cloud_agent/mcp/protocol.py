@@ -38,6 +38,7 @@ from cloud_agent_shared.storable_text import (
 
 INITIALIZE = "initialize"
 INITIALIZED = "notifications/initialized"
+CANCELLED = "notifications/cancelled"
 PING = "ping"
 TOOLS_LIST = "tools/list"
 TOOLS_CALL = "tools/call"

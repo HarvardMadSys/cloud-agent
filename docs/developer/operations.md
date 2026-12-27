@@ -1386,9 +1386,8 @@ the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body
-is read, a request takes one of 64 places per residency and 1,000 in all, and
-keeps it until the sandbox has read the answer. How long a tool runs is not
-bounded here. A body is at most 4 MiB and 250,000 JSON values, or it is answered
+is read, a request takes one of 64 places per residency, 250 per person and 1,000
+in all, and keeps it until the sandbox has read the answer. A body is at most 4 MiB and 250,000 JSON values, or it is answered
 `413`; 4 MiB of ordinary JSON, such as a list of tools, hold up to 144,000. Its
 characters, as four bytes each when one of them is not ASCII, and 200 bytes more
 for each of its values (the most that one takes beside its text once decoded)
@@ -1493,6 +1492,13 @@ message that says so.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
   with an error that asks for its Streamable HTTP address.
+- **A slow tool may go on while its server reports progress.** A call ends when
+  the server has sent nothing but pings for the request timeout (120 seconds, the
+  setting `mcp_request_timeout_s`), and after 24 minutes in any case. The server
+  is then told to stop, as it is when the agent leaves, and the agent is told that
+  the tool may have run. A server that numbers the events of an answer may close
+  the stream early: the relay asks for the rest, after it has checked the
+  caller's right to the connection again.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
@@ -1701,6 +1707,12 @@ Chrome DevTools presets drive that browser.
   only 10 seconds. It is recorded as `mcp_server_failed`
   ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
   next prompt says it.
+- **Pictures.** A CLI sends every picture of its chat again with each model
+  request, and the model relay takes 32 MB. So the gateway sends a tool's picture
+  of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),
+  which saves it again within that size, as it does for a remote server's. A
+  picture that the relay does not make smaller is passed on as it is up to 1 MiB,
+  and replaced by a text above that. The relay takes none over 4 MiB.
 - **How long the CLIs wait.** Every CLI waits up to 180 seconds for the gateway
   (`SANDBOX_TOOLS_LIMIT_S`), Pi longer. Claude Code has one limit for all its MCP
   servers, so in a chat with sandbox servers it waits that long for the relay too,
@@ -1731,13 +1743,22 @@ the sandbox's name.
   sandbox MCP program could not start or exited on its own; it names the chat and
   the server), `archive_too_large` and `archive_no_space` (the workspace was
   [not archived](#sandbox-archives), for its size or because the host's disk was
-  full). A stop or deletion the platform made is not an incident.
+  full), `initial_archive_too_large` (the same before a new chat's first prompt,
+  whose sandbox goes on running), `checkpoint_too_large`, `checkpoint_no_space` and
+  `checkpoint_failed` (a stop's [checkpoint](#restorable-checkpoints) was given up,
+  for its size, a full disk or any other fault; one that is still to be tried again
+  is none). A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
 - **What people see.** A running chat shows a line for `out_of_memory`,
   `container_exited` and its own `mcp_server_failed`, and the agent's next prompt
-  lists what happened since it was last told.
+  lists what happened since it was last told. A chat whose last stop left no copy
+  of its sandbox (`archive_too_large`, or any of the three about a checkpoint)
+  shows a line for it in its next turn.
+- **When it is over.** An archive or checkpoint that was not stored counts until
+  the sandbox has a later checkpoint. After that neither the sandbox list nor the
+  chat's next turn mentions it; the event list keeps it.
 - **Contents.** Kinds, times, exit codes, limits and MCP aliases only: no stderr,
   URL, command line or environment.
 - **Where to look.** The browser service journals to
@@ -2678,6 +2699,11 @@ shows the saved revision beside the revision each sandbox manager has confirmed,
 archives are enabled, a host or runner replica that has not applied the current
 revision claims nothing.
 
+A retention rule must not expire objects under `cloud-agent/sandbox/v2/`. They
+are the [checkpoints](#restorable-checkpoints), and the last one of a stopped chat
+is the only copy that another server can restore. Without it the chat is lost when
+its server ends or is removed. The control plane deletes no object there.
+
 **What is archived.** The initial object captures `/workspace` once, after source
 and setup and before the first prompt, and is immutable. Each clean stop managed
 by the sandbox manager flushes native Agent state and stores a final object with
@@ -2752,11 +2778,11 @@ workspace over either limit is not archived, and its chat continues:
   with `reason: too_large`). It stores no checkpoint either, so the chat cannot
   move to another server until a later stop stores one.
 
-The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
-host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it. The limit applies when an
-archive, checkpoint or environment snapshot is made: lowering it leaves the ones
-already stored restorable.
+The sandbox gets an `initial_archive_too_large` or `archive_too_large`
+[incident](#sandbox-incidents), and the host's log says in `detail` what was over
+its limit. Raising the maximum archive size raises the limit on uncompressed bytes
+with it. The limit applies when an archive, checkpoint or environment snapshot is
+made: lowering it leaves the ones already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
@@ -2901,10 +2927,12 @@ permissions, and each object is written once.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
   default), or when storing it would leave less than 1 GiB of the disk free. The
-  `error_type` of `sandbox_checkpoint_failed` is then `ArchiveExportTooLarge` or
-  `ArchiveNoSpace`. The chat continues, but it cannot move to another server until
-  a later stop stores a checkpoint. An environment snapshot has the same limits,
-  and a build over them fails.
+  `error_type` of `sandbox_checkpoint_failed` is then `CheckpointTooLarge` or
+  `ArchiveNoSpace`, and the sandbox gets a `checkpoint_too_large` or
+  `checkpoint_no_space` [incident](#sandbox-incidents). The chat continues, but it
+  cannot move to another server until a later try or a later stop stores a
+  checkpoint. An environment snapshot has the same limits, and a build over them
+  fails.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
@@ -4383,6 +4411,13 @@ accepted risks.
   the conversation and goes on. Codex shows no wait, so it is told of one only
   at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
   chat of each.
+- **Pictures and a model that reads none.** Both CLIs let the agent open a
+  picture with any model, and it stays in the conversation. When a translated
+  turn's provider refuses a request because its model reads no images, the
+  translator sends it once more with a note in place of each image. When that
+  is answered, it leaves the images out at once until the CLI's process ends.
+  On the other connections such a chat goes on only with a model that reads
+  images.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by
@@ -4766,8 +4801,15 @@ tries again every minute until each is gone.
    again. **Stop** ends the wait at once. Fifteen minutes after the turn began
    to wait, it fails, with a message that says how to sign in
    (`subscription_sign_in_required`), and the failed turn offers the same
-   button. After a sign-in started from there, the page sends the message again
-   as the chat's next turn, with the model, effort and skills the failed one
+   button. So does a turn that its agent ends because the vendor did not accept
+   the login. The agent itself names that kind of error: a tool, an MCP server or
+   a command that is refused never counts as one, and neither does a 403 about
+   the account, its plan or its region. The failed turn quotes what the agent
+   said. The login may be good and the vendor in trouble, so its card also has
+   **Send again**, and the page leaves this sign-in to its button, unless Claude
+   Code says that the login was revoked or that its vendor refused to renew it.
+   After a sign-in started from there, the page sends the message again as the
+   chat's next turn, with the model, effort and skills the failed one
    had, and only while the failed turn is still the chat's latest with nothing
    waiting behind it. It leaves a goal round to its goal, and a message that
    carried files to its owner, since each upload goes with one message only.

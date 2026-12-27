@@ -83,6 +83,8 @@ class SharedResidentLaunchConfig(BaseModel):
     # What the deployment keeps of a subscription's sign-in, taken into the member's login dir
     # before its CLI starts.
     kept_login: KeptLogin | None = Field(None, repr=False)
+    # Whether the deployment keeps it, also where this launch brings none.
+    keeps_sign_in: bool = False
 
     def secrets(self) -> dict[str, str]:
         """Every secret value the launch carries, to mask in what its failure says."""
@@ -172,4 +174,5 @@ def resident_launch(
         inference_subscription=body.inference_subscription,
         inference_context_length=body.inference_context_length,
         kept_login=body.kept_login,
+        keeps_sign_in=body.keeps_sign_in,
     )

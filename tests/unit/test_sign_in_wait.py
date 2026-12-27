@@ -351,6 +351,8 @@ def test_the_new_sign_in_survives_the_kept_one_of_the_claim(
     host.run(monkeypatch)
     first, second = (launch.kept_login for _at, launch in host.starts)
     assert first is _ON_A_PLAN["kept_login"]
+    # The later start brings no kept sign-in, and still knows that the deployment keeps one.
+    assert {launch.keeps_sign_in for _at, launch in host.starts} == {state != "off"}
 
     new = b'{"tokens":"just made"}'
     login = tmp_path / "logins"

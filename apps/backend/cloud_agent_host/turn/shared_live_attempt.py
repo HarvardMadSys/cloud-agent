@@ -897,7 +897,12 @@ class _SharedLiveAttempt:
                 signed_in_at=copy.get("signed_in_at"),
             )
             if kept:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+                supervisor.mark_kept_login(
+                    job.thread_id,
+                    token=token,
+                    digest=str(copy["digest"]),
+                    over=str(copy["marker"]),
+                )
             logger.info(
                 "chat sign-in given to the control plane",
                 extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},
@@ -938,6 +943,7 @@ class _SharedLiveAttempt:
             residency_generation=int(self.running.get("residency_generation") or 0),
             # A process that runs on an older one is not lent.
             kept_login=job.kept_login,
+            keeps_sign_in=job.kept_login is not None and job.kept_login.keeping,
             **model_connection_launch(job),
         )
 

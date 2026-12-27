@@ -87,6 +87,23 @@ MAX_HEAD_BYTES = 16 * 1024
 #: The relay method a tool report is, and how much of its reply is read.
 REPORT_METHOD = "cloud_agent/sandbox_tools"
 MAX_REPORT_REPLY = 64 * 1024
+#: The JSON-RPC method the relay takes a picture on (``mcp/sandbox_pictures.py``).
+PICTURE_METHOD = "cloud_agent/smaller_picture"
+#: Pictures by their size in base64. A CLI sends every picture of its chat with each model request,
+#: and a chat ends when a request is too large. Up to the first size one is passed on as it is
+#: (the relay's own ``MAX_PICTURE_BYTES``); up to the second the relay can be asked for a smaller
+#: one, its largest body being 4 MiB; over the third it is left out if the relay made none.
+MAX_PICTURE = 256 * 1024
+MAX_SENT_PICTURE = 4 * 1024 * 1024 - 1024
+MAX_LARGE_PICTURE = 1024 * 1024
+#: For one picture (the relay takes 30 seconds at most), and for all those of one result, which
+#: come on top of CALL_TIMEOUT_S.
+PICTURE_TIMEOUT_S = 35.0
+PICTURES_TIMEOUT_S = 45.0
+PICTURE_LEFT_OUT = (
+    "A picture is left out here: it is too large to stay in the chat. "
+    "Ask for a smaller picture, or for a part of the page."
+)
 #: A server that has served no call for this long, and runs none, is stopped.
 DEFAULT_IDLE_S = 900.0
 #: How long a server may take to install and answer ``initialize``.
@@ -1383,6 +1400,37 @@ class Gateway:
         self._reports.add(task)
         task.add_done_callback(self._reports.discard)
 
+    # -- pictures ----------------------------------------------------------
+
+    async def with_smaller_pictures(self, admission: Admission, token: str, result: Any) -> Any:
+        """A tool's result whose large pictures the relay made smaller."""
+        content = result.get("content") if isinstance(result, dict) else None
+        if not isinstance(content, list):
+            return result
+        clock = asyncio.get_running_loop().time
+        ends = clock() + PICTURES_TIMEOUT_S
+        parts: list[Any] = []
+        for part in content:
+            data = part.get("data") if isinstance(part, dict) else None
+            if not isinstance(data, str) or part.get("type") != "image" or len(data) <= MAX_PICTURE:
+                parts.append(part)
+                continue
+            picture, left = None, min(ends - clock(), PICTURE_TIMEOUT_S)
+            if admission.report_url and token and len(data) <= MAX_SENT_PICTURE and left > 0:
+                picture = await asyncio.to_thread(
+                    _smaller_picture, admission.report_url, token, data, left
+                )
+            if picture is not None:
+                parts.append({**part, "data": picture["data"], "mimeType": picture["mimeType"]})
+                if picture.get("note"):
+                    parts.append({"type": "text", "text": picture["note"]})
+            elif len(data) <= MAX_LARGE_PICTURE:
+                parts.append(part)
+            else:
+                _log(f"slot {admission.slot}: a picture of {len(data)} characters is left out")
+                parts.append({"type": "text", "text": PICTURE_LEFT_OUT})
+        return {**result, "content": parts}
+
     # -- HTTP -------------------------------------------------------------
 
     async def handle(self, request: HttpRequest) -> HttpResponse:
@@ -1466,7 +1514,8 @@ class Gateway:
                     {"op": "call", "name": name, "arguments": params.get("arguments")},
                     CALL_TIMEOUT_S + START_TIMEOUT_S,
                 )
-                return _rpc_result(request_id, reply.get("result", {}))
+                result = await self.with_smaller_pictures(admission, token, reply.get("result", {}))
+                return _rpc_result(request_id, result)
             return _rpc_error(request_id, -32601, f"method not found: {method}")
         except RemoteError as exc:
             return _rpc_error(request_id, exc.code, exc.message)
@@ -1522,8 +1571,10 @@ class Gateway:
                 os.unlink(self.paths.record)
 
 
-def _post_report(url: str, token: str, body: str) -> bool:
-    """POST one tool report to the relay; whether it was accepted."""
+def _ask_relay(
+    url: str, token: str, body: str, *, what: str, limit: int, timeout: float
+) -> dict[str, Any] | None:
+    """POST one JSON-RPC request to the relay; its result, or ``None`` once the reason is logged."""
     request = urllib.request.Request(
         url,
         data=body.encode(),
@@ -1531,16 +1582,39 @@ def _post_report(url: str, token: str, body: str) -> bool:
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # http(s), checked
-            reply = json.loads(response.read(MAX_REPORT_REPLY) or b"{}")
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # http(s), checked
+            reply = json.loads(response.read(limit) or b"{}")
     except (OSError, ValueError) as exc:
-        _log(f"tool report to the relay failed: {exc}")
-        return False
-    if not isinstance(reply, dict) or "result" not in reply:
+        _log(f"{what} to the relay failed: {exc}")
+        return None
+    result = reply.get("result") if isinstance(reply, dict) else None
+    if not isinstance(result, dict):
         error = reply.get("error") if isinstance(reply, dict) else reply
-        _log(f"the relay refused a tool report: {str(error)[:200]}")
-        return False
-    return True
+        _log(f"the relay refused a {what}: {str(error)[:200]}")
+        return None
+    return result
+
+
+def _post_report(url: str, token: str, body: str) -> bool:
+    """POST one tool report to the relay; whether it was accepted."""
+    what = "tool report"
+    reply = _ask_relay(url, token, body, what=what, limit=MAX_REPORT_REPLY, timeout=30)
+    return reply is not None
+
+
+def _smaller_picture(url: str, token: str, data: str, timeout: float) -> dict[str, str] | None:
+    """The picture as the relay made it smaller, or ``None`` if it did not."""
+    body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": PICTURE_METHOD, "params": {"data": data}}
+    )
+    limit = 2 * MAX_PICTURE
+    reply = _ask_relay(url, token, body, what="picture", limit=limit, timeout=timeout)
+    picture = reply.get("picture") if reply else None
+    if not isinstance(picture, dict) or not all(
+        isinstance(picture.get(name), str) for name in ("data", "mimeType", "note")
+    ):
+        return None
+    return picture
 
 
 def _report(ready_fd: int | None, line: str) -> None:

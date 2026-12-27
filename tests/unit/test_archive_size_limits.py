@@ -45,7 +45,11 @@ from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePo
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
-from cloud_agent_shared.sandbox_incidents import SandboxIncident
+from cloud_agent_shared.sandbox_incidents import (
+    KINDS_SHOWN_IN_NEXT_TURN,
+    KINDS_SHOWN_TO_USER,
+    SandboxIncident,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -138,8 +142,10 @@ def _reported(incidents: SandboxIncidents, sandbox_id: str) -> list[tuple[str, d
     return [(row["kind"], row["details"]) for row in rows]
 
 
-def _assert_reported(incidents: SandboxIncidents, sandbox_id: str) -> None:
-    assert _reported(incidents, sandbox_id) == [("archive_too_large", {"limit": _LIMIT})]
+def _assert_reported(
+    incidents: SandboxIncidents, sandbox_id: str, kind: str = "archive_too_large"
+) -> None:
+    assert _reported(incidents, sandbox_id) == [(kind, {"limit": _LIMIT})]
 
 
 def _start_again(supervisor: SharedChatSessionSupervisor) -> None:
@@ -581,7 +587,9 @@ def test_a_new_chat_too_large_to_archive_takes_its_first_prompt_without_one(
         if record.__dict__.get("event") == "sandbox_initial_archive_skipped"
     ]
     assert (skipped["reason"], skipped["max_archive_bytes"]) == ("too_large", _LIMIT)
-    _assert_reported(incidents, _baseline_spec().sandbox_id)
+    # Its sandbox goes on running, so its owner is told of no loss.
+    _assert_reported(incidents, _baseline_spec().sandbox_id, "initial_archive_too_large")
+    assert "initial_archive_too_large" not in KINDS_SHOWN_IN_NEXT_TURN | KINDS_SHOWN_TO_USER
 
 
 def test_a_marked_workspace_that_outgrew_the_limit_is_not_taken_for_a_skipped_one() -> None:

@@ -53,13 +53,13 @@ from cloud_agent_host.archive.sandbox_checkpoint_store import (
     CheckpointArchiveInvalid,
     CheckpointHasNoRoom,
     CheckpointNotLoaded,
+    CheckpointTooLarge,
     SandboxCheckpointError,
     SandboxCheckpointStore,
     checkpoint_members,
 )
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
-    ArchiveExportTooLarge,
 )
 from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_IMAGE_REPOSITORY,
@@ -462,7 +462,7 @@ class SandboxCheckpointCapture:
         if not size.isdecimal():
             raise SandboxCheckpointError("Docker did not say how large the sandbox is")
         if int(size) > limit:
-            raise ArchiveExportTooLarge("sandbox checkpoint exceeds the archive size limit")
+            raise CheckpointTooLarge
         return int(size)
 
     def _commit(

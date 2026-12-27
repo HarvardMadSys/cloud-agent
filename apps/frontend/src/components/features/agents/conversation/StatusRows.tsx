@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
-import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { say, type Message, type TranslationKey, type Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useNow } from '@/lib/useNow';
 import { lifecyclePhaseLabel } from '../adapt/events';
@@ -112,10 +112,12 @@ function Captioned({
 
 export function LifecycleRow({
   text,
+  message,
   blockKey,
   firstRun = false,
 }: {
   text: string;
+  message?: Message;
   blockKey?: string;
   firstRun?: boolean;
 }) {
@@ -132,7 +134,9 @@ export function LifecycleRow({
         <span className="flex h-4 w-4 shrink-0 items-center justify-center">
           <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
         </span>
-        <span className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{label}</span>
+        <span className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {message ? say(t, message) : label}
+        </span>
       </div>
     );
   }

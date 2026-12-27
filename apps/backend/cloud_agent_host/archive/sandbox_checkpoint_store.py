@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember, SandboxCheckpointReceipt
 
@@ -27,6 +28,13 @@ logger = logging.getLogger("cloud_agent_host.sandbox_checkpoints")
 
 class SandboxCheckpointError(SandboxError):
     """A checkpoint could not be captured or its archive was malformed."""
+
+
+class CheckpointTooLarge(SandboxCheckpointError, ArchiveExportTooLarge):
+    """What a sandbox holds besides its image is over the checkpoint's limits."""
+
+    def __init__(self) -> None:
+        super().__init__("sandbox checkpoint exceeds the archive size limit")
 
 
 class CheckpointArchiveInvalid(SandboxCheckpointError):
@@ -171,7 +179,7 @@ class SandboxCheckpointStore:
     ) -> OwedCheckpoint | None:
         """What this exact container owes for its last run, unless it has started again."""
         try:
-            owed = OwedCheckpoint.model_validate_json(self._owed_path(spec.sandbox_id).read_bytes())
+            owed = self._read_owed(spec.sandbox_id)
         except FileNotFoundError:
             return None
         except (OSError, ValueError) as exc:
@@ -188,6 +196,19 @@ class SandboxCheckpointStore:
         if run != (owed.sandbox_id, owed.generation, owed.container_id, owed.started_at):
             return None
         return owed
+
+    def owed_unreadable(self, sandbox_id: str) -> bool:
+        """Whether a sandbox has a record of an owed checkpoint that cannot be read."""
+        try:
+            self._read_owed(sandbox_id)
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError):
+            return True
+        return False
+
+    def _read_owed(self, sandbox_id: str) -> OwedCheckpoint:
+        return OwedCheckpoint.model_validate_json(self._owed_path(sandbox_id).read_bytes())
 
     def not_begun(self, begun: OwedCheckpoint, before: OwedCheckpoint) -> None:
         """Put back the record a retry changed when it began, unless the debt has changed since."""

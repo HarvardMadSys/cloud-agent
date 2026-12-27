@@ -22,7 +22,7 @@ from tests.servers.test_mcp_relay_host import (
 )
 
 from cloud_agent.api import mcp_relay
-from cloud_agent.api._model_relay_limits import RelayLimits
+from cloud_agent.api._model_relay_limits import RelayBusy, RelayLimits
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import host as host_module
 
@@ -330,3 +330,13 @@ async def test_a_caller_that_leaves_gives_its_place_back(
         call.cancel()
         await asyncio.wait({call})
     assert (limits.in_flight, limits.held) == (0, 0)
+
+
+def test_one_person_cannot_take_every_place() -> None:
+    limits = RelayLimits(name="MCP", per_residency=2, per_person=3, total=4)
+    held = [limits.admit(chat, person="a") for chat in ("one", "one", "two")]
+    with pytest.raises(RelayBusy, match="already have 3 MCP requests in flight together"):
+        limits.admit("two", person="a")
+    limits.admit("three", person="b").release()
+    held.pop().release()
+    limits.admit("two", person="a").release()

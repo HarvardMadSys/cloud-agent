@@ -76,6 +76,24 @@ export function failureCauseOf(detail: string | null | undefined): AgentJob['fai
   return undefined;
 }
 
+/** The agent held a sign-in, and the vendor did not accept it. */
+const SIGN_IN_REFUSED =
+  /^.+ did not accept the sign-in that .+ uses in this chat\. .+ says: “([\s\S]*)” (Send your message again\.)?/;
+
+export interface SignInRefusal {
+  /** What the agent said of it. */
+  said: string;
+  /** The vendor may be in trouble and the sign-in good: the message can be tried again first. */
+  mayPass: boolean;
+}
+
+/** The refusal that ended a turn on the sign-in its agent held; null when it held none. */
+export function signInRefusal(detail: string | null | undefined): SignInRefusal | null {
+  if (!detail || failureCauseOf(detail) !== 'subscription_sign_in_required') return null;
+  const refused = SIGN_IN_REFUSED.exec(detail);
+  return refused && { said: refused[1], mayPass: refused[2] !== undefined };
+}
+
 /** The reason alone, for a surface whose title already says the site is misconfigured. */
 export function siteMisconfiguredReason(detail: string): string {
   const reason = detail.replace(SITE_MISCONFIGURED, '');
