@@ -484,12 +484,12 @@ describe('UsageSections', () => {
     expect(await screen.findByText('由服务商计费')).toBeInTheDocument();
     expect(await tile('缓存命中率')).toBe('0%');
     expect(await tile('推理 Token')).toBe('—');
-    expect(screen.getByText('仅 Codex 上报')).toBeInTheDocument();
+    expect(screen.getByText('未上报')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '关于历史用量' }));
     const about = screen.getByRole('dialog', { name: '关于历史用量' });
     expect(about).toHaveTextContent('每天从 UTC 零点开始算');
     // Attributable reports only, and the provider may bill more.
-    expect(about).toHaveTextContent(/部分 Codex 子 agent 的调用.*不计入/);
+    expect(about).toHaveTextContent(/部分子 agent 的调用.*不计入/);
   });
 });
 

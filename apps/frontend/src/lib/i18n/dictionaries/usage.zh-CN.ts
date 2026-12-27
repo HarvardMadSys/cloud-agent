@@ -37,7 +37,7 @@ export const usageZhCN: Record<keyof typeof usageEn, string> = {
   'usage.history': '历史用量',
   'usage.cost': '模型费用',
   'usage.costProvider': '由服务商计费',
-  'usage.reasoningNotReported': '仅 Codex 上报',
+  'usage.reasoningNotReported': '未上报',
   'usage.tokens': 'Token',
   'usage.tokensInOut': '输入 {in} · 输出 {out}',
   'usage.cacheHitRate': '缓存命中率',
@@ -70,7 +70,7 @@ export const usageZhCN: Record<keyof typeof usageEn, string> = {
   'usage.otherModels': '其他模型',
   'usage.noData': '这段时间没有运行。',
   'usage.reportedNote':
-    'Token 数由各 agent 上报，推理 token 已包含在输出 token 中。部分 Codex 子 agent 的调用和更早 agent 会话的调用不计入，所以服务商的实际计费可能更高。',
+    'Token 数由各 agent 上报，推理 token 已包含在输出 token 中。部分子 agent 的调用和更早 agent 会话的调用不计入，所以服务商的实际计费可能更高。',
   'usage.utcNote':
     '每天从 UTC 零点开始算。运行计入它开始的那一天，CPU 和内存计入实际使用的那一天。',
   'usage.utcNoteLocal':

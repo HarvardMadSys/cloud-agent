@@ -48,12 +48,12 @@ _INPUT_KEYS = (INPUT_KEY, "input_token_count", "prompt_tokens")
 _OUTPUT_KEYS = (OUTPUT_KEY, "output_token_count", "completion_tokens")
 _CACHE_READ_KEYS = (CACHE_READ_KEY, "cache_read_tokens", "cached_tokens")
 _CACHE_WRITE_KEYS = (CACHE_WRITE_KEY, "cache_write_tokens")
-#: Part of output, never added to it; only Codex reports them.
+#: Part of output, never added to it; Codex, Grok Build and Antigravity report them.
 _REASONING_KEYS = (REASONING_KEY,)
 #: Runtimes that report uncached input, cache reads and cache writes as disjoint counters.
-DISJOINT_INPUT_RUNTIMES = frozenset({"claude-code", "pi"})
+DISJOINT_INPUT_RUNTIMES = frozenset({"antigravity", "claude-code", "pi"})
 #: Runtimes whose input counter already includes cache reads and writes.
-INCLUSIVE_INPUT_RUNTIMES = frozenset({"codex"})
+INCLUSIVE_INPUT_RUNTIMES = frozenset({"codex", "grok"})
 TOKEN_KEY_GROUPS = (
     _INPUT_KEYS,
     _OUTPUT_KEYS,
