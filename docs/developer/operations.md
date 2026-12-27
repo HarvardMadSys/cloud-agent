@@ -2825,8 +2825,7 @@ permissions, and each object is written once.
   then, is tried up to three times, the last of them begun within a minute of the
   first failure. If the fault lasts, or the disk is too full, the checkpoint is
   taken again 60 seconds later and once more 5 minutes after that
-  (`sandbox_checkpoint_delayed`). The chat can be used meanwhile; once it is, its
-  next stop takes the checkpoint instead. Any other failure, such as a refused
+  (`sandbox_checkpoint_delayed`). Any other failure, such as a refused
   permission, is not tried again.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
@@ -2839,15 +2838,21 @@ permissions, and each object is written once.
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
   gives up once two more tries did not store it, those after a passing fault
-  included. One killed in the
-  instant before it writes the record leaves a stop whose checkpoint covers
-  nothing.
-- It takes such checkpoints in the background, one at a time, together with the
-  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
-  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
-  to the queue after 30 seconds, and a stop, an archive or a deletion of the
-  sandbox is refused as in progress. Other background recoveries queue behind
-  them, and a final archive can wait for the one being taken.
+  included. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- These later tries run in the background, one at a time, and hold no chat back.
+  When a turn, a terminal or a file request needs the sandbox, a running try is
+  given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
+  next stop then takes a new checkpoint. A try that was given up counts as none.
+  An archive or a deletion of the sandbox also ends the try, and waits up to 5
+  seconds for it. Another sandbox's final archive can wait for the try that is
+  running.
+- The first try is part of the stop. Until it ends, the chat waits for the stop.
+- A Sandbox Manager also finishes the final archives that a killed one left of
+  stopped sandboxes, one at a time. The chats of each such sandbox wait for its
+  own and for those ahead of it: a new turn goes back to the queue after 30
+  seconds, and a stop, an archive or a deletion of the sandbox is refused as in
+  progress. Other background recoveries queue behind them.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.

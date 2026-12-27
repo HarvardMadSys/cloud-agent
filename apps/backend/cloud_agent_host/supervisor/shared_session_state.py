@@ -21,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
+    SessionInTransition,
     SessionLeaseLost,
     conflict_deadline,
 )
@@ -48,6 +49,9 @@ class _SameRun(Enum):
 
 
 _SAME_RUN: Final = _SameRun.SAME_RUN
+
+#: How long a caller that removes a container waits for the retry of its checkpoint to end.
+CHECKPOINT_RETRY_END_S: Final = 5.0
 
 
 @dataclass(frozen=True)
@@ -426,6 +430,19 @@ class SharedSessionState:
             if remaining <= 0:
                 raise SessionBusy(reason)
             self.condition.wait(timeout=min(remaining, 0.5))
+
+    def end_checkpoint_retry_locked(self, group: _Group) -> None:
+        """End a running retry of the group's checkpoint, for a caller that removes its container.
+
+        Docker may still read the container for a commit, so this waits a little for the retry to
+        end, and then refuses: the caller may ask again. The caller rechecks what it read before.
+        """
+        group.life.abandon_checkpoint_retry_locked()
+        until = time.monotonic() + CHECKPOINT_RETRY_END_S
+        while group.life.checkpoint_retry is not None:
+            if (left := until - time.monotonic()) <= 0:
+                raise SessionInTransition("a checkpoint of the sandbox is still ending")
+            self.condition.wait(timeout=left)
 
     def wait_for_start_locked(
         self, group: _Group, *, retry_failed: bool = False, wait_until: float | None = None

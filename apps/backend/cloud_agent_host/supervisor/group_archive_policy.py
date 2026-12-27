@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import Collection
 
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
@@ -39,8 +40,12 @@ class GroupArchivePolicy(Protocol):
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
+        checkpoint_later: bool,
     ) -> None:
-        """Archive one clean stop; ``start_seq`` labels the run the stop ended."""
+        """Archive one clean stop; ``start_seq`` labels the run the stop ended.
+
+        ``checkpoint_later`` leaves its checkpoint to :meth:`retry_checkpoint`.
+        """
         ...
 
     def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
@@ -73,12 +78,24 @@ class GroupArchivePolicy(Protocol):
         """The start fence of this exact container's last run that has or owes a checkpoint."""
         ...
 
-    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Whether an earlier manager ended before it took this container's checkpoint."""
+    def owes_only_checkpoint(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
+    ) -> bool:
+        """Whether a stopped container's final archive is stored, and its checkpoint is not yet."""
         ...
 
-    def checkpoint_due(self, sandbox_id: str, container_id: str) -> bool:
-        """Whether a stopped container's checkpoint, which a passing fault delayed, is due now."""
+    def checkpoints_due(self) -> list[str]:
+        """The sandboxes whose owed checkpoint :meth:`retry_checkpoint` is to take now."""
+        ...
+
+    def retry_checkpoint(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
+    ) -> None:
+        """Take what a stopped container still owes, until ``retry`` is told to stop."""
+        ...
+
+    def delay_checkpoint(self, sandbox_id: str, container_id: str) -> None:
+        """Have a due checkpoint that could not be begun tried again a little later."""
         ...
 
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
@@ -121,9 +138,12 @@ class ControllerArchivePolicy:
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
+        checkpoint_later: bool,
     ) -> None:
         """Archive the clean stop, and checkpoint it under ``start_seq``."""
-        self.controller.queue_final(spec, inspection, members, start_seq=start_seq)
+        self.controller.queue_final(
+            spec, inspection, members, start_seq=start_seq, checkpoint_later=checkpoint_later
+        )
 
     def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Write the skipped-final marker."""
@@ -155,13 +175,25 @@ class ControllerArchivePolicy:
         """Read the controller's checkpoint receipts and what is still owed."""
         return self.controller.checkpoint_start_seq(spec, inspection)
 
-    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Read the controller's record of what is still owed."""
-        return self.controller.owes_checkpoint(spec, inspection)
+    def owes_only_checkpoint(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
+    ) -> bool:
+        """Read the controller's record of what is still owed, and the final's marker."""
+        return self.controller.owes_only_checkpoint(spec, inspection)
 
-    def checkpoint_due(self, sandbox_id: str, container_id: str) -> bool:
-        """Read it from the checkpoints the controller tries again."""
-        return self.controller.checkpoint_due(sandbox_id, container_id)
+    def checkpoints_due(self) -> list[str]:
+        """Read them from the controller's record of what is still owed."""
+        return self.controller.checkpoints_due()
+
+    def retry_checkpoint(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
+    ) -> None:
+        """Let the controller take it with the policy its stop was bound to."""
+        self.controller.retry_checkpoint(spec, inspection, retry)
+
+    def delay_checkpoint(self, sandbox_id: str, container_id: str) -> None:
+        """Have the controller wait with it."""
+        self.controller.delay_checkpoint(sandbox_id, container_id)
 
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
         """Read, and give the next turn to one of, the finals the controller found no room for."""

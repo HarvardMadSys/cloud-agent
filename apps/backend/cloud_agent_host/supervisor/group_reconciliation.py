@@ -161,7 +161,17 @@ class GroupReconciler:
                     continue
                 discovered = group is None
                 if group is None:
-                    group = self._adopt_locked(spec, inspection)
+                    group = _Group(
+                        spec=spec,
+                        inspection=inspection,
+                        life=self._state.new_lifecycle(
+                            sealed_seq=self._archive.checkpoint_seq(spec, inspection)
+                        ),
+                    )
+                    origin = _Member(thread_id=spec.thread_id, resident_slot_id=0)
+                    group.members[origin.thread_id] = origin
+                    self._state.groups[spec.sandbox_id] = group
+                    self._state.members[origin.thread_id] = group
                 else:
                     try:
                         if group.spec != spec:
@@ -180,17 +190,13 @@ class GroupReconciler:
                         )
                         found.extend(self._state.descriptors(group))
                         continue
-                checkpoint_due = not discovered and self._checkpoint_due(spec, inspection)
                 read_marker = (
                     discovered
                     or group.life.orphan_marker_unreadable
                     or (
                         not inspection.running
                         and inspection.status is not ChatSandboxStatus.CREATED
-                        and (
-                            checkpoint_due
-                            or self._manager.network.network_for(spec) in inspection.networks
-                        )
+                        and self._manager.network.network_for(spec) in inspection.networks
                         and group.lifecycle.is_quiescent()
                         and not group.life.final_archive_blocked
                         and group.life.orphan is None
@@ -212,17 +218,10 @@ class GroupReconciler:
                 inspection,
                 discovered=discovered,
                 read_marker=read_marker,
-                # Startup reconciles before the manager serves anything, and an owed archive or
-                # checkpoint takes as long as the container is large.
+                # Startup reconciles before the manager serves anything, and an owed archive takes
+                # as long as its container is large.
                 background=background_recovery
-                or checkpoint_due
-                or (
-                    discovered
-                    and (
-                        (background_finals and self._stopped_with_bridge(spec, inspection))
-                        or self._archive.owes_checkpoint(spec, inspection)
-                    )
-                ),
+                or (discovered and background_finals and self._owes_final(spec, inspection)),
             )
             with self._state.lock:
                 if reconciled is None:
@@ -237,27 +236,6 @@ class GroupReconciler:
         self._manager.network.prune_orphan_networks(specs, listed)
         return found
 
-    def _adopt_locked(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> _Group:
-        """Hold a listed container this manager did not know as a group with its first chat."""
-        group = _Group(
-            spec=spec,
-            inspection=inspection,
-            life=self._state.new_lifecycle(
-                sealed_seq=self._archive.checkpoint_seq(spec, inspection)
-            ),
-        )
-        origin = _Member(thread_id=spec.thread_id, resident_slot_id=0)
-        group.members[origin.thread_id] = origin
-        self._state.groups[spec.sandbox_id] = group
-        self._state.members[origin.thread_id] = group
-        return group
-
-    def _checkpoint_due(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Whether a completed stop's checkpoint, which a fault delayed, is to be begun again."""
-        return not inspection.running and self._archive.checkpoint_due(
-            spec.sandbox_id, inspection.container_id
-        )
-
     def _note_unreadable(self, listed: SandboxListing) -> None:
         """Keep what a listing could not read, once each container it could read is a group.
 
@@ -266,17 +244,22 @@ class GroupReconciler:
         with self._state.lock:
             self._unreadable = listed.unreadable
 
-    def _stopped_with_bridge(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
-    ) -> bool:
+    def _owes_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """Whether a stopped group keeps its bridge, which its stop's archive releases.
 
         A group that still runs is left out: behind other groups' archives it would go on running,
-        and its chats would wait, for as long as those uploads take.
+        and its chats would wait, for as long as those uploads take. So is one that owes only its
+        checkpoint: a retry takes that, and nobody waits for it.
         """
-        return not inspection.running and _may_hold_unflushed_history(
+        if inspection.running or not _may_hold_unflushed_history(
             inspection, self._manager.network.network_for(spec)
-        )
+        ):
+            return False
+        try:
+            return not self._archive.owes_only_checkpoint(spec, inspection)
+        except Exception:
+            # The recovery reads the marker again, and says what is wrong with it.
+            return True
 
     def reconcile_checked_group(
         self,
@@ -419,7 +402,7 @@ class GroupReconciler:
         elif (
             not inspection.running
             and inspection.status is not ChatSandboxStatus.CREATED
-            and (bridge in inspection.networks or self._checkpoint_due(spec, inspection))
+            and bridge in inspection.networks
             and group.lifecycle.is_quiescent(allow_lifecycle_check=True)
         ):
             return self._plan_stopped_with_bridge_locked(check, inspection, marker, bridge)
@@ -561,7 +544,7 @@ class GroupReconciler:
         members = plan.members
         try:
             if plan.retry:
-                self._lifecycle.retry_stopped_archive(group)
+                self._lifecycle.retry_stopped_archive(group, checkpoint_later=True)
             else:
                 if inspection.running:
                     # The manager that began this stop recorded the run it ends.
@@ -571,7 +554,9 @@ class GroupReconciler:
                     expected_container_id=inspection.container_id,
                     release_networks=False,
                 )
-                inspection = self._lifecycle.persist_stopped_archive(group, inspection, members)
+                inspection = self._lifecycle.persist_stopped_archive(
+                    group, inspection, members, checkpoint_later=True
+                )
                 with self._state.lock:
                     group.life.settle_orphan_locked()
         except Exception as exc:

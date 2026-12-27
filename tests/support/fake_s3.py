@@ -87,6 +87,10 @@ class S3Refusal(Exception):
         )
 
 
+def _no_access() -> S3Refusal:
+    return S3Refusal(403, "AccessDenied", "Access Denied")
+
+
 @dataclass
 class StoredObject:
     """One version of one key."""
@@ -130,6 +134,9 @@ class FakeS3:
     #: How many completions get a 409, as while another write of their key is under way. S3 then
     #: wants a new upload with all its parts.
     complete_conflicts: int = 0
+    #: Whether the credential may list the bucket. S3 tells one that may not nothing of a missing
+    #: key: it answers 403 where it would answer 404.
+    may_list: bool = True
     versions: dict[str, list[StoredObject]] = field(default_factory=dict)
     uploads: dict[str, _Upload] = field(default_factory=dict)
     #: ``(operation, key, status)`` of every request that passed authentication.
@@ -229,14 +236,14 @@ class FakeS3:
         if version_id is None:
             current = self.current(key)
             if current is None:
-                raise S3Refusal(404, "NoSuchKey")
+                raise S3Refusal(404, "NoSuchKey") if self.may_list else _no_access()
             return current
         for stored in self.versions.get(key) or []:
             if stored.version_id == version_id:
                 if stored.delete_marker:
                     raise S3Refusal(405, "MethodNotAllowed", "the version is a delete marker")
                 return stored
-        raise S3Refusal(404, "NoSuchVersion")
+        raise S3Refusal(404, "NoSuchVersion") if self.may_list else _no_access()
 
     def _store(
         self, key: str, body: bytes, *, etag: str, checksum: str | None, upload: _Upload

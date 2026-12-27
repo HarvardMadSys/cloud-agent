@@ -39,6 +39,7 @@ from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 
 if TYPE_CHECKING:
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveS3Uploader
 
 #: Uploads one try makes, at most, before its sandbox waits.
@@ -59,13 +60,13 @@ class _Outage:
         self._began = node.bucket.began
         monkeypatch.setattr(node.bucket, "began", self.began)
 
-    def began(self, phase: str) -> None:
+    def began(self, phase: str, retry: RunningRetry | None = None) -> None:
         if phase == "checkpoint":
             self.uploads += 1
             if self.left:
                 self.left -= 1
                 raise _restarting()
-        self._began(phase)
+        self._began(phase, retry)
 
 
 def _reconcile(host: _Host, *, after_s: float = 0.0) -> None:

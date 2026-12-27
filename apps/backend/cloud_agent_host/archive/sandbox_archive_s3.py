@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import copy
 import hashlib
 import os
 import re
@@ -51,6 +52,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from concurrent.futures import Future
     from contextlib import AbstractContextManager
+
+    from cloud_agent_host.archive.running_retry import RunningRetry
 
 S3_CONNECT_TIMEOUT_S: Final = 5
 S3_READ_TIMEOUT_S: Final = 30
@@ -98,7 +101,8 @@ class SandboxArchiveAlreadyExists(SandboxArchiveUploadError):
 class S3ArchiveClient(Protocol):
     """The calls the uploader makes, with boto3's S3 client's names and answers.
 
-    A client that signs requests ahead may also offer ``planned(calls)`` (see :func:`_planned`).
+    A client that signs requests ahead may also offer ``planned(calls)`` (see :func:`_planned`), and
+    one that can break off a body it is sending ``until(stopped)``.
     """
 
     def close(self) -> None:
@@ -169,6 +173,19 @@ class SandboxArchiveS3Uploader:
         self._client: S3ArchiveClient | None = client
         self._client_lock = threading.Lock()
         self._clock = clock
+        self._retry: RunningRetry | None = None
+
+    def giving_way(self, retry: RunningRetry) -> SandboxArchiveS3Uploader:
+        """This uploader, for the uploads of a ``retry`` that may be told to stop.
+
+        Told so, it begins no further request but the one that ends its multipart upload.
+        """
+        uploader = copy.copy(self)
+        uploader._retry = retry
+        until = getattr(uploader._client, "until", None)
+        if until is not None:
+            uploader._client = until(lambda: retry.abandoned)
+        return uploader
 
     def close(self) -> None:
         """Make no further request; the client itself is left open for its giver."""
@@ -527,6 +544,8 @@ class SandboxArchiveS3Uploader:
         return True
 
     def _check_deadline(self, deadline: float | None) -> None:
+        if self._retry is not None:
+            self._retry.require()
         _check_deadline(deadline, self._clock)
 
     def _get_client(self) -> S3ArchiveClient:
@@ -697,7 +716,7 @@ class SandboxArchiveS3Uploader:
             # request past the deadline: a bucket lifecycle rule reaps the rest.
             if not completed:
                 with contextlib.suppress(Exception):
-                    self._check_deadline(deadline)
+                    _check_deadline(deadline, self._clock)
                     client.abort_multipart_upload(**self._object_arguments(key), UploadId=upload_id)
             raise
 
@@ -868,7 +887,8 @@ class SandboxArchiveS3Uploader:
         try:
             existing = self._get_client().head_object(**self._object_arguments(key))
         except Exception as missing:
-            if unknown_upload and _is_not_found(missing):
+            # S3 answers 403 for a missing object when the policy does not allow s3:ListBucket.
+            if unknown_upload and (_is_not_found(missing) or 403 in _refusal(missing)):
                 return
             raise
         self._check_deadline(deadline)

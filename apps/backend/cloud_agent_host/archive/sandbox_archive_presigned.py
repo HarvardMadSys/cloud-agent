@@ -19,6 +19,7 @@ Redirects are not followed: each URL is signed for one endpoint.
 
 from __future__ import annotations
 
+import copy
 import json
 import threading
 import time
@@ -324,6 +325,15 @@ class PresignedS3ArchiveClient:
         self._signed: dict[str, tuple[SignedArchiveRequest, float]] = {}
         #: Calls whose window another call is having signed.
         self._signing: dict[str, threading.Event] = {}
+
+    def until(self, stopped: Callable[[], bool]) -> PresignedS3ArchiveClient:
+        """This client, over the same connections, for uploads that end once ``stopped`` says so."""
+        client = copy.copy(self)
+        client._stopped = stopped
+        # Calls are signed ahead only within one upload.
+        client._lock = threading.Lock()
+        client._planned, client._signed, client._signing = {}, {}, {}
+        return client
 
     def close(self) -> None:
         """Close the connections to S3 and to the relay."""

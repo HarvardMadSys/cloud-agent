@@ -1,4 +1,4 @@
-"""The checkpoints of stops that a passing fault kept from being stored, and when to try again.
+"""The checkpoints that stops still owe, and when to try them again.
 
 No checkpoint is taken of a container that has already stopped, except one its stop still owes. A
 fault that passes must therefore not end that debt: without a checkpoint the sandbox cannot leave
@@ -31,7 +31,11 @@ def checkpoint_fault_passes(error: Exception) -> bool:
 
 
 class CheckpointRetries:
-    """When the checkpoint that each sandbox's stopped container owes is due."""
+    """When each sandbox's owed checkpoint is due.
+
+    An entry stays until the checkpoint is stored, given up or no longer owed, also while a retry
+    of it runs, so that nothing which fails on the way loses the debt.
+    """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -39,20 +43,28 @@ class CheckpointRetries:
         #: Each sandbox's container, and when its checkpoint is begun again.
         self._due: dict[str, tuple[str, float]] = {}
 
-    def later(self, sandbox_id: str, container_id: str, *, recoveries: int) -> float:
+    def at_once(self, sandbox_id: str, container_id: str) -> None:
+        """Have a container's checkpoint begun now, unless it already waits for its time."""
+        with self._lock:
+            waiting = self._due.get(sandbox_id)
+            if waiting is None or waiting[0] != container_id:
+                self._due[sandbox_id] = (container_id, self._clock())
+
+    def later(self, sandbox_id: str, container_id: str, *, recoveries: int = 0) -> float:
         """Have a checkpoint begun again that ``recoveries`` recoveries did not store; in how long."""
-        delay = CHECKPOINT_RETRY_DELAYS_S[recoveries]
+        delay = CHECKPOINT_RETRY_DELAYS_S[min(recoveries, len(CHECKPOINT_RETRY_DELAYS_S) - 1)]
         with self._lock:
             self._due[sandbox_id] = (container_id, self._clock() + delay)
         return delay
 
-    def due(self, sandbox_id: str, container_id: str) -> bool:
-        """Whether this container's checkpoint is to be begun again now."""
+    def due(self) -> list[str]:
+        """The sandboxes whose checkpoint is to be begun now, the longest waiting first."""
         with self._lock:
-            container, due_at = self._due.get(sandbox_id, ("", 0.0))
-        return container == container_id and self._clock() >= due_at
+            now = self._clock()
+            waiting = sorted((at, sandbox_id) for sandbox_id, (_, at) in self._due.items())
+        return [sandbox_id for at, sandbox_id in waiting if at <= now]
 
     def forget(self, sandbox_id: str) -> None:
-        """Drop a checkpoint that is begun now, or that is no longer owed."""
+        """Drop a checkpoint that is stored, given up or no longer owed."""
         with self._lock:
             self._due.pop(sandbox_id, None)
