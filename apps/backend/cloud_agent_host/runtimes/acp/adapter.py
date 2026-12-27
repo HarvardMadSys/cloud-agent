@@ -128,6 +128,18 @@ class AcpRuntime(AgentRuntime):
         """
         raise NotImplementedError
 
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """Whether an error answering a resume says that the agent's files hold no such session.
+
+        Any other refusal, such as files that cannot be read now, can pass. The chat is kept,
+        and its next message tries again.
+        """
+        raise NotImplementedError
+
+    def session_elsewhere(self, error: Mapping[str, Any]) -> bool:
+        """Whether an error answering a prompt says that only this process lacks the session."""
+        return False
+
 
 class GrokRuntime(AcpRuntime):
     """Grok Build (``grok agent stdio``).
@@ -169,6 +181,11 @@ class GrokRuntime(AcpRuntime):
         """
         return str(error.get("data") or "").startswith(self._SESSION_LOST)
 
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """The session's directory does not exist (1.0.92)."""
+        data = error.get("data")
+        return isinstance(data, dict) and data.get("code") == "FS_NOT_FOUND"
+
 
 class MuseRuntime(AcpRuntime):
     """Muse Code (``muse acp``).
@@ -182,6 +199,8 @@ class MuseRuntime(AcpRuntime):
     binary = "muse"
     definition = MUSE
     vendor = MUSE_SUBSCRIPTION
+    #: The writer's lease is held elsewhere, several logs match, or the session is not loaded.
+    _SESSION_ELSEWHERE = (-32021, -32022, -32024)
 
     def live_argv(self, model: str) -> list[str]:
         """The ACP mode, its own sandbox and questions off."""
@@ -201,6 +220,17 @@ class MuseRuntime(AcpRuntime):
         data = error.get("data")
         reason = data.get("reason") if isinstance(data, dict) else None
         return error.get("code") == -32020 or reason == "session_log_lost"
+
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """``sessionNotFound`` (1.4.25)."""
+        return error.get("code") == -32020
+
+    def session_elsewhere(self, error: Mapping[str, Any]) -> bool:
+        """Another process writes the session's log, or this one has not loaded it (1.4.25).
+
+        This process answers every later prompt the same way; a new one resumes the session.
+        """
+        return error.get("code") in self._SESSION_ELSEWHERE
 
 
 class AntigravityRuntime(AcpRuntime):
@@ -232,4 +262,8 @@ class AntigravityRuntime(AcpRuntime):
 
     def session_lost(self, error: Mapping[str, Any]) -> bool:
         """``Session not found`` (1.5.25)."""
+        return error.get("code") == -32002
+
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """``Session not found``, which only ``session/load`` answers (1.5.25)."""
         return error.get("code") == -32002

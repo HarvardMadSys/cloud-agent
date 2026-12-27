@@ -1390,8 +1390,10 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
-Of the optional protocol capabilities, the platform answers only `roots`: not
-elicitation, sampling, resource subscriptions, tasks or MCP Apps.
+The platform offers a server none of the optional protocol capabilities:
+elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
+exception is `roots` in the stateless revision (2026-07-28), where a server asks
+in its reply to a request. It gets an empty list.
 
 Discovery runs when a connection is tested
 (`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
@@ -1506,9 +1508,10 @@ refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
 Codex is started with `request_max_retries=6`: it sends a request that got a
-connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
-fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
-seconds. In a control-plane release the model relay is away until every replaced
+connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
+fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
+429 fails it at once too unless it has a `Retry-After`, which Codex waits out
+whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -4282,6 +4285,13 @@ accepted risks.
   record of a hosted tool, such as a web search on an earlier connection, is
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
+- **What a translated turn says of a refusal.** The CLI gets the provider's
+  status and `Retry-After`, never its text, which may echo the key. One reason
+  is recognized: a full context (`protocol_compat/refusals.py` lists the
+  phrases). The CLI is told so in the words it knows, so Claude Code summarizes
+  the conversation and goes on. Codex shows no wait, so it is told of one only
+  at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
+  chat of each.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.
@@ -4728,10 +4738,12 @@ it, and Meta's written permission comes first.
    the chat's login directory, as a regular file of at most 64 KiB, and nothing
    else there. The host marks the chat with the file's SHA-256 as it hands it
    over, and the control plane keeps one copy per owner and agent, encrypted
-   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A copy it
-   certainly did not store is marked new again. A sign-in this does not reach
-   (the page was closed, or the host did not answer) is sent at the end of the
-   chat's next turn, while the turn still holds its lease.
+   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A sign-in
+   this does not reach (the page was closed, or the host did not answer), or
+   that is not known to be stored, is sent at the end of the chat's next turn,
+   while the turn still holds its lease. It carries the time it was made, so one
+   that arrives late never replaces a later sign-in or undoes a later
+   **Forget**.
 2. A later turn of any of the owner's chats on the agent carries the copy to
    its host, which writes it into that chat's login directory, as the chat's
    member, before the status check and the CLI start. The chat starts signed
@@ -4739,8 +4751,19 @@ it, and Meta's written permission comes first.
 3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
    file, and the control plane takes it in place of the copy the chat started
    from. Where another chat's refresh or sign-in came first, the other chat's
-   copy stands, and this chat takes it at its next start. A sign-in made in any
-   chat's **Terminal** tab replaces the copy, whatever the other chats hold.
+   copy stands. A sign-in made in any chat's **Terminal** tab replaces the copy,
+   whatever the other chats hold.
+4. A chat whose agent is still running takes a newer copy with its next message:
+   the host closes the agent's process and resumes the session in a new one. It
+   does the same after a sign-in in the chat's own **Terminal** tab. The chat's
+   own refresh restarts nothing, and neither does a sign-in to Claude Code, which
+   reads its new login by itself. A claim names the copies that came before its
+   own, by SHA-256, and the host replaces only one of those, or a sign-in made
+   before the owner's last one, so a claim made before the chat signed in or
+   refreshed never puts an older login back. While a sign-in is open in the
+   chat's **Terminal** tab the agent keeps its process, because a new one would
+   end the sign-in. A shell in the tab runs as another user, and a new process
+   of the agent leaves it and its commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -4758,7 +4781,7 @@ gives it again at the end of a turn.
 An owner also accepts that anything that runs as the member of
 any one of their chats on the agent can change the sign-in that all their other
 chats start with. Two chats that refresh the same copy may sign one of them out
-until its next start, where the vendor accepts each refresh token only once.
+until its next message, where the vendor accepts each refresh token only once.
 Muse Code's `muse/auth.json` alone has not been checked with a signed-in Meta
 account: if Muse Code keeps more of its sign-in elsewhere in its configuration
 directory, a chat that takes the copy still asks for a sign-in. On every

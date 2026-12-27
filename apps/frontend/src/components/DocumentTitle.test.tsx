@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LocaleProvider, useLocale } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 import { DocumentTitle, useDocumentTitle, type PageTitle } from './DocumentTitle';
 
@@ -59,6 +60,7 @@ describe('useDocumentTitle', () => {
   });
 
   it('says a translated name again when the language changes', async () => {
+    await loadDictionary('zh-CN');
     render(
       inSite(
         <LocaleProvider>

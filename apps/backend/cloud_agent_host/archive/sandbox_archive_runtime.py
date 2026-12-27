@@ -301,7 +301,9 @@ class SandboxArchiveController:
         self._owed = (
             None
             if checkpoint_capture is None
-            else OwedCheckpoints(checkpoint_capture.store, clock=clock)
+            else OwedCheckpoints(
+                checkpoint_capture.store, on_given_up=self._report_unarchived, clock=clock
+            )
         )
         # A first prompt waits only for its initial bundle to be durable here; a worker uploads it
         # after. Without a directory every capture stores its bundle before it returns.
@@ -594,8 +596,11 @@ class SandboxArchiveController:
             except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
                 # Only the build raises these, before anything is marked or stored. The person
                 # waiting is not asked to try a slow build again.
-                self._report_too_large(
-                    "initial_archive_too_large", backend.spec, expected_container_id, slot.policy
+                self._report_unarchived(
+                    "initial_archive_too_large",
+                    backend.spec.sandbox_id,
+                    expected_container_id,
+                    slot.policy.max_archive_bytes,
                 )
                 logger.warning(
                     "sandbox initial archive skipped: the workspace is too large to archive",
@@ -722,7 +727,12 @@ class SandboxArchiveController:
         if self._owed is not None:
             self._owed.settle(spec.sandbox_id)
         if too_large is not None:
-            self._report_too_large("archive_too_large", spec, inspection.container_id, policy)
+            self._report_unarchived(
+                "archive_too_large",
+                spec.sandbox_id,
+                inspection.container_id,
+                policy.max_archive_bytes,
+            )
         logger.warning(
             "sandbox final archive skipped: %s",
             "native history was not proven flushed"
@@ -1001,35 +1011,16 @@ class SandboxArchiveController:
                 "room_bytes": exc.room_bytes,
             },
         )
-        if incident and self._on_unarchived is not None:
-            self._on_unarchived("archive_no_space", spec.sandbox_id, container_id, exc.room_bytes)
+        if incident:
+            self._report_unarchived(
+                "archive_no_space", spec.sandbox_id, container_id, exc.room_bytes
+            )
 
-    def _report_unsaved(
-        self,
-        spec: ChatSandboxSpec,
-        container_id: str,
-        error: Exception | None = None,
-        policy: SandboxArchivePolicy | None = None,
-    ) -> None:
-        """Report that a stop's checkpoint was given up, which ``error`` under ``policy`` caused."""
-        kind: UnarchivedKind = "checkpoint_failed"
-        limit = None
-        if isinstance(error, ArchiveExportTooLarge) and policy is not None:
-            kind, limit = "checkpoint_too_large", policy.max_archive_bytes
-        elif isinstance(error, ArchiveNoSpace):
-            kind, limit = "checkpoint_no_space", error.room_bytes
-        if self._on_unarchived is not None:
-            self._on_unarchived(kind, spec.sandbox_id, container_id, limit)
-
-    def _report_too_large(
-        self,
-        kind: UnarchivedKind,
-        spec: ChatSandboxSpec,
-        container_id: str,
-        policy: SandboxArchivePolicy,
+    def _report_unarchived(
+        self, kind: UnarchivedKind, sandbox_id: str, container_id: str, limit: int | None
     ) -> None:
         if self._on_unarchived is not None:
-            self._on_unarchived(kind, spec.sandbox_id, container_id, policy.max_archive_bytes)
+            self._on_unarchived(kind, sandbox_id, container_id, limit)
 
     def checkpoints_due(self) -> list[str]:
         """The sandboxes whose owed checkpoint :meth:`retry_checkpoint` is to take now."""
@@ -1039,8 +1030,8 @@ class SandboxArchiveController:
         self, spec: ChatSandboxSpec, container_id: str, error_type: str
     ) -> None:
         """Have a due checkpoint that could not be begun tried again later, or give it up."""
-        if self._owed is not None and self._owed.not_begun(spec, container_id, error_type):
-            self._report_unsaved(spec, container_id)
+        if self._owed is not None:
+            self._owed.not_begun(spec, container_id, error_type)
 
     def retry_checkpoint(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
@@ -1054,6 +1045,8 @@ class SandboxArchiveController:
             return
         owed = self._owed.of(spec, inspection)
         if owed is None:
+            if self._owed.unreadable(spec.sandbox_id):
+                raise SandboxError("the record of the owed checkpoint cannot be read")
             self._owed.forget_due(spec.sandbox_id)
             return
         marker = self._existing_final_marker(spec, inspection, stopped=True)
@@ -1065,8 +1058,7 @@ class SandboxArchiveController:
             self._owed.settle(spec.sandbox_id, owed)
             return
         if owed.recoveries >= MAX_CHECKPOINT_RECOVERIES:
-            self._owed.give_up(spec, "ManagerKilled", owed)
-            self._report_unsaved(spec, inspection.container_id)
+            self._owed.give_up(spec, inspection.container_id, "ManagerKilled", owed)
             return
         with self._condition:
             self._require_running_locked()
@@ -1084,8 +1076,8 @@ class SandboxArchiveController:
         finally:
             self._release(slot)
 
+    @staticmethod
     def _capture_checkpoint(
-        self,
         debts: OwedCheckpoints,
         slot: _ServiceSlot,
         spec: ChatSandboxSpec,
@@ -1109,8 +1101,7 @@ class SandboxArchiveController:
         except Exception as exc:
             if retry is not None and (retry.abandoned or isinstance(exc, CaptureSlotTimeout)):
                 return False
-            if debts.failed(spec, inspection, run, exc, begun):
-                self._report_unsaved(spec, inspection.container_id, exc, slot.policy)
+            debts.failed(spec, inspection, run, exc, slot.policy.max_archive_bytes, begun)
         else:
             logger.info(
                 "sandbox checkpoint stored",
@@ -1143,7 +1134,7 @@ class SandboxArchiveController:
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> bool:
         """Whether a stopped container's final archive is stored, and its checkpoint is not yet."""
-        if self._owed is None or inspection.running or self._owed.of(spec, inspection) is None:
+        if self._owed is None or inspection.running or not self._owed.waits(spec, inspection):
             return False
         marker = self._existing_final_marker(spec, inspection, stopped=True)
         return marker is not None and marker.state in _COMPLETED_FINAL_STATES

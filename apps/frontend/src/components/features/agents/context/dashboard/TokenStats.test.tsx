@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { TokenStats } from './TokenStats';
 
@@ -246,6 +247,7 @@ describe('TokenStats, read late', () => {
 
 describe('TokenStats in Chinese', () => {
   it('states the reported totals in Chinese, numbers unchanged', async () => {
+    await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     const card = show(makeStats(UNREPORTED));
 

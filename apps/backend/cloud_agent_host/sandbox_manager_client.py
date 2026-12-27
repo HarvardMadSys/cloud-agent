@@ -36,6 +36,7 @@ from cloud_agent_host.session_lifecycle import (
     SIGN_IN_REQUIRED_HEADER,
     resident_start_timeout_s,
 )
+from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.subscription_models import listed_models
@@ -222,7 +223,7 @@ class SandboxManagerClient:
 
     def __init__(self, base_url: str, token: str, *, timeout: float = 60) -> None:
         self._base_url = base_url.rstrip("/")
-        self._client = httpx.Client(
+        self._client = SharedClient(
             timeout=timeout,
             headers={"X-Agent-Workspace-Token": token},
             limits=_SANDBOX_MANAGER_LIMITS,

@@ -609,6 +609,7 @@ it('reports malformed URL and model IDs beside the fields without calling the pr
 });
 
 it('reads in Chinese with no API names, and gives a Chinese reason after a mixed verification refusal', async () => {
+  await loadDictionary('zh-CN');
   vi.mocked(edits.createModelConnection).mockRejectedValue(
     refusal(ready('good-model'), refused('bad-model')),
   );
@@ -753,6 +754,7 @@ describe('reasoning levels', () => {
   });
 
   it('names the levels in Chinese', async () => {
+    await loadDictionary('zh-CN');
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, model_status: [declared] }]),
     );

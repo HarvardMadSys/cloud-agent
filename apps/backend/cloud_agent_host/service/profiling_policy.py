@@ -84,7 +84,7 @@ class ProfilingPolicySync:
         self._thread.start()
 
     def stop(self, timeout: float = 2.0) -> None:
-        """Stop the loop and close what this object owns."""
+        """Stop the loop and close what this object owns, once the loop's request has ended."""
         self._stop.set()
         thread, self._thread = self._thread, None
         if thread is not None:

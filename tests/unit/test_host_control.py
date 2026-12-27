@@ -104,14 +104,14 @@ def test_a_turns_client_and_the_profiling_poll_let_an_idle_connection_go_first_t
 ) -> None:
     """A turn's client and the profiling poll are built with the claim loop's limits."""
     built: list[tuple[httpx.Client, httpx.Limits | None]] = []
-    build = httpx.Client
+    build = control_plane_client.SharedClient
 
     def recorded(**kwargs: Any) -> httpx.Client:
         client = build(**kwargs)
         built.append((client, kwargs.get("limits")))
         return client
 
-    monkeypatch.setattr(httpx, "Client", recorded)
+    monkeypatch.setattr(control_plane_client, "SharedClient", recorded)
     control_plane_client.ControlPlane("http://control.test", "ajt.turn", timeout=12.0).close()
     profiling_policy.ProfilingPolicySync(
         base_url="http://control.test", credential="aht.host", host="host-a"

@@ -17,11 +17,14 @@ from cloud_agent_host.archive.checkpoint_retries import (
 )
 from cloud_agent_host.archive.sandbox_archive_presigned import S3ArchiveUnreachable
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
+from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 
 if TYPE_CHECKING:
     from typing import Any
 
     from tests.unit.test_superseded_archive_lifecycle import _Host
+
+    from cloud_agent_host.sandbox_incidents import SandboxIncidents
 
 
 def _stop(node: _Node, host: _Host | None = None) -> list[tuple[str, dict[str, Any]]]:
@@ -100,31 +103,67 @@ def test_a_checkpoint_refused_for_good_is_an_incident_at_once(tmp_path) -> None:
     assert (_stop(node), node.checkpoints()) == ([("checkpoint_failed", {})], 0)
 
 
-@pytest.mark.parametrize("ended", ["during each try", "before any begins"])
-def test_a_checkpoint_no_manager_could_take_is_an_incident(tmp_path, ended: str) -> None:
-    node = _Node(tmp_path)
+def _manager_after_one_that_left_it(node: _Node) -> tuple[_Host, SandboxIncidents]:
+    """A manager that starts with the checkpoint of an earlier one's stop on record."""
     host = node.manager()
     host.controller.leave_checkpoints()
     _idle_stop_after_files(host, _spec())
+    assert host.checkpoints.owed(_spec(), node.docker.items[_spec().container_name]) is not None
+    host, incidents = node.manager(), _incidents()
+    host.controller._on_unarchived = incidents.observe_unarchived
+    return host, incidents
+
+
+def _is_given_up_once(node: _Node, host: _Host, incidents: SandboxIncidents) -> None:
+    for _ in range(2 * MAX_FAILED_BEGINNINGS):
+        host.supervisor._checkpoints.run_due()
+        host.now[0] += max(CHECKPOINT_RETRY_DELAYS_S)
+    assert _reported(incidents, _spec().sandbox_id) == [("checkpoint_failed", {})]
+    assert node.checkpoints() == 0
+    assert host.controller.checkpoints_due() == []
+    assert not host.checkpoints.owed_unreadable(_spec().sandbox_id)
+
+
+def test_a_checkpoint_that_ended_every_manager_is_an_incident(tmp_path) -> None:
+    node = _Node(tmp_path)
+    host, incidents = _manager_after_one_that_left_it(node)
     current = node.docker.items[_spec().container_name]
     owed = host.checkpoints.owed(_spec(), current)
     assert owed is not None
-    host = node.manager()
-    incidents = _incidents()
-    host.controller._on_unarchived = incidents.observe_unarchived
-    if ended == "during each try":
-        host.checkpoints.owe(
-            _spec(),
-            current,
-            owed.members,
-            start_seq=owed.start_seq,
-            recoveries=MAX_CHECKPOINT_RECOVERIES,
-        )
-        host.supervisor.reconcile()
-        host.supervisor._checkpoints.run_due()
-    else:
-        for _ in range(MAX_FAILED_BEGINNINGS):
-            host.controller.checkpoint_not_begun(_spec(), current.container_id, "SandboxError")
+    host.checkpoints.owe(
+        _spec(),
+        current,
+        owed.members,
+        start_seq=owed.start_seq,
+        recoveries=MAX_CHECKPOINT_RECOVERIES,
+    )
+    host.supervisor.reconcile()
 
-    assert _reported(incidents, _spec().sandbox_id) == [("checkpoint_failed", {})]
-    assert host.checkpoints.owed(_spec(), current) is None
+    _is_given_up_once(node, host, incidents)
+
+
+@pytest.mark.parametrize("fault", ["container", "record cannot be written"])
+def test_a_checkpoint_that_never_begins_is_an_incident(tmp_path, monkeypatch, fault: str) -> None:
+    node = _Node(tmp_path)
+    host, incidents = _manager_after_one_that_left_it(node)
+    host.supervisor.reconcile()
+    if fault == "container":
+        monkeypatch.setattr(node.docker, "inspect", lambda *_args, **_kwargs: None)
+    else:
+        monkeypatch.setattr(SandboxCheckpointStore, "owe", lambda *_args, **_kwargs: False)
+
+    _is_given_up_once(node, host, incidents)
+
+
+@pytest.mark.parametrize("since", ["before the manager started", "while it ran"])
+def test_a_record_that_cannot_be_read_is_an_incident(tmp_path, since: str) -> None:
+    """It says that a checkpoint is owed, and no longer of which run."""
+    node = _Node(tmp_path)
+    host, incidents = _manager_after_one_that_left_it(node)
+    if since == "while it ran":
+        host.supervisor.reconcile()
+    host.checkpoints._owed_path(_spec().sandbox_id).write_bytes(b"{")
+    if since != "while it ran":
+        host.supervisor.reconcile()
+
+    _is_given_up_once(node, host, incidents)

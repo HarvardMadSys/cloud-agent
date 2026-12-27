@@ -14,6 +14,7 @@ import {
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentJob } from '../types';
@@ -565,6 +566,7 @@ describe('workspace navigation and copying', () => {
   });
 
   it('announces clipboard failure in the selected language', async () => {
+    await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     writeClipboard.mockRejectedValue(new Error('Clipboard denied'));
     respondWith(textFile('中文内容'));
@@ -579,6 +581,7 @@ describe('workspace navigation and copying', () => {
   });
 
   it('names the pane, its path box and an unavailable workspace in Chinese', async () => {
+    await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     vi.mocked(getAgentJobFiles).mockRejectedValue(
       new APIError('UNAVAILABLE', 'workspace is not running', 503),
