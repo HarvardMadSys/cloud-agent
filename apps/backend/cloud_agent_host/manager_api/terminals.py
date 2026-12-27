@@ -71,6 +71,16 @@ class TerminalRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
 
+    async def _scope(self, workspace_id: str) -> str:
+        """The terminal namespace of the workspace's group, once Docker has shown its container."""
+        context = self._context
+        return await context.joined_reads.read(
+            f"terminals {workspace_id}",
+            context.container_pool,
+            context.terminal_scope,
+            workspace_id,
+        )
+
     @route("POST", "/workspaces/{workspace_id}/terminals")
     async def create_terminal(
         self,
@@ -94,8 +104,9 @@ class TerminalRoutes:
                     detail="a sign-in terminal runs no environment and no action",
                 )
             if body.environment is not None and body.environment.required:
-                await endpoint_calls.run_on(
-                    context.preparation_pool,
+                # The second of two terminals finds what the first one prepared.
+                await context.ordered_step(
+                    f"terminal environment {workspace_id}",
                     owner.prepare_environment,
                     workspace_id,
                     body.environment,
@@ -151,12 +162,12 @@ class TerminalRoutes:
     async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Summarize one terminal's output, or an action's durable result."""
         context = self._context
+        scope = await self._scope(workspace_id)
 
         def read_output() -> dict[str, Any]:
-            output = context.terminals.output(context.terminal_scope(workspace_id), terminal_id)
-            if (
-                output["state"] == "running"
-                and context.retained_owner(workspace_id).status(workspace_id).snapshotting
+            output = context.terminals.output(scope, terminal_id)
+            if output["state"] == "running" and context.retained_owner(workspace_id).workspace_held(
+                workspace_id
             ):
                 output["state"] = "paused"
             return output
@@ -169,7 +180,7 @@ class TerminalRoutes:
     ) -> dict[str, Any]:
         """Freeze the group's terminals for one protected turn."""
         context = self._context
-        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        scope = await self._scope(workspace_id)
         return await context.ordered_step(
             scope, context.terminals.suspend, scope, job_id=body.job_id
         )
@@ -180,7 +191,7 @@ class TerminalRoutes:
     ) -> dict[str, Any]:
         """Release one turn's suspension, resuming the terminals after the last."""
         context = self._context
-        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        scope = await self._scope(workspace_id)
         return await context.ordered_step(
             scope, context.terminals.resume, scope, job_id=body.job_id
         )
@@ -193,7 +204,7 @@ class TerminalRoutes:
         context = self._context
         terminals = context.terminals
         call = open_call(profiling, operations=("terminal.open",))
-        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        scope = await self._scope(workspace_id)
         with call.stage("list"):
             listed, max_sessions = await context.endpoint_calls.run(
                 lambda: (terminals.list(scope), terminals.max_sessions_per_workspace)
@@ -216,7 +227,7 @@ class TerminalRoutes:
         """Stream one terminal's output after ``after`` as server-sent events."""
         context = self._context
         call = open_call(profiling, operations=("terminal.open",))
-        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        scope = await self._scope(workspace_id)
         with call.stage("stream_attach"):
             session = await context.endpoint_calls.run(context.terminals.get, scope, terminal_id)
             session.open_stream()
@@ -289,7 +300,7 @@ class TerminalRoutes:
     async def delete_terminal(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Close one terminal."""
         context = self._context
-        scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
+        scope = await self._scope(workspace_id)
         held = context.require_shared_supervisor().holding(scope)
         # Places of its own: a terminal can be closed while the chat's other requests wait.
         return await context.owner_request(

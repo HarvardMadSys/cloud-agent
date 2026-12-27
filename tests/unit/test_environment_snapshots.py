@@ -866,6 +866,7 @@ def test_a_snapshot_is_saved_after_the_size_changed():
             archive_controller=SimpleNamespace(capture_environment_snapshot=capture),
             retained_manager=SimpleNamespace(inspect=lambda _name: inspection),
             archive_pool=None,
+            container_pool=None,
             endpoint_calls=SimpleNamespace(run=run, run_on=run_on),
         )
     )

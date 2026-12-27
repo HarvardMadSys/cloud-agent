@@ -296,6 +296,9 @@ class SharedSupervisor:
             raise SandboxError("unknown member")
         return session_descriptor(thread_id)
 
+    def workspace_held(self, _thread_id: str) -> bool:
+        return False
+
     def inventory(self, *, background_recovery=False):
         return [session_descriptor("athr_source"), session_descriptor("athr_child")], ()
 

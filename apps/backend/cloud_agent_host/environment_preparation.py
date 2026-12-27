@@ -10,6 +10,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
@@ -183,6 +184,8 @@ class EnvironmentPreparation:
         """Keep receipts outside all container mounts and source archives."""
         self.root = root or credential_path().parent / "environment-preparation"
         self._inspections: dict[str, tuple[float, Any]] = {}
+        #: The inspections that wait for Docker now, one for each container.
+        self._inspecting: dict[str, Future[Any]] = {}
         self._inspection_lock = threading.Lock()
 
     def prepare(
@@ -201,7 +204,7 @@ class EnvironmentPreparation:
         if inspection is None or not inspection.running:
             raise SandboxError("Environment container is not running")
         with self._inspection_lock:
-            self._inspections[backend.spec.container_name] = (time.monotonic() + 15, inspection)
+            self._remember_locked(backend.spec.container_name, inspection)
         container_id = inspection.container_id
         boot_id = inspection.started_at
         if not boot_id:
@@ -428,16 +431,7 @@ class EnvironmentPreparation:
 
     def status(self, backend: RetainedChatBackend, binding_id: str) -> dict[str, Any]:
         """Read a masked receipt for this exact running container only."""
-        with self._inspection_lock:
-            name = backend.spec.container_name
-            cached = self._inspections.get(name)
-            if cached is not None and cached[0] > time.monotonic():
-                inspection = cached[1]
-            else:
-                inspection = backend.manager.inspect(name)
-                if len(self._inspections) >= 256:
-                    self._inspections.clear()
-                self._inspections[name] = (time.monotonic() + 15, inspection)
+        inspection = self._inspected(backend)
         if inspection is None:
             raise SandboxError("Environment container is unavailable")
         path, _ = self._receipt(inspection.container_id)
@@ -453,6 +447,46 @@ class EnvironmentPreparation:
                 and receipt.get("boot_id") == inspection.started_at
             ),
         }
+
+    def _inspected(self, backend: RetainedChatBackend) -> Any:
+        """The container as Docker showed it in the last 15 s, or as it shows it now.
+
+        A container that does not answer holds up only its own callers. One of them asks, and the
+        others take its answer.
+        """
+        name = backend.spec.container_name
+        with self._inspection_lock:
+            cached = self._inspections.get(name)
+            if cached is not None and cached[0] > time.monotonic():
+                return cached[1]
+            running = self._inspecting.get(name)
+            asks = running is None
+            if running is None:
+                running = self._inspecting[name] = Future()
+        if not asks:
+            return running.result()
+        try:
+            inspection = backend.manager.inspect(name)
+        except BaseException as exc:
+            with self._inspection_lock:
+                del self._inspecting[name]
+            running.set_exception(exc)
+            raise
+        with self._inspection_lock:
+            del self._inspecting[name]
+            newer = self._inspections.get(name)
+            if newer is None or newer is cached:
+                self._remember_locked(name, inspection)
+            else:
+                # A preparation inspected the container after this call did.
+                inspection = newer[1]
+        running.set_result(inspection)
+        return inspection
+
+    def _remember_locked(self, name: str, inspection: Any) -> None:
+        if len(self._inspections) >= 256:
+            self._inspections.clear()
+        self._inspections[name] = (time.monotonic() + 15, inspection)
 
     def forget_installation(self, backend: RetainedChatBackend, container_id: str) -> None:
         """Let the next preparation install again, for a turn that empties the workspace.

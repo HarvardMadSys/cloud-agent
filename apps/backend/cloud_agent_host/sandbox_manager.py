@@ -39,7 +39,11 @@ from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.manager_api.archives import ArchiveRoutes
-from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
+from cloud_agent_host.manager_api.calls import (
+    _CommandSlots,
+    _EndpointLifecycleCalls,
+    _JoinedReads,
+)
 from cloud_agent_host.manager_api.context import (
     ManagerContext,
     ManagerSettings,
@@ -96,6 +100,8 @@ MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
 #: Environment preparations at once. Their threads only wait for execs, so this is well above the
 #: turns a host runs; one past it queues.
 MAX_ENVIRONMENT_PREPARATIONS = 64
+#: Turns' own steps and reads of containers at once, of which a turn has one at a time.
+MAX_CONTAINER_STEPS = 64
 #: Requested group stops at once. The host has one capture slot for the final archives they store.
 MAX_REQUESTED_STOPS = 8
 #: How long an ending sandbox manager waits for open requests before it cuts them. A terminal's
@@ -286,6 +292,7 @@ async def _shut_down(
     cleanup("owner_pool", lambda: context.owner_pool.shutdown(wait=False))
     cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
     cleanup("preparation_pool", lambda: context.preparation_pool.shutdown(wait=False))
+    cleanup("container_pool", lambda: context.container_pool.shutdown(wait=False))
     cleanup("stop_pool", lambda: context.stop_pool.shutdown(wait=False))
     context.resource_collector = None
     if resource_collector is not None:
@@ -359,6 +366,7 @@ def create_app(
         retained_manager=retained_manager,
         runner=ephemeral_sign_in_runner,
     )
+    endpoint_calls = _EndpointLifecycleCalls()
     context = ManagerContext(
         supervisor=shared_supervisor,
         supervisor_start=SupervisorStart(shared_supervisor),
@@ -366,7 +374,7 @@ def create_app(
         retained_manager=retained_manager,
         terminals=terminals,
         ephemeral_sign_ins=ephemeral_sign_ins,
-        endpoint_calls=_EndpointLifecycleCalls(),
+        endpoint_calls=endpoint_calls,
         command_pool=ThreadPoolExecutor(
             max_workers=MAX_WORKSPACE_COMMANDS, thread_name_prefix="workspace-command"
         ),
@@ -384,6 +392,10 @@ def create_app(
             thread_name_prefix="environment-preparation",
         ),
         step_gate=WorkspaceGate(1),
+        container_pool=ThreadPoolExecutor(
+            max_workers=MAX_CONTAINER_STEPS, thread_name_prefix="container-step"
+        ),
+        joined_reads=_JoinedReads(endpoint_calls),
         stop_pool=ThreadPoolExecutor(
             max_workers=MAX_REQUESTED_STOPS, thread_name_prefix="sandbox-stop"
         ),
