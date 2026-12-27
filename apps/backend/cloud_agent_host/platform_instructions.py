@@ -30,6 +30,14 @@ _LOCAL_HISTORY = (
 )
 
 
+#: A project names no branch: each repository starts at its default branch, which has no local branch.
+_PROJECT_HISTORY = (
+    "Each checkout is shallow: it contains one commit, the newest of the repository's default "
+    "branch when this conversation started, and its parent. There is no local branch with the "
+    "default branch's name."
+)
+
+
 #: The same in every chat, whatever its repository. The agent's umask is 0002, so that the owner's
 #: terminal, MCP servers and Forks can use what it makes in the workspace.
 _FILE_MODES = (
@@ -85,11 +93,13 @@ def _multi_repo_instructions(launch: ResidentLaunch, *, coauthor_trailer: bool) 
             "this conversation across all repositories listed above. Other repositories "
             "are reachable read-only and anonymously.",
             "",
-            f"{_LOCAL_HISTORY} Fetching is for history beyond the parent.",
+            f"{_PROJECT_HISTORY} `gh api repos/{{owner}}/{{repo}} --jq .default_branch` prints "
+            "that name, which is the base of a pull request. Fetching is for history beyond the "
+            "parent.",
         ]
         if relay_configured()
         else [
-            _LOCAL_HISTORY,
+            _PROJECT_HISTORY,
             "",
             "GitHub credentials are not available in this environment. `git fetch`, "
             "`git push`, and `gh` cannot authenticate.",
