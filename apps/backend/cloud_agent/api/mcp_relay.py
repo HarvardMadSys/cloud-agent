@@ -41,7 +41,7 @@ from cloud_agent.api._relay_response import HeldAnswer, RelayedAnswer
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp import protocol, sandbox_tools
+from cloud_agent.mcp import protocol, sandbox_pictures, sandbox_tools
 from cloud_agent.mcp.authorization import decide
 from cloud_agent.mcp.host import ConnectionChanged, HostError, SessionKey, ran_without_result
 from cloud_agent.mcp.jsonrpc import (
@@ -496,6 +496,8 @@ async def _host_reply(
         )
     if method == sandbox_tools.METHOD:  # the sandbox's gateway, reporting a program's tools
         return await sandbox_tools.reply(payload, identity, store)
+    if method == sandbox_pictures.METHOD:  # the same, before it hands on a program's picture
+        return await sandbox_pictures.reply(payload, identity, _host())
     return error_reply(request_id, f"this surface does not implement {method!r}")
 
 
