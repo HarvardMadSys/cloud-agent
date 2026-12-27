@@ -32,6 +32,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.git.source_archive import MAX_UPLOAD_NAME_BYTES, upload_name_too_long
+from cloud_agent_shared.git.temporary_workspace import (
+    TEMPORARY_WORKSPACE_BASE_SHA,
+    TEMPORARY_WORKSPACE_BRANCH,
+    TEMPORARY_WORKSPACE_IGNORES,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -209,6 +214,55 @@ SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 #: Left in ``/uploads`` for the agent when files of the conversation could not be written there.
 SKIPPED_UPLOADS_NOTE = "FILES-NOT-IMPORTED.txt"
+
+
+def _import_base_script() -> str:
+    """Imports the bundle on stdin, whose HEAD is the commit ``$1`` (``$2`` is ``$1^{commit}``).
+
+    A workspace without a repository gets one. It is made beside ``.git`` and moved there whole, so
+    a failed import leaves nothing half made. A repository that Git cannot read is left alone: it
+    may hold the agent's commits.
+    """
+    return f"""set -eu
+expected="$1"; object="$2"; bundle={ACTIVATION_TMPFS}/base.bundle; new=
+umask 077
+trap 'rm -rf "$bundle" ${{new:+"$new"}}' EXIT HUP INT TERM
+cat > "$bundle"
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  # Without a target, a link is no repository either.
+  [ -e .git ] || rm -f .git
+  if [ ! -e .git ] || rmdir .git 2>/dev/null; then
+    # Every agent of the sandbox shares it through the group.
+    new=$(mktemp -d "$PWD/.git-new-XXXXXX")
+    umask 007
+    git -c init.defaultBranch={TEMPORARY_WORKSPACE_BRANCH} init --quiet --shared=group "$new"
+    export GIT_DIR="$new/.git" GIT_WORK_TREE="$PWD"
+  fi
+fi
+set -- $(git bundle list-heads "$bundle" HEAD)
+test "$#" -eq 2; test "$1" = "$expected"; test "$2" = HEAD
+git bundle verify "$bundle" >/dev/null
+git bundle unbundle "$bundle" >/dev/null
+git cat-file -e "$object"
+if [ -n "$new" ]; then
+  # The bundle ends where the host's shallow checkout did: Git has to know which commits lack
+  # their parents, or it fails on the history.
+  parents() {{ git cat-file commit "$1" 2>/dev/null | sed -n '/^$/q; s/^parent //p'; }}
+  for commit in "$expected" $(parents "$expected"); do
+    for parent in $(parents "$commit"); do
+      git cat-file -e "$parent" 2>/dev/null || {{ echo "$commit"; break; }}
+    done
+  done | sort -u > "$new/shallow"
+  if [ -s "$new/shallow" ]; then mv "$new/shallow" "$GIT_DIR/shallow"; fi
+  if [ "$expected" = {TEMPORARY_WORKSPACE_BASE_SHA} ]; then
+    mkdir -p "$GIT_DIR/info"
+    printf '%s\\n' {shlex.join(TEMPORARY_WORKSPACE_IGNORES)} >> "$GIT_DIR/info/exclude"
+  fi
+  git update-ref HEAD "$expected"
+  git read-tree HEAD
+  mv -T "$GIT_DIR" .git
+fi
+"""
 
 
 @contextlib.contextmanager
@@ -482,33 +536,20 @@ class WorkspaceFilesMixin(MemberExecMixin):
         """Import a follow-up's base objects without changing workspace Git state.
 
         ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay. Where the
-        agent deleted the repository, an empty one takes its place: no later turn could start
-        without one.
+        agent deleted the repository, a new one takes its place, on that commit and beside the
+        files as they are: no later turn could start without one.
         """
         if bundle.seek(0, os.SEEK_END) == 0:
             raise ValueError("base bundle must be non-empty")
         bundle.seek(0)
         if not _FULL_OBJECT_ID.fullmatch(commit):
             raise ValueError("base bundle commit must be a full Git object id")
-        script = (
-            'set -eu; expected="$1"; object="$2"; '
-            f"bundle={ACTIVATION_TMPFS}/base.bundle; "
-            "umask 077; trap 'rm -f \"$bundle\"' EXIT HUP INT TERM; "
-            "git rev-parse --git-dir >/dev/null 2>&1 "
-            "|| git -c init.defaultBranch=main init --quiet --shared=group; "
-            'cat > "$bundle"; '
-            'set -- $(git bundle list-heads "$bundle" HEAD); '
-            'test "$#" -eq 2; test "$1" = "$expected"; test "$2" = HEAD; '
-            'git bundle verify "$bundle" >/dev/null; '
-            'git bundle unbundle "$bundle" >/dev/null; '
-            'git cat-file -e "$object"'
-        )
         # A partial clone fetches a missing prerequisite through a transport the workspace's own
         # config names (``remote.*.uploadpack``, ``core.sshCommand``). An empty
         # ``GIT_ALLOW_PROTOCOL`` allows none, whatever ``protocol.*.allow`` says.
         result = self.exec_capture(
             spec,
-            ["/bin/sh", "-c", script, "sh", commit, f"{commit}^{{commit}}"],
+            ["/bin/sh", "-c", _import_base_script(), "sh", commit, f"{commit}^{{commit}}"],
             env={**(env or {}), "GIT_ALLOW_PROTOCOL": ""},
             workdir=CHAT_WORKDIR,
             timeout_s=300,
