@@ -154,16 +154,29 @@ class _RelayStorage(Protocol):
 
 
 class _Refused(Exception):
-    """This request is not forwarded; ``code`` names why, and ``retry_after`` when to try again."""
+    """This request is not forwarded; ``code`` names why, and ``retry_after`` when to try again.
+
+    ``lasting`` says that trying again does not help, which Claude Code reads from the header.
+    """
 
     def __init__(
-        self, status: int, code: str, message: str, *, retry_after: int | None = None
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        retry_after: int | None = None,
+        lasting: bool = False,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
-        self.headers = None if retry_after is None else {"Retry-After": str(retry_after)}
+        self.headers: dict[str, str] = {}
+        if retry_after is not None:
+            self.headers["Retry-After"] = str(retry_after)
+        if lasting:
+            self.headers["X-Should-Retry"] = "false"
 
 
 def _busy(busy: RelayBusy) -> _Refused:
@@ -884,6 +897,7 @@ async def _settle(
             502,
             "provider_refused_credential",
             "The model provider refused this deployment's key. Its administrator has to fix it.",
+            lasting=True,
         )
     if status < 400 and connection.get("key_refused_at") is not None:
         await admitted.store.operator_models.mark_operator_key_refused(

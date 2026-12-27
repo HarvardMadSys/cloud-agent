@@ -1503,9 +1503,12 @@ native request. The resident launch sets `CLAUDE_CODE_MAX_RETRIES=15` and
 seconds plus up to 25% jitter, honoring an integer `Retry-After` of up to 60
 seconds. Retries keep completed tool calls and the native session; when they run
 out, the turn fails with its context kept, and the runner never resends the
-prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
-refresh. The runner's execution timeout still bounds the turn, owner
-cancellation still interrupts a backoff, and the chat shows each retry.
+prompt. HTTP 400 and 403 are not retried. A 401 is retried too, and on a vendor
+sign-in the CLI renews its credential meanwhile. A fixed API key cannot be
+renewed, so there the turn ends once the provider has refused three requests in a
+row with a 401, about two seconds, and names the key as the reason. The runner's
+execution timeout still bounds the turn, owner cancellation still interrupts a
+backoff, and the chat shows each retry.
 
 Codex is started with `request_max_retries=6`: it sends a request that got a
 connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
@@ -5034,7 +5037,8 @@ page warns while there are none.
   every `401` on that connection's key, and its answer stands for a minute, so
   a burst of `401`s costs the provider one listing. Only if that listing is
   refused with `401` too does it log `agent_model_relay_key_refused` and answer
-  `provider_refused_credential`, and the admin page shows since when, until a
+  `provider_refused_credential`, with `x-should-retry: false` so that Claude Code
+  does not try again, and the admin page shows since when, until a
   request succeeds or the key is replaced. Otherwise the request, not the key,
   was refused (`provider_refused_request`), and nothing is marked.
 - **Nothing falls back** between a provided connection and an owner's own.
