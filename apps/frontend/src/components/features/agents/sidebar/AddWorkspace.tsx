@@ -1,27 +1,15 @@
-import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
-import {
-  MENU_EMPTY,
-  menuRowClass,
-  MENU_FOOTER_ACTION_ACCENT,
-  MENU_HEADING,
-  MENU_POSITIONED,
-  MENU_ROW,
-  MENU_SCROLL,
-  MENU_SURFACE,
-} from '@/components/ui/menuStyles';
+import { MENU_HEADING, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { CheckIcon, CloseIcon } from '@/components/ui/icons';
-import { SearchField } from '@/components/ui/SearchField';
+import { PartWaiting } from '@/components/ui/PartWaiting';
+import { CloseIcon } from '@/components/ui/icons';
 import { moveFocusAmong } from '@/components/ui/listKeys';
-import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
-import { failure, say, type Message } from '@/lib/i18n/translate';
+import { onDemand, useLoadWhen } from '@/lib/onDemand';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { IconButton } from '@/components/ui/IconButton';
@@ -52,6 +40,18 @@ export function AddWorkspaceIcon() {
   );
 }
 
+type ChoicesProps = ComponentProps<typeof import('./WorkspaceChoices').WorkspaceChoices>;
+
+// Kept out of the app shell until the button is pointed at.
+const Choices = onDemand<ChoicesProps>(
+  () => import('./WorkspaceChoices').then((module) => module.WorkspaceChoices),
+  (_, waiting) => (
+    <div className="px-3 pb-3">
+      <PartWaiting {...waiting} />
+    </div>
+  ),
+);
+
 /** Add an accessible repository to this account's sidebar without creating a task. */
 export function AddWorkspace({
   userId,
@@ -65,16 +65,9 @@ export function AddWorkspace({
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [near, setNear] = useState(false);
   const [creatingFor, setCreatingFor] = useState<string | null>(null);
-  const [data, setData] = useState<{
-    userId?: string;
-    config?: AgentConfigApi;
-    error?: Message;
-  }>({});
   const open = Boolean(openFor && openFor === userId);
   const style = useAnchoredPopover(open, trigger, panel, {
     gap: 6,
@@ -86,34 +79,11 @@ export function AddWorkspace({
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useDismissOutside(open, [panel, trigger], () => setOpenFor(null));
   useTopLayerEscape(open, () => close(), trigger);
-  const config = data.userId === userId ? data.config : undefined;
-  const error = data.userId === userId ? data.error : undefined;
   const close = () => {
     setOpenFor(null);
     trigger.current?.focus();
   };
-  useEffect(() => {
-    if (!open || !userId) return;
-    let cancelled = false;
-    setData({ userId });
-    getAgentConfig()
-      .then((config) => {
-        if (!cancelled) setData({ userId, config });
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setData({ userId, error: failure(cause, 'composer.loadConfigFailed') });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, userId, retry]);
-  useEffect(() => {
-    if (!open) return;
-    input.current?.focus();
-  }, [open]);
-  const matches = [...new Set(config?.repos ?? [])].filter((repo) =>
-    repo.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  );
+  useLoadWhen(near, Choices);
   return (
     <>
       <Tooltip content={t('sidebar.addWorkspace')}>
@@ -125,11 +95,11 @@ export function AddWorkspace({
           aria-expanded={open}
           disabled={!userId}
           className={`${SIDEBAR_ICON_BUTTON} disabled:opacity-50`}
+          onPointerEnter={() => setNear(true)}
+          onFocus={() => setNear(true)}
           onClick={() => {
             if (open) return close();
             if (!userId) return;
-            setQuery('');
-            setData({ userId });
             setContainer(popoverContainer(trigger.current));
             setOpenFor(userId);
           }}
@@ -159,7 +129,7 @@ export function AddWorkspace({
               moveFocusAmong(
                 event,
                 panel.current!.querySelectorAll<HTMLElement>('[data-workspace-option]'),
-                { field: input.current },
+                { field: panel.current!.querySelector('input') },
               );
             }}
           >
@@ -169,81 +139,15 @@ export function AddWorkspace({
                 <CloseIcon />
               </IconButton>
             </div>
-            <SearchField
-              ref={input}
-              size="menu"
-              type="text"
-              value={query}
-              label={t('sidebar.searchRepositories')}
-              onChange={setQuery}
+            <Choices
+              existing={existing}
+              onSelect={onSelect}
+              onCreate={() => {
+                close();
+                setCreatingFor(userId!);
+              }}
+              onClose={close}
             />
-            <div className={`${MENU_SCROLL} border-t border-border pt-1`}>
-              {!config && error === undefined && (
-                <p role="status" className={MENU_EMPTY}>
-                  {t('common.loading')}
-                </p>
-              )}
-              {error !== undefined && (
-                <RetryNotice
-                  layout="inline"
-                  className={MENU_EMPTY}
-                  message={say(t, error)}
-                  onRetry={() => setRetry((v) => v + 1)}
-                />
-              )}
-              {config?.github_connected &&
-                matches.map((repo) => (
-                  <button
-                    key={repo}
-                    type="button"
-                    data-workspace-option
-                    title={repo}
-                    aria-label={
-                      existing.includes(repo) ? `${repo} · ${t('sidebar.workspaceAdded')}` : repo
-                    }
-                    className={MENU_ROW}
-                    onClick={() => {
-                      onSelect(repo);
-                      close();
-                    }}
-                  >
-                    <span className="truncate">{repo}</span>
-                    {existing.includes(repo) && <CheckIcon />}
-                  </button>
-                ))}
-              {config && (!config.github_connected || !matches.length) && (
-                <p className={`${MENU_EMPTY} !py-3`}>
-                  {t(
-                    !config.github_connected
-                      ? 'temporaryWorkspace.connect'
-                      : 'sidebar.noRepositories',
-                  )}
-                </p>
-              )}
-            </div>
-            {config && (
-              <div className="shrink-0 border-t border-border p-1.5">
-                <Link
-                  href="/settings/integrations"
-                  onClick={close}
-                  className={MENU_FOOTER_ACTION_ACCENT}
-                >
-                  {t('sidebar.manageRepositories')}
-                </Link>
-                {config.github_connected && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      close();
-                      setCreatingFor(userId!);
-                    }}
-                    className={`${menuRowClass({ accent: true })} font-medium`}
-                  >
-                    {t('repositoryCreate.title')}
-                  </button>
-                )}
-              </div>
-            )}
           </div>,
           container ?? document.body,
         )}
@@ -254,10 +158,7 @@ export function AddWorkspace({
           setCreatingFor(null);
           trigger.current?.focus();
         }}
-        onAvailable={(repo, config) => {
-          setData({ userId, config });
-          onSelect(repo);
-        }}
+        onAvailable={(repo) => onSelect(repo)}
       />
     </>
   );

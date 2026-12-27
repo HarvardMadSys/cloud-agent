@@ -65,8 +65,34 @@ function TemporaryMark({ className }: { className: string }) {
   );
 }
 
+/** Under the repositories: why there are none, and that some may be missing. */
+function ListNotes({
+  query,
+  empty,
+  incomplete,
+}: {
+  query: string;
+  empty: boolean;
+  incomplete: boolean;
+}) {
+  const t = useT();
+  const notes = [
+    empty && query ? t('composer.repositoryNoMatch', { query }) : null,
+    empty && !query && !incomplete ? t('composer.repositoryMissing') : null,
+    incomplete ? t('connect.bodyUnreachable') : null,
+  ];
+  return notes.map((note) =>
+    note ? (
+      <p key={note} className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
+        {note}
+      </p>
+    ) : null,
+  );
+}
+
 export function RepositoryPicker({
   repos,
+  incomplete = false,
   value,
   onChange,
   open,
@@ -81,6 +107,8 @@ export function RepositoryPicker({
   onConnect,
 }: {
   repos: string[];
+  /** GitHub did not answer for all of the account's repositories. */
+  incomplete?: boolean;
   value: string;
   onChange: (repo: string) => void;
   open: boolean;
@@ -269,13 +297,7 @@ export function RepositoryPicker({
               );
             })}
             {needle ? temporaryRow : null}
-            {nothingToChoose ? (
-              <p className={`${MENU_EMPTY_START} !py-3 leading-relaxed`}>
-                {needle
-                  ? t('composer.repositoryNoMatch', { query: query.trim() })
-                  : t('composer.repositoryMissing')}
-              </p>
-            ) : null}
+            <ListNotes query={query.trim()} empty={nothingToChoose} incomplete={incomplete} />
           </div>
           {disconnected && onConnect ? (
             <div className={MENU_FOOTER}>

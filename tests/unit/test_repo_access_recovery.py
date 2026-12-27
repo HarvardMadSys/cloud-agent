@@ -13,6 +13,7 @@ from cloud_agent.app import install_repository_access_errors
 from cloud_agent.source_control import entitlement
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable, RepoNotAllowed
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent.source_control.repository_listings import RepositoryListings
 
 # Listing a user's repositories speaks as the user, so no App key is used.
 _APP = AppConfig(app_id="1", private_key="unused", api_base="https://api.test")
@@ -52,6 +53,7 @@ def _connection(monkeypatch, *, failure: bool):
 
     app = SimpleNamespace(
         cached_user_repositories=lambda *args: None,
+        listings=RepositoryListings(),
         writable_repositories_for_user=repositories,
         remember_user_repositories=lambda *args: None,
         cached_user_installation_repositories=lambda *args: None,
@@ -230,6 +232,7 @@ async def test_picker_installations_are_bounded_concurrent_and_cached_individual
         remember_user_installation_repositories=lambda user_id, installation_id, names: (
             cache.__setitem__((user_id, installation_id), list(names))
         ),
+        listings=RepositoryListings(),
         writable_repositories_for_user=repositories,
     )
 

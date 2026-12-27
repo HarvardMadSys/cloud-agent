@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig, keepComposerConfig, keptComposerConfig } from './keptComposerConfig';
+import { reposIncomplete, withKnownRepos } from './repositoryChoice';
 import { onModelConnectionsChanged } from './modelConnectionEvents';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 
@@ -32,6 +33,9 @@ export const RETURN_DEDUPE_MS = 2_000;
  *
  * `confirm` takes the last answer however old, and always sends the read on mount behind it.
  * `onLoaded` is then told that the answer is `provisional`; `onLoaded` or `onError` follows.
+ *
+ * An answer that GitHub left without some repositories keeps the ones known before it, and is read
+ * again on the next return or mount, however recent.
  */
 export function useComposerConfig(
   onLoaded: (config: AgentConfigApi, provisional: boolean) => void,
@@ -60,12 +64,18 @@ export function useComposerConfig(
     pendingLatest.current = true;
     setRefreshing(true);
     try {
-      const config = await getAgentConfig(options);
+      const answer = await getAgentConfig(options);
       if (request !== latest.current) return undefined;
-      loadedAt.current = sent;
+      const account = owner.current;
+      const config = withKnownRepos(
+        answer,
+        account ? keptComposerConfig(account)?.config : undefined,
+      );
+      const settledAt = reposIncomplete(config) ? Number.NEGATIVE_INFINITY : sent;
+      loadedAt.current = settledAt;
       // An answer that reports GitHub's outage would lock the next composer after it has ended.
       if (config.github_load_status === 'unavailable') forgetComposerConfig();
-      else if (owner.current) keepComposerConfig(owner.current, { config, sentAt: sent });
+      else if (account) keepComposerConfig(account, { config, sentAt: settledAt });
       handlers.current.onLoaded(config, false);
       return config;
     } catch (cause) {

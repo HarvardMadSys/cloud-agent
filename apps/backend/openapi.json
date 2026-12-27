@@ -4927,6 +4927,12 @@
             "title": "Repos",
             "type": "array"
           },
+          "repos_incomplete": {
+            "default": false,
+            "description": "Whether GitHub could not be asked for all of the connected user's repositories, so that one missing from `repos` may still be theirs.",
+            "title": "Repos Incomplete",
+            "type": "boolean"
+          },
           "runtime_reasoning_efforts": {
             "additionalProperties": {
               "items": {
@@ -29377,6 +29383,21 @@
               }
             ],
             "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "reconnect"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
           },
           "load_status": {
             "enum": [

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 from weakref import WeakValueDictionary
 
 import httpx
@@ -40,6 +40,7 @@ from cloud_agent.schemas.integrations import (
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
+    list_repositories,
     repos_for_user,
     require_entitled_repo,
 )
@@ -54,6 +55,7 @@ from cloud_agent.source_control.github_user_token import (
     user_access_token,
 )
 from cloud_agent.source_control.source_control import (
+    GitLabAuthorizationRevoked,
     GitLabOAuthClient,
     OAuthStateError,
     SourceControlError,
@@ -454,18 +456,21 @@ async def _source_control_providers(
                 extra={"event": "agent_github_manage_url_unavailable", "reason": str(exc)},
             )
 
-    github_repos: list[str] = []
-    try:
-        async with asyncio.timeout(listing_wait_s):
-            github_repos = await repos_for_user(
-                user_id,
-                store=store.source_control,
-                app_credentials=app_credentials,
-                env={"AGENT_REPO_ALLOWLIST": ""},
-            )
-    except TimeoutError:
-        github_error = github_error or "GitHub repositories are temporarily unavailable."
-    providers = [
+    listed = await list_repositories(
+        user_id,
+        store=store.source_control,
+        app_credentials=app_credentials,
+        env={"AGENT_REPO_ALLOWLIST": ""},
+        wait_s=listing_wait_s,
+    )
+    github_error_code: Literal["unreachable", "reconnect"] | None = None
+    if github_connected and listed.reconnect and github_error is None:
+        github_error_code = "reconnect"
+        github_error = "GitHub access has ended. Reauthorize GitHub."
+    elif github_connected and not listed.complete and github_error is None:
+        github_error_code = "unreachable"
+        github_error = "GitHub repositories are temporarily unavailable."
+    return [
         SourceControlProviderResponse(
             provider="github",
             configured=github_configured,
@@ -486,56 +491,77 @@ async def _source_control_providers(
                     name=repo,
                     web_url=f"https://github.com/{repo}",
                 )
-                for repo in github_repos
+                for repo in listed.names
             ],
             error=github_error,
+            error_code=github_error_code,
             load_status=github_load_status,
-        )
+        ),
+        await _gitlab_provider(
+            user_id=user_id,
+            store=store,
+            gitlab_oauth=gitlab_oauth,
+            load_status=gitlab_load_status,
+            listing_wait_s=listing_wait_s,
+        ),
     ]
 
-    gitlab_connection = await store.source_control.get_gitlab_connection(user_id=user_id)
-    gitlab_projects: list[dict[str, Any]] = []
-    gitlab_error = None
-    gitlab_connect_url = None
+
+async def _gitlab_provider(
+    *,
+    user_id: str,
+    store: _SourceControlStorage,
+    gitlab_oauth: GitLabOAuthClient | None,
+    load_status: LoadStatus,
+    listing_wait_s: float | None,
+) -> SourceControlProviderResponse:
+    """The user's GitLab connection and its projects."""
+    connection = await store.source_control.get_gitlab_connection(user_id=user_id)
+    projects: list[dict[str, Any]] = []
+    error = None
+    error_code: Literal["unreachable", "reconnect"] | None = None
+    connect_url = None
     if gitlab_oauth is not None:
         try:
-            gitlab_connect_url = await gitlab_oauth.authorization_url(
+            connect_url = await gitlab_oauth.authorization_url(
                 store.source_control, user_id=user_id
             )
-            if gitlab_connection:
+            if connection:
                 async with asyncio.timeout(listing_wait_s):
-                    gitlab_projects = await gitlab_oauth.projects_for_connection(
-                        store.source_control, gitlab_connection
+                    projects = await gitlab_oauth.projects_for_connection(
+                        store.source_control, connection
                     )
+        except GitLabAuthorizationRevoked:
+            error = "GitLab access has ended. Reauthorize GitLab."
+            error_code = "reconnect"
         except (SourceControlError, TimeoutError):
-            if gitlab_connection:
-                gitlab_error = "GitLab repositories are temporarily unavailable."
+            if connection:
+                error = "GitLab repositories are temporarily unavailable."
+                error_code = "unreachable"
             else:
-                gitlab_error = "GitLab authorization is temporarily unavailable."
-    providers.append(
-        SourceControlProviderResponse(
-            provider="gitlab",
-            configured=gitlab_oauth is not None,
-            connected=gitlab_connection is not None,
-            connect_url=gitlab_connect_url,
-            capabilities=["project discovery"],
-            accounts=(
-                [
-                    SourceControlAccount(
-                        id=str(gitlab_connection["id"]),
-                        label=gitlab_connection["username"],
-                        web_url=gitlab_connection.get("web_url"),
-                    )
-                ]
-                if gitlab_connection
-                else []
-            ),
-            repositories=[SourceControlRepository(**project) for project in gitlab_projects],
-            error=gitlab_error,
-            load_status=gitlab_load_status,
-        )
+                error = "GitLab authorization is temporarily unavailable."
+    return SourceControlProviderResponse(
+        provider="gitlab",
+        configured=gitlab_oauth is not None,
+        connected=connection is not None,
+        connect_url=connect_url,
+        capabilities=["project discovery"],
+        accounts=(
+            [
+                SourceControlAccount(
+                    id=str(connection["id"]),
+                    label=connection["username"],
+                    web_url=connection.get("web_url"),
+                )
+            ]
+            if connection
+            else []
+        ),
+        repositories=[SourceControlRepository(**project) for project in projects],
+        error=error,
+        error_code=error_code,
+        load_status=load_status,
     )
-    return providers
 
 
 @router.get("/integrations", response_model=SourceControlIntegrationsResponse)
