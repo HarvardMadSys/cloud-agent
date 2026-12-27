@@ -254,9 +254,9 @@ export async function resizeAgentTerminal(
   await requestOk(`${terminalPath(jobId, terminalId)}/resize`, jsonRequest('POST', { rows, cols }));
 }
 
-/** Kills its process tree too. */
+/** Kills its process tree too. Sent even by a page that is closing. */
 export async function deleteAgentTerminal(jobId: string, terminalId: string): Promise<void> {
-  await requestOk(terminalPath(jobId, terminalId), { method: 'DELETE' });
+  await requestOk(terminalPath(jobId, terminalId), { method: 'DELETE', keepalive: true });
 }
 
 /**

@@ -1283,6 +1283,44 @@ false, so the web app does not show it.
 
 Source: [`weather.py`](../../apps/backend/cloud_agent/application/weather.py).
 
+## VS Code in the browser
+
+An owner can open a chat's workspace in VS Code, in a browser tab of its own:
+its files in the explorer, an editor that saves to them, and the chat's
+terminals. It is off by default. Turn on **VS Code in the browser** under
+**Admin → Settings → General → Workspace**, and the **Files** pane shows **Open
+in VS Code**.
+
+**What runs where.** The editor is VS Code's open-source workbench, which the
+web image carries as static files and the owner's browser runs. Nothing is
+added to the sandbox image or to a host, no server runs in the sandbox, and
+nothing connects to it. The page calls the owner API that the **Files** and
+**Terminal** tabs call, so the same sign-in, ownership, repository and team
+checks apply to each request, and a terminal counts against the same limits.
+The setting decides only whether the web app offers the page. Those API routes
+serve the owner either way.
+
+**What it does not do.** There is no extension host, marketplace, debugger,
+source control view or search across files. `.git` is not shown. The terminal
+adds folders and moves, renames or deletes files. A file over the preview limit
+(512 KiB at most) opens read-only, one over 10 MiB does not open, and only UTF-8
+text can be saved.
+
+**Beside the agent.** Files are saved only when the owner saves. If the agent
+changed a file since it was opened, VS Code refuses the save and offers to
+compare the two or overwrite. The check and the save are two requests, so a
+change that lands between them is overwritten. While a turn runs, the page
+reads the folders and files it has open again every five seconds, then once
+more. Between turns it asks only for the newest turn, so an open tab does not
+keep an idle sandbox up. Opening or saving a file starts a stopped one, as in
+the **Files** tab. Closing the page ends the terminals it opened.
+
+**The page's policy.** Its Content-Security-Policy also allows
+`'wasm-unsafe-eval'`, because VS Code's syntax highlighter is WebAssembly. No
+other page has it, and code from strings stays refused.
+
+Source: [`startEditor.ts`](../../apps/frontend/src/components/features/agents/vscode/startEditor.ts).
+
 ## MCP servers
 
 MCP calls pass through the control plane. The sandbox holds only a scoped relay

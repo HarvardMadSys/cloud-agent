@@ -841,6 +841,8 @@ export interface ApiSchemas {
     skill_limits?: ApiSchemas['SkillLimits'];
     /** Agents an owner may run on their own vendor subscription. */
     subscription_sources?: ApiSchemas['SubscriptionModelSource'][];
+    /** Whether the web app offers to open a workspace in VS Code. */
+    vscode_enabled?: boolean;
     /** Whether `GET /v1/agent/weather` may have weather for the mascot to show. */
     weather_enabled?: boolean;
   };

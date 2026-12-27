@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-26 22:55+0000\n"
+"POT-Creation-Date: 2026-12-27 00:20+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0\n"
+"Generated-By: Babel 2.18.0\n"
 
 #: ../developer/web-app.md:1
 msgid "The owner web app"
@@ -795,7 +795,12 @@ msgid ""
 "reasoning level the model offers it reads a book "
 "(`sources/deepThought.ts`), and it blinks twice when the theme changes "
 "(`sources/themeChange.ts`). With reduced motion it does not fly."
-msgstr "Nimbo 在指针下的各种玩法写在 `nimbo/play.ts` 里，它不属于页面的首次加载：它随 Nimbo 的反应一起加载，否则在第一次触碰时加载。松手时指针速度超过 0.9 px/ms，Nimbo 会继续飞行，最多 1.6 秒，在所在面板的边缘最多反弹四次，然后飘回原位。在 1.5 秒内来回摇晃它六次，它会头晕 2.6 秒，这期间戳它没有反应。280 毫秒内的第二次戳会让它转一圈；按住不动 550 毫秒会挠它痒痒，最长三秒。被挠痒、飞行和头晕之后，它各会说一句话（`sources/playLines.ts`）。选中模型提供的最高推理级别时，它会读一本书（`sources/deepThought.ts`）；主题切换时它会眨两下眼（`sources/themeChange.ts`）。启用减少动态效果时它不会飞。"
+msgstr ""
+"Nimbo 在指针下的各种玩法写在 `nimbo/play.ts` 里，它不属于页面的首次加载：它随 Nimbo "
+"的反应一起加载，否则在第一次触碰时加载。松手时指针速度超过 0.9 px/ms，Nimbo 会继续飞行，最多 1.6 "
+"秒，在所在面板的边缘最多反弹四次，然后飘回原位。在 1.5 秒内来回摇晃它六次，它会头晕 2.6 秒，这期间戳它没有反应。280 "
+"毫秒内的第二次戳会让它转一圈；按住不动 550 "
+"毫秒会挠它痒痒，最长三秒。被挠痒、飞行和头晕之后，它各会说一句话（`sources/playLines.ts`）。选中模型提供的最高推理级别时，它会读一本书（`sources/deepThought.ts`）；主题切换时它会眨两下眼（`sources/themeChange.ts`）。启用减少动态效果时它不会飞。"
 
 #: ../developer/web-app.md:393
 msgid ""
@@ -5310,6 +5315,15 @@ msgstr ""
 
 #: ../developer/web-app.md:2508
 msgid ""
+"Where an administrator turned it on, **Open in VS Code** opens the "
+"workspace in an editor, in a tab of its own ([VS Code in the "
+"browser](operations.md#vs-code-in-the-browser))."
+msgstr ""
+"在管理员开启了这项功能的部署上，**Open in VS Code** 会在单独的标签页里用编辑器打开工作区（[在浏览器中使用 VS "
+"Code](operations.md#vs-code-in-the-browser)）。"
+
+#: ../developer/web-app.md:2512
+msgid ""
 "A Markdown file reads as a document, rendered the way GitHub renders it, "
 "and **Source** shows its text. A link to a heading moves within the "
 "document, a relative link opens that file in the pane, and any other link"
@@ -5328,7 +5342,7 @@ msgstr ""
 " 个单元格的表格），直接显示原文，agent 的回答也一样。工作区标签栏里的 **Full screen** "
 "让工作区占满整个窗口；焦点不在文本框或终端里时，按 Esc 即可回到原来的页面。"
 
-#: ../developer/web-app.md:2519
+#: ../developer/web-app.md:2523
 msgid ""
 "A **PDF** shows its pages one under another, with the page number and a "
 "zoom "
@@ -5341,7 +5355,7 @@ msgstr ""
 "逐页向下排列显示，并带有页码和缩放（[`WorkspacePdf.tsx`](../../apps/frontend/src/components/features/agents/workspace/WorkspacePdf.tsx)）。PDF.js、它的"
 " worker 以及文件可能需要的字体和字符映射都由本应用提供，只在打开 PDF 时加载。文档自带的脚本从不运行，页面只在接近可见区域时绘制。"
 
-#: ../developer/web-app.md:2525
+#: ../developer/web-app.md:2529
 msgid ""
 "Three more kinds of file have a preview beside their **Source**, all "
 "drawn from the bytes the pane already read "
@@ -5350,7 +5364,7 @@ msgstr ""
 "另有三类文件除 **Source** "
 "外还有预览，都由面板已经读取的字节绘制（[`filePreview.ts`](../../apps/frontend/src/components/features/agents/workspace/filePreview.ts)）："
 
-#: ../developer/web-app.md:2529
+#: ../developer/web-app.md:2533
 msgid ""
 "An **SVG** is drawn by an `<img>` from a `data:` address, so its scripts "
 "never run and nothing it names is loaded. A `blob:` address would belong "
@@ -5365,7 +5379,7 @@ msgstr ""
 "50,000 "
 "个以上的元素，该文件就显示为源码（[`svgReferences.ts`](../../apps/frontend/src/components/features/agents/workspace/svgReferences.ts)）。"
 
-#: ../developer/web-app.md:2535
+#: ../developer/web-app.md:2539
 msgid ""
 "A **CSV or TSV** file is a table whose header row stays in view. A press "
 "on a heading sorts by it, up, then down, then back to the file's order. "
@@ -5375,7 +5389,7 @@ msgstr ""
 "**CSV 或 TSV** 文件显示为表格，表头行始终可见。点击列标题按该列排序：先升序，再降序，然后恢复文件原来的顺序。最多加载前 5,000 "
 "行和 100 列，每次绘制 500 行；表格上方的一行给出完整的行数和列数，并说明省略了什么。"
 
-#: ../developer/web-app.md:2539
+#: ../developer/web-app.md:2543
 msgid ""
 "A **Jupyter notebook** (format 4) shows its cells in order: Markdown, "
 "highlighted code, printed text, errors and pictures. HTML and JavaScript "
@@ -5390,7 +5404,7 @@ msgstr ""
 "notebook 的 Markdown 合并计算，总量最多为单个文本渲染上限的三倍；超出后，内容最多的单元格和输出直接显示原文。无法读取的 "
 "notebook 显示为文本。"
 
-#: ../developer/web-app.md:2547
+#: ../developer/web-app.md:2551
 msgid ""
 "The pane's file list has two tabs: **All files**, the workspace's tree, "
 "and **Changes**, the files the diff names. A folder with nothing in it "
@@ -5402,11 +5416,11 @@ msgstr ""
 "涉及的文件。空文件夹会注明是空的。工作区既没有文件也没有改动时（没有仓库的新对话就是这样），面板不显示文件树和预览，而是说明还没有文件，并提供 "
 "**Refresh files**。"
 
-#: ../developer/web-app.md:2553
+#: ../developer/web-app.md:2557
 msgid "Buttons"
 msgstr "按钮"
 
-#: ../developer/web-app.md:2555
+#: ../developer/web-app.md:2559
 msgid ""
 "Every filled or outlined button takes its look from `ui-button` and one "
 "style class in "
@@ -5461,7 +5475,7 @@ msgstr ""
 msgid "Confirming something that can't be undone"
 msgstr "确认无法撤销的操作"
 
-#: ../developer/web-app.md:2566
+#: ../developer/web-app.md:2570
 msgid ""
 "A button that only starts something destructive, such as one that opens a"
 " confirmation, is secondary or ghost with `text-status-error`. Inside a "
@@ -5478,11 +5492,11 @@ msgstr ""
 " 里的 `TURN_ACTION`），只有图标的再加上 `ui-button-quiet-icon`。手写的实色填充加浅色文字会让 "
 "`buttonStyles.test.ts` 失败。"
 
-#: ../developer/web-app.md:2574
+#: ../developer/web-app.md:2578
 msgid "Shared components"
 msgstr "共用组件"
 
-#: ../developer/web-app.md:2576
+#: ../developer/web-app.md:2580
 msgid ""
 "A page is put together from the parts in "
 "[`components/ui`](../../apps/frontend/src/components/ui), so that a "
@@ -5896,7 +5910,7 @@ msgstr "图标"
 msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
 msgstr ""
 
-#: ../developer/web-app.md:2614
+#: ../developer/web-app.md:2618
 msgid ""
 "Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
 "and every part keeps still for a reader who asked for less of it. A part "
@@ -5905,7 +5919,7 @@ msgstr ""
 "动效来自 "
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
-#: ../developer/web-app.md:2618
+#: ../developer/web-app.md:2622
 msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
@@ -5919,7 +5933,7 @@ msgstr ""
 " `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
 "`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
 
-#: ../developer/web-app.md:2623
+#: ../developer/web-app.md:2627
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："
 
@@ -6129,7 +6143,7 @@ msgid ""
 "`exitGhost.tsx` for what has left the page"
 msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
 
-#: ../developer/web-app.md:2643
+#: ../developer/web-app.md:2647
 msgid ""
 "Tests beside the parts and in `src/styles` read the source and fail on a "
 "copy made by hand. Each lists the few places that differ on purpose, with"
@@ -6139,11 +6153,11 @@ msgstr ""
 "部件旁边和 `src/styles` "
 "中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
 
-#: ../developer/web-app.md:2647
+#: ../developer/web-app.md:2651
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2649
+#: ../developer/web-app.md:2653
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -6164,7 +6178,7 @@ msgstr ""
 "`aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2660
+#: ../developer/web-app.md:2664
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -6173,7 +6187,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2662
+#: ../developer/web-app.md:2666
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -6185,7 +6199,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2667
+#: ../developer/web-app.md:2671
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -6195,7 +6209,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2671
+#: ../developer/web-app.md:2675
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -6205,7 +6219,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2674
+#: ../developer/web-app.md:2678
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -6224,7 +6238,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2683
+#: ../developer/web-app.md:2687
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -6248,7 +6262,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2698
+#: ../developer/web-app.md:2702
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "
@@ -6258,10 +6272,4 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
-
-#~ msgid ""
-#~ "**Stop** ends the commands that the "
-#~ "stopped run started. Commands from "
-#~ "earlier runs keep running."
-#~ msgstr "**Stop** 会结束被停止的那次运行所启动的命令。更早的运行启动的命令继续运行。"
 

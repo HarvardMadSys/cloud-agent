@@ -4967,6 +4967,12 @@
             "title": "Subscription Sources",
             "type": "array"
           },
+          "vscode_enabled": {
+            "default": false,
+            "description": "Whether the web app offers to open a workspace in VS Code.",
+            "title": "Vscode Enabled",
+            "type": "boolean"
+          },
           "weather_enabled": {
             "default": false,
             "description": "Whether `GET /v1/agent/weather` may have weather for the mascot to show.",

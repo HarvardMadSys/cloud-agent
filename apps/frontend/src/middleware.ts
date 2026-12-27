@@ -5,6 +5,7 @@ import {
   contentSecurityPolicy,
   createNonce,
   formActionFor,
+  runsWebAssembly,
 } from '@/config/contentSecurityPolicy';
 
 /**
@@ -21,6 +22,7 @@ export async function middleware(request: NextRequest) {
     nonce: createNonce(),
     bootScriptHash: await bootScriptHash(),
     development: process.env.NODE_ENV === 'development',
+    webAssembly: runsWebAssembly(request.nextUrl.pathname),
     formTargets: formActionFor(request.nextUrl.pathname),
   });
   const headers = new Headers(request.headers);
