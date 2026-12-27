@@ -31,9 +31,9 @@ from cloud_agent.application.compute_diagnostic_values import (
 )
 from cloud_agent.application.compute_gone import (
     NOT_SHOWN,
+    SHOWN_TO,
     gone_observation,
-    never_placed,
-    taken_as_gone,
+    shown_to,
 )
 from cloud_agent.application.compute_release import acknowledged_release
 from cloud_agent.application.compute_steps import name_at_provider, server_name
@@ -302,8 +302,8 @@ class ComputeAcquisition:
             )
         return observation
 
-    @staticmethod
     async def _read_new(
+        self,
         operation: dict[str, Any],
         allocation: dict[str, Any],
         provider: ComputeProvider,
@@ -315,13 +315,19 @@ class ComputeAcquisition:
         read. A failed one is deleted, whether or not it is still there.
         """
         try:
-            return await provider.inspect(ref)
+            observation = await provider.inspect(ref)
         except ProviderError as exc:
-            if exc.code != NOT_SHOWN or not never_placed(operation, allocation, provider):
+            if exc.code != NOT_SHOWN or not await self.reconciler.gone.never_placed(
+                operation, allocation, provider, ref
+            ):
                 raise
             return ResourceObservation(
                 ref=ref, state="failed", raw_state="not_found", observed_at=_now()
             )
+        shown = shown_to(allocation, ref)
+        if not observation.nodes and (operation.get("result") or {}).get(SHOWN_TO) != shown:
+            await self.steps.checkpoint(operation, operation["step"], {SHOWN_TO: shown})
+        return observation
 
     async def _create(
         self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
@@ -878,7 +884,7 @@ class ComputeAcquisition:
         """
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         gone = operation.get("step") == "releasing_unplaced" and await self._no_longer_shown(
-            operation, provider, ref
+            operation, allocation, provider, ref
         )
         if not gone:
             await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
@@ -887,7 +893,7 @@ class ComputeAcquisition:
             )
             gone = (
                 deleted is not None and deleted.state == "terminated"
-            ) or await self._no_longer_shown(operation, provider, ref)
+            ) or await self._no_longer_shown(operation, allocation, provider, ref)
         if not gone:
             raise ProviderError(
                 "release_pending",
@@ -922,18 +928,24 @@ class ComputeAcquisition:
         )
 
     async def _no_longer_shown(
-        self, operation: dict[str, Any], provider: ComputeProvider, ref: ResourceRef
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        provider: ComputeProvider,
+        ref: ResourceRef,
     ) -> bool:
         """Whether the provider shows an experiment it never placed as ended, or not at all.
 
-        One that is not shown is looked for afterwards (``ComputeGone``).
+        One that is not shown is looked for afterwards (``ComputeGone``), which may also refuse to
+        take it as ended.
         """
         try:
             return (await provider.inspect(ref)).state == "terminated"
         except ProviderError as exc:
-            if exc.code != NOT_SHOWN:
+            if exc.code != NOT_SHOWN or not await self.reconciler.gone.accept(
+                operation, allocation, provider, ref
+            ):
                 raise
-            await self.steps.checkpoint(operation, operation["step"], taken_as_gone(operation, ref))
             return True
 
     async def release_failed_acquisition(
@@ -993,10 +1005,7 @@ class ComputeAcquisition:
         except ProviderError as exc:
             if exc.code != NOT_SHOWN:
                 raise
-            if never_placed(operation, allocation, source):
-                await self.steps.checkpoint(
-                    operation, operation["step"], taken_as_gone(operation, ref)
-                )
+            if await self.reconciler.gone.accept(operation, allocation, source, ref):
                 return gone_observation(ref)
             provider = provider_name(allocation.get("provider_id"))
             if not (operation.get("parameters") or {}).get("rotation_operation_id"):
@@ -1125,6 +1134,7 @@ class ComputeAcquisition:
                 {
                     "resource_ref": receipt.resource.model_dump(mode="json"),
                     "external_id": receipt.resource.external_id,
+                    SHOWN_TO: shown_to(allocation, receipt.resource),
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
                 # The create is identified, so nothing is unresolved.

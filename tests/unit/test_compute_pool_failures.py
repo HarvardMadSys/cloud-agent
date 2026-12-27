@@ -18,6 +18,7 @@ from tests.unit.test_compute_autoscale import (
 )
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
+from cloud_agent.application.compute_pool_failures import counted_failures, failure_pause
 
 if TYPE_CHECKING:
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
@@ -209,3 +210,31 @@ async def test_a_pool_that_adds_no_servers_still_releases_idle_ones() -> None:
     assert repository.runtime_updates[-1]["blocker_code"] == "failed_servers"
     assert [queued["allocation_id"] for queued in repository.scale_downs] == ["new"]
     assert repository.scale_downs[0]["decision"]["failed_servers"]["count"] == 3
+
+
+async def test_tries_that_got_no_node_grow_further_apart_and_start_again_after_a_good_one():
+    decision: dict[str, Any] = {}
+    pauses = []
+    for number in range(1, 10):
+        decision = counted_failures(
+            decision, [_ended(f"no-node-{number}", minutes=number, placed=False)]
+        )
+        pauses.append(failure_pause(decision) / timedelta(minutes=1))
+    assert pauses == [1, 2, 4, 8, 16, 32, 60, 60, 60]
+    # One that had a node and failed is counted by itself, with the short pause.
+    failed = counted_failures(decision, [_ended("failed", minutes=20)])
+    assert failure_pause(failed) == timedelta(minutes=1)
+    ready = counted_failures(decision, [_ended("ready", minutes=20, booted=True)])
+    assert failure_pause(ready) == timedelta(minutes=1)
+
+
+async def test_the_pool_waits_out_the_longer_pause_below_its_minimum():
+    ended = _ended("no-node", minutes=24 * 60 - 3, placed=False)
+    repository, alert = _pool(ended, cooldown_seconds=0)
+    repository.state["runtime"]["last_decision"] = {
+        "failed_servers": {"count": 0, "unplaced": 2, "until": str(NOW - timedelta(minutes=9))}
+    }
+    await _pass(repository, alert)
+    decision = repository.state["runtime"]["last_decision"]
+    assert decision["code"] == "cooldown_after_failure"
+    assert decision["failed_servers"]["unplaced"] == 3

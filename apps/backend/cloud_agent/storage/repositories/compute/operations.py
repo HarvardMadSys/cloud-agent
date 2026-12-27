@@ -133,7 +133,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         """Keep one day of a server's ended reads: each one's outcome is on the server's own row.
 
         A read that an administrator retried or stopped stays: the audit log takes the result of
-        that request from it. The open states are named, because a refused read ends ``blocked``.
+        that request from it. So does a look that learned something about a server taken as gone.
+        The open states are named, because a refused read ends ``blocked``.
         """
         await conn.execute(
             """DELETE FROM agent_compute_operations WHERE id IN (
@@ -141,6 +142,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    WHERE o.allocation_id=$1 AND o.kind='inspect'
                      AND o.state NOT IN ('pending','running','waiting','unknown')
                      AND o.created_at<NOW()-INTERVAL '1 day'
+                     AND NOT o.result ? 'taken_as_gone'
                      AND NOT EXISTS (SELECT 1 FROM agent_admin_audit_log l
                                      WHERE l.correlation_id=o.id)
                    FOR UPDATE OF o SKIP LOCKED)""",

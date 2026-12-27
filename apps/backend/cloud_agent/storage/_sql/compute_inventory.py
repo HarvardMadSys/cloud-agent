@@ -148,23 +148,30 @@ async def load_scheduling_operations(
 
 
 async def load_taken_as_gone(conn: Any, allocation_id: str | None = None) -> list[dict[str, Any]]:
-    """What operations of the last day recorded under ``taken_as_gone``: one row for each server.
+    """What operations recorded under ``taken_as_gone`` and still look for: one row for each server.
 
     ``looking`` says whether a look for the server's entries has not ended.
     """
     rows = await conn.fetch(
-        """SELECT o.allocation_id,
-                  jsonb_agg(entry.value ORDER BY o.created_at,entry.ordinality) AS entries,
+        """SELECT newest.allocation_id,jsonb_agg(newest.entry) AS entries,
                   EXISTS (SELECT 1 FROM agent_compute_operations look
-                          WHERE look.allocation_id=o.allocation_id AND look.kind='inspect'
+                          WHERE look.allocation_id=newest.allocation_id AND look.kind='inspect'
                             AND look.parameters ? 'looks_for_gone'
                             AND look.state IN ('pending','running','waiting')) AS looking
-           FROM agent_compute_operations o
-           CROSS JOIN LATERAL jsonb_array_elements(o.result->'taken_as_gone')
-               WITH ORDINALITY AS entry
-           WHERE o.result ? 'taken_as_gone' AND o.updated_at>NOW()-INTERVAL '25 hours'
-             AND ($1::text IS NULL OR o.allocation_id=$1)
-           GROUP BY o.allocation_id""",
+           FROM (
+               SELECT DISTINCT ON (o.allocation_id,item.entry->'resource_ref'->>'external_id')
+                      o.allocation_id,item.entry
+               FROM agent_compute_operations o
+               CROSS JOIN LATERAL jsonb_array_elements(o.result->'taken_as_gone')
+                   WITH ORDINALITY AS item(entry,position)
+               WHERE (o.kind IN ('acquire','discard') OR o.parameters ? 'looks_for_gone')
+                 AND o.result ? 'taken_as_gone'
+                 AND ($1::text IS NULL OR o.allocation_id=$1)
+               ORDER BY o.allocation_id,item.entry->'resource_ref'->>'external_id',
+                        (item.entry->>'at')::timestamptz DESC,o.created_at DESC,item.position DESC
+           ) newest
+           WHERE NOT newest.entry ? 'closed'
+           GROUP BY newest.allocation_id""",
         allocation_id,
     )
     return [{**dict(row), "entries": load_json(row["entries"])} for row in rows]

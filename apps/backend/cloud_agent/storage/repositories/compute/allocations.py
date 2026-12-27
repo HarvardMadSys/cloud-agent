@@ -429,6 +429,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.RESOURCE_RELEASE_REQUIRED)
             if allocation.get("autoscaling_owned") and not terminal:
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_ACTIVE)
+            if await load_taken_as_gone(conn, allocation_id):
+                raise StorageConflict(ConflictCode.DELETION_NOT_CONFIRMED)
             await cancel_enroll_tokens(conn, hosts)
             await conn.execute("DELETE FROM agent_runner_hosts WHERE host=ANY($1::text[])", hosts)
             await conn.execute(

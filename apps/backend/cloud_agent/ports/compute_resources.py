@@ -483,9 +483,9 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def taken_as_gone(self, allocation_id: str) -> list[dict[str, Any]]:
-        """What this server's operations of the last day took as gone without proof.
+        """What this server's operations took as gone without proof and still look for.
 
-        One row, or none: ``entries`` is what they recorded, and ``looking`` says whether a look
+        One row, or none: ``entries`` is the newest record of each resource, and ``looking`` says whether a look
         for them has not ended.
         """
         ...

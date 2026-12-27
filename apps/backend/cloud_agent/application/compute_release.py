@@ -10,11 +10,8 @@ from cloud_agent.application.compute_gone import (
     NOT_FOUND_AFTER_DELETE,
     NOT_SHOWN,
     SHOWN_TO,
-    account_of,
-    counts_as_gone,
     gone_observation,
-    never_placed,
-    taken_as_gone,
+    shown_to,
 )
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE
 from cloud_agent.ports.external.compute_provider import (
@@ -301,14 +298,19 @@ class ComputeRelease:
             return observation
         marks: dict[str, Any] = {"release_requested": True, "external_pending": True}
         if observation is not None:
-            marks[SHOWN_TO] = account_of(allocation, ref)
+            marks[SHOWN_TO] = shown_to(allocation, ref)
         await self.steps.checkpoint(operation, "releasing", marks)
         observation = await self.send_delete(
-            provider, operation, allocation, ref
+            provider, operation, allocation, ref, seen=observation is not None
         ) or await self._read(provider, operation, allocation, ref)
         if observation is not None:
             return observation
-        await self.steps.checkpoint(operation, operation["step"], taken_as_gone(operation, ref))
+        if not await self.reconciler.gone.accept(operation, allocation, provider, ref):
+            raise ProviderError(
+                NOT_SHOWN,
+                "The account changed while this server was released, so that the provider does not "
+                "show it is no proof",
+            )
         return gone_observation(ref)
 
     async def send_delete(
@@ -317,20 +319,28 @@ class ComputeRelease:
         operation: dict[str, Any],
         allocation: dict[str, Any],
         ref: ResourceRef,
+        *,
+        seen: bool = True,
     ) -> ResourceObservation | None:
         """Send the DELETE and save its acknowledgement; None if a read has to tell the outcome.
 
         CloudLab rejects it while it removes an experiment that it could not place, so for a
-        server that never had a node a rejection is no refusal.
+        server that never had a node a rejection is no refusal. After any other refusal a 404 does
+        not answer this DELETE, and may mean that the account sees less than before. One exception
+        is a DELETE that did not get through to a server no longer shown before it (not ``seen``):
+        an earlier one may have ended it.
         """
         try:
             receipt = await provider.release(
                 ref, self.reconciler.operation_intent(operation, allocation)
             )
-        except ProviderError as exc:
-            if exc.code != "request_rejected" or not never_placed(operation, allocation, provider):
-                raise
-            return None
+        except (ProviderError, ComputeSecretError) as exc:
+            unplaced = await self.reconciler.gone.never_placed(operation, allocation, provider, ref)
+            if unplaced and getattr(exc, "code", "") == "request_rejected":
+                return None
+            if (seen and not unplaced) or not getattr(exc, "retryable", False):
+                await self.steps.checkpoint(operation, operation["step"], {SHOWN_TO: None})
+            raise
         await self.keep_receipt(operation, ref, receipt)
         return receipt.observation
 
@@ -351,6 +361,8 @@ class ComputeRelease:
             expired = self.reconciler.expired_absence(allocation, exc)
             if expired is not None:
                 return expired
-            if exc.code != NOT_SHOWN or not counts_as_gone(operation, allocation, provider, ref):
+            if exc.code != NOT_SHOWN or not await self.reconciler.gone.counts_as_gone(
+                operation, allocation, provider, ref
+            ):
                 raise
             return None
