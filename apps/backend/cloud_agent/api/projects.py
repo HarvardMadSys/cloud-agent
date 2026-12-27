@@ -226,7 +226,9 @@ async def delete_named_project(
             "A conversation in this project is being forked. Wait for the fork to finish.",
         ) from exc
     await close_released_residencies(
-        project_store.host_pool, outcome.get("released_residencies") or []
+        project_store.host_pool,
+        outcome.get("released_residencies") or [],
+        outcome.get("stopping_turns") or [],
     )
     return NamedProjectDeleteResponse(
         project_id=outcome["project_id"],

@@ -18,12 +18,13 @@ from cloud_agent.domain.projects import (
     normalize_project_name,
 )
 from cloud_agent.ports.projects import ProjectConversationsAction, ProjectRepository
+from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import CANCEL_QUEUED_GOAL_ROUNDS_SQL, PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
+from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import lock_memberships
-from cloud_agent.storage._sql.sandbox_transitions import RELEASE_THREADS_RESIDENCIES_SQL
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -128,9 +129,9 @@ async def _archive_project_threads(
 
 async def _delete_project_threads(
     conn: asyncpg.Connection, *, thread_ids: list[str], user_id: str
-) -> tuple[int, list[dict[str, Any]]]:
+) -> tuple[int, EndedResidencies]:
     if not thread_ids:
-        return 0, []
+        return 0, EndedResidencies()
     locked = await conn.fetch(
         """
         SELECT id, side_chat_of FROM agent_threads
@@ -143,7 +144,7 @@ async def _delete_project_threads(
     )
     all_ids = [str(row["id"]) for row in locked]
     if not all_ids:
-        return 0, []
+        return 0, EndedResidencies()
     forking = await conn.fetchval(
         """
         SELECT EXISTS (
@@ -159,7 +160,6 @@ async def _delete_project_threads(
     )
     if forking:
         raise SelectedSessionForking
-    await lock_memberships(conn, all_ids)
     await conn.execute(
         """
         UPDATE agent_jobs
@@ -180,13 +180,14 @@ async def _delete_project_threads(
     await conn.execute(
         "DELETE FROM agent_job_attachments WHERE thread_id = ANY($1::text[])", all_ids
     )
-    released = await conn.fetch(RELEASE_THREADS_RESIDENCIES_SQL, all_ids)
+    await lock_memberships(conn, all_ids)
+    ended = await end_residencies(conn, all_ids)
     await conn.execute(
         "UPDATE agent_threads SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY($1::text[])",
         all_ids,
     )
     main_count = sum(1 for row in locked if row["side_chat_of"] is None)
-    return main_count, [dict(row) for row in released]
+    return main_count, ended
 
 
 class PostgresProjectRepository(ProjectRepository):
@@ -350,20 +351,21 @@ class PostgresProjectRepository(ProjectRepository):
             )
             main_thread_ids = [str(row["id"]) for row in thread_rows]
             affected_count = 0
-            released: list[dict[str, Any]] = []
+            ended = EndedResidencies()
             if conversations_action == "archive":
                 affected_count = await _archive_project_threads(
                     conn, thread_ids=main_thread_ids, user_id=user_id
                 )
             elif conversations_action == "delete":
-                affected_count, released = await _delete_project_threads(
+                affected_count, ended = await _delete_project_threads(
                     conn, thread_ids=main_thread_ids, user_id=user_id
                 )
         return {
             "project_id": project_id,
             "conversations_action": conversations_action,
             "affected_conversations": affected_count,
-            "released_residencies": released,
+            "released_residencies": ended.released,
+            "stopping_turns": ended.stopping,
         }
 
     @override

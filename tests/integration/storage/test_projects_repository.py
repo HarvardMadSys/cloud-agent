@@ -138,6 +138,50 @@ async def test_named_project_crud_frozen_snapshots_filters_and_fork_on_postgres(
     ]
 
 
+async def test_deleting_a_project_stops_an_admitted_turn_before_releasing_it(
+    job_pool, job_store: Storage
+) -> None:
+    project = await job_store.projects.create_named_project(
+        user_id="user-1",
+        name="Active project",
+        repositories=resolve_project_repositories([("org/api", None), ("org/web", None)]),
+    )
+    job, claim, sandbox = await _reserve_shared_chat(
+        job_store,
+        user_id="user-1",
+        repo=None,
+        project_id=project["id"],
+        thread_repositories=project["repositories"],
+        base_sha=None,
+        fork_helper_version=SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
+    )
+    fence = {
+        "thread_id": job["thread_id"],
+        "attempt_id": claim["attempt_id"],
+        "lease_generation": claim["lease_generation"],
+        "sandbox_generation": sandbox["generation"],
+        "activation_generation": sandbox["activation_generation"],
+    }
+    assert await job_store.sandbox.mark_thread_sandbox_running(
+        **fence, container_id="container-active-project", context_status="new"
+    )
+    assert await job_store.sandbox.admit_thread_sandbox_turn(
+        **fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
+    )
+
+    result = await job_store.projects.delete_named_project(
+        user_id="user-1", project_id=project["id"], conversations_action="delete"
+    )
+
+    assert result["affected_conversations"] == 1
+    assert result["released_residencies"] == []
+    [stopping] = result["stopping_turns"]
+    assert stopping["attempt_id"] == claim["attempt_id"]
+    assert await job_pool.fetchval(
+        "SELECT cancel_requested FROM agent_jobs WHERE id = $1", job["id"]
+    )
+
+
 async def test_fenced_base_recording_fork_copy_schema_invariants_and_erasure(
     job_pool, job_store: Storage
 ) -> None:
