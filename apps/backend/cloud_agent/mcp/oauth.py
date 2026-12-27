@@ -15,6 +15,7 @@ from cloud_agent.mcp.net_policy import (
     EndpointRejected,
     normalize_url,
 )
+from cloud_agent.mcp.transports import TransportError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -27,6 +28,9 @@ OIDC_METADATA_WELL_KNOWN = "/.well-known/openid-configuration"
 
 #: How long a started flow stays resumable, a login with a second factor included.
 FLOW_LIFETIME = timedelta(minutes=15)
+
+#: The answers that say that an address has no document. Any other refusal may pass.
+_NOT_HERE = frozenset({404, 410})
 
 RegistrationKind = Literal["preregistered", "dcr"]
 
@@ -63,6 +67,13 @@ class AuthorizationServerMetadata:
     def allows_public_clients(self) -> bool:
         """Whether a client with no secret may use the token endpoint."""
         return "none" in self.token_endpoint_auth_methods_supported
+
+    def secret_method(self) -> str | None:
+        """How a client with a secret may authenticate, if this platform can do it."""
+        for method in ("client_secret_basic", "client_secret_post"):
+            if method in self.token_endpoint_auth_methods_supported:
+                return method
+        return None
 
 
 def protected_resource_metadata_urls(resource_url: str) -> tuple[str, ...]:
@@ -218,14 +229,7 @@ def choose_registration(
     """Pick a pre-registered client, or else dynamic registration."""
     if preregistered_client_id:
         if preregistered_client_secret:
-            method: str | None = next(
-                (
-                    candidate
-                    for candidate in ("client_secret_basic", "client_secret_post")
-                    if candidate in metadata.token_endpoint_auth_methods_supported
-                ),
-                None,
-            )
+            method = metadata.secret_method()
             if method is None:
                 raise OAuthError(
                     "this authorization server does not support client secret authentication "
@@ -247,13 +251,15 @@ def choose_registration(
             auth_method=method,
         )
     if metadata.registration_endpoint:
-        if not metadata.allows_public_clients():
+        # Many servers list only the methods with a secret, and issue one at registration.
+        method = "none" if metadata.allows_public_clients() else metadata.secret_method()
+        if method is None:
             raise OAuthError(
-                "this server requires a registered client secret and does not allow "
-                "automatic registration. Provide a client id and secret for it.",
-                kind="client_registration_required",
+                "this server registers clients only for a way of signing in that the platform "
+                "does not support.",
+                kind="protocol_incompatible",
             )
-        return ClientIdentity(client_id="", registration="dcr")
+        return ClientIdentity(client_id="", registration="dcr", auth_method=method)
     credentials = "client id" if metadata.allows_public_clients() else "client id and secret"
     raise OAuthError(
         "this server does not support automatic client registration. Provide a "
@@ -267,6 +273,7 @@ def registration_request_body(
     client_name: str,
     redirect_uris: Sequence[str],
     scopes: Sequence[str],
+    auth_method: str,
 ) -> dict[str, Any]:
     """The body for a dynamic client registration request."""
     return {
@@ -274,21 +281,24 @@ def registration_request_body(
         "redirect_uris": list(redirect_uris),
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
-        "token_endpoint_auth_method": "none",
+        "token_endpoint_auth_method": auth_method,
         "scope": " ".join(scopes),
     }
 
 
-def parse_registration_response(payload: Mapping[str, Any]) -> ClientIdentity:
-    """Read a dynamic registration response."""
+def parse_registration_response(payload: Mapping[str, Any], *, asked_for: str) -> ClientIdentity:
+    """Read a dynamic registration response to a request that asked for this method.
+
+    The issuer may choose another one, and names it (RFC 7591 section 3.2.1).
+    """
     client_id = str(payload.get("client_id") or "")
     if not client_id:
         raise OAuthError("the registration response did not contain a client id")
     secret = payload.get("client_secret")
-    method = str(
-        payload.get("token_endpoint_auth_method")
-        or ("none" if not secret else "client_secret_basic")
-    )
+    default = "none"
+    if secret:
+        default = "client_secret_basic" if asked_for == "none" else asked_for
+    method = str(payload.get("token_endpoint_auth_method") or default)
     return ClientIdentity(
         client_id=client_id,
         registration="dcr",
@@ -461,28 +471,64 @@ def same_issuer(left: str, right: str | None) -> bool:
     return right is not None and left.rstrip("/") == right.rstrip("/")
 
 
+async def _resource_metadata(
+    fetch: Callable[..., Awaitable[Mapping[str, Any]]],
+    challenge: Callable[..., Awaitable[str | None]] | None,
+    *,
+    resource_url: str,
+    policy: EgressPolicy,
+) -> tuple[ProtectedResourceMetadata | None, RuntimeError | None, bool]:
+    """What the resource publishes about itself, or the last failure and whether it has nothing.
+
+    It has nothing when each address says so and a refused request names no other one. After any
+    other failure there may be a document that names another authorization server.
+    """
+
+    async def read(url: str) -> ProtectedResourceMetadata:
+        payload = await fetch(url, policy=policy)
+        return parse_protected_resource_metadata(payload, expect=resource_url)
+
+    failure: RuntimeError | None = None
+    absent = True
+    well_known = protected_resource_metadata_urls(resource_url)
+    for candidate in well_known:
+        try:
+            return await read(candidate), None, False
+        except RuntimeError as exc:
+            failure = exc
+            absent = absent and isinstance(exc, TransportError) and exc.status in _NOT_HERE
+    if challenge is None:
+        return None, failure, absent
+    try:
+        named = await challenge(resource_url, policy=policy)
+        if named is None:
+            return None, failure, absent
+        if named not in well_known:
+            return await read(named), None, False
+    except RuntimeError as exc:
+        failure = exc
+    return None, failure, False
+
+
 async def discover_authorization_server(
     fetch: Callable[..., Awaitable[Mapping[str, Any]]],
     *,
     resource_url: str,
     policy: EgressPolicy,
     issuer: str | None = None,
+    challenge: Callable[..., Awaitable[str | None]] | None = None,
 ) -> tuple[ProtectedResourceMetadata | None, AuthorizationServerMetadata]:
     """Find the authorization server that one MCP endpoint names now.
 
     ``issuer`` is the one its last sign-in used: kept while the endpoint still lists it, and used
     when the endpoint's own metadata cannot be read.
-    ``fetch`` reads one metadata document (``transports.fetch_metadata``).
+    ``fetch`` reads one metadata document (``transports.fetch_metadata``), and ``challenge`` asks
+    the endpoint where its own one is (``transports.named_resource_metadata``).
     """
-    resource_metadata: ProtectedResourceMetadata | None = None
-    last_error: Exception | None = None
-    for candidate in protected_resource_metadata_urls(resource_url):
-        try:
-            payload = await fetch(candidate, policy=policy)
-            resource_metadata = parse_protected_resource_metadata(payload, expect=resource_url)
-            break
-        except RuntimeError as exc:
-            last_error = exc
+    last_error: Exception | None
+    resource_metadata, last_error, absent = await _resource_metadata(
+        fetch, challenge, resource_url=resource_url, policy=policy
+    )
     if resource_metadata is not None:
         servers = resource_metadata.authorization_servers
         if not servers:
@@ -491,10 +537,13 @@ async def discover_authorization_server(
             )
         issuer = next((server for server in servers if same_issuer(server, issuer)), servers[0])
     elif issuer is None:
-        raise OAuthError(
-            f"could not find this server's authorization server metadata: {last_error}",
-            kind="protocol_incompatible",
-        )
+        if not absent:
+            raise OAuthError(
+                f"could not find this server's authorization server metadata: {last_error}",
+                kind="protocol_incompatible",
+            )
+        # MCP before 2025-06-18: a server is its own authorization server, at its origin.
+        issuer = normalize_url(resource_url).origin
 
     for candidate in authorization_server_metadata_urls(issuer):
         try:

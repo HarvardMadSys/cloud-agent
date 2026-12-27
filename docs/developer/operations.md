@@ -1390,6 +1390,13 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
+A sign-in looks for the server's resource metadata (RFC 9728) at its well-known
+addresses, then at the address that the server names when it refuses a request
+without a token. A server that has none signs in at its own origin, as MCP
+servers did before the revision 2025-06-18. Where the authorization server
+registers clients, the platform registers one: without a secret if the server
+lists `none`, else with the secret that the server issues.
+
 The platform offers a server none of the optional protocol capabilities:
 elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
 exception is `roots` in the stateless revision (2026-07-28), where a server asks

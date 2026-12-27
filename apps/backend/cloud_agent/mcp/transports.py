@@ -9,10 +9,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpcore
@@ -48,6 +49,7 @@ from cloud_agent.mcp.net_policy import (
 )
 from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.protocol import (
+    INITIALIZE,
     INITIALIZED,
     PING,
     ROOTS_LIST,
@@ -55,6 +57,7 @@ from cloud_agent.mcp.protocol import (
     Handshake,
     discover_server,
     initialize,
+    initialize_params,
     negotiate_version,
     request_headers,
     request_meta,
@@ -70,6 +73,10 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 #: For one answer in a sign-in or a token renewal. Those have a few kilobytes; this much lists about
 #: 5,000 scopes written as addresses.
 MAX_EXCHANGE_BYTES = 256 * 1024
+#: Where the ``WWW-Authenticate`` header of a refusal names the resource metadata (RFC 9728).
+_RESOURCE_METADATA = re.compile(
+    r'\bresource_metadata\s*=\s*(?:"([^"]+)"|([^\s,"]+))', re.IGNORECASE
+)
 #: The longest that ending one session may take.
 SESSION_CLOSE_TIMEOUT_S = 2.0
 
@@ -651,6 +658,7 @@ class Reply:
 
     status: int
     payload: bytes
+    headers: httpx.Headers = field(default_factory=httpx.Headers, compare=False)
 
     def document(self) -> Mapping[str, Any]:
         """The body as a JSON object; an empty body reads as ``{}``.
@@ -710,8 +718,9 @@ async def exchange(
             response = await http.send(request, stream=True)
             if not read_refusal and response.status_code >= 400:
                 await response.aclose()
-                return Reply(response.status_code, b"")
-            return Reply(response.status_code, await read_bounded(response, MAX_EXCHANGE_BYTES))
+                return Reply(response.status_code, b"", response.headers)
+            payload = await read_bounded(response, MAX_EXCHANGE_BYTES)
+            return Reply(response.status_code, payload, response.headers)
     except TimeoutError as exc:
         raise httpx.ReadTimeout("the exchange passed its deadline", request=request) from exc
     finally:
@@ -898,3 +907,42 @@ async def fetch_metadata(
         return reply.document()
     except ValueError as exc:
         raise TransportError(f"that metadata document {exc}") from exc
+
+
+async def named_resource_metadata(
+    url: str, *, policy: EgressPolicy, client: httpx.AsyncClient | None = None
+) -> str | None:
+    """Where an MCP endpoint says its resource metadata is when it refuses a request (RFC 9728).
+
+    The request is the first one of a client with no token. ``None`` when the server refuses it and
+    names nothing, or serves it. Raises :class:`TransportError` on any other answer, or none.
+    """
+    endpoint = await guard_target(url, policy)
+    try:
+        reply = await exchange(
+            endpoint,
+            "POST",
+            timeout=httpx.Timeout(number_setting("mcp_metadata_timeout_s")),
+            headers={"accept": "application/json, text/event-stream", **IDENTITY_ENCODING_HEADERS},
+            json_body={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": INITIALIZE,
+                "params": initialize_params(),
+            },
+            read_refusal=False,
+            client=client,
+        )
+    except httpx.HTTPError as exc:
+        raise TransportError(
+            f"{endpoint.origin} could not be reached: {network_failure(exc)}"
+        ) from exc
+    if reply.status < 300:
+        return None
+    if reply.status != 401:
+        raise TransportError(
+            f"{endpoint.origin} answered {reply.status} to a request without a token",
+            status=reply.status,
+        )
+    named = _RESOURCE_METADATA.search(", ".join(reply.headers.get_list("www-authenticate")))
+    return (named[1] or named[2]) if named else None

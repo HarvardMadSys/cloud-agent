@@ -337,15 +337,39 @@ class TestRegistration:
         identity = oauth.choose_registration(metadata)
         assert identity.registration == "dcr"
 
-    async def test_a_server_wanting_a_secret_asks_the_user_instead(self) -> None:
-        """Rather than registering a client that cannot authenticate."""
+    async def test_a_client_is_registered_with_a_secret_where_none_is_not_listed(self) -> None:
+        """The issuer hands out the secret, so nobody has to supply one."""
         metadata = self._metadata(
             registration_endpoint=f"{_ISSUER}/register",
-            token_endpoint_auth_methods_supported=["client_secret_basic"],
+            token_endpoint_auth_methods_supported=["private_key_jwt", "client_secret_post"],
         )
-        with pytest.raises(oauth.OAuthError) as raised:
+        identity = oauth.choose_registration(metadata)
+        assert (identity.registration, identity.auth_method) == ("dcr", "client_secret_post")
+
+    async def test_a_server_that_takes_only_signed_clients_is_refused(self) -> None:
+        """A client registered there could not authenticate, nor could one a person supplies."""
+        metadata = self._metadata(
+            registration_endpoint=f"{_ISSUER}/register",
+            token_endpoint_auth_methods_supported=["private_key_jwt"],
+        )
+        with pytest.raises(oauth.OAuthError, match="does not support") as raised:
             oauth.choose_registration(metadata)
-        assert raised.value.kind == "client_registration_required"
+        assert raised.value.kind == "protocol_incompatible"
+
+    @pytest.mark.parametrize(
+        ("asked_for", "secret", "used"),
+        [
+            ("client_secret_post", "s", "client_secret_post"),
+            ("none", "s", "client_secret_basic"),
+            ("none", None, "none"),
+        ],
+    )
+    def test_a_registration_that_names_no_method_keeps_to_what_was_asked(
+        self, asked_for: str, secret: str | None, used: str
+    ) -> None:
+        payload = {"client_id": "c", "client_secret": secret}
+        client = oauth.parse_registration_response(payload, asked_for=asked_for)
+        assert client.auth_method == used
 
     @pytest.mark.parametrize("method", ["client_secret_basic"])
     def test_a_preregistered_confidential_client_needs_its_secret(self, method: str) -> None:
@@ -422,7 +446,7 @@ class TestRegistration:
     def test_a_registration_response_without_a_client_id_is_refused(self) -> None:
         """There is nothing to authorize as, so the flow cannot start."""
         with pytest.raises(oauth.OAuthError):
-            oauth.parse_registration_response({"client_secret": "s"})
+            oauth.parse_registration_response({"client_secret": "s"}, asked_for="none")
 
 
 class TestTokenResponses:
