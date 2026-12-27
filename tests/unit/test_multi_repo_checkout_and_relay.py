@@ -39,9 +39,10 @@ from cloud_agent_host.runtimes.base import MessagesBaseUrl
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
+    CheckoutTooLarge,
     GitSourcePrefetch,
+    RepositoryNotFetched,
     SourceRequest,
-    WorktreeError,
 )
 from cloud_agent_shared.git.branches import branch_name_for
 
@@ -372,14 +373,46 @@ def test_multi_repo_prefetch_checkout_archive_and_cumulative_byte_ceiling(
     first_repo_bytes = sum(
         p.lstat().st_size for p in (unpack_dir / "org-a__api").rglob("*") if not p.is_dir()
     )
+    tight = (first_repo_bytes + 512) / (1 << 20)
     tight_prefetch = GitSourcePrefetch(
         request, uid=1000, gid=1000, max_bytes=first_repo_bytes + 512
     )
     try:
-        with pytest.raises(WorktreeError):
+        with pytest.raises(
+            CheckoutTooLarge,
+            match=rf"exceeds this host's {tight:g} MiB retained import size limit, .*org-b/api",
+        ):
             tight_prefetch.import_into(_ImportReceiver(), None)  # type: ignore[arg-type]
     finally:
         tight_prefetch.discard()
+
+
+def test_a_project_with_an_empty_repository_says_which_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _create_bare_origin(tmp_path, "org-a/api", {"README.md": b"api service\n"})
+    _git("init", "--bare", str(tmp_path / "origins" / "org-a" / "new.git"), cwd=tmp_path)
+    monkeypatch.setattr(
+        source_preparation,
+        "repo_clone_base_url",
+        lambda **_kw: f"file://{tmp_path / 'origins'}",
+    )
+    request = SourceRequest(
+        repo=None,
+        base_sha=None,
+        thread_id="athr_proj_01",
+        repositories=(
+            ClaimedRepository(repo="org-a/api", mount_path="api"),
+            ClaimedRepository(repo="org-a/new", mount_path="new"),
+        ),
+    )
+
+    prefetch = GitSourcePrefetch(request, uid=1000, gid=1000, max_bytes=10 * 1024 * 1024)
+    try:
+        with pytest.raises(RepositoryNotFetched, match=r"org-a/new@HEAD: .* has no commit yet"):
+            prefetch.import_into(None, None)  # type: ignore[arg-type]
+    finally:
+        prefetch.discard()
 
 
 def test_workspace_manifest_claude_env_claimed_job_and_platform_instructions(
