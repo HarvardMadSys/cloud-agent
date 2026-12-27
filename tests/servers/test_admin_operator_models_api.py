@@ -686,9 +686,9 @@ async def test_refreshing_follows_the_listing_and_verifies_only_what_it_added(ad
 async def test_every_read_of_the_listing_keeps_each_models_context_size(admin) -> None:
     admin.listing = [
         ListedModel("model-1", _PRICING, 200_000),
-        # Listed without prices, or with a size that is none.
-        ListedModel("model-2", None, "131072"),
-        ListedModel("model-3", _PRICING, "large"),
+        # Listed without prices, or without a size.
+        ListedModel("model-2", None, 131_072),
+        ListedModel("model-3", _PRICING),
     ]
     view = (await admin.create()).json()
     assert admin.repository.context_lengths == {

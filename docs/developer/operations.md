@@ -4216,6 +4216,12 @@ accepted risks.
   is refused (`effort_unknown`, `effort_unsupported` or
   `effort_level_unsupported`); see
   [reasoning levels](local-accounts.md#reasoning-levels).
+- **The context size** of each model is read at the same times, from the same
+  `GET <Base URL>/models` answer: `context_length`, `context_window`,
+  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  effect at the chat's next message, which starts the agent's process again and
+  resumes the conversation. When the provider lists none, as OpenAI's own listing
+  does, Codex assumes 272,000 tokens for a model it does not know.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -4863,13 +4869,16 @@ not converted: its prices are read as far too low. A price above zero too small
 to keep (under half a millionth of a dollar) counts as not listed, and while
 either price of a model is above zero and under $0.001, owners are shown neither.
 A model's context size is the
-listing's `context_length`, a positive whole number of tokens; anything else is
+listing's `context_length`, `context_window`, `max_model_len` or
+`max_context_length`, a positive whole number of tokens; anything else is
 kept as none. A connection saved before context sizes were kept has none until
 its listing is read again, by **Read models again** or by saving a new key or
-Base URL. Pi is told this size and compacts by it, from 40,000 tokens up; for
-every other model it assumes 128,000 tokens. A model ID can come from at most
-one provided connection, and an owner's own enabled connection offering the same
-model takes precedence for that owner.
+Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
+tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
+not know. A larger size changes nothing in Codex, which keeps the windows it has
+for its own models. Without a size, Pi assumes 128,000 tokens. A model ID can
+come from at most one provided connection, and an owner's own enabled connection
+offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under

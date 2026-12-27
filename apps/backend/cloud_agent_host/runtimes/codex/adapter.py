@@ -216,6 +216,13 @@ class CodexRuntime(AgentRuntime):
     #: releases and not all.
     REQUEST_MAX_RETRIES = 6
 
+    #: The window Codex takes for a model it does not know, of which it uses 95%. It also starts
+    #: from this size, or a larger one, for each model it knows.
+    ASSUMED_CONTEXT_WINDOW = 272_000
+    #: Codex's own instructions and tools take about 11,000 tokens. Told a window not far above
+    #: that, it would compact at every message.
+    MIN_CONTEXT_WINDOW = 16_000
+
     def __init__(self) -> None:
         """Remember the native thread locator the app-server announces."""
         self.session_id: str | None = None
@@ -339,6 +346,18 @@ class CodexRuntime(AgentRuntime):
                 f"{startup}, tool_timeout_sec = 1560 }}"
             )
         return ["-c", "mcp_servers = { " + ", ".join(entries) + " }"]
+
+    def context_config(self, length: int | None) -> dict[str, int]:
+        """The thread settings that make Codex compact before ``length`` tokens are full.
+
+        Codex compacts by the window it assumes, never because a provider refused a request, so
+        a chat on a smaller model would fail for good once it is full. A size from the assumed
+        one up is left out: it changes nothing for a model Codex does not know, and would raise
+        the window Codex chose for one it does.
+        """
+        if length is None or not self.MIN_CONTEXT_WINDOW <= length < self.ASSUMED_CONTEXT_WINDOW:
+            return {}
+        return {"model_context_window": length}
 
     def effort_args(self, effort: str | None) -> list[str]:
         """Express effort as a ``-c model_reasoning_effort`` override."""

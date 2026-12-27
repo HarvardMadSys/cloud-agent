@@ -53,6 +53,7 @@ from cloud_agent.application.model_connection_stream import (
 )
 from cloud_agent.application.model_sign_in_secret import add_secret
 from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
+from cloud_agent.domain.operator_models import entry_context_length
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.net_policy import (
@@ -1031,8 +1032,7 @@ class ListedModel:
 
     id: str
     pricing: dict[str, Any] | None = None
-    #: As listed, unread.
-    context_length: Any = None
+    context_length: int | None = None
 
 
 async def discover_listing(
@@ -1090,7 +1090,7 @@ def _listed_entries(body: bytes) -> list[ListedModel]:
             entries[model] = ListedModel(
                 model,
                 pricing if isinstance(pricing, dict) else None,
-                entry.get("context_length"),
+                entry_context_length(entry),
             )
     return list(entries.values())
 

@@ -39,6 +39,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionUnusable,
     is_connection_id,
     require_usable,
+    stored_context_length,
 )
 from cloud_agent.domain.operator_models import OPERATOR_CONNECTION_KEY_DOMAIN
 from cloud_agent.logging_utils import get_logger
@@ -51,7 +52,7 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.runtime_catalog import PI
+from cloud_agent_shared.runtime_catalog import CODEX, PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -341,6 +342,24 @@ def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refuse
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
 
 
+#: The CLIs that compact a chat by the size they are told, and assume one for a model they do
+#: not know: 128,000 tokens in pi and 272,000 in Codex.
+_TOLD_CONTEXT_LENGTH = frozenset({PI.name, CODEX.name})
+
+
+async def _context_length(
+    connections: ModelConnectionRepository, claim: Mapping[str, Any], connection_id: str
+) -> int | None:
+    """The context size in tokens the provider lists for the claimed turn's model, if any."""
+    model = str(claim["model"])
+    if is_operator_connection_id(connection_id):
+        return await connections.operator_context_length(connection_id=connection_id, model=model)
+    row = await connections.get_model_connection(
+        user_id=str(claim["user_id"]), connection_id=connection_id
+    )
+    return None if row is None else stored_context_length(row, model)
+
+
 async def claim_model_connection(
     store: _ClaimStorage, claim: Mapping[str, Any], capabilities: Sequence[str]
 ) -> ModelConnectionAccess:
@@ -362,13 +381,10 @@ async def claim_model_connection(
             raise waiting
         if (
             MODEL_CONTEXT_CAPABILITY in capabilities
-            and claim["runtime"] == PI.name
-            and is_operator_connection_id(access.connection_id)
+            and claim["runtime"] in _TOLD_CONTEXT_LENGTH
+            and not access.subscription
         ):
-            # pi compacts by the size it is told, and takes 128,000 tokens for any other model.
-            length = await store.model_connections.operator_context_length(
-                connection_id=access.connection_id, model=str(claim["model"])
-            )
+            length = await _context_length(store.model_connections, claim, access.connection_id)
             return access.model_copy(update={"context_length": length})
         return access
     except CredentialCipherError:
