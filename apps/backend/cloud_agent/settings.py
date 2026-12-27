@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import secrets
 import threading
 from typing import TYPE_CHECKING, Any
@@ -46,6 +47,12 @@ class SettingsEncryptionError(Exception):
 
 #: The operator's alert webhook, which the settings API checks before saving it.
 ALERT_WEBHOOK_SETTING = "alert_webhook_url"
+
+#: Extensions, publishers or ``*``, separated by commas.
+_VSCODE_EXTENSION = r"\s*(?:\*|[a-zA-Z0-9][\w-]*(?:\.[a-zA-Z0-9][\w-]*)?)\s*"
+_VSCODE_EXTENSIONS = re.compile(
+    rf"\s*|{_VSCODE_EXTENSION}(?:,{_VSCODE_EXTENSION})*", re.ASCII
+)
 
 #: What the application is called when ``site.app_name`` is empty.
 DEFAULT_APPLICATION_NAME = "Cloud Agent"
@@ -262,6 +269,20 @@ SETTINGS: tuple[Setting, ...] = (
             "to them and its terminals."
         ),
         guide="operations.md#vs-code-in-the-browser",
+    ),
+    Setting(
+        "vscode_extensions",
+        "VS Code extensions",
+        "Appearance",
+        "",
+        check=lambda value: bool(_VSCODE_EXTENSIONS.fullmatch(value)),
+        hint="Use publisher.name, publisher or *, separated by commas.",
+        description=(
+            "What owners may install from Open VSX in VS Code: publisher.name, publisher or * for "
+            "any. Comma-separated; empty allows none. An extension can read and change the chat's "
+            "workspace."
+        ),
+        guide="operations.md#extensions",
     ),
     Setting(
         "compute.cloudlab_api_url",

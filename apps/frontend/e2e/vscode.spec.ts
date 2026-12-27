@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { serveRegistry } from './extensionRegistry';
 import { configure, noUnknownCalls, state } from './fixture';
 import { expect, test } from './network-change';
 import { openFiles } from './workspaceFiles';
@@ -10,10 +11,11 @@ test.afterEach(noUnknownCalls);
 
 test.setTimeout(90_000);
 
-async function offer(page: Page) {
+async function offer(page: Page, extensions: string[] = []) {
   await page.route('**/api/v1/agent/config', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), vscode_enabled: true } });
+    const offered = { vscode_enabled: true, vscode_extensions: extensions };
+    await route.fulfill({ response, json: { ...(await response.json()), ...offered } });
   });
 }
 
@@ -142,4 +144,79 @@ test('opens the chat’s terminal and ends it with the page', async ({ page, req
   await page.unrouteAll();
   await page.goto('about:blank');
   await expect.poll(terminals).toEqual([]);
+});
+
+/** An extension that tries every way to the owner's session, and writes down what it got. */
+const PROBE = `
+const vscode = require('vscode');
+exports.activate = async () => {
+  const app = 'APP';
+  const tries = {
+    origin: async () => self.origin,
+    request: async () => (await fetch(app + '/api/v1/agent/config', { credentials: 'include' })).status,
+    file: async () => String(await vscode.workspace.fs.readFile(vscode.Uri.parse(app + '/api/v1/agent/config'))),
+    command: () => vscode.commands.executeCommand('_workbench.fetchJSON', '/api/v1/agent/config', 'GET'),
+    workspace: async () => String(await vscode.workspace.fs.readFile(
+      vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'))),
+  };
+  const got = {};
+  for (const [name, attempt] of Object.entries(tries)) {
+    got[name] = await attempt().then(String, () => 'refused');
+  }
+  const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'probe.json');
+  await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(JSON.stringify(got)));
+};`;
+
+const extensionsView = (page: Page) =>
+  page.getByRole('tab', { name: /^Extensions/ }).getByRole('button');
+
+test('installs an allowed extension, keeps it, and gives it the workspace but not the session', async ({
+  page,
+  baseURL,
+}, info) => {
+  const files = new Map([
+    ['README.md', '# Demo'],
+    ['probe.json', ''],
+  ]);
+  await offer(page, ['acme']);
+  await serve(page, files);
+  await serveRegistry(page, PROBE.replace('APP', baseURL!));
+  await page.goto('/vscode/source');
+
+  await extensionsView(page).click();
+  await page.getByRole('textbox', { name: /Search Extensions/ }).fill('probe');
+  const found = page.getByRole('listitem').filter({ hasText: 'Says what it can reach' });
+  await found.getByRole('button', { name: 'Install', exact: true }).click();
+  await page.getByRole('button', { name: /Trust Publisher/ }).click();
+
+  const reached = {
+    origin: 'null',
+    request: 'refused',
+    file: 'refused',
+    command: 'refused',
+    workspace: '# Demo',
+  };
+  const written = () => JSON.parse(files.get('probe.json') || 'null');
+  await expect.poll(written, { timeout: 30_000 }).toEqual(reached);
+  await page.screenshot({ path: info.outputPath('extension.png') });
+
+  files.set('probe.json', '');
+  await page.reload();
+  await expect.poll(written, { timeout: 30_000 }).toEqual(reached);
+
+  // The administrator takes it off the list.
+  files.set('probe.json', '');
+  await offer(page, ['other']);
+  await page.reload();
+  await extensionsView(page).click();
+  await expect(page.getByText('Probe', { exact: true })).toBeVisible();
+  expect(files.get('probe.json')).toBe('');
+});
+
+test('has no extensions until an administrator allows some', async ({ page }) => {
+  await offer(page);
+  await serve(page, new Map([['README.md', '# Demo']]));
+  await page.goto('/vscode/source');
+  await expect(page.getByRole('treeitem', { name: 'README.md' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Extensions/ })).toHaveCount(0);
 });

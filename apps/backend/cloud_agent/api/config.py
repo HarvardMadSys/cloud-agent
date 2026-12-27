@@ -35,7 +35,7 @@ from cloud_agent.schemas.config import (
     SubscriptionModelSource,
 )
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
-from cloud_agent.settings import boolean_setting
+from cloud_agent.settings import boolean_setting, text_setting
 from cloud_agent.source_control.entitlement import repos_for_user
 from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
@@ -200,6 +200,9 @@ async def get_agent_config(
         mcp_runtimes=runtimes_supporting_mcp(),
         weather_enabled=weather_enabled(),
         vscode_enabled=boolean_setting("vscode_enabled"),
+        vscode_extensions=[
+            name.strip() for name in text_setting("vscode_extensions").split(",") if name.strip()
+        ],
         github_connected=github_connected,
         # Never the App's own install URL: it carries no state bound to this user.
         github_install_url="/settings/integrations" if github.credentials is not None else None,

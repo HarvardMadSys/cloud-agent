@@ -843,6 +843,8 @@ export interface ApiSchemas {
     subscription_sources?: ApiSchemas['SubscriptionModelSource'][];
     /** Whether the web app offers to open a workspace in VS Code. */
     vscode_enabled?: boolean;
+    /** The VS Code extensions an owner may install: `publisher.name`, `publisher` or `*`. */
+    vscode_extensions?: string[];
     /** Whether `GET /v1/agent/weather` may have weather for the mascot to show. */
     weather_enabled?: boolean;
   };

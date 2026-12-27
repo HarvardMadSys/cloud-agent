@@ -9,6 +9,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'vscode.failed': '请重新加载页面再试。',
   'vscode.unsupported': '请在终端中新建文件夹，以及移动、重命名或删除文件。',
   'vscode.textOnly': '这里只能保存 UTF-8 文本。',
+  'vscode.notAllowed': '此部署的管理员尚未允许该扩展。',
   'workspaceFiles.download': '下载文件',
   'workspaceFiles.pathLabel': '相对于仓库根目录的文件或文件夹路径',
   'workspaceFiles.pathPlaceholder': '输入路径以打开文件或文件夹…',

@@ -9,6 +9,7 @@ export const taskPageEn = english({
   'vscode.failed': 'Reload the page to try again.',
   'vscode.unsupported': 'Use the terminal to add folders and to move, rename or delete files.',
   'vscode.textOnly': 'Only UTF-8 text can be saved here.',
+  'vscode.notAllowed': 'An administrator of this deployment has not allowed this extension.',
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',

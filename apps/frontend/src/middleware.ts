@@ -4,8 +4,10 @@ import {
   bootScriptHash,
   contentSecurityPolicy,
   createNonce,
+  EXTENSION_HOST_PATH,
+  extensionHostPolicy,
   formActionFor,
-  runsWebAssembly,
+  isVsCode,
 } from '@/config/contentSecurityPolicy';
 
 /**
@@ -18,13 +20,17 @@ import {
  * sent cannot choose the nonce. `contentSecurityPolicy.ts` explains the policy.
  */
 export async function middleware(request: NextRequest) {
-  const policy = contentSecurityPolicy({
-    nonce: createNonce(),
-    bootScriptHash: await bootScriptHash(),
-    development: process.env.NODE_ENV === 'development',
-    webAssembly: runsWebAssembly(request.nextUrl.pathname),
-    formTargets: formActionFor(request.nextUrl.pathname),
-  });
+  const { pathname } = request.nextUrl;
+  const policy =
+    pathname === EXTENSION_HOST_PATH
+      ? extensionHostPolicy()
+      : contentSecurityPolicy({
+          nonce: createNonce(),
+          bootScriptHash: await bootScriptHash(),
+          development: process.env.NODE_ENV === 'development',
+          vsCode: isVsCode(pathname),
+          formTargets: formActionFor(pathname),
+        });
   const headers = new Headers(request.headers);
   headers.set('content-security-policy', policy);
   const response = NextResponse.next({ request: { headers } });

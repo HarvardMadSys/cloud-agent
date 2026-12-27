@@ -158,3 +158,12 @@ async def test_vs_code_is_offered_only_once_an_administrator_turns_it_on(monkeyp
     assert (await _config(lambda user: []))["vscode_enabled"] is False
     adopt_settings(monkeypatch, {"vscode_enabled": True})
     assert (await _config(lambda user: []))["vscode_enabled"] is True
+
+
+async def test_vs_code_extensions_are_the_administrators_list(monkeypatch) -> None:
+    assert (await _config(lambda user: []))["vscode_extensions"] == []
+    adopt_settings(monkeypatch, {"vscode_extensions": "vscodevim.vim, dracula-theme"})
+    assert (await _config(lambda user: []))["vscode_extensions"] == [
+        "vscodevim.vim",
+        "dracula-theme",
+    ]
