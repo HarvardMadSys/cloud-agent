@@ -3105,9 +3105,13 @@ msgstr ""
 
 #: ../developer/operations.md:1393
 msgid ""
-"Of the optional protocol capabilities, the platform answers only `roots`:"
-" not elicitation, sampling, resource subscriptions, tasks or MCP Apps."
-msgstr "在可选的协议能力中，平台只响应 `roots`，不响应 elicitation、sampling、资源订阅、tasks 或 MCP Apps。"
+"The platform offers a server none of the optional protocol capabilities: "
+"elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one"
+" exception is `roots` in the stateless revision (2026-07-28), where a "
+"server asks in its reply to a request. It gets an empty list."
+msgstr ""
+"平台不向服务器提供任何可选的协议能力：elicitation、sampling、资源订阅、tasks 或 MCP "
+"Apps。唯一的例外是无状态版本（2026-07-28）中的 `roots`：在该版本中，服务器在对请求的回复里提出询问，并得到一个空列表。"
 
 #: ../developer/operations.md:1396
 #, python-brace-format

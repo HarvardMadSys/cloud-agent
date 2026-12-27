@@ -85,7 +85,8 @@ def request_meta(version: str) -> dict[str, Any]:
     return {
         META_PROTOCOL_VERSION: version,
         META_CLIENT_INFO: {"name": "hybridinference-cloud-agent", "version": "1"},
-        META_CLIENT_CAPABILITIES: client_capabilities(),
+        # A server asks in its reply to a request, which is where the answer is read.
+        META_CLIENT_CAPABILITIES: {"roots": {"listChanged": False}},
     }
 
 
@@ -222,13 +223,6 @@ class ProtocolTransport(Protocol):
         ...
 
 
-def client_capabilities() -> dict[str, Any]:
-    """What this platform declares it can do: only what a handler exists for."""
-    return {
-        "roots": {"listChanged": False},
-    }
-
-
 def negotiate_version(server_supported: Iterable[str]) -> str:
     """Choose the newest revision both sides implement, or refuse."""
     offered = {str(version) for version in server_supported if version}
@@ -269,7 +263,9 @@ async def initialize(transport: ProtocolTransport) -> Handshake:
         INITIALIZE,
         {
             "protocolVersion": PREFERRED_PROTOCOL_VERSION,
-            "capabilities": client_capabilities(),
+            # None. A server asks for the roots it was offered on a stream of its own, which the
+            # platform does not open, and then may keep every call waiting for the answer.
+            "capabilities": {},
             "clientInfo": {"name": "hybridinference-cloud-agent", "version": "1"},
         },
     )
