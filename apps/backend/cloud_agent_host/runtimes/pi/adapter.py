@@ -167,6 +167,14 @@ class PiRuntime(AgentRuntime):
     def overdue_previews(self) -> list[dict[str, Any]]:
         return self._preview.overdue()
 
+    @override
+    def start_turn(self) -> None:
+        # A turn stopped in the wait before a retry, or whose run ended without a word, has no
+        # last ``agent_end``.
+        self._preview.clear()
+        self._blocks = []
+        self._blocks_held.clear()
+
     def parse_events(self, line: str) -> list[NormalizedEvent]:
         """Every event one line stands for, in order.
 

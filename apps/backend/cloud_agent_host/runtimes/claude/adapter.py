@@ -384,6 +384,12 @@ class ClaudeCodeRuntime(AgentRuntime):
     def overdue_previews(self) -> list[dict[str, Any]]:
         return self._preview.overdue()
 
+    @override
+    def start_turn(self) -> None:
+        # The answer to a Stop can end a turn ahead of the ``result`` of what it was writing.
+        self._preview.clear()
+        self._message_id = self._text_block = self._block_started = None
+
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Normalize one stream-json line."""
         line = line.strip()
