@@ -301,6 +301,144 @@ def test_a_given_up_upload_is_retried_whole_within_its_budget(monkeypatch):
     assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S
 
 
+_LEASE_S = 120.0
+
+
+class _Outage:
+    """A control plane that is away for a while, on the test's clock, and notes each try."""
+
+    def __init__(self, clock: SimpleNamespace, *, until: float, renews: bool = False) -> None:
+        self.clock = clock
+        self.until = until
+        self.renews = renews
+        self.tries: list[tuple[float, float]] = []
+
+    def __call__(self, request: httpx.Request) -> int | None:
+        renewal = request.url.path.endswith("heartbeat")
+        if not renewal:
+            self.tries.append((self.clock.now, request.extensions["timeout"]["read"]))
+        if self.clock.now >= self.until or (renewal and self.renews):
+            return None
+        if self.renews:
+            return 503
+        raise httpx.ConnectError("refused", request=request)
+
+
+@pytest.mark.parametrize("away", [30.0, 75.0, 110.0])
+def test_events_outlast_a_control_plane_that_is_away_for_less_than_the_lease(monkeypatch, away):
+    clock = _virtual_clock(monkeypatch)
+    outage = _Outage(clock, until=0.0)
+    plane = _Plane(outage)
+    control = _control(plane)
+    try:
+        control.heartbeat(_LEASE_S)
+        outage.until = away
+        control.append_event(_event(0))
+        control.append_event(_event(1))
+        control.flush()
+        assert control.lease_lost is False
+    finally:
+        control.close()
+
+    assert away <= clock.now <= away + control_plane_client._RETRY_MAX_DELAY_S
+    assert plane.uploads()[-1] == [1, 2]
+
+
+def test_events_are_given_up_on_as_a_lost_lease_when_it_runs_out(monkeypatch):
+    """The turn has to stop with its lease: no try and no pause goes on past its end."""
+    clock = _virtual_clock(monkeypatch)
+    outage = _Outage(clock, until=0.0)
+    control = _control(_Plane(outage))
+    try:
+        control.heartbeat(_LEASE_S)
+        outage.until = float("inf")
+        clock.now = 25.0
+        with pytest.raises(LeaseLost):
+            control.append_event(_event(0))
+            control.flush()
+        assert control.lease_lost is True
+        assert clock.now == _LEASE_S
+        with pytest.raises(LeaseLost):
+            control.append_event(_event(1))
+    finally:
+        control.close()
+
+    assert all(
+        at + timeout <= _LEASE_S + control_plane_client._EVENT_LAST_TRY_S
+        for at, timeout in outage.tries
+    )
+
+
+def test_a_renewal_while_events_are_refused_moves_the_end_of_their_lease(monkeypatch):
+    clock = _virtual_clock(monkeypatch)
+    outage = _Outage(clock, until=0.0)
+    plane = _Plane(outage)
+    control = _control(plane)
+    sleep = control_plane_client.time.sleep
+    renewed: list[float] = []
+
+    def renew_once(seconds: float) -> None:
+        sleep(seconds)
+        if clock.now >= 30.0 and not renewed:
+            renewed.append(clock.now)
+            control.heartbeat(40.0)
+
+    monkeypatch.setattr(control_plane_client.time, "sleep", renew_once)
+    try:
+        control.heartbeat(40.0)
+        clock.now = 20.0
+        outage.until, outage.renews = 45.0, True
+        control.append_event(_event(0))
+        control.flush()
+    finally:
+        control.close()
+
+    assert renewed and renewed[0] < 40.0 < 45.0 <= clock.now
+    assert plane.uploads()[-1] == [1]
+
+
+def test_events_refused_under_a_renewed_lease_end_the_turn_after_one_lease(monkeypatch):
+    """The upload after that, of the turn's own error, does not take a whole lease again."""
+    clock = _virtual_clock(monkeypatch)
+    outage = _Outage(clock, until=0.0, renews=True)
+    control = _control(_Plane(outage))
+    sleep = control_plane_client.time.sleep
+
+    def renewed(seconds: float) -> None:
+        sleep(seconds)
+        control.heartbeat(_LEASE_S)
+
+    monkeypatch.setattr(control_plane_client.time, "sleep", renewed)
+    try:
+        control.heartbeat(_LEASE_S)
+        outage.until = float("inf")
+        control.append_event(_event(0))
+        with pytest.raises(httpx.HTTPStatusError):
+            control.flush()
+        first = clock.now
+        control.append_event(_event(1, "error"))
+        with pytest.raises(httpx.HTTPStatusError):
+            control.flush()
+        assert control.lease_lost is False
+        second = clock.now - first
+
+        outage.until = clock.now
+        control.append_event(_event(2))
+        control.flush()
+        outage.until = float("inf")
+        third = clock.now
+        control.append_event(_event(3))
+        with pytest.raises(httpx.HTTPStatusError):
+            control.flush()
+    finally:
+        control.close()
+
+    budget = control_plane_client._EVENT_RETRY_BUDGET_S
+    assert budget < first <= _LEASE_S
+    assert second <= budget
+    assert clock.now - third > budget, "a stored upload gives the next one the whole lease again"
+
+
 def test_finish_stores_the_turns_events_and_preview_tails_before_it_ends():
     """The error a failing turn reported precedes its end, and a held-back tail is not lost."""
     plane = _Plane()

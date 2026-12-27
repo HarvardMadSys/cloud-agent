@@ -403,7 +403,7 @@ def test_event_upload_retries_only_what_a_replay_can_fix(monkeypatch, answers, o
 
 
 def test_event_upload_gives_up_inside_its_budget(monkeypatch):
-    """A control plane that never answers ends the turn before the lease would."""
+    """Before a renewal has told the lease, an upload has a time of its own."""
     clock = _virtual_clock(monkeypatch)
     tries: list[float] = []
 

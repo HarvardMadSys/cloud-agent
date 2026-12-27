@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 03:22+0000\n"
+"POT-Creation-Date: 2026-12-27 15:47+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -158,11 +158,11 @@ msgstr ""
 "所以租约必须长于一个心跳间隔加一次请求超时（40 秒）：**Turn lease** 设置最少为 41 秒，超出其范围的 "
 "`AGENT_LEASE_TTL` 会被忽略，改用默认值。取消不会停止续租；runner 释放或排空轮次期间，租约仍然保持。"
 
-#: ../developer/runner-lease-troubleshooting.md:39
+#: ../developer/runner-lease-troubleshooting.md:40
 msgid "Diagnose from positive evidence"
 msgstr "凭确切的证据下结论"
 
-#: ../developer/runner-lease-troubleshooting.md:41
+#: ../developer/runner-lease-troubleshooting.md:42
 msgid ""
 "Tell a renewal timeout apart from an execution timeout, a cancellation or"
 " the agent exiting. `lease_expired` proves only that the database saw no "
@@ -301,7 +301,7 @@ msgstr ""
 "再次发出的沙箱请求以 HTTP 503 失败（连不上 Sandbox Manager，或请求在那里失败）：任务 "
 "ID、状态码，以及距第一次请求过了多少秒。这一轮会回到队列，和它之前那次冲突本来的结果一样。"
 
-#: ../developer/runner-lease-troubleshooting.md:57
+#: ../developer/runner-lease-troubleshooting.md:60
 msgid ""
 "They carry no request URLs, tokens, response bodies or exception "
 "messages, and the exception class and status are logged once per outage. "
@@ -313,7 +313,7 @@ msgstr ""
 "`lease_owner`、`lease_expires_at` 和事件时间戳对照。请在容器之外收集 runner "
 "和控制平面的日志：替换容器可能会删除它的 Docker 日志。"
 
-#: ../developer/runner-lease-troubleshooting.md:63
+#: ../developer/runner-lease-troubleshooting.md:66
 msgid ""
 "An `attempt_superseded` event does not mean another attempt ran. A "
 "retained session can become lost without a replacement, for example when "
@@ -323,18 +323,18 @@ msgstr ""
 "`attempt_superseded` 事件并不表示另一个 attempt "
 "运行过。保留会话可能在没有替代者的情况下丢失，例如准备阶段激活的归属不确定时。只有另一个 attempt 的事件确实存在时，界面才会显示它。"
 
-#: ../developer/runner-lease-troubleshooting.md:68
+#: ../developer/runner-lease-troubleshooting.md:71
 msgid "Reporting and acknowledgement failures"
 msgstr "上报和确认失败"
 
-#: ../developer/runner-lease-troubleshooting.md:70
+#: ../developer/runner-lease-troubleshooting.md:73
 msgid ""
 "Event upload and the terminal `finish` request are independent: the "
 "runner attempts `finish` even if uploads fail, and the reaper is the last"
 " backstop."
 msgstr "事件上传与终结性的 `finish` 请求相互独立：即使上传失败，runner 也会尝试 `finish`，回收器是最后一道保障。"
 
-#: ../developer/runner-lease-troubleshooting.md:73
+#: ../developer/runner-lease-troubleshooting.md:76
 msgid ""
 "The turn loop numbers, redacts and queues each event, and one sender "
 "thread posts the queue in order to `POST "
@@ -342,24 +342,36 @@ msgid ""
 "per request. Each streamed text (an answer's preview, Codex reasoning and"
 " command output, OpenCode and Kilo reasoning) has a redactor of its own. "
 "It holds back an ending that may begin a secret until the next piece, the"
-" end of that item or the end of the attempt. A batch is retried whole for"
-" up to 60 seconds on transport failures and HTTP 408, 429, 500, 502, 503 "
-"and 504, with delays doubling from one second to eight; the event numbers"
-" make the retry safe. Past 1,000 queued events or 4 MiB the turn loop "
-"waits, so a CLI whose events cannot be recorded stops being read. A 409 "
-"ends the turn as a refused heartbeat does, and if the sender gives up, "
-"the turn fails before it settles. `finish`, the release and terminal "
-"suspend and resume wait for the events queued before them."
+" end of that item or the end of the attempt."
 msgstr ""
-"轮次循环为每个事件编号、脱敏并放入队列，由一个发送线程按顺序把队列提交到 `POST "
-"/v1/agent/worker/jobs/<job>/events:batch`，每个请求最多 100 个事件或 256 "
-"KiB。每段流式文本（回答的预览、Codex 的推理和命令输出、OpenCode 和 Kilo "
-"的推理）都有自己的脱敏器：可能是机密开头的结尾部分会先扣住，直到下一个片段到来、该条目结束或 attempt 结束。遇到传输失败以及 HTTP "
-"408、429、500、502、503 和 504 时，整批重试，最长 60 秒，间隔从一秒起倍增到八秒；事件编号保证重试是安全的。队列超过 "
-"1,000 个事件或 4 MiB 时，轮次循环会等待，所以事件无法记录的 CLI 会停止被读取。409 "
-"会像被拒绝的心跳那样结束轮次；发送线程放弃时，轮次在结算前失败。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的事件。"
+"轮次循环为每个事件编号、脱敏并放入队列，由一个发送线程按顺序把队列提交到 `POST /v1/agent/worker/jobs/<job>/events:batch`，每个请求最多 100 个事件或 256 KiB。每段流式文本（回答的预览、Codex 的推理和命令输出、OpenCode 和 Kilo 的推理）都有自己的脱敏器：可能是机密开头的结尾部分会先扣住，直到下一个片段到来、该条目结束或 attempt 结束。"
 
-#: ../developer/runner-lease-troubleshooting.md:87
+#: ../developer/runner-lease-troubleshooting.md:83
+msgid ""
+"A batch is retried whole **for as long as the lease holds**, on transport"
+" failures and HTTP 408, 429, 500, 502, 503 and 504, with delays doubling "
+"from one second to eight; the event numbers make the retry safe. A lease "
+"that runs out during the retries ends the turn, as a 409 does. A control "
+"plane that renews the lease but refuses the events for a whole lease is "
+"given up on, and the turn fails before it settles; later uploads then get"
+" 60 seconds each until one is stored. Past 1,000 queued events or 4 MiB "
+"the turn loop waits, so a CLI whose events cannot be recorded stops being"
+" read. `finish`, the release and terminal suspend and resume wait for the"
+" events queued before them."
+msgstr ""
+"遇到传输失败以及 HTTP 408、429、500、502、503 和 504 时，**只要租约仍然有效**，整批就会一直重试，间隔从一秒起倍增到八秒；事件编号保证重试是安全的。重试期间租约到期会结束轮次，和 409 一样。如果控制平面仍在续租，却在整整一个租期内一直拒收事件，发送线程就会放弃，轮次在结算前失败；之后的每次上传最多重试 60 秒，直到有一次成功保存。队列超过 1,000 个事件或 4 MiB 时，轮次循环会等待，所以事件无法记录的 CLI 会停止被读取。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的事件。"
+
+#: ../developer/runner-lease-troubleshooting.md:93
+msgid ""
+"A streaming turn therefore survives a control plane that is away for less"
+" than what is left of its lease. A renewal goes out every 30 seconds, so "
+"with the default lease of 120 seconds that is at least 75 seconds. For "
+"longer interruptions, raise **Turn lease**. A turn whose server is gone "
+"then also takes that much longer to be given up on."
+msgstr ""
+"因此，只要控制平面中断的时间短于租约的剩余时间，正在流式输出的轮次就能继续。续租每 30 秒发出一次，所以默认租约为 120 秒时，至少能承受 75 秒的中断。要承受更长的中断，请调大 **Turn lease**。这样一来，服务器已经消失的轮次也要多等同样长的时间才会被放弃。"
+
+#: ../developer/runner-lease-troubleshooting.md:99
 msgid ""
 "The runner waits 180 seconds for the Agent CLI to start, or 960 when its "
 "plugin packages are installed first. Ten seconds before that, the sandbox"
@@ -370,7 +382,7 @@ msgstr ""
 "runner 等待 Agent CLI 启动 180 秒；需要先安装插件包时等待 960 秒。在此之前 10 秒，沙箱管理器会终止仍未应答的 "
 "CLI，并报告原因。到那时仍在等待同一聊天的另一个调用（例如更早的一次启动）的启动，会以忙碌为由被拒绝（HTTP 409）。"
 
-#: ../developer/runner-lease-troubleshooting.md:93
+#: ../developer/runner-lease-troubleshooting.md:105
 msgid ""
 "A failure in post-claim preparation, such as image inspection or manifest"
 " validation, still attempts a terminal failure before heartbeat renewal "
@@ -381,7 +393,7 @@ msgstr ""
 "认领之后的准备工作（例如检查镜像或校验清单）失败时，除非租约已被拒绝，仍会在停止心跳续租之前尝试提交终结性的失败。最后的 "
 "`shared_workspace_settled` 通知上传失败，不会让 supervisor 和控制平面都已结算的轮次失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:99
+#: ../developer/runner-lease-troubleshooting.md:111
 msgid ""
 "The control plane's admission and settlement receipts are retried **for "
 "as long as the lease holds**, with ten-second timeouts and delays "
@@ -401,7 +413,7 @@ msgstr ""
 "已经结算的会话。supervisor 结算最多尝试三次，间隔五秒。只有传输失败和 HTTP 408、502、503、504 会重试；409 和 "
 "410 是最终结果。提示词只发送一次，在收到准入确认之后。"
 
-#: ../developer/runner-lease-troubleshooting.md:110
+#: ../developer/runner-lease-troubleshooting.md:122
 msgid ""
 "The requests a turn makes **before its prompt** are retried in the same "
 "way: reserving the sandbox group and recording that it runs, suspending "
@@ -416,13 +428,13 @@ msgid ""
 "outage longer than the lease still ends in the reaper, which marks the "
 "conversation LOST if its activation was reserved."
 msgstr ""
-"轮次在**发送提示词之前**的请求也按同样的方式重试：预留沙箱组并记录它在运行、挂起和恢复终端、读取上传文件、建立 "
-"residency，以及记录 agent 的进程。控制平面可能把其中每个请求执行两次。停止请求或租约丢失会立即结束等待。连续失败整整一个租期仍没有得到答复时，runner "
+"轮次在**发送提示词之前**的请求也按同样的方式重试：预留沙箱组并记录它在运行、挂起和恢复终端、读取上传文件、建立 residency，以及记录 "
+"agent 的进程。控制平面可能把其中每个请求执行两次。停止请求或租约丢失会立即结束等待。连续失败整整一个租期仍没有得到答复时，runner "
 "放弃这次激活，并把轮次释放回队列，原因记为 "
-"`control_plane_unavailable`。准入之前轮次的事件无法存下时也是如此。释放不消耗轮次的重试次数，所以第三次 attempt "
-"会直接失败，不再回到队列。中断时间超过租约时，仍由 reaper 处理：如果激活已经预留，它会把对话标记为 LOST。"
+"`control_plane_unavailable`。准入之前轮次的事件无法存下时也是如此。释放不消耗轮次的重试次数，所以第三次 attempt"
+" 会直接失败，不再回到队列。中断时间超过租约时，仍由 reaper 处理：如果激活已经预留，它会把对话标记为 LOST。"
 
-#: ../developer/runner-lease-troubleshooting.md:122
+#: ../developer/runner-lease-troubleshooting.md:134
 msgid ""
 "Repeating a settlement returns the recorded boundary for the same live "
 "attempt and activation, without moving the workspace epoch or the native "
@@ -432,11 +444,11 @@ msgstr ""
 "对同一个仍然存活的 attempt 和激活重复结算，会返回已记录的边界，不会推进工作区 epoch 或原生轮次序号。sandbox manager"
 " 重启会丢失内存中的回执，所以跨越重启、无法确定是否完成的情况会以安全方式失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:127
+#: ../developer/runner-lease-troubleshooting.md:139
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"
 
-#: ../developer/runner-lease-troubleshooting.md:129
+#: ../developer/runner-lease-troubleshooting.md:141
 msgid ""
 "A reported preparation failure **before admission** leaves the "
 "conversation usable: the runner abandons the activation and reports a "
@@ -447,7 +459,7 @@ msgstr ""
 "**准入之前**已上报的准备失败不会影响对话的使用：runner "
 "放弃这次激活，报告轮次失败，下一条消息会恢复保留的原生会话。前提是已知保留容器是哪一个；在记录容器身份之前发生的失败无法提供这样的证明。"
 
-#: ../developer/runner-lease-troubleshooting.md:134
+#: ../developer/runner-lease-troubleshooting.md:146
 msgid ""
 "An admission request with no acknowledgement is different. The database "
 "may have committed it although the prompt was never sent, so the "
@@ -460,10 +472,10 @@ msgid ""
 msgstr ""
 "没有收到确认的准入请求则不同。即使提示词从未发出，数据库也可能已经提交了它，于是成员记录显示这个任务已准入。`abandon` "
 "和释放都只适用于准入之前的轮次（`admitted_job_id IS NULL`）。重试用尽后，runner "
-"会同时请求这两者。如果准入没有提交，轮次回到队列；如果已经提交，控制平面会拒绝，轮次失败，终结状态转换会把那个上下文标记为 LOST。runner "
-"永远不会重放未经确认的已准入提示词。"
+"会同时请求这两者。如果准入没有提交，轮次回到队列；如果已经提交，控制平面会拒绝，轮次失败，终结状态转换会把那个上下文标记为 LOST。runner"
+" 永远不会重放未经确认的已准入提示词。"
 
-#: ../developer/runner-lease-troubleshooting.md:142
+#: ../developer/runner-lease-troubleshooting.md:154
 msgid ""
 "Recovering after an expired activation or a killed runner would need a "
 "further protocol: quarantine the member, fence the old runner's "
@@ -479,18 +491,18 @@ msgstr ""
 "还不够，因为工作区设置命令不经过它的 agent "
 "轮次通道。绝不要仅仅因为准入字段为空就把轮次重新排队，也不要清除丢失标记或重放已准入的提示词来修正界面上的显示。"
 
-#: ../developer/runner-lease-troubleshooting.md:150
+#: ../developer/runner-lease-troubleshooting.md:162
 msgid ""
 "Owners see plain-language messages for interrupted responses and "
 "unavailable conversations; infrastructure details stay in API records and"
 " operator logs. LOST memberships stay disabled."
 msgstr "对于被打断的回复和不可用的对话，所有者看到的是通俗易懂的提示；基础设施细节只留在 API 记录和运维日志中。处于 LOST 的成员保持禁用。"
 
-#: ../developer/runner-lease-troubleshooting.md:154
+#: ../developer/runner-lease-troubleshooting.md:166
 msgid "The safe release case: a child never accepted its turn"
 msgstr "可以安全释放的情况：子进程从没接下这个轮次"
 
-#: ../developer/runner-lease-troubleshooting.md:156
+#: ../developer/runner-lease-troubleshooting.md:168
 msgid ""
 "The host runs each turn in a child process. It releases a claim back to "
 "the queue only when it can prove that the child never accepted the turn: "
@@ -505,7 +517,7 @@ msgstr ""
 " Docker "
 "或网络预检失败之后）。仍然存活但没有回应的子进程永远不会被释放。接受之后，崩溃、被杀和确认丢失都归租约协议处理，对话可能会丢失，而不是重复这个轮次。"
 
-#: ../developer/runner-lease-troubleshooting.md:165
+#: ../developer/runner-lease-troubleshooting.md:177
 msgid ""
 "The release is `POST /v1/agent/worker/jobs/<job>/release` with the turn's"
 " worker token. The control plane requires the same running attempt and "
@@ -517,7 +529,7 @@ msgstr ""
 "令牌。控制平面要求是同一个仍在运行的 attempt "
 "和租约代号，**并且**没有任何成员已准入这个任务。这由数据库语句强制执行，所以主机的错误观察无法让已准入的工作重新排队。"
 
-#: ../developer/runner-lease-troubleshooting.md:170
+#: ../developer/runner-lease-troubleshooting.md:182
 msgid ""
 "Consecutive launch failures stop claims on that host and back off. "
 "Heartbeats report `launch_error`, which appears beside the host on Admin "
@@ -525,3 +537,18 @@ msgid ""
 msgstr ""
 "连续启动失败时，这台主机会停止认领并逐步拉长重试间隔。心跳会上报 `launch_error`，显示在 Admin → Servers "
 "里这台主机的旁边。"
+
+#~ msgid ""
+#~ "A streaming turn therefore survives a"
+#~ " control plane that is away for "
+#~ "less than what is left of its "
+#~ "lease. A renewal goes out every 30"
+#~ " seconds, so with the default lease"
+#~ " of 120 seconds that is at "
+#~ "least 85 seconds. For longer "
+#~ "interruptions, raise **Turn lease**. A "
+#~ "turn whose server is gone then "
+#~ "also takes that much longer to be"
+#~ " given up on."
+#~ msgstr ""
+

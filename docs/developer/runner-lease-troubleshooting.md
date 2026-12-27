@@ -78,14 +78,23 @@ posts the queue in order to `POST /v1/agent/worker/jobs/<job>/events:batch`, up
 to 100 events or 256 KiB per request. Each streamed text (an answer's preview,
 Codex reasoning and command output, OpenCode and Kilo reasoning) has a redactor
 of its own. It holds back an ending that may begin a secret until the next
-piece, the end of that item or the end of the attempt. A batch is retried whole for up to 60
-seconds on transport failures and HTTP 408, 429, 500, 502, 503 and 504, with
-delays doubling from one second to eight; the event numbers make the retry safe.
-Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose events
-cannot be recorded stops being read. A 409 ends the turn as a refused heartbeat
-does, and if the sender gives up, the turn fails before it settles. `finish`,
-the release and terminal suspend and resume wait for the events queued before
-them.
+piece, the end of that item or the end of the attempt.
+
+A batch is retried whole **for as long as the lease holds**, on transport
+failures and HTTP 408, 429, 500, 502, 503 and 504, with delays doubling from one
+second to eight; the event numbers make the retry safe. A lease that runs out
+during the retries ends the turn, as a 409 does. A control plane that renews the
+lease but refuses the events for a whole lease is given up on, and the turn
+fails before it settles; later uploads then get 60 seconds each until one is
+stored. Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose
+events cannot be recorded stops being read. `finish`, the release and terminal
+suspend and resume wait for the events queued before them.
+
+A streaming turn therefore survives a control plane that is away for less than
+what is left of its lease. A renewal goes out every 30 seconds, so with the
+default lease of 120 seconds that is at least 75 seconds. For longer
+interruptions, raise **Turn lease**. A turn whose server is gone then also takes
+that much longer to be given up on.
 
 The runner waits 180 seconds for the Agent CLI to start, or 960 when its plugin
 packages are installed first. Ten seconds before that, the sandbox manager kills

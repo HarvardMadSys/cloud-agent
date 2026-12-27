@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -37,9 +38,11 @@ _HEARTBEAT_TIMEOUT_S = 10.0
 # A missed wake-up is recovered by the owner view's polling.
 _QUESTION_HINT_TIMEOUT_S = 2.0
 _ATTACHMENT_TIMEOUT_S = 120.0
-#: Half the default lease: rides out a control plane being recreated, without
-#: leaving a turn the platform cannot record running unseen.
+#: How long an upload of events is retried while no renewal has told the lease, and after one was
+#: given up on: a turn the platform cannot record must not run on unseen.
 _EVENT_RETRY_BUDGET_S = 60.0
+#: The least a try is given, however little is left of the lease.
+_EVENT_LAST_TRY_S = 1.0
 _EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 #: A backed-off retry waits 1, 2, 4, then 8 seconds between tries.
 _RETRY_FIRST_DELAY_S = 1.0
@@ -197,6 +200,10 @@ class ControlPlane:
         # The numbers, the redactors' state and the queue share one order under this.
         self._appending = threading.Lock()
         self._events = OrderedSender(self._upload)
+        self._events_given_up = False
+        # When the lease ends as far as this side knows, and how long each renewal makes it.
+        self._lease: tuple[float, float] | None = None
+        self._timeout_s = timeout
         self._cancel_requested = False
 
     @property
@@ -312,26 +319,61 @@ class ControlPlane:
     def _upload(self, batch: list[bytes], stopped: Callable[[], bool]) -> None:
         """Store one batch of encoded events in order, or raise why it was not stored.
 
-        Retried with backoff for a bounded time, well inside the lease: each event's
-        ``event_seq`` lets the server answer a replay with the already-stored id.
+        Retried with backoff while the lease holds, as a turn's receipts are: each event's
+        ``event_seq`` lets the server answer a replay with the already-stored id. A control
+        plane that renews the lease but refuses the events for a whole lease is given up on,
+        and the uploads after that have a shorter time until one is stored.
+
+        Raises:
+            LeaseLost: The lease was refused, or ran out without an answer.
         """
         url = self._url("events:batch")
         content = b'{"events":[' + b",".join(batch) + b"]}"
-        give_up_at = time.monotonic() + _EVENT_RETRY_BUDGET_S
+        began = time.monotonic()
+
+        def lease_left() -> float:
+            return math.inf if self._lease is None else self._lease[0] - time.monotonic()
 
         def post() -> None:
-            response = _fenced(self._client.post(url, content=content, headers=_JSON_CONTENT))
+            # A try that outlasted the lease would hold up the turn that has to stop with it.
+            timeout = min(self._timeout_s, max(_EVENT_LAST_TRY_S, lease_left()))
+            response = _fenced(
+                self._client.post(url, content=content, headers=_JSON_CONTENT, timeout=timeout)
+            )
             if _answers_stop(response):
                 self._cancel_requested = True
 
-        retry_with_backoff(
-            "event_retry",
-            self.job_id,
-            post,
-            statuses=_EVENT_RETRY_STATUSES,
-            give_up_at=lambda: give_up_at,
-            give_up=lambda _exc: stopped(),
-        )
+        def give_up_at() -> float:
+            if self._lease is None:
+                return began + _EVENT_RETRY_BUDGET_S
+            ttl = self._lease[1]
+            return began + (min(ttl, _EVENT_RETRY_BUDGET_S) if self._events_given_up else ttl)
+
+        def give_up(exc: Exception) -> bool:
+            if stopped():
+                return True
+            if lease_left() <= 0:
+                raise LeaseLost("the lease ran out before the events were stored") from exc
+            return False
+
+        def pause(delay: float, _exc: Exception) -> bool:
+            time.sleep(min(delay, max(0.0, lease_left())))
+            return True
+
+        try:
+            retry_with_backoff(
+                "event_retry",
+                self.job_id,
+                post,
+                statuses=_EVENT_RETRY_STATUSES,
+                give_up_at=give_up_at,
+                give_up=give_up,
+                pause=pause,
+            )
+        except Exception:
+            self._events_given_up = True
+            raise
+        self._events_given_up = False
 
     def _get(self, path: str, *, timeout: float | None = None) -> dict[str, Any]:
         response = _fenced(
@@ -352,7 +394,10 @@ class ControlPlane:
 
     def heartbeat(self, ttl: float) -> dict[str, Any]:
         """Renew the lease and learn whether cancellation is pending."""
-        return self._post("heartbeat", {"lease_ttl_seconds": ttl}, timeout=_HEARTBEAT_TIMEOUT_S)
+        asked_at = time.monotonic()
+        reply = self._post("heartbeat", {"lease_ttl_seconds": ttl}, timeout=_HEARTBEAT_TIMEOUT_S)
+        self._lease = (asked_at + ttl, ttl)
+        return reply
 
     def _post_best_effort(
         self,
