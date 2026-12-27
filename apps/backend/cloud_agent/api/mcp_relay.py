@@ -262,6 +262,10 @@ async def _send_upstream[T](
     async def sent(caller: Authorized) -> T:
         session = await _host_session(caller)
         await recheck_authorized(caller, store)
+        if not session.reusable:
+            # Another call's failure ended it since, and nothing of this one has been sent.
+            session = await _host_session(caller)
+            await recheck_authorized(caller, store)
         return await send(session)
 
     try:

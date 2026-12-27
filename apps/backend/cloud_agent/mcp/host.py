@@ -197,6 +197,8 @@ class Session:
     handshake: protocol.Handshake
     _active_operations: int = field(default=0, init=False, repr=False)
     _retired: bool = field(default=False, init=False, repr=False)
+    #: Whether the last request to end was answered with an HTTP error that may be the session's.
+    _failed: bool = field(default=False, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _close_task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
 
@@ -233,17 +235,23 @@ class Session:
         """Keep the transport alive, and raise every failure as a :class:`HostError`.
 
         The relay handles no other error. One that leaves the connection in an unknown
-        state also retires the session.
+        state also retires the session. An HTTP error that is a whole answer does not: a
+        browser's page or a login may be kept in the session. When the next request fails so
+        too the session is retired, for a server that has lost it and says so in no known way.
         """
         if not self.reusable:
             raise HostError("the upstream session was replaced; start a new request")
         self._active_operations += 1
+        failed_before = self._failed
         try:
             yield
+            self._failed = False
         except HostError:
             raise
         except TransportError as exc:
-            self._retired = True
+            if exc.ends_session or (failed_before and not exc.leaves_session):
+                self._retired = True
+            self._failed = self._failed or not exc.leaves_session
             raise HostError(str(exc), kind=exc.kind) from exc
         except protocol.ProtocolError as exc:
             self._retired = True
