@@ -30,9 +30,10 @@ const ROWS_PER_PAGE = 5;
 
 /** One archived project facet, keyed the way the sidebar keys projects. */
 export interface ArchiveProject {
-  /** A repository, or `TEMPORARY_WORKSPACE` for the conversations without one. */
+  /** A repository, `:project:<id>`, or `TEMPORARY_WORKSPACE` for conversations without one. */
   repo: string;
   count: number;
+  project_name?: string | null;
 }
 
 function ArchiveSessionReviewBadge({ session }: { session: AgentSessionApi }) {
@@ -355,7 +356,7 @@ export function ArchiveProjectSection({
     <Disclosing
       as="section"
       open={!collapsed}
-      aria-label={projectTitle(project.repo, t)}
+      aria-label={projectTitle(project.repo, t, project.project_name)}
       {...{ [FLIP_KEY]: `project:${project.repo}` }}
     >
       <div className="mb-2 flex min-w-0 items-center gap-2">
@@ -364,20 +365,20 @@ export function ArchiveProjectSection({
             type="button"
             aria-expanded={!collapsed}
             aria-controls={collapsed ? undefined : pageId}
-            title={projectTitle(project.repo, t)}
+            title={projectTitle(project.repo, t, project.project_name)}
             onClick={() => setCollapsed(!collapsed)}
             className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-gray-700 hover:text-foreground dark:text-gray-200 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
           >
             <DisclosureChevron open={!collapsed} className="text-muted" />
             <FolderIcon className="text-gray-500 dark:text-gray-400" />
-            <span className="truncate">{projectLabel(project.repo, t)}</span>
+            <span className="truncate">{projectLabel(project.repo, t, project.project_name)}</span>
           </button>
         </h2>
         <span className="ml-auto shrink-0 text-[12px] text-gray-500 dark:text-gray-400">
           {t(project.count === 1 ? 'archive.countOne' : 'archive.count', { count: project.count })}
         </span>
         <ArchiveProjectMenu
-          project={projectTitle(project.repo, t)}
+          project={projectTitle(project.repo, t, project.project_name)}
           count={project.count}
           held={held || loading}
           onUnarchive={onUnarchiveGroup}

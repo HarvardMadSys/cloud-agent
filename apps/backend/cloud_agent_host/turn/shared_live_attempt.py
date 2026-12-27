@@ -61,6 +61,7 @@ from cloud_agent_host.turn.group_reservation import (
     GroupRefused,
     plan_group,
     reserve_group,
+    shared_group_manifest,
 )
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
@@ -105,7 +106,6 @@ from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
-from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
@@ -188,19 +188,6 @@ def _verified_native_session_id(
             f"(expected {previous!r}, observed {observed!r})"
         )
     return observed
-
-
-def _shared_group_manifest(reservation: dict[str, Any], *, thread_id: str) -> list[dict[str, Any]]:
-    """Project the durable member manifest onto the sandbox manager's strict wire shape."""
-    raw = reservation.get("group_members")
-    members = [dict(item) for item in raw or [] if isinstance(item, dict)] or [dict(reservation)]
-    projected = member_manifest(members)
-    if not any(member.get("thread_id") == thread_id for member in projected):
-        raise SandboxError("shared sandbox manifest omitted the claimed chat")
-    for member in projected:
-        if member.get("resident_slot_id") is None:
-            raise SandboxError("shared sandbox manifest contains an unassigned resident slot")
-    return projected
 
 
 def _classify_startup_path(container_action: str, resident_action: str) -> str:
@@ -331,7 +318,7 @@ class _SharedLiveAttempt:
         self.restore = restore
         self.has_context = bool(reservation.get("last_settled_job_id"))
         self.native_session_id = str(reservation.get("native_session_id") or "").strip() or None
-        self.manifest = _shared_group_manifest(reservation, thread_id=job.thread_id)
+        self.manifest = shared_group_manifest(reservation, thread_id=job.thread_id)
         self.supervisor: SandboxManagerClient | None = None
         self.source: GitSourcePrefetch | None = None
         self.lease_token: str | None = None
@@ -350,6 +337,7 @@ class _SharedLiveAttempt:
         #: What a failed restore found out about the stored checkpoint.
         self.checkpoint_valid: bool | None = None
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
+        self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
         self.recovered_initial = False
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
@@ -661,6 +649,7 @@ class _SharedLiveAttempt:
         self.base_sha = self.source.import_into(
             self.manager, spec, observer=operation_profiling.stage_observer(self.measurement)
         )
+        self.repository_bases = getattr(self.source, "repository_bases", {})
         if self.snapshot_outcome is not None:
             self.control.report_environment_snapshot(
                 snapshot_id=(
@@ -717,7 +706,9 @@ class _SharedLiveAttempt:
             self._lifecycle(
                 "base_imported", base_sha=self.imported_base, workspace_head_preserved=True
             )
-        self.base_sha = job.base_sha or _retained_head(self.retained)
+        self.base_sha = job.base_sha or _retained_head(
+            self.retained, getattr(job, "repositories", ()) or ()
+        )
         self.reused_workspace = True
 
     def _import_thread_uploads(self) -> None:
@@ -758,7 +749,11 @@ class _SharedLiveAttempt:
             storage="docker_writable_layer",
             workspace_shared=True,
             # Nothing was cloned, so the owner is not told "repository ready".
-            **({"temporary": True} if self.job.repo is None else {}),
+            **(
+                {"temporary": True}
+                if self.job.repo is None and not getattr(self.job, "repositories", ())
+                else {}
+            ),
         )
 
     def _capture_initial_archive(self) -> None:
@@ -948,6 +943,9 @@ class _SharedLiveAttempt:
             credential=None,
             environment=job.environment,
             github_repo=job.repo or "",
+            github_repositories=tuple(
+                (r.mount_path, r.repo) for r in (getattr(job, "repositories", ()) or ())
+            ),
             plugins=tuple(job.plugins),
             mcp_server_ids=tuple(job.mcp_bindings),
             # The probe carries no credential: a live process holds its
@@ -1005,7 +1003,9 @@ class _SharedLiveAttempt:
             mcp_credential=mcp_credential,
             residency_generation=int(residency["generation"]),
             kept_login=None if signed_in_here else job.kept_login,
-            **residency_github_launch(job.repo, residency),
+            **residency_github_launch(
+                job.repo, residency, has_repositories=bool(getattr(job, "repositories", ()))
+            ),
         )
         # Masked from here on, before the process starts.
         self.control.add_secrets(launch_secrets(launch))
@@ -1202,6 +1202,7 @@ class _SharedLiveAttempt:
                 context_status=self.context_status,
                 native_session_id=settled_session_id,
                 base_sha=self.base_sha,
+                **({"repository_bases": self.repository_bases} if self.repository_bases else {}),
                 idle_timeout_seconds=self.idle_timeout_s,
                 prompt_lost=outcome.prompt_lost,
             ),
@@ -1440,7 +1441,14 @@ class _SharedLiveAttempt:
             _retry_lifecycle_receipt(
                 "finish_retry",
                 self.job.job_id,
-                lambda: self.finish_attempt(state, detail, base_sha=base_sha),
+                lambda: self.finish_attempt(
+                    state,
+                    detail,
+                    base_sha=base_sha,
+                    **(
+                        {"repository_bases": self.repository_bases} if self.repository_bases else {}
+                    ),
+                ),
             )
         except LeaseLost:
             raise

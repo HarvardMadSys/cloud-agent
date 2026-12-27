@@ -527,6 +527,7 @@ class ControlPlane:
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None,
+        repository_bases: dict[str, str] | None = None,
         prompt_lost: bool = False,
     ) -> dict[str, Any]:
         """Persist a native context boundary before the host starts its idle timer."""
@@ -539,6 +540,7 @@ class ControlPlane:
                 "context_status": context_status,
                 "native_session_id": native_session_id,
                 "base_sha": base_sha,
+                **({"repository_bases": repository_bases} if repository_bases else {}),
                 "idle_timeout_seconds": idle_timeout_seconds,
                 "prompt_lost": prompt_lost,
             },
@@ -637,12 +639,27 @@ class ControlPlane:
         self.flush()
         self._post("terminals/resume")
 
-    def finish(self, state: str, detail: str | None = None, base_sha: str | None = None) -> None:
+    def finish(
+        self,
+        state: str,
+        detail: str | None = None,
+        base_sha: str | None = None,
+        *,
+        repository_bases: dict[str, str] | None = None,
+    ) -> None:
         """Drive the fenced terminal transition, after the attempt's events.
 
         ``base_sha`` is the commit the agent worked from, which follow-up turns start at.
         """
         self._drain_events()
-        self._post("finish", {"state": state, "detail": detail, "base_sha": base_sha})
+        self._post(
+            "finish",
+            {
+                "state": state,
+                "detail": detail,
+                "base_sha": base_sha,
+                **({"repository_bases": repository_bases} if repository_bases else {}),
+            },
+        )
 
     job_id: str = ""

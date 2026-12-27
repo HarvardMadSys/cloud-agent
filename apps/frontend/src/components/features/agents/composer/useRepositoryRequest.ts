@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { isNamedProject, TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { reposIncomplete } from './repositoryChoice';
 
 interface RequestDraft {
@@ -134,6 +134,7 @@ function nextRequest(
 
 /** Whether `config` lists repositories, `wanted` among them when there is one. */
 function onOffer(config: AgentConfigApi, wanted: string | undefined): boolean {
+  if (isNamedProject(wanted)) return config.github_connected;
   if (config.repos.length === 0) return false;
   return !wanted || wanted === TEMPORARY_WORKSPACE || config.repos.includes(wanted);
 }
@@ -154,6 +155,7 @@ function restoreDraft(
     (!initialRepo || draft.repo === initialRepo) &&
     draft.repo &&
     (draft.repo === TEMPORARY_WORKSPACE ||
+      (isNamedProject(draft.repo) && config.github_connected) ||
       reposIncomplete(config) ||
       config.repos.includes(draft.repo))
   ) {
@@ -177,7 +179,7 @@ function applyRequest(
   { setRepo, setUnavailableRepo, setRepoPickerFromTask, setRepoPickerOpen }: RequestSetters,
 ) {
   const incomplete = reposIncomplete(config);
-  const available = Boolean(initialRepo && (incomplete || config.repos.includes(initialRepo)));
+  const available = Boolean(initialRepo && (incomplete || onOffer(config, initialRepo)));
   setRepo(available ? initialRepo! : config.repos.length || incomplete ? '' : none);
   setUnavailableRepo(initialRepo && !available ? initialRepo : null);
   // Back with a task written and nowhere to run it yet: ask where, as Enter would have.

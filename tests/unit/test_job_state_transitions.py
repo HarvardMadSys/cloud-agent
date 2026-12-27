@@ -32,6 +32,7 @@ SITES = (
     ("_sql/jobs.py", "fail_unrunnable_follow_ups", {QUEUED}, {FAILED}),
     ("_sql/jobs.py", "fail_discontinuous_follow_ups", {QUEUED}, {FAILED}),
     ("repositories/conversation_commands.py", "delete_sessions", {QUEUED}, {CANCELLED}),
+    ("repositories/projects.py", "_delete_project_threads", {QUEUED}, {CANCELLED}),
     ("repositories/owner_work.py", "end_owner_work", {QUEUED}, {CANCELLED}),
     # ``request_cancel`` cancels a queued turn; a running one is only flagged.
     (LIFECYCLE, "request_cancel", {QUEUED}, {CANCELLED}),

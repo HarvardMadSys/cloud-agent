@@ -42,7 +42,9 @@ export type ModelEffortOfferApi = Sent<ApiSchemas['ModelEffortOffer']>;
  * only when it is true. `github_connected`: the owner has done what the deployment asks before
  * choosing a repository; `repos` may still be empty.
  */
-export type AgentConfigApi = Sent<ApiSchemas['AgentConfigResponse']>;
+export type AgentConfigApi = Sent<Omit<ApiSchemas['AgentConfigResponse'], 'named_projects'>> & {
+  named_projects?: Sent<ApiSchemas['NamedProjectResponse']>[];
+};
 
 export interface AgentConfigRead {
   /** Ask GitHub again instead of reusing the service's minute-old answer. */

@@ -49,6 +49,7 @@ from cloud_agent.ports.operator_models import OperatorModelRepository
 from cloud_agent.ports.owner_usage import OwnerUsageQueries
 from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.ports.profiling_control import ProfilingControl
+from cloud_agent.ports.projects import ProjectRepository
 from cloud_agent.ports.residency import ResidencyRepository
 from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.ports.session_fork import SessionForkRepository
@@ -102,6 +103,7 @@ __all__ = [
     "OwnerWorkTermination",
     "PendingMessageRepository",
     "ProfilingControl",
+    "ProjectRepository",
     "ResidencyRepository",
     "SandboxRepository",
     "SessionForkRepository",

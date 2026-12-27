@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
+import { isNamedProject } from '@/lib/temporaryWorkspace';
 
 interface BranchDraft {
   repo: string;
@@ -74,8 +75,8 @@ export function useBranchList(
     setTruncated(false);
     setBranch('');
     if (picked.current?.repo !== repo) picked.current = null;
-    // It starts from one empty commit.
-    if (!repo || temporary || !config?.github_connected) return undefined;
+    // It starts from one empty commit, or checks out each project repository's default branch.
+    if (!repo || temporary || isNamedProject(repo) || !config?.github_connected) return undefined;
     let cancelled = false;
     listRepoBranches(repo)
       .then((found) => {

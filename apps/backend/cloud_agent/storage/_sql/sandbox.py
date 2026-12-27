@@ -89,6 +89,20 @@ THREAD_SANDBOX_SOURCE = f"""
             ORDER BY pr.created_at DESC, pr.number DESC
             LIMIT 1
         ) AS workspace_pr_url,
+        COALESCE((
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'repo', pr.repo,
+                    'number', pr.number,
+                    'url', pr.url,
+                    'head_ref', pr.head_ref,
+                    'base_ref', pr.base_ref,
+                    'draft', pr.draft
+                ) ORDER BY pr.created_at DESC, pr.number DESC
+            )
+            FROM agent_thread_pull_requests pr
+            WHERE pr.thread_id = m.thread_id
+        ), '[]'::jsonb) AS workspace_pull_requests,
         g.workspace_epoch,
         {NATIVE_FORK_CAPABLE} AS native_fork_capable,
         -- The host's driver for this runtime can hand a message to a running

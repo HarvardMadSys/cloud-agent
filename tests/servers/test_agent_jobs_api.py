@@ -1208,6 +1208,33 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
     assert store.jobs[job_id]["terminal_resume_pending"] is True, "left for the reaper"
 
 
+async def test_finish_restores_terminal_suspension_when_repository_bases_lose_the_lease(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
+):
+    job_id = await _create_job(client)
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    manager = AsyncMock()
+    monkeypatch.setattr(worker, "_worker_sandbox_manager", AsyncMock(return_value=manager))
+    record = AsyncMock(return_value=False)
+    monkeypatch.setattr(store.projects, "record_thread_repository_bases", record)
+
+    response = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/finish",
+        json={"state": "succeeded", "repository_bases": {"owner/name": "a" * 40}},
+        headers=auth,
+    )
+
+    assert response.status_code == 409
+    record.assert_awaited_once()
+    assert record.await_args.kwargs["repository_bases"] == [("owner/name", "a" * 40)]
+    manager.resume_terminals.assert_awaited_once()
+    manager.suspend_terminals.assert_awaited_once_with(
+        *manager.resume_terminals.await_args.args, job_id=job_id
+    )
+    assert store.jobs[job_id]["state"] == "running"
+
+
 async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeStorage):
     """The worker path is claim → token → event → fenced finish."""
     job_id = await _create_job(client)

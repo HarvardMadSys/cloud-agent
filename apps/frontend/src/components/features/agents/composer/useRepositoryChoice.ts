@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { isNamedProject, TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { reposIncomplete, selectableRepos } from './repositoryChoice';
 
 /** The choice where no repository was ever asked for. */
@@ -52,6 +52,7 @@ export function useRepositoryChoice(
     if (cfg.github_load_status === 'unavailable') return;
     setRepo((current) =>
       current === TEMPORARY_WORKSPACE ||
+      (isNamedProject(current) && cfg.github_connected) ||
       (current && (reposIncomplete(cfg) || selectableRepos(cfg).includes(current)))
         ? current
         : asked.current

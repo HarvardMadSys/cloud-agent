@@ -112,6 +112,7 @@ export const taskPageEn = english({
   'watchPr.sendFailed': 'Could not start watching this PR.',
   'outcome.stoppedBeforeStart': 'It was stopped before it started, so nothing changed.',
   'outcome.openPr': 'Open PR',
+  'outcome.openPrFor': '{repo} #{number}',
   'outcome.stopped': 'Run stopped',
   'outcome.failed': 'Run failed',
   'outcome.repositoryLimit':
@@ -350,6 +351,8 @@ export const taskPageEn = english({
   'gitPanel.pinnedBase': 'the pinned base',
   'gitPanel.noPullRequest': 'No pull request yet. Ask the agent to open one.',
   'gitPanel.noCommits': 'Commit history is available for live workspaces.',
+  'gitPanel.repoFilter': 'Filter by repository',
+  'gitPanel.allRepos': 'All ({count})',
   'subscription.startTitle': 'Sign in to {account} to start {agent}',
   'subscription.startRuns': 'Your task starts automatically once you sign in.',
   'subscription.failedTitle': '{agent} is not signed in to {account} in this task',

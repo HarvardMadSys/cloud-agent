@@ -5,6 +5,7 @@ import type {
   McpBindingInputApi,
 } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
+import { namedProjectId } from '@/lib/temporaryWorkspace';
 import type { EnvironmentSelection } from '../environment/EnvironmentPicker';
 
 /** What the new-task composer holds that its create request names. */
@@ -26,6 +27,25 @@ export interface NewTaskChoices {
   effort: string;
 }
 
+function targetHead(temporary: boolean, repo: string, projectId: string | null) {
+  if (projectId) return { project_id: projectId };
+  // Null starts a temporary workspace; the server pins its empty base.
+  return { repo: temporary ? null : repo };
+}
+
+function targetTail(
+  projectId: string | null,
+  branch: string,
+  environmentSelection: EnvironmentSelection | null,
+) {
+  if (projectId) return {};
+  return {
+    // The platform pins the ref to a commit at creation.
+    ...(branch ? { base_ref: branch } : {}),
+    ...(environmentSelection ?? {}),
+  };
+}
+
 /** Exactly what the controls show; a command changes only the prompt and the goal. */
 export function newTaskRequest(
   {
@@ -45,9 +65,9 @@ export function newTaskRequest(
   prompt: string,
   goal?: GoalInputApi,
 ): CreateAgentJobRequest {
+  const projectId = namedProjectId(repo);
   return {
-    // Null starts a temporary workspace; the server pins its empty base.
-    repo: temporary ? null : repo,
+    ...targetHead(temporary, repo, projectId),
     task_prompt: prompt,
     // Omitted, the server resolves the account's defaults, so retries are independent of library
     // edits.
@@ -61,9 +81,7 @@ export function newTaskRequest(
     ...(goal ? { goal } : {}),
     runtime,
     ...requestFields,
-    // The platform pins the ref to a commit at creation.
-    ...(branch ? { base_ref: branch } : {}),
-    ...(environmentSelection ?? {}),
+    ...targetTail(projectId, branch, environmentSelection),
     ...(effort ? { reasoning_effort: effort } : {}),
   };
 }

@@ -157,7 +157,9 @@ class CatalogueMixin(EnvironmentRepositoryBase, EnvironmentConfigurationReposito
     async def get_global_environment(self, user_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL", user_id
+                "SELECT * FROM agent_environments "
+                "WHERE user_id=$1 AND repo IS NULL AND project_id IS NULL",
+                user_id,
             )
             return (
                 await self._environment_public(conn, row)
@@ -171,6 +173,43 @@ class CatalogueMixin(EnvironmentRepositoryBase, EnvironmentConfigurationReposito
                     **EnvironmentScripts().model_dump(),
                 }
             )
+
+    @override
+    async def get_project_environment(self, user_id: str, project_id: str) -> dict[str, Any]:
+        from cloud_agent.domain.projects import ProjectNotFound
+
+        async with self._pool.acquire() as conn:
+            project = await conn.fetchrow(
+                "SELECT id, name FROM agent_projects "
+                "WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL",
+                project_id,
+                user_id,
+            )
+            if project is None:
+                raise ProjectNotFound("Project not found.")
+            row = await conn.fetchrow(
+                "SELECT * FROM agent_environments "
+                "WHERE user_id=$1 AND project_id=$2 AND archived_at IS NULL",
+                user_id,
+                project_id,
+            )
+            env_view = (
+                await self._environment_public(conn, row)
+                if row is not None
+                else {
+                    "id": None,
+                    "repo": None,
+                    "project_id": project_id,
+                    "name": project["name"],
+                    "revision": 0,
+                    "variables": [],
+                    **EnvironmentScripts().model_dump(),
+                }
+            )
+        return {
+            "environment": env_view,
+            "globals": await self.get_global_environment(user_id),
+        }
 
     @override
     async def list_environment_versions(

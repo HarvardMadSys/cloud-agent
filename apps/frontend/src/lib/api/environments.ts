@@ -22,7 +22,7 @@ export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
  * Leaves out what a save would be refused for: removing a row that was never saved, and removing a
  * saved name that was added again.
  */
-function variableEditPayload(variables: VariableEdit[]) {
+export function variableEditPayload(variables: VariableEdit[]) {
   const live = new Set(variables.filter((v) => v.operation !== 'remove').map((v) => v.name));
   return variables
     .filter((v) => v.operation !== 'remove' || (v.original_name && !live.has(v.name)))

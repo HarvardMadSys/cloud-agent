@@ -16,7 +16,11 @@ from cloud_agent.api._job_views import (
 )
 from cloud_agent.api._owner_auth import _owned_job, _require_owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
-from cloud_agent.api._project_filter import TemporaryFilter, require_single_project_filter
+from cloud_agent.api._project_filter import (
+    ProjectIdFilter,
+    TemporaryFilter,
+    require_single_project_filter,
+)
 from cloud_agent.api._workspace_access import _registered_sandbox_manager, _workspace_id
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
@@ -76,6 +80,7 @@ if TYPE_CHECKING:
         McpConnectionRepository,
         ModelConnectionRepository,
         PendingMessageRepository,
+        ProjectRepository,
         SandboxRepository,
         SkillRepository,
         SourceControlRepository as SourceControlPort,
@@ -106,6 +111,7 @@ class _JobsStorage(Protocol):
     mcp: McpConnectionRepository
     model_connections: ModelConnectionRepository
     pending_messages: PendingMessageRepository
+    projects: ProjectRepository
     sandbox: SandboxRepository
     skills: SkillRepository
 
@@ -140,15 +146,21 @@ async def list_agent_jobs(
     limit: int = Query(50, ge=1, le=200),
     archived: bool = Query(False),
     repo: str | None = Query(None, pattern=REPO_PATTERN, max_length=140),
+    project_id: ProjectIdFilter = None,
     temporary: TemporaryFilter = False,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentJobListResponse:
     """List jobs from the authenticated user's active or archived threads."""
-    require_single_project_filter(repo, temporary)
+    require_single_project_filter(repo, temporary, project_id)
     job_store = require_store(store)
     jobs = await job_store.conversation_queries.list_jobs(
-        user_id=user["user_id"], limit=limit, archived=archived, repo=repo, temporary=temporary
+        user_id=user["user_id"],
+        limit=limit,
+        archived=archived,
+        repo=repo,
+        **({"project_id": project_id} if project_id is not None else {}),
+        temporary=temporary,
     )
     return AgentJobListResponse(jobs=[_job_response(job) for job in jobs])
 

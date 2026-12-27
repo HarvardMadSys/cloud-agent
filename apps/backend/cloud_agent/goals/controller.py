@@ -347,15 +347,21 @@ async def _check_access(
             reason="access_denied",
             message=AGENT_ACCESS_WITHDRAWN + " Resume the goal once access is restored.",
         )
-    if turn["repo"] is None:
+    repos = (
+        [turn["repo"]]
+        if turn["repo"] is not None
+        else [entry["repo"] for entry in (turn.get("thread_repositories") or [])]
+    )
+    if not repos:
         return None
     try:
-        await require_entitled_repo(
-            turn["repo"],
-            turn["user_id"],
-            store=store.source_control,
-            app_credentials=app_credentials,
-        )
+        for repo in repos:
+            await require_entitled_repo(
+                repo,
+                turn["user_id"],
+                store=store.source_control,
+                app_credentials=app_credentials,
+            )
     except RepoNotAllowed as exc:
         logger.warning(
             "agent_goal_repo_not_allowed",

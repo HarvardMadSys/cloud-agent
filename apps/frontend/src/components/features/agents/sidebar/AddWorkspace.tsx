@@ -1,24 +1,11 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
-import { MENU_HEADING, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
-import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
+import { PartWaiting } from '@/components/ui/PartWaiting';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { PartWaiting } from '@/components/ui/PartWaiting';
-import { CloseIcon } from '@/components/ui/icons';
-import { moveFocusAmong } from '@/components/ui/listKeys';
-import { onDemand, useLoadWhen } from '@/lib/onDemand';
-import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
+import { onDemand, useLoadWhen, type Waiting } from '@/lib/onDemand';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
-import { IconButton } from '@/components/ui/IconButton';
-
-function tabStops(panel: HTMLElement): HTMLElement[] {
-  return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
-    (element) => !element.matches(':disabled'),
-  );
-}
 
 export function AddWorkspaceIcon() {
   return (
@@ -42,17 +29,48 @@ export function AddWorkspaceIcon() {
 
 type ChoicesProps = ComponentProps<typeof import('./WorkspaceChoices').WorkspaceChoices>;
 
-// Kept out of the app shell until the button is pointed at.
-const Choices = onDemand<ChoicesProps>(
-  () => import('./WorkspaceChoices').then((module) => module.WorkspaceChoices),
-  (_, waiting) => (
-    <div className="px-3 pb-3">
+function LoadingChoices({
+  trigger,
+  onClose,
+  waiting,
+}: Pick<ChoicesProps, 'trigger' | 'onClose'> & { waiting: Waiting }) {
+  const t = useT();
+  const panel = useRef<HTMLDivElement>(null);
+  useDismissOutside(true, [panel, trigger], onClose);
+  useTopLayerEscape(true, onClose, trigger);
+  useEffect(() => panel.current?.focus(), []);
+  return (
+    <div
+      ref={panel}
+      role="dialog"
+      aria-label={t('sidebar.addWorkspace')}
+      tabIndex={-1}
+      className="fixed left-1/2 top-1/2 z-50 w-72 max-w-full -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-3 shadow-lg"
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        if (
+          event.shiftKey
+            ? event.target !== panel.current
+            : event.target === panel.current && waiting.retry
+        )
+          return;
+        if (event.shiftKey) event.preventDefault();
+        onClose();
+      }}
+    >
       <PartWaiting {...waiting} />
     </div>
+  );
+}
+
+const Choices = onDemand<ChoicesProps>(
+  () => import('./WorkspaceChoices').then((module) => module.WorkspaceChoices),
+  ({ trigger, onClose }, waiting) => (
+    <LoadingChoices trigger={trigger} onClose={onClose} waiting={waiting} />
   ),
 );
 
-/** Add an accessible repository to this account's sidebar without creating a task. */
+/** Add a single-repository or multi-repository project to this account's sidebar. */
 export function AddWorkspace({
   userId,
   existing,
@@ -64,31 +82,14 @@ export function AddWorkspace({
 }) {
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [near, setNear] = useState(false);
-  const [creatingFor, setCreatingFor] = useState<string | null>(null);
+  useLoadWhen(near, Choices);
   const open = Boolean(openFor && openFor === userId);
-  const style = useAnchoredPopover(open, trigger, panel, {
-    gap: 6,
-    width: 288,
-    maxWidth: 320,
-    preferredHeight: 300,
-    maxHeight: 360,
-  });
-  const [container, setContainer] = useState<HTMLElement | null>(null);
-  useDismissOutside(open, [panel, trigger], () => setOpenFor(null));
-  useTopLayerEscape(open, () => close(), trigger);
   const close = () => {
     setOpenFor(null);
     trigger.current?.focus();
   };
-  useLoadWhen(near, Choices);
-  // The choices take the focus to their search. Until they are there, or where they could not be
-  // downloaded, the panel has it, and Tab goes to its buttons.
-  useEffect(() => {
-    if (open && !panel.current!.contains(document.activeElement)) panel.current!.focus();
-  }, [open]);
   return (
     <>
       <Tooltip content={t('sidebar.addWorkspace')}>
@@ -105,67 +106,15 @@ export function AddWorkspace({
           onClick={() => {
             if (open) return close();
             if (!userId) return;
-            setContainer(popoverContainer(trigger.current));
             setOpenFor(userId);
           }}
         >
           <AddWorkspaceIcon />
         </button>
       </Tooltip>
-      {open &&
-        createPortal(
-          <div
-            ref={panel}
-            role="dialog"
-            aria-label={t('sidebar.addWorkspace')}
-            tabIndex={-1}
-            style={style}
-            className={`${MENU_SURFACE} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-16px)] outline-none`}
-            onKeyDown={(event) => {
-              if (event.key === 'Tab') {
-                // The panel is portalled, so tabbing out of it closes it and the tab order resumes
-                // from its button.
-                const stops = tabStops(panel.current!);
-                const leaves = event.shiftKey ? [panel.current, stops[0]] : [stops.at(-1)];
-                if (!leaves.includes(document.activeElement as HTMLElement)) return;
-                if (event.shiftKey) event.preventDefault();
-                close();
-                return;
-              }
-              moveFocusAmong(
-                event,
-                panel.current!.querySelectorAll<HTMLElement>('[data-workspace-option]'),
-                { field: panel.current!.querySelector('input') },
-              );
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className={MENU_HEADING}>{t('sidebar.addWorkspace')}</span>
-              <IconButton onClick={close} label={t('sidebar.closeWorkspacePicker')} size="sm">
-                <CloseIcon />
-              </IconButton>
-            </div>
-            <Choices
-              existing={existing}
-              onSelect={onSelect}
-              onCreate={() => {
-                close();
-                setCreatingFor(userId!);
-              }}
-              onClose={close}
-            />
-          </div>,
-          container ?? document.body,
-        )}
-      <DeferredCreateRepositoryDialog
-        key={userId}
-        open={Boolean(userId && creatingFor === userId)}
-        onClose={() => {
-          setCreatingFor(null);
-          trigger.current?.focus();
-        }}
-        onAvailable={(repo) => onSelect(repo)}
-      />
+      {open ? (
+        <Choices existing={existing} trigger={trigger} onSelect={onSelect} onClose={close} />
+      ) : null}
     </>
   );
 }

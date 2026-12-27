@@ -1,8 +1,17 @@
 export const newTaskEn = {
+  'home.suggestions.loading': 'Loading your suggestions…',
   'composer.heading': 'What shall we build?',
   'composer.subheadingFirstVisit':
     'The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
   'composer.placeholder': 'Describe a task',
+  'projects.unnamed': 'Project',
+  'projects.createAction': 'New project…',
+  'projects.createTitle': 'Create Project',
+  'projects.editTitle': 'Project settings',
+  'projects.settingsAction': 'Project settings',
+  'projects.environmentAction': 'Project environment',
+  'projects.deleteAction': 'Delete project…',
+  'projects.builtinEnvironment': 'Built-in environment',
   'composer.repository': 'Project',
   'composer.repositoryPlaceholder': 'Select project',
   'composer.repositorySearch': 'Search repositories…',

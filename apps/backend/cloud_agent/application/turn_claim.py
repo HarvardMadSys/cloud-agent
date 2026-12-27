@@ -16,7 +16,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
-from cloud_agent.application.claim_credentials import mint_clone_token
+from cloud_agent.application.claim_credentials import (
+    mint_clone_token,
+    mint_repository_clone_tokens,
+)
 from cloud_agent.application.kept_logins import claim_kept_login
 from cloud_agent.application.model_connections import claim_model_connection
 from cloud_agent.application.owner_access import (
@@ -42,7 +45,7 @@ from cloud_agent.memory import memory_tool
 from cloud_agent.memory.agent_memory import claim_agent_memories, claim_native_import
 from cloud_agent.providers import web_search
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas.workers import WorkerClaimResponse
+from cloud_agent.schemas.workers import WorkerClaimRepository, WorkerClaimResponse
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
@@ -114,6 +117,7 @@ class _Credentials:
     worker_token: str
     model_connection: ModelConnectionAccess
     clone_token: str | None
+    repository_clone_tokens: dict[str, str | None]
     kept_login: KeptLogin | None
 
 
@@ -148,7 +152,11 @@ async def hand_over_claim(
     )
     task_prompt, context_injections = await _task_prompt(store, claim, ssh_state)
     native_memory_import = await claim_native_import(
-        store.agent_memory, claim["user_id"], claim["repo"] or None, claim["runtime"]
+        store.agent_memory,
+        claim["user_id"],
+        claim["repo"] or None,
+        claim["runtime"],
+        project_id=claim.get("project_id"),
     )
     return WorkerClaimResponse(
         native_memory_import=native_memory_import,
@@ -163,6 +171,15 @@ async def hand_over_claim(
         attempt_no=claim["attempt_no"],
         repo=claim["repo"],
         base_sha=claim["base_sha"],
+        repositories=[
+            WorkerClaimRepository(
+                repo=str(entry["repo"]),
+                mount_path=str(entry["mount_path"]),
+                base_sha=entry.get("base_sha"),
+                clone_token=credentials.repository_clone_tokens.get(str(entry["repo"])),
+            )
+            for entry in (claim.get("thread_repositories") or [])
+        ],
         task_prompt=task_prompt,
         context_injections=context_injections,
         environment=(environment_payload(environment) if environment is not None else None),
@@ -283,19 +300,25 @@ async def require_owner_agent_access(
 async def require_entitled_repository(
     store: ClaimStorage, claim: ClaimRow, *, app_credentials: Any | None
 ) -> None:
-    """Re-check the turn's repository before any credential is minted.
+    """Re-check the turn's repository (or bound project repositories) before credentials are minted.
 
     The entitlement may have been withdrawn since the job was created.
     """
-    if claim["repo"] is None:
+    repos = (
+        [claim["repo"]]
+        if claim["repo"] is not None
+        else [str(item["repo"]) for item in (claim.get("thread_repositories") or [])]
+    )
+    if not repos:
         return
     try:
-        await require_entitled_repo(
-            claim["repo"],
-            claim["user_id"],
-            store=store.source_control,
-            app_credentials=app_credentials,
-        )
+        for repo in repos:
+            await require_entitled_repo(
+                repo,
+                claim["user_id"],
+                store=store.source_control,
+                app_credentials=app_credentials,
+            )
     except RepoAccessUnavailable as exc:
         raise await _hand_back(
             store, claim, Unavailable("source_control_unavailable", str(exc))
@@ -421,10 +444,14 @@ async def _mint_credentials(
     clone_token = await mint_clone_token(
         store.attempt_commands, claim, app_credentials=app_credentials
     )
+    repository_clone_tokens = await mint_repository_clone_tokens(
+        store.attempt_commands, claim, app_credentials=app_credentials
+    )
     return _Credentials(
         worker_token=worker_token,
         model_connection=model_connection,
         clone_token=clone_token,
+        repository_clone_tokens=repository_clone_tokens,
         kept_login=kept_login,
     )
 
@@ -456,7 +483,12 @@ async def _task_prompt(
     """The task prompt the agent receives, and what each wrapper added to it."""
     # Durable memories are only offered where the memory tools can be reached.
     durable_memories = (
-        await claim_agent_memories(store.agent_memory, claim["user_id"], claim["repo"] or None)
+        await claim_agent_memories(
+            store.agent_memory,
+            claim["user_id"],
+            claim["repo"] or None,
+            project_id=claim.get("project_id"),
+        )
         if claim["runtime"] in runtimes_supporting_mcp()
         else None
     )
@@ -470,4 +502,7 @@ async def _task_prompt(
         goal=claim.get("goal"),
         plugins=claim.get("plugins") or [],
         sandbox=notes,
+        project_name=claim.get("project_name"),
+        repositories=claim.get("thread_repositories"),
+        thread_id=str(claim["thread_id"]),
     )

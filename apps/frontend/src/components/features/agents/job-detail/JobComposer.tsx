@@ -69,7 +69,7 @@ import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '../composer/effort';
 import { sameSkills } from '../composer/messageChoices';
 import { EffortPicker } from '../composer/EffortPicker';
-import { PromptRewrite } from '../composer/PromptRewrite';
+import { DeferredPromptRewrite } from '../composer/DeferredPromptRewrite';
 import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -430,7 +430,8 @@ export function JobComposer({
                   />
                   <ComposerOptionsButton options={options} />
                   <ComposerOptionsPanel options={options}>
-                    <PromptRewrite
+                    <DeferredPromptRewrite
+                      open={options.open}
                       {...settings.rewrite}
                       value={followUp}
                       disabled={submitting}

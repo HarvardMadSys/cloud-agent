@@ -208,7 +208,9 @@ async def reserve_shared_chat(
     disk_limit_mib: int = 0,
     environment_selection: dict | None = None,
     repo: str | None = "example-org/example-repo",
-    base_sha: str = "a" * 40,
+    project_id: str | None = None,
+    thread_repositories: list[dict] | None = None,
+    base_sha: str | None = "a" * 40,
 ) -> tuple[dict, dict, dict]:
     """Create, claim, and reserve one capability-gated shared-live chat."""
     await store.host_pool.register_host(
@@ -227,6 +229,8 @@ async def reserve_shared_chat(
         store,
         user_id=user_id,
         repo=repo,
+        project_id=project_id,
+        thread_repositories=thread_repositories,
         base_sha=base_sha,
         metadata=metadata,
         plugins=plugins,

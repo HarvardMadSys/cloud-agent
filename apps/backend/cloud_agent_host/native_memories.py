@@ -240,7 +240,12 @@ def give_native_memories(
     Anything but a lost lease leaves the notes where they are, for the next settled turn; only
     the error's type is logged.
     """
-    if not job.native_memory_import or not keeps_native_memory(job.runtime) or not job.repo:
+    has_repo_or_project = bool(job.repo or getattr(job, "repositories", ()))
+    if (
+        not job.native_memory_import
+        or not keeps_native_memory(job.runtime)
+        or not has_repo_or_project
+    ):
         return
     try:
         answer = supervisor.capture_native_memories(job.thread_id, token=token)

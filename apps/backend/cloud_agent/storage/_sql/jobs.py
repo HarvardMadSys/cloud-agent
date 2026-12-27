@@ -34,8 +34,19 @@ JOB_OWN_COLUMNS = (
 # The thread's ``goal_id``, ``goal_revision`` and ``revision`` are aliased:
 # ``agent_jobs`` has its own, and a row carrying two columns of one name keeps
 # only the later.
+THREAD_PROJECT_COLUMNS = (
+    "t.project_id, "
+    "CASE WHEN t.project_id IS NULL THEN NULL "
+    "ELSE (SELECT p.name FROM agent_projects p WHERE p.id = t.project_id) END AS project_name, "
+    "CASE WHEN t.project_id IS NULL THEN '[]'::jsonb "
+    "ELSE COALESCE((SELECT jsonb_agg(jsonb_build_object("
+    "'repo', tr.repo, 'mount_path', tr.mount_path, 'base_sha', tr.base_sha, 'ordinal', tr.ordinal"
+    ") ORDER BY tr.ordinal) FROM agent_thread_repositories tr WHERE tr.thread_id = t.id), "
+    "'[]'::jsonb) END AS thread_repositories"
+)
+
 THREAD_CONFIG_COLUMNS = (
-    "t.repo, t.execution_profile, t.plugins, t.environment_binding_id, "
+    f"t.repo, {THREAD_PROJECT_COLUMNS}, t.execution_profile, t.plugins, t.environment_binding_id, "
     "t.goal_id AS thread_goal_id, t.goal_objective, t.goal_state, t.goal_pause_reason, "
     "t.goal_pause_detail, t.goal_revision AS thread_goal_revision, "
     "t.goal_max_rounds, t.goal_completion_basis, t.goal_completed_by_job_id, "

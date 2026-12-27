@@ -1,6 +1,6 @@
 'use client';
 
-import { apiRepo } from '@/lib/temporaryWorkspace';
+import { createTarget } from '@/lib/temporaryWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
@@ -201,7 +201,7 @@ export function RunDetails({
     try {
       const restart = await createAgentJob(
         {
-          repo: apiRepo(repo),
+          ...createTarget(repo),
           task_prompt: prompt,
           model,
           ...((job?.reasoning_effort ?? turnFallback?.reasoningEffort)

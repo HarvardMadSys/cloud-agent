@@ -141,7 +141,10 @@ export function ArchivedTasksView() {
           throw new Error('Archive summary is missing');
         // Keyed like the sidebar, so the temporary workspaces are one project.
         setProjects(
-          result.projects.map((project) => ({ ...project, repo: projectKey(project.repo) })),
+          result.projects.map((project) => ({
+            ...project,
+            repo: projectKey(project.repo, project.project_id),
+          })),
         );
         setTotal(result.total);
         if (loadedFilters.current !== filters) {
@@ -297,7 +300,9 @@ export function ArchivedTasksView() {
   }
 
   function prepareDelete(session?: AgentSessionApi, project?: string) {
-    const title = project !== undefined ? projectTitle(project, t) : '';
+    const projectName =
+      project !== undefined ? projects.find((item) => item.repo === project)?.project_name : null;
+    const title = project !== undefined ? projectTitle(project, t, projectName) : '';
     const scope = session
       ? t('archive.scopeSession', { title: session.title })
       : project !== undefined

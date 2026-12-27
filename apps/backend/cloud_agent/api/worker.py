@@ -118,6 +118,7 @@ if TYPE_CHECKING:
         GoalWakeupRepository,
         OperationMeasurements,
         PendingMessageRepository,
+        ProjectRepository,
         ResidencyRepository,
         SandboxRepository,
         SkillRepository,
@@ -184,6 +185,7 @@ class _WorkerStorage(ClaimStorage, Protocol):
     goals: GoalRepository
     operation_measurements: OperationMeasurements
     pending_messages: PendingMessageRepository
+    projects: ProjectRepository
     residency: ResidencyRepository
     sandbox: SandboxRepository
     skills: SkillRepository
@@ -826,6 +828,22 @@ async def worker_admit_thread_sandbox_turn(
     return WorkerAckResponse(ok=True)
 
 
+async def _record_repository_bases(
+    job_store: _WorkerStorage,
+    job_id: str,
+    claims: dict[str, Any],
+    bases: dict[str, str] | None,
+) -> None:
+    """Fence the starting commits against the same attempt at settle and finish."""
+    if not bases:
+        return
+    recorded = await job_store.projects.record_thread_repository_bases(
+        job_id=job_id, **claims, repository_bases=list(bases.items())
+    )
+    if not recorded:
+        raise _lease_lost()
+
+
 @router.post(
     "/worker/jobs/{job_id}/sandbox/settle",
     response_model=WorkerThreadSandbox,
@@ -840,6 +858,7 @@ async def worker_settle_thread_sandbox(
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
+    await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
         **claims,
@@ -1125,6 +1144,7 @@ async def worker_finish(
     # Read before the outcome commits, so both land in one transaction.
     goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
     try:
+        await _record_repository_bases(job_store, job_id, claims, body.repository_bases)
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,
             **claims,
