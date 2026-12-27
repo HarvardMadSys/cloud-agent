@@ -22,6 +22,9 @@ Every new table carries ``user_id`` so account erasure finds and deletes its
 rows, and ``idx_agent_threads_project`` indexes the foreign key on
 ``agent_threads`` CONCURRENTLY so erasing an account never scans all
 conversations. Each table lock waits at most ``lock_timeout`` (five seconds).
+Everything before the two indexes is committed before they are built, so an
+interrupted build is finished by running the migration again: it keeps what is
+there and builds both indexes anew.
 
 Revision ID: 0185_multi_repo_projects
 Revises: 0184_residency_ends
@@ -50,7 +53,7 @@ def upgrade() -> None:
     op.execute(_LOCK_TIMEOUT_SQL)
     op.execute(
         """
-        CREATE TABLE agent_projects (
+        CREATE TABLE IF NOT EXISTS agent_projects (
             id TEXT NOT NULL,
             user_id TEXT NOT NULL,
             name TEXT NOT NULL,
@@ -69,14 +72,14 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE UNIQUE INDEX uq_agent_projects_active_name
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_projects_active_name
             ON agent_projects (user_id, normalized_name)
             WHERE deleted_at IS NULL
         """
     )
     op.execute(
         f"""
-        CREATE TABLE agent_project_repositories (
+        CREATE TABLE IF NOT EXISTS agent_project_repositories (
             project_id TEXT NOT NULL,
             user_id TEXT NOT NULL,
             repo TEXT NOT NULL,
@@ -110,7 +113,7 @@ def upgrade() -> None:
     )
     op.execute(
         f"""
-        CREATE TABLE agent_thread_repositories (
+        CREATE TABLE IF NOT EXISTS agent_thread_repositories (
             thread_id TEXT NOT NULL,
             user_id TEXT NOT NULL,
             repo TEXT NOT NULL,

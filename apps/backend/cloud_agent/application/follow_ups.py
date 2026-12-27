@@ -17,6 +17,7 @@ from cloud_agent.domain.conversation_refusals import (
     SessionResetRefused,
 )
 from cloud_agent.domain.errors import Refused
+from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.schemas.jobs import RESET_REASONING_EFFORT
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
@@ -129,9 +130,9 @@ async def prepare_follow_up(
         store=store,
     )
     try:
-        if parent["repo"] is not None:
+        for repo in conversation_repositories(parent):
             await require_entitled_repo(
-                parent["repo"],
+                repo,
                 user["user_id"],
                 store=store.source_control,
                 app_credentials=app_credentials,

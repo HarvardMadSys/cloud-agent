@@ -7,9 +7,7 @@ from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
-from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.ids import new_project_id
-from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
 from cloud_agent.domain.projects import (
     ProjectConflict,
     ProjectNameTaken,
@@ -19,12 +17,13 @@ from cloud_agent.domain.projects import (
 )
 from cloud_agent.ports.projects import ProjectConversationsAction, ProjectRepository
 from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.storage._sql.conversation_ends import (
+    delete_conversations,
+    lock_with_side_chats,
+    set_archived,
+)
 from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.goals import CANCEL_QUEUED_GOAL_ROUNDS_SQL, PAUSE_GOALS_SQL
-from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
-from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.sandbox import lock_memberships
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -98,96 +97,30 @@ async def _write_project_repos(
     )
 
 
-async def _archive_project_threads(
-    conn: asyncpg.Connection, *, thread_ids: list[str], user_id: str
-) -> int:
-    if not thread_ids:
-        return 0
-    rows = await conn.fetch(
-        """
-        UPDATE agent_threads
-        SET archived_at = COALESCE(archived_at, NOW()), updated_at = NOW()
-        WHERE user_id = $2 AND deleted_at IS NULL
-          AND (id = ANY($1::text[]) OR side_chat_of = ANY($1::text[]))
-        RETURNING id, side_chat_of
-        """,
-        thread_ids,
-        user_id,
-    )
-    affected = [str(row["id"]) for row in rows]
-    if affected:
-        await conn.execute(
-            PAUSE_GOALS_SQL,
-            affected,
-            "archived",
-            "the conversation was archived; resume the goal to continue it",
-        )
-        await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, affected)
-        await conn.execute(PAUSE_QUEUE_SQL, affected, QUEUE_PAUSED_ARCHIVED)
-    return sum(1 for row in rows if row["side_chat_of"] is None)
+async def _lock_project_conversations(
+    conn: asyncpg.Connection, *, user_id: str, project_id: str, archived_too: bool
+) -> tuple[list[str], list[str]]:
+    """Lock the project's conversations; their ids, and those with their side chats after them.
 
-
-async def _delete_project_threads(
-    conn: asyncpg.Connection, *, thread_ids: list[str], user_id: str
-) -> tuple[int, EndedResidencies]:
-    if not thread_ids:
-        return 0, EndedResidencies()
-    locked = await conn.fetch(
-        """
-        SELECT id, side_chat_of FROM agent_threads
-        WHERE user_id = $2 AND deleted_at IS NULL
-          AND (id = ANY($1::text[]) OR side_chat_of = ANY($1::text[]))
-        ORDER BY id FOR NO KEY UPDATE
-        """,
-        thread_ids,
-        user_id,
-    )
-    all_ids = [str(row["id"]) for row in locked]
-    if not all_ids:
-        return 0, EndedResidencies()
-    forking = await conn.fetchval(
-        """
-        SELECT EXISTS (
-            SELECT 1 FROM agent_session_forks
-            WHERE (source_thread_id = ANY($1::text[]) OR target_thread_id = ANY($1::text[]))
-              AND state IN ('preparing', 'materialized')
-        ) OR EXISTS (
-            SELECT 1 FROM agent_thread_sandbox_memberships
-            WHERE thread_id = ANY($1::text[]) AND fork_operation_id IS NOT NULL
+    One that another request deletes meanwhile fails the lock, so they are read again.
+    """
+    while True:
+        rows = await conn.fetch(
+            """
+            SELECT id FROM agent_threads
+            WHERE user_id = $1 AND project_id = $2
+              AND deleted_at IS NULL AND side_chat_of IS NULL
+              AND ($3 OR archived_at IS NULL)
+            ORDER BY id
+            """,
+            user_id,
+            project_id,
+            archived_too,
         )
-        """,
-        all_ids,
-    )
-    if forking:
-        raise SelectedSessionForking
-    await conn.execute(
-        """
-        UPDATE agent_jobs
-        SET cancel_requested = TRUE,
-            state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE state END,
-            detail = CASE WHEN state = 'queued' THEN 'conversation deleted by owner' ELSE detail END,
-            updated_at = NOW()
-        WHERE thread_id = ANY($1::text[]) AND state IN ('queued', 'running')
-        """,
-        all_ids,
-    )
-    await conn.execute(
-        PAUSE_GOALS_SQL, all_ids, "user", "the conversation was deleted by its owner"
-    )
-    await conn.execute(
-        "DELETE FROM agent_pending_messages WHERE thread_id = ANY($1::text[])", all_ids
-    )
-    await conn.execute(
-        "DELETE FROM agent_job_attachments WHERE thread_id = ANY($1::text[])", all_ids
-    )
-    await lock_memberships(conn, all_ids)
-    ended = await end_residencies(conn, all_ids)
-    await conn.execute(
-        "UPDATE agent_threads SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY($1::text[])",
-        all_ids,
-    )
-    main_count = sum(1 for row in locked if row["side_chat_of"] is None)
-    return main_count, ended
+        selected = [str(row["id"]) for row in rows]
+        locked = await lock_with_side_chats(conn, selected, user_id)
+        if locked is not None:
+            return selected, locked
 
 
 class PostgresProjectRepository(ProjectRepository):
@@ -311,9 +244,11 @@ class PostgresProjectRepository(ProjectRepository):
         conversations_action: ProjectConversationsAction = "keep",
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
+            # Not ``FOR UPDATE``: a Fork and an agent saving a memory hold a conversation or a
+            # turn of the project while their foreign keys read its row, and would deadlock.
             existing = await conn.fetchrow(
                 "SELECT id, deleted_at FROM agent_projects "
-                "WHERE id = $1 AND user_id = $2 FOR UPDATE",
+                "WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE",
                 project_id,
                 user_id,
             )
@@ -337,31 +272,23 @@ class PostgresProjectRepository(ProjectRepository):
                 user_id,
                 project_id,
             )
-            thread_rows = await conn.fetch(
-                """
-                SELECT id FROM agent_threads
-                WHERE user_id = $1 AND project_id = $2
-                  AND deleted_at IS NULL AND side_chat_of IS NULL
-                ORDER BY id
-                """,
-                user_id,
-                project_id,
-            )
-            main_thread_ids = [str(row["id"]) for row in thread_rows]
-            affected_count = 0
+            selected: list[str] = []
             ended = EndedResidencies()
-            if conversations_action == "archive":
-                affected_count = await _archive_project_threads(
-                    conn, thread_ids=main_thread_ids, user_id=user_id
+            if conversations_action != "keep":
+                selected, locked = await _lock_project_conversations(
+                    conn,
+                    user_id=user_id,
+                    project_id=project_id,
+                    archived_too=conversations_action == "delete",
                 )
-            elif conversations_action == "delete":
-                affected_count, ended = await _delete_project_threads(
-                    conn, thread_ids=main_thread_ids, user_id=user_id
-                )
+                if conversations_action == "archive":
+                    await set_archived(conn, locked, user_id, archived=True)
+                else:
+                    ended = await delete_conversations(conn, locked, user_id)
         return {
             "project_id": project_id,
             "conversations_action": conversations_action,
-            "affected_conversations": affected_count,
+            "affected_conversations": len(selected),
             "released_residencies": ended.released,
             "stopping_turns": ended.stopping,
         }

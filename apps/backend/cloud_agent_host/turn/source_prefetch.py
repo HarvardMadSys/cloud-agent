@@ -10,12 +10,16 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.git.source_cancellation import check_source_stop
+from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled, check_source_stop
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
 SOURCE_PREFETCH_JOIN_TIMEOUT_S = 2.0
+#: How often a turn that waits for its source looks for a Stop.
+_STOP_POLL_S = 0.2
 
 
 def _spool() -> BinaryIO:
@@ -105,10 +109,16 @@ class SourcePrefetch(abc.ABC):
         spec: ChatSandboxSpec,
         *,
         observer: operation_profiling.StageObserver | None = None,
+        stopped: Callable[[], bool] = lambda: False,
     ) -> str:
-        """Import the prepared archive into the chat and return its base commit."""
+        """Import the prepared archive into the chat and return its base commit.
+
+        Raises :class:`SourcePreparationCancelled` once ``stopped`` says nobody needs it any more.
+        """
         with operation_profiling.substage(observer, "source_wait"):
-            self._done.wait()
+            while not self._done.wait(_STOP_POLL_S):
+                if stopped():
+                    raise SourcePreparationCancelled("the turn ended while its source was prepared")
         if self._error is not None:
             raise self._error
         with self._lock:

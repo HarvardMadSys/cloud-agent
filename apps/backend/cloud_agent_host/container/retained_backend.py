@@ -31,6 +31,10 @@ if TYPE_CHECKING:
 TURN_NETWORK_PROOF_S = GUARD_RECHECK_S
 
 
+def _in_workspace(workdir: str) -> bool:
+    return workdir == CHAT_WORKDIR or workdir.startswith(CHAT_WORKDIR + "/")
+
+
 class RetainedChatBackend(SandboxBackend):
     """Run runtime parsing, setup, patch building and Agent CLIs through ``docker exec``."""
 
@@ -111,13 +115,15 @@ class RetainedChatBackend(SandboxBackend):
 
     def spawn(self, spec: SandboxSpec) -> SandboxProcess:
         """Execute one Agent CLI or bounded command in the retained container."""
+        if not _in_workspace(spec.workdir):
+            raise SandboxError("retained command must run in the chat workspace")
         self.require_network()
         pidfile = f"{ACTIVATION_TMPFS}/command-{secrets.token_hex(16)}.pid"
         return self.manager.spawn(
             self.spec,
             spec.argv,
             env=dict(spec.env),
-            workdir=CHAT_WORKDIR,
+            workdir=spec.workdir,
             live_input=spec.live_input,
             user_uid=self.manager.backend.uid,
             user_gid=self.manager.backend.gid,
@@ -135,7 +141,7 @@ class RetainedChatBackend(SandboxBackend):
 
     def spawn_terminal(self, spec: SandboxSpec, *, rows: int, cols: int) -> TerminalProcess:
         """Open an interactive PTY in this chat's retained workspace."""
-        if not (spec.workdir == CHAT_WORKDIR or spec.workdir.startswith(CHAT_WORKDIR + "/")):
+        if not _in_workspace(spec.workdir):
             raise SandboxError("retained terminal must run in the chat workspace")
         return self.manager.spawn_terminal(
             self.spec,
