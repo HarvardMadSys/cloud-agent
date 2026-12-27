@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getQueueStatus } from '@/lib/api/queueStatus';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
@@ -143,6 +144,7 @@ it('says that no server has storage for a new sandbox', async () => {
 });
 
 it('says in Chinese that the server has no room', async () => {
+  await loadDictionary('zh-CN');
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,

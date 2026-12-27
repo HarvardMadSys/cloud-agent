@@ -8,6 +8,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { MailTokenForm } from './MailTokenForm';
 import { EmailRequestForm } from './EmailRequestForm';
 import { LocalLogin } from './LocalLogin';
@@ -313,6 +314,7 @@ describe('a refused sign-in', () => {
     ['account_deleted', 403, '此账号已被删除。'],
     ['browser_full', 409, '本浏览器已登录的账号数已达上限（5）。请先退出一个。'],
   ])('says %s in the page’s language', async (code, status, said) => {
+    await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     expect(await refusedWith(code, status)).toHaveTextContent(said);
   });

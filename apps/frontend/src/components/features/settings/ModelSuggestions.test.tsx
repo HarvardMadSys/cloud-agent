@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
@@ -235,6 +236,7 @@ describe('a new connection', () => {
   });
 
   it('reads in Chinese without naming any API', async () => {
+    await loadDictionary('zh-CN');
     vi.mocked(edits.discoverModels).mockRejectedValue(
       new APIError('model_connection_endpoint_missing', 'x', 422),
     );

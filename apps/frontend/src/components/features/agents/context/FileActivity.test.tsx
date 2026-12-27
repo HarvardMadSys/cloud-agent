@@ -17,6 +17,7 @@ import {
 
 import { FileActivity } from './FileActivity';
 import { expectReady } from '@/test/heldRequest';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -307,6 +308,7 @@ describe('FileActivity', () => {
   });
 
   it('draws the Chinese strings under the Chinese locale', async () => {
+    await loadDictionary('zh-CN');
     window.localStorage.setItem('agents.locale', 'zh-CN');
     renderSection();
     expect(await screen.findByText('文件活动')).toBeInTheDocument();
