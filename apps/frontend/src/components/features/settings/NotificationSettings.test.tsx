@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testin
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import {
   NOTIFICATION_PERMISSION_EVENT,
   notificationPreferencesStorageKey,
@@ -160,6 +161,7 @@ describe('notification settings', () => {
   });
 
   it('translates notification controls and permission guidance', async () => {
+    await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     permission = 'denied';
     vi.stubGlobal('Notification', Object.assign(vi.fn(), { permission, requestPermission }));

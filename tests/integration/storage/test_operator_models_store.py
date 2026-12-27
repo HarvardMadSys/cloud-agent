@@ -23,6 +23,7 @@ from cloud_agent.domain.model_connections import (
     model_paths,
 )
 from cloud_agent.domain.operator_models import ModelPrices
+from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent.storage.repositories.model_connections import PostgresModelConnectionRepository
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
@@ -606,15 +607,16 @@ async def test_a_binding_and_a_change_cannot_both_win(
 
     # The binding first: the change's release finds it.
     assert await _bind(credential_store, job, sandbox, revision=2)
-    assert await models.release_stale_operator_residencies(connection_id=_ID) == []
+    end = credential_store.residency.end_stale_residencies
+    assert await end(connection_id=_ID) == EndedResidencies()
     await models.update_operator_connection(connection_id=_ID, changes={"enabled": False})
-    [released] = await models.release_stale_operator_residencies(connection_id=_ID)
+    [released] = (await end(connection_id=_ID)).released
     assert (released["thread_id"], released["generation"]) == (
         job["thread_id"],
         sandbox["residency_generation"],
     )
     # Released once.
-    assert await models.release_stale_operator_residencies(connection_id=_ID) == []
+    assert await end(connection_id=_ID) == EndedResidencies()
 
 
 async def test_another_owners_residency_cannot_be_bound(

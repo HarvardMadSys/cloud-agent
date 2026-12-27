@@ -474,6 +474,7 @@ describe('UsageSections', () => {
   });
 
   it('answers in Chinese', async () => {
+    await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     section();
     expect(await screen.findByRole('heading', { name: '容器' })).toBeInTheDocument();

@@ -677,7 +677,7 @@ class SandboxManagerClient:
         )
 
     async def harvest_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
-        """Read the completed login file from a disposable sign-in container and destroy it."""
+        """Read the completed login file from a disposable sign-in container, which keeps it."""
         return await self._call(
             "POST",
             f"/subscription-sign-ins/{quote(session_id, safe='')}/harvest",

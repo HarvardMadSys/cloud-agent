@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as admin from '@/lib/api/accountAdmin';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import AccountPolicyPage from './page';
 
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -34,6 +35,7 @@ describe('the signup domain field', () => {
     );
     cleanup();
 
+    await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>

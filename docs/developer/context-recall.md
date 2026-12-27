@@ -131,7 +131,15 @@ Grok Build and Muse Code answer the prompt with an error when the vendor refuses
 a model request, for example over a usage limit or an expired sign-in. They keep
 the session with what the turn did before, so the next message continues it.
 Each agent's `session_lost` in `runtimes/acp/adapter.py` names the errors that
-say otherwise.
+say otherwise. When Muse Code answers that the process has not loaded the
+session or cannot write it, the process is replaced and the next message resumes
+the session in a new one.
+
+When one of these agents refuses to resume a session, the chat loses its context
+only if the agent says that it has no such session. Any other refusal, such as
+files that cannot be read now, fails the turn, and the next message tries again.
+Antigravity says which of the two it is only in answer to `session/load`, so the
+host asks for that after a refused `session/resume`.
 
 Pi reports terminal API errors as failures, not as empty successful turns.
 After `agent_end`, Pi can wait and run a failed request again, or compact and

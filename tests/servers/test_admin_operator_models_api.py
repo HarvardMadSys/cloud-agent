@@ -25,6 +25,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionModelTaken,
     taken_model,
 )
+from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent_shared.model_connections import MAX_MODELS
 
 pytestmark = pytest.mark.asyncio
@@ -179,9 +180,9 @@ class _Repository:
     async def operator_usage(self, *, connection_id, start, end, limit):
         return [row for row in self.usage_rows if start <= row["day"] <= end][:limit]
 
-    async def release_stale_operator_residencies(self, *, connection_id):
+    async def end_stale_residencies(self, *, connection_id):
         self.released.append(connection_id)
-        return []
+        return EndedResidencies()
 
 
 class _Accounts:
@@ -215,6 +216,7 @@ class _Harness:
 
         self.store = SimpleNamespace(
             operator_models=self.repository,
+            residency=self.repository,
             audit=Audit(),
             local_accounts=_Accounts(),
             host_pool=SimpleNamespace(),
@@ -686,9 +688,9 @@ async def test_refreshing_follows_the_listing_and_verifies_only_what_it_added(ad
 async def test_every_read_of_the_listing_keeps_each_models_context_size(admin) -> None:
     admin.listing = [
         ListedModel("model-1", _PRICING, 200_000),
-        # Listed without prices, or with a size that is none.
-        ListedModel("model-2", None, "131072"),
-        ListedModel("model-3", _PRICING, "large"),
+        # Listed without prices, or without a size.
+        ListedModel("model-2", None, 131_072),
+        ListedModel("model-3", _PRICING),
     ]
     view = (await admin.create()).json()
     assert admin.repository.context_lengths == {

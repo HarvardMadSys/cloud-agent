@@ -833,6 +833,7 @@ class ResidentTransportFactory:
                 batch=preparation,
             ),
             member_config_dir=steps.config_dir(launch),
+            model_context_length=launch.inference_context_length,
             platform_instructions=instructions,
             member_login_dir=(
                 member_login_dir(launch.slot_id, launch.thread_id)

@@ -321,6 +321,7 @@ describe('account decisions', () => {
     ).toBeVisible();
   });
   it('follows the administrator’s language (review F11)', async () => {
+    await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     try {
       render(

@@ -183,15 +183,16 @@ async def test_a_checkpoint_without_the_fork_or_with_another_session_does_not_co
     assert not await _stop(api, other, "d")
 
 
+@pytest.mark.parametrize(
+    "moved", ["generation = generation + 1", "container_id = 'container-moved'"]
+)
 async def test_a_fork_is_untouched_only_in_the_container_it_was_made_in(
-    api: Api, host: _Host
+    api: Api, host: _Host, moved: str
 ) -> None:
     """After a move the host has been told every chat's turn, so none may be missing."""
     job = await _settled_chat(api)
     await _forked(api, job, "one")
     members = _held_members(host, job["thread_id"])
-    await api.pool.execute(
-        "UPDATE agent_sandboxes SET generation = generation + 1, container_id = 'container-moved'"
-    )
+    await api.pool.execute(f"UPDATE agent_sandboxes SET {moved}")
 
     assert not await _stop(api, members)

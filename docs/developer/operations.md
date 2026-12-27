@@ -1390,8 +1390,10 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
-Of the optional protocol capabilities, the platform answers only `roots`: not
-elicitation, sampling, resource subscriptions, tasks or MCP Apps.
+The platform offers a server none of the optional protocol capabilities:
+elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
+exception is `roots` in the stateless revision (2026-07-28), where a server asks
+in its reply to a request. It gets an empty list.
 
 Discovery runs when a connection is tested
 (`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
@@ -1506,9 +1508,10 @@ refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
 Codex is started with `request_max_retries=6`: it sends a request that got a
-connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
-fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
-seconds. In a control-plane release the model relay is away until every replaced
+connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
+fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
+429 fails it at once too unless it has a `Retry-After`, which Codex waits out
+whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -2832,6 +2835,12 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- An upload that S3 or the control plane did not answer, or could not serve just
+  then, is tried up to three times, the last of them begun within a minute of the
+  first failure. If the fault lasts, or the disk is too full, the checkpoint is
+  taken again 60 seconds later and once more 5 minutes after that
+  (`sandbox_checkpoint_delayed`). Any other failure, such as a refused
+  permission, is not tried again.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
   default), or when storing it would leave less than 1 GiB of the disk free. The
@@ -2842,15 +2851,25 @@ permissions, and each object is written once.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
-  gives up after two more managers were killed during it. One killed in the
-  instant before it writes the record leaves a stop whose checkpoint covers
-  nothing.
-- It takes such checkpoints in the background, one at a time, together with the
-  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
-  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
-  to the queue after 30 seconds, and a stop, an archive or a deletion of the
-  sandbox is refused as in progress. Other background recoveries queue behind
-  them, and a final archive can wait for the one being taken.
+  gives up once two more tries did not store it, those after a passing fault
+  included. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- These later tries run in the background, one at a time, and hold no chat back.
+  When a turn, a terminal or a file request needs the sandbox, a running try is
+  given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
+  next stop then takes a new checkpoint. A try that was given up counts as none.
+  An archive or a deletion of the sandbox also ends the try, and waits up to 5
+  seconds for it. Another sandbox's stop ends it too, as does anything else that
+  captures or restores a sandbox, because a host does one of these at a time. No
+  try begins while final archives are queued. One that cannot even begin, because
+  its container cannot be read for example, is given up after 10 tries, about 40
+  minutes.
+- The first try is part of the stop. Until it ends, the chat waits for the stop.
+- A Sandbox Manager also finishes the final archives that a killed one left of
+  stopped sandboxes, one at a time. The chats of each such sandbox wait for its
+  own and for those ahead of it: a new turn goes back to the queue after 30
+  seconds, and a stop, an archive or a deletion of the sandbox is refused as in
+  progress. Other background recoveries queue behind them.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
@@ -4219,6 +4238,12 @@ accepted risks.
   is refused (`effort_unknown`, `effort_unsupported` or
   `effort_level_unsupported`); see
   [reasoning levels](local-accounts.md#reasoning-levels).
+- **The context size** of each model is read at the same times, from the same
+  `GET <Base URL>/models` answer: `context_length`, `context_window`,
+  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  effect at the chat's next message, which starts the agent's process again and
+  resumes the conversation. When the provider lists none, as OpenAI's own listing
+  does, Codex assumes 272,000 tokens for a model it does not know.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -4253,9 +4278,20 @@ accepted risks.
   record of a hosted tool, such as a web search on an earlier connection, is
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
+- **What a translated turn says of a refusal.** The CLI gets the provider's
+  status and `Retry-After`, never its text, which may echo the key. One reason
+  is recognized: a full context (`protocol_compat/refusals.py` lists the
+  phrases). The CLI is told so in the words it knows, so Claude Code summarizes
+  the conversation and goes on. Codex shows no wait, so it is told of one only
+  at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
+  chat of each.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
-  deleting closes every process on the old state, stopping its turn; renaming or
-  removing models closes nothing.
+  deleting closes every process on the old state; renaming or removing models
+  closes nothing. A turn that is running on such a process is stopped first, as by
+  its owner's Stop, and says why. Its process closes when the turn has ended, so
+  the chat takes the next message. A turn that has not ended after 30 seconds loses
+  its process, and its chat is lost. The same holds when an account's Agent access
+  ends, and for a chat deleted during a turn.
 - **Deleted connections.** Deleting a connection erases its key from the
   database, but does not revoke it at the provider.
 
@@ -4592,8 +4628,14 @@ subscription.
 The sandbox of a sign-in made before a task lives for at most 16 minutes, longer
 than any vendor's code is valid, and holds one slot of its host until it is
 removed. Only a host that takes new sandboxes and has a slot free is given one;
-with none, the owner is asked to try again in a few minutes. When its
-sandbox manager starts, the host removes any that a crash left behind, and it
+with none, the owner is asked to try again in a few minutes. An owner has at most
+two such sign-ins at a time, and the deployment sixteen. At a limit, starting
+another ends one of the owner's own: the one whose page has been gone the
+longest, or, at the owner's limit, the older one when a page follows both, and
+that page says why. One whose sandbox could not be removed counts until it
+expires. A page that is closed cancels its sign-in. The sandbox keeps a finished
+sign-in until the control plane has stored it. When its sandbox manager starts,
+the host removes any that a crash left behind, and it
 tries again every minute until each is gone.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
@@ -4879,13 +4921,16 @@ not converted: its prices are read as far too low. A price above zero too small
 to keep (under half a millionth of a dollar) counts as not listed, and while
 either price of a model is above zero and under $0.001, owners are shown neither.
 A model's context size is the
-listing's `context_length`, a positive whole number of tokens; anything else is
+listing's `context_length`, `context_window`, `max_model_len` or
+`max_context_length`, a positive whole number of tokens; anything else is
 kept as none. A connection saved before context sizes were kept has none until
 its listing is read again, by **Read models again** or by saving a new key or
-Base URL. Pi is told this size and compacts by it, from 40,000 tokens up; for
-every other model it assumes 128,000 tokens. A model ID can come from at most
-one provided connection, and an owner's own enabled connection offering the same
-model takes precedence for that owner.
+Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
+tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
+not know. A larger size changes nothing in Codex, which keeps the windows it has
+for its own models. Without a size, Pi assumes 128,000 tokens. A model ID can
+come from at most one provided connection, and an owner's own enabled connection
+offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
@@ -4971,7 +5016,8 @@ page warns while there are none.
 **Operating it:**
 
 - **A new key closes nothing**, because no process holds it. A new Base URL,
-  disabling and deleting close every member process on the connection.
+  disabling and deleting close every member process on the connection, and
+  [stop the turns running on them](#owner-model-connections) first.
 - **A new Base URL needs the key again.** The saved key goes only to the Base
   URL it was saved with, so an edit that changes the Base URL without the key
   is refused (`422 operator_model_connection_key_required`) before any provider

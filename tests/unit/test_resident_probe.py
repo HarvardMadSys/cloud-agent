@@ -319,3 +319,22 @@ def test_a_runner_probes_as_a_borrower_and_opens_only_with_the_new_grant(monkeyp
     assert [call.kwargs.get("borrow_only", False) for call in calls] == [True, False]
     assert calls[0].kwargs["launch"].credential is None
     assert calls[1].kwargs["launch"].credential == "provider-key-2"
+
+
+@pytest.mark.parametrize(("status", "lost"), [(410, True), (503, False)])
+def test_a_refused_start_loses_the_chat_only_when_its_session_is_gone(monkeypatch, status, lost):
+    refusal = SandboxManagerError(
+        status, "Grok Build no longer has this chat's session", owner_readable=True
+    )
+
+    def configure(control, supervisor, _finish):
+        _probe_then_replace(control, supervisor, residency={})
+        supervisor.ensure_shared_resident.side_effect = refusal
+
+    _, control, _, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    control.admit_chat_turn.assert_not_called()
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is lost
+    assert finish.call_args.args[:2] == ("failed", refusal.message)

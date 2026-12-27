@@ -405,6 +405,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         return _mapping(answer.get("result"))
 
     def _thread_params(self) -> dict[str, Any]:
+        config = self.runtime.context_config(self._context.model_context_length)
         return {
             "model": self._model,
             "modelProvider": self._provider,
@@ -412,6 +413,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             "approvalPolicy": "never",
             # The sandbox around the member is the boundary.
             "sandbox": "danger-full-access",
+            **({"config": config} if config else {}),
         }
 
     def _initialize_protocol(self) -> None:

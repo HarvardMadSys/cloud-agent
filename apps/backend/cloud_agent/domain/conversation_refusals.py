@@ -169,6 +169,18 @@ class SendNowModelMismatch(Refused):
         )
 
 
+class SendNowSkillMismatch(Refused):
+    """The message chose skills other than the live turn's, which got its own with its prompt."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "send_now_skill_mismatch",
+            "This message chose different skills than the running turn; it stays in line "
+            "and runs as its own turn with them.",
+        )
+
+
 class SendNowHasAttachments(Refused):
     """A turn's uploads arrive with its prompt, not in the middle."""
 

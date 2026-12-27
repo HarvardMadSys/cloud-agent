@@ -13,6 +13,7 @@ from cloud_agent.domain.operator_models import (
     RelayQueryRefused,
     RelayRoute,
     clean_model_description,
+    entry_context_length,
     first_usable_model,
     listed_context_length,
     listed_prices,
@@ -116,6 +117,24 @@ def test_owners_are_shown_no_price_whose_unit_is_in_doubt(pricing, shown) -> Non
 )
 def test_a_listing_gives_a_context_size_in_whole_tokens(listed, tokens) -> None:
     assert listed_context_length(listed) == tokens
+
+
+@pytest.mark.parametrize(
+    ("entry", "tokens"),
+    [
+        ({"context_length": 65_536}, 65_536),
+        ({"context_window": 131_072}, 131_072),
+        ({"max_model_len": 32_768}, 32_768),
+        ({"max_context_length": "262144"}, 262_144),
+        # An unreadable size does not hide one under another name.
+        ({"context_length": None, "max_model_len": 32_768}, 32_768),
+        ({"context_length": 65_536, "max_context_length": 262_144}, 65_536),
+        ({"max_output_length": 4_096}, None),
+        ({}, None),
+    ],
+)
+def test_a_listing_may_give_the_context_size_under_any_known_name(entry, tokens) -> None:
+    assert entry_context_length(entry) == tokens
 
 
 def test_a_new_owner_starts_on_the_first_model_an_agent_can_use() -> None:

@@ -43,13 +43,16 @@ STATUS_TIMEOUT_S = 60.0
 _PASSED_ON = ("HOME", "PATH", "LANG", "LC_ALL", "TERM")
 #: The check's exit status when a CLI with no status command has no login file at all.
 _NO_LOGIN_FILE = 79
+#: Its exit status when a directory of the CLI's sessions cannot be listed.
+_SESSIONS_CLOSED = 78
 
 # Run as the member before the CLI's own command, with the member's login dir, its provider home,
 # whether the login files are links (1) or must be absent from the home (0), the login file
 # names, ``--``, the session dirs, ``--``, and the command. The login dir's siblings are the
 # logins of chats this slot held before; only this chat's is kept. A login file in the home is on
 # the sandbox's disk: it is replaced by a link into the login dir or removed, with the leftovers
-# of an unfinished write. Each session dir in the login dir links to the home, on the disk.
+# of an unfinished write. Each session dir in the login dir links to the home, on the disk. One
+# that cannot be listed ends the start: Antigravity says of a session in it that there is none.
 _LOGIN_PLACE = (
     'set -eu; login="$1"; home="$2"; link="$3"; shift 3; umask 077; '
     'if test ! -d "$home" || test -L "$home"; then '
@@ -67,6 +70,8 @@ _LOGIN_PLACE = (
     "done; shift; "
     'while test "$1" != "--"; do '
     'dir="$1"; shift; mkdir -p -- "$home/$dir" "$login/${dir%/*}"; '
+    'if ! test -r "$home/$dir" || ! test -x "$home/$dir"; then '
+    'echo "This chat\'s sessions cannot be read now." >&2; exit 78; fi; '
     'if test "$(readlink -- "$login/$dir" || true)" != "$home/$dir"; then '
     'rm -rf -- "$login/$dir"; ln -s -- "$home/$dir" "$login/$dir"; fi; '
     "done; "
@@ -221,6 +226,11 @@ def require_signed_in(
         user_gid=user_gid,
     )
     if result.returncode != 0:
+        if vendor.session_dirs and result.returncode == _SESSIONS_CLOSED:
+            raise DriverError(
+                f"{vendor.agent} cannot read this chat's sessions in its sandbox now. "
+                "Send your message again."
+            )
         if not vendor.status and result.returncode != _NO_LOGIN_FILE:
             raise DriverError(f"{vendor.agent}'s sign-in could not be put in place in its sandbox")
         raise SubscriptionSignInRequired(vendor, kept=kept)

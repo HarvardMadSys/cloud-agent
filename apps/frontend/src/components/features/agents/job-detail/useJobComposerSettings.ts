@@ -27,12 +27,14 @@ export function inheritedFrom(parentTurn: AgentJobApi | undefined, job: AgentJob
       model: job.model,
       modelConnectionId: job.modelConnectionId ?? null,
       reasoningEffort: job.reasoningEffort,
+      skillIds: (job.skills ?? []).map((skill) => skill.id),
     };
   }
   return {
     model: parentTurn.model,
     modelConnectionId: parentTurn.model_connection_id ?? null,
     reasoningEffort: parentTurn.reasoning_effort ?? undefined,
+    skillIds: (parentTurn.skills ?? []).map((skill) => skill.id),
   };
 }
 

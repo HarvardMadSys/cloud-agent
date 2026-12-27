@@ -320,6 +320,9 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         elif bridge == "event":
             self._require_readable_kind(value)
         if bridge == "settled" and value.get("turn_id") == turn.protocol_turn_id:
+            if value.get("retire") is True:
+                # The server would not run the next turn. A new one goes on with the chat.
+                self.retire_after_turn = True
             return True, value.get("status") != "completed" or turn.cut_off is not None, True
         if one_of(bridge, {"fatal", "command_error"}) and _ends_turn(value, turn):
             return True, True, False

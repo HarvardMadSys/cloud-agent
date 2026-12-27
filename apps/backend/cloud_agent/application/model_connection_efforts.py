@@ -1,4 +1,4 @@
-"""Reading which reasoning levels an owner's provider declares for their models.
+"""Reading which reasoning levels and context size an owner's provider lists for their models.
 
 Two model listings at the connection's endpoint, under the rules of every other call to
 it (``model_connection_check``): the OpenAI-style ``/models`` and the Anthropic Models
@@ -20,12 +20,14 @@ from cloud_agent.application.model_connection_check import (
     guard_base_url,
     patient_get,
 )
+from cloud_agent.domain.model_connections import CONTEXT_LENGTH
 from cloud_agent.domain.model_efforts import (
     ANTHROPIC_LISTING_PROTOCOLS,
     EFFORT_UNKNOWN,
     OPENAI_LISTING_PROTOCOLS,
     REASON_LISTING_UNAVAILABLE,
     ListingRead,
+    context_lengths,
     effort_facts,
 )
 
@@ -56,7 +58,8 @@ _LASTING_FAILURES = frozenset(
 class EffortRead:
     """One read of both listings: each model's facts, and how each listing failed.
 
-    ``facts`` is what each model's check entry stores. A ``*_failure`` is the category its
+    ``facts`` is what each model's check entry stores. It names a context size, ``None`` for one
+    not given, only when the listing that gives it was read. A ``*_failure`` is the category its
     listing failed with, empty when it was read.
     """
 
@@ -146,9 +149,15 @@ async def read_effort_facts(
         )
     checked_at = datetime.now(UTC).isoformat()
     facts = effort_facts(models, anthropic=anthropic, openai=openai)
+    sizes = context_lengths(models, openai)
     return EffortRead(
         facts={
-            model: {"efforts": facts[model], "efforts_checked_at": checked_at} for model in models
+            model: {
+                "efforts": facts[model],
+                "efforts_checked_at": checked_at,
+                **({CONTEXT_LENGTH: sizes[model]} if model in sizes else {}),
+            }
+            for model in models
         },
         openai_failure=openai.failure,
         anthropic_failure=anthropic.failure,
@@ -160,21 +169,22 @@ async def read_effort_facts(
 def with_efforts(
     checks: dict[str, dict[str, Any]], efforts: dict[str, dict[str, Any]]
 ) -> dict[str, dict[str, Any]]:
-    """``checks`` with each model's effort facts replaced by ``efforts``'."""
+    """``checks`` with each model's effort facts and context size replaced by ``efforts``'."""
     return {model: {**entry, **efforts.get(model, {})} for model, entry in checks.items()}
 
 
 def with_kept_efforts(
     checks: dict[str, dict[str, Any]], stored: dict[str, dict[str, Any]]
 ) -> dict[str, dict[str, Any]]:
-    """``checks``, with the ``stored`` fact for each API whose listing failed this time.
+    """``checks``, with the ``stored`` fact and size from each listing that failed this time.
 
     Also for facts read with another key, as long as the Base URL is the same: the provider
-    declares a model's levels there, not for the key.
+    lists a model's levels and size there, not for the key.
     """
     result: dict[str, dict[str, Any]] = {}
     for model, entry in checks.items():
-        before = stored.get(model, {}).get("efforts")
+        previous = stored.get(model, {})
+        before = previous.get("efforts")
         kept: dict[str, Any] = before if isinstance(before, dict) else {}
         efforts = {
             protocol: kept[protocol]
@@ -182,7 +192,8 @@ def with_kept_efforts(
             else fact
             for protocol, fact in entry.get("efforts", {}).items()
         }
-        result[model] = {**entry, "efforts": efforts}
+        size = {CONTEXT_LENGTH: previous[CONTEXT_LENGTH]} if CONTEXT_LENGTH in previous else {}
+        result[model] = {**size, **entry, "efforts": efforts}
     return result
 
 
@@ -219,8 +230,9 @@ def refreshed_efforts(
 ) -> RefreshedEfforts | None:
     """``checks`` with what a refresh read, or ``None`` when it could read no listing.
 
-    Each API of a listing the refresh cannot read keeps its stored fact: erasing a
-    declared level would make every turn at it fail its level check until a later read.
+    Each API of a listing the refresh cannot read keeps its stored fact, and the model its
+    context size: erasing a declared level would make every turn at it fail its level check until
+    a later read.
     """
     merged: dict[str, dict[str, Any]] = {}
     read = kept_previous = False

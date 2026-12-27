@@ -218,16 +218,10 @@ class GroupReconciler:
                 inspection,
                 discovered=discovered,
                 read_marker=read_marker,
-                # Startup reconciles before the manager serves anything, and an owed archive or
-                # checkpoint takes as long as the container is large.
+                # Startup reconciles before the manager serves anything, and an owed archive takes
+                # as long as its container is large.
                 background=background_recovery
-                or (
-                    discovered
-                    and (
-                        (background_finals and self._stopped_with_bridge(spec, inspection))
-                        or self._archive.owes_checkpoint(spec, inspection)
-                    )
-                ),
+                or (discovered and background_finals and self._owes_final(spec, inspection)),
             )
             with self._state.lock:
                 if reconciled is None:
@@ -250,17 +244,22 @@ class GroupReconciler:
         with self._state.lock:
             self._unreadable = listed.unreadable
 
-    def _stopped_with_bridge(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
-    ) -> bool:
+    def _owes_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """Whether a stopped group keeps its bridge, which its stop's archive releases.
 
         A group that still runs is left out: behind other groups' archives it would go on running,
-        and its chats would wait, for as long as those uploads take.
+        and its chats would wait, for as long as those uploads take. So is one that owes only its
+        checkpoint: a retry takes that, and nobody waits for it.
         """
-        return not inspection.running and _may_hold_unflushed_history(
+        if inspection.running or not _may_hold_unflushed_history(
             inspection, self._manager.network.network_for(spec)
-        )
+        ):
+            return False
+        try:
+            return not self._archive.owes_only_checkpoint(spec, inspection)
+        except Exception:
+            # The recovery reads the marker again, and says what is wrong with it.
+            return True
 
     def reconcile_checked_group(
         self,
@@ -545,7 +544,7 @@ class GroupReconciler:
         members = plan.members
         try:
             if plan.retry:
-                self._lifecycle.retry_stopped_archive(group)
+                self._lifecycle.retry_stopped_archive(group, checkpoint_later=True)
             else:
                 if inspection.running:
                     # The manager that began this stop recorded the run it ends.
@@ -555,7 +554,9 @@ class GroupReconciler:
                     expected_container_id=inspection.container_id,
                     release_networks=False,
                 )
-                inspection = self._lifecycle.persist_stopped_archive(group, inspection, members)
+                inspection = self._lifecycle.persist_stopped_archive(
+                    group, inspection, members, checkpoint_later=True
+                )
                 with self._state.lock:
                     group.life.settle_orphan_locked()
         except Exception as exc:

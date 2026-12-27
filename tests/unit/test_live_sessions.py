@@ -853,6 +853,41 @@ def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(t
     assert start["params"]["historyMode"] == "legacy"
 
 
+@pytest.mark.parametrize(
+    ("length", "config"),
+    [
+        (65_536, {"model_context_window": 65_536}),
+        (16_000, {"model_context_window": 16_000}),
+        # Codex uses that much of a model it does not know at most, and more of some it knows.
+        (272_000, None),
+        (1_050_000, None),
+        # Codex's own instructions would nearly fill it.
+        (8_192, None),
+        (None, None),
+    ],
+)
+@pytest.mark.parametrize("resumed", [None, "thread-a"])
+def test_codex_is_told_a_window_smaller_than_the_one_it_assumes(tmp_path, length, config, resumed):
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    context = replace(context, model_context_length=length)
+    process.feed = _turn_lines(
+        {"id": "initialize-1", "result": {"userAgent": "codex"}},
+        {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
+    )
+    driver = driver_for(CodexRuntime())
+    session = (
+        driver.launch_resident_live(context, session_id=resumed)
+        if resumed
+        else driver.launch_live(context)
+    )
+    session.ensure_started(model="glm-5.1", reasoning_effort=None)
+
+    opened = json.loads(process.sent[-1])
+    assert opened["method"] == ("thread/resume" if resumed else "thread/start")
+    assert opened["params"].get("config") == config
+
+
 def test_codex_resumes_its_thread_by_id_and_runs_the_next_turn_on_it(tmp_path):
     """A resumed session asks the app-server for its thread by id, then runs turns on it."""
     process = _LiveProcess()

@@ -30,15 +30,6 @@ _OWNER_ACCESS_ENDED = local_access_ended(
     "(SELECT t.user_id FROM agent_threads t WHERE t.id = m.thread_id)"
 )
 
-#: A connection a residency may still run on: the owner's, live, enabled, and
-#: at the revision the residency was started with. ``b`` is its generation-bound binding.
-_STILL_CURRENT = """EXISTS (
-    SELECT 1 FROM agent_model_connections c
-    WHERE c.id = b.connection_id
-      AND c.deleted_at IS NULL AND c.enabled
-      AND c.credential_revision = b.credential_revision
-)"""
-
 #: What a ``resident_state`` CASE ends with for a member whose process is gone:
 #: one that recorded a native session can restart it.
 _CLOSED_RESIDENT_STATE = """WHEN m.native_session_id IS NULL
@@ -896,10 +887,30 @@ RELEASE_ARCHIVED_MEMBERS_SQL = f"""
                       AND t.id = m.thread_id AND t.archived_at IS NOT NULL
                     """
 
+#: A mark (:mod:`cloud_agent.storage._sql.residency_ends`) counts only for the generation it was
+#: made for, so one left behind never ends the process that came after it.
+_MARKED = """(m.residency_ends_at IS NOT NULL
+                       AND m.residency_ends_generation IS NOT DISTINCT FROM m.residency_generation)"""
+
+
+def _marked_until(seconds: str) -> str:
+    """SQL: when a marked residency ends. An earlier mark keeps its time."""
+    return f"""CASE WHEN {_MARKED} THEN m.residency_ends_at
+                             ELSE clock_timestamp() + make_interval(secs => {seconds}) END"""
+
+
+#: An admitted turn whose owner's access ended is still extended, so that it can be stopped at its
+#: own boundary. The beat marks its residency itself: the change that ends it may not come.
 EXTEND_MEMBERS_SQL = f"""
                     UPDATE agent_thread_sandbox_memberships m
                     SET residency_lease_expires_at =
                             clock_timestamp() + make_interval(secs => $3),
+                        residency_ends_at = CASE
+                            WHEN {_OWNER_ACCESS_ENDED} THEN {_marked_until("$5")}
+                            ELSE m.residency_ends_at END,
+                        residency_ends_generation = CASE
+                            WHEN {_OWNER_ACCESS_ENDED} THEN m.residency_generation
+                            ELSE m.residency_ends_generation END,
                         residency_last_active_at = NOW()
                     FROM unnest($1::text[], $2::bigint[]) AS beat(thread_id, generation),
                          agent_sandboxes g
@@ -908,7 +919,9 @@ EXTEND_MEMBERS_SQL = f"""
                       AND m.residency_status = 'hot'
                       AND m.residency_lease_expires_at > clock_timestamp()
                       AND g.id = m.sandbox_id AND ($4::text IS NULL OR g.host = $4)
-                      AND NOT {_OWNER_ACCESS_ENDED}
+                      AND (NOT {_MARKED} OR m.residency_ends_at > clock_timestamp())
+                      AND (NOT {_OWNER_ACCESS_ENDED}
+                           OR (m.active_attempt_id IS NOT NULL AND m.admitted_job_id IS NOT NULL))
                     RETURNING m.thread_id, m.residency_generation
                     """
 
@@ -966,54 +979,136 @@ LOSE_RECLAIMED_GROUP_SQL = f"""UPDATE agent_sandboxes
                        last_error='the server holding this sandbox was reclaimed by its provider',
                        updated_at=NOW() WHERE id=$1"""
 
-# -- repositories/conversation_commands.py ------------------------------------
+# -- repositories/residency.py and _sql/residency_ends.py -----------------------
 
-RELEASE_THREADS_RESIDENCIES_SQL = """
+
+def _bound_to_a_stale(bindings: str, connection_column: str, connections: str) -> str:
+    """Membership ``m``'s process runs on an older state of a connection, or on a dead one.
+
+    ``$2`` names one connection, or is null for all of them.
+    """
+    return f"""EXISTS (
+        SELECT 1 FROM {bindings} b
+        WHERE b.thread_id = m.thread_id AND b.residency_generation = m.residency_generation
+          AND ($2::text IS NULL OR b.{connection_column} = $2)
+          AND NOT EXISTS (
+              SELECT 1 FROM {connections} c
+              WHERE c.id = b.{connection_column} AND c.deleted_at IS NULL AND c.enabled
+                AND c.credential_revision = b.credential_revision
+          )
+    )"""
+
+
+_STALE = f"""({
+    _bound_to_a_stale(
+        "agent_model_connection_residencies", "connection_id", "agent_model_connections"
+    )
+} OR {
+    _bound_to_a_stale(
+        "agent_operator_connection_residencies",
+        "operator_connection_id",
+        "agent_operator_model_connections",
+    )
+})"""
+
+#: The chats whose residency ``$2`` left behind and nobody has ended yet: the next ``$1`` after
+#: ``$3``.
+STALE_THREADS_SQL = f"""
+                SELECT m.thread_id FROM agent_thread_sandbox_memberships m
+                WHERE m.residency_status = 'hot' AND NOT {_MARKED} AND {_STALE}
+                  AND m.thread_id > $3
+                ORDER BY m.thread_id
+                LIMIT $1
+                """
+
+
+def _mark_members(which: str) -> str:
+    """Mark the residencies of admitted turns; a second change gives none of them longer."""
+    return f"""
+                UPDATE agent_thread_sandbox_memberships m
+                SET residency_ends_at = {_marked_until("$3")},
+                    residency_ends_generation = m.residency_generation
+                FROM agent_jobs j, agent_sandboxes g
+                WHERE m.thread_id = ANY($1::text[]) AND m.residency_status = 'hot'
+                  AND g.id = m.sandbox_id
+                  AND j.id = m.admitted_job_id AND j.state = 'running'
+                  AND j.current_attempt_id = m.active_attempt_id
+                  AND {which}
+                RETURNING m.thread_id, j.id AS job_id, m.active_attempt_id AS attempt_id, g.host
+                """
+
+
+def _release_unmarked(which: str) -> str:
+    """Release the residencies that are not marked: the ones that serve no admitted turn."""
+    return f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
                 FROM agent_sandboxes g
-                WHERE m.thread_id = ANY($1::text[]) AND m.residency_status <> 'none'
-                  AND g.id = m.sandbox_id
+                WHERE m.thread_id = ANY($1::text[]) AND m.residency_status = 'hot'
+                  AND NOT {_MARKED} AND g.id = m.sandbox_id
+                  AND {which}
                 RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 
-# -- repositories/model_connections.py ----------------------------------------
+#: ``$2`` is null: every residency of these chats, whatever it runs on.
+_ANY = "$2::text IS NULL"
+MARK_MEMBERS_SQL = _mark_members(_ANY)
+MARK_STALE_MEMBERS_SQL = _mark_members(_STALE)
+RELEASE_MEMBERS_SQL = _release_unmarked(_ANY)
+RELEASE_STALE_MEMBERS_SQL = _release_unmarked(_STALE)
 
-RELEASE_STALE_RESIDENCIES_MEMBERS_SQL = f"""
+#: Releases marked residencies whose turn has ended or whose time is over. The generation moves
+#: on, so that the chat's next turn starts a new process and never borrows this one.
+RELEASE_DUE_MEMBERS_SQL = f"""
+                WITH due AS (
+                    SELECT m.thread_id FROM agent_thread_sandbox_memberships m
+                    WHERE {_MARKED} AND m.residency_status = 'hot'
+                      AND ($1::text IS NULL OR m.thread_id = $1)
+                      AND (m.active_attempt_id IS NULL
+                           OR m.residency_ends_at <= clock_timestamp())
+                    ORDER BY m.thread_id
+                    FOR UPDATE SKIP LOCKED
+                )
                 UPDATE agent_thread_sandbox_memberships m
-                SET residency_status = 'none', residency_last_active_at = NOW()
-                FROM agent_sandboxes g, agent_threads t, agent_model_connection_residencies b
-                WHERE b.thread_id = m.thread_id
-                  AND b.residency_generation = m.residency_generation
-                  AND b.connection_id = $1
-                  AND m.residency_status <> 'none'
-                  AND g.id = m.sandbox_id
-                  AND t.id = m.thread_id AND t.user_id = $2
-                  AND NOT {_STILL_CURRENT}
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host
+                SET residency_status = 'none',
+                    residency_generation = m.residency_generation + 1,
+                    residency_last_active_at = NOW(),
+                    resident_state = CASE
+                        WHEN m.active_attempt_id IS NOT NULL OR m.resident_state <> 'live'
+                            THEN m.resident_state
+                        {_CLOSED_RESIDENT_STATE}
+                    END,
+                    updated_at = NOW()
+                FROM due WHERE m.thread_id = due.thread_id
                 """
 
-# -- repositories/operator_models.py ------------------------------------------
+#: Whether the marked residency is over: released, or followed by another.
+_MARKED_ONE_ENDED = """(m.residency_status = 'none'
+                       OR m.residency_ends_generation <> m.residency_generation)"""
 
-#: A provided connection a residency may still run on: live, enabled, and at
-#: the revision the residency was started with. ``b`` is its binding.
-_OPERATOR_STILL_CURRENT = """EXISTS (
-    SELECT 1 FROM agent_operator_model_connections c
-    WHERE c.id = b.operator_connection_id
-      AND c.deleted_at IS NULL AND c.enabled
-      AND c.credential_revision = b.credential_revision
-)"""
+#: The processes of marked residencies that are over, which their hosts still have to close.
+PROCESSES_TO_CLOSE_SQL = f"""
+                SELECT m.thread_id, m.residency_ends_generation AS generation, g.host
+                FROM agent_thread_sandbox_memberships m
+                JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                WHERE m.residency_ends_at IS NOT NULL AND {_MARKED_ONE_ENDED}
+                  AND ($1::text IS NULL OR m.thread_id = $1)
+                """
 
-RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL = f"""
+CLEAR_MARKS_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
-                SET residency_status = 'none', residency_last_active_at = NOW()
-                FROM agent_sandboxes g, agent_operator_connection_residencies b
-                WHERE b.thread_id = m.thread_id
-                  AND b.residency_generation = m.residency_generation
-                  AND b.operator_connection_id = $1
-                  AND m.residency_status <> 'none'
-                  AND g.id = m.sandbox_id
-                  AND NOT {_OPERATOR_STILL_CURRENT}
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host
+                SET residency_ends_at = NULL, residency_ends_generation = NULL
+                FROM unnest($1::text[], $2::bigint[]) AS closed(thread_id, generation)
+                WHERE m.thread_id = closed.thread_id
+                  AND m.residency_ends_generation = closed.generation AND {_MARKED_ONE_ENDED}
+                """
+
+STOPPING_TURNS_SQL = f"""
+                SELECT m.thread_id, m.active_attempt_id AS attempt_id, g.host
+                FROM agent_thread_sandbox_memberships m
+                JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                WHERE {_MARKED} AND m.residency_ends_at > clock_timestamp()
+                  AND m.residency_status = 'hot'
+                  AND m.active_attempt_id IS NOT NULL
                 """

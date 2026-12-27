@@ -32,7 +32,7 @@ class _Hooks:
         if self.on_prepare_final is not None:
             self.on_prepare_final(spec, inspection)
 
-    def stopped(self, spec, inspection, members, *, start_seq) -> None:
+    def stopped(self, spec, inspection, members, *, start_seq, checkpoint_later) -> None:
         if self.on_stopped is None:
             return
         if "start_seq" in inspect.signature(self.on_stopped).parameters:
@@ -73,8 +73,17 @@ class _Hooks:
             return None
         return self.on_checkpoint_seq(spec, inspection)
 
-    def owes_checkpoint(self, spec, inspection) -> bool:
+    def owes_only_checkpoint(self, spec, inspection) -> bool:
         return False
+
+    def checkpoints_due(self) -> list[str]:
+        return []
+
+    def retry_checkpoint(self, spec, inspection, retry) -> None:
+        raise AssertionError("no checkpoint is due")
+
+    def checkpoint_not_begun(self, spec, container_id, error_type) -> None:
+        raise AssertionError("no checkpoint is due")
 
     def finals_waiting_for_space(self, container_ids) -> frozenset[str]:
         return frozenset()

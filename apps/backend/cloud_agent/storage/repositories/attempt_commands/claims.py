@@ -974,6 +974,8 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 UPDATE agent_jobs
                 SET state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
                     terminal_resume_pending = cancel_requested,
+                    detail = CASE WHEN cancel_requested THEN COALESCE(stop_reason, detail)
+                                  ELSE detail END,
                     -- A cancelled turn keeps what it reported; the next attempt of a
                     -- queued one has to give its own.
                     goal_report_parse = CASE WHEN cancel_requested

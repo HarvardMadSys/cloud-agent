@@ -24,6 +24,8 @@ export const messageQueueZhCN: Record<keyof typeof messageQueueEn, string> = {
   'queue.sendNow': '插入本次运行',
   'queue.sendNowLabel': '立即插入本次运行',
   'queue.sendNowFiles': '带附件的消息会单独开始一次运行，不能插入正在进行的运行。',
+  'queue.sendNowSkills': '此消息使用的技能与正在进行的运行不同，将单独开始下一次运行。',
+  'queue.steerQueuedSkills': '已选择其他技能，此消息将开始下一次运行，不会加入正在进行的这次运行。',
   'queue.notDelivered.turnEnded': '本次运行刚好结束，这条消息会开始下一次运行。',
   'queue.notDelivered.unreachable': '暂时连不上执行本次运行的主机，会在本次运行结束后发送。',
   'queue.notDelivered.other': '没能送入本次运行，会在本次运行结束后发送。',

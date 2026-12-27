@@ -168,9 +168,16 @@ def _claim_store(connections) -> SimpleNamespace:
 
 @pytest.mark.parametrize(
     ("runtime", "model", "length"),
-    [("pi", "model-1", 200_000), ("pi", "model-2", None), ("opencode", "model-1", None)],
+    [
+        ("pi", "model-1", 200_000),
+        ("codex", "model-1", 200_000),
+        ("codex", "model-2", None),
+        ("opencode", "model-1", None),
+    ],
 )
-async def test_pi_is_told_the_listed_context_size_of_its_model(runtime, model, length) -> None:
+async def test_an_agent_that_compacts_by_it_is_told_the_listed_context_size_of_its_model(
+    runtime, model, length
+) -> None:
     capabilities = [MODEL_RELAY_CAPABILITY, MODEL_CONTEXT_CAPABILITY]
     job = _job(runtime=runtime, model=model)
     access = await claim_model_connection(_claim_store(_connections()), job, capabilities)

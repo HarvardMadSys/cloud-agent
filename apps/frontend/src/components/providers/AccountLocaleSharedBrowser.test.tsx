@@ -2,11 +2,12 @@
 // The browser records whose its language choice is, and carries into an account only a choice made
 // signed out or in that same account.
 import { act, cleanup, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as self from '@/lib/api/accountSelf';
 import { LocaleProvider, useLocale } from '@/components/providers/LocaleProvider';
 import { AccountLocaleSync } from '@/components/providers/AccountLocaleSync';
 import type { Locale } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 
 const auth = vi.hoisted(() => ({ user: null as Record<string, unknown> | null }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -44,6 +45,10 @@ async function signIn(view: ReturnType<typeof render>, user: Record<string, unkn
   });
 }
 
+// A language is shown once its dictionary is in.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 beforeEach(() => {
   vi.mocked(self.saveAccountLocale).mockImplementation(async (locale, chosenAt) => ({
     locale,

@@ -40,6 +40,7 @@ export function PreTaskSignInDialog({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const sessionIdRef = useRef<string | null>(null);
+  /** The CLI is done, and the server removes its sandbox once the sign-in is stored. */
   const completedRef = useRef(false);
   const onSignedInRef = useRef(onSignedIn);
   onSignedInRef.current = onSignedIn;
@@ -99,9 +100,9 @@ export function PreTaskSignInDialog({
         }
 
         setStatus('completing');
+        completedRef.current = true;
         const result = await completePreTaskSignIn(runtime, session.id);
         if (controller.signal.aborted) return;
-        completedRef.current = true;
         sessionIdRef.current = null;
 
         if (!result.kept) {
@@ -116,13 +117,21 @@ export function PreTaskSignInDialog({
         closeTimer = setTimeout(() => onCloseRef.current(), 900);
       } catch (cause: unknown) {
         if (controller.signal.aborted) return;
+        completedRef.current = false;
         cancelActive(runtime);
         setStatus('failed');
         setError(say(tRef.current, failure(cause, 'subscription.guidedStartFailed')));
       }
     })();
 
+    // A page that goes away unmounts nothing, and one kept for Back returns to this sign-in.
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted && !completedRef.current) cancelActive(runtime);
+    };
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       if (closeTimer) clearTimeout(closeTimer);
       controller.abort();
       cancelActive(runtime);

@@ -98,7 +98,7 @@ function Harness({
 }: {
   onSent?: (jobId: string) => void;
   compact?: boolean;
-  liveTurn?: { model: string; modelConnectionId?: string | null };
+  liveTurn?: Parameters<typeof PendingMessageQueue>[0]['liveTurn'];
   onQueue?: (queue: ReturnType<typeof usePendingMessages>) => void;
 }) {
   const queue = usePendingMessages({
@@ -599,6 +599,31 @@ describe('PendingMessageQueue', () => {
         expect(send).toHaveAttribute(
           'title',
           'This message uses a different model or source than the run in progress, so it starts its own next run.',
+        );
+      }
+      view.unmount();
+    }
+  });
+
+  it("adds only a message that names no skills, or the live turn's", async () => {
+    const cases: { live: number[]; chosen: number[] | null; allowed: boolean }[] = [
+      { live: [3], chosen: null, allowed: true },
+      { live: [3, 12], chosen: [12, 3], allowed: true },
+      { live: [], chosen: [3], allowed: false },
+      { live: [3], chosen: [], allowed: false },
+    ];
+    for (const { live, chosen, allowed } of cases) {
+      queueWith([message({ skill_ids: chosen })], { mid_turn_input_supported: true });
+      const view = render(<Harness liveTurn={{ model: 'mine', skillIds: live }} />);
+      const card = (await screen.findAllByRole('listitem'))[0];
+      const send = within(card).getByRole('button', { name: 'Add to this run now' });
+      if (allowed) {
+        expectReady(send);
+      } else {
+        expect(send).toBeDisabled();
+        expect(send).toHaveAttribute(
+          'title',
+          'This message uses different skills than the run in progress, so it starts its own next run.',
         );
       }
       view.unmount();

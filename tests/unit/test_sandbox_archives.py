@@ -288,14 +288,14 @@ class _ContendedSlot(CaptureGate):
         self.urgent: list[bool] = []
 
     def acquire(
-        self, *, timeout: float | None = None, urgent: bool = False, spool_bytes: int = 0
+        self, *, timeout: float | None = None, urgent: bool = False, **options: Any
     ) -> CaptureWaiter | None:
         self.urgent.append(urgent)
-        slot = super().acquire(timeout=0, urgent=urgent, spool_bytes=spool_bytes)
+        slot = super().acquire(timeout=0, urgent=urgent, **options)
         if slot is not None:
             return slot
         self.contended.set()
-        return super().acquire(timeout=timeout, urgent=urgent, spool_bytes=spool_bytes)
+        return super().acquire(timeout=timeout, urgent=urgent, **options)
 
 
 def _service(
@@ -480,6 +480,23 @@ def test_the_capture_gate_is_a_bounded_semaphore_otherwise() -> None:
     with pytest.raises(ValueError, match="released too many times"):
         gate.release(slot)
     assert gate.acquire(timeout=0, urgent=True)
+
+
+def test_a_capture_nobody_waits_for_is_told_when_another_comes() -> None:
+    gate, told = CaptureGate(1), []
+    slot = gate.acquire(timeout=0, gives_way=lambda: told.append("gives way"))
+    assert slot is not None and told == []
+    waiting = threading.Thread(target=lambda: gate.release(gate.acquire(timeout=5)))
+    waiting.start()
+    deadline = time.monotonic() + 5
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert told == ["gives way"]
+    gate.release(slot)
+    waiting.join(5)
+    # One that had given its slot back is told nothing.
+    assert gate.acquire(timeout=0) is not None
+    assert told == ["gives way"]
 
 
 def test_an_urgent_capture_spools_beside_a_background_one_while_both_fit() -> None:

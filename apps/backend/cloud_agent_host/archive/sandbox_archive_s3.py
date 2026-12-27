@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import copy
 import hashlib
 import os
 import re
@@ -51,6 +52,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from concurrent.futures import Future
     from contextlib import AbstractContextManager
+
+    from cloud_agent_host.archive.running_retry import RunningRetry
 
 S3_CONNECT_TIMEOUT_S: Final = 5
 S3_READ_TIMEOUT_S: Final = 30
@@ -98,7 +101,8 @@ class SandboxArchiveAlreadyExists(SandboxArchiveUploadError):
 class S3ArchiveClient(Protocol):
     """The calls the uploader makes, with boto3's S3 client's names and answers.
 
-    A client that signs requests ahead may also offer ``planned(calls)`` (see :func:`_planned`).
+    A client that signs requests ahead may also offer ``planned(calls)`` (see :func:`_planned`), and
+    one that can break off a body it is sending ``until(stopped)``.
     """
 
     def close(self) -> None:
@@ -169,6 +173,19 @@ class SandboxArchiveS3Uploader:
         self._client: S3ArchiveClient | None = client
         self._client_lock = threading.Lock()
         self._clock = clock
+        self._retry: RunningRetry | None = None
+
+    def giving_way(self, retry: RunningRetry) -> SandboxArchiveS3Uploader:
+        """This uploader, for the uploads of a ``retry`` that may be told to stop.
+
+        Told so, it begins no further request but the one that ends its multipart upload.
+        """
+        uploader = copy.copy(self)
+        uploader._retry = retry
+        until = getattr(uploader._client, "until", None)
+        if until is not None:
+            uploader._client = until(lambda: retry.abandoned)
+        return uploader
 
     def close(self) -> None:
         """Make no further request; the client itself is left open for its giver."""
@@ -527,6 +544,8 @@ class SandboxArchiveS3Uploader:
         return True
 
     def _check_deadline(self, deadline: float | None) -> None:
+        if self._retry is not None:
+            self._retry.require()
         _check_deadline(deadline, self._clock)
 
     def _get_client(self) -> S3ArchiveClient:
@@ -697,7 +716,7 @@ class SandboxArchiveS3Uploader:
             # request past the deadline: a bucket lifecycle rule reaps the rest.
             if not completed:
                 with contextlib.suppress(Exception):
-                    self._check_deadline(deadline)
+                    _check_deadline(deadline, self._clock)
                     client.abort_multipart_upload(**self._object_arguments(key), UploadId=upload_id)
             raise
 
@@ -856,11 +875,22 @@ class SandboxArchiveS3Uploader:
         digest: str,
         deadline: float | None,
     ) -> None:
-        """Turn a 412 into idempotent success only for a byte-identical object."""
-        if phase not in IMMUTABLE_PHASES or not _is_precondition_failure(exc):
+        """Turn a refusal of an earlier write's repeat into success, for a byte-identical object.
+
+        Either S3 found the object (412), or it no longer has the upload that a completion names.
+        That upload may have become the object, when S3's answer to an earlier completion was lost.
+        """
+        unknown_upload = _is_unknown_upload(exc)
+        if phase not in IMMUTABLE_PHASES or not (unknown_upload or _is_precondition_failure(exc)):
             return
         self._check_deadline(deadline)
-        existing = self._get_client().head_object(**self._object_arguments(key))
+        try:
+            existing = self._get_client().head_object(**self._object_arguments(key))
+        except Exception as missing:
+            # S3 answers 403 for a missing object when the policy does not allow s3:ListBucket.
+            if unknown_upload and (_is_not_found(missing) or 403 in _refusal(missing)):
+                return
+            raise
         self._check_deadline(deadline)
         if not self._matching_initial_head(existing, size=size, digest=digest, phase=phase):
             raise SandboxArchiveUploadError(
@@ -977,6 +1007,10 @@ def lifecycle_object_key(
 
 def _is_precondition_failure(exc: Exception) -> bool:
     return "PreconditionFailed" in _refusal(exc) or 412 in _refusal(exc)
+
+
+def _is_unknown_upload(exc: Exception) -> bool:
+    return "NoSuchUpload" in _refusal(exc)
 
 
 def is_sandbox_archive_conditional_conflict(exc: Exception) -> bool:
