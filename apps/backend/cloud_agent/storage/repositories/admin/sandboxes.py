@@ -26,6 +26,7 @@ from cloud_agent.storage._sql.admin_sandbox_inventory import (
     ADMIN_SANDBOX_JOINS_SQL,
     inventory_view,
 )
+from cloud_agent.storage._sql.incidents import INCIDENT_ENDED_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.admin._common import read_view
 from cloud_agent.storage.repositories.admin.sandbox_inventory import PostgresAdminSandboxInventory
@@ -83,6 +84,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
                     FROM agent_sandbox_events e
                     WHERE e.sandbox_id = g.id AND starts_with(e.event_type, 'incident.')
                       AND e.created_at > NOW() - INTERVAL '24 hours'
+                      AND NOT {INCIDENT_ENDED_SQL}
                     ORDER BY e.id DESC
                     LIMIT 1
                 ) incident ON TRUE

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.sandbox_incidents import (
     DROPPED_KIND,
+    KINDS_SHOWN_IN_NEXT_TURN,
     KINDS_SHOWN_TO_USER,
     KINDS_TOLD_TO_AGENT,
     REPEATED_SUFFIX,
@@ -153,6 +154,25 @@ class SandboxNotes:
         )
 
 
+async def _show_unsaved(store: SandboxIncidentRepository, claim: Mapping[str, Any]) -> None:
+    """Show in this turn that the sandbox's last stop left no copy of it, if none came since.
+
+    The stop comes after the turn it follows, so no turn was running to show it in.
+    """
+    unsaved = await store.untold_incidents(
+        thread_id=str(claim["thread_id"]), kinds=sorted(KINDS_SHOWN_IN_NEXT_TURN), limit=1
+    )
+    if unsaved is None or not unsaved["rows"]:
+        return
+    kind = str(unsaved["rows"][0]["event_type"]).removeprefix("incident.")
+    await store.show_in_attempt(
+        attempt_id=int(claim["attempt_id"]),
+        lease_generation=int(claim["lease_generation"]),
+        job_id=str(claim["id"]),
+        payload={"phase": "sandbox_incident", "incident": kind},
+    )
+
+
 async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, Any]) -> SandboxNotes:
     """What this claim tells the agent about its sandbox; marks what it told.
 
@@ -166,6 +186,7 @@ async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, An
         untold = await store.untold_incidents(thread_id=thread_id, kinds=_TOLD_KINDS, limit=50)
         if untold is None:
             return SandboxNotes(browser=browser)
+        await _show_unsaved(store, claim)
         await store.mark_attempt_incidents(
             attempt_id=attempt_id, thread_id=thread_id, through_id=int(untold["through_id"])
         )

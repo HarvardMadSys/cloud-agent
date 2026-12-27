@@ -13,7 +13,11 @@ from cloud_agent_host.archive.checkpoint_retries import (
     CheckpointRetries,
     checkpoint_fault_passes,
 )
-from cloud_agent_host.archive.sandbox_archives import safe_archive_error_type
+from cloud_agent_host.archive.sandbox_archives import (
+    ArchiveExportTooLarge,
+    ArchiveNoSpace,
+    safe_archive_error_type,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -24,6 +28,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_shared.sandbox_incidents import UnarchivedKind
     from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
 logger = logging.getLogger(__name__)
@@ -41,9 +46,19 @@ class OwedCheckpoints:
     """Keep what each stopped container owes until it is stored, given up or started over."""
 
     def __init__(
-        self, store: SandboxCheckpointStore, *, clock: Callable[[], float] = time.monotonic
+        self,
+        store: SandboxCheckpointStore,
+        *,
+        on_given_up: Callable[[UnarchivedKind, str, str, int | None], None],
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """``on_given_up`` hears of every checkpoint that no try will store any more.
+
+        It gets the reason, the sandbox id, the container id, and the bytes that were allowed or
+        that the disk had room for, if one of these was the reason.
+        """
         self._store = store
+        self._on_given_up = on_given_up
         self._retries = CheckpointRetries(clock=clock)
         self._leaves = False
 
@@ -58,6 +73,14 @@ class OwedCheckpoints:
     def of(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> OwedCheckpoint | None:
         """What this exact container owes for its last run."""
         return self._store.owed(spec, inspection)
+
+    def unreadable(self, sandbox_id: str) -> bool:
+        """Whether there is a record for a sandbox that does not say what it owes."""
+        return self._store.owed_unreadable(sandbox_id)
+
+    def waits(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """Whether a retry is to take this container's checkpoint, or to say that none can."""
+        return self.of(spec, inspection) is not None or self.unreadable(spec.sandbox_id)
 
     def stopping(
         self,
@@ -97,7 +120,10 @@ class OwedCheckpoints:
             return False
         # Read back: a record that could not be written leaves nothing to take it by.
         owed = self.of(spec, inspection)
-        if owed is None or (run is not None and owed.start_seq != run.start_seq):
+        if run is None:
+            if not self.waits(spec, inspection):
+                return False
+        elif owed is None or owed.start_seq != run.start_seq:
             return False
         if self._leaves:
             _log(logging.INFO, "sandbox_checkpoint_left", spec, "left to the next sandbox manager")
@@ -152,7 +178,7 @@ class OwedCheckpoints:
         """
         failures = self._retries.not_begun(spec.sandbox_id)
         if failures >= MAX_FAILED_BEGINNINGS:
-            self.give_up(spec, error_type)
+            self.give_up(spec, container_id, error_type)
         else:
             self._retries.later(spec.sandbox_id, container_id, recoveries=failures - 1)
 
@@ -162,12 +188,13 @@ class OwedCheckpoints:
         inspection: ChatSandboxInspection,
         run: CheckpointedRun,
         error: Exception,
+        max_bytes: int,
         begun: OwedCheckpoint | None = None,
     ) -> None:
         """Try a checkpoint again later that ``error`` kept from being stored, or give it up.
 
         It is given up when the fault will not pass, when it was begun as often as a debt allows,
-        and without a record of it.
+        and without a record of it. ``max_bytes`` is what it was allowed to take.
         """
         owed = self.of(spec, inspection) if checkpoint_fault_passes(error) else None
         if (
@@ -175,7 +202,20 @@ class OwedCheckpoints:
             or owed.start_seq != run.start_seq
             or owed.recoveries >= MAX_CHECKPOINT_RECOVERIES
         ):
-            self.give_up(spec, safe_archive_error_type(error), begun)
+            kind: UnarchivedKind = "checkpoint_failed"
+            limit = None
+            if isinstance(error, ArchiveExportTooLarge):
+                kind, limit = "checkpoint_too_large", max_bytes
+            elif isinstance(error, ArchiveNoSpace):
+                kind, limit = "checkpoint_no_space", error.room_bytes
+            self.give_up(
+                spec,
+                inspection.container_id,
+                safe_archive_error_type(error),
+                begun,
+                kind=kind,
+                limit=limit,
+            )
             return
         retry_in_s = self._retries.later(
             spec.sandbox_id, inspection.container_id, recoveries=owed.recoveries
@@ -190,9 +230,16 @@ class OwedCheckpoints:
         )
 
     def give_up(
-        self, spec: ChatSandboxSpec, error_type: str, begun: OwedCheckpoint | None = None
+        self,
+        spec: ChatSandboxSpec,
+        container_id: str,
+        error_type: str,
+        begun: OwedCheckpoint | None = None,
+        *,
+        kind: UnarchivedKind = "checkpoint_failed",
+        limit: int | None = None,
     ) -> None:
-        """Log that a stop's checkpoint is not stored, and forget it."""
+        """Say that a stop's checkpoint is not stored and will not be, and forget it."""
         _log(
             logging.WARNING,
             "sandbox_checkpoint_failed",
@@ -200,6 +247,7 @@ class OwedCheckpoints:
             "failed; the clean stop still completes",
             error_type=error_type,
         )
+        self._on_given_up(kind, spec.sandbox_id, container_id, limit)
         self.settle(spec.sandbox_id, begun)
 
     def settle(self, sandbox_id: str, begun: OwedCheckpoint | None = None) -> None:

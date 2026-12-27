@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 from cloud_agent.storage._sql.event_batches import append_attempt_events
+from cloud_agent.storage._sql.incidents import INCIDENT_ENDED_SQL
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -50,23 +51,22 @@ LEFT JOIN agent_thread_incident_cursors c ON c.thread_id = m.thread_id
 WHERE m.thread_id = $1
 """
 
-_UNTOLD_SQL = """
-SELECT id, event_type, details
-FROM agent_sandbox_events
-WHERE sandbox_id = $1 AND id > $2 AND id <= $3
-  AND event_type = ANY($4::text[])
-  AND (details->>'scope' = 'sandbox' OR details->>'thread_id' = $5)
-ORDER BY id DESC
+_UNTOLD_FROM_SQL = f"""
+FROM agent_sandbox_events e
+WHERE e.sandbox_id = $1 AND e.id > $2 AND e.id <= $3
+  AND e.event_type = ANY($4::text[])
+  AND (e.details->>'scope' = 'sandbox' OR e.details->>'thread_id' = $5)
+  AND NOT {INCIDENT_ENDED_SQL}
+"""
+
+_UNTOLD_SQL = f"""
+SELECT e.id, e.event_type, e.details
+{_UNTOLD_FROM_SQL}
+ORDER BY e.id DESC
 LIMIT $6
 """
 
-_UNTOLD_COUNT_SQL = """
-SELECT count(*)
-FROM agent_sandbox_events
-WHERE sandbox_id = $1 AND id > $2 AND id <= $3
-  AND event_type = ANY($4::text[])
-  AND (details->>'scope' = 'sandbox' OR details->>'thread_id' = $5)
-"""
+_UNTOLD_COUNT_SQL = f"SELECT count(*) {_UNTOLD_FROM_SQL}"
 
 #: A chat whose cursor the membership trigger did not start starts here.
 _START_SQL = """
@@ -161,6 +161,20 @@ class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
             ],
             "total": total,
         }
+
+    @override
+    async def show_in_attempt(
+        self, *, attempt_id: int, lease_generation: int, job_id: str, payload: Mapping[str, Any]
+    ) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            shown = await append_attempt_events(
+                conn,
+                attempt_id=attempt_id,
+                lease_generation=lease_generation,
+                events=(("lifecycle", dict(payload), None),),
+            )
+        if shown is not None:
+            await self._wakes.committed(job_events=[job_id])
 
     @override
     async def mark_attempt_incidents(
