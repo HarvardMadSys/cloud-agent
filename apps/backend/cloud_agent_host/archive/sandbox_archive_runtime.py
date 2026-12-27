@@ -597,7 +597,9 @@ class SandboxArchiveController:
             except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
                 # Only the build raises these, before anything is marked or stored. The person
                 # waiting is not asked to try a slow build again.
-                self._report_too_large(backend.spec, expected_container_id, slot.policy)
+                self._report_too_large(
+                    "initial_archive_too_large", backend.spec, expected_container_id, slot.policy
+                )
                 logger.warning(
                     "sandbox initial archive skipped: the workspace is too large to archive",
                     extra={
@@ -719,7 +721,7 @@ class SandboxArchiveController:
         if self._checkpoint_capture is not None:
             self._checkpoint_capture.store.settle(spec.sandbox_id)
         if too_large is not None:
-            self._report_too_large(spec, inspection.container_id, policy)
+            self._report_too_large("archive_too_large", spec, inspection.container_id, policy)
         logger.warning(
             "sandbox final archive skipped: %s",
             "native history was not proven flushed"
@@ -1015,12 +1017,14 @@ class SandboxArchiveController:
             raise
 
     def _report_too_large(
-        self, spec: ChatSandboxSpec, container_id: str, policy: SandboxArchivePolicy
+        self,
+        kind: UnarchivedKind,
+        spec: ChatSandboxSpec,
+        container_id: str,
+        policy: SandboxArchivePolicy,
     ) -> None:
         if self._on_unarchived is not None:
-            self._on_unarchived(
-                "archive_too_large", spec.sandbox_id, container_id, policy.max_archive_bytes
-            )
+            self._on_unarchived(kind, spec.sandbox_id, container_id, policy.max_archive_bytes)
 
     @staticmethod
     def _owe_checkpoint(

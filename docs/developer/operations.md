@@ -1661,8 +1661,10 @@ the sandbox's name.
   sandbox MCP program could not start or exited on its own; it names the chat and
   the server), `archive_too_large` and `archive_no_space` (the workspace was
   [not archived](#sandbox-archives), for its size or because the host's disk was
-  full), `checkpoint_too_large` and `checkpoint_no_space` (the same for a stop's
-  [checkpoint](#restorable-checkpoints)). A stop or deletion the platform made is not an incident.
+  full), `initial_archive_too_large` (the same before a new chat's first prompt,
+  whose sandbox goes on running), `checkpoint_too_large` and `checkpoint_no_space`
+  (the same for a stop's [checkpoint](#restorable-checkpoints)). A stop or deletion
+  the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
@@ -2692,11 +2694,11 @@ workspace over either limit is not archived, and its chat continues:
   with `reason: too_large`). It stores no checkpoint either, so the chat cannot
   move to another server until a later stop stores one.
 
-The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
-host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it. The limit applies when an
-archive, checkpoint or environment snapshot is made: lowering it leaves the ones
-already stored restorable.
+The sandbox gets an `initial_archive_too_large` or `archive_too_large`
+[incident](#sandbox-incidents), and the host's log says in `detail` what was over
+its limit. Raising the maximum archive size raises the limit on uncompressed bytes
+with it. The limit applies when an archive, checkpoint or environment snapshot is
+made: lowering it leaves the ones already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size

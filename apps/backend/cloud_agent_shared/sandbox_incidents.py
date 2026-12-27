@@ -24,10 +24,14 @@ from pydantic import (
 from cloud_agent_shared.storable_fields import StorableName
 from cloud_agent_shared.storable_text import storable_json
 
-#: What was not stored, the workspace's archive or the sandbox's checkpoint, and why: its size, or a
-#: disk without room to build it.
+#: What was not stored, and why: its size, or a disk without room to build it. It is a stop's archive
+#: or checkpoint, or the archive before a new chat's first prompt, whose sandbox goes on running.
 UnarchivedKind = Literal[
-    "archive_too_large", "archive_no_space", "checkpoint_too_large", "checkpoint_no_space"
+    "initial_archive_too_large",
+    "archive_too_large",
+    "archive_no_space",
+    "checkpoint_too_large",
+    "checkpoint_no_space",
 ]
 #: ``memory_high`` and ``pids_high`` are the host's own peaks.
 INCIDENT_KINDS = frozenset(

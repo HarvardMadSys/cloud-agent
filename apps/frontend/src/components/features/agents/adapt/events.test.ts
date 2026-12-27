@@ -531,11 +531,13 @@ describe('lifecycle', () => {
     expectRow(stored('lifecycle', { phase: 'sandbox_incident', incident: 'out_of_memory' }, AT), {
       kind: 'lifecycle',
       text: 'The environment ran out of memory, and some processes were stopped.',
+      message: { key: 'sandboxIncident.outOfMemory' },
       sourceEventId: 7,
     });
     expectRow(stored('lifecycle', { phase: 'sandbox_incident' }), {
       kind: 'lifecycle',
       text: 'Something went wrong in the environment.',
+      message: { key: 'sandboxIncident.unknown' },
       sourceEventId: 7,
     });
   });
