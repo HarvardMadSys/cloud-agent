@@ -67,8 +67,11 @@ export async function sendPreTaskSignInInput(
   ).catch(worded(REFUSALS));
 }
 
-/** How often a finished sign-in is sent for storing before its owner is told that it failed. */
-const COMPLETE_ATTEMPTS = 4;
+/**
+ * How often a finished sign-in is sent for storing before its owner is told that it failed: over at
+ * least 15 seconds, longer than the server tries to end one that gives way to another.
+ */
+const COMPLETE_ATTEMPTS = 6;
 
 /**
  * Harvest the completed disposable sign-in file and store it encrypted for future chats.

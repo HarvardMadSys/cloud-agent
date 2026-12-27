@@ -117,13 +117,13 @@ describe('completePreTaskSignIn', () => {
     expect(paths).toHaveLength(3);
   });
 
-  it('gives up on a refusal at once, and on trouble after four requests', async () => {
+  it('gives up on a refusal at once, and on trouble after six requests', async () => {
     answers = [404];
     expect(await complete()).toMatchObject({ cause: { statusCode: 404 } });
     expect(paths).toHaveLength(1);
-    answers = [503, 503, 503, 503];
+    answers = Array<Answer>(6).fill(503);
     expect(await complete()).toMatchObject({ cause: { statusCode: 503 } });
-    expect(paths).toHaveLength(5);
+    expect(paths).toHaveLength(7);
   });
 });
 

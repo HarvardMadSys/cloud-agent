@@ -245,15 +245,21 @@ class PreTaskSignInRegistry:
     def require(self, *, session_id: str, user_id: str, runtime: str) -> SignInBinding:
         """Return the owner's binding for ``(session_id, runtime)``, or raise 404.
 
-        One that gave way to another sign-in raises 410, which its page tells the owner.
+        One that gave way to another sign-in raises 410, which its page tells the owner. While its
+        sandbox is not gone yet it raises 503, and the page asks again: a sandbox that could not be
+        removed goes on, with a login that may be finished.
         """
         binding = self._owned(session_id=session_id, user_id=user_id, runtime=runtime)
-        if binding is not None and not (binding.over or binding.replaced):
-            return binding
+        if binding is not None and not binding.over:
+            if not binding.replaced:
+                return binding
+            raise typed_error(
+                503,
+                "sign_in_being_replaced",
+                "This sign-in is ending because you started another one. Try again in a moment.",
+            )
         ended = self._ended.get(session_id)
-        if (binding is not None and binding.replaced and not binding.over) or (
-            ended and not ended.kept and (ended.user_id, ended.runtime) == (user_id, runtime)
-        ):
+        if ended and not ended.kept and (ended.user_id, ended.runtime) == (user_id, runtime):
             raise typed_error(
                 410,
                 "sign_in_replaced",
