@@ -65,6 +65,29 @@ def test_what_is_transparent_becomes_white(mode):
     assert min(_opened(picture).convert("L").tobytes()) > 250
 
 
+def test_a_picture_with_16_bits_a_pixel_keeps_what_it_shows():
+    """Pillow cuts such values off at 255, which made the whole picture white."""
+    values = [10_000 + 5_100 * (row % 2) for row in range(64) for _ in range(64)]
+    deep = Image.new("I;16", (64, 64))
+    deep.putdata(values)
+    picture = smaller_picture(_encoded(deep))
+    assert picture is not None and not picture.reduced
+    dark, light = _opened(picture).convert("L").getextrema()
+    assert (dark, light) == (pytest.approx(10_000 / 257, abs=6), pytest.approx(15_100 / 257, abs=6))
+
+
+@pytest.mark.parametrize("kind", ["PNG", "WEBP"])
+def test_an_animation_becomes_its_first_frame_and_says_so(kind):
+    output = io.BytesIO()
+    frames = [Image.new("RGB", (64, 64), colour) for colour in ("red", "blue", "green")]
+    frames[0].save(output, kind, save_all=True, append_images=frames[1:], duration=100)
+    picture = smaller_picture(base64.b64encode(output.getvalue()).decode())
+    assert picture is not None
+    assert picture.reduced == "This is only the first of the 3 frames of an animation."
+    red, _green, blue = _opened(picture).getpixel((32, 32))
+    assert red > 200 and blue < 50
+
+
 @pytest.mark.parametrize(
     "data",
     [

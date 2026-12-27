@@ -24,8 +24,8 @@ from cloud_agent.logging_utils import get_logger
 
 logger = get_logger(__name__)
 
-#: In base64, as it is sent. 128 of these fill the model relay's largest body: more than a context
-#: window holds beside the text that comes with them. A usual screenshot of a page of text has 200 KB.
+#: In base64, as it is sent. A chat can hold nearly 128 of these before a request fills the model
+#: relay's largest body. A usual screenshot of a page of text has 200 KB.
 MAX_PICTURE_BYTES = 256 * 1024
 #: The longest side the runtimes themselves send: 2,000 pixels in Claude Code, 2,048 in Codex.
 _MAX_SIDE = 2000
@@ -43,23 +43,30 @@ _ANSWER_DEADLINE_S = 30.0
 
 @dataclass(frozen=True)
 class Picture:
-    """A picture as a tool result carries it, with its size in pixels now and before."""
+    """A picture as a tool result carries it, with its size in pixels now and before.
+
+    Of an animation, which had ``frames``, it is the first one.
+    """
 
     data: str
     mime_type: str
     size: tuple[int, int]
     original: tuple[int, int]
+    frames: int = 1
 
     @property
     def reduced(self) -> str:
-        """What the model is told of a picture with fewer pixels than it had, else ``""``."""
-        if self.size == self.original:
-            return ""
-        before, now = (f"{width} by {height}" for width, height in (self.original, self.size))
-        return (
-            f"This picture was reduced from {before} pixels to {now}. "
-            "For more detail, ask for a part of it."
-        )
+        """What the model is told of a picture that shows less than it did, else ``""``."""
+        notes: list[str] = []
+        if self.frames > 1:
+            notes.append(f"This is only the first of the {self.frames} frames of an animation.")
+        if self.size != self.original:
+            before, now = (f"{width} by {height}" for width, height in (self.original, self.size))
+            notes.append(
+                f"This picture was reduced from {before} pixels to {now}. "
+                "For more detail, ask for a part of it."
+            )
+        return " ".join(notes)
 
 
 def picture_lane() -> ProcessLane[str, Picture | None]:
@@ -112,6 +119,7 @@ def smaller_picture(data: str) -> Picture | None:
             with Image.open(io.BytesIO(base64.b64decode(data)), formats=_PARSERS) as source:
                 if source.width * source.height > _MAX_PIXELS:
                     return None
+                frames = getattr(source, "n_frames", 1)
                 picture = _on_white(ImageOps.exif_transpose(source))
     except (
         binascii.Error,
@@ -130,14 +138,20 @@ def smaller_picture(data: str) -> Picture | None:
             picture.save(output, format="JPEG", quality=quality)
             encoded = base64.b64encode(output.getvalue()).decode("ascii")
             if len(encoded) <= MAX_PICTURE_BYTES:
-                return Picture(encoded, "image/jpeg", picture.size, original)
+                return Picture(encoded, "image/jpeg", picture.size, original, frames)
         width, height = picture.size
         picture = picture.resize((width * 3 // 4, height * 3 // 4), Image.Resampling.LANCZOS)
     return None
 
 
 def _on_white(picture: Image.Image) -> Image.Image:
-    """``picture`` without transparency, which JPEG cannot hold."""
+    """``picture`` in 8-bit colours without transparency, as a JPEG holds it."""
+    if picture.mode.startswith("I;16"):
+        # Pillow would cut every value off at 255, which leaves a white picture.
+        picture = picture.point(lambda value: value / 257).convert("L")
+        picture.info.pop("transparency", None)
+    elif picture.mode in ("I", "F"):
+        raise ValueError(f"no known range of values in a picture of mode {picture.mode}")
     if not picture.has_transparency_data:
         return picture.convert("RGB")
     layer = picture.convert("RGBA")
