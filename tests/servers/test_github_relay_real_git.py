@@ -85,7 +85,12 @@ class _Handler(BaseHTTPRequestHandler):
             "HTTP_CONTENT_ENCODING": self.headers.get("content-encoding") or "",
         }
         answer = subprocess.run(
-            ["git", "http-backend"], env=environment, input=body, capture_output=True, check=True
+            ["git", "http-backend"],
+            cwd=self.server.root,
+            env=environment,
+            input=body,
+            capture_output=True,
+            check=True,
         )
         head, _, content = answer.stdout.partition(b"\r\n\r\n")
         for name in self.server.withheld:
