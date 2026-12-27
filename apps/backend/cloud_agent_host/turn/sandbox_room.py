@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
-from cloud_agent_host.container.process_headroom import refused_a_process
+from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT, refused_a_process
 from cloud_agent_host.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -49,6 +49,10 @@ class SandboxRoom:
     disk: bool = True
 
 
+def _is_full(processes: int) -> bool:
+    return processes >= SANDBOX_PIDS_LIMIT - _START_THREADS
+
+
 def sandbox_room(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> SandboxRoom:
     """Ask the sandbox what it has left. One that gives no answer is not said to be full."""
     said = ""
@@ -61,11 +65,15 @@ def sandbox_room(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> SandboxR
             headroom=False,
         )
         if refused_a_process(result):
-            return SandboxRoom(processes=False)
+            # The host's own limits make Docker say the same.
+            return SandboxRoom(processes=not _is_full(manager.process_count(spec) or 0))
         said = (result.stdout + result.stderr).decode(errors="replace")[-300:]
         answer = json.loads(result.stdout)
+        processes = answer["processes"] is not False
+        if not processes:
+            processes = not _is_full(manager.process_count(spec) or SANDBOX_PIDS_LIMIT)
         return SandboxRoom(
-            processes=answer["processes"] is not False,
+            processes=processes,
             disk=int(answer["disk"]) >= _MIN_FREE_DISK_BYTES,
         )
     except Exception as exc:

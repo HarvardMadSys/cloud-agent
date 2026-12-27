@@ -9,9 +9,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -37,6 +38,9 @@ from cloud_agent_host.member_setup.member_homes import (
 )
 from cloud_agent_host.resident_transport import MEMBER_CLI_UMASK
 from cloud_agent_host.turn.sandbox_room import sandbox_room
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 pytestmark = pytest.mark.external
 
@@ -461,72 +465,101 @@ def test_the_group_uses_a_running_clis_files_and_reads_nothing_private(
 
 
 #: Leaves detached processes in the background, as a call that has ended, until none is left.
+#: Fills the sandbox; with an argument it takes every place that gets free after that, too.
 _FILL = r"""
-import os, time
+import os, sys, time
 
+keeps_starting = len(sys.argv) > 1
+if keeps_starting and os.fork():
+    os._exit(0)
 try:
     while os.fork():
         pass
 except OSError:
-    os._exit(0)
+    if not keeps_starting:
+        os._exit(0)
+    os.setsid()
+    os.closerange(0, 3)
+    while True:
+        try:
+            if not os.fork():
+                break
+        except OSError:
+            time.sleep(0.01)
+    time.sleep(600)
 os.setsid()
 os.closerange(0, 3)
 time.sleep(600)
 """
 
 
-def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """At the limit Docker starts no command, so the host's own get room for a moment.
+class _Sandbox:
+    """A container with a sandbox's own limit of processes, reached as the host reaches one."""
 
-    That is enough to pause and close a terminal and to end the commands a member's CLI left.
-    """
-    image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
-    if not image:
-        pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux process limit regression")
-    manager = ChatSandboxManager(ContainerBackend(image="unused"))
-    spec = ChatSandboxSpec(
-        thread_id="athr_full",
-        sandbox_id="asbx_full",
-        generation=1,
-        runtime_id="claude-code",
-        resident_slot_capacity=2,
-    )
-    container = f"full-sandbox-test-{uuid.uuid4().hex}"
-    who: dict[str, Any] = {
-        "slot_id": 1,
-        "user_uid": MEMBER_UID_BASE + 1,
-        "user_gid": manager.backend.gid,
-    }
-    member = {"user_uid": who["user_uid"], "user_gid": who["user_gid"]}
-    target = SimpleNamespace(container_id=container)
-    monkeypatch.setattr(manager.exact, "exec_target", lambda *_args, **_kwargs: (target, None))
-    for module in (chat_sandbox, chat_sandbox_members):
-        monkeypatch.setattr(
-            module, "spawn_target", lambda _manager, _spec, env, **_kwargs: (target, env)
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, container: str) -> None:
+        self.container = container
+        self.manager = ChatSandboxManager(ContainerBackend(image="unused"))
+        self.spec = ChatSandboxSpec(
+            thread_id="athr_full",
+            sandbox_id="asbx_full",
+            generation=1,
+            runtime_id="claude-code",
+            resident_slot_capacity=2,
         )
+        self.member: dict[str, Any] = {
+            "user_uid": MEMBER_UID_BASE + 1,
+            "user_gid": self.manager.backend.gid,
+        }
+        self.current = SimpleNamespace(container_id=container, running=True)
+        exact = self.manager.exact
+        monkeypatch.setattr(exact, "exec_target", lambda *_args, **_kwargs: (self.current, None))
+        monkeypatch.setattr(exact, "require", lambda _spec: self.current)
+        for module in (chat_sandbox, chat_sandbox_members):
+            monkeypatch.setattr(
+                module, "spawn_target", lambda _manager, _spec, env, **_kwargs: (self.current, env)
+            )
 
-    def limit() -> str:
-        read = ["docker", "inspect", "--format={{.HostConfig.PidsLimit}}", container]
+    def docker(self, *argv: str) -> str:
         return subprocess.run(
-            read, check=True, capture_output=True, text=True, timeout=60
+            ["docker", *argv, self.container],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
         ).stdout.strip()
 
-    def command() -> int:
+    def limit(self) -> int:
+        return int(self.docker("inspect", "--format={{.HostConfig.PidsLimit}}"))
+
+    def has_room(self) -> bool:
+        return sandbox_room(self.manager, self.spec).processes
+
+    def fill(self, *keeps_starting: str) -> None:
+        argv = ["python3", "-I", "-c", _FILL, *keeps_starting]
+        filled = self.manager.exec_capture(self.spec, argv, workdir="/", **self.member)
+        assert filled.returncode == 0, filled.stderr
+
+    def command(self) -> int:
         """Run a command as the host starts one in the sandbox, under its process receipt."""
-        process = manager.spawn(
-            spec,
+        process = self.manager.spawn(
+            self.spec,
             ["true"],
             env={},
             process_pidfile=f"{MEMBER_TMPFS_ROOT}/1/resident-{'0' * 32}.pid",
-            **member,
+            **self.member,
         )
         return process.wait()
 
+
+@pytest.fixture
+def sandbox(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Sandbox]:
+    image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
+    if not image:
+        pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux process limit regression")
+    container = f"full-sandbox-test-{uuid.uuid4().hex}"
     subprocess.run(
         [
-            *("docker", "run", "--detach", "--rm", "--init", "--pull=never", f"--name={container}"),
+            *("docker", "run", "--detach", "--init", "--pull=never", f"--name={container}"),
             *("--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges"),
             *(f"--pids-limit={SANDBOX_PIDS_LIMIT}", f"--tmpfs={ACTIVATION_TMPFS}:mode=0777"),
             f"--tmpfs={MEMBER_TMPFS_ROOT}/1:mode=0777",
@@ -538,25 +571,7 @@ def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(
         timeout=60,
     )
     try:
-        assert command() == 0
-        assert sandbox_room(manager, spec).processes
-        terminal = manager.spawn_terminal(spec, workdir="/", rows=24, cols=80)
-        terminal.suspend()
-        terminal.resume()
-        fill = ["python3", "-I", "-c", _FILL]
-        assert manager.exec_capture(spec, fill, workdir="/", **member).returncode == 0
-
-        assert command() != 0
-        assert not sandbox_room(manager, spec).processes
-        terminal.suspend()
-        terminal.resume()
-        terminal.kill()
-        assert limit() == str(SANDBOX_PIDS_LIMIT)
-        assert not sandbox_room(manager, spec).processes
-
-        manager.reap_after_member_cli(spec, **who)
-        assert sandbox_room(manager, spec).processes
-        assert command() == 0
+        yield _Sandbox(monkeypatch, container)
     finally:
         subprocess.run(
             ["docker", "rm", "--force", "--volumes", container],
@@ -564,3 +579,56 @@ def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(
             timeout=60,
             check=False,
         )
+
+
+def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(sandbox: _Sandbox) -> None:
+    """At the limit Docker starts no command, so the host's own get room for a moment.
+
+    That is enough to pause and close a terminal and to end the commands a member's CLI left.
+    """
+    assert sandbox.command() == 0
+    assert sandbox.has_room()
+    terminal = sandbox.manager.spawn_terminal(sandbox.spec, workdir="/", rows=24, cols=80)
+    terminal.suspend()
+    terminal.resume()
+    sandbox.fill()
+
+    assert sandbox.command() != 0
+    assert not sandbox.has_room()
+    terminal.suspend()
+    # What the sandbox runs may take that room, and keeps it when the limit is lowered again.
+    sandbox.docker("update", f"--pids-limit={SANDBOX_PIDS_LIMIT + 128}")
+    sandbox.fill()
+    sandbox.docker("update", f"--pids-limit={SANDBOX_PIDS_LIMIT}")
+    assert (sandbox.manager.process_count(sandbox.spec) or 0) > SANDBOX_PIDS_LIMIT + 100
+    terminal.resume()
+    terminal.kill()
+    assert sandbox.limit() == SANDBOX_PIDS_LIMIT
+    assert not sandbox.has_room()
+
+    sandbox.manager.reap_after_member_cli(sandbox.spec, slot_id=1, **sandbox.member)
+    assert sandbox.has_room()
+    assert sandbox.command() == 0
+
+
+def test_a_sandbox_that_keeps_starting_processes_stops_with_its_final_archive_marked(
+    sandbox: _Sandbox,
+) -> None:
+    """No room lasts there, so the stop needs no program of its own in the sandbox."""
+    manager, spec = sandbox.manager, sandbox.spec
+    expected = {"expected_container_id": sandbox.container}
+    assert manager.read_running_final_archive_marker(spec, **expected) is None
+    manager.write_final_archive_marker(spec, b"earlier", **expected)
+    sandbox.fill("keeps starting")
+    deadline = time.monotonic() + 30
+    while sandbox.has_room():
+        assert time.monotonic() < deadline
+
+    assert sandbox.command() != 0
+    assert manager.read_running_final_archive_marker(spec, **expected) == b"earlier"
+    manager.write_final_archive_marker(spec, b"this stop", **expected)
+    assert manager.read_running_final_archive_marker(spec, **expected) == b"this stop"
+    sandbox.docker("stop", "--time=1")
+
+    sandbox.current.running = False
+    assert manager.read_final_archive_marker(spec, **expected) == b"this stop"

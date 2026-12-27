@@ -208,10 +208,16 @@ def _in_a_full_sandbox(argv: list[str], **_kwargs: Any) -> subprocess.CompletedP
     )
 
 
-def _asked(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, exec_capture: Any) -> SandboxRoom:
+def _asked(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    exec_capture: Any,
+    processes: int | None = None,
+) -> SandboxRoom:
     monkeypatch.setattr(sandbox_room, "CHAT_WORKDIR", str(tmp_path))
     manager = SimpleNamespace(
-        exec_capture=lambda _spec, argv, **kwargs: exec_capture([sys.executable, *argv[1:]])
+        exec_capture=lambda _spec, argv, **kwargs: exec_capture([sys.executable, *argv[1:]]),
+        process_count=lambda _spec: processes,
     )
     return sandbox_room.sandbox_room(manager, SimpleNamespace())  # type: ignore[arg-type]
 
@@ -225,7 +231,10 @@ def test_a_sandbox_says_what_it_has_left(monkeypatch: pytest.MonkeyPatch, tmp_pa
     monkeypatch.setattr(sandbox_room, "_MIN_FREE_DISK_BYTES", 1 << 62)
     assert _asked(monkeypatch, tmp_path, with_room) == SandboxRoom(processes=True, disk=False)
     monkeypatch.setattr(sandbox_room, "_MIN_FREE_DISK_BYTES", 0)
-    assert _asked(monkeypatch, tmp_path, _in_a_full_sandbox).processes is False
+    for processes, full in ((None, True), (490, True), (100, False)):
+        # With 100 processes it is the host that let none start.
+        asked = _asked(monkeypatch, tmp_path, _in_a_full_sandbox, processes)
+        assert asked.processes is not full
 
 
 @pytest.mark.parametrize("stdout", [b"", b"[]", b"{}", json.dumps({"processes": False}).encode()])
@@ -235,6 +244,14 @@ def test_a_sandbox_that_gives_no_answer_is_not_called_full(
     answer = subprocess.CompletedProcess([], 126, stdout=stdout, stderr=b"")
 
     assert _asked(monkeypatch, tmp_path, lambda _argv: answer) == SandboxRoom()
+
+
+def _reaper_script(*, sleeps_below: int) -> str:
+    """The script, for a machine whose number of threads is not the sandbox's."""
+    script = chat_sandbox_members._MEMBER_REAPER_SCRIPT
+    limit = f"-ge {chat_sandbox_members._REAPER_SLEEPS_BELOW} "
+    assert script.count(limit) == 1
+    return script.replace(limit, f"-ge {sleeps_below} ")
 
 
 def _sleeper(ignores: signal.Signals | None = None) -> subprocess.Popen[bytes]:
@@ -257,7 +274,7 @@ def test_a_command_ends_in_a_sandbox_without_a_process_left(
     receipt = tmp_path / "command.pid"
     receipt.write_text(f"{sleeper.pid} {started}\n")
     try:
-        script = chat_sandbox_members._MEMBER_REAPER_SCRIPT
+        script = _reaper_script(sleeps_below=0)
         ended = _in_a_full_sandbox(["/bin/sh", "-c", script, "sh", str(os.getuid()), str(receipt)])
 
         assert (ended.returncode, ended.stderr) == (0, b"")
@@ -266,6 +283,34 @@ def test_a_command_ends_in_a_sandbox_without_a_process_left(
     finally:
         sleeper.kill()
         sleeper.wait()
+
+
+def test_the_wait_for_a_command_that_does_not_end_rests_while_there_is_room(tmp_path: Any) -> None:
+    sleeper = _sleeper(signal.SIGTERM)
+    with open(f"/proc/{sleeper.pid}/stat") as handle:
+        started = handle.read().rsplit(") ", 1)[1].split()[19]
+    receipt = tmp_path / "command.pid"
+    receipt.write_text(f"{sleeper.pid} {started}\n")
+    rests = tmp_path / "rests"
+    sleep = tmp_path / "sleep"
+    sleep.write_text(f'#!/bin/sh\necho "$1" >> {rests}\n')
+    sleep.chmod(0o755)
+    try:
+        subprocess.run(
+            [
+                *("/bin/sh", "-c", _reaper_script(sleeps_below=1 << 30), "sh"),
+                *(str(os.getuid()), str(receipt)),
+            ],
+            env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            capture_output=True,
+            timeout=60,
+            check=True,
+        )
+        assert sleeper.wait(5) == -signal.SIGKILL
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    assert set(rests.read_text().split()) == {"0.05"}
 
 
 def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(

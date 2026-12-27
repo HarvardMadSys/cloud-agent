@@ -32,7 +32,12 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MemberProcessReceiptMissing,
 )
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
-from cloud_agent_host.container.process_headroom import ProcessHeadroom, refused_a_process
+from cloud_agent_host.container.process_headroom import (
+    SANDBOX_PIDS_LIMIT,
+    ProcessHeadroom,
+    SandboxFull,
+    refused_a_process,
+)
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
@@ -629,6 +634,8 @@ class MemberExecMixin(GuestRootExec):
                 if isinstance(result.stderr, bytes)
                 else str(result.stderr or "")
             )
+            if isinstance(result.stdout, bytes) and refused_a_process(result):
+                raise SandboxFull("resident process cleanup found no process left in the sandbox")
             raise _member_kill_failure(result.returncode, stderr)
 
     def exec_capture(
@@ -696,6 +703,11 @@ class MemberExecMixin(GuestRootExec):
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
         return self.exact.checked_exec(spec, proven, result)
+
+    def process_count(self, spec: ChatSandboxSpec) -> int | None:
+        """How many processes and threads the sandbox has, or ``None`` if Docker does not say."""
+        current, _proven = self.exact.exec_target(spec)
+        return self._process_headroom.processes(current.container_id)
 
     def pipe_member_exec(
         self,
@@ -803,23 +815,27 @@ _AWAIT_LAUNCH_SCRIPT = (
 )
 #: The member reaper's exit when no process receipt appeared in its wait.
 _REAPER_NO_RECEIPT = 125
+#: The reaper may start a process to wait with while the sandbox has fewer threads than this.
+_REAPER_SLEEPS_BELOW = SANDBOX_PIDS_LIMIT - 128
 #: Wait for one PID/start receipt, verify it, and kill its process group. Once there is a receipt,
 #: only builtins run until the group has ended: in a sandbox at its limit of processes the shell can
-#: start none. So the waits for the group read the clock and do not sleep.
+#: start none. ``sleep`` is the exception, while the sandbox has room for one.
 _MEMBER_REAPER_SCRIPT = (
     'set -eu; expected_uid="$1"; pidfile="$2"; '
     # In hundredths of a second.
     'read_clock() { read -r clock rest < /proc/uptime; clock="${clock%.*}${clock#*.}"; }; '
     # kill -0 sees zombies too, and a delayed reap is not a surviving command, so look at each
     # process's state.
-    'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; '
+    'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; alive=1; threads=0; '
     "for task in /proc/[0-9]*/stat; do "
     '{ read -r raw < "$task"; } 2>/dev/null || continue; '
-    'set -- ${raw##*) }; [ "${3:-}" = "$pid" ] || continue; '
-    'case "${1:-}" in Z|X) continue;; esac; return 0; '
-    "done; return 1; }; "
+    'set -- ${raw##*) }; threads="$((threads + ${18:-1}))"; '
+    '[ "${3:-}" = "$pid" ] || continue; '
+    'case "${1:-}" in Z|X) continue;; esac; alive=0; '
+    'done; return "$alive"; }; '
     'ends_within() { read_clock; until="$((clock + $1))"; '
-    'while group_alive; do read_clock; [ "$clock" -lt "$until" ] || return 1; done; }; '
+    'while group_alive; do read_clock; [ "$clock" -lt "$until" ] || return 1; '
+    f'[ "$threads" -ge {_REAPER_SLEEPS_BELOW} ] || sleep 0.05; done; }}; '
     "attempt=0; ready=0; "
     'while [ "$attempt" -lt 40 ]; do '
     'pid=""; started=""; { read -r pid started < "$pidfile"; } 2>/dev/null || :; '
@@ -932,9 +948,9 @@ class _RetainedExecProcess(SandboxProcess):
                     user_uid=self._user_uid,
                     user_gid=self._user_gid,
                 )
-            except MemberProcessReceiptMissing:
+            except (MemberProcessReceiptMissing, SandboxFull):
                 # A resident CLI exits on its own after stdin EOF, and its launcher then deletes the
-                # receipt. A receipt missing while the exec still runs remains a failed kill.
+                # receipt. An exec that still runs after that remains a failed kill.
                 if not self._exits_within(_RECEIPT_EXIT_GRACE_S):
                     raise
         finally:
