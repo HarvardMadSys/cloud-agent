@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import os
 import shlex
+import shutil
+import stat
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -17,6 +19,8 @@ from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend,
 from cloud_agent_host.manager_api.workspace_commands import (
     _run_sandbox,
 )
+from cloud_agent_host.turn import source_preparation
+from cloud_agent_host.turn.source_preparation import prepare_temporary_worktree
 from cloud_agent_host.workspace_git import (
     GIT_VIEW_ENV,
     NEUTRALIZE_GIT_FILTERS,
@@ -556,6 +560,63 @@ def test_the_git_view_keeps_its_context_under_diff_context_zero(backend, tmp_pat
     assert run_git(backend, workspace)["patch"].endswith(hunk)
 
 
+def _manager_of(workspace: Path, tmp_path: Path, monkeypatch):
+    """A sandbox manager whose container is ``workspace`` on this machine, and its spec."""
+    tmpfs = tmp_path / "tmpfs"
+    tmpfs.mkdir()
+    monkeypatch.setattr(chat_sandbox_workspace, "ACTIVATION_TMPFS", str(tmpfs))
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+
+    def exec_here(_spec, argv, *, env, workdir, timeout_s, input_bytes=None, stdin=None):
+        # The container's exec without Docker: the same argv, env and stdin.
+        assert input_bytes is None
+        return subprocess.run(
+            argv,
+            cwd=workspace,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **env},
+            stdin=stdin,
+            capture_output=True,
+            timeout=timeout_s,
+            check=False,
+        )
+
+    monkeypatch.setattr(manager, "exec_capture", exec_here)
+    return manager, ChatSandboxSpec(
+        thread_id="athr_01", sandbox_id="asbx_01", generation=1, runtime_id="codex"
+    )
+
+
+@pytest.mark.parametrize("left", ["nothing", "empty-folder"])
+def test_a_chat_goes_on_after_its_agent_deleted_the_repository(
+    tmp_path, monkeypatch, backend, left
+):
+    """``rm -rf .git``: the next turn starts it again, with the base and the files as they are."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    base = prepare_temporary_worktree(workdir=str(workspace))
+    (workspace / "app.py").write_text("print()\n")
+    shutil.rmtree(workspace / ".git")
+    if left == "empty-folder":
+        (workspace / ".git").mkdir()
+    manager, spec = _manager_of(workspace, tmp_path, monkeypatch)
+    monkeypatch.setattr(source_preparation, "CHAT_WORKDIR", str(workspace))
+
+    source_preparation.import_retained_base(
+        request=source_preparation.SourceRequest(repo=None, base_sha=base, thread_id="athr_01"),
+        manager=manager,
+        spec=spec,
+        backend=backend,
+    )
+
+    assert source_preparation._sandbox_has_commit(str(workspace), base, backend)
+    assert run_git(backend, workspace, base)["changes"] == [{"code": "??", "path": "app.py"}]
+    # Each agent runs as a user of its own, in the sandbox user's group.
+    assert _git("config", "core.sharedRepository", cwd=workspace).strip() in ("1", "group")
+    writable = stat.S_IRWXU | stat.S_IRWXG
+    for folder in (".git", ".git/objects", ".git/refs/heads"):
+        assert (workspace / folder).stat().st_mode & writable == writable
+
+
 def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path, monkeypatch):
     source = _repo(tmp_path / "source")
     base = _git("rev-parse", "HEAD", cwd=source).strip()
@@ -577,28 +638,7 @@ def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path
         ("remote.planted.uploadpack", str(upload_pack)),
     ):
         _git("config", key, value, cwd=workspace)
-    tmpfs = tmp_path / "tmpfs"
-    tmpfs.mkdir()
-    monkeypatch.setattr(chat_sandbox_workspace, "ACTIVATION_TMPFS", str(tmpfs))
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-
-    def exec_here(_spec, argv, *, env, workdir, timeout_s, input_bytes=None, stdin=None):
-        # The container's exec without Docker: the same argv, env and stdin.
-        assert input_bytes is None
-        return subprocess.run(
-            argv,
-            cwd=workspace,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **env},
-            stdin=stdin,
-            capture_output=True,
-            timeout=timeout_s,
-            check=False,
-        )
-
-    monkeypatch.setattr(manager, "exec_capture", exec_here)
-    spec = ChatSandboxSpec(
-        thread_id="athr_01", sandbox_id="asbx_01", generation=1, runtime_id="codex"
-    )
+    manager, spec = _manager_of(workspace, tmp_path, monkeypatch)
 
     # The prerequisite is missing, so the import fails, and fetches nothing.
     with pytest.raises(SandboxError), bundle.open("rb") as bundle_file:

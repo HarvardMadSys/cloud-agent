@@ -481,7 +481,9 @@ class WorkspaceFilesMixin(MemberExecMixin):
     ) -> None:
         """Import a follow-up's base objects without changing workspace Git state.
 
-        ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay.
+        ``git bundle unbundle`` adds objects only: HEAD, refs, the index and files stay. Where the
+        agent deleted the repository, an empty one takes its place: no later turn could start
+        without one.
         """
         if bundle.seek(0, os.SEEK_END) == 0:
             raise ValueError("base bundle must be non-empty")
@@ -492,6 +494,8 @@ class WorkspaceFilesMixin(MemberExecMixin):
             'set -eu; expected="$1"; object="$2"; '
             f"bundle={ACTIVATION_TMPFS}/base.bundle; "
             "umask 077; trap 'rm -f \"$bundle\"' EXIT HUP INT TERM; "
+            "git rev-parse --git-dir >/dev/null 2>&1 "
+            "|| git -c init.defaultBranch=main init --quiet --shared=group; "
             'cat > "$bundle"; '
             'set -- $(git bundle list-heads "$bundle" HEAD); '
             'test "$#" -eq 2; test "$1" = "$expected"; test "$2" = HEAD; '
