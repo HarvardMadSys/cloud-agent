@@ -14,7 +14,6 @@ from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 from cloud_agent_host.shared_client import SharedClient
-from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -127,9 +126,8 @@ def test_a_turn_that_ends_during_an_event_upload_leaves_its_request_alone(server
 
 
 def test_the_profiling_sync_stopped_during_a_request_leaves_both_clients_to_it(
-    server, monkeypatch
+    server, admin_profiling
 ) -> None:
-    monkeypatch.setenv("AGENT_OPERATION_PROFILE_MODE", operation_profiling.MODE_ADMIN)
     manager = SandboxManagerClient(server.url, "token")
     sync = ProfilingPolicySync(
         base_url=server.url, credential="aht.host", host="host-a", sandbox_manager=manager
