@@ -2895,7 +2895,8 @@ releasing its node), its credential is revoked, and each stopped group whose
 latest checkpoint still covers it becomes `cold` in the same transaction. A
 checkpoint covers a group when it matches the group's container, generation and
 start fence, records every member's last settled turn, and has a base image
-another host can pull by digest. Other groups stay bound to the removed host and
+another host can pull by digest. For a chat that has run no turn since the Fork
+that made it, a checkpoint that records no settled turn is enough. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
 which. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),
@@ -3185,7 +3186,7 @@ These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 7200 s | One hung agent turn, which is cancelled and fenced |
+| `AGENT_TIMEOUT_S` | 7200 s | One agent turn, which is interrupted and fails. The chat goes on with the next message if the CLI ended the turn itself; otherwise its context is LOST |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |
@@ -4236,9 +4237,20 @@ accepted risks.
   (installed digest-checked at `/usr/local/libexec/`), which forks a loopback
   translator as the same member UID and execs the CLI. The translator forwards
   only to the connection's `/chat/completions`, answers only the member's own
-  token, refuses what Chat Completions cannot carry (hosted tools such as web
-  search, files, `previous_response_id`) and dies with the CLI. Codex starts
-  without web search and Claude Code without WebSearch on this path.
+  token, refuses a request for what Chat Completions cannot do (hosted tools
+  such as web search, `previous_response_id`) and dies with the CLI. Codex
+  starts without web search and Claude Code without WebSearch on this path.
+  Codex also starts with a model catalog of its own, which the launcher writes
+  to the member's Codex home, so that a model it knows by name, such as
+  `gpt-5.5`, gets the same function tools as any other: its own forms of a tool
+  exist on the Responses API alone.
+- **What a translated history leaves out.** A CLI sends the whole conversation
+  with every request, so an entry that Chat Completions has no form for is never
+  refused. A PDF, a file or a sound recording becomes a note that says it was
+  left out, Codex's freeform `apply_patch` becomes a function call, and the
+  record of a hosted tool, such as a web search on an earlier connection, is
+  dropped. An entry of a kind the translator does not know is named on the CLI's
+  stderr when it is dropped.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.

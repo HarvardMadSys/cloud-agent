@@ -553,6 +553,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_PLUGIN_PATHS",
             "AGENT_SCRIPT_STATUS",
             "AGENT_ENVIRONMENT_SCRIPT",
+            "CODEX_HOME",
             "KILO_FREEINFERENCE_CONFIG_DIR",
             "KILO_FREEINFERENCE_INSTRUCTIONS",
             "KILO_GATEWAY_MODEL",

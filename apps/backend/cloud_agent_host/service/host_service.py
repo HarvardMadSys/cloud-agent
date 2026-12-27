@@ -439,6 +439,13 @@ class _HostStatus:
     #: of a hang.
     storage_read: bool = False
 
+    def image_error(self) -> str:
+        """Why this host claims nothing while its sandbox image could not be read, or ``""``."""
+        # Empty for a failed read. A stamp that does not report the image leaves the key out.
+        if self.stamp.get("sandbox_image_digest") != "":
+            return ""
+        return "the sandbox image could not be inspected, so this host claims no turn"
+
     def storage_hang(self) -> str:
         """Why this host claims nothing while its storage does not answer, or ``""``."""
         since = self.reading_storage_since
@@ -598,13 +605,16 @@ def _host_heartbeat(
     beat_sandbox_manager: _HostBeatSandboxManager,
 ) -> HostHeartbeat:
     """The heartbeat: what each beat reports, and what its answer changes here."""
-    backend, stamp = config.backend, status.stamp
+    backend = config.backend
 
     def report() -> BeatReport:
         settings_applied, settings_local = runtime_settings.report()
+        # The claim loop reads the image. A beat never waits for Docker to inspect it.
+        stamp, current = status.stamp, backend.version_stamp(inspect=False)
         return {
             "slots_total": status.limit,
             "launch_error": status.qualification_error
+            or status.image_error()
             or turns.launch_error
             or status.storage_hang(),
             # The claim loop's last reading: a file system that hangs must not stop the beats.
@@ -612,9 +622,12 @@ def _host_heartbeat(
             "sandbox_manager_url": _sandbox_manager_url_from_env(),
             "capabilities": _environment_host_capabilities(backend, status.stamp),
             "sandbox_runtime": stamp.get("sandbox_runtime"),
-            "sandbox_image_digest": stamp.get("sandbox_image_digest"),
-            "runtime_versions": stamp.get("runtime_versions"),
-            "runtime_versions_available": backend.version_stamp().get("runtime_versions_available"),
+            # A failed read of the image says nothing about it: what is stored stays.
+            "sandbox_image_digest": stamp.get("sandbox_image_digest") or None,
+            "runtime_versions": stamp.get("runtime_versions") or None,
+            "runtime_versions_available": None
+            if current.get("sandbox_image_digest") == ""
+            else current.get("runtime_versions_available"),
             "retained_sandboxes": _retained_sandbox_heartbeat_rows(beat_sandbox_manager),
             "capacity": None if capacity is None else capacity.latest(),
             "settings_applied": settings_applied,
@@ -849,7 +862,7 @@ class _ClaimLoop:
             return True
         try:
             self.qualification.refresh()
-            self.status.stamp = self.qualification.backend.version_stamp()
+            stamp = self.qualification.backend.version_stamp()
         except SandboxError as exc:
             # Reported once per reason; refresh() backs off itself.
             error = f"runtime qualification failed: {exc}"
@@ -858,8 +871,9 @@ class _ClaimLoop:
                 logger.warning("agent_runtime_qualification_failed", exc_info=True)
                 self.pool.wake()
             return False
-        if self.status.qualification_error:
-            self.status.qualification_error = ""
+        reported = (self.status.qualification_error, self.status.image_error())
+        self.status.stamp, self.status.qualification_error = stamp, ""
+        if reported != ("", self.status.image_error()):
             self.pool.wake()
         return True
 

@@ -308,10 +308,32 @@ async def lock_hosts_for_revocation(conn: Any, hosts: list[str]) -> None:
     )
 
 
+#: Whether checkpoint ``c`` records that chat ``m`` had run no turn since the Fork
+#: that made it. The host learns the turn such a chat was copied up to only with its
+#: next manifest, so a stop before that records the chat without a settled turn. The
+#: Fork must be of the checkpoint's own container, and ``m`` still at the turn it copied.
+_UNTOUCHED_FORK_SQL = """(
+    c.members @> jsonb_build_array(
+        jsonb_build_object(
+            'thread_id', m.thread_id,
+            'native_session_id', m.native_session_id,
+            'last_settled_job_id', NULL
+        )
+    )
+    AND EXISTS (
+        SELECT 1 FROM agent_session_forks f
+        WHERE f.target_thread_id = m.thread_id
+          AND f.target_anchor_job_id = m.last_settled_job_id
+          AND f.sandbox_id = c.sandbox_id
+          AND f.sandbox_generation = c.generation
+          AND f.container_id = c.container_id
+    )
+)"""
+
 #: Whether stopped group ``g`` moves through its checkpoint: the restore point
 #: of exactly this container, generation and start, taken from an image another
-#: host can pull, recording every member's last settled turn, with no fork or
-#: turn in flight. Every hand-over, and every count of what a hand-over would
+#: host can pull, recording every member's last settled turn (or that it is an
+#: ``_UNTOUCHED_FORK_SQL``), with no fork or turn in flight. Every hand-over, and every count of what a hand-over would
 #: leave behind, uses this one condition.
 COVERED_GROUP_SQL = f"""(
     g.state = {GroupState.STOPPED.sql}
@@ -340,6 +362,7 @@ COVERED_GROUP_SQL = f"""(
                                 'last_settled_job_id', m.last_settled_job_id
                             )
                         )
+                        AND NOT {_UNTOUCHED_FORK_SQL}
                     )
                 )
           )

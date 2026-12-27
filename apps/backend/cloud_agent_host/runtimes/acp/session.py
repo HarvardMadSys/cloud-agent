@@ -36,6 +36,7 @@ from cloud_agent_host.runtimes import (
     sent_whole_chars,
 )
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
+from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_OBJECT,
@@ -58,12 +59,12 @@ CLIENT_CAPABILITIES: dict[str, Any] = {
     "terminal": False,
 }
 METHOD_NOT_FOUND = -32601
-#: The JSON-RPC error ACP answers a session request with when nobody is signed in.
-AUTH_REQUIRED_CODE = -32000
 #: How much a reasoning block and a tool's output keep.
 _THINKING_CHARS = _TOOL_OUTPUT_CHARS = 4000
 #: How much a tool call's name keeps: a command's is the command itself.
 _TOOL_NAME_CHARS = 200
+#: The longest path of a file that a call names; a longer one is no path Linux opens.
+_PATH_CHARS = 4096
 #: How much reasoning a block gathers: one character past what reaches the runner whole, so
 #: a longer block reaches it cut with the truncation notice.
 _GATHERED_THINKING_CHARS = sent_whole_chars(_THINKING_CHARS) + 1
@@ -115,6 +116,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     #: The platform's instructions, until the first prompt of a new session
     #: carries them (an agent that reads none from ``session/new``).
     _instructions_due = ""
+    #: The answer's last piece while it reads as the agent's notice that the turn failed: an
+    #: error if the prompt's answer comes next, else a piece like the others.
+    _notice = ""
 
     # -- the process ---------------------------------------------------------
 
@@ -164,7 +168,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 continue
             if value.get("id") == request_id:
                 break
-        error = value.get("error")
+        error = self.runtime.read_error(value.get("error"))
         if error is None:
             return _mapping(value.get("result"))
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
@@ -332,7 +336,10 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> tuple[bool, bool, bool]:
-        """The prompt's answer ends the turn: an error before it ran, or why it stopped."""
+        """The prompt's answer ends the turn: with why it stopped, or with an error.
+
+        The agent keeps its session after either, unless the error says the session is gone.
+        """
         value = self.read_line(line)
         if value is None:
             return False, False, False
@@ -346,8 +353,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             require(value, "id", str)  # An answer, and every id sent is text.
         if not self._answers_prompt(value, turn):
             return False, False, False
-        if value.get("error") is not None:
-            return True, True, False
+        error = value.get("error")
+        if error is not None:
+            return True, True, not self.runtime.session_lost(_mapping(error))
         return True, self._prompt_failure(value) is not None, True
 
     def unreadable_answer(
@@ -393,9 +401,11 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if value is None:
             return [HarnessEvent(LINE, raw_line=line)]
         if self._answers_prompt(value, turn):
+            failure = self._prompt_failure(value)
+            if failure is not None:
+                self._notice = ""
             events = self._end_block(turn, line)
             turn.preview.clear()
-            failure = self._prompt_failure(value)
             if failure is not None:
                 events.append(HarnessEvent(ERROR, failure, raw_line=line))
             return events or [HarnessEvent(LINE, raw_line=line)]
@@ -458,7 +468,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             events = self._end_block(turn, line)
             turn.block_kind = MESSAGE
             turn.block_id = message_id or f"acp-{secrets.token_hex(8)}"
-        text = _content_text(update.get("content"))
+        text, held = _content_text(update.get("content")), self._notice
+        self._notice = text if self.runtime.failure_notice(text) is not None else ""
+        text = held if self._notice else held + text
         self._gather(turn, text)
         assert turn.block_id is not None
         piece = turn.preview.add(turn.block_id, text)
@@ -477,7 +489,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _end_block(self, turn: AcpTurn, line: str) -> list[HarnessEvent]:
         """The block being gathered, whole, now that something else has begun."""
-        kind, text = turn.block_kind, "".join(turn.block_text)
+        kind, text = turn.block_kind, "".join(turn.block_text) + self._notice
+        self._notice = ""
         preview_id = turn.block_id if kind == MESSAGE else None
         events: list[HarnessEvent] = []
         if kind is not None and text.strip():
@@ -510,7 +523,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _prompt_failure(self, value: dict[str, Any]) -> dict[str, Any] | None:
         """The error the owner reads when the prompt failed or stopped short, else ``None``."""
-        error = value.get("error")
+        error = self.runtime.read_error(value.get("error"))
+        if error is None and self._notice:
+            error = self.runtime.failure_notice(self._notice)
         if error is not None:
             if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
                 return {"text": str(SubscriptionSignInRequired(self.runtime.vendor))}
@@ -599,6 +614,18 @@ def _finished(update: dict[str, Any]) -> bool:
     return one_of(update.get("status"), {"completed", "failed"})
 
 
+def _named_file(update: dict[str, Any]) -> dict[str, str]:
+    """The first file a tool call names, where it works or in a diff it made, as ``path``.
+
+    Its ``rawInput`` names it too, but under a key of the agent's own.
+    """
+    for entry in (*_list(update.get("locations")), *_list(update.get("content"))):
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if isinstance(path, str) and 0 < len(path) <= _PATH_CHARS:
+            return {"path": path}
+    return {}
+
+
 def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
     """A ``tool_call`` update as the tool use the UI renders."""
     title = str(update.get("title") or update.get("kind") or "tool")
@@ -608,6 +635,7 @@ def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
         "id": update.get("toolCallId"),
         "input": raw_input if raw_input is not None else {"title": title},
         **({"kind": update.get("kind")} if update.get("kind") else {}),
+        **_named_file(update),
     }
     return _event(TOOL_USE, cut_by_runner(payload, name=_TOOL_NAME_CHARS), line)
 
@@ -622,6 +650,7 @@ def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
         "name": name,
         "is_error": update.get("status") == "failed",
         "content": content,
+        **_named_file(update),
     }
     payload = cut_by_runner(payload, name=_TOOL_NAME_CHARS, content=_TOOL_OUTPUT_CHARS)
     return _event(TOOL_RESULT, payload, line)

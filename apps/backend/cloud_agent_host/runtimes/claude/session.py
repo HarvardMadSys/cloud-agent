@@ -1155,6 +1155,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             raise DriverError("the next turn requires a native session restart")
         self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
         assert self._process is not None
+        self.runtime.start_turn()
         self.usage.start_turn()
         self.sent_messages = {}
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)

@@ -350,6 +350,13 @@ async def with_renewed_token(
         return None
     if renewed is None:
         return None
+    return await read_again(authorized, identity, store)
+
+
+async def read_again(
+    authorized: Authorized, identity: dict[str, Any], store: McpRelayStorage
+) -> Authorized:
+    """``authorized`` with the token in force now, refused if anything else about it changed."""
     current = await resolve_live_binding(
         identity,
         authorized.alias,

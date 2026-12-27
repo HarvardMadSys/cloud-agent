@@ -14,6 +14,7 @@ import math
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes.base import merged_mcp_server
 from cloud_agent_host.runtimes.events import (
@@ -30,7 +31,6 @@ from cloud_agent_host.runtimes.events import (
 from cloud_agent_host.runtimes.preview import ReplyPreview
 
 if TYPE_CHECKING:
-    from cloud_agent_host.bounded_output import HeldOutput
     from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveTurn
 
 
@@ -139,35 +139,72 @@ def answer_preview(
 
 
 class RunningOutput:
-    """Which updates of the running calls are stored.
+    """Which updates of the running calls are stored, and when.
 
     Each repeats all that its command has printed. A call's first output goes out at once, the
-    rest at most once per :attr:`ReplyPreview.INTERVAL_S`, and none after one whose cut took the
-    newest output: what later ones store would lack theirs too.
+    rest at most once per :attr:`ReplyPreview.INTERVAL_S`: of those that come sooner, the newest
+    waits until it is due. After one whose cut took the newest output none is stored: what later
+    ones store would lack theirs too.
     """
 
     def __init__(self) -> None:
         #: When the next update of each running call is due.
         self._due: dict[str, float] = {}
+        #: The newest update of a call that came too soon: its row, and whether that is cut.
+        self._waiting: dict[str, tuple[dict[str, Any], bool]] = {}
+        self._held = HeldOutput("commands' output")
 
     def due(self, call_id: str, state: dict[str, Any], line: str) -> bool:
-        """Whether to store this update; the call's next one then waits."""
+        """Whether to store this update now; one that came too soon waits for :meth:`overdue`."""
         now = time.monotonic()
-        if now < self._due.get(call_id, now):
+        due = self._due.get(call_id, now)
+        if due == math.inf:
             return False
+        self._drop(call_id)
         metadata = state.get("metadata")
         output = metadata.get("output") if isinstance(metadata, dict) else None
-        if output == "":
-            # Sent as the command starts, often a moment before its first line, which must not wait.
-            return True
-        # The output, not the line: a long command after it can fill the line as well.
-        cut = isinstance(output, str) and json.dumps(output) not in line[:RAW_TEXT_CHARS]
-        self._due[call_id] = math.inf if cut else now + ReplyPreview.INTERVAL_S
+        cut = isinstance(output, str) and _cut_short(output, line)
+        if now < due:
+            row = raw_payload(line)
+            self._held.hold(row["text"])
+            self._waiting[call_id] = row, cut
+            return False
+        # An empty output is sent as the command starts, often a moment before its first line,
+        # which must not wait.
+        if output != "":
+            self._stored(call_id, now, cut=cut)
         return True
+
+    def overdue(self) -> list[dict[str, Any]]:
+        """The rows of the waiting updates that are due now, though no other followed them."""
+        now = time.monotonic()
+        rows = []
+        for call_id in [call for call in self._waiting if now >= self._due[call]]:
+            row, cut = self._waiting[call_id]
+            self._drop(call_id)
+            self._stored(call_id, now, cut=cut)
+            rows.append(row)
+        return rows
 
     def ended(self, call_id: str) -> None:
         """Forget a call that no longer runs."""
         self._due.pop(call_id, None)
+        self._drop(call_id)
+
+    def _stored(self, call_id: str, now: float, *, cut: bool) -> None:
+        self._due[call_id] = math.inf if cut else now + ReplyPreview.INTERVAL_S
+
+    def _drop(self, call_id: str) -> None:
+        if (waiting := self._waiting.pop(call_id, None)) is not None:
+            self._held.release(waiting[0]["text"])
+
+
+def _cut_short(output: str, line: str) -> bool:
+    """Whether what a row keeps of ``line`` lacks some of ``output``.
+
+    A long command after the output can fill the line as well.
+    """
+    return len(output) > RAW_TEXT_CHARS or json.dumps(output) not in line[:RAW_TEXT_CHARS]
 
 
 class ContextRecords:

@@ -141,6 +141,10 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
             or command_id in self.sent_commands
         )
 
+    def _held_back_events(self) -> list[HarnessEvent]:
+        output = [HarnessEvent(RAW, row) for row in self.running_output.overdue()]
+        return [*super()._held_back_events(), *output]
+
     @property
     def stopped(self) -> bool:
         """Whether a Stop has interrupted this turn."""

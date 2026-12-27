@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
 
 from cloud_agent_shared.model_connections import ANTHROPIC_MESSAGES, RESPONSES
@@ -311,6 +311,13 @@ class AgentRuntime:
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Map one output line onto a normalized event, or ``None`` to skip."""
         raise NotImplementedError
+
+    def overdue_previews(self) -> list[dict[str, Any]]:
+        """The :meth:`ReplyPreview.overdue` pieces of an adapter that previews the answer itself."""
+        return []
+
+    def start_turn(self) -> None:
+        """Forget what an earlier turn left unfinished, whose last lines may never have come."""
 
     def _wrapper_env(
         self, model_base_url: ExactBaseUrl, credential: str, mcp_config: RuntimeMCPConfig

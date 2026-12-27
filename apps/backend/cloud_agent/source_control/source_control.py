@@ -109,7 +109,8 @@ class SourceControlCipher(CredentialCipher):
 
 
 def _state_hash(state: str) -> str:
-    return hashlib.sha256(state.encode("ascii")).hexdigest()
+    # A returned state is whatever the address held; one that was never issued matches no row.
+    return hashlib.sha256(state.encode()).hexdigest()
 
 
 async def issue_oauth_state(

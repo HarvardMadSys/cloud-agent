@@ -258,18 +258,21 @@ class DeleteAccountRequest(_Request):
 
 
 class AccountIdentity(BaseModel):
-    """How an account signs in. ``label`` is its email, else login name, else phone."""
+    """How an account signs in. ``label`` is its email, else login name, else phone.
+
+    The session answers leave out a field with no value, so each of those has a default.
+    """
 
     locale: str | None = None
     #: So a browser's newer choice can be carried in.
     locale_chosen_at: datetime | None = None
-    email: str | None
+    email: str | None = None
     email_verified: bool
-    login_name: str | None
-    phone: str | None
+    login_name: str | None = None
+    phone: str | None = None
     has_password: bool
     identity_verified: bool
-    user_name: str | None
+    user_name: str | None = None
     label: str
     #: It signs in with the deployment's identity provider.
     provider_linked: bool = False
@@ -321,14 +324,17 @@ class ResetPasswordResponse(OkResponse):
 
 
 class WaitlistEntry(BaseModel):
-    """An account's Agent application and review; ``version`` is its one edit version."""
+    """An account's Agent application and review; ``version`` is its one edit version.
+
+    The session answers leave out a field with no value, so each of those has a default.
+    """
 
     status: Literal["not_applied", "pending", "approved", "rejected", "revoked"]
     purpose: str
-    review_reason: str | None
+    review_reason: str | None = None
     version: int
-    submitted_at: datetime | None
-    reviewed_at: datetime | None
+    submitted_at: datetime | None = None
+    reviewed_at: datetime | None = None
 
 
 class WaitlistSubmitRequest(_Request):

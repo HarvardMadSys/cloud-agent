@@ -424,7 +424,7 @@ def _environment_worker(monkeypatch, tmp_path, prepare, status, *, environment=N
         return httpx.Response(answer, request=httpx.Request("POST", f"http://control{path}"))
 
     backend = SimpleNamespace(
-        uid=1000, gid=1000, version_stamp=lambda: {"sandbox_image_digest": "sha256:" + "a" * 64}
+        uid=1000, gid=1000, version_stamp=lambda **_: {"sandbox_image_digest": "sha256:" + "a" * 64}
     )
     environment = (environment or BoundEnvironment(binding_id="b", setup_script="make")).model_dump(
         mode="json"

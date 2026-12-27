@@ -350,7 +350,7 @@ def test_the_host_hands_each_turn_the_guard_its_startup_check_verified(service, 
     events: list[str] = []
     backend = ContainerBackend(image="sandbox", sandbox_network=_NETWORK)
     monkeypatch.setattr(backend, "preflight", lambda: events.append("full"))
-    monkeypatch.setattr(backend, "version_stamp", lambda: {})
+    monkeypatch.setattr(backend, "version_stamp", lambda **_: {})
     monkeypatch.setattr(host_service, "HostQualification", _qualifications([False], events))
 
     def claim(**_kwargs):

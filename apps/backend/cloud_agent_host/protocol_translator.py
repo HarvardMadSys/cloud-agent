@@ -51,6 +51,7 @@ from urllib.parse import urlsplit
 
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
+    CATALOG_PLACEHOLDER,
     CLIENTS,
     ENV_CLIENT,
     ENV_MODEL,
@@ -67,6 +68,7 @@ from cloud_agent_shared.protocol_compat import (
     upstream_port,
     upstream_scheme,
 )
+from cloud_agent_shared.protocol_compat.codex_models import CATALOG
 from cloud_agent_shared.protocol_compat.gate import CompatRejected, prepare
 from cloud_agent_shared.protocol_compat.stream import ClientStream, client_error, client_response
 from cloud_agent_shared.request_prefix import RECORD_VERSION, measure, record_line
@@ -364,6 +366,7 @@ class _Handler(BaseHTTPRequestHandler):
             _log(f"refused a request ({rejected.status})")
             self._error(rejected.status, rejected.message)
             return
+        self.server.note_left_out(prepared.left_out)
         self._measure(body)
         try:
             self._relay(prepared.chat, body, prepared.names)
@@ -481,7 +484,8 @@ def shutdown_socket(sock: socket.socket | None) -> None:
     """End both directions of ``sock`` now, if there is one."""
     if sock is not None:
         with contextlib.suppress(OSError):
-            sock.shutdown(socket.SHUT_RDWR)
+            # Without taking its TLS layer off first: another thread may be using it.
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
 
 def closed_while_idle(sock: socket.socket | None) -> bool:
@@ -750,6 +754,13 @@ class _Server(LoopbackServer):
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
+        self._noted: set[str] = set()
+
+    def note_left_out(self, kinds: frozenset[str]) -> None:
+        """Log each unknown kind of entry left out of a history, once: every request has it."""
+        for kind in sorted(kinds - self._noted):
+            self._noted.add(kind)
+            _log(f"left an entry of an unknown kind out of the conversation: {kind}")
 
 
 def _die_with(parent: int) -> None:
@@ -838,6 +849,21 @@ def _exec_cli(argv: list[str], env: dict[str, str], replacements: dict[str, str]
     os.execvpe(cli[0], cli, cli_env)
 
 
+def _catalog_path(env: dict[str, str]) -> str:
+    """Codex's model catalog, a file in the member's own Codex home."""
+    home = env.get("CODEX_HOME") or os.path.join(env.get("HOME", "/"), ".codex")
+    path = os.path.join(home, "chat-connection-models.json")
+    with contextlib.suppress(OSError, ValueError), open(path, encoding="utf-8") as current:
+        if current.read() == CATALOG:
+            return path
+    os.makedirs(home, exist_ok=True)
+    draft = f"{path}.{os.getpid()}"
+    with open(draft, "w", encoding="utf-8") as file:
+        file.write(CATALOG)
+    os.replace(draft, path)
+    return path
+
+
 def _replaced(value: str, replacements: dict[str, str]) -> str:
     for placeholder, actual in replacements.items():
         value = value.replace(placeholder, actual)
@@ -872,7 +898,10 @@ def launch(argv: list[str]) -> NoReturn:
         origin = _start_service(lambda sock: _Server(sock, binding))
     except OSError:
         raise LaunchError("the member's loopback service could not start") from None
-    _exec_cli(argv, env, {ORIGIN_PLACEHOLDER: origin, TOKEN_PLACEHOLDER: binding.token})
+    replacements = {ORIGIN_PLACEHOLDER: origin, TOKEN_PLACEHOLDER: binding.token}
+    if any(CATALOG_PLACEHOLDER in arg for arg in argv):
+        replacements[CATALOG_PLACEHOLDER] = _catalog_path(env)
+    _exec_cli(argv, env, replacements)
 
 
 def main(argv: list[str]) -> int:

@@ -13,6 +13,7 @@ import pytest
 
 from cloud_agent.context.context_insights import ContextInsightsCursor
 from cloud_agent.domain.cursors import decode_cursor
+from cloud_agent.file_activity.models import OperationsCursor
 from cloud_agent.schemas.admin_conversations import ConversationTurnsCursor
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor
 from cloud_agent.schemas.notification_state import NotificationStateCursor
@@ -50,16 +51,21 @@ _NOTIFICATIONS = {
         (ConversationListCursor, _CONVERSATION, "activity"),
         (NotificationStateCursor, _NOTIFICATIONS, "bootstrap_at"),
         (NotificationStateCursor, _NOTIFICATIONS, "after_changed_at"),
+        (OperationsCursor, {"at": STORED, "event_id": 1}, "at"),
     ],
 )
-def test_a_time_utc_cannot_hold_makes_a_bad_cursor(
+def test_a_time_without_a_zone_or_past_utc_makes_a_bad_cursor(
     schema: type[BaseModel], fields: dict[str, Any], name: str
 ) -> None:
     def cursor(values: dict[str, Any]) -> str:
         return base64.urlsafe_b64encode(json.dumps({"scope": "s", **values}).encode()).decode()
 
     assert decode_cursor(cursor(fields), schema, "s") is not None
-    for time in ("0001-01-01T00:00:00+05:00", "9999-12-31T23:00:00-05:00"):
+    for time in (
+        "0001-01-01T00:00:00+05:00",
+        "9999-12-31T23:00:00-05:00",
+        "2026-12-20T10:00:00",
+    ):
         with pytest.raises(ValueError, match=r"^Invalid"):
             decode_cursor(cursor({**fields, name: time}), schema, "s")
 

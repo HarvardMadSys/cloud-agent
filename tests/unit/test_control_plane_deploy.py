@@ -281,6 +281,8 @@ def _run_control_deploy(
     readiness_exit: int,
     control_running: bool = True,
     mcp_running: bool = True,
+    failed_listing: str = "",
+    started_before: tuple[str, ...] = (),
     dotenv: str = "",
     failed_health_match: str = "",
     deploy_protocol: bool | str = True,
@@ -317,6 +319,8 @@ def _run_control_deploy(
     deploy_root = tmp_path / "deployed"
     subprocess.run(["git", "clone", "-q", str(source), str(deploy_root)], check=True)
     (deploy_root / ".env").write_text(dotenv)
+    if started_before:
+        (deploy_root / ".bootstrapped-services").write_text("\n".join(started_before) + "\n")
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -326,6 +330,8 @@ def _run_control_deploy(
         "#!/bin/sh\n"
         'printf "%s\\n" "$*" >> "$DOCKER_LOG"\n'
         'case "$*" in\n'
+        '  *" ps --status running -q ${FAILED_LISTING:-none}")\n'
+        '    echo "Cannot connect to the Docker daemon" >&2 ; exit 1 ;;\n'
         "  *' ps --status running -q control-plane')\n"
         '    [ "${CONTROL_RUNNING}" = "1" ] && printf "%s\\n" existing-control ; exit 0 ;;\n'
         "  *' ps --status running -q mcp-relay')\n"
@@ -375,6 +381,7 @@ def _run_control_deploy(
             "READINESS_EXIT": str(readiness_exit),
             "CONTROL_RUNNING": "1" if control_running else "0",
             "MCP_RUNNING": "1" if mcp_running else "0",
+            "FAILED_LISTING": failed_listing,
             "FAILED_HEALTH_MATCH": failed_health_match,
             "RUNNING_EDGE_CONFIG": running_edge_config or "",
             "COMPOSE_SERVICES": " ".join(services),
@@ -473,6 +480,28 @@ def test_a_failed_readiness_probe_never_replaces_the_running_stack(
         < docker_calls.index("cloud_agent.deployment.deploy_readiness")
     )
     assert " up -d --remove-orphans" not in docker_calls
+
+
+@pytest.mark.parametrize("failed_listing", ["control-plane", "mcp-relay"])
+@pytest.mark.parametrize("started_before", [(), ("control-plane", "mcp-relay")])
+def test_a_failed_listing_ends_the_deployment_with_everything_still_running(
+    tmp_path: Path, failed_listing: str, started_before: tuple[str, ...]
+) -> None:
+    """Also when an earlier phase of the same deployment started the services that run."""
+    result, docker_calls = _run_control_deploy(
+        tmp_path, readiness_exit=17, failed_listing=failed_listing, started_before=started_before
+    )
+
+    assert result.returncode == 1
+    assert "Cannot connect to the Docker daemon" in result.stderr
+    assert "nothing that was serving has been replaced or stopped" in result.stderr
+    assert "run the same deployment again" in result.stderr
+    calls = docker_calls.splitlines()
+    assert [call for call in calls if " stop " in call] == []
+    [started] = [call for call in calls if " up " in call]
+    assert started.endswith(" postgres")
+    record = tmp_path / "deployed/.bootstrapped-services"
+    assert record.exists() == bool(started_before), "a retry or an abandon still needs it"
 
 
 def test_online_rollback_to_a_pre_fence_commit_is_refused_before_docker(tmp_path: Path) -> None:
