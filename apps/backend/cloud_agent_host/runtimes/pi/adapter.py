@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_shared.event_payloads import parsed_cli_line
@@ -162,6 +162,10 @@ class PiRuntime(AgentRuntime):
             if start.startswith(f'{{"type":"{kind}",'):
                 return json.dumps({"type": kind})
         return None
+
+    @override
+    def overdue_previews(self) -> list[dict[str, Any]]:
+        return self._preview.overdue()
 
     def parse_events(self, line: str) -> list[NormalizedEvent]:
         """Every event one line stands for, in order.

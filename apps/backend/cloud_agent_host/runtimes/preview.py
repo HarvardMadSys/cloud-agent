@@ -38,6 +38,8 @@ class ReplyPreview:
         """``clock`` replaces ``time.monotonic`` in tests."""
         self._clock = clock or time.monotonic
         self._streams: dict[str, _PreviewStream] = {}
+        #: The previews with text that is not reported yet.
+        self._waiting: set[str] = set()
         self._held = HeldOutput("unfinished answer")
 
     def add(self, preview_id: str, delta: str) -> dict[str, Any] | None:
@@ -49,6 +51,7 @@ class ReplyPreview:
             return None
         now = self._clock()
         if stream.reported_at is not None and now - stream.reported_at < self.INTERVAL_S:
+            self._waiting.add(preview_id)
             return None
         return self._report(preview_id, stream, now)
 
@@ -60,6 +63,7 @@ class ReplyPreview:
             return self.add(preview_id, text[len(known) :])
         self._held.change(added=text, dropped=known)
         stream.shown, stream.pending, stream.reported_at = text, "", self._clock()
+        self._waiting.discard(preview_id)
         return {"protocol": REPLY_PREVIEW, "preview_id": preview_id, "delta": text, "reset": True}
 
     def flush(self, preview_id: str) -> dict[str, Any] | None:
@@ -69,8 +73,21 @@ class ReplyPreview:
             return None
         return self._report(preview_id, stream, self._clock())
 
+    def overdue(self) -> list[dict[str, Any]]:
+        """The gathered pieces whose time has come, though no text followed them."""
+        if not self._waiting:
+            return []
+        now = self._clock()
+        streams = [(preview_id, self._streams[preview_id]) for preview_id in self._waiting]
+        return [
+            self._report(preview_id, stream, now)
+            for preview_id, stream in streams
+            if stream.reported_at is None or now - stream.reported_at >= self.INTERVAL_S
+        ]
+
     def finish(self, preview_id: str) -> None:
         """Forget a preview: its complete message has arrived."""
+        self._waiting.discard(preview_id)
         stream = self._streams.pop(preview_id, None)
         if stream is not None:
             self._held.release(preview_id)
@@ -79,6 +96,7 @@ class ReplyPreview:
     def clear(self) -> None:
         """Forget every preview, at a turn's end."""
         self._streams.clear()
+        self._waiting.clear()
         self._held.clear()
 
     def _stream(self, preview_id: str) -> _PreviewStream:
@@ -88,6 +106,7 @@ class ReplyPreview:
         return self._streams[preview_id]
 
     def _report(self, preview_id: str, stream: _PreviewStream, now: float) -> dict[str, Any]:
+        self._waiting.discard(preview_id)
         delta, stream.pending = stream.pending, ""
         stream.shown += delta
         stream.reported_at = now

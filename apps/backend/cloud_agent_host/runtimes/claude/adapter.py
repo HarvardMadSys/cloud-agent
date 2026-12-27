@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
@@ -379,6 +379,10 @@ class ClaudeCodeRuntime(AgentRuntime):
                 **({"uuid": message_id} if message_id else {}),
             }
         )
+
+    @override
+    def overdue_previews(self) -> list[dict[str, Any]]:
+        return self._preview.overdue()
 
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Normalize one stream-json line."""
