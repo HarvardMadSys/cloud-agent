@@ -502,8 +502,10 @@ async def _create_pull_request(
     store: _Store,
     html_url: str = "https://github.com/owner/repo/pull/42",
     records: PullRequestRecords | None = None,
+    github_class: type[_GitHub] = _GitHub,
+    headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    github = _GitHub(201, {"number": 42, "html_url": html_url, "head": {"ref": "fix"}})
+    github = github_class(201, {"number": 42, "html_url": html_url, "head": {"ref": "fix"}})
     return await _send(
         store,
         github,
@@ -512,7 +514,29 @@ async def _create_pull_request(
         auth=f"token {_placeholder()}",
         json={"title": "Fix", "head": "fix", "base": "dev"},
         records=records,
+        headers=headers or {},
     )
+
+
+class _BrotliGitHub(_GitHub):
+    """A GitHub that answers a request that offers Brotli in Brotli."""
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        answer = await super().handle(request)
+        if "br" in request.headers.get("accept-encoding", ""):
+            answer.headers["content-encoding"] = "br"
+        return answer
+
+
+@pytest.mark.parametrize("offered", ["gzip, deflate, br", "br", "identity"])
+async def test_a_created_pull_request_is_read_whatever_encoding_its_client_offers(offered):
+    """The relay reads this answer, and decodes no Brotli."""
+    store = _Store()
+    response = await _create_pull_request(
+        store, github_class=_BrotliGitHub, headers={"Accept-Encoding": offered}
+    )
+    assert response.status_code == 201 and response.json()["number"] == 42
+    assert [row["number"] for row in store.recorded] == [42]
 
 
 @pytest.mark.parametrize(
@@ -1063,11 +1087,22 @@ async def test_a_branch_push_is_forwarded_byte_for_byte_as_the_owner():
 
 
 @pytest.mark.parametrize(
-    ("command", "encoding"),
-    [(f"{_OID} {_ZERO} refs/heads/dev", "identity"), (f"{_ZERO} {_OID} refs/tags/v1", "gzip")],
+    ("command", "encoding", "status"),
+    [
+        (
+            f"{_OID} {_ZERO} refs/heads/dev",
+            "identity",
+            "ng refs/heads/dev deleting a branch or tag is not allowed from this session\n",
+        ),
+        (
+            f"{_ZERO} {_OID} refs/tags/v1",
+            "gzip",
+            "ng refs/tags/v1 only branches may be pushed from this session\n",
+        ),
+    ],
     ids=["delete", "tag-gzip"],
 )
-async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command, encoding):
+async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command, encoding, status):
     github = _GitHub()
     body = _pkt(f"{command}\0report-status\n") + b"0000PACK"
     headers = {"Content-Type": "application/x-git-receive-pack-request"}
@@ -1084,7 +1119,7 @@ async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command,
         headers=headers,
     )
     assert response.status_code == 200
-    assert response.content.startswith(b"00") and b"ERR " in response.content
+    assert response.content == _pkt("unpack ok\n") + _pkt(status) + b"0000"
     assert github.requests == []
 
 

@@ -64,6 +64,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
     is_lfs_request,
     lfs_download_answer,
+    push_refusal_answer,
     split_push_commands,
 )
 from cloud_agent.source_control.github_user_token import (
@@ -222,15 +223,10 @@ def _try_again(host: str, message: str) -> Response:
     return response
 
 
-def _pkt(text: str) -> bytes:
-    data = text.encode()
-    return f"{len(data) + 4:04x}".encode() + data
-
-
-def _push_refusal(message: str) -> Response:
-    """Refuse a push the way git reports a remote's refusal: ``remote error: ...``."""
+def _push_refusal(head: bytes, reason: str) -> Response:
+    """Refuse a push in the form its client asked for in ``head``, what arrived of the push."""
     return Response(
-        _pkt(f"ERR {message}"),
+        push_refusal_answer(head, reason),
         status_code=200,
         media_type="application/x-git-receive-pack-result",
     )
@@ -243,8 +239,6 @@ def _lfs_refusal(status: int, message: str) -> Response:
 
 def _refused(host: str, decision: Decision) -> Response:
     """The policy's refusal, as the client that sent the request shows one."""
-    if decision.inspect_push:
-        return _push_refusal(decision.reason)
     if decision.lfs:
         return _lfs_refusal(403, decision.reason)
     return _refusal(host, 403, decision.reason)
@@ -337,12 +331,13 @@ def _busy(host: str, busy: RelayBusy) -> Response:
 
 
 def _upstream_headers(
-    request: Request, *, authorization: str | None, content_type: str | None = None
+    request: Request, *, authorization: str | None, content_type: str | None, answer_read: bool
 ) -> dict[str, str]:
     """The request's headers as GitHub is sent them.
 
     Never this hop's, a method override or the caller's credential. With ``content_type``, the
-    body is the relay's own.
+    body is the relay's own. With ``answer_read``, the relay reads the answer, so GitHub may
+    encode it only as the relay can decode it.
     """
     dropped = _METHOD_OVERRIDE_HEADERS | (
         _BODY_HEADERS if content_type is not None else frozenset()
@@ -357,6 +352,8 @@ def _upstream_headers(
     # The answer goes back encoded as GitHub sent it. httpx offers gzip for a request that names
     # no encoding, and plain curl, which names none, could not read the answer.
     headers.setdefault("accept-encoding", "identity")
+    if answer_read:
+        headers["accept-encoding"] = "gzip"
     if authorization is not None:
         headers["authorization"] = authorization
     if content_type is not None:
@@ -389,21 +386,22 @@ def _authorization_for(host: str, token: str) -> str:
     return f"Bearer {token}"
 
 
-async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | None, str | None]:
+async def _checked_push_body(request: Request) -> AsyncIterator[bytes] | Response:
     """Read a push's ref updates, check them, then forward the body as it came.
 
-    Only a decompressed copy of its head is read. Returns the body to forward, or the reason the
-    push is refused.
+    Only a decompressed copy of its head is read. Returns the body to forward, or the refusal of
+    the push.
     """
     stream = request.stream()
     gzip = request.headers.get("content-encoding", "").lower() == "gzip"
+    head = bytearray()
     try:
         async with asyncio.timeout(_PUSH_HEAD_DEADLINE_S):
-            received = await _push_head(stream, gzip=gzip)
+            received = await _push_head(stream, head, gzip=gzip)
     except TimeoutError:
-        return None, "the push's ref updates took too long to arrive"
+        return _push_refusal(bytes(head), "the push's ref updates took too long to arrive")
     except PushRefused as exc:
-        return None, str(exc)
+        return _push_refusal(bytes(head), str(exc))
 
     async def body() -> AsyncIterator[bytes]:
         for chunk in received:
@@ -411,15 +409,17 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
         async for chunk in stream:
             yield chunk
 
-    return body(), None
+    return body()
 
 
-async def _push_head(stream: AsyncIterator[bytes], *, gzip: bool) -> list[bytes]:
-    """The chunks of a push as received, through the end of its ref updates."""
+async def _push_head(stream: AsyncIterator[bytes], plain: bytearray, *, gzip: bool) -> list[bytes]:
+    """The chunks of a push as received, through the end of its ref updates.
+
+    ``plain`` gets what arrived, decompressed, also of a push that is refused.
+    """
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
     received: list[bytes] = []
     size = 0
-    plain = bytearray()
     # The size at which the head is next worth reading again. It doubles, because each read
     # starts from the first byte, on the loop every chat shares.
     read_at = 0
@@ -827,9 +827,9 @@ async def _checked_body(
 ) -> tuple[AsyncIterator[bytes] | bytes | None, Response | None]:
     """The checked body GitHub is sent, ``None`` for the request's own; or the refusal."""
     if decision.inspect_push:
-        content, refusal = await _checked_push_body(request)
-        if refusal is None:
-            return content, None
+        checked = await _checked_push_body(request)
+        if not isinstance(checked, Response):
+            return checked, None
         logger.info(
             "agent_github_relay_push_refused",
             extra={
@@ -838,7 +838,7 @@ async def _checked_body(
                 "job_id": caller["job_id"],
             },
         )
-        return None, _push_refusal(refusal)
+        return None, checked
     if not decision.inspect_json:
         return None, None
     status = 403 if decision.inspect_ref_creation else 400
@@ -942,7 +942,10 @@ async def _forward(
             request.method,
             url,
             headers=_upstream_headers(
-                request, authorization=authorization, content_type=content_type
+                request,
+                authorization=authorization,
+                content_type=content_type,
+                answer_read=buffer or read is not None,
             ),
             content=content,
             timeout=_UPSTREAM_TIMEOUT,

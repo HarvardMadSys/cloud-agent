@@ -20,6 +20,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
     is_lfs_request,
     lfs_download_answer,
+    push_refusal_answer,
     split_push_commands,
 )
 from cloud_agent.tokens import (
@@ -495,6 +496,58 @@ def test_a_push_may_write_branches_only_and_delete_nothing():
             check_push_commands([update])
     with pytest.raises(PushRefused):
         check_push_commands([])
+
+
+def _packets(data: bytes) -> list[bytes]:
+    """The packets of ``data``, each within git's bound, through the flush packet that ends it."""
+    packets = []
+    while (length := int(data[:4], 16)) != 0:
+        assert 4 < length <= 65520
+        packets.append(data[4:length])
+        data = data[length:]
+    assert data == b"0000"
+    return packets
+
+
+def test_a_refused_push_of_many_and_long_refs_is_reported_in_packets_git_reads():
+    # The longest name that fits in a command of a push, and one that is not UTF-8.
+    refs = [b"refs/tags/" + b"x" * 65300, b"refs/tags/caf\xe9"]
+    refs += [b"refs/heads/b%06d" % number for number in range(5_000)]
+    head = b""
+    for number, ref in enumerate(refs):
+        line = f"{_ZERO} {_OID} ".encode() + ref
+        line += b"\0 report-status-v2 side-band-64k" if number == 0 else b""
+        head += f"{len(line) + 4:04x}".encode() + line
+    bands = _packets(push_refusal_answer(head + b"0000PACK", "refused"))
+    assert len(bands) > 1 and {band[:1] for band in bands} == {b"\x01"}
+    unpack, *lines = _packets(b"".join(band[1:] for band in bands))
+    assert unpack == b"unpack ok\n"
+    assert [line.split(b" ", 2)[:2] for line in lines] == [[b"ng", ref] for ref in refs]
+    assert lines[1].endswith(b" only branches may be pushed from this session\n")
+    assert lines[-1].endswith(b" nothing was pushed, as another ref is not allowed\n")
+
+
+@pytest.mark.parametrize(
+    ("head", "answer"),
+    [
+        # Its ref updates broke off, so there is no whole list of refs to report on.
+        (
+            _pkt(f"{_ZERO} {_OID} refs/heads/a\0 report-status side-band-64k") + b"00",
+            _pkt("\x03late\n") + b"0000",
+        ),
+        (
+            _pkt(f"{_ZERO} {_OID} refs/heads/a\0 side-band-64k") + b"0000",
+            _pkt("\x03late\n") + b"0000",
+        ),
+        (_pkt(f"{_ZERO} {_OID} refs/heads/a\0 report-status") + b"00", b"000cERR late"),
+        (_pkt(f"{_ZERO} {_OID} refs/heads/a\0 side-band-64k")[:60], b"000cERR late"),
+        (b"0000", b"000cERR late"),
+        (b"", b"000cERR late"),
+        (b"zzzz", b"000cERR late"),
+    ],
+)
+def test_a_refusal_without_a_report_for_each_ref_is_an_error_git_shows(head, answer):
+    assert push_refusal_answer(head, "late") == answer
 
 
 @pytest.mark.parametrize(
