@@ -4925,9 +4925,9 @@ tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it doe
 not know. A larger size changes nothing in Codex, which keeps the windows it has
 for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
 are told it too: it sets how long an answer they ask for, and Kilo plans the
-summary of a full chat by it. A model ID can come from at most one provided
-connection, and an owner's own enabled connection offering the same model takes
-precedence for that owner.
+summary of a full chat by it from 32,768 tokens up. They take a size under 16,000
+for none. A model ID can come from at most one provided connection, and an owner's
+own enabled connection offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under

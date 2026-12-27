@@ -1343,11 +1343,16 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
 
 
 @pytest.mark.parametrize(
-    ("given", "context", "output"),
+    ("given", "told", "output"),
     [
-        (None, 0, 16_384),
-        ("", 0, 16_384),
-        ("many", 0, 16_384),
+        (None, None, 16_384),
+        ("", None, 16_384),
+        ("many", None, 16_384),
+        # Less than the CLI's own prompt: a wrong listing, or a model of no use to it.
+        ("1000", None, 16_384),
+        ("15999", None, 16_384),
+        ("16000", None, 4_000),
+        ("32767", None, 8_191),
         ("32768", 32_768, 8_192),
         ("131072", 131_072, 16_384),
         ("200000", 200_000, 32_000),
@@ -1355,7 +1360,7 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
 )
 @pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
 def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
-    tmp_path, name, wrapper, prefix, model_var, config_var, given, context, output
+    tmp_path, name, wrapper, prefix, model_var, config_var, given, told, output
 ):
     """Without a limit the CLI asks for 32,000 tokens, which many models refuse each time."""
     extra = {} if given is None else {f"{prefix}_GATEWAY_CONTEXT_WINDOW": given}
@@ -1364,13 +1369,14 @@ def test_the_wrapper_asks_for_no_longer_an_answer_than_the_model_can_write(
     config = json.loads(Path(seen["env"][config_var]).read_text())
     [provider] = config["provider"].values()
     limit = provider["models"]["glm-5.1"]["limit"]
-    assert limit["output"] == output
-    if name == "kilo":
-        assert limit["context"] == limit["input"] == context
+    if name != "kilo" or told is None:
+        assert limit == {"context": 0, "output": output}
         # Without the size, Kilo loses the message it is answering unless it keeps a tail.
-        assert config.get("compaction") == ({"reserved": 0, "tail_turns": 0} if context else None)
-    else:
-        assert limit["context"] == 0
+        assert "compaction" not in config
+        return
+    # Kilo compacts by `input`, and shortens its answers by what is left of `context`.
+    assert limit == {"context": 2 * told, "input": told, "output": output}
+    assert config["compaction"] == {"reserved": 0, "tail_turns": 0}
 
 
 def _run_opencode_wrapper(tmp_path, **extra):

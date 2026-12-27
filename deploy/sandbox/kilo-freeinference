@@ -35,6 +35,10 @@ MAX_OUTPUT_TOKENS = 16_384
 #: What it asks for from a model with a context window of at least this many tokens.
 LARGE_CONTEXT_WINDOW = 200_000
 LARGE_MAX_OUTPUT_TOKENS = 32_000
+#: The CLI's own prompt has over 10,000 tokens, so a smaller size is taken for a wrong listing.
+MIN_CONTEXT_WINDOW = 16_000
+#: Kilo compacts after every message, or gives up, in a window it is told and barely fits in.
+MIN_TOLD_CONTEXT_WINDOW = 32_768
 
 
 def plugin_sources() -> list[str]:
@@ -108,11 +112,18 @@ def model_limits() -> dict[str, int]:
     """
     listed = os.environ.get("KILO_GATEWAY_CONTEXT_WINDOW", "")
     window = int(listed) if listed.isdecimal() else 0
+    if window < MIN_CONTEXT_WINDOW:
+        window = 0
     if window >= LARGE_CONTEXT_WINDOW:
         output = LARGE_MAX_OUTPUT_TOKENS
     else:
         output = min(MAX_OUTPUT_TOKENS, window // 4 or MAX_OUTPUT_TOKENS)
-    return {"context": window, "input": window, "output": output}
+    if window < MIN_TOLD_CONTEXT_WINDOW:
+        return {"context": 0, "output": output}
+    # Kilo compacts by `input`. By `context` it only shortens the answer it asks for, from
+    # 16,000 tokens before the end and down to 1,024, which cuts off a file it writes. Twice
+    # the size keeps the answer whole; a request that is then too large is compacted.
+    return {"context": 2 * window, "input": window, "output": output}
 
 
 def main() -> None:
