@@ -19,6 +19,7 @@ import {
   type ThreadMessageResultApi,
   type ThreadQueueApi,
 } from '@/lib/api/pendingMessages';
+import { APIError } from '@/lib/utils/errors';
 
 import { JobDetail } from './JobDetail';
 import { forgetRememberedDefaults } from './conversation/transcriptPresentation';
@@ -359,6 +360,27 @@ describe('visible send modes', () => {
     );
     const waiting = screen.getByRole('region', { name: 'Queued messages' });
     expect(within(waiting).getByText('Run this after the turn')).toBeInTheDocument();
+  });
+
+  it("says a refused Steer now in the page's language, not in the server's words", async () => {
+    const drafted = pending('Change direction now');
+    vi.mocked(submitThreadMessage).mockResolvedValue({ pending: drafted, job: null });
+    vi.mocked(sendPendingMessageNow).mockRejectedValue(
+      new APIError('send_now_skill_mismatch', 'The words of the server.', 409),
+    );
+    render(<JobDetail job={job()} userId="alice" />);
+    const steer = await screen.findByRole('button', { name: 'Steer now' });
+    fireEvent.change(screen.getByLabelText('Add a follow-up'), {
+      target: { value: 'Change direction now' },
+    });
+    fireEvent.click(steer);
+
+    expect(
+      await screen.findByText(
+        'This message uses different skills than the run in progress, so it starts its own next run.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The words of the server/)).not.toBeInTheDocument();
   });
 
   it('asks for a message for the agent during a run and says what Steer now does', async () => {

@@ -873,18 +873,21 @@ async def test_attempt_expiry_during_sandbox_manager_io_leaves_recovery_the_rece
 
 
 @pytest.mark.parametrize(
-    ("turn", "message", "joins"),
+    ("turn", "message", "deleted", "joins"),
     [
-        ([], ["notes"], False),
-        (["notes"], [], False),
-        (["notes"], ["notes", "style"], False),
-        (["notes", "style"], ["style", "notes"], True),
-        (["notes"], None, True),
+        ([], ["notes"], [], False),
+        (["notes"], [], [], False),
+        (["notes"], ["notes", "style"], [], False),
+        (["notes", "style"], ["style", "notes"], [], True),
+        (["notes"], None, [], True),
+        # The web app leaves a deleted skill out, since a message can no longer name it.
+        (["notes", "style"], ["style"], ["notes"], True),
+        (["notes", "style"], [], ["notes"], False),
     ],
-    ids=["chosen", "dropped", "added", "same", "not-named"],
+    ids=["chosen", "dropped", "added", "same", "not-named", "deleted-since", "dropped-another"],
 )
 async def test_a_message_never_steers_into_a_turn_without_its_skills(
-    api, monkeypatch, turn, message, joins
+    api, monkeypatch, turn, message, deleted, joins
 ):
     """The turn got its skills with its prompt, so others would be dropped without a word."""
     await _steerable(api)
@@ -906,6 +909,8 @@ async def test_a_message_never_steers_into_a_turn_without_its_skills(
     }
     job = await api.create(skill_ids=[skills[name] for name in turn])
     running = await api.start(job)
+    for name in deleted:
+        await api.store.skills.delete_skill(user_id=_OWNER, skill_id=skills[name], revision=1)
     chosen = {} if message is None else {"skill_ids": [skills[name] for name in message]}
     waiting = (await api.send(job["thread_id"], "and this", **chosen)).json()["pending"]
 

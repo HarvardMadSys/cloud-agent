@@ -219,12 +219,22 @@ def _steerable_into(message: Any, live: Any) -> bool:
     )
 
 
-def _same_skills(message: Any, live: Any) -> bool:
-    """Whether ``message`` names no skills of its own, or those ``live`` runs with."""
+async def _same_skills(conn: asyncpg.Connection, message: Any, live: Any) -> bool:
+    """Whether ``message`` names no skills of its own, or those ``live`` runs with.
+
+    One that its owner has deleted since cannot be named, so a message without it chose no other.
+    """
     chosen = load_json(message["skill_ids"])
     if chosen is None:
         return True
-    return set(chosen) == {skill["id"] for skill in load_json(live["skills"]) or []}
+    running = {skill["id"] for skill in load_json(live["skills"]) or []}
+    if not running.issuperset(chosen):
+        return False
+    return not await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM agent_skills "
+        "WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL)",
+        list(running.difference(chosen)),
+    )
 
 
 async def _submit_idle_only(
@@ -782,7 +792,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             if not _steerable_into(locked, live):
                 # Billed where its owner did not choose, so it waits for its own turn.
                 raise SendNowModelMismatch
-            if not _same_skills(locked, live):
+            if not await _same_skills(conn, locked, live):
                 # The turn got its skills with its prompt, so these would be dropped.
                 raise SendNowSkillMismatch
             await conn.execute(

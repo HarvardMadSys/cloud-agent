@@ -64,7 +64,8 @@ export function notDeliveredText(reason: string, t: Translate): string {
   return t('queue.notDelivered.other');
 }
 
-function sendNowRefusal(code: string, error: string, t: Translate): string {
+/** Why a message was not added to the run, for a refusal's `code`; else its own text. */
+export function sendNowRefusal(code: string, error: string, t: Translate): string {
   if (code === 'not_running') return t('queue.sendNowRefused.notRunning');
   if (code === 'mid_turn_input_unsupported') return t('queue.sendNowRefused.unsupported');
   if (code === 'send_now_has_attachments') return t('queue.sendNowFiles');
