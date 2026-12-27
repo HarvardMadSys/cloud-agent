@@ -107,6 +107,8 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=
         openssh-client \
         patch \
         pkg-config \
+        poppler-data \
+        poppler-utils \
         procps \
         psmisc \
         python-is-python3 \
@@ -418,6 +420,9 @@ RUN set -eu; \
     command -v pnpm; \
     command -v yarn; \
     fd --version; \
+    # Claude Code reads a PDF of more than 10 pages through them.
+    command -v pdfinfo; \
+    command -v pdftoppm; \
     git lfs version; \
     gh --version
 
