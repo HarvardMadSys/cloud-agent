@@ -97,30 +97,51 @@ async def _write_project_repos(
     )
 
 
+async def _project_conversations(
+    conn: asyncpg.Connection, *, user_id: str, project_id: str, archived_too: bool
+) -> list[str]:
+    """The project's main conversations, the unfinished target of a Fork among them."""
+    rows = await conn.fetch(
+        """
+        SELECT id FROM agent_threads
+        WHERE user_id = $1 AND project_id = $2
+          AND deleted_at IS NULL AND side_chat_of IS NULL
+          AND ($3 OR archived_at IS NULL)
+        ORDER BY id
+        """,
+        user_id,
+        project_id,
+        archived_too,
+    )
+    return [str(row["id"]) for row in rows]
+
+
 async def _lock_project_conversations(
     conn: asyncpg.Connection, *, user_id: str, project_id: str, archived_too: bool
 ) -> tuple[list[str], list[str]]:
     """Lock the project's conversations; their ids, and those with their side chats after them.
 
-    One that another request deletes meanwhile fails the lock, so they are read again.
+    Another request may delete one meanwhile, or a Fork that held its source add its target. So
+    they are read again under the locks, and on either everything is given back to a savepoint
+    and locked again in one statement, which keeps id order. With every source held, no Fork can
+    add another.
     """
+    selection: dict[str, Any] = {
+        "user_id": user_id,
+        "project_id": project_id,
+        "archived_too": archived_too,
+    }
     while True:
-        rows = await conn.fetch(
-            """
-            SELECT id FROM agent_threads
-            WHERE user_id = $1 AND project_id = $2
-              AND deleted_at IS NULL AND side_chat_of IS NULL
-              AND ($3 OR archived_at IS NULL)
-            ORDER BY id
-            """,
-            user_id,
-            project_id,
-            archived_too,
-        )
-        selected = [str(row["id"]) for row in rows]
+        savepoint = conn.transaction()
+        await savepoint.start()
+        selected = await _project_conversations(conn, **selection)
         locked = await lock_with_side_chats(conn, selected, user_id)
         if locked is not None:
-            return selected, locked
+            current = await _project_conversations(conn, **selection)
+            if set(current).issubset(selected):
+                await savepoint.commit()
+                return selected, locked
+        await savepoint.rollback()
 
 
 class PostgresProjectRepository(ProjectRepository):
