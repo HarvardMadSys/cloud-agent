@@ -38,8 +38,8 @@ _HEARTBEAT_TIMEOUT_S = 10.0
 # A missed wake-up is recovered by the owner view's polling.
 _QUESTION_HINT_TIMEOUT_S = 2.0
 _ATTACHMENT_TIMEOUT_S = 120.0
-#: How long an upload of events is retried while no renewal has told the lease, and after one was
-#: given up on: a turn the platform cannot record must not run on unseen.
+#: How long a control plane that answers renewals may refuse an upload of events: a turn the
+#: platform cannot record must not run on unseen.
 _EVENT_RETRY_BUDGET_S = 60.0
 #: The least a try is given, however little is left of the lease.
 _EVENT_LAST_TRY_S = 1.0
@@ -201,7 +201,7 @@ class ControlPlane:
         self._appending = threading.Lock()
         self._events = OrderedSender(self._upload)
         self._events_given_up = False
-        # When the lease ends as far as this side knows, and how long each renewal makes it.
+        # When the lease ends as far as this side knows, and when its last renewal was answered.
         self._lease: tuple[float, float] | None = None
         self._timeout_s = timeout
         self._cancel_requested = False
@@ -319,10 +319,11 @@ class ControlPlane:
     def _upload(self, batch: list[bytes], stopped: Callable[[], bool]) -> None:
         """Store one batch of encoded events in order, or raise why it was not stored.
 
-        Retried with backoff while the lease holds, as a turn's receipts are: each event's
-        ``event_seq`` lets the server answer a replay with the already-stored id. A control
-        plane that renews the lease but refuses the events for a whole lease is given up on,
-        and the uploads after that have a shorter time until one is stored.
+        Retried with backoff for as long as the lease holds while nothing answers: each event's
+        ``event_seq`` lets the server answer a replay with the already-stored id. Once a renewal
+        is answered, the control plane is there, and an upload that still fails gets
+        ``_EVENT_RETRY_BUDGET_S`` more. The uploads after one that was given up on, and any
+        before the first renewal, have that time from their start.
 
         Raises:
             LeaseLost: The lease was refused, or ran out without an answer.
@@ -330,6 +331,8 @@ class ControlPlane:
         url = self._url("events:batch")
         content = b'{"events":[' + b",".join(batch) + b"]}"
         began = time.monotonic()
+        short = self._lease is None or self._events_given_up
+        refused_since = began if short else math.inf
 
         def lease_left() -> float:
             return math.inf if self._lease is None else self._lease[0] - time.monotonic()
@@ -343,21 +346,26 @@ class ControlPlane:
             if _answers_stop(response):
                 self._cancel_requested = True
 
-        def give_up_at() -> float:
-            if self._lease is None:
-                return began + _EVENT_RETRY_BUDGET_S
-            ttl = self._lease[1]
-            return began + (min(ttl, _EVENT_RETRY_BUDGET_S) if self._events_given_up else ttl)
+        def time_left() -> float:
+            nonlocal refused_since
+            now = time.monotonic()
+            if self._lease is not None and not short:
+                renewed_at = self._lease[1]
+                if renewed_at <= began or now - renewed_at >= _EVENT_RETRY_BUDGET_S:
+                    refused_since = math.inf  # nothing answers, or no longer
+                else:
+                    refused_since = min(refused_since, renewed_at)
+            return refused_since + _EVENT_RETRY_BUDGET_S - now
 
         def give_up(exc: Exception) -> bool:
             if stopped():
                 return True
             if lease_left() <= 0:
                 raise LeaseLost("the lease ran out before the events were stored") from exc
-            return False
+            return time_left() <= 0
 
         def pause(delay: float, _exc: Exception) -> bool:
-            time.sleep(min(delay, max(0.0, lease_left())))
+            time.sleep(max(0.0, min(delay, lease_left(), time_left())))
             return True
 
         try:
@@ -366,7 +374,7 @@ class ControlPlane:
                 self.job_id,
                 post,
                 statuses=_EVENT_RETRY_STATUSES,
-                give_up_at=give_up_at,
+                give_up_at=lambda: math.inf,
                 give_up=give_up,
                 pause=pause,
             )
@@ -396,7 +404,7 @@ class ControlPlane:
         """Renew the lease and learn whether cancellation is pending."""
         asked_at = time.monotonic()
         reply = self._post("heartbeat", {"lease_ttl_seconds": ttl}, timeout=_HEARTBEAT_TIMEOUT_S)
-        self._lease = (asked_at + ttl, ttl)
+        self._lease = (asked_at + ttl, time.monotonic())
         return reply
 
     def _post_best_effort(

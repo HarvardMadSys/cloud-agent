@@ -83,10 +83,9 @@ piece, the end of that item or the end of the attempt.
 A batch is retried whole **for as long as the lease holds**, on transport
 failures and HTTP 408, 429, 500, 502, 503 and 504, with delays doubling from one
 second to eight; the event numbers make the retry safe. A lease that runs out
-during the retries ends the turn, as a 409 does. A control plane that renews the
-lease but refuses the events for a whole lease is given up on, and the turn
-fails before it settles; later uploads then get 60 seconds each until one is
-stored. Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose
+during the retries ends the turn, as a 409 does. Once a renewal is answered, the
+control plane is back, and events that it still refuses 60 seconds later fail
+the turn before it settles. Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose
 events cannot be recorded stops being read. `finish`, the release and terminal
 suspend and resume wait for the events queued before them.
 
@@ -94,7 +93,9 @@ A streaming turn therefore survives a control plane that is away for less than
 what is left of its lease. A renewal goes out every 30 seconds, so with the
 default lease of 120 seconds that is at least 75 seconds. For longer
 interruptions, raise **Turn lease**. A turn whose server is gone then also takes
-that much longer to be given up on.
+that much longer to be given up on. An agent whose model is reached through the
+control plane also depends on how long it repeats a model request, which for
+Codex is about 70 seconds.
 
 The runner waits 180 seconds for the Agent CLI to start, or 960 when its plugin
 packages are installed first. Ten seconds before that, the sandbox manager kills
