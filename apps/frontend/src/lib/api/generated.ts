@@ -840,6 +840,8 @@ export interface ApiSchemas {
     repos?: string[];
     /** Whether GitHub could not be asked for all of the connected user's repositories, so that one missing from `repos` may still be theirs. */
     repos_incomplete?: boolean;
+    /** Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more. */
+    repos_reading?: boolean;
     /** Effort levels each runtime can express. */
     runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
@@ -5152,6 +5154,7 @@ export interface ApiSchemas {
     manage_url?: string | null;
     provider: 'github' | 'gitlab';
     repositories?: ApiSchemas['SourceControlRepository'][];
+    repositories_reading?: boolean;
   };
   /** A provider-attested repository safe to render in the UI. */
   SourceControlRepository: {

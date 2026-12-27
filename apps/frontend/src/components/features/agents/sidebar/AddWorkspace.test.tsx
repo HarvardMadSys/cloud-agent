@@ -67,8 +67,63 @@ describe('add workspace picker', () => {
     expect(retry).toHaveFocus();
     expect(retry).toHaveAttribute('aria-disabled', 'true');
     expect(await screen.findByRole('button', { name: 'owner/empty' })).toBeInTheDocument();
+    expect(getAgentConfig).toHaveBeenLastCalledWith({ retry: true });
     expect(screen.queryByText('GitHub cannot be reached')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Search repositories…' })).toHaveFocus();
+  });
+
+  it('says that the repositories are still being read, and looks again by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(getAgentConfig)
+        .mockResolvedValueOnce({
+          ...config(['owner/repo']),
+          repos_incomplete: true,
+          repos_reading: true,
+        })
+        .mockResolvedValue(config());
+      render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+      expect(await screen.findByText('Still reading your repositories…')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(await screen.findByRole('button', { name: 'owner/empty' })).toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(9_000));
+      expect(getAgentConfig).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Still reading your repositories…')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the list when a later look fails, and says so once several have', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const look = () => act(async () => vi.advanceTimersByTimeAsync(3_000));
+    try {
+      vi.mocked(getAgentConfig)
+        .mockResolvedValueOnce({
+          ...config(['owner/repo']),
+          repos_incomplete: true,
+          repos_reading: true,
+        })
+        .mockRejectedValue(new Error('Unavailable'));
+      render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+      const reading = await screen.findByText('Still reading your repositories…');
+      await look();
+      await look();
+      expect(getAgentConfig).toHaveBeenCalledTimes(3);
+      expect(reading).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+      await look();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
+      expect(screen.getByRole('button', { name: 'owner/repo' })).toBeInTheDocument();
+      expect(screen.queryByText('Still reading your repositories…')).toBeNull();
+      await look();
+      expect(getAgentConfig).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('creates and adds a repository before any conversation, including when GitHub has no repositories', async () => {

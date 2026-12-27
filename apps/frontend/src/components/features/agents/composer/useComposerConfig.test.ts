@@ -6,7 +6,7 @@ import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
 import { RETURN_DEDUPE_MS, RETURN_REFRESH_MS, useComposerConfig } from './useComposerConfig';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
+import { REPOSITORIES_RECHECK_MS, SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 import { agentConfig } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
 
@@ -22,7 +22,7 @@ function snapshot(model: string): AgentConfigApi {
   });
 }
 
-function useScreen(retrySourceControl = false) {
+function useScreen(recheckMs: number | null = null) {
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   const [error, setError] = useState<unknown>(null);
   const reading = useComposerConfig(
@@ -31,7 +31,7 @@ function useScreen(retrySourceControl = false) {
       setConfig(null);
       setError(cause);
     },
-    retrySourceControl,
+    recheckMs,
   );
   return { config, error, ...reading };
 }
@@ -253,7 +253,7 @@ it('waits for a slow recovery poll across timer ticks and applies its successful
     .mockReturnValueOnce(mount.promise)
     .mockReturnValueOnce(slow.promise)
     .mockReturnValue(next.promise);
-  const { result } = renderHook(() => useScreen(true));
+  const { result } = renderHook(() => useScreen(SOURCE_CONTROL_RECHECK_MS));
   await act(async () => mount.resolve(snapshot('before-recovery')));
   await act(async () => vi.advanceTimersByTimeAsync(SOURCE_CONTROL_RECHECK_MS));
   expect(getAgentConfig).toHaveBeenCalledTimes(2);
@@ -276,7 +276,7 @@ it('connection change supersedes a pending recovery poll without letting its sta
     .mockReturnValueOnce(mount.promise)
     .mockReturnValueOnce(slow.promise)
     .mockReturnValue(changed.promise);
-  const { result } = renderHook(() => useScreen(true));
+  const { result } = renderHook(() => useScreen(SOURCE_CONTROL_RECHECK_MS));
   await act(async () => mount.resolve(snapshot('before-change')));
   await act(async () => vi.advanceTimersByTimeAsync(SOURCE_CONTROL_RECHECK_MS));
   act(() => window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED)));
@@ -291,9 +291,68 @@ it('connection change supersedes a pending recovery poll without letting its sta
   expect(result.current.refreshing).toBe(false);
 });
 
+it('a poll for more repositories holds no control, and leaves a failure to the next one', async () => {
+  vi.useFakeTimers();
+  const poll = deferred<AgentConfigApi>();
+  vi.mocked(getAgentConfig)
+    .mockResolvedValueOnce(snapshot('kept'))
+    .mockReturnValueOnce(poll.promise)
+    .mockResolvedValue(snapshot('now'));
+  const { result } = renderHook(() => useScreen(REPOSITORIES_RECHECK_MS));
+  await act(async () => vi.advanceTimersByTimeAsync(REPOSITORIES_RECHECK_MS));
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+  expect(result.current.refreshing).toBe(false);
+  await act(async () => poll.reject(new Error('down')));
+  expect(result.current.error).toBeNull();
+  expect(result.current.config?.repos).toEqual(['kept']);
+  await act(async () => vi.advanceTimersByTimeAsync(REPOSITORIES_RECHECK_MS));
+  expect(result.current.config?.repos).toEqual(['now']);
+});
+
+it('says so once a list still being read fails to load again and again, and stops', async () => {
+  vi.useFakeTimers();
+  vi.mocked(getAgentConfig)
+    .mockResolvedValueOnce(snapshot('kept'))
+    .mockRejectedValue(new Error('down'));
+  const { result, rerender } = renderHook(({ paceMs }) => useScreen(paceMs), {
+    initialProps: { paceMs: REPOSITORIES_RECHECK_MS as number | null },
+  });
+  const poll = () => act(async () => vi.advanceTimersByTimeAsync(REPOSITORIES_RECHECK_MS));
+  await poll();
+  await poll();
+  expect(result.current.error).toBeNull();
+  // A read that succeeds starts the count again.
+  vi.mocked(getAgentConfig).mockResolvedValueOnce(snapshot('kept'));
+  await poll();
+  await poll();
+  await poll();
+  expect(result.current.config?.repos).toEqual(['kept']);
+  await poll();
+  expect(result.current.error).toEqual(new Error('down'));
+  expect(result.current.config).toBeNull();
+  rerender({ paceMs: null });
+  await poll();
+  expect(getAgentConfig).toHaveBeenCalledTimes(7);
+});
+
+it('a return to the tab asks again a GitHub that failed, and a poll does not', async () => {
+  vi.useFakeTimers();
+  vi.mocked(getAgentConfig).mockResolvedValue({
+    ...snapshot('kept'),
+    github_connected: true,
+    repos_incomplete: true,
+  });
+  renderHook(() => useScreen(REPOSITORIES_RECHECK_MS));
+  await act(async () => vi.advanceTimersByTimeAsync(REPOSITORIES_RECHECK_MS));
+  expect(getAgentConfig).toHaveBeenLastCalledWith({});
+  await act(async () => vi.advanceTimersByTimeAsync(RETURN_DEDUPE_MS));
+  act(returnToTab);
+  expect(getAgentConfig).toHaveBeenLastCalledWith({ retry: true });
+});
+
 function useReusingScreen(account = 'acct_1') {
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
-  const reading = useComposerConfig(setConfig, () => setConfig(null), false, account);
+  const reading = useComposerConfig(setConfig, () => setConfig(null), null, account);
   return { config, ...reading };
 }
 
@@ -382,7 +441,7 @@ function useConfirmingScreen(account = 'acct_1') {
   const reading = useComposerConfig(
     (config, provisional) => setLoads((before) => [...before, [config.repos, provisional]]),
     () => undefined,
-    false,
+    null,
     account,
     true,
   );

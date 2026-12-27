@@ -43,6 +43,12 @@ const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 const ACTION = 'ui-button ui-button-secondary';
 
 /**
+ * How soon to look again while GitHub is still listing the repositories. Not as soon as New task:
+ * each look asks GitLab for its projects too.
+ */
+const READING_RECHECK_MS = 10_000;
+
+/**
  * How long the links of an answer are followed: the authorization each one starts is refused after
  * ten minutes (`OAUTH_STATE_TTL` in the backend's `source_control.py`).
  */
@@ -75,6 +81,7 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
     repositories: [],
     error: null,
     error_code: null,
+    repositories_reading: false,
     load_status: 'unconfigured',
   };
 }
@@ -120,6 +127,7 @@ function connectedDescription(
     provider.error_code === 'unreachable'
       ? t('integrations.unreachable', { name: PROVIDER_COPY[provider.provider].name })
       : '',
+    provider.repositories_reading ? t('integrations.reading') : '',
     provider.provider === 'gitlab' ? t('integrations.gitlabDiscoveryOnly') : '',
   ]
     .filter(Boolean)
@@ -349,7 +357,10 @@ export function IntegrationsView({
       provider.error_code === 'unreachable' ||
       (provider.provider === 'github' && provider.load_status === 'unavailable'),
   );
-  usePoll(() => load({ quiet: true }), lookAgain ? SOURCE_CONTROL_RECHECK_MS : null);
+  const reading = providers.some((provider) => provider.repositories_reading);
+  const recheckMs = reading ? READING_RECHECK_MS : lookAgain ? SOURCE_CONTROL_RECHECK_MS : null;
+  // Not over a disconnect, whose answer a look sent after it would turn away.
+  usePoll(() => load({ quiet: true }), disconnecting === null ? recheckMs : null);
 
   async function disconnectGitHub() {
     setDisconnecting(GITHUB_ACCOUNT);

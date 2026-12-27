@@ -59,7 +59,7 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
   const { refreshing } = useComposerConfig(
     setConfig,
     () => setConfig(null),
-    false,
+    null,
     useSignedInAccount(),
   );
 

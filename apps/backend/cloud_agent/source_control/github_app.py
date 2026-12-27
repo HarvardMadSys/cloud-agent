@@ -325,7 +325,7 @@ class GitHubAppCredentials:
         self._tokens: OrderedDict[tuple[int, str], _CachedToken] = OrderedDict()
         self._installations = RepositoryCache[str, int]("installations")
         #: The listings of users' repositories in flight.
-        self.listings = RepositoryListings[tuple[set[str], bool, bool]]()
+        self.listings = RepositoryListings()
         #: Per user, per set of connected installations.
         self._user_repositories = RepositoryCache[tuple[str, tuple[int, ...]], list[str]](
             "user_repositories"

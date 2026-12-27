@@ -148,6 +148,7 @@ const integrations: AgentIntegrationsApi = {
       ],
       error: null,
       error_code: null,
+      repositories_reading: false,
       load_status: 'ready',
     },
     {
@@ -161,6 +162,7 @@ const integrations: AgentIntegrationsApi = {
       repositories: [],
       error: null,
       error_code: null,
+      repositories_reading: false,
       load_status: 'ready',
     },
   ],
@@ -180,6 +182,7 @@ function unloadedGithub(
     repositories: [],
     error: null,
     error_code: null,
+    repositories_reading: false,
     load_status: 'unavailable',
     ...overrides,
   };
@@ -813,6 +816,34 @@ describe('IntegrationsView', () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
       expect(screen.getByText('Connected as HarvardMadSys · 2 repositories')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that the repositories are still being read, and looks again soon', async () => {
+    vi.useFakeTimers();
+    try {
+      const reading = {
+        providers: [
+          { ...integrations.providers[0], repositories: [], repositories_reading: true },
+          integrations.providers[1],
+        ],
+      };
+      mockedGetIntegrations.mockResolvedValueOnce(reading).mockResolvedValueOnce(reading);
+      mockedGetIntegrations.mockResolvedValue(integrations);
+      await act(async () => {
+        render(<IntegrationsView />);
+      });
+      const row = 'Connected as HarvardMadSys · still reading your repositories…';
+      expect(screen.getByText(row)).toBeInTheDocument();
+      expect(screen.queryByText('Temporarily unavailable')).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByText(row)).toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByText('Connected as HarvardMadSys · 2 repositories')).toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
