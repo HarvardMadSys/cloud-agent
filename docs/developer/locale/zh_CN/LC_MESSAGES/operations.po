@@ -9203,7 +9203,7 @@ msgstr ""
 "Auto。未提供的级别会被拒绝（`effort_unknown`、`effort_unsupported` 或 "
 "`effort_level_unsupported`）；见[推理级别](local-accounts.md#reasoning-levels)。"
 
-#: ../developer/operations.md:4197
+#: ../developer/operations.md:4326
 msgid ""
 "**The context size** of each model is read at the same times, from the "
 "same `GET <Base URL>/models` answer: `context_length`, `context_window`, "
@@ -9282,6 +9282,21 @@ msgstr ""
 "使用，这样 Codex 按名称认识的模型（例如 `gpt-5.5`）也会得到与其他模型相同的函数工具；这些模型专用的工具形式只有 "
 "Responses API 才有。"
 
+#: ../developer/operations.md:4241
+msgid ""
+"**What a translated history leaves out.** A CLI sends the whole "
+"conversation with every request, so an entry that Chat Completions has no "
+"form for is never refused. A PDF, a file or a sound recording becomes a "
+"note that says it was left out, Codex's freeform `apply_patch` becomes a "
+"function call, and the record of a hosted tool, such as a web search on an"
+" earlier connection, is dropped. An entry of a kind the translator does not"
+" know is named on the CLI's stderr when it is dropped."
+msgstr ""
+"**转换后的历史会略去什么**。CLI 每次请求都会发送整段对话，因此 Chat Completions "
+"没有对应形式的条目不会导致请求被拒绝。PDF、文件或录音会换成一条说明，注明内容已略去；Codex 自由格式的 "
+"`apply_patch` 会转成函数调用；托管工具的记录（例如在先前连接上做过的网页搜索）则直接去掉。转换器不认识的条目在去掉时，会把种类写到 CLI "
+"的标准错误输出。"
+
 #: ../developer/operations.md:4232
 msgid ""
 "**What a translated turn says of a refusal.** The CLI gets the provider's "
@@ -9308,21 +9323,6 @@ msgid ""
 msgstr ""
 "**图片与不能读图的模型**。无论使用什么模型，两个 CLI 都允许 agent 打开图片，图片会留在对话里。经转换的轮次中，如果提供方因为模型不能读图而拒绝请求，转换器会把每张图片换成一条说明，再发送一次。这次得到回答后，在该 "
 "CLI 进程结束之前，都会直接去掉图片。在其他连接上，这样的对话只有换成能读图的模型才能继续。"
-
-#: ../developer/operations.md:4241
-msgid ""
-"**What a translated history leaves out.** A CLI sends the whole "
-"conversation with every request, so an entry that Chat Completions has no "
-"form for is never refused. A PDF, a file or a sound recording becomes a "
-"note that says it was left out, Codex's freeform `apply_patch` becomes a "
-"function call, and the record of a hosted tool, such as a web search on an"
-" earlier connection, is dropped. An entry of a kind the translator does not"
-" know is named on the CLI's stderr when it is dropped."
-msgstr ""
-"**转换后的历史会略去什么**。CLI 每次请求都会发送整段对话，因此 Chat Completions "
-"没有对应形式的条目不会导致请求被拒绝。PDF、文件或录音会换成一条说明，注明内容已略去；Codex 自由格式的 "
-"`apply_patch` 会转成函数调用；托管工具的记录（例如在先前连接上做过的网页搜索）则直接去掉。转换器不认识的条目在去掉时，会把种类写到 CLI "
-"的标准错误输出。"
 
 #: ../developer/operations.md:4236
 msgid ""
@@ -10222,17 +10222,18 @@ msgstr ""
 "此后，该所有者在这个 agent 上任何对话的一轮都会把副本带到它的主机，主机在状态检查和 CLI "
 "启动之前，以该对话成员的身份把副本写入该对话的登录目录。这个对话启动时即已登录。"
 
-#: ../developer/operations.md:4687
+#: ../developer/operations.md:4853
 msgid ""
 "When the CLI refreshes its sign-in, the end of the turn sends the "
 "refreshed file, and the control plane takes it in place of the copy the "
 "chat started from. A turn that was stopped, timed out or failed sends it "
-"too, within 2 seconds for a stopped one and 5 for the others, unless its "
-"sandbox no longer answers or the agent did not end. Where another chat's "
-"refresh or sign-in came first, the other chat's copy stands. A sign-in "
-"made in any chat's **Terminal** tab replaces the copy, whatever the other"
-" chats hold."
-msgstr "CLI 刷新其登录后，这一轮结束时会发送刷新后的文件，控制平面用它替换该对话起始时所用的副本。被停止、超时或失败的一轮也会发送该文件：被停止的一轮限时 2 秒，其他情况限时 5 秒；沙箱不再响应或智能体未能结束时除外。如果另一个对话的刷新或登录先到，则以另一个对话的副本为准。在任何对话的**终端**标签页中完成的登录都会替换该副本，无论其他对话持有什么。"
+"too, unless its sandbox no longer answers or the agent did not end. "
+"Sending it has 2 seconds after a Stop, 5 when the agent did not end the "
+"turn itself, and up to a minute otherwise. Where another chat's refresh "
+"or sign-in came first, the other chat's copy stands. A sign-in made in "
+"any chat's **Terminal** tab replaces the copy, whatever the other chats "
+"hold."
+msgstr "CLI 刷新其登录后，这一轮结束时会发送刷新后的文件，控制平面用它替换该对话起始时所用的副本。被停止、超时或失败的一轮也会发送该文件，沙箱不再响应或智能体未能结束时除外。发送限时：停止之后为 2 秒，智能体没有自行结束这一轮时为 5 秒，其他情况最长一分钟。如果另一个对话的刷新或登录先到，则以另一个对话的副本为准。在任何对话的**终端**标签页中完成的登录都会替换该副本，无论其他对话持有什么。"
 
 #: ../developer/operations.md:4717
 msgid ""
@@ -10515,7 +10516,7 @@ msgstr ""
 "-reasoning-included` 和 `x-models-etag`），所以 cookie、组织或项目 ID "
 "以及网关的细节都不会到达沙箱。停止、轮次结束、residency 轮换或主机被移除，都会在下一个请求时生效。"
 
-#: ../developer/operations.md:4830
+#: ../developer/operations.md:5014
 msgid ""
 "**Models and prices.** The save reads the provider's listing (`GET "
 "…/models`) and offers what it lists, so limit the key at the provider to "

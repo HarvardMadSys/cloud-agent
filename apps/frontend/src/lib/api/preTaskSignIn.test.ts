@@ -10,6 +10,11 @@ import {
 
 type Answer = string | number | Error;
 
+const REFUSAL_TYPES: Record<number, string> = {
+  410: 'sign_in_replaced',
+  503: 'sign_in_being_replaced',
+};
+
 let answers: Answer[];
 let paths: string[];
 
@@ -24,7 +29,7 @@ beforeEach(() => {
     if (answer === undefined) throw new Error('Not asked for');
     if (answer instanceof Error) throw answer;
     if (typeof answer === 'string') return new Response(answer);
-    const type = answer === 410 ? 'sign_in_replaced' : 'sign_in_not_found';
+    const type = REFUSAL_TYPES[answer] ?? 'sign_in_not_found';
     const error = { type, message: 'Gone.' };
     return new Response(JSON.stringify({ detail: { error } }), { status: answer });
   });
@@ -133,6 +138,16 @@ it('says why input and completion are refused when the sign-in gave way to anoth
   await expect(sendPreTaskSignInInput('codex', 'sgn_1', 'x')).rejects.toMatchObject({ wording });
   await expect(completePreTaskSignIn('codex', 'sgn_1')).rejects.toMatchObject({ wording });
   expect(paths).toHaveLength(2);
+});
+
+it('says why input and completion are refused while the sign-in gives way to another', async () => {
+  const wording = 'subscription.guidedBeingReplaced';
+  answers = Array<Answer>(7).fill(503);
+  await expect(sendPreTaskSignInInput('codex', 'sgn_1', 'x')).rejects.toMatchObject({ wording });
+  const failed = expect(completePreTaskSignIn('codex', 'sgn_1')).rejects.toMatchObject({ wording });
+  await vi.runAllTimersAsync();
+  await failed;
+  expect(paths).toHaveLength(7);
 });
 
 it('sends a cancel that outlives the page', async () => {
