@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 #: Grok's counters of one prompt. Its input includes what the cache served.
 _GROK_USAGE = {
@@ -72,14 +72,57 @@ def exit_code(raw: object) -> int:
 def grok_output(raw: object) -> str | None:
     """The text in a ``rawOutput`` of Grok's that the call's content leaves out."""
     output = _mapping(raw)
-    kind = output.get("type")
-    if kind == "Bash":
-        # It begins with the exit code, which the content never names.
-        text = output.get("output_for_prompt") if exit_code(raw) else ""
-    elif kind == "ListDir":
-        text = _mapping(output.get("Content")).get("content")
-    elif kind == "Todo":
-        text = _mapping(output.get("TodosUpdated")).get("summary_for_prompt")
-    else:
+    kind = str(output.get("type"))
+    read = _GROK_TEXTS.get(kind)
+    if read is None:
         return None
+    text = read(output)
+    if text is None:
+        # A failure is named by its kind, and its reason is all it holds.
+        text = next((value for key, value in output.items() if key != "type"), None)
     return text if isinstance(text, str) else None
+
+
+def _command_text(output: Mapping[str, Any]) -> object:
+    """A failed command's output with the exit code before it, which the content never names."""
+    return output.get("output_for_prompt") if exit_code(output) else ""
+
+
+def _task_text(output: Mapping[str, Any]) -> str | None:
+    """How the commands in the background that were asked after are doing, and their output."""
+    several = _mapping(output.get("MultiResult")).get("results")
+    tasks = several if isinstance(several, list) else [output.get("Result")]
+    texts = []
+    for task in map(_mapping, tasks):
+        if not task:
+            continue
+        code = task.get("exit_code")
+        state = f"{task.get('status')}" + (f", exit code {code}" if type(code) is int else "")
+        name = f"{task.get('command')}: " if several is not None else ""
+        texts.append(f"{name}{state}\n{task.get('output') or ''}".strip())
+    return "\n\n".join(texts) or None
+
+
+def _schedules_text(output: Mapping[str, Any]) -> str:
+    """The schedules, one to a line."""
+    tasks = output.get("tasks")
+    lines = [
+        f"{task.get('intervalHuman')}: {task.get('prompt')}"
+        for task in map(_mapping, tasks if isinstance(tasks, list) else ())
+    ]
+    return "\n".join(lines) or "No scheduled tasks."
+
+
+#: The text of each kind of output that Grok sends without content.
+_GROK_TEXTS: dict[str, Callable[[Mapping[str, Any]], object]] = {
+    "Bash": _command_text,
+    "ListDir": lambda output: _mapping(output.get("Content")).get("content"),
+    "Todo": lambda output: _mapping(output.get("TodosUpdated")).get("summary_for_prompt"),
+    "TaskOutput": _task_text,
+    "KillTask": lambda output: _mapping(output.get("Result")).get("message"),
+    "Monitor": lambda output: f"Monitor {output.get('taskId')} started.",
+    "SchedulerCreate": lambda output: f"Scheduled {output.get('humanSchedule')}.",
+    "SchedulerDelete": lambda output: output.get("message"),
+    "SchedulerList": _schedules_text,
+    "Workflow": lambda output: output.get("message"),
+}

@@ -110,6 +110,10 @@ def test_a_grok_command_shows_its_exit_code_and_no_json(tmp_path) -> None:
     assert (silent["is_error"], silent["content"]) == (False, "")
 
 
+_BACKGROUND = {"command": "make", "status": "failed", "exit_code": 4, "output": "one\n"}
+_RUNNING = {"command": "serve", "status": "running", "exit_code": None, "output": ""}
+
+
 @pytest.mark.parametrize(
     ("raw", "text"),
     [
@@ -118,6 +122,25 @@ def test_a_grok_command_shows_its_exit_code_and_no_json(tmp_path) -> None:
             {"type": "Todo", "TodosUpdated": {"summary_for_prompt": "- [pending] c"}},
             "- [pending] c",
         ),
+        ({"type": "ListDir", "NotFound": "/x does not exist."}, "/x does not exist."),
+        ({"type": "TaskOutput", "Result": _BACKGROUND}, "failed, exit code 4\none"),
+        (
+            {"type": "TaskOutput", "MultiResult": {"results": [_BACKGROUND, _RUNNING]}},
+            "make: failed, exit code 4\none\n\nserve: running",
+        ),
+        ({"type": "TaskOutput", "TaskNotFound": "Task t9 not found."}, "Task t9 not found."),
+        ({"type": "KillTask", "Result": {"message": "Terminated."}}, "Terminated."),
+        ({"type": "Monitor", "taskId": "t1", "timeoutMs": 9}, "Monitor t1 started."),
+        ({"type": "SchedulerCreate", "humanSchedule": "every hour"}, "Scheduled every hour."),
+        ({"type": "SchedulerDelete", "success": True, "message": "Deleted."}, "Deleted."),
+        (
+            {"type": "SchedulerList", "tasks": [{"intervalHuman": "every hour", "prompt": "x"}]},
+            "every hour: x",
+        ),
+        ({"type": "SchedulerList", "tasks": []}, "No scheduled tasks."),
+        ({"type": "Workflow", "run_id": "w1", "message": "Started."}, "Started."),
+        # A shape this version does not have is shown as it came.
+        ({"type": "Other", "n": 1}, '{"type": "Other", "n": 1}'),
     ],
 )
 def test_the_text_that_only_groks_raw_output_has_is_shown(tmp_path, raw, text) -> None:
