@@ -50,9 +50,7 @@ ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 
 #: Extensions, publishers or ``*``, separated by commas.
 _VSCODE_EXTENSION = r"\s*(?:\*|[a-zA-Z0-9][\w-]*(?:\.[a-zA-Z0-9][\w-]*)?)\s*"
-_VSCODE_EXTENSIONS = re.compile(
-    rf"\s*|{_VSCODE_EXTENSION}(?:,{_VSCODE_EXTENSION})*", re.ASCII
-)
+_VSCODE_EXTENSIONS = re.compile(rf"\s*|{_VSCODE_EXTENSION}(?:,{_VSCODE_EXTENSION})*", re.ASCII)
 
 #: What the application is called when ``site.app_name`` is empty.
 DEFAULT_APPLICATION_NAME = "Cloud Agent"
