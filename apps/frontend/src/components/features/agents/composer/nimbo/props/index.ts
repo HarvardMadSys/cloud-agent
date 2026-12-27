@@ -22,4 +22,6 @@ export const NIMBO_PROPS: Record<string, NimboProp> = {
   juggling1: { front: aside(() => import('./juggling').then((parts) => parts.OneBall)) },
   juggling2: { front: aside(() => import('./juggling').then((parts) => parts.TwoBalls)) },
   juggling3: { front: aside(() => import('./juggling').then((parts) => parts.ThreeBalls)) },
+  nightcap: { front: aside(() => import('./nightcap').then((parts) => parts.Nightcap)) },
+  partyHat: { front: aside(() => import('./partyHat').then((parts) => parts.PartyHat)) },
 };

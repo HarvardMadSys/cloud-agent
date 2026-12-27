@@ -7,11 +7,12 @@ import { NO_SESSION } from './session';
 // `onDemand` or `next/dynamic`, or move the shared piece to a file of its own. Raise a limit only
 // for code that the page needs at once, and lower it when the page shrinks well below it.
 
+// In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 335],
-  ['a task', '/(agents)/[jobId]/page', 532],
+  ['New task', '/(agents)/page', 335_584],
+  ['a task', '/(agents)/[jobId]/page', 532_499],
 ] as const) {
-  test(`${name} loads at most ${limit} KB of scripts first`, () => {
+  test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
   });
 }

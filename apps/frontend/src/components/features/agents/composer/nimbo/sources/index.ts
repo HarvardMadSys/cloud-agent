@@ -2,9 +2,12 @@
 
 import type { RefObject } from 'react';
 import type { NimboReaction } from '../reactions';
+import { useArrival } from './arrival';
 import { useBackAfterAway } from './backAfterAway';
 import { useDeepThought, type NimboReasoning } from './deepThought';
 import { useFileCatch } from './fileCatch';
+import { useLateNight } from './lateNight';
+import { useNewYear } from './newYear';
 import { useOfflineShown } from './offline';
 import { useJuggling, useTasksEnded } from './ownTasks';
 import { usePlayLines } from './playLines';
@@ -40,5 +43,8 @@ export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
     usePlayLines(),
     useDeepThought(room.reasoning),
     useThemeChange(),
+    useArrival(room),
+    useLateNight(room),
+    useNewYear(room),
   ];
 }

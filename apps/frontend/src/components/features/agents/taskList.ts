@@ -1,0 +1,10 @@
+/**
+ * The projects of the task list as the sidebar last read them, undefined until it has. Kept so
+ * that nothing asks the server for them a second time (`composer/nimbo/useTaskList.ts`). The
+ * sidebar is drawn anew for each account, so they are never another account's.
+ */
+export const taskList: {
+  projects?: readonly { task_count: number; last_activity_at?: string | null }[];
+  /** Called when they have changed. */
+  changed?: () => void;
+} = {};
