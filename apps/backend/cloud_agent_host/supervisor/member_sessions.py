@@ -584,6 +584,7 @@ class MemberSessions:
             )
             if transport.resident_processes is None:
                 transport.resident_processes = fences.activation_processes
+            fences.resident_processes = transport.resident_processes
             with self._state.lock:
                 self._state.wait_for_start_locked(group)
                 group.lifecycle.admit(Operation.MUTATION)
@@ -651,6 +652,7 @@ class MemberSessions:
                 user_uid=MEMBER_UID_BASE + member.resident_slot_id,
                 user_gid=self._manager.backend.gid,
                 baseline=fences.activation_processes,
+                resident=fences.resident_processes,
             )
         member.turn_lock.release()
 
@@ -815,8 +817,8 @@ class MemberSessions:
     ) -> Exception | None:
         """Reap the member's leftover processes and normalize its files.
 
-        Only commands the turn says it left in the background keep running. Returns the
-        failure: the caller must still detach the turn before it fails closed.
+        Commands the turn says it left in the background and an open sign-in keep running. Returns
+        the failure: the caller must still detach the turn before it fails closed.
         """
         try:
             if activation_processes is None:
@@ -828,6 +830,7 @@ class MemberSessions:
                     user_uid=MEMBER_UID_BASE + slot_id,
                     user_gid=self._manager.backend.gid,
                     baseline=activation_processes,
+                    resident=resident_processes,
                 )
             else:
                 self._manager.reap_member_processes_leaving_commands(

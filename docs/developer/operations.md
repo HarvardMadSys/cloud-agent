@@ -2418,17 +2418,18 @@ signalling, escalates TERM to KILL, and fails closed if anything survives. The
 baseline never lives in a member-writable file, so repository code cannot edit it
 to keep a process alive.
 
-A turn of Claude Code that leaves commands in the background is cleaned up by
-`left_commands_reaper.py`, which the host sends with the request. It also keeps
-each command that the CLI itself started and that still runs under it, with the
-processes below it. The kernel's process table decides that, so a process that
-detached from its command is still ended. When the host closes a Claude Code
-process, or finds one that has died, the same program ends every process of the
-member except those under a command that the host itself runs as the member, such
-as a sign-in in the Terminal. If that fails, the host logs
-`shared_member_left_commands_cleanup_failed`, and the member's next launch ends
-them. See
-[Commands left in the background](web-app.md#commands-left-in-the-background).
+The end of a turn runs `left_commands_reaper.py`, which the host sends with the
+request. A sign-in that is open in the Terminal stays: a process that the host
+started as the member on a terminal of its own. After a turn of Claude Code that
+leaves commands in the background it also keeps each command that the CLI itself
+started and that still runs under it, with the processes below it. The kernel's
+process table decides both, so a process that detached from its command is still
+ended. When the host closes a Claude Code process, or finds one that has died,
+the same program ends every process of the member except those under a command
+that the host itself runs as the member, such as a sign-in in the Terminal. If
+that fails, the host logs `shared_member_left_commands_cleanup_failed`, and the
+member's next launch ends them. See [Commands left in the
+background](web-app.md#commands-left-in-the-background).
 
 #### Fork compatibility and turn ordering
 
@@ -4814,8 +4815,9 @@ it, and Meta's written permission comes first.
    before the owner's last one, so a claim made before the chat signed in or
    refreshed never puts an older login back. While a sign-in is open in the
    chat's **Terminal** tab the agent keeps its process, because a new one would
-   end the sign-in. A shell in the tab runs as another user, and a new process
-   of the agent leaves it and its commands running.
+   end the sign-in, and the end of a turn leaves the sign-in open. A shell in the
+   tab runs as another user, and a new process of the agent leaves it and its
+   commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
