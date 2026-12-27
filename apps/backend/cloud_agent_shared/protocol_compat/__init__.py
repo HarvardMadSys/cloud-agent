@@ -29,6 +29,9 @@ ORIGIN_PLACEHOLDER = "@@MODEL_PROTOCOL_COMPAT_ORIGIN@@"
 #: never accepted in its argv. The control plane issues the token
 #: (``ModelConnectionAccess.local_token``).
 TOKEN_PLACEHOLDER = "@@MODEL_PROTOCOL_COMPAT_TOKEN@@"
+#: Where the launcher writes the path of Codex's model catalog (``codex_models.py``)
+#: into its argv.
+CATALOG_PLACEHOLDER = "@@MODEL_PROTOCOL_COMPAT_CATALOG@@"
 
 #: What a host hands the launcher (``cloud_agent_host.protocol_translator``)
 #: in the CLI's environment.
@@ -91,6 +94,7 @@ def upstream_scheme(relay: str, scheme: str) -> str:
 
 __all__ = [
     "ANTHROPIC_MESSAGES",
+    "CATALOG_PLACEHOLDER",
     "CHAT_COMPLETIONS",
     "CLIENTS",
     "ENV_CLIENT",

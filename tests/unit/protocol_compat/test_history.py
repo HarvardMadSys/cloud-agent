@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from cloud_agent_shared.protocol_compat.gate import prepare
+from cloud_agent_shared.protocol_compat.gate import CompatRejected, prepare
 
 _PNG = "data:image/png;base64,iVBORw0KGgo="
 _IMAGE = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBO"}}
@@ -25,7 +25,11 @@ def _said(role: str, text: str) -> dict[str, Any]:
 
 
 def _responses(*items: dict[str, Any]) -> list[dict[str, Any]]:
-    body = {"model": "m", "input": [_said("user", "before"), *items, _said("user", "after")]}
+    body = {
+        "model": "m",
+        "tools": [{"type": "function", "name": "sh", "parameters": {}}],
+        "input": [_said("user", "before"), *items, _said("user", "after")],
+    }
     messages = prepare("responses", body, "m").chat["messages"]
     assert messages[0] == {"role": "user", "content": "before"}
     assert messages[-1] == {"role": "user", "content": "after"}
@@ -137,7 +141,6 @@ def test_a_local_shell_call_becomes_a_function_call():
         {"type": "reasoning", "encrypted_content": "OPAQUE", "summary": []},
         {"type": "ghost_snapshot", "ghost_commit": "OPAQUE"},
         {"type": "some_future_item", "data": "OPAQUE"},
-        {"type": "other"},
     ],
     ids=lambda item: item["type"],
 )
@@ -148,6 +151,48 @@ def test_what_only_the_earlier_provider_can_use_is_left_out(item):
     carried = _responses(item, call, item, output, _said("assistant", "found it"))
     assert [m["role"] for m in carried] == ["assistant", "tool", "assistant"]
     assert "OPAQUE" not in json.dumps(carried)
+
+
+_OFFERED = {"type": "additional_tools", "role": "developer", "tools": [{"name": "exec"}]}
+
+
+def test_tools_that_only_the_conversation_names_are_refused_not_lost():
+    """Codex's form for some models: without them the agent could not run a command."""
+    body = {"model": "m", "input": [_OFFERED, _said("user", "go")]}
+    with pytest.raises(CompatRejected, match="connection that offers the Responses API"):
+        prepare("responses", body, "m")
+
+
+def test_a_summary_of_a_conversation_that_once_named_tools_is_written():
+    """Codex asks for it with an empty list of tools."""
+    body = {"model": "m", "tools": [], "input": [_OFFERED, _said("user", "summarize")]}
+    prepared = prepare("responses", body, "m")
+    assert prepared.chat["messages"] == [{"role": "user", "content": "summarize"}]
+    assert prepared.left_out == frozenset()
+
+
+def test_a_request_to_compact_is_refused():
+    body = {"model": "m", "input": [_said("user", "go"), {"type": "compaction_trigger"}]}
+    with pytest.raises(CompatRejected, match="cannot compact"):
+        prepare("responses", body, "m")
+
+
+def test_only_an_entry_of_an_unknown_kind_is_reported():
+    known = {"type": "web_search_call", "id": "w"}
+    items = [known, {"type": "future item\n!"}, {"type": "other"}, _said("user", "go")]
+    prepared = prepare("responses", {"model": "m", "input": items}, "m")
+    assert prepared.left_out == {"futureitem", "other"}
+
+    thinking = {"type": "thinking", "thinking": "t", "signature": "s"}
+    announced = {"type": "tool_addition", "tool": {"type": "tool_definition"}}
+    messages = [
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "content": [thinking, {"type": "future_block"}, _text("ok")]},
+        {"role": "system", "content": [announced, _text("be brief")]},
+        {"role": "user", "content": "on"},
+    ]
+    body = {"model": "m", "max_tokens": 9, "messages": messages}
+    assert prepare("anthropic_messages", body, "m").left_out == {"future_block", "tool_addition"}
 
 
 @pytest.mark.parametrize("kind", ["compaction", "context_compaction"])

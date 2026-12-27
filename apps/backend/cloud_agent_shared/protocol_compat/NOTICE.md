@@ -31,7 +31,8 @@ the ported tests plus `tests/unit/protocol_compat/`.
 
 Everything else here is Cloud Agent's own: `gate.py` (refuses a request for
 what a Chat upstream cannot do), `history.py` (makes text of the entries of a
-conversation that have no Chat form, or leaves them out), `stream.py` (never reports
+conversation that have no Chat form, or leaves them out), `codex_models.py`
+(the model catalog Codex starts with here), `stream.py` (never reports
 success for an upstream stream that did not finish, and numbers the tool calls
 of one that leaves out or repeats their `index`), `namespaces.py` and
 `tool_images.py` (a tool's images, carried in the user message after its tool

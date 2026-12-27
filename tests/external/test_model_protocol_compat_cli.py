@@ -218,12 +218,12 @@ def _record(name: str, upstream: FakeChatUpstream) -> None:
         (Path(directory) / f"{name}.json").write_text(json.dumps(upstream.requests, indent=1))
 
 
-def _assert_tool_round_trip(upstream: FakeChatUpstream, workdir: Path) -> None:
+def _assert_tool_round_trip(upstream: FakeChatUpstream, workdir: Path, model: str = _MODEL) -> None:
     requests = upstream.chat_requests()
     assert requests, "the provider saw no Chat Completions request"
     assert upstream.unauthorized == 0
     assert all(r["path"] == "/v1/chat/completions" for r in upstream.requests)
-    assert all(r["body"]["model"] == _MODEL for r in requests)
+    assert all(r["body"]["model"] == model for r in requests)
     tool_results = [
         message
         for request in requests
@@ -436,13 +436,15 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
         upstream.close()
 
 
-def _codex_home_launch(tmp_path: Path, base_url: Any) -> tuple[list[str], dict[str, str], Path]:
+def _codex_home_launch(
+    tmp_path: Path, base_url: Any, model: str = _MODEL
+) -> tuple[list[str], dict[str, str], Path]:
     """The production launch, in the one home that a chat keeps whatever its model."""
     codex_home = tmp_path / "home" / ".codex"
     codex_home.mkdir(parents=True, exist_ok=True)
     argv, env = CodexRuntime().prepare_live(
         workdir=str(tmp_path / "work"),
-        model=_MODEL,
+        model=model,
         model_base_url=base_url,
         credential=_KEY,
         session_state_dir=str(codex_home),
@@ -453,7 +455,11 @@ def _codex_home_launch(tmp_path: Path, base_url: Any) -> tuple[list[str], dict[s
 
 
 def _codex_run_turn(
-    process: subprocess.Popen[str], lines: _Lines, thread: str, request_id: int
+    process: subprocess.Popen[str],
+    lines: _Lines,
+    thread: str,
+    request_id: int,
+    model: str = _MODEL,
 ) -> list[dict[str, Any]]:
     """One turn's notifications, its end included."""
     seen: list[dict[str, Any]] = []
@@ -465,7 +471,7 @@ def _codex_run_turn(
     params = {
         "threadId": thread,
         "input": [{"type": "text", "text": "Write the proof file."}],
-        "model": _MODEL,
+        "model": model,
     }
     _codex_send(process, {"id": request_id, "method": "turn/start", "params": params})
     lines.until(done)
@@ -597,6 +603,25 @@ def test_a_codex_chat_moves_from_a_chat_model_to_a_responses_one(tmp_path: Path)
     assert "reasoning" not in kinds and "thought" not in json.dumps(sent)
 
 
+@pytest.mark.parametrize("model", ["gpt-5.5", "openai/gpt-5.6-sol"])
+def test_codex_works_with_a_model_it_knows_by_name(tmp_path: Path, model: str) -> None:
+    """Its own forms of a tool for these models exist on the Responses API alone."""
+    binary = _pinned("codex")
+    upstream = FakeChatUpstream(_KEY)
+    argv, env, home = _codex_home_launch(tmp_path, ResponsesViaChatUrl(_UPSTREAM), model)
+    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    try:
+        lines = _Lines(process)
+        thread = _codex_thread(process, lines, tmp_path, model=model)
+        turn = _codex_run_turn(process, lines, thread, 3, model)
+        assert turn[-1]["params"]["turn"]["status"] == "completed", turn[-1]
+        _assert_tool_round_trip(upstream, tmp_path / "work", model)
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+
+
 def _codex_send(process: subprocess.Popen[str], value: dict[str, Any]) -> None:
     assert process.stdin is not None
     process.stdin.write(json.dumps(value) + "\n")
@@ -604,7 +629,12 @@ def _codex_send(process: subprocess.Popen[str], value: dict[str, Any]) -> None:
 
 
 def _codex_thread(
-    process: subprocess.Popen[str], lines: _Lines, tmp_path: Path, *, resume: str | None = None
+    process: subprocess.Popen[str],
+    lines: _Lines,
+    tmp_path: Path,
+    *,
+    resume: str | None = None,
+    model: str = _MODEL,
 ) -> str:
     """Initialize the app-server and start or resume a thread, as the resident driver does."""
     _codex_send(
@@ -627,7 +657,7 @@ def _codex_thread(
             "method": "thread/resume" if resume else "thread/start",
             "params": {
                 **({"threadId": resume} if resume else {}),
-                "model": _MODEL,
+                "model": model,
                 "modelProvider": "hybridinference",
                 "cwd": str(tmp_path / "work"),
                 "approvalPolicy": "never",

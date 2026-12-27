@@ -7,7 +7,8 @@ left out otherwise. What a request *asks for* (its tools, its server-side state)
 still the gate's to refuse.
 
 The kinds are those that the pinned CLIs know (Codex 0.174.0's ``ResponseItem``, Claude
-Code 2.1.337's content blocks). One of an unknown kind is treated like the known ones.
+Code 2.1.337's content blocks). A kind that is not known here is named in its place, or
+reported where nothing can stand in its place, since it could ask for something.
 """
 
 from __future__ import annotations
@@ -22,14 +23,37 @@ _FORGOTTEN = (
     "[The earlier part of this conversation was summarized by another model provider, in a "
     "form this model cannot read. It was left out here.]"
 )
-#: Items that say something to this model; every other kind is left out, as reasoning is:
-#: what a provider's own tool did (``web_search_call``, ``image_generation_call``,
-#: ``tool_search_call``), and Codex's own records.
+#: Items that are only a record: what the model thought, what a provider's own tool did,
+#: the tools and settings of an earlier request, Codex's snapshots of the workspace.
+_RECORDS = frozenset(
+    {
+        "reasoning",
+        "web_search_call",
+        "image_generation_call",
+        "tool_search_call",
+        "tool_search_output",
+        "additional_tools",
+        "configuration_update",
+        "compaction_trigger",
+        "ghost_snapshot",
+    }
+)
 _ITEMS = frozenset({None, "message", "function_call", "function_call_output"})
+#: Blocks of an answer that are only a record, beside every ``*_tool_result``.
+_ANSWER_RECORDS = frozenset(
+    {"thinking", "redacted_thinking", "server_tool_use", "mcp_tool_use", "fallback", "compaction"}
+)
+_MAX_KIND_CHARS = 64
 
 
 def _left_out(what: str) -> str:
     return f"[{what} was left out here: this model connection carries only text and images.]"
+
+
+def _kind(entry: dict[str, Any]) -> str:
+    """An unknown kind as a plain word, fit for a log."""
+    word = "".join(c for c in str(entry.get("type")) if c.isascii() and (c.isalnum() or c in "_-"))
+    return word[:_MAX_KIND_CHARS] or "unnamed"
 
 
 def _named(what: str, block: dict[str, Any]) -> str:
@@ -106,11 +130,12 @@ def _output_parts(output: Any) -> list[Any]:
     return [{"type": "input_text", "text": text}]
 
 
-def carry_responses(body: dict[str, Any]) -> dict[str, Any]:
-    """``body`` with every item of its history in a kind that Chat Completions has."""
+def carry_responses(body: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
+    """``body`` with its history in kinds that Chat Completions has, and what was unknown."""
     items = body.get("input")
     if not isinstance(items, list):
-        return body
+        return body, frozenset()
+    unknown: set[str] = set()
     kept: list[Any] = []
     unanswered: Counter[str] = Counter()
     #: Where the last output of each call is. Codex can record more than one for a custom
@@ -119,6 +144,8 @@ def carry_responses(body: dict[str, Any]) -> dict[str, Any]:
     for item in items:
         carried = _responses_item(item) if isinstance(item, dict) else item
         if carried is None:
+            if item.get("type") not in _RECORDS:
+                unknown.add(_kind(item))
             continue
         kind = carried.get("type") if isinstance(carried, dict) else None
         if kind == "function_call":
@@ -133,7 +160,7 @@ def carry_responses(body: dict[str, Any]) -> dict[str, Any]:
             unanswered[call_id] -= 1
             outputs[call_id] = len(kept)
         kept.append(carried)
-    return {**body, "input": kept}
+    return {**body, "input": kept}, frozenset(unknown)
 
 
 # -- Messages (Claude Code) ------------------------------------------------------------
@@ -203,30 +230,47 @@ def _user_block(block: Any) -> list[Any]:
     return _block(block)
 
 
-def _assistant_block(block: Any) -> list[Any]:
-    """Text and tool calls. Thinking, and what a provider's own tool did, are left out."""
+def _assistant_block(block: Any, unknown: set[str]) -> list[Any]:
+    """Text and tool calls; the rest of an answer is a record of its provider's."""
     if not isinstance(block, dict) or block.get("type") in ("text", "tool_use"):
         return [block]
+    kind = str(block.get("type"))
     # A summary of what came before it, or a kind of text under another name.
-    said = block.get("content" if block.get("type") == "compaction" else "text")
-    return [_text(said)] if isinstance(said, str) else []
+    said = block.get("content" if kind == "compaction" else "text")
+    if isinstance(said, str):
+        return [_text(said)]
+    if kind not in _ANSWER_RECORDS and not kind.endswith("_tool_result"):
+        unknown.add(_kind(block))
+    return []
 
 
-def _message(message: Any) -> Any:
+def _system_block(block: Any, unknown: set[str]) -> list[Any]:
+    if not isinstance(block, dict) or block.get("type") == "text":
+        return [block]
+    unknown.add(_kind(block))
+    return []
+
+
+def _message(message: Any, unknown: set[str]) -> Any:
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, list):
         return message
-    if message.get("role") == "system":
-        # Claude Code can also announce tools here; the request's own list names them.
-        kept = [b for b in content if not isinstance(b, dict) or b.get("type") == "text"]
-        return {**message, "content": kept}
-    carry = _assistant_block if message.get("role") == "assistant" else _user_block
-    return {**message, "content": [carried for block in content for carried in carry(block)]}
+    carried: list[Any] = []
+    for block in content:
+        if message.get("role") == "system":
+            carried += _system_block(block, unknown)
+        elif message.get("role") == "assistant":
+            carried += _assistant_block(block, unknown)
+        else:
+            carried += _user_block(block)
+    return {**message, "content": carried}
 
 
-def carry_messages(body: dict[str, Any]) -> dict[str, Any]:
-    """``body`` with every block of its history in a kind that Chat Completions has."""
+def carry_messages(body: dict[str, Any]) -> tuple[dict[str, Any], frozenset[str]]:
+    """``body`` with its history in kinds that Chat Completions has, and what was unknown."""
     messages = body.get("messages")
     if not isinstance(messages, list):
-        return body
-    return {**body, "messages": [_message(message) for message in messages]}
+        return body, frozenset()
+    unknown: set[str] = set()
+    carried = [_message(message, unknown) for message in messages]
+    return {**body, "messages": carried}, frozenset(unknown)

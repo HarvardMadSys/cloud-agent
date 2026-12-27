@@ -4227,12 +4227,17 @@ accepted risks.
   token, refuses a request for what Chat Completions cannot do (hosted tools
   such as web search, `previous_response_id`) and dies with the CLI. Codex
   starts without web search and Claude Code without WebSearch on this path.
+  Codex also starts with a model catalog of its own, which the launcher writes
+  to the member's Codex home, so that a model it knows by name, such as
+  `gpt-5.5`, gets the same function tools as any other: its own forms of a tool
+  exist on the Responses API alone.
 - **What a translated history leaves out.** A CLI sends the whole conversation
   with every request, so an entry that Chat Completions has no form for is never
   refused. A PDF, a file or a sound recording becomes a note that says it was
   left out, Codex's freeform `apply_patch` becomes a function call, and the
   record of a hosted tool, such as a web search on an earlier connection, is
-  dropped.
+  dropped. An entry of a kind the translator does not know is named on the CLI's
+  stderr when it is dropped.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.

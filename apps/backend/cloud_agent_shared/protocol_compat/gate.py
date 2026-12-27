@@ -87,6 +87,23 @@ def _check_responses_tools(body: dict[str, Any]) -> None:
     )
 
 
+def _check_items_that_ask(body: dict[str, Any]) -> None:
+    """Refuse what an item of the input asks of the provider; most are only a record."""
+    value = body.get("input")
+    items = [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+    # Beside a list of tools it is what an earlier connection's model was offered. The list
+    # is empty when Codex asks for a summary, and absent when the item is the offer itself.
+    _require(
+        body.get("tools") is not None or all(i.get("type") != "additional_tools" for i in items),
+        "Codex offers this model its tools in a form that only the Responses API has. Use a "
+        "model connection that offers the Responses API for it.",
+    )
+    _require(
+        not items or items[-1].get("type") != "compaction_trigger",
+        "A Chat Completions upstream cannot compact a conversation.",
+    )
+
+
 def _check_responses_input(value: Any) -> None:
     if value is None or isinstance(value, str):
         return
@@ -126,8 +143,10 @@ def responses_chat_request(
     body: dict[str, Any], model: str, reasoning_effort: str = ""
 ) -> Prepared:
     """The Chat Completions request for a gated Responses request, and its tool names."""
+    _check_items_that_ask(body)
+    body, left_out = carry_responses(body)
     try:
-        body, names = flatten_request(carry_responses(body))
+        body, names = flatten_request(body)
     except NameCollision:
         raise CompatRejected(
             "Two tools would share one name on a Chat Completions upstream."
@@ -142,7 +161,7 @@ def responses_chat_request(
     if isinstance(body.get("parallel_tool_calls"), bool) and params.get("tools"):
         params["parallel_tool_calls"] = body["parallel_tool_calls"]
     chat = _chat_body(model, move_tool_images(merge_leading_system_messages(messages)), params)
-    return Prepared(chat=chat, names=names if names else None)
+    return Prepared(chat=chat, names=names if names else None, left_out=left_out)
 
 
 def _check_messages_tools(body: dict[str, Any]) -> None:
@@ -190,14 +209,14 @@ def check_messages(body: dict[str, Any], model: str) -> None:
 
 def messages_chat_request(body: dict[str, Any], model: str, reasoning_effort: str = "") -> Prepared:
     """The Chat Completions request for a gated Anthropic Messages request."""
-    body = carry_messages(body)
+    body, left_out = carry_messages(body)
     check_messages(body, model)
     messages, params = anthropic_request_to_openai(body)
     _apply_effort(params, reasoning_effort)
     choice = body.get("tool_choice")
     if isinstance(choice, dict) and choice.get("type") == "none":
         params["tool_choice"] = "none"
-    return Prepared(chat=_chat_body(model, move_tool_images(messages), params))
+    return Prepared(chat=_chat_body(model, move_tool_images(messages), params), left_out=left_out)
 
 
 @dataclass(frozen=True)
@@ -207,6 +226,8 @@ class Prepared:
     chat: dict[str, Any]
     #: The flat names of namespaced Responses tools; ``None`` when there are none.
     names: ToolNames | None = None
+    #: The unknown kinds of entry that the conversation held and the request does not.
+    left_out: frozenset[str] = frozenset()
 
 
 def _chat_body(
