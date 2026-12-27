@@ -59,6 +59,7 @@ from cloud_agent.api.workspace_errors import (
 from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
+from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
@@ -177,12 +178,7 @@ async def _require_workspace_entitlement(
     A repository renamed or moved since the chat started keeps its workspace open to an owner
     who may still push to it: a workspace operation asks GitHub for nothing by name.
     """
-    repos = (
-        [job["repo"]]
-        if job["repo"] is not None
-        else [str(item["repo"]) for item in (job.get("thread_repositories") or [])]
-    )
-    for repo in repos:
+    for repo in conversation_repositories(job):
         try:
             await require_entitled_repo(
                 repo,

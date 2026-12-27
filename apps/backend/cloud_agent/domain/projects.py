@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.source_control import REPO_PATTERN
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from typing import Any
 
 PROJECT_ID_PATTERN = r"^aproj_[0-9a-f]{16}$"
 MAX_PROJECT_REPOSITORIES = 10
@@ -48,6 +49,13 @@ class ResolvedProjectRepository:
     repo: str
     mount_path: str
     ordinal: int
+
+
+def conversation_repositories(turn: Mapping[str, Any]) -> list[str]:
+    """The repositories a turn's conversation works in: its own, its project's, or none."""
+    if turn["repo"] is not None:
+        return [str(turn["repo"])]
+    return [str(entry["repo"]) for entry in turn.get("thread_repositories") or []]
 
 
 def normalize_project_name(name: str) -> tuple[str, str]:

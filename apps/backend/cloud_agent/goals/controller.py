@@ -18,6 +18,7 @@ from cloud_agent.application.owner_access import (
 from cloud_agent.application.pending_messages import settle_queue
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.goals import GoalAction, GoalReport
+from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING, QueuedTurnLimitReached
 from cloud_agent.goals.decision import GoalContext, decide
 from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, MAX_REASON_CHARS
@@ -347,15 +348,8 @@ async def _check_access(
             reason="access_denied",
             message=AGENT_ACCESS_WITHDRAWN + " Resume the goal once access is restored.",
         )
-    repos = (
-        [turn["repo"]]
-        if turn["repo"] is not None
-        else [entry["repo"] for entry in (turn.get("thread_repositories") or [])]
-    )
-    if not repos:
-        return None
     try:
-        for repo in repos:
+        for repo in conversation_repositories(turn):
             await require_entitled_repo(
                 repo,
                 turn["user_id"],
