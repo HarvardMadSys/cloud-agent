@@ -1,6 +1,6 @@
-"""What an agent over ACP reports in fields of its own: its token usage and its tools' output.
+"""What an agent over ACP reports in its own way: token usage, tools' output and retries.
 
-ACP names neither. The shapes are those of Grok Build 1.0.92 and Antigravity 1.5.25.
+ACP names none of them. The shapes are those of Grok Build 1.0.92 and Antigravity 1.5.25.
 """
 
 from __future__ import annotations
@@ -57,6 +57,23 @@ def grok_usage(line: Mapping[str, Any], session_id: str | None) -> dict[str, int
 def antigravity_usage(line: Mapping[str, Any]) -> dict[str, int] | None:
     """What a prompt spent, from its answer."""
     return _counters(_mapping(line.get("result")).get("usage"), _ANTIGRAVITY_USAGE)
+
+
+def grok_retry(line: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The notice that Grok sends a failed model request again, as Claude Code's adapter has it.
+
+    A subagent's requests are reported too, for its own session.
+    """
+    update = _mapping(_mapping(line.get("params")).get("update"))
+    if update.get("sessionUpdate") != "retry_state" or update.get("type") != "retrying":
+        return None
+    counts = {name: update.get(name) for name in ("attempt", "max_retries")}
+    reason = update.get("reason")
+    return {
+        "phase": "api_retry",
+        **{name: count for name, count in counts.items() if type(count) is int},
+        "message": reason if isinstance(reason, str) else "",
+    }
 
 
 def exit_code(raw: object) -> int:

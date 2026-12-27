@@ -297,10 +297,19 @@ def _prompt_ended(session_id: str = "sess-1", **fields: Any) -> dict:
             1,
         ),
         ("antigravity", [_done(usage=_ANTIGRAVITY_USAGE)], 1),
+        # Cancelled though nobody stopped it, which fails the turn.
+        (
+            "antigravity",
+            [
+                _update("agent_message_chunk", content=_text("I look")),
+                _done(stopReason="cancelled", usage=_ANTIGRAVITY_USAGE),
+            ],
+            1,
+        ),
         ("antigravity", [_done(usage={"inputTokens": 900})], 0),
         ("muse", [_done()], 0),
     ],
-    ids=["grok", "grok's own prompt", "failed", "antigravity", "incomplete", "muse"],
+    ids=["grok", "grok's own prompt", "failed", "antigravity", "cut short", "incomplete", "muse"],
 )
 def test_the_tokens_of_each_prompt_are_counted_once(tmp_path, agent, lines, prompts) -> None:
     events = _events(tmp_path, *lines, agent=agent)
