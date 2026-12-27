@@ -466,13 +466,15 @@ class _Supervisor:
         self.fail = fail
         self.calls: list[tuple[str, Any]] = []
 
-    def capture_kept_login(self, thread_id: str, *, token: str) -> dict[str, Any]:
+    def capture_kept_login(self, thread_id: str, *, token: str, timeout_s: float) -> dict[str, Any]:
         self.calls.append(("capture", token))
         if self.fail is not None:
             raise self.fail
         return self.copy
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
+    def mark_kept_login(
+        self, thread_id: str, *, token: str, digest: str, over: str, timeout_s: float
+    ) -> None:
         self.calls.append(("mark", digest))
 
 
@@ -481,7 +483,7 @@ class _Control:
         self.kept = kept
         self.given: list[dict[str, Any]] = []
 
-    def keep_subscription_login(self, **body: Any) -> bool:
+    def keep_subscription_login(self, *, timeout_s: float, **body: Any) -> bool:
         self.given.append(body)
         if isinstance(self.kept, Exception):
             raise self.kept
@@ -502,7 +504,8 @@ def _turn(control: _Control, kept_login: KeptLogin | None = None) -> SimpleNames
         worker_token="ajt.a.b",
         kept_login=kept_login,
     )
-    return SimpleNamespace(job=job, control=control)
+    heart = SimpleNamespace(cancel_requested=False)
+    return SimpleNamespace(job=job, control=control, heart=heart)
 
 
 _CHANGED = {
@@ -550,7 +553,7 @@ class _MemberLogin:
         self.fail_marks = False
         self.calls: list[tuple[str, Any]] = []
 
-    def capture_kept_login(self, thread_id: str, *, token: str) -> dict[str, Any]:
+    def capture_kept_login(self, thread_id: str, *, token: str, timeout_s: float) -> dict[str, Any]:
         self.calls.append(("capture", token))
         copy = _take(_Sandbox())
         if copy is None:
@@ -564,7 +567,9 @@ class _MemberLogin:
             "marker": copy.marker,
         }
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
+    def mark_kept_login(
+        self, thread_id: str, *, token: str, digest: str, over: str, timeout_s: float
+    ) -> None:
         self.calls.append(("mark", digest))
         if self.fail_marks:
             raise SandboxError("the chat's kept sign-in could not be marked")

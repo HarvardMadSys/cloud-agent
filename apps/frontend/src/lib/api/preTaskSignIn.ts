@@ -48,8 +48,11 @@ function decodeUtf8Base64(encoded: string): string {
   return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
 }
 
-/** A page whose sign-in gave way to another reads why, in its own language. */
-const REFUSALS = { sign_in_replaced: 'subscription.guidedReplaced' } as const;
+/** A page whose sign-in gave way to another, or is about to, reads why, in its own language. */
+const REFUSALS = {
+  sign_in_replaced: 'subscription.guidedReplaced',
+  sign_in_being_replaced: 'subscription.guidedBeingReplaced',
+} as const;
 
 /** Send UTF-8 input to a running disposable pre-task sign-in PTY. */
 export async function sendPreTaskSignInInput(
@@ -67,8 +70,11 @@ export async function sendPreTaskSignInInput(
   ).catch(worded(REFUSALS));
 }
 
-/** How often a finished sign-in is sent for storing before its owner is told that it failed. */
-const COMPLETE_ATTEMPTS = 4;
+/**
+ * How often a finished sign-in is sent for storing before its owner is told that it failed: over at
+ * least 15 seconds, longer than the server tries to end one that gives way to another.
+ */
+const COMPLETE_ATTEMPTS = 6;
 
 /**
  * Harvest the completed disposable sign-in file and store it encrypted for future chats.

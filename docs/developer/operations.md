@@ -4855,9 +4855,12 @@ it, and Meta's written permission comes first.
    in.
 3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
    file, and the control plane takes it in place of the copy the chat started
-   from. Where another chat's refresh or sign-in came first, the other chat's
-   copy stands. A sign-in made in any chat's **Terminal** tab replaces the copy,
-   whatever the other chats hold.
+   from. A turn that was stopped, timed out or failed sends it too, unless its
+   sandbox no longer answers or the agent did not end. Sending it has 2 seconds
+   after a Stop, 5 when the agent did not end the turn itself, and up to a
+   minute otherwise. Where another chat's refresh or sign-in came first, the
+   other chat's copy stands. A sign-in made in any chat's **Terminal** tab
+   replaces the copy, whatever the other chats hold.
 4. A chat whose agent is still running takes a newer copy with its next message:
    the host closes the agent's process and resumes the session in a new one. It
    does the same after a sign-in in the chat's own **Terminal** tab. The chat's
