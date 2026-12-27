@@ -95,7 +95,8 @@ _SENTENCE_END = re.compile(r"[.!;](?:\s+|$)|。|\n")
 #: A refusal that names one of these is about one way to use the model, or one picture.
 _IN_PART = re.compile(
     r"\b(?:json (?:mode|schema|object)|mode|tools?|functions?|system|assistant|stream(?:ing)?|"
-    r"details?|index|when|while|together|formats?)\b"
+    r"details?|index|when|while|together|formats?|gif|jpe?g|png|webp|image data|"
+    r"(?:invalid|failed to \w+) (?:the )?images?)\b"
 )
 #: A validation error repeats the request, and so what the conversation says.
 _ECHO = re.compile(r"\s*(?:\[\s*\{|\d+ validation errors?\b)")
