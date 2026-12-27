@@ -88,14 +88,22 @@ class _AcpProcess:
                 if self.killed.wait(0.002):
                     return
             line = self.feed.pop(0)
-            value = json.loads(line)
+            value = self._value(line)
             if "method" not in value and str(value.get("id")).startswith("prompt-"):
                 answered = self._prompts() + 1
             yield line
 
     @staticmethod
-    def _answers_handshake(line: str) -> bool:
-        value = json.loads(line)
+    def _value(line: str) -> dict[str, Any]:
+        """A line's message; one nested too deep to read is no answer."""
+        try:
+            return json.loads(line)
+        except RecursionError:
+            return {"method": None}
+
+    @classmethod
+    def _answers_handshake(cls, line: str) -> bool:
+        value = cls._value(line)
         return "method" not in value and not str(value.get("id")).startswith("prompt-")
 
     def _prompts(self) -> int:
