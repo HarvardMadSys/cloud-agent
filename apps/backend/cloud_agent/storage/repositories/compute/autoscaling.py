@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
+from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -144,10 +145,15 @@ async def _lock_bound_host(conn: Any, *, host: str, allocation_id: str) -> Any |
 def _slot_host_refusal(
     host_row: Any,
     *,
+    target_slots: int,
     capacity_sampled_at: datetime | None,
     capacity_snapshot: dict[str, Any] | None,
 ) -> str | None:
-    """Why the Host cannot take a target sized from this capacity sample."""
+    """Why the Host cannot take a target sized from this capacity sample.
+
+    A heartbeat may have stored a newer sample since. The target stands if that one supports the
+    same limit.
+    """
     heartbeat_at = host_row["last_heartbeat_at"]
     database_now = host_row["database_now"]
     if (
@@ -160,10 +166,9 @@ def _slot_host_refusal(
         return "autoscaling_host_not_ready"
     current_snapshot = load_json(host_row["capacity_snapshot"])
     sampled_at = host_row["capacity_sampled_at"]
-    if (
-        sampled_at is None
-        or sampled_at != capacity_sampled_at
-        or current_snapshot != capacity_snapshot
+    same_sample = sampled_at == capacity_sampled_at and current_snapshot == capacity_snapshot
+    if sampled_at is None or not (
+        same_sample or desired_slots_v1(current_snapshot) == (target_slots, None)
     ):
         return "autoscaling_capacity_changed"
     if (database_now - sampled_at).total_seconds() > FRESH_AFTER_SECONDS:
@@ -1017,6 +1022,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 return _slot_result(host_row, "held")
             refusal = _slot_host_refusal(
                 host_row,
+                target_slots=target_slots,
                 capacity_sampled_at=capacity_sampled_at,
                 capacity_snapshot=capacity_snapshot,
             )
