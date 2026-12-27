@@ -19081,6 +19081,8 @@
             "type": "string"
           },
           "thread_id": {
+            "maxLength": 128,
+            "minLength": 1,
             "pattern": "^[^\\x00]*$",
             "title": "Thread Id",
             "type": "string"

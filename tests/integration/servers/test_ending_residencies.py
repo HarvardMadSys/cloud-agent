@@ -211,6 +211,55 @@ async def test_the_context_of_a_turn_settles_after_its_chat_was_deleted(
     assert await api.pool.fetchval("SELECT slots_used FROM agent_runner_hosts") == 0
 
 
+async def test_a_chat_deleted_while_its_turn_starts_does_not_blame_the_connection(
+    api: Api, host: _Host, monkeypatch
+):
+    """The residency is gone between being opened and being bound to the connection."""
+    job = await api.create()
+    claim = await api.claim(job["id"])
+    opening, bind = (
+        api.store.residency.establish_residency,
+        api.store.model_connections.bind_residency,
+    )
+    answers: list[Any] = []
+
+    async def deleted_first(**binding: Any) -> bool:
+        await api.store.conversation_commands.delete_sessions(
+            thread_ids=[job["thread_id"]], user_id=_OWNER
+        )
+        return await bind(**binding)
+
+    async def through_the_route(*, sandbox_id: str, **_fence: Any) -> None:
+        monkeypatch.setattr(api.store.residency, "establish_residency", opening)
+        monkeypatch.setattr(api.store.model_connections, "bind_residency", deleted_first)
+        answers.append(
+            await api.client.post(
+                f"/v1/agent/worker/jobs/{job['id']}/sandbox/residency",
+                json={"sandbox_id": sandbox_id},
+                headers={"Authorization": f"Bearer {claim['worker_token']}"},
+            )
+        )
+
+    async def claimed(_job_id: str) -> dict[str, Any]:
+        return claim
+
+    monkeypatch.setattr(api, "claim", claimed)
+    monkeypatch.setattr(api.store.residency, "establish_residency", through_the_route)
+    with pytest.raises(AssertionError):
+        await api.start(job)
+
+    [refused] = answers
+    assert (refused.status_code, refused.json()["detail"]["error"]["type"]) == (409, "lease_lost")
+    # The turn is still its host's to end, which learns of the deletion when it renews its lease.
+    assert await _job(api, claim) == ("running", True, None)
+    beat = await api.store.attempt_commands.heartbeat(
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        lease_ttl_seconds=60,
+    )
+    assert beat["ok"] is True and beat["cancel_requested"] is True
+
+
 async def test_a_turn_that_does_not_end_in_time_loses_its_residency(api: Api, host: _Host, turn):
     """Nothing may spend on the old key for longer, even if the chat is lost for it."""
     await _change(api)
