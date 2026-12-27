@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { WorkspaceLinkProvider } from '@/components/ui/Markdown';
 import { ThreadContextProvider } from '../context/threadContextData';
 import { RunUsageProvider } from '../conversation/LedgerUsage';
+import { FileRestoresProvider } from '../restore/FileRestoresProvider';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { ConversationMetricsProvider } from './conversationMetrics';
 import { LatestRequestProvider } from './latestRequestContext';
@@ -47,7 +48,11 @@ export function JobDetailProviders({
             loading={eventsLoading}
             failed={eventsFailed}
           >
-            <RunUsageProvider job={panels.job}>{children}</RunUsageProvider>
+            <RunUsageProvider job={panels.job}>
+              <FileRestoresProvider job={panels.job} threadJobs={panels.threadJobs}>
+                {children}
+              </FileRestoresProvider>
+            </RunUsageProvider>
           </LatestRequestProvider>
         </ConversationMetricsProvider>
       </ThreadContextProvider>

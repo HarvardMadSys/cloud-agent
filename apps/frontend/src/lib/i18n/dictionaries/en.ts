@@ -40,6 +40,8 @@ import { mcpAddEn } from './mcpAdd';
 import { mcpServiceEn } from './mcpService';
 import { messageQueueEn } from './messageQueue';
 import { forkBlockedEn } from './forkBlocked';
+import { restoreEn } from './restore';
+import { restoreDialogEn } from './restoreDialog';
 import { goalEn } from './goal';
 
 /**
@@ -92,6 +94,8 @@ export const en = {
   ...mcpServiceEn,
   ...messageQueueEn,
   ...forkBlockedEn,
+  ...restoreEn,
+  ...restoreDialogEn,
   ...goalEn,
 } as const;
 

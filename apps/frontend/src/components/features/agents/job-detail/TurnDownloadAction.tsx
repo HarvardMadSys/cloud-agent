@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { DownloadIcon } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/Spinner';
-import { TURN_ACTION } from '../conversation/TurnActionRow';
+import { TURN_ACTION } from '../conversation/turnAction';
 import { DownloadError, useWorkspaceDownload } from '../workspace/TemporaryWorkspace';
 
 /**

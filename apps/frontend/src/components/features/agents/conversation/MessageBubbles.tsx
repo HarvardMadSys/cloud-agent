@@ -13,7 +13,7 @@ import { RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
-import { TURN_ACTION } from './TurnActionRow';
+import { TURN_ACTION } from './turnAction';
 import { useTextReveal } from './useTextReveal';
 import { IconButton } from '@/components/ui/IconButton';
 

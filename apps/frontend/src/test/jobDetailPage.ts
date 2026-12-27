@@ -76,6 +76,12 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   listAgentJobArtifactImages: vi.fn(async () => ({ images: [], truncated: false })),
 }));
 
+vi.mock('@/lib/api/agents/fileRestores', () => ({
+  listFileRestores: vi.fn(async () => []),
+  previewFileRestore: vi.fn(),
+  restoreFiles: vi.fn(),
+}));
+
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
   deleteAttachment: vi.fn(async () => undefined),
