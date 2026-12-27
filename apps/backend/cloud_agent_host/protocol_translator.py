@@ -484,7 +484,8 @@ def shutdown_socket(sock: socket.socket | None) -> None:
     """End both directions of ``sock`` now, if there is one."""
     if sock is not None:
         with contextlib.suppress(OSError):
-            sock.shutdown(socket.SHUT_RDWR)
+            # Without taking its TLS layer off first: another thread may be using it.
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
 
 def closed_while_idle(sock: socket.socket | None) -> bool:
