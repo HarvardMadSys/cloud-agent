@@ -6,7 +6,6 @@ import asyncio
 import copy
 import hashlib
 import threading
-import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -229,15 +228,7 @@ class _Host:
         """
         self.supervisor._recovery.quiesce()
         self.supervisor._recovery.start()
-        checkpoints = self.supervisor._checkpoints
-        if checkpoints._thread is None:
-            checkpoints.run_due()
-            return
-        # The manager's own thread takes them. A second pass beside it would end its try.
-        deadline = time.monotonic() + 10
-        while self.controller.checkpoints_due():
-            assert time.monotonic() < deadline, "a due checkpoint was not taken"
-            time.sleep(0.005)
+        self.supervisor._checkpoints.run_due()
 
     def close(self) -> None:
         self.supervisor.close()

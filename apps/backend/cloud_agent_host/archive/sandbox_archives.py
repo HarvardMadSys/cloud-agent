@@ -11,6 +11,7 @@ import hashlib
 import itertools
 import json
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -163,6 +164,11 @@ def free_scratch_bytes(directory: Path | None = None) -> int:
     """How much archives may take of the disk of ``directory``, or of the temporary files' disk."""
     free = shutil.disk_usage(directory or tempfile.gettempdir()).free
     return max(0, free - SCRATCH_DISK_RESERVE_BYTES)
+
+
+def scratch_disk(directory: Path | None = None) -> tuple[int, int]:
+    """The disk of ``directory``, or of temporary files, and how much archives may take of it."""
+    return os.stat(directory or tempfile.gettempdir()).st_dev, free_scratch_bytes(directory)
 
 
 def safe_archive_error_type(error: BaseException) -> str:
@@ -434,13 +440,15 @@ class SandboxArchiveService:
         *,
         urgent: bool = False,
         spool_bytes: int | None = None,
+        spool_dir: Path | None = None,
         retry: RunningRetry | None = None,
     ) -> Iterator[_Capture]:
         """Admit one operation, hold a capture slot while it runs, then count it.
 
         Restores and loads pass no phase and are not counted. ``urgent`` is an operation someone is
         waiting on: it goes ahead of background work. ``spool_bytes`` is the most it can spool,
-        by default a capture's worst case. A ``retry`` that gives way does not count as failed.
+        by default a capture's worst case, and ``spool_dir`` where, unless it is with the temporary
+        files. A ``retry`` that gives way does not count as failed.
         """
         if spool_bytes is None:
             # Its input, up to ``raw_ratio`` times the object limit, and its output, up to it.
@@ -454,6 +462,7 @@ class SandboxArchiveService:
                 operation.deadline,
                 urgent=urgent,
                 spool_bytes=spool_bytes,
+                spool_dir=spool_dir,
                 retry=retry,
             )
             if phase == "final":
@@ -893,7 +902,7 @@ class SandboxArchiveService:
         it is told to stop.
         """
         capture = self._require_checkpoints()
-        with self._capture("checkpoint", retry=retry) as operation:
+        with self._capture("checkpoint", spool_dir=capture.spool_dir(), retry=retry) as operation:
             exact = self._exact_inspection(
                 spec,
                 expected_container_id=inspection.container_id,
@@ -953,7 +962,12 @@ class SandboxArchiveService:
         size limit is for captures: one lowered since must not strand a stored checkpoint.
         """
         capture = self._require_checkpoints()
-        with self._capture(None, urgent=True, spool_bytes=2 * restore.size_bytes) as operation:
+        with self._capture(
+            None,
+            urgent=True,
+            spool_bytes=2 * restore.size_bytes,
+            spool_dir=capture.spool_dir(),
+        ) as operation:
             return capture.restore(
                 sandbox_id,
                 restore,
@@ -972,7 +986,7 @@ class SandboxArchiveService:
     ) -> dict[str, Any]:
         """Upload an installation snapshot of a stopped environment run's container."""
         capture = self._require_checkpoints()
-        with self._capture("checkpoint") as operation:
+        with self._capture("checkpoint", spool_dir=capture.spool_dir()) as operation:
             exact = self._exact_inspection(
                 spec,
                 expected_container_id=inspection.container_id,
@@ -994,7 +1008,12 @@ class SandboxArchiveService:
     def load_environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
         """Load an installation snapshot's image under the capture budget."""
         capture = self._require_checkpoints()
-        with self._capture(None, urgent=True, spool_bytes=2 * snapshot.size_bytes) as operation:
+        with self._capture(
+            None,
+            urgent=True,
+            spool_bytes=2 * snapshot.size_bytes,
+            spool_dir=capture.spool_dir(),
+        ) as operation:
             return capture.load_environment(
                 snapshot,
                 download=self._uploader.download_environment_snapshot,
@@ -1034,7 +1053,13 @@ class SandboxArchiveService:
         self._remaining(deadline)
 
     def _acquire_capture_slot(
-        self, deadline: float, *, urgent: bool, spool_bytes: int, retry: RunningRetry | None
+        self,
+        deadline: float,
+        *,
+        urgent: bool,
+        spool_bytes: int,
+        spool_dir: Path | None,
+        retry: RunningRetry | None,
     ) -> CaptureWaiter:
         """Backpressure before Docker copy, then fence a concurrent close.
 
@@ -1045,6 +1070,7 @@ class SandboxArchiveService:
             timeout=self._remaining(deadline) if retry is None else 0,
             urgent=urgent,
             spool_bytes=spool_bytes,
+            spool_dir=spool_dir,
             gives_way=None if retry is None else retry.abandon,
         )
         if slot is None:

@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
@@ -510,6 +511,37 @@ def test_a_capture_that_finds_room_beside_it_ends_no_other() -> None:
     assert told == ["gives way"]
 
 
+@pytest.mark.parametrize(
+    ("same_disk", "state_room", "beside"),
+    [(False, 8, True), (False, 7, False), (True, 12, True), (True, 11, False)],
+)
+def test_captures_are_admitted_beside_each_other_by_the_room_where_they_spool(
+    same_disk: bool, state_room: int, beside: bool
+) -> None:
+    """A checkpoint and a restore spool in the host's state, and an archive in temporary files."""
+    state = Path("/state/checkpoint-spool")
+
+    def disk(directory: Path | None) -> tuple[int, int]:
+        if same_disk or directory == state:
+            return 1, state_room
+        return 2, 4
+
+    for held_in, comes_in in ((state, None), (None, state)):
+        gate, told = CaptureGate(1, spool_budget_bytes=100, disk=disk), []
+        sizes = {state: 8, None: 4}
+        assert gate.acquire(
+            timeout=0,
+            spool_bytes=sizes[held_in],
+            spool_dir=held_in,
+            gives_way=lambda told=told: told.append("gives way"),
+        )
+        comes = gate.acquire(
+            timeout=0, urgent=True, spool_bytes=sizes[comes_in], spool_dir=comes_in
+        )
+        assert (comes is not None) is beside
+        assert told == ([] if beside else ["gives way"])
+
+
 def test_an_urgent_capture_spools_beside_a_background_one_while_both_fit() -> None:
     gate = CaptureGate(1, spool_budget_bytes=8)
     final = gate.acquire(timeout=0, spool_bytes=4)
@@ -545,7 +577,7 @@ def test_only_an_urgent_capture_whose_worst_case_fits_spools_beside(
 
 def test_two_captures_spool_together_only_while_the_disk_has_room_for_both() -> None:
     free = 8
-    gate = CaptureGate(1, spool_budget_bytes=100, free_bytes=lambda: free)
+    gate = CaptureGate(1, spool_budget_bytes=100, disk=lambda _directory: (0, free))
     # Alone, a capture is not held back: its own streams are bounded by what is free.
     background = gate.acquire(timeout=0, spool_bytes=5)
     assert background is not None
@@ -1704,6 +1736,9 @@ class _Capture:
     def __init__(self, *, error: BaseException | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
         self.error = error
+
+    def spool_dir(self) -> Path:
+        return Path(tempfile.gettempdir())
 
     def capture(
         self, spec, inspection, members, *, upload, max_bytes, deadline, start_seq=None

@@ -28,6 +28,7 @@ from cloud_agent_host.archive.checkpoint_retries import (
     MAX_FAILED_BEGINNINGS,
 )
 from cloud_agent_host.archive.sandbox_archive_presigned import S3ArchiveUnreachable
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionInTransition
@@ -429,6 +430,41 @@ def test_a_retry_that_gives_way_again_and_again_waits_longer_each_time(
     assert owed is not None and owed.recoveries == 0
     host.supervisor._checkpoints.run_due()
     machine.assert_everything_is_stored(host, spec)
+
+
+@pytest.mark.parametrize("room", ["for both", "for one"])
+def test_a_restore_ends_a_retry_only_when_the_state_disk_has_no_room_for_both(
+    machine, monkeypatch, room: str
+) -> None:
+    """Both spool in the host's state. The disk of the temporary files says nothing of it."""
+    (spec,) = machine.groups("chat")
+    machine.owing_checkpoints(spec)
+    host = machine.manager()
+    host.supervisor.reconcile()
+    current = host.controller._current
+    assert current is not None
+    spool = host.controller._checkpoint_capture.spool_dir()
+    needed = 2 * machine.policy.max_archive_bytes + 10
+    free = needed if room == "for both" else needed - 1
+    gate = CaptureGate(
+        1,
+        spool_budget_bytes=1 << 40,
+        disk=lambda directory: (1, free) if directory == spool else (2, 1 << 40),
+    )
+    monkeypatch.setattr(current.service, "_capture_slots", gate)
+    there = _at_step(machine, "upload", monkeypatch)
+    retry = threading.Thread(target=host.supervisor._checkpoints.run_due)
+    retry.start()
+    assert there.wait(timeout=_WAIT_S)
+
+    slot = gate.acquire(timeout=_WAIT_S, urgent=True, spool_bytes=10, spool_dir=spool)
+
+    assert slot is not None and slot.beside is (room == "for both")
+    machine.storage.open.set()
+    retry.join(timeout=_WAIT_S)
+    assert (machine.owed(host, spec) is None) is (room == "for both")
+    gate.release(slot)
+    host.close()
 
 
 def test_a_try_that_found_the_hosts_slot_taken_is_not_counted(machine) -> None:
