@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import socket
 import subprocess
 import threading
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
@@ -18,10 +20,10 @@ import uvicorn
 from tests.servers import test_github_relay as relay_tests
 
 from cloud_agent.api import github_relay
+from cloud_agent_host.turn.source_preparation import prepare_worktree
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 _secret = relay_tests._secret  # the fixture that sets the signing key
 
@@ -129,19 +131,59 @@ def _serving(server: uvicorn.Server, sock: socket.socket) -> Iterator[None]:
 
 
 class _Session:
-    """A repository at GitHub with a branch ``old``, and a sandbox's checkout of it."""
+    """A repository at GitHub with a branch ``old``, and a sandbox's checkout of it.
 
-    def __init__(self, tmp_path: Path) -> None:
+    The checkout is the one the host makes for a chat, which holds only the last commits of the
+    repository, or with ``full`` a clone of all of it. It has a branch ``main`` and a tag ``v1``.
+    """
+
+    def __init__(self, tmp_path: Path, *, full: bool = False) -> None:
         self.home = tmp_path
+        self.environment = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.home),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "LANG": "C",
+        }
         self.remote, self.work = tmp_path / "srv" / "owner" / "repo.git", tmp_path / "work"
-        self.git("init", "-q", "--bare", str(self.remote), cwd=tmp_path)
+        self.git("init", "-q", "--bare", "-b", "old", str(self.remote), cwd=tmp_path)
         self.git("config", "http.receivepack", "true", cwd=self.remote)
         self.git("config", "receive.advertisePushOptions", "true", cwd=self.remote)
-        self.git("init", "-q", "-b", "main", str(self.work), cwd=tmp_path)
-        self.git("commit", "-q", "--allow-empty", "-m", "first")
-        self.git("push", "-q", str(self.remote), "main:old")
+        origin = tmp_path / "origin"
+        self.git("init", "-q", "-b", "main", str(origin), cwd=tmp_path)
+        for number in range(5):
+            self.git("commit", "-q", "--allow-empty", "-m", f"commit {number}", cwd=origin)
+        self.git("push", "-q", str(self.remote), "main:old", cwd=origin)
+        if full:
+            self.git("clone", "-q", str(self.remote), str(self.work), cwd=tmp_path)
+        else:
+            prepare_worktree(
+                workdir=str(self.work),
+                repo="owner/repo",
+                base_sha=None,
+                remote_base=f"file://{tmp_path / 'srv'}",
+            )
+        assert (self.work / ".git" / "shallow").exists() is not full
+        self.git("switch", "-q", "-c", "main")
+        if full:
+            self.git("branch", "-q", "-D", "old")
+            self.git("remote", "remove", "origin")  # and its tracking branches, for --mirror
+        self.git("commit", "-q", "--allow-empty", "-m", "the agent's")
         self.git("tag", "v1")
         self.refs = self.git("for-each-ref", cwd=self.remote)
+
+    def slow_packing(self, *, seconds: int) -> None:
+        """Have git take ``seconds`` longer to pack what it pushes."""
+        programs = self.home / "git-core"
+        programs.mkdir()
+        for program in Path(self.git("--exec-path").strip()).iterdir():
+            if program.name != "git":
+                (programs / program.name).symlink_to(program)
+        script = f'#!/bin/sh\n[ "$1" != pack-objects ] || sleep {seconds}\n'
+        (programs / "git").write_text(f'{script}exec {shutil.which("git")} "$@"\n')
+        (programs / "git").chmod(0o755)
+        self.environment["GIT_EXEC_PATH"] = str(programs)
 
     def git(self, *args: str, cwd: Path | None = None) -> str:
         done = self._run(args, cwd or self.work)
@@ -150,24 +192,21 @@ class _Session:
 
     def _run(self, args: tuple[str, ...], cwd: Path) -> subprocess.CompletedProcess[str]:
         identity = ("-c", "user.name=a", "-c", "user.email=a@example.com")
-        environment = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(self.home),
-            "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_TERMINAL_PROMPT": "0",
-            "LANG": "C",
-        }
         return subprocess.run(
             ["git", *identity, *args],
             cwd=cwd,
-            env=environment,
+            env=self.environment,
             capture_output=True,
             text=True,
             timeout=60,
         )
 
     def push(
-        self, *args: str, withheld: tuple[str, ...] = (), config: tuple[str, ...] = ()
+        self,
+        *args: str,
+        withheld: tuple[str, ...] = (),
+        config: tuple[str, ...] = (),
+        keep_alive_s: int = 5,
     ) -> tuple[subprocess.CompletedProcess[str], list[int]]:
         """``git push`` through the relay, and the sizes of the pushes GitHub got."""
         github = _GitHub(self.home / "srv", withheld)
@@ -176,7 +215,9 @@ class _Session:
         app = relay_tests._app(relay_tests._Store(), client, limits=None)
         sock = socket.create_server(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="error"))
+        server = uvicorn.Server(
+            uvicorn.Config(app, lifespan="off", log_level="error", timeout_keep_alive=keep_alive_s)
+        )
         login = f"echo username=x-access-token; echo password={relay_tests._placeholder()}"
         settings = (
             f"http.curloptResolve=github.com:{port}:127.0.0.1",
@@ -196,9 +237,9 @@ class _Session:
         return push, github.pushes
 
 
-@pytest.fixture
-def session(tmp_path) -> _Session:
-    return _Session(tmp_path)
+@pytest.fixture(params=["as-the-host-makes-it", "full-clone"])
+def session(tmp_path, request) -> _Session:
+    return _Session(tmp_path, full=request.param == "full-clone")
 
 
 def _rejected(push: subprocess.CompletedProcess[str]) -> dict[str, str]:
@@ -248,13 +289,18 @@ def test_an_atomic_push_is_refused_for_each_ref(session):
 
 
 def test_a_large_push_sent_in_chunks_is_refused_with_its_reason(session):
-    """The relay answers from the ref updates, while git still sends the pack."""
-    (session.work / "data").write_bytes(os.urandom(20_000_000))
+    """git sends the refs before it has packed what it pushes.
+
+    The server closes a connection that stays idle after an answer, which this one would be
+    while git packs: it takes twice that long here.
+    """
+    (session.work / "data").write_bytes(os.urandom(5_000_000))
     session.git("add", "data")
     session.git("commit", "-q", "-m", "large")
-    push, pushes = session.push("main:fix", "v1", config=("http.postBuffer=65536",))
+    session.slow_packing(seconds=2)
+    push, pushes = session.push("main:fix", "v1", config=("http.postBuffer=65536",), keep_alive_s=1)
     assert push.returncode == 1
-    assert _rejected(push) == {"main -> fix": _NOT_ALONE, "v1 -> v1": _ONLY_BRANCHES}
+    assert _rejected(push) == {"main -> fix": _NOT_ALONE, "v1 -> v1": _ONLY_BRANCHES}, push.stderr
     assert pushes == []
 
 

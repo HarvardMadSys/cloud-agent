@@ -12,6 +12,7 @@ from cloud_agent.source_control.github_relay_policy import (
     AnswerWithheld,
     Outcome,
     PushRefused,
+    RefsRefused,
     RefUpdate,
     check_lfs_request,
     check_pull_request_head,
@@ -483,6 +484,47 @@ def test_push_commands_are_read_through_the_flush_packet():
     assert split_push_commands(body[:10]) is None
     with pytest.raises(PushRefused):
         split_push_commands(b"zzzz")
+
+
+def _shallow_push(ref: str, new: str = _OID) -> bytes:
+    """A push from a checkout without its history, as a sandbox's is."""
+    return (
+        _pkt(f"shallow {'c' * 40}")
+        + _pkt(f"shallow {'d' * 40}\n")
+        + _pkt(f"{_ZERO} {new} {ref}\0 report-status-v2 side-band-64k object-format=sha1")
+        + b"0000PACK"
+    )
+
+
+def test_a_push_from_a_shallow_checkout_is_read_and_refused_like_any_other():
+    head = _shallow_push("refs/heads/fix")
+    split = split_push_commands(head)
+    assert split is not None and split[0] == [RefUpdate(_OID, "refs/heads/fix")]
+    assert head[split[1] :] == b"PACK"
+    check_push_commands(split[0])
+    for ref, new in (("refs/tags/v1", _OID), ("refs/heads/old", _ZERO)):
+        head = _shallow_push(ref, new)
+        split = split_push_commands(head)
+        assert split is not None and split[0] == [RefUpdate(new, ref)]
+        with pytest.raises(RefsRefused) as refusal:
+            check_push_commands(split[0])
+        [band] = _packets(push_refusal_answer(head, str(refusal.value)))
+        assert band[:1] == b"\x01"
+        assert _packets(band[1:]) == [b"unpack ok\n", f"ng {ref} {refusal.value}\n".encode()]
+
+
+def test_a_signed_push_is_refused_with_a_reason_git_shows():
+    head = (
+        _pkt(f"shallow {'c' * 40}")
+        + _pkt("push-cert\0 report-status side-band-64k\n")
+        + _pkt("certificate version 0.1\n")
+        + _pkt(f"{_ZERO} {_OID} refs/heads/fix\n")
+        + _pkt("push-cert-end\n")
+        + b"0000"
+    )
+    with pytest.raises(PushRefused):
+        split_push_commands(head)
+    assert push_refusal_answer(head, "no") == _pkt("\x03no\n") + b"0000"
 
 
 def test_a_push_may_write_branches_only_and_delete_nothing():

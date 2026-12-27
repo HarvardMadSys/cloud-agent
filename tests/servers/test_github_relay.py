@@ -1123,6 +1123,63 @@ async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command,
     assert github.requests == []
 
 
+async def _refused_push(sent: list[int], limits: RelayLimits, pieces: int):
+    """A tag's push, whose pack comes in ``pieces``; what the relay holds is noted at each."""
+    yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+    for _ in range(pieces):
+        await asyncio.sleep(0)
+        sent.append(limits.in_flight)
+        yield b"P" * 1000
+
+
+@pytest.mark.parametrize(
+    ("bound", "read"), [(2 << 30, 20), (5_000, 6)], ids=["whole", "past-the-bound"]
+)
+async def test_the_rest_of_a_refused_push_is_read_without_a_place_at_github(
+    monkeypatch, bound, read
+):
+    """git shows the refusal only if its connection lasts until it has sent the pack."""
+    monkeypatch.setattr(github_relay, "_MAX_REFUSED_PUSH_BYTES", bound)
+    github, limits = _GitHub(), RelayLimits()
+    sent: list[int] = []
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_refused_push(sent, limits, 20),
+        headers={"Content-Type": "application/x-git-receive-pack-request"},
+        limits=limits,
+    )
+    assert b"ng refs/tags/v1 " in response.content
+    assert sent == [0] * read
+    assert github.requests == []
+
+
+async def test_a_refused_push_that_stops_arriving_is_answered_at_its_deadline(monkeypatch):
+    monkeypatch.setattr(github_relay, "_REFUSED_PUSH_DEADLINE_S", 0.05)
+    github, never = _GitHub(), asyncio.Event()
+
+    async def stalled():
+        yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+        await never.wait()
+        yield b"PACK"
+
+    async with asyncio.timeout(10):
+        response = await _send(
+            _Store(),
+            github,
+            "POST",
+            "https://github.com/owner/repo.git/git-receive-pack",
+            auth=_basic(_placeholder()),
+            content=stalled(),
+            headers={"Content-Type": "application/x-git-receive-pack-request"},
+        )
+    assert b"ng refs/tags/v1 " in response.content
+    assert github.requests == []
+
+
 async def test_a_token_github_refuses_is_forgotten_so_the_owner_reconnects():
     github = _GitHub(401, {"message": "Bad credentials"})
     store = _Store()

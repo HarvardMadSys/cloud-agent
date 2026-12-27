@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import re
@@ -31,6 +32,7 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import Headers
+from starlette.requests import ClientDisconnect
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._github_relay_limits import (
@@ -57,6 +59,7 @@ from cloud_agent.source_control.github_relay_policy import (
     Decision,
     Outcome,
     PushRefused,
+    RefsRefused,
     check_lfs_request,
     check_pull_request_head,
     check_push_commands,
@@ -80,7 +83,7 @@ from cloud_agent_shared.shared_protocol import is_residency_github_credential
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 
-    from starlette.types import Scope
+    from starlette.types import Receive, Scope, Send
 
     from cloud_agent.ports import GitHubRelayRepository, SourceControlRepository
     from cloud_agent.source_control.github_user_token import LiveUserToken
@@ -141,6 +144,10 @@ _PULL_REQUEST_URL = re.compile(
 _MAX_PUSH_HEAD_BYTES = 2 * MAX_PUSH_COMMAND_BYTES
 #: How long a push's ref updates may take to arrive; git writes them first, before the pack.
 _PUSH_HEAD_DEADLINE_S = 60.0
+#: The most of a refused push read and discarded: what GitHub takes in one push, and as long as
+#: one may take to be sent there.
+_MAX_REFUSED_PUSH_BYTES = 2 << 30
+_REFUSED_PUSH_DEADLINE_S = 600.0
 #: How long GitHub's acceptance of a token stands, so an endpoint that answers 401 does not
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
@@ -223,13 +230,36 @@ def _try_again(host: str, message: str) -> Response:
     return response
 
 
-def _push_refusal(head: bytes, reason: str) -> Response:
-    """Refuse a push in the form its client asked for in ``head``, what arrived of the push."""
-    return Response(
-        push_refusal_answer(head, reason),
-        status_code=200,
-        media_type="application/x-git-receive-pack-result",
-    )
+class _PushRefusal(Response):
+    """Refuse a push in the form its client asked for in ``head``, what arrived of the push.
+
+    git may still be packing what it pushes. Answered at once, its connection would be idle and
+    closed before the pack came, and git would report that instead of the refusal. So ``rest``,
+    the body still to come, is read and discarded first, within bounds. The request's place at
+    GitHub has been given back by then.
+    """
+
+    def __init__(
+        self, head: bytes, reason: str, *, rest: AsyncIterator[bytes] | None = None
+    ) -> None:
+        super().__init__(
+            push_refusal_answer(head, reason),
+            status_code=200,
+            media_type="application/x-git-receive-pack-result",
+        )
+        self._rest = rest
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Read what is left of the push, then send the refusal."""
+        if self._rest is not None:
+            with contextlib.suppress(TimeoutError, ClientDisconnect):
+                async with asyncio.timeout(_REFUSED_PUSH_DEADLINE_S):
+                    size = 0
+                    async for chunk in self._rest:
+                        size += len(chunk)
+                        if size > _MAX_REFUSED_PUSH_BYTES:
+                            break
+        await super().__call__(scope, receive, send)
 
 
 def _lfs_refusal(status: int, message: str) -> Response:
@@ -399,9 +429,11 @@ async def _checked_push_body(request: Request) -> AsyncIterator[bytes] | Respons
         async with asyncio.timeout(_PUSH_HEAD_DEADLINE_S):
             received = await _push_head(stream, head, gzip=gzip)
     except TimeoutError:
-        return _push_refusal(bytes(head), "the push's ref updates took too long to arrive")
+        return _PushRefusal(bytes(head), "the push's ref updates took too long to arrive")
+    except RefsRefused as exc:
+        return _PushRefusal(bytes(head), str(exc), rest=stream)
     except PushRefused as exc:
-        return _push_refusal(bytes(head), str(exc))
+        return _PushRefusal(bytes(head), str(exc))
 
     async def body() -> AsyncIterator[bytes]:
         for chunk in received:

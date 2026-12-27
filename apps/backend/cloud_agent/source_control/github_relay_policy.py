@@ -333,6 +333,10 @@ class PushRefused(Exception):
     """A push or request body the relay will not forward, with the reason the agent is shown."""
 
 
+class RefsRefused(PushRefused):
+    """A well-formed push that names a ref this session may not update."""
+
+
 @dataclass(frozen=True)
 class RefUpdate:
     """What one ``<old> <new> <ref>`` line of a push writes, and where."""
@@ -401,7 +405,7 @@ def check_push_commands(updates: list[RefUpdate]) -> None:
     for update in updates:
         refusal = _ref_refusal(update)
         if refusal is not None:
-            raise PushRefused(refusal)
+            raise RefsRefused(refusal)
 
 
 #: The most a packet holds after its four length digits.
@@ -413,14 +417,22 @@ def _pkt(data: bytes) -> bytes:
 
 
 def _push_capabilities(head: bytes) -> frozenset[bytes]:
-    """What the client asked for in the first command of a push; empty if it has not arrived."""
-    try:
-        length = int(head[:4], 16)
-    except ValueError:
-        return frozenset()
-    if len(head) < length:
-        return frozenset()
-    return frozenset(head[4:length].partition(b"\0")[2].split())
+    """What the client asked for in the first command of a push; empty if it has not arrived.
+
+    A push from a shallow checkout, as a sandbox's is, names its shallow commits before that.
+    """
+    offset = 0
+    while True:
+        try:
+            length = int(head[offset : offset + 4], 16)
+        except ValueError:
+            return frozenset()
+        line = head[offset + 4 : offset + length]
+        if length < 4 or len(line) < length - 4:
+            return frozenset()
+        if not line.startswith(b"shallow "):
+            return frozenset(line.partition(b"\0")[2].split())
+        offset += length
 
 
 def _report_status(head: bytes, reason: str) -> bytes | None:
