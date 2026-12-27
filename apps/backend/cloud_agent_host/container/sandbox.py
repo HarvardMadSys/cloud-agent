@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from typing import IO
 
     from cloud_agent_host.network.network_guard import HostNetworkGuard
+    from cloud_agent_host.shortened_record import ShortenedRecord
 
 logger = get_logger(__name__)
 
@@ -162,7 +163,7 @@ class SandboxProcess(ABC):
 
     #: What stands in for a line of ``lines`` past the byte limit, given its start; ``None``
     #: refuses the line, which ends the process.
-    shorten_line: Callable[[str], str | None] | None = None
+    shorten_line: Callable[[str], str | ShortenedRecord | None] | None = None
 
     @abstractmethod
     def lines(self) -> Iterator[str]:

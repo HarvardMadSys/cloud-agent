@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
+from cloud_agent_host.shortened_record import SHORTENED, ShortenedRecord, shortened_payload
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
@@ -390,6 +391,14 @@ class ClaudeCodeRuntime(AgentRuntime):
         self._preview.clear()
         self._message_id = self._text_block = self._block_started = None
 
+    def shorten_line(self, start: str) -> ShortenedRecord:
+        """Any record less its large values.
+
+        A tool's result holds the file it read, or the text it changed, twice.
+        """
+        del start
+        return ShortenedRecord()
+
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Normalize one stream-json line."""
         line = line.strip()
@@ -401,7 +410,13 @@ class ClaudeCodeRuntime(AgentRuntime):
             return self._raw(line, "not json")
         if not isinstance(event, dict):
             return self._raw(line, "not an object")
+        found = self._from_record(line, event)
+        if found is None or not event.get(SHORTENED):
+            return found
+        return NormalizedEvent(found.event_type, shortened_payload(found.payload))
 
+    def _from_record(self, line: str, event: dict[str, Any]) -> NormalizedEvent | None:
+        """Normalize one stream-json record."""
         kind = event.get("type")
         if kind == "system":
             return self._from_system(line, event)

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
+from cloud_agent_host.shortened_record import ShortenedRecord
 from cloud_agent_shared.protocol_compat import (
     CATALOG_PLACEHOLDER,
     ORIGIN_PLACEHOLDER,
@@ -328,6 +329,14 @@ class CodexRuntime(AgentRuntime):
             "app-server",
         ]
         return argv, {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
+
+    def shorten_line(self, start: str) -> ShortenedRecord:
+        """Any record less its large values, such as the text of a file a patch deleted.
+
+        A patch of very many files keeps their names longer than their diffs.
+        """
+        del start
+        return ShortenedRecord(first_to_go="diff")
 
     def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
         """The authenticated relay entry, as a ``-c`` override; empty without servers."""
