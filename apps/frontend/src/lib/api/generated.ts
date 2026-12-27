@@ -3629,7 +3629,9 @@ export interface ApiSchemas {
   KeptLogin: {
     content?: string;
     digest?: string;
+    previous?: string[];
     runtime: string;
+    signed_in_at?: number;
     state: 'kept' | 'none' | 'forgotten' | 'off';
   };
   /** Models the sign-in provider keeps for this deployment that a connection could add. */
@@ -5999,6 +6001,7 @@ export interface ApiSchemas {
     base_digest?: string | null;
     content: string;
     runtime: string;
+    signed_in_at?: number | null;
   };
   /** Whether to mark the chat's login with the copy's digest; ``false`` if another came first. */
   WorkerKeepLoginResponse: {

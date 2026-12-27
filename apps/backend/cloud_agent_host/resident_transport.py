@@ -233,8 +233,12 @@ class ResidentTransport(Generic[_RuntimeT]):
         launch: ResidentLaunch,
         session: HarnessSession[_RuntimeT],
         end_left_commands: Callable[[], None] | None = None,
+        kept_login_failed: bool = False,
     ) -> None:
         self.launch = launch
+        #: Whether the owner's kept sign-in could not be compared with, or put in place of, the one
+        #: this CLI started on.
+        self.kept_login_failed = kept_login_failed
         self.session = session
         self._close_lock = threading.Lock()
         self._closed = False
@@ -402,6 +406,7 @@ class ResidentTransportFactory:
         state_dir = member_state_dir(launch)
         preparation, member_processes_reaped = self._member_preparation(spec, launch, state_dir)
         sandbox_served = self._prepare_before_launch(spec, launch, side)
+        login_failed = threading.Event()
         context = self._launch_context(
             spec,
             launch,
@@ -412,6 +417,7 @@ class ResidentTransportFactory:
             preparation=preparation,
             sandbox_served=sandbox_served,
             side=side,
+            login_failed=login_failed,
         )
         if launch.plugins:
             # Every installer finds its slot reaped, its home prepared and an earlier launch's
@@ -442,6 +448,7 @@ class ResidentTransportFactory:
                     user_uid=MEMBER_UID_BASE + launch.slot_id,
                     user_gid=self._manager.backend.gid,
                 ),
+                kept_login_failed=login_failed.is_set(),
             )
         except Exception as exc:
             # A CLI that listed its sign-in's models and then refused the turn's has no
@@ -644,10 +651,10 @@ class ResidentTransportFactory:
 
     def _take_kept_login(
         self, spec: ChatSandboxSpec, launch: ResidentLaunch, kept: KeptLogin, uid: int
-    ) -> None:
+    ) -> bool:
         """Take the owner's kept sign-in into the member's login dir, or drop a forgotten one.
 
-        A step that fails leaves the chat's own login as it was.
+        ``False`` when a step failed, which leaves the chat's own login as it was.
         """
         try:
             action = sync_kept_login(
@@ -669,7 +676,7 @@ class ResidentTransportFactory:
                     "error_type": type(exc).__name__,
                 },
             )
-            return
+            return False
         if action is not None:
             logger.info(
                 "kept sign-in synced into the chat",
@@ -680,6 +687,7 @@ class ResidentTransportFactory:
                     "action": action,
                 },
             )
+        return True
 
     def _launch_context(
         self,
@@ -692,13 +700,14 @@ class ResidentTransportFactory:
         preparation: MemberPreparation | None = None,
         sandbox_served: bool = False,
         side: SideSteps | None = None,
+        login_failed: threading.Event | None = None,
     ) -> LaunchContext:
         """Build the launch seam one member's CLI starts through.
 
         The first spawn runs ``preparation`` with its own steps added. ``sandbox_served``
         says the launch's sandbox MCP servers were admitted and their gateway holds its
         address; the CLI is told of them only then. Every step on ``side`` ends before the
-        CLI starts.
+        CLI starts. ``login_failed`` is set when the owner's kept sign-in was not taken.
         """
         uid = MEMBER_UID_BASE + launch.slot_id
         runtime_id = launch.runtime_id
@@ -749,7 +758,9 @@ class ResidentTransportFactory:
                     )
                 self._prepare_runtime_helpers(spec, launch)
                 if launch.kept_login is not None:
-                    self._take_kept_login(spec, launch, launch.kept_login, uid)
+                    taken = self._take_kept_login(spec, launch, launch.kept_login, uid)
+                    if not taken and login_failed is not None:
+                        login_failed.set()
                 reaped = True
             if launch.inference_subscription:
                 # Without a login the CLI would start and fail its first request, or prompt.

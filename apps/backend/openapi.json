@@ -21302,10 +21302,26 @@
             "title": "Digest",
             "type": "string"
           },
+          "previous": {
+            "default": [],
+            "items": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Previous",
+            "type": "array"
+          },
           "runtime": {
             "maxLength": 32,
             "title": "Runtime",
             "type": "string"
+          },
+          "signed_in_at": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Signed In At",
+            "type": "integer"
           },
           "state": {
             "enum": [
@@ -34211,6 +34227,19 @@
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
             "title": "Runtime",
             "type": "string"
+          },
+          "signed_in_at": {
+            "anyOf": [
+              {
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In At"
           }
         },
         "required": [
@@ -60349,7 +60378,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/subscription-login": {
       "post": {
-        "description": "Keep a chat's changed login for its owner, unless another chat's change came first.\n\nA copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.",
+        "description": "Keep a chat's changed login for its owner, unless a newer one is kept.\n\nA copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.",
         "operationId": "worker_keep_login_v1_agent_worker_jobs__job_id__subscription_login_post",
         "parameters": [
           {

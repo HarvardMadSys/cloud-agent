@@ -24,7 +24,8 @@ class SubscriptionLoginRepository(Protocol):
     async def kept_login(self, *, user_id: str, runtime: str) -> dict[str, Any] | None:
         """The owner's row for ``runtime``: ``login_ciphertext``, ``login_digest``, ``updated_at``.
 
-        ``None`` when nothing was ever kept for them.
+        ``previous_digests`` too, the copies it held before, and ``signed_in_at``, when the owner
+        last signed in or forgot. ``None`` when nothing was ever kept for them.
         """
         ...
 
@@ -38,14 +39,20 @@ class SubscriptionLoginRepository(Protocol):
         ciphertext: str,
         digest: str,
         base_digest: str | None,
+        signed_in_at: int | None,
     ) -> KeepOutcome:
         """Store a chat's login for the owner of the job that ran on it.
 
         Only the attempt holding the job's live lease, on a host still
         enrolled, whose job runs on ``runtime``'s subscription, is heard. The
         login replaces the kept one when there is none, when ``base_digest``
-        is ``None`` (a chat holding no kept one: its own new sign-in), or when
-        ``base_digest`` is the kept one's. Otherwise another chat changed the
+        is the kept one's, or when it is a new sign-in: ``signed_in_at`` then
+        says when it was made, in whole seconds since 1970, and is ``None``
+        for a refresh. The owner's latest sign-in or Forget wins, and a new
+        sign-in older than that is refused and remembered, so that its chat
+        drops it. A new sign-in sent again names the file it was first sent
+        as in ``base_digest``: when the row held that one, it counts as a
+        refresh of it. Otherwise another chat changed the
         kept one since this chat took it, or its owner forgot it, and that
         stands. A copy the row held before and has since replaced or
         forgotten changes nothing, and is answered ``kept``: given again by a
@@ -63,14 +70,15 @@ class SubscriptionLoginRepository(Protocol):
         runtime: str,
         ciphertext: str,
         digest: str,
+        signed_in_at: int,
     ) -> KeepOutcome:
-        """Store a sign-in the owner just made, as a new one.
+        """Store a sign-in the owner made at ``signed_in_at``, as a new one.
 
         When ``job_id`` is named, heard only for a job of ``user_id``'s (``lease_lost`` otherwise)
         that runs on ``runtime``'s subscription. When ``job_id`` is ``None`` (a pre-task sign-in
         made before any chat exists), stored directly for ``user_id`` and ``runtime``. Decided as
-        :meth:`keep_login` decides a copy with no base: the latest sign-in wins, and a copy the
-        row held before changes nothing.
+        :meth:`keep_login` decides a new sign-in: the latest one wins, and a copy the row held
+        before changes nothing.
         """
         ...
 

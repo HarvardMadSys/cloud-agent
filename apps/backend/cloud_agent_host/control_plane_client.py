@@ -542,10 +542,11 @@ class ControlPlane:
         )
 
     def keep_subscription_login(
-        self, *, runtime: str, content: str, base_digest: str | None
+        self, *, runtime: str, content: str, base_digest: str | None, signed_in_at: int | None
     ) -> bool:
         """Give the control plane a chat's changed login for its owner; whether it is kept.
 
+        ``signed_in_at`` is when a new sign-in was made, ``None`` for a refresh.
         ``content`` is the login file in base64. It skips the redactor, which masks the
         claim's kept sign-in. ``False`` when another chat's newer change won, or the
         deployment stopped keeping the sign-in.
@@ -553,7 +554,12 @@ class ControlPlane:
         response = _fenced(
             self._client.post(
                 self._url("subscription-login"),
-                json={"runtime": runtime, "content": content, "base_digest": base_digest},
+                json={
+                    "runtime": runtime,
+                    "content": content,
+                    "base_digest": base_digest,
+                    "signed_in_at": signed_in_at,
+                },
                 timeout=10.0,
             )
         )

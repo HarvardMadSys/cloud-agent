@@ -10,16 +10,16 @@
   independent 30-memory scope and Claude Code sandbox auto-memory import record
   table without merging single-repository memories.
 
-Revision ID: 0184_project_env_and_memory
-Revises: 0183_multi_repo_projects
+Revision ID: 0185_project_env_and_memory
+Revises: 0184_multi_repo_projects
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0184_project_env_and_memory"
-down_revision = "0183_multi_repo_projects"
+revision = "0185_project_env_and_memory"
+down_revision = "0184_multi_repo_projects"
 branch_labels = None
 depends_on = None
 

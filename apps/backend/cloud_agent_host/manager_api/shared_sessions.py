@@ -313,13 +313,14 @@ class SharedSessionRoutes:
             "content": encode_login(copy.data),
             "digest": copy.digest,
             "base": copy.base,
+            "signed_in_at": copy.signed_in_at,
         }
 
     @route("POST", "/shared-sandboxes/{thread_id}/new-sign-in")
     async def shared_new_sign_in(
         self, thread_id: str, body: SharedNewSignInRequest
     ) -> dict[str, Any]:
-        """Take the sign-in the owner just made in a member's Terminal, or give it back.
+        """Take the sign-in the owner just made in a member's Terminal.
 
         The answer carries the owner's credential, for the control plane alone.
         """
@@ -331,11 +332,14 @@ class SharedSessionRoutes:
                 thread_id,
                 runtime_id=body.runtime_id,
                 slot_id=body.slot_id,
-                give_back=body.give_back,
             )
         if copy is None:
             return {"changed": False}
-        return {"changed": True, "content": encode_login(copy.data), "digest": copy.digest}
+        return {
+            "changed": True,
+            "content": encode_login(copy.data),
+            "signed_in_at": copy.signed_in_at,
+        }
 
     @route("POST", "/shared-sandboxes/{thread_id}/native-memories")
     async def shared_native_memories(
