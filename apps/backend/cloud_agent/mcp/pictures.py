@@ -32,7 +32,7 @@ _MAX_SIDE = 2000
 #: Read before a picture is decoded: a whole page 1,280 pixels wide may be 25,000 high.
 _MAX_PIXELS = 32_000_000
 #: The only parsers Pillow may run on what a server sent.
-_PARSERS = ("PNG", "JPEG", "WEBP")
+_PARSERS = ("PNG", "JPEG", "WEBP", "GIF")
 _QUALITIES = (85, 70, 55)
 #: No smaller side than this: what is left of a picture then says nothing.
 _MIN_SIDE = 32
@@ -120,7 +120,7 @@ def smaller_picture(data: str) -> Picture | None:
                 if source.width * source.height > _MAX_PIXELS:
                     return None
                 # A phone's JPEG may hold a second picture, which makes it no animation.
-                animated = source.format in ("PNG", "WEBP")
+                animated = source.format != "MPO"
                 frames = getattr(source, "n_frames", 1) if animated else 1
                 picture = _on_white(ImageOps.exif_transpose(source))
     except (

@@ -76,7 +76,7 @@ def test_a_picture_with_16_bits_a_pixel_keeps_what_it_shows():
     assert (dark, light) == (pytest.approx(10_000 / 257, abs=6), pytest.approx(15_100 / 257, abs=6))
 
 
-@pytest.mark.parametrize("kind", ["PNG", "WEBP"])
+@pytest.mark.parametrize("kind", ["PNG", "WEBP", "GIF"])
 def test_an_animation_becomes_its_first_frame_and_says_so(kind):
     output = io.BytesIO()
     frames = [Image.new("RGB", (64, 64), colour) for colour in ("red", "blue", "green")]
