@@ -795,10 +795,12 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
         owner_pool=SimpleNamespace(shutdown=lambda wait: None),
         archive_pool=SimpleNamespace(shutdown=lambda wait: None),
         preparation_pool=SimpleNamespace(shutdown=lambda wait: None),
+        container_pool=SimpleNamespace(shutdown=lambda wait: None),
         stop_pool=SimpleNamespace(shutdown=lambda wait: None),
         incidents=SimpleNamespace(close=lambda: None),
         supervisor_start=SimpleNamespace(ready=True),
         supervisor=SimpleNamespace(
+            refuse_waiting_stops=lambda: None,
             close=lambda: events.append("supervisor.close"),
         ),
         archive_controller=None,

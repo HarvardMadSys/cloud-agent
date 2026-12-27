@@ -78,6 +78,10 @@ class DialectRuntime(Protocol):
         """The gathered pieces of an answer whose time has come."""
         ...
 
+    def start_turn(self) -> None:
+        """Forget what an earlier turn left unfinished."""
+        ...
+
 
 class ResidentLiveRuntime(DialectRuntime, Protocol):
     """The live contract the JSON-resident runtimes share.
@@ -432,6 +436,11 @@ class HarnessTurn(Generic[_RuntimeT]):
             self._answer_claims.clear()
         if invalidate_activation:
             self._session.end_activation(self)
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether a Stop has claimed this turn."""
+        return self._cancelled
 
     def _begin_cancel(self) -> bool:
         """Claim the one cancellation attempt without holding a lock over I/O."""
@@ -1275,6 +1284,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             model=turn_input.model,
             reasoning_effort=turn_input.reasoning_effort,
         )
+        self.runtime.start_turn()
         turn = self._new_turn()
         try:
             self._start_protocol_turn(turn_input, turn)

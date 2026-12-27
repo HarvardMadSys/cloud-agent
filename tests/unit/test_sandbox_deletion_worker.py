@@ -953,7 +953,7 @@ async def test_requests_that_stay_due_do_not_stop_the_deleted_session_sweep(monk
             swept_again.set()
         return 0
 
-    async def always_due(_store, *, packing):
+    async def always_due(_store, *, packing, claimed):
         # Failing requests retried a minute later can leave one due at every pass.
         await asyncio.sleep(0)
         return True
@@ -989,7 +989,7 @@ async def test_a_packing_that_takes_hours_holds_up_no_discard_and_no_sweep(monke
         passed("sweep")
         return 0
 
-    async def delete(_store, *, packing):
+    async def delete(_store, *, packing, claimed):
         passed("packing" if packing else "quick")
         if packing:
             await asyncio.Event().wait()

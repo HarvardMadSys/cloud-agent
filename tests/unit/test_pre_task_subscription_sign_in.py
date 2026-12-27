@@ -142,6 +142,9 @@ class _StubSupervisor:
     def refuse_deleted(self, _predicate: Any) -> None:
         return None
 
+    def refuse_waiting_stops(self) -> None:
+        return None
+
     def stop_running_for_shutdown(self) -> None:
         return None
 
@@ -296,7 +299,7 @@ def test_docker_ephemeral_runner_uses_private_member_collections_and_cleans_star
                 return {"grok": ("1.0.92",)}
 
             @staticmethod
-            def version_stamp() -> dict[str, Any]:
+            def version_stamp(**_: object) -> dict[str, Any]:
                 return {}
 
         backend = _Backend()

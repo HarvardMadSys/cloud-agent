@@ -1751,6 +1751,79 @@
           "range": false
         }
       ]
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Time since each background loop's last successful pass",
+      "description": "The dashed line is the sample alert's limit, 15 minutes. The loops for the MCP catalog and for agent memories work once an hour, so their lines rise to an hour, and the loop for mail to accounts can take as long.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 56,
+        "w": 16,
+        "h": 8
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 900
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "time() - cloud_agent_background_loop_last_success_timestamp_seconds{job=\"$job\"}",
+          "legendFormat": "{{loop}}",
+          "range": true
+        }
+      ]
     }
   ]
 }

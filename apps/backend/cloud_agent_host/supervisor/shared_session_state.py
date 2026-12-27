@@ -21,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import (
     SessionBusy,
+    SessionInTransition,
     SessionLeaseLost,
     conflict_deadline,
 )
@@ -48,6 +49,9 @@ class _SameRun(Enum):
 
 
 _SAME_RUN: Final = _SameRun.SAME_RUN
+
+#: How long a caller that removes a container waits for the retry of its checkpoint to end.
+CHECKPOINT_RETRY_END_S: Final = 5.0
 
 
 @dataclass(frozen=True)
@@ -181,6 +185,14 @@ class _Member:
     login_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     #: How many sign-ins the member's terminals finished (``member_sign_ins``).
     sign_ins: int = 0
+    #: How many of those its current CLI process started after.
+    cli_sign_ins: int = 0
+    #: The kept sign-in its current CLI process was last compared with, by SHA-256.
+    cli_compared: str = ""
+    #: When, on the monotonic clock, a comparison that failed may be tried again.
+    cli_compare_after: float = 0.0
+    #: How many sign-ins are open in the member's terminals.
+    open_sign_ins: int = 0
     #: The lease owner whose attempt its owner stopped before it ran a turn here.
     stopped_owner: str | None = None
 
@@ -426,6 +438,19 @@ class SharedSessionState:
             if remaining <= 0:
                 raise SessionBusy(reason)
             self.condition.wait(timeout=min(remaining, 0.5))
+
+    def end_checkpoint_retry_locked(self, group: _Group) -> None:
+        """End a running retry of the group's checkpoint, for a caller that removes its container.
+
+        Docker may still read the container for a commit, so this waits a little for the retry to
+        end, and then refuses: the caller may ask again. The caller rechecks what it read before.
+        """
+        group.life.abandon_checkpoint_retry_locked()
+        until = time.monotonic() + CHECKPOINT_RETRY_END_S
+        while group.life.checkpoint_retry is not None:
+            if (left := until - time.monotonic()) <= 0:
+                raise SessionInTransition("a checkpoint of the sandbox is still ending")
+            self.condition.wait(timeout=left)
 
     def wait_for_start_locked(
         self, group: _Group, *, retry_failed: bool = False, wait_until: float | None = None

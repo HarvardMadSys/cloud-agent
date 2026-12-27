@@ -90,6 +90,13 @@ def _envelope(error_type: str, message: str) -> dict[str, Any]:
             "in line and runs as its own turn on that choice.",
         ),
         (
+            lambda: as_http_exception(refusals.SendNowSkillMismatch()),
+            409,
+            "send_now_skill_mismatch",
+            "This message chose different skills than the running turn; it stays in line and "
+            "runs as its own turn with them.",
+        ),
+        (
             lambda: as_http_exception(refusals.SendNowHasAttachments()),
             409,
             "send_now_has_attachments",

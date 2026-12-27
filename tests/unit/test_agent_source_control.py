@@ -202,6 +202,16 @@ async def test_oauth_state_expiry_and_provider_tampering_fail_closed() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_returned_state_outside_ascii_is_an_invalid_state() -> None:
+    """The state comes back in an address, so it can hold any character."""
+    store = MemoryStore()
+    with pytest.raises(OAuthStateError):
+        await consume_oauth_state(
+            store, state="a-returned-state-\u00e9", user_id="user-a", provider="github"
+        )
+
+
+@pytest.mark.asyncio
 async def test_github_state_does_not_require_the_gitlab_encryption_key() -> None:
     """GitHub persists no token or verifier, so an unset cipher must not disable it."""
     store = MemoryStore()

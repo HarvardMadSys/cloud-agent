@@ -590,7 +590,9 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if group_state == "lost" and not lost:
                 # Its checkpoint is invalid, so the queued turns behind this one can never run.
-                await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
+                await fail_unrunnable_follow_ups(
+                    conn, thread_id=thread_id, cause="the sandbox could not be restored"
+                )
             if lost:
                 await conn.execute(
                     "UPDATE agent_attempts SET context_status = 'lost' "

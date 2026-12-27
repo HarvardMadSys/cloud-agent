@@ -13,9 +13,54 @@ if TYPE_CHECKING:
     from cloud_agent_host.bounded_output import HeldOutput
 
 
-def codex_error_text(message: str) -> str:
-    """Codex's error message without the address and request ids it appends to HTTP errors."""
-    return message.split(", url: ", 1)[0]
+#: What the owner reads when a request no longer fits the model. Codex's own words send them
+#: to a new thread, and the session has Codex shorten this one instead.
+_FULL = "The chat no longer fits the model's context window"
+SHORTENED_TEXT = f"{_FULL}. Codex has shortened it: send your message again."
+SHORTENING_STOPPED_TEXT = f"{_FULL}, and shortening it was stopped."
+SHORTENING_FAILED_TEXT = f"{_FULL}, and Codex could not shorten it: "
+#: And when it does not fit after that. Codex keeps up to 20,000 tokens of the owner's messages,
+#: which can be more than a small model takes.
+NO_ROOM_TEXT = (
+    f"{_FULL}, and shortening it was not enough. Send a shorter message, choose a model with a "
+    "larger context window, or start a new task."
+)
+
+
+def is_full_context(error: Any) -> bool:
+    """Whether a ``TurnError`` says that the thread no longer fits the model."""
+    return isinstance(error, dict) and error.get("codexErrorInfo") == "contextWindowExceeded"
+
+
+def read_history(printed: Any) -> dict[str, Any]:
+    """What :data:`HISTORY_SCRIPT` printed; empty when it failed."""
+    try:
+        found = load_guest_json(printed)
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def codex_error_text(error: dict[str, Any]) -> str:
+    """A ``TurnError``'s message, less the address and request ids Codex appends to HTTP errors."""
+    return str(error.get("message") or "").split(", url: ", 1)[0]
+
+
+def message_turns(turns: list[Any]) -> list[Any]:
+    """The turns of ``thread/read`` that ran a message, without those that shortened the thread.
+
+    One that was stopped is kept with no item, after the turn that found the thread full.
+    """
+    kept = []
+    full = False
+    for turn in turns:
+        fields = turn if isinstance(turn, dict) else {}
+        types = [item.get("type") for item in fields.get("items") or [] if isinstance(item, dict)]
+        shortened = "contextCompaction" in types or (full and not types)
+        if "userMessage" in types or not shortened:
+            kept.append(turn)
+        full = is_full_context(fields.get("error"))
+    return kept
 
 
 def codex_tool_output(item: dict[str, Any]) -> str:
@@ -90,21 +135,38 @@ _CALL_COUNTS = {
 _TOTAL_COUNTS = {**_CALL_COUNTS, "totalTokens": "total_tokens"}
 
 #: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread.
-#: A quoted word inside a message is escaped there, so the search passes over it.
-LAST_TOTAL_SCRIPT = r"""
+#: Also the model, if the last thing that happened was that Codex shortened the thread, or found
+#: it too long for that: a turn with no message of the owner's. A quoted word inside a message is
+#: escaped there, so the searches pass over it.
+HISTORY_SCRIPT = r"""
 import json, mmap, sys
 
+total = shortened_on = None
 with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text:
+
+    def payload_at(found):
+        start, end = text.rfind(b"\n", 0, found) + 1, text.find(b"\n", found)
+        return json.loads(text[start : end if end >= 0 else len(text)])["payload"]
+
     start = len(text)
     while (found := text.rfind(b'"token_count"', 0, start)) >= 0:
-        start, end = text.rfind(b"\n", 0, found) + 1, text.find(b"\n", found)
+        start = text.rfind(b"\n", 0, found) + 1
         try:
-            payload = json.loads(text[start : end if end >= 0 else len(text)])["payload"]
+            payload = payload_at(found)
             if payload["type"] == "token_count" and payload["info"]:
-                print(json.dumps(payload["info"]["total_token_usage"]))
+                total = payload["info"]["total_token_usage"]
                 break
         except (KeyError, RecursionError, TypeError, ValueError):
             continue
+    turn, model = text.rfind(b'"type":"task_started"'), text.rfind(b'"type":"turn_context"')
+    if turn >= 0 and model >= 0 and text.find(b'"type":"user_message"', turn) < 0:
+        full = text.find(b'"codex_error_info":"context_window_exceeded"', turn)
+        if text.find(b'"type":"compacted"', turn) >= 0 or full >= 0:
+            try:
+                shortened_on = payload_at(model)["model"]
+            except (KeyError, RecursionError, TypeError, ValueError):
+                pass
+print(json.dumps({"total": total, "shortened_on": shortened_on}))
 """
 
 
@@ -127,12 +189,8 @@ class CodexTurnUsage:
         #: The turn that first reported each thread's latest total, and that total, both as JSON.
         self._latest: dict[str, tuple[str, str]] = {}
 
-    def resumed(self, thread_id: str, printed: Any) -> None:
-        """Take the total ``thread_id`` had before this process, as the script printed it."""
-        try:
-            counts = load_guest_json(printed)
-        except (TypeError, ValueError):
-            return
+    def resumed(self, thread_id: str, counts: Any) -> None:
+        """Take the total ``thread_id`` had before this process, as its history has it."""
         if isinstance(counts, dict):
             total = {name: counts.get(stored) for name, stored in _TOTAL_COUNTS.items()}
             self._keep_latest(thread_id, json.dumps(None), _total(total))

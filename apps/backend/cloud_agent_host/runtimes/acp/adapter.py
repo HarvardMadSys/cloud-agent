@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cloud_agent_host.runtimes.acp.failures import antigravity_failure, grok_error
 from cloud_agent_shared.runtime_catalog import ANTIGRAVITY, GROK, MUSE
 from cloud_agent_shared.subscriptions import (
     ANTIGRAVITY_SUBSCRIPTION,
@@ -104,6 +105,14 @@ class AcpRuntime(AgentRuntime):
         """The agent's ACP process, running ``model``."""
         raise NotImplementedError
 
+    def read_error(self, error: Any) -> Any:
+        """The agent's JSON-RPC error, with the reason as its message."""
+        return error
+
+    def failure_notice(self, text: str) -> dict[str, Any] | None:
+        """The error that ``text``, the last piece of the answer, reports instead of an answer."""
+        return None
+
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``session/new``'s ``_meta`` carrying the platform's instructions, if the agent reads one.
 
@@ -118,6 +127,18 @@ class AcpRuntime(AgentRuntime):
         with what the failed turn did, and the next prompt goes on from there.
         """
         raise NotImplementedError
+
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """Whether an error answering a resume says that the agent's files hold no such session.
+
+        Any other refusal, such as files that cannot be read now, can pass. The chat is kept,
+        and its next message tries again.
+        """
+        raise NotImplementedError
+
+    def session_elsewhere(self, error: Mapping[str, Any]) -> bool:
+        """Whether an error answering a prompt says that only this process lacks the session."""
+        return False
 
 
 class GrokRuntime(AcpRuntime):
@@ -145,6 +166,10 @@ class GrokRuntime(AcpRuntime):
         """The stdio agent with every tool allowed."""
         return [self.binary, "agent", "--no-leader", "--always-approve", "--model", model, "stdio"]
 
+    def read_error(self, error: Any) -> Any:
+        """With the reason and a refused login from its data."""
+        return grok_error(error)
+
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``_meta.rules``, which Grok folds into the session's system prompt."""
         return {"rules": instructions}
@@ -155,6 +180,11 @@ class GrokRuntime(AcpRuntime):
         Only the error's text says so: a refused model request has the same codes.
         """
         return str(error.get("data") or "").startswith(self._SESSION_LOST)
+
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """The session's directory does not exist (1.0.92)."""
+        data = error.get("data")
+        return isinstance(data, dict) and data.get("code") == "FS_NOT_FOUND"
 
 
 class MuseRuntime(AcpRuntime):
@@ -169,6 +199,8 @@ class MuseRuntime(AcpRuntime):
     binary = "muse"
     definition = MUSE
     vendor = MUSE_SUBSCRIPTION
+    #: The writer's lease is held elsewhere, several logs match, or the session is not loaded.
+    _SESSION_ELSEWHERE = (-32021, -32022, -32024)
 
     def live_argv(self, model: str) -> list[str]:
         """The ACP mode, its own sandbox and questions off."""
@@ -188,6 +220,17 @@ class MuseRuntime(AcpRuntime):
         data = error.get("data")
         reason = data.get("reason") if isinstance(data, dict) else None
         return error.get("code") == -32020 or reason == "session_log_lost"
+
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """``sessionNotFound`` (1.4.25)."""
+        return error.get("code") == -32020
+
+    def session_elsewhere(self, error: Mapping[str, Any]) -> bool:
+        """Another process writes the session's log, or this one has not loaded it (1.4.25).
+
+        This process answers every later prompt the same way; a new one resumes the session.
+        """
+        return error.get("code") in self._SESSION_ELSEWHERE
 
 
 class AntigravityRuntime(AcpRuntime):
@@ -209,10 +252,18 @@ class AntigravityRuntime(AcpRuntime):
         """The ACP mode, which takes no model, with its tools allowed and its telemetry off."""
         return [self.binary, "acp", "--dangerously-skip-permissions", "--disable-telemetry"]
 
+    def failure_notice(self, text: str) -> dict[str, Any] | None:
+        """The notice Antigravity ends a failed turn with."""
+        return antigravity_failure(text)
+
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``_meta.antigravity.systemPrompt.append``."""
         return {"antigravity": {"systemPrompt": {"append": instructions}}}
 
     def session_lost(self, error: Mapping[str, Any]) -> bool:
         """``Session not found`` (1.5.25)."""
+        return error.get("code") == -32002
+
+    def session_gone(self, error: Mapping[str, Any]) -> bool:
+        """``Session not found``, which only ``session/load`` answers (1.5.25)."""
         return error.get("code") == -32002

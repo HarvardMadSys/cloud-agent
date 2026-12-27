@@ -29,7 +29,6 @@ from cloud_agent_host.container.sandbox import SandboxBackend, SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.github_relay_env import residency_github_launch
-from cloud_agent_host.kept_logins import nothing_was_kept
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
@@ -98,7 +97,6 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.kept_logins import KEPT_LOGIN_NEW
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
@@ -502,10 +500,7 @@ class _SharedLiveAttempt:
                     DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
                     with_reason("sandbox busy", owner_text(exc)),
                 ) from exc
-            # A container this restore made and then lost holds nothing the checkpoint does not.
-            self.context_invalid = (
-                self.has_context and self.restore is None and exc.status_code == 410
-            )
+            self.context_invalid = self._chat_is_gone(exc)
             raise
         self.lease = lease
         self.lease_token = str(lease["token"])
@@ -877,13 +872,9 @@ class _SharedLiveAttempt:
         lease leaves the login as it is for the next turn's end to give again;
         only the error's type is logged.
 
-        A new sign-in, sent with no base, is marked with its own SHA-256 before
-        it is sent. Marked only after, a mark that failed would leave it ``new``,
-        and its CLI's next refresh would be sent with no base too, which the
-        control plane stores even over a Forget made meanwhile. Marked first,
-        that refresh names this copy as its base, which a tombstone refuses. One
-        the control plane certainly did not take is marked ``new`` again; one
-        whose answer may have been lost keeps its mark.
+        A new sign-in is marked as sent before it is sent (``take_kept_login``) and keeps that
+        mark until the control plane says that it has it, so one whose upload failed is given
+        again as new.
         """
         job = self.job
         if job.kept_login is None or not job.kept_login.keeping:
@@ -892,26 +883,14 @@ class _SharedLiveAttempt:
             copy = supervisor.capture_kept_login(job.thread_id, token=token)
             if not copy.get("changed"):
                 return
-            digest, base = str(copy["digest"]), copy.get("base")
-            if base is None:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
-            try:
-                kept = self.control.keep_subscription_login(
-                    runtime=job.kept_login.runtime,
-                    content=str(copy["content"]),
-                    base_digest=base,
-                )
-            except Exception as exc:
-                if base is None and nothing_was_kept(exc):
-                    with contextlib.suppress(Exception):
-                        supervisor.mark_kept_login(
-                            job.thread_id, token=token, digest=KEPT_LOGIN_NEW
-                        )
-                raise
-            if kept and base is not None:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=digest)
-            elif not kept and base is None:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=KEPT_LOGIN_NEW)
+            kept = self.control.keep_subscription_login(
+                runtime=job.kept_login.runtime,
+                content=str(copy["content"]),
+                base_digest=copy.get("base"),
+                signed_in_at=copy.get("signed_in_at"),
+            )
+            if kept:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
             logger.info(
                 "chat sign-in given to the control plane",
                 extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},
@@ -944,16 +923,21 @@ class _SharedLiveAttempt:
             mcp_server_ids=tuple(job.mcp_bindings),
             # The probe carries no credential: a live process holds its
             # residency's, which serves this turn too, and this turn's own token
-            # dies with the attempt. Only ``_open_resident`` gives one, and the
-            # kept sign-in.
+            # dies with the attempt. Only ``_open_resident`` gives one.
             mcp_base_url=self.mcp_url if job.mcp_bindings else "",
             mcp_credential="",
             sandbox_mcp_servers=job.sandbox_mcp_servers if job.mcp_bindings else (),
             slot_id=self._slot_id(),
             residency_generation=int(self.running.get("residency_generation") or 0),
-            kept_login=None,
+            # A process that runs on an older one is not lent.
+            kept_login=job.kept_login,
             **model_connection_launch(job),
         )
+
+    def _chat_is_gone(self, exc: SandboxManagerError) -> bool:
+        """Whether a refusal says that the chat's container or native session no longer exists."""
+        # A container this restore made and then lost holds nothing the checkpoint does not.
+        return self.has_context and self.restore is None and exc.status_code == 410
 
     def _open_resident(
         self, launch: ResidentLaunch, *, signed_in_here: bool = False
@@ -1007,6 +991,7 @@ class _SharedLiveAttempt:
             )
         except SandboxManagerError as exc:
             report_refused_start_models(self.control, job, exc)
+            self.context_invalid = self._chat_is_gone(exc)
             raise
         return launch, resident_descriptor, resident_call
 
@@ -1133,7 +1118,7 @@ class _SharedLiveAttempt:
 
     def _end_unsettled_turn(self, outcome: _TurnOutcome) -> int | None:
         """End a turn the sandbox manager did not settle; ``None`` for one it did."""
-        if outcome.settled_stop:
+        if outcome.settled_stop or outcome.settled_timeout:
             return None
         if outcome.exit_code == 130:
             self.failure_detail = "cancelled by owner after shared-session admission"
@@ -1195,6 +1180,15 @@ class _SharedLiveAttempt:
         if outcome.settled_stop:
             self._finish_decided("cancelled", "cancelled by owner", self.base_sha)
             return 0
+        if outcome.settled_timeout:
+            limit = host_setting("agent_timeout_s", self.settings)
+            self._finish_decided(
+                "failed",
+                f"shared Agent CLI turn exceeded its execution timeout of {limit:.0f} seconds; "
+                "send a message to continue",
+                self.base_sha,
+            )
+            return 1
         if outcome.settled_failure:
             # After the settlements, so later retries and historical forks keep
             # matching the CLI transcript.

@@ -5,7 +5,9 @@ const REGISTRY = 'https://open-vsx.org/vscode';
 /** Stands in for Open VSX, with one extension: `acme.probe`, whose code is `code`. */
 export async function serveRegistry(page: Page, code: string) {
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const assets = `${REGISTRY}/asset/acme/probe/1.0.0`;
   const files = `${REGISTRY}/unpkg/acme/probe/1.0.0/extension`;
+  const MANIFEST = 'Microsoft.VisualStudio.Code.Manifest';
   const manifest = {
     name: 'probe',
     publisher: 'acme',
@@ -29,11 +31,9 @@ export async function serveRegistry(page: Page, code: string) {
       {
         version: '1.0.0',
         lastUpdated: '2026-12-01T00:00:00Z',
-        assetUri: files,
-        fallbackAssetUri: files,
-        files: [
-          { assetType: 'Microsoft.VisualStudio.Code.Manifest', source: `${files}/package.json` },
-        ],
+        assetUri: assets,
+        fallbackAssetUri: assets,
+        files: [{ assetType: MANIFEST, source: `${assets}/${MANIFEST}` }],
         properties: [{ key: 'Microsoft.VisualStudio.Code.Engine', value: '^1.90.0' }],
       },
     ],
@@ -60,7 +60,9 @@ export async function serveRegistry(page: Page, code: string) {
     if (address === `${REGISTRY}/gallery/extensionquery`) {
       return route.fulfill({ headers, json: answer });
     }
-    if (address === `${files}/package.json`) return route.fulfill({ headers, json: manifest });
+    if ([`${assets}/${MANIFEST}`, `${files}/package.json`].includes(address)) {
+      return route.fulfill({ headers, json: manifest });
+    }
     if (address === `${files}/web.js`) {
       return route.fulfill({ headers, contentType: 'text/javascript', body: code });
     }

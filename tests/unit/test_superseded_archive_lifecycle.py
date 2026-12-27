@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import threading
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -45,6 +46,9 @@ from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePo
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+
+if TYPE_CHECKING:
+    from cloud_agent_host.archive.running_retry import RunningRetry
 
 _TOKEN = "host-secret"
 _HOST = "runner-a"
@@ -168,6 +172,8 @@ class _BucketUploader(_Uploader):
     def __init__(self, config: SandboxArchivePolicy, bucket: _Bucket) -> None:
         super().__init__(config)
         self.bucket = bucket
+        #: The checkpoint retry these uploads are for, which may be told to stop.
+        self.retry: RunningRetry | None = None
 
     def upload(self, **kwargs: Any) -> SandboxArchiveReceipt:
         receipt = super().upload(**kwargs)
@@ -179,6 +185,11 @@ class _BucketUploader(_Uploader):
         )
         self.bucket.objects[key] = self.calls[-1]["payload"]
         return replace(receipt, key=key)
+
+    def giving_way(self, retry: RunningRetry) -> _BucketUploader:
+        uploader = copy.copy(self)
+        uploader.retry = retry
+        return uploader
 
     def upload_checkpoint(self, **kwargs: Any) -> SandboxArchiveReceipt:
         body = kwargs["body"].read()
@@ -211,9 +222,13 @@ class _Host:
     now: list[float]
 
     def drain_recovery(self) -> None:
-        """Wait for the recoveries listings queued; later listings queue again."""
+        """Wait for the recoveries listings queued, and take the checkpoints that are due.
+
+        Later listings queue again.
+        """
         self.supervisor._recovery.quiesce()
         self.supervisor._recovery.start()
+        self.supervisor._checkpoints.run_due()
 
     def close(self) -> None:
         self.supervisor.close()
@@ -239,6 +254,7 @@ def _host(
         popen=image_docker.popen,
     )
     manager = cast("ChatSandboxManager", docker)
+    now = [1_000.0]
 
     def service(config: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
@@ -252,10 +268,13 @@ def _host(
         )
 
     controller = SandboxArchiveController(
-        manager, namespace=_NAMESPACE, service_factory=service, checkpoint_capture=capture
+        manager,
+        namespace=_NAMESPACE,
+        service_factory=service,
+        checkpoint_capture=capture,
+        clock=lambda: now[0],
     )
     controller.start()
-    now = [1_000.0]
     supervisor = SharedChatSessionSupervisor(
         manager,
         transport_factory=transport_factory,

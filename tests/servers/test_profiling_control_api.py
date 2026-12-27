@@ -733,6 +733,10 @@ class _IdleSupervisor:
         """Start nothing."""
         return None
 
+    def refuse_waiting_stops(self) -> None:
+        """No stop waits here."""
+        return None
+
     def close(self) -> None:
         """Close nothing."""
         return None

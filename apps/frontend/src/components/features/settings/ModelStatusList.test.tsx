@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { ModelStatusList } from './ModelStatusList';
 import { readyModel } from '@/test/modelConnections';
 
@@ -69,6 +70,7 @@ describe('ModelStatusList', () => {
   });
 
   it('says it in the chosen language', async () => {
+    await loadDictionary('zh-CN');
     renderList([claudeCodeOnly], 'zh-CN');
 
     expect(

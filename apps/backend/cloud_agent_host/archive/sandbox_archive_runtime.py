@@ -20,7 +20,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.archive.checkpoint_retries import MAX_CHECKPOINT_RECOVERIES
 from cloud_agent_host.archive.final_space_waits import FinalSpaceWaits
+from cloud_agent_host.archive.owed_checkpoints import CheckpointedRun, OwedCheckpoints
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveReceipt,
     SandboxArchiveS3Uploader,
@@ -31,6 +33,7 @@ from cloud_agent_host.archive.sandbox_archives import (
     DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
     ArchiveBuildTooSlow,
     ArchiveNoSpace,
+    CaptureSlotTimeout,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
     carried_by_checkpoint,
@@ -53,8 +56,6 @@ logger = logging.getLogger(__name__)
 _COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
 # How many times a final whose build ran out of time is built before it counts as too large.
 MAX_SLOW_FINAL_BUILDS = 3
-# How many managers begin a checkpoint that an earlier one was killed during or left to them.
-MAX_CHECKPOINT_RECOVERIES = 2
 _FINAL_MARKER_KEYS = frozenset(
     {
         "container_id",
@@ -72,11 +73,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_s3 import S3ArchiveClient
+    from cloud_agent_host.archive.sandbox_checkpoint_store import OwedCheckpoint
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
-        SandboxCheckpointStore,
     )
     from cloud_agent_host.archive.sandbox_initial_uploads import SpooledInitialUpload
     from cloud_agent_host.container.chat_sandbox import (
@@ -88,7 +90,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
     from cloud_agent_shared.sandbox_incidents import UnarchivedKind
-    from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
 
 #: One stopped container's lifecycle: sandbox id, generation and container id.
@@ -103,14 +104,6 @@ class _ServiceSlot:
     service: SandboxArchiveService
     active: int = 0
     pins: set[_LifecycleKey] = field(default_factory=set)
-
-
-@dataclass(frozen=True)
-class _CheckpointedRun:
-    """What a checkpoint records of the run its stop ended."""
-
-    members: Sequence[SharedMemberManifest | SandboxCheckpointMember]
-    start_seq: int | None
 
 
 @dataclass(frozen=True)
@@ -305,6 +298,11 @@ class SandboxArchiveController:
         self._checkpoint_capture = checkpoint_capture
         self._on_unarchived = on_unarchived
         self._space_waits = FinalSpaceWaits(free_bytes=free_scratch_bytes, clock=clock)
+        self._owed = (
+            None
+            if checkpoint_capture is None
+            else OwedCheckpoints(checkpoint_capture.store, clock=clock)
+        )
         # A first prompt waits only for its initial bundle to be durable here; a worker uploads it
         # after. Without a directory every capture stores its bundle before it returns.
         self._initial_uploads: InitialUploadSpool | None = None
@@ -333,7 +331,6 @@ class SandboxArchiveController:
         self._final_receipts: dict[_LifecycleKey, SandboxArchiveReceipt] = {}
         self._started = False
         self._closed = False
-        self._leaves_checkpoints = False
 
     def _new_service(self, policy: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
@@ -422,7 +419,8 @@ class SandboxArchiveController:
         Its records say what is owed. A stop without such a record still gets its checkpoint here,
         and one that has begun is finished.
         """
-        self._leaves_checkpoints = True
+        if self._owed is not None:
+            self._owed.leave()
 
     def close(self) -> None:
         """Stop policy changes after lifecycle callers have drained.
@@ -671,6 +669,10 @@ class SandboxArchiveController:
 
     def complete_start(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Clear the start fail-stop fence once the container is safely running."""
+        # The checkpoint of the run before can no longer be taken, and its record is not of this run.
+        # The next stop records its own.
+        if self._owed is not None:
+            self._owed.forget_due(spec.sandbox_id)
         # First, because closing a retired service is best effort: after the durable delete it could
         # turn this committed transition back into a start failure.
         self._release_final_pin(_lifecycle_key(spec, inspection))
@@ -715,8 +717,8 @@ class SandboxArchiveController:
             marker.encode(),
             expected_container_id=inspection.container_id,
         )
-        if self._checkpoint_capture is not None:
-            self._checkpoint_capture.store.settle(spec.sandbox_id)
+        if self._owed is not None:
+            self._owed.settle(spec.sandbox_id)
         if too_large is not None:
             self._report_too_large(spec, inspection.container_id, policy)
         logger.warning(
@@ -865,15 +867,19 @@ class SandboxArchiveController:
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None = None,
+        checkpoint_later: bool = False,
     ) -> None:
         """Archive a clean stop, pinning failed retries to their original service.
 
         A stop too large to archive is recorded as skipped, which completes it.
         ``start_seq`` labels the run the stop ended; its checkpoint records it. After a restart it
-        is ``None``, and the record of an owed checkpoint supplies it.
+        is ``None``, and the record of an owed checkpoint supplies it. ``checkpoint_later`` leaves
+        the checkpoint to :meth:`retry_checkpoint`, which holds nobody up.
         """
         with self._space_waits.building(inspection.container_id):
-            self._queue_final(spec, inspection, members, start_seq)
+            self._queue_final(
+                spec, inspection, members, start_seq, checkpoint_later=checkpoint_later
+            )
 
     def _queue_final(
         self,
@@ -881,19 +887,20 @@ class SandboxArchiveController:
         inspection: ChatSandboxInspection,
         members: tuple[SharedMemberManifest, ...],
         start_seq: int | None,
+        *,
+        checkpoint_later: bool,
     ) -> None:
         key = _lifecycle_key(spec, inspection)
         slot = self._acquire_final_slot(spec, inspection, key)
         if slot is None:
-            self._resume_checkpoint(spec, inspection)
+            if self._owed is not None:
+                self._owed.leave_to_retry(spec, inspection)
             return
-        run: _CheckpointedRun | None = None
+        run: CheckpointedRun | None = None
         succeeded = False
         try:
-            if slot.policy.checkpoints_enabled and self._checkpoint_capture is not None:
-                run = self._owe_checkpoint(
-                    self._checkpoint_capture.store, spec, inspection, members, start_seq
-                )
+            if slot.policy.checkpoints_enabled and self._owed is not None:
+                run = self._owed.stopping(spec, inspection, members, start_seq)
             with self._condition:
                 receipt = self._final_receipts.get(key)
             if receipt is None:
@@ -930,8 +937,12 @@ class SandboxArchiveController:
                 uploaded_marker.encode(),
                 expected_container_id=inspection.container_id,
             )
-            if run is not None and not self._left_to_next_manager(spec, inspection, run):
-                self._capture_checkpoint(slot, spec, inspection, run)
+            if (
+                run is not None
+                and self._owed is not None
+                and not self._owed.leave_to_retry(spec, inspection, run, wanted=checkpoint_later)
+            ):
+                self._capture_checkpoint(self._owed, slot, spec, inspection, run)
             succeeded = True
         finally:
             with self._condition:
@@ -999,109 +1010,84 @@ class SandboxArchiveController:
                 "archive_too_large", spec.sandbox_id, container_id, policy.max_archive_bytes
             )
 
-    @staticmethod
-    def _owe_checkpoint(
-        store: SandboxCheckpointStore,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
-        start_seq: int | None,
-    ) -> _CheckpointedRun:
-        """Record the checkpoint of this stop, in case it was not recorded before the stop.
+    def checkpoints_due(self) -> list[str]:
+        """The sandboxes whose owed checkpoint :meth:`retry_checkpoint` is to take now."""
+        return [] if self._owed is None else self._owed.due()
 
-        Without a start fence this may be the retry of a manager that took over, and the record of
-        the one before it says which run this was.
+    def checkpoint_not_begun(
+        self, spec: ChatSandboxSpec, container_id: str, error_type: str
+    ) -> None:
+        """Have a due checkpoint that could not be begun tried again later, or give it up."""
+        if self._owed is not None:
+            self._owed.not_begun(spec, container_id, error_type)
+
+    def retry_checkpoint(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
+    ) -> None:
+        """Take the checkpoint a completed stop still owes: its manager ended, or a fault passed.
+
+        One begun ``MAX_CHECKPOINT_RECOVERIES`` more times and not stored is given up. One that
+        gave way does not count as begun.
         """
-        if start_seq is None:
-            owed = store.owed(spec, inspection)
-            if owed is not None:
-                return _CheckpointedRun(owed.members, owed.start_seq)
-        else:
-            store.owe(spec, inspection, members, start_seq=start_seq)
-        return _CheckpointedRun(members, start_seq)
-
-    def _left_to_next_manager(
-        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, run: _CheckpointedRun
-    ) -> bool:
-        """Whether this manager ends and the next one finds this checkpoint in its record."""
-        if not self._leaves_checkpoints or self._checkpoint_capture is None:
-            return False
-        # Read back: a record that could not be written leaves the next manager nothing.
-        owed = self._checkpoint_capture.store.owed(spec, inspection)
-        if owed is None or owed.start_seq != run.start_seq:
-            return False
-        _log_checkpoint_left(spec)
-        return True
-
-    def _resume_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Take the checkpoint of a completed stop whose manager ended before it was stored.
-
-        One that ``MAX_CHECKPOINT_RECOVERIES`` more managers began and did not finish is given up.
-        One that this manager leaves in its turn does not count as begun.
-        """
-        capture = self._checkpoint_capture
-        owed = None if capture is None else capture.store.owed(spec, inspection)
-        if capture is None or owed is None:
+        if self._owed is None:
+            return
+        owed = self._owed.of(spec, inspection)
+        if owed is None:
+            self._owed.forget_due(spec.sandbox_id)
             return
         marker = self._existing_final_marker(spec, inspection, stopped=True)
         if (
             marker is None
             or marker.state != "uploaded"
-            or capture.receipt_start_seq(spec, inspection) == owed.start_seq
+            or self._receipt_start_seq(spec, inspection) == owed.start_seq
         ):
-            capture.store.settle(spec.sandbox_id)
+            self._owed.settle(spec.sandbox_id, owed)
             return
         if owed.recoveries >= MAX_CHECKPOINT_RECOVERIES:
-            _log_checkpoint_failed(spec, "ManagerKilled")
-            capture.store.settle(spec.sandbox_id)
+            self._owed.give_up(spec, "ManagerKilled", owed)
             return
-        if self._leaves_checkpoints:
-            _log_checkpoint_left(spec)
-            return
-        if not capture.store.owe(
-            spec,
-            inspection,
-            owed.members,
-            start_seq=owed.start_seq,
-            recoveries=owed.recoveries + 1,
-        ):
-            return
-        logger.info(
-            "taking the sandbox checkpoint an earlier sandbox manager owed",
-            extra={
-                "event": "sandbox_checkpoint_resumed",
-                "sandbox_id": spec.sandbox_id,
-                "generation": spec.generation,
-            },
-        )
         with self._condition:
             self._require_running_locked()
             slot = self._slot_for_policy_locked(marker.policy)
             slot.active += 1
         try:
-            self._capture_checkpoint(
-                slot, spec, inspection, _CheckpointedRun(owed.members, owed.start_seq)
-            )
+            begun = self._owed.begin(spec, inspection, owed)
+            if begun is None:
+                return
+            run = CheckpointedRun(begun.members, begun.start_seq)
+            if not self._capture_checkpoint(
+                self._owed, slot, spec, inspection, run, retry=retry, begun=begun
+            ):
+                self._owed.put_back(spec, inspection, begun, owed)
         finally:
             self._release(slot)
 
+    @staticmethod
     def _capture_checkpoint(
-        self,
+        debts: OwedCheckpoints,
         slot: _ServiceSlot,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
-        run: _CheckpointedRun,
-    ) -> None:
+        run: CheckpointedRun,
+        *,
+        retry: RunningRetry | None = None,
+        begun: OwedCheckpoint | None = None,
+    ) -> bool:
         """Checkpoint a clean stop whose final archive is already durable.
 
         Only an optimisation for moving the chat later: a failure is logged and the stop completes.
+        After a fault that passes, the checkpoint stays owed and a retry takes it. ``begun`` is the
+        record of the ``retry`` that takes it now. ``False`` when that one gave way: it was abandoned,
+        or another capture had the host's slot.
         """
         try:
             receipt = slot.service.capture_checkpoint(
-                spec, inspection, run.members, start_seq=run.start_seq
+                spec, inspection, run.members, start_seq=run.start_seq, retry=retry
             )
         except Exception as exc:
-            _log_checkpoint_failed(spec, safe_archive_error_type(exc))
+            if retry is not None and (retry.abandoned or isinstance(exc, CaptureSlotTimeout)):
+                return False
+            debts.failed(spec, inspection, run, exc, begun)
         else:
             logger.info(
                 "sandbox checkpoint stored",
@@ -1114,25 +1100,30 @@ class SandboxArchiveController:
                     "durations_ms": receipt.durations_ms,
                 },
             )
-        assert self._checkpoint_capture is not None
-        self._checkpoint_capture.store.settle(spec.sandbox_id)
+            debts.settle(spec.sandbox_id, begun)
+        return True
+
+    def _receipt_start_seq(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
+    ) -> int | None:
+        capture = self._checkpoint_capture
+        return None if capture is None else capture.receipt_start_seq(spec, inspection)
 
     def checkpoint_start_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
         """The start fence of this exact container's last run that has or owes a checkpoint."""
-        capture = self._checkpoint_capture
-        if capture is None:
-            return None
-        owed = capture.store.owed(spec, inspection)
-        if owed is not None:
-            return owed.start_seq
-        return capture.receipt_start_seq(spec, inspection)
+        owed = None if self._owed is None else self._owed.of(spec, inspection)
+        return self._receipt_start_seq(spec, inspection) if owed is None else owed.start_seq
 
-    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Whether a manager recorded this container's checkpoint and did not get to its end."""
-        capture = self._checkpoint_capture
-        return capture is not None and capture.store.owed(spec, inspection) is not None
+    def owes_only_checkpoint(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
+    ) -> bool:
+        """Whether a stopped container's final archive is stored, and its checkpoint is not yet."""
+        if self._owed is None or inspection.running or self._owed.of(spec, inspection) is None:
+            return False
+        marker = self._existing_final_marker(spec, inspection, stopped=True)
+        return marker is not None and marker.state in _COMPLETED_FINAL_STATES
 
     def forget_sandbox(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Drop what this host kept to upload for a sandbox whose container it removed.
@@ -1140,8 +1131,8 @@ class SandboxArchiveController:
         ``before`` limits this to generations older than the one that replaces them. The control
         plane signs no upload for a sandbox this host does not hold, so no retry could store it.
         """
-        if self._checkpoint_capture is not None:
-            self._checkpoint_capture.store.settle(sandbox_id)
+        if self._owed is not None:
+            self._owed.settle(sandbox_id)
         spool = self._initial_uploads
         if spool is None:
             return
@@ -1369,29 +1360,6 @@ def _too_large_fields(policy: SandboxArchivePolicy, error: SandboxError) -> dict
         "detail": str(error),
         "max_archive_bytes": policy.max_archive_bytes,
     }
-
-
-def _log_checkpoint_left(spec: ChatSandboxSpec) -> None:
-    logger.info(
-        "sandbox checkpoint left to the next sandbox manager",
-        extra={
-            "event": "sandbox_checkpoint_left",
-            "sandbox_id": spec.sandbox_id,
-            "generation": spec.generation,
-        },
-    )
-
-
-def _log_checkpoint_failed(spec: ChatSandboxSpec, error_type: str) -> None:
-    logger.warning(
-        "sandbox checkpoint failed; the clean stop still completes",
-        extra={
-            "event": "sandbox_checkpoint_failed",
-            "sandbox_id": spec.sandbox_id,
-            "generation": spec.generation,
-            "error_type": error_type,
-        },
-    )
 
 
 def _lifecycle_key(spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> _LifecycleKey:

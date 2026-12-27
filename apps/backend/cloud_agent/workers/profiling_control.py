@@ -11,6 +11,7 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.operation_profiling import (
     MODE_ADMIN,
@@ -49,6 +50,7 @@ class ProfilingPolicyWorker:
 
     async def run(self) -> None:
         """Refresh the local snapshot until cancelled."""
+        succeeded = pass_recorder()
         if profile_mode() != MODE_ADMIN:
             # In the other modes the process's own configuration decides, and
             # publishing would replace it.
@@ -61,9 +63,13 @@ class ProfilingPolicyWorker:
             )
             while True:
                 await asyncio.sleep(IDLE_INTERVAL_S)
+                succeeded()
         try:
             while True:
-                await self._wait(await self._refresh_once())
+                interval = await self._refresh_once()
+                if interval != ERROR_INTERVAL_S:
+                    succeeded()
+                await self._wait(interval)
         except asyncio.CancelledError:
             logger.info(
                 "operation profiling control loop stopped",

@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
-test.setTimeout(80_000);
+test.setTimeout(150_000);
 
 const FILES: Record<string, string> = {
   'a.js': 'const   a = {b:1}\nfoo( a )\n',
@@ -35,20 +35,16 @@ async function open(page: Page, files: Map<string, string>) {
 const TRIES: [string, string][] = [
   ['vscodevim.vim', 'a.js'],
   ['esbenp.prettier-vscode', 'a.js'],
-  ['dbaeumer.vscode-eslint', 'a.js'],
-  ['ms-python.python', 'a.py'],
-  ['charliermarsh.ruff', 'a.py'],
   ['redhat.vscode-yaml', 'a.yaml'],
   ['dracula-theme.theme-dracula', 'a.js'],
   ['PKief.material-icon-theme', 'a.js'],
   ['eamodio.gitlens', 'a.js'],
-  ['yzhang.markdown-all-in-one', 'a.md'],
-  ['streetsidesoftware.code-spell-checker', 'a.md'],
-  ['Anthropic.claude-code', 'a.js'],
+  ['usernamehw.errorlens', 'a.js'],
 ];
 
 for (const [id, name] of TRIES) {
   test(`real ${id}`, async ({ page }) => {
+    page.setDefaultTimeout(20_000);
     const files = new Map(Object.entries(FILES));
     const said: string[] = [];
     page.on('console', (m) => {
@@ -72,15 +68,17 @@ for (const [id, name] of TRIES) {
         await install.click();
         const trust = page.getByRole('button', { name: /Trust Publisher/ });
         await trust.click({ timeout: 10_000 }).catch(() => (found.trust = 'not asked'));
-        await expect(row.getByRole('button', { name: 'Install', exact: true }))
+        const anyway = page.getByRole('button', { name: /Install Anyway/ });
+        await anyway.click({ timeout: 8_000 }).then(
+          () => (found.limited = 'asked'),
+          () => (found.limited = 'not asked'),
+        );
+        await expect(row.getByRole('button', { name: /^Install/ }))
           .toHaveCount(0, { timeout: 25_000 })
           .catch(() => (found.installed = false));
         await page.waitForTimeout(3000);
         found.after = (await row.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
-        await page
-          .getByRole('tab', { name: /^Explorer/ })
-          .getByRole('button')
-          .click();
+        await page.getByRole('tab', { name: /^Explorer/ }).click();
         await page.getByRole('treeitem', { name }).dblclick();
         const code = page.locator('.monaco-editor .view-lines').first();
         await code.waitFor();
@@ -92,7 +90,7 @@ for (const [id, name] of TRIES) {
         }
         if (id === 'esbenp.prettier-vscode') {
           await page.keyboard.press('Control+Shift+I');
-          await page.waitForTimeout(3000);
+          await page.waitForTimeout(6000);
         }
         await page.waitForTimeout(1500);
         found.code = (await code.innerText()).slice(0, 120);

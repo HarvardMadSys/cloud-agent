@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.mcp.net_policy import protected_policy
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
@@ -240,6 +241,7 @@ async def monitor_queue(
     previous = ""
     observed = ""
     last_sent = 0.0
+    succeeded = pass_recorder()
     _report_unconfigured_execution()
     while True:
         await asyncio.sleep(
@@ -251,6 +253,7 @@ async def monitor_queue(
         try:
             snapshot = {**await _queue_health(store), **execution_configuration()}
             event = queue_alarm(snapshot)
+            succeeded()
         except Exception:
             event = "queue_health_unavailable"
         if event != observed:

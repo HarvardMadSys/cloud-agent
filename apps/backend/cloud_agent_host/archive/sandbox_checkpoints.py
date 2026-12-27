@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
@@ -89,6 +90,10 @@ DEFAULT_CONTAINERD_CONTENT_DIR: Final = "/var/lib/hybridinference/containerd-con
 CHECKPOINT_IMAGE_REPOSITORY: Final = "freeinference-checkpoint"
 _COMMIT_TIMEOUT_S: Final = 600.0
 _COMMIT_WATCH_INTERVAL_S: Final = 0.25
+#: How often a count or an export's reader looks whether its retry was told to stop.
+_GIVE_WAY_POLL_S: Final = 0.25
+#: How long an image is looked for whose commit was given up. The daemon may finish it that late.
+_LATE_IMAGE_S: Final = 3_600.0
 _SIZE_TIMEOUT_S: Final = 300.0
 _IMAGE_REMOVE_TIMEOUT_S: Final = 120.0
 _IMAGE_LIST_TIMEOUT_S: Final = 30.0
@@ -144,26 +149,41 @@ class ContainerdContentStore:
 class _Watchdog:
     """Kill a child process if the deadline passes while its output is read.
 
-    Reading ``docker image save`` blocks, and killing the process ends the read with EOF.
+    Reading ``docker image save`` blocks, and killing the process ends the read with EOF. A
+    ``retry`` that is told to stop has it killed as well.
     """
 
-    def __init__(self, process: subprocess.Popen[bytes], seconds: float) -> None:
+    def __init__(
+        self, process: subprocess.Popen[bytes], seconds: float, retry: RunningRetry | None
+    ) -> None:
         self.fired = threading.Event()
         self._process = process
-        self._timer = threading.Timer(seconds, self._fire)
-        self._timer.daemon = True
+        self._seconds = seconds
+        self._retry = retry
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
 
-    def _fire(self) -> None:
+    def _watch(self) -> None:
+        until = time.monotonic() + self._seconds
+        while (left := until - time.monotonic()) > 0:
+            if self._retry is not None and self._retry.abandoned:
+                break
+            if self._done.wait(left if self._retry is None else min(left, _GIVE_WAY_POLL_S)):
+                return
         self.fired.set()
         with contextlib.suppress(OSError):
             self._process.kill()
 
     def __enter__(self) -> _Watchdog:
-        self._timer.start()
+        self._thread.start()
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self._timer.cancel()
+        self._done.set()
+
+
+def _go_on() -> None:
+    """What a stop's own checkpoint asks between two steps: nothing makes it give way."""
 
 
 def _require_room(needed: int = 1, *, directory: Path | None = None) -> None:
@@ -204,6 +224,8 @@ class SandboxCheckpointCapture:
         self._now = now
         self._base_layers: dict[str, frozenset[str]] = {}
         self._base_lock = threading.Lock()
+        #: The images of the commits that were given up, and until when each is looked for.
+        self._late_images: dict[str, float] = {}
 
     def receipt_start_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
@@ -228,10 +250,12 @@ class SandboxCheckpointCapture:
         max_bytes: int,
         deadline: float,
         start_seq: int | None = None,
+        retry: RunningRetry | None = None,
     ) -> SandboxCheckpointReceipt:
         """Checkpoint one exact stopped container and remember its receipt.
 
-        ``start_seq`` is the start fence of the run the stop ended.
+        ``start_seq`` is the start fence of the run the stop ended. The container may start while a
+        ``retry`` runs, which is then told to stop: a commit that had not ended by then is discarded.
         """
         if inspection.running:
             raise SandboxCheckpointError("refusing to checkpoint a running sandbox")
@@ -258,6 +282,7 @@ class SandboxCheckpointCapture:
             deadline=deadline,
             durations=durations,
             keep_image=False,
+            retry=retry,
         )
         if uploaded.version_id is None:
             # A restore is signed a read of exactly the committed version.
@@ -345,28 +370,35 @@ class SandboxCheckpointCapture:
         deadline: float,
         durations: dict[str, int],
         keep_image: bool,
+        retry: RunningRetry | None = None,
     ) -> tuple[SandboxArchiveReceipt, CheckpointArchive]:
         """Commit a stopped container as ``reference`` and upload its new layers.
 
         The committed image is removed once uploaded unless ``keep_image``, and whenever the export
         or upload fails.
         """
+        going_on = _go_on if retry is None else retry.require
+        self._remove_late_images()
         started = self._clock()
         largest = RAW_BYTES_PER_ARCHIVE_BYTE * max_bytes
         # The commit writes out every file at its full length, which is what overlay2 counts. Its
         # daemon also finishes a commit whose client is gone, so the files must fit beforehand.
         container = ["container", "inspect", "--size", "--format", "{{.SizeRw}}", container_id]
-        _require_room(self._own_bytes(container, largest, deadline))
+        _require_room(self._own_bytes(container, largest, deadline, going_on))
+        committed: bool | None = None
         try:
-            committed = self._commit(container_id, reference, deadline)
+            committed = self._commit(container_id, reference, deadline, going_on)
+            # The container may have started before the commit ended.
+            going_on()
             if committed:
                 # containerd's store counted only the blocks in use until the files were written.
                 layers = ["image", "history", "--human=false", "--format", "{{.Size}}", reference]
-                self._own_bytes(layers, largest, deadline)
+                self._own_bytes(layers, largest, deadline, going_on)
         except BaseException:
             # A timeout kills only the client: the daemon may still finish the commit and tag the
             # image, which nothing else would remove.
-            self._remove_image(reference)
+            if not self._remove_image(reference) and committed is None:
+                self._late_images[reference] = self._clock() + _LATE_IMAGE_S
             raise
         if not committed:
             raise SandboxCheckpointError("sandbox checkpoint commit failed")
@@ -379,16 +411,15 @@ class SandboxCheckpointCapture:
                     limits=(),
                     what="a checkpoint",
                     source="export",
-                    # The host's state can be on another disk than Docker's data.
-                    check=partial(_require_room, directory=self._spool_dir),
+                    check=partial(self._room_to_go_on, going_on),
                 )
                 archive = self._export_from_content(
                     reference, base_image, sink, max_bytes, deadline, durations
                 )
                 if archive is None:
-                    base_layers = self._base_image_layers(base_image, deadline, durations)
+                    base_layers = self._base_image_layers(base_image, deadline, durations, retry)
                     started = self._clock()
-                    archive = self._export(reference, sink, base_layers, max_bytes, deadline)
+                    archive = self._export(reference, sink, base_layers, max_bytes, deadline, retry)
                     durations["export"] = self._elapsed_ms(started)
                 size = spool.tell()
                 spool.seek(0)
@@ -402,26 +433,38 @@ class SandboxCheckpointCapture:
             self._remove_image(reference)
         return uploaded, archive
 
-    def _own_bytes(self, command: list[str], limit: int, deadline: float) -> int:
+    def _own_bytes(
+        self, command: list[str], limit: int, deadline: float, going_on: Callable[[], None]
+    ) -> int:
         """What a sandbox holds besides its image, refused above ``limit``.
 
-        It is the first line that the Docker ``command`` prints.
+        It is the first line that the Docker ``command`` prints. Docker may count for minutes.
         """
-        counted = self._run(
-            [self._docker, *command],
-            capture_output=True,
-            text=True,
-            timeout=min(_SIZE_TIMEOUT_S, self._remaining(deadline)),
-            check=False,
+        until = self._clock() + min(_SIZE_TIMEOUT_S, self._remaining(deadline))
+        process = self._popen(
+            [self._docker, *command], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
-        size = counted.stdout.partition("\n")[0]
+        try:
+            while True:
+                try:
+                    printed, _ = process.communicate(timeout=_GIVE_WAY_POLL_S)
+                    break
+                except subprocess.TimeoutExpired:
+                    going_on()
+                    if self._clock() >= until:
+                        raise
+        finally:
+            self._reap(process)
+        size = printed.decode("ascii", "replace").partition("\n")[0]
         if not size.isdecimal():
             raise SandboxCheckpointError("Docker did not say how large the sandbox is")
         if int(size) > limit:
             raise ArchiveExportTooLarge("sandbox checkpoint exceeds the archive size limit")
         return int(size)
 
-    def _commit(self, container_id: str, reference: str, deadline: float) -> bool:
+    def _commit(
+        self, container_id: str, reference: str, deadline: float, going_on: Callable[[], None]
+    ) -> bool:
         """Commit a stopped container while the disk has room; return whether Docker did it."""
         until = self._clock() + min(_COMMIT_TIMEOUT_S, self._remaining(deadline))
         process = self._popen(
@@ -434,6 +477,7 @@ class SandboxCheckpointCapture:
                 try:
                     return process.wait(timeout=_COMMIT_WATCH_INTERVAL_S) == 0
                 except subprocess.TimeoutExpired:
+                    going_on()
                     _require_room()
                     if self._clock() >= until:
                         raise
@@ -694,6 +738,7 @@ class SandboxCheckpointCapture:
         base_image: str,
         deadline: float,
         durations: dict[str, int],
+        retry: RunningRetry | None = None,
     ) -> frozenset[str]:
         with self._base_lock:
             cached = self._base_layers.get(base_image)
@@ -713,6 +758,7 @@ class SandboxCheckpointCapture:
                     deadline,
                     lambda: read_base_layers(stdout),
                     "sandbox image scan failed",
+                    retry,
                 )
             finally:
                 self._reap(process)
@@ -729,6 +775,7 @@ class SandboxCheckpointCapture:
         base_layers: frozenset[str],
         max_bytes: int,
         deadline: float,
+        retry: RunningRetry | None,
     ) -> CheckpointArchive:
         process = self._popen(
             [self._docker, "image", "save", reference],
@@ -748,6 +795,7 @@ class SandboxCheckpointCapture:
                     max_bytes=max_bytes,
                 ),
                 "sandbox checkpoint export failed",
+                retry,
             )
         finally:
             self._reap(process)
@@ -758,9 +806,13 @@ class SandboxCheckpointCapture:
         deadline: float,
         read: Callable[[], _T],
         message: str,
+        retry: RunningRetry | None,
     ) -> _T:
-        """Consume a child's output and exit status, or kill it at the deadline."""
-        with _Watchdog(process, self._remaining(deadline)) as watchdog:
+        """Consume a child's output and exit status, or kill it at the deadline.
+
+        It is killed too when ``retry`` is told to stop, which then fails with some error.
+        """
+        with _Watchdog(process, self._remaining(deadline), retry) as watchdog:
             try:
                 result = read()
                 self._wait(process, deadline, message)
@@ -840,7 +892,23 @@ class SandboxCheckpointCapture:
             raise SandboxCheckpointError("Docker listing failed")
         return set(listed.stdout.split())
 
-    def _remove_image(self, reference: str) -> None:
+    def _room_to_go_on(self, going_on: Callable[[], None]) -> None:
+        """Whether an export may spool more: its disk has room, and nothing told it to stop."""
+        going_on()
+        # The host's state can be on another disk than Docker's data.
+        _require_room(directory=self._spool_dir)
+
+    def _remove_late_images(self) -> None:
+        """Remove the images that Docker finished after their commit had been given up."""
+        for reference, until in list(self._late_images.items()):
+            try:
+                there = self._image_present(reference, self._clock() + _IMAGE_REMOVE_TIMEOUT_S)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if self._remove_image(reference) if there else self._clock() >= until:
+                self._late_images.pop(reference, None)
+
+    def _remove_image(self, reference: str) -> bool:
         try:
             removed = self._run(
                 [self._docker, "image", "rm", reference],
@@ -856,6 +924,8 @@ class SandboxCheckpointCapture:
                 "sandbox checkpoint image could not be removed",
                 extra={"event": "sandbox_checkpoint_image_remove_failed"},
             )
+            return False
+        return True
 
     def _remaining(self, deadline: float) -> float:
         remaining = deadline - self._clock()

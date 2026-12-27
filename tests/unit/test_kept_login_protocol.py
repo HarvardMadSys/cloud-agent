@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MAX_BYTES,
     KEPT_LOGIN_NEW,
+    REMEMBERED_COPIES,
     KeptLogin,
     decode_login,
     encode_login,
@@ -36,11 +37,17 @@ _FILE = json.dumps(
 _KEPT_DIGEST = login_digest(_FILE)
 _OWN = login_digest(b"a sign-in made in this chat, or a refresh not sent yet")
 _OLDER = login_digest(b"a version the chat took or gave before")
+_LATER = login_digest(b"a sign-in stored after the claim was made")
+_OTHERS = tuple(f"{index:064x}" for index in range(REMEMBERED_COPIES))
 
 
-def _kept(data: bytes = _FILE, runtime: str = "codex") -> KeptLogin:
+def _kept(data: bytes = _FILE, runtime: str = "codex", previous: tuple[str, ...] = ()) -> KeptLogin:
     return KeptLogin(
-        runtime=runtime, state="kept", content=encode_login(data), digest=login_digest(data)
+        runtime=runtime,
+        state="kept",
+        content=encode_login(data),
+        digest=login_digest(data),
+        previous=previous,
     )
 
 
@@ -136,10 +143,14 @@ def test_a_file_that_is_no_login_never_breaks_a_claim_or_floods_the_redactor():
         (_OWN, _KEPT_DIGEST, None),
         # Older than the kept one, or a refresh of a version since replaced.
         (_OLDER, _OLDER, "restore"),
+        (_OWN, _OLDER, "restore"),
+        # Given to the control plane after it read the kept one for this claim.
+        (_LATER, _LATER, None),
+        (_OWN, _LATER, None),
     ],
 )
 def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current, marker, action):
-    assert kept_login_action(_kept(), current, marker) == action
+    assert kept_login_action(_kept(previous=(_OLDER,)), current, marker) == action
 
 
 @pytest.mark.parametrize(
@@ -151,13 +162,23 @@ def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current
         # A login that descends from a kept one goes, refreshed or not.
         ("forgotten", _OWN, _OLDER, "forget"),
         ("off", _OWN, _OLDER, "forget"),
+        # Signed in here after the claim was made: it stays.
+        ("forgotten", _LATER, _LATER, None),
     ],
 )
 def test_a_forgotten_sign_in_or_keeping_off_leaves_each_chat_whose_login_descends_from_it(
     state, current, marker, action
 ):
     # Off: the deployment stopped keeping the agent's sign-ins, as if each were forgotten.
-    assert kept_login_action(KeptLogin(runtime="codex", state=state), current, marker) == action
+    kept = KeptLogin(runtime="codex", state=state, previous=(_OLDER,))
+    assert kept_login_action(kept, current, marker) == action
+
+
+def test_a_full_history_never_keeps_a_forgotten_login_nor_puts_an_older_one_back() -> None:
+    # The oldest copies are gone from the list, so the chat's may be older or newer.
+    forgotten = KeptLogin(runtime="codex", state="forgotten", previous=_OTHERS)
+    assert kept_login_action(forgotten, _OLDER, _OLDER) == "forget"
+    assert kept_login_action(_kept(previous=_OTHERS), _LATER, _LATER) is None
 
 
 @pytest.mark.parametrize(

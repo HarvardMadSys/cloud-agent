@@ -290,6 +290,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
         measurement=None,
         spec=SimpleNamespace(sandbox_id="asbx_1"),
         _acquired=lambda: (supervisor, "lease"),
+        _chat_is_gone=lambda _exc: False,
     )
 
     with pytest.raises(SandboxManagerError):

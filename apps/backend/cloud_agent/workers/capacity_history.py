@@ -11,6 +11,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 
@@ -35,8 +36,10 @@ async def prune_host_capacity_history(
     store: HostCapacityRepository, *, interval_seconds: float = PRUNE_INTERVAL_S
 ) -> None:
     """Delete expired capacity history, one timed pass at a time, forever."""
+    succeeded = pass_recorder()
     while True:
-        await _prune(store)
+        if await _prune(store):
+            succeeded()
         await asyncio.sleep(interval_seconds)
 
 
@@ -47,10 +50,10 @@ async def _prune(
     timeout_seconds: float = PRUNE_TIMEOUT_S,
     deadline_seconds: float = PRUNE_PASS_DEADLINE_S,
     clock: Callable[[], float] = time.monotonic,
-) -> None:
+) -> bool:
     """Delete expired history batch by batch until it is gone, time is up, or a call fails.
 
-    Another batch starts only if its whole timeout fits before the deadline.
+    ``False`` when a call failed. Another batch starts only if its whole timeout fits before the deadline.
     """
     deadline = clock() + deadline_seconds
     removed = 0
@@ -65,6 +68,7 @@ async def _prune(
             "agent_host_capacity_history_pruned",
             extra={"event": "agent_host_capacity_history_pruned", "rows": removed},
         )
+    return batch is not None
 
 
 async def _prune_batch(

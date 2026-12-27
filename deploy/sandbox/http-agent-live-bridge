@@ -877,6 +877,17 @@ ABORT_GRACE_S = 2.0
 #: How long a stopped process has to exit on SIGTERM, and a killed one to be
 #: gone.
 PROCESS_TERM_WAIT_S = 1.0
+#: Kilo's tools that need its own interface. ``suggest`` waits for a click, and reports the
+#: session idle meanwhile, which ended the turn before its answer. ``interactive_terminal``
+#: waits for typing. ``plan_exit`` has Kilo ask whether to go on in a new session, which the
+#: chat would not follow.
+KILO_INTERFACE_TOOLS = ("suggest", "interactive_terminal", "plan_exit")
+#: How long a Stop waits for the server to start the run of a prompt it took. The first
+#: prompt of a server process takes a second or two to start, and longer on a busy machine.
+RUN_START_LIMIT_S = 10.0
+#: How long a stopped turn may take to settle from its abort on. The abort itself waits for a
+#: running command to end, which takes up to four seconds.
+STOP_SETTLE_LIMIT_S = 15.0
 #: The variable that carries the server's mark into every process it starts.
 PROCESS_MARK_ENV = "AGENT_LIVE_PROCESS_MARK"
 #: The most of a process's environment read to find the mark.
@@ -1094,6 +1105,10 @@ class Bridge:
     #: admission looks for. True for a resumed session, whose last process may
     #: have been killed in one.
     _compaction_open = False
+    #: The Stop that waits for its turn's run to start.
+    _stopper: threading.Thread | None = None
+    #: Whether this server has begun an answer.
+    _server_answered = False
     #: Whether a compaction failed in this process. Kilo reports idle for each
     #: failed piece of a summary while the turn, or the next one, goes on.
     _idle_doubtful = False
@@ -1260,6 +1275,75 @@ class Bridge:
                     alive = running(known, self.uid)
                 else:
                     alive = running(alive, self.uid)
+
+    def _run_started_locked(self) -> bool:
+        """Whether an abort finds the turn's run, or something else that ends it."""
+        errors = self._errors
+        return self._turn_saw_busy or errors.piece_ended is not None or errors.aborted
+
+    def _stop_once_running(self, turn_id: str, command_id: str) -> None:
+        """Stop a turn whose prompt the server has taken and not started yet.
+
+        An abort before the run is lost in OpenCode, which then runs the prompt. In Kilo it
+        can drop the run without a word, or never return.
+        """
+        deadline = time.monotonic() + RUN_START_LIMIT_S
+        while time.monotonic() < deadline:
+            with self._turn_lock:
+                if self._turn_id != turn_id:
+                    return
+                started = self._run_started_locked()
+            if started:
+                self._stop_turn(turn_id, command_id)
+                return
+            time.sleep(0.02)
+        self._settle_stopped(turn_id)
+
+    def _stop_turn(self, turn_id: str, command_id: str) -> None:
+        """Abort a running turn, and end what it may still ask for.
+
+        Nothing here fails the turn: the server's own idle ends it, or the timer.
+        """
+        errors = self._errors
+        timer = threading.Timer(STOP_SETTLE_LIMIT_S, self._settle_stopped, args=(turn_id,))
+        timer.daemon = True
+        timer.start()
+        try:
+            self._abort_session(timeout=30)
+            self.emit({"bridge": "interrupt_accepted", "id": command_id})
+            deadline = time.monotonic() + 30
+            while errors.piece_ended is not None and time.monotonic() < deadline:
+                if self._turn_id != turn_id:
+                    return  # Given up.
+                # The next piece may have been asked for just after the abort.
+                time.sleep(0.2)
+                with contextlib.suppress(BridgeError):
+                    self.request("POST", self._session_path("abort"), {}, timeout=5)
+            self._note_stop()
+        except Exception as exc:
+            self._log(f"stop: {type(exc).__name__}: {exc}")
+
+    def _settle_stopped(self, turn_id: str) -> None:
+        """Settle a stopped turn that the server did not end."""
+        with self._turn_lock:
+            if self._turn_id == turn_id:
+                self._give_up_locked(turn_id)
+
+    def _give_up_locked(self, turn_id: str) -> None:
+        """Settle a stopped turn and end the server, which may yet start or go on with its run.
+
+        The host closes a chat for good when a stopped turn stays open or ends as lost. The
+        conversation is saved, so a new server can go on with it.
+        """
+        self._log("the server did not end a stopped turn; ending the server")
+        self._events_connected.clear()
+        self._stop_processes(self._turn_processes())
+        self.stop()
+        self.emit({"bridge": "settled", "turn_id": turn_id, "status": "completed", "retire": True})
+        self._turn_id = None
+        self._turn_saw_busy = False
+        self._turn_failed = False
+        self._questions.clear()
 
     def _abort_session(self, *, timeout: float, stop_rest: bool = True) -> None:
         """POST the session-wide abort, and end what the turn left running.
@@ -1526,6 +1610,10 @@ class Bridge:
             # ``detail`` is the turn's error now.
             self._errors.overflow = None
             self._errors.aborted = True
+            if self._errors.stopped and not self._turn_saw_busy:
+                # The run may not have started, and an abort would then be lost.
+                self._give_up_locked(turn_id)
+                return
 
             try:
                 # Keep ownership throughout, so this session-wide abort cannot
@@ -1534,6 +1622,9 @@ class Bridge:
                 # the turn itself.
                 self._abort_session(timeout=5, stop_rest=cause is None)
             except BridgeError as abort_error:
+                if self._errors.stopped:
+                    self._give_up_locked(turn_id)
+                    return
                 self._events_connected.clear()
                 self._turn_id = None
                 self._turn_saw_busy = False
@@ -1569,6 +1660,9 @@ class Bridge:
         """Fail the bridge if a successful abort never produces native idle."""
         with self._turn_lock:
             if self._turn_id != turn_id:
+                return
+            if self._errors.stopped:
+                self._give_up_locked(turn_id)
                 return
             self._events_connected.clear()
             self._turn_id = None
@@ -1832,6 +1926,7 @@ class Bridge:
         """Follow which assistant message the server writes; the caller holds the turn lock."""
         if not isinstance(info, dict) or info.get("role") != "assistant":
             return
+        self._server_answered = True
         self._errors.compacting = info.get("summary") is True
         if self._errors.compacting:
             return
@@ -2272,6 +2367,9 @@ class Bridge:
                     "/experimental/tool?"
                     + urllib.parse.urlencode({"provider": "freeinference", "model": self.model})
                 )
+                if self.runtime == "kilo":
+                    # The server lists them although the prompt switches them off.
+                    tools = [tool for tool in tools if tool["id"] not in KILO_INTERFACE_TOOLS]
             report = {
                 "bridge": "context",
                 "turn_id": turn_id,
@@ -2305,7 +2403,13 @@ class Bridge:
                 {"bridge": "diagnostic", "turn_id": turn_id, "detail": detail, "cause": "model"}
             )
         status = "failed" if self._turn_failed else "completed"
-        self.emit({"bridge": "settled", "turn_id": turn_id, "status": status})
+        settled = {"bridge": "settled", "turn_id": turn_id, "status": status}
+        cut_short = self._errors.stopped or self._errors.aborted
+        if self.runtime == "kilo" and cut_short and not self._server_answered:
+            # Kilo keeps what its first run sets up. If that run is aborted before its first
+            # answer begins, every later run of the same server ends at once, without one.
+            settled["retire"] = True
+        self.emit(settled)
         self._turn_id = None
         self._turn_saw_busy = False
         self._turn_failed = False
@@ -2317,6 +2421,10 @@ class Bridge:
         kind = command.get("type")
         if not command_id:
             raise BridgeError("command id is required")
+        if kind in {"turn", "fork"} and self._stopper is not None:
+            # A Stop still at work must not reach the next turn.
+            self._stopper.join()
+            self._stopper = None
         if kind == "turn":
             prompt = command.get("prompt")
             if not isinstance(prompt, str):
@@ -2347,6 +2455,7 @@ class Bridge:
                         # 10 s to ask whether to keep snapshots, and its "disable"
                         # answer writes .kilo/kilo.json into the user's repository.
                         body["snapshotInitialization"] = "wait"
+                        body["tools"] = dict.fromkeys(KILO_INTERFACE_TOOLS, False)
                     # Held through admission: a concurrent stream loss waits here
                     # and then aborts this turn.
                     self.request(
@@ -2367,21 +2476,17 @@ class Bridge:
             with self._turn_lock:
                 if self._turn_id != command.get("turn_id"):
                     raise BridgeError("interrupt targets a stale turn")
-                errors = self._errors
-                errors.stopped = True
-            # Not fatal: the turn still ends at the server's own idle.
-            self._abort_session(timeout=30)
-            self.emit({"bridge": "interrupt_accepted", "id": command_id})
-            deadline = time.monotonic() + 30
-            while errors.piece_ended is not None and time.monotonic() < deadline:
-                # The next piece may have been asked for just after the abort.
-                time.sleep(0.2)
-                with contextlib.suppress(BridgeError):
-                    self.request("POST", self._session_path("abort"), {}, timeout=5)
-            try:
-                self._note_stop()
-            except (BridgeError, LookupError, TypeError) as exc:
-                self._log(f"stopped prompt not noted: {exc}")
+                self._errors.stopped = True
+                started = self._run_started_locked()
+            turn_id = str(command.get("turn_id"))
+            if started:
+                self._stop_turn(turn_id, command_id)
+            elif self._stopper is None or not self._stopper.is_alive():
+                # Beside the commands, which are still read meanwhile.
+                self._stopper = threading.Thread(
+                    target=self._stop_once_running, args=(turn_id, command_id), daemon=True
+                )
+                self._stopper.start()
             return
         if kind == "question":
             request_id = command.get("request_id")

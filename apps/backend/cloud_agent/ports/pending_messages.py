@@ -154,6 +154,7 @@ class PendingMessageRepository(Protocol):
 
         The other refusals, raised with nothing changed, are an edit's, plus
         ``PendingMessageHeld``, ``SendNowHasAttachments``, ``SessionArchived``,
+        ``SendNowSkillMismatch`` when it chose other skills than the turn's,
         and ``SendNowModelMismatch`` when the message chose a model or source
         other than the live turn's (it stays queued for its own turn).
         """

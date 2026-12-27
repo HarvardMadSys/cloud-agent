@@ -56,7 +56,7 @@ def lab(tmp_path, monkeypatch):
         backend._kernel_probe = {"host_kernel": os.uname().release, "guest_kernel": "guest-kernel"}
 
     monkeypatch.setattr(backend, "preflight", preflight)
-    monkeypatch.setattr(backend, "version_stamp", lambda: dict(backend._kernel_probe))
+    monkeypatch.setattr(backend, "version_stamp", lambda **_: dict(backend._kernel_probe))
     host = qualification.HostQualification(backend, runtime_state_path=str(epoch))
     return SimpleNamespace(backend=backend, host=host, probes=probes, epoch=epoch, image=image)
 

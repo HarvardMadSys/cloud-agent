@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.domain.backoff import doubling_backoff
+from cloud_agent.domain.loop_passes import PassRecord
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 
@@ -28,6 +29,9 @@ RESTART_LONGEST_S = 60.0
 #: A loop that ran this long before it crashed starts the count again: longer than
 #: its interval, so that one crashing on every pass is not taken for healthy.
 HEALTHY_AFTER_S = 300.0
+#: How often :class:`RunningTime` looks at the clock, and the most one look can add.
+RUNNING_TIME_LOOK_S = 5.0
+RUNNING_TIME_STEP_S = 10.0
 
 
 class _Timer(Protocol):
@@ -45,6 +49,11 @@ class LoopState:
     #: Crashed more than once in a row and not healthy since: alive between
     #: crashes, without doing its work.
     crash_looping: bool = False
+    #: Seconds this process ran since a pass last ended without a failure, or since the loop was
+    #: first started if none has.
+    since_success_s: float = 0.0
+    #: The same moment in seconds since 1970.
+    succeeded_at: float = 0.0
 
     @property
     def working(self) -> bool:
@@ -59,6 +68,7 @@ class _Loop:
     run: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]]
     task: asyncio.Task[Any]
     started_clock: float
+    passes: PassRecord
     restarts: int = 0
     crashes_in_a_row: int = 0
 
@@ -71,6 +81,39 @@ async def _raise(error: Exception) -> None:
     raise error
 
 
+class RunningTime:
+    """How long this process has run, without the time it was stopped.
+
+    The event loop's clock goes on while a virtual machine is paused or a container is frozen.
+    Measured by it, every loop would look as if it had done nothing for that long. A timer looks at
+    the clock every few seconds, and any longer gap between two looks counts as one step.
+    """
+
+    def __init__(
+        self,
+        clock: Callable[[], float],
+        call_later: Callable[[float, Callable[[], None]], _Timer] = _call_later,
+    ) -> None:
+        """Start at zero."""
+        self._clock = clock
+        self._call_later = call_later
+        self._counted = 0.0
+        self._seen = clock()
+        self._timer = call_later(RUNNING_TIME_LOOK_S, self._look)
+
+    def __call__(self) -> float:
+        """Seconds the process has run so far."""
+        return self._counted + min(self._clock() - self._seen, RUNNING_TIME_STEP_S)
+
+    def stop(self) -> None:
+        """Look at the clock no more."""
+        self._timer.cancel()
+
+    def _look(self) -> None:
+        self._counted, self._seen = self(), self._clock()
+        self._timer = self._call_later(RUNNING_TIME_LOOK_S, self._look)
+
+
 class BackgroundLoops:
     """This process's background loops, by the name each was started under."""
 
@@ -80,11 +123,13 @@ class BackgroundLoops:
         alert: Callable[[str, dict[str, str]], Awaitable[None]] = deliver_event,
         clock: Callable[[], float] | None = None,
         call_later: Callable[[float, Callable[[], None]], _Timer] = _call_later,
+        running_time: RunningTime | None = None,
     ) -> None:
-        """Hold no loop yet; ``clock`` and ``call_later`` are the event loop's unless given."""
+        """Hold no loop yet; the clocks and ``call_later`` are the event loop's unless given."""
         self._alert = alert
         self._clock = clock or asyncio.get_running_loop().time
         self._call_later = call_later
+        self._running_time = running_time or RunningTime(self._clock)
         self._loops: dict[str, _Loop] = {}
         self._timers: dict[str, _Timer] = {}
         self._alerted: dict[str, float] = {}
@@ -98,8 +143,9 @@ class BackgroundLoops:
         run: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]],
     ) -> asyncio.Task[Any]:
         """Start a loop, and start it again whenever it crashes until :meth:`stop`."""
-        task = run(make())
-        loop = _Loop(name, make, run, task, self._clock())
+        passes = PassRecord(self._running_time)
+        task = passes.run(lambda: run(make()))
+        loop = _Loop(name, make, run, task, self._clock(), passes)
         self._loops[name] = loop
         task.add_done_callback(lambda done: self._ended(loop, done))
         return task
@@ -113,6 +159,8 @@ class BackgroundLoops:
                 restarts=loop.restarts,
                 crash_looping=loop.crashes_in_a_row > 1
                 and self._clock() - loop.started_clock < HEALTHY_AFTER_S,
+                since_success_s=loop.passes.age(),
+                succeeded_at=loop.passes.at,
             )
             for loop in self._loops.values()
         ]
@@ -120,6 +168,7 @@ class BackgroundLoops:
     def stop(self) -> None:
         """Restart nothing from now on. The running loops are shutdown's to cancel."""
         self._stopping = True
+        self._running_time.stop()
         for timer in self._timers.values():
             timer.cancel()
         self._timers.clear()
@@ -150,7 +199,7 @@ class BackgroundLoops:
             work = _raise(exc)
         loop.restarts += 1
         loop.started_clock = self._clock()
-        loop.task = loop.run(work)
+        loop.task = loop.passes.run(lambda: loop.run(work))
         loop.task.add_done_callback(lambda done: self._ended(loop, done))
         logger.warning(
             "background task restarted after a crash",

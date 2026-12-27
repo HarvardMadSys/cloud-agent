@@ -262,6 +262,9 @@ class SharedSupervisor:
         self.started = True
         self.events.append("supervisor.start")
 
+    def refuse_waiting_stops(self) -> None:
+        return None
+
     def stop_running_for_shutdown(self):
         self.events.append("supervisor.stop_running")
 
@@ -295,6 +298,9 @@ class SharedSupervisor:
         if not self.owns(thread_id):
             raise SandboxError("unknown member")
         return session_descriptor(thread_id)
+
+    def workspace_held(self, _thread_id: str) -> bool:
+        return False
 
     def inventory(self, *, background_recovery=False):
         return [session_descriptor("athr_source"), session_descriptor("athr_child")], ()

@@ -1391,12 +1391,23 @@ characters, as four bytes each when one of them is not ASCII, and 200 bytes more
 for each of its values (the most that one takes beside its text once decoded)
 count toward 64 MiB per residency and 512 MiB in all for as long as its request
 has a place. A residency's requests for a list (`tools/list` and the like) are
-answered one after another, and requests that use a server's stored list at the
-same time share one decoded copy of it. Once the answers to a JSON-RPC batch hold
-more than 4 MiB, the messages left in it are answered with an error and not run. A
-request past a bound is answered `429` with `Retry-After: 5`, and a body that does
-not arrive within two minutes `408`. The bounds are per process: run one
-`mcp-relay` replica, or expect each to keep its own.
+answered one after another. An answer of more than 64 KiB to any other request
+counts toward the same bytes until it has been read; one past them is left out,
+and a tool's caller is told that the tool ran. Requests that use a server's
+stored list at the same time share one decoded copy of it. Once the answers to a
+JSON-RPC batch hold more than 4 MiB, the messages left in it are answered with
+an error and not run. A request past a bound is answered `429` with
+`Retry-After: 5`, and a body that does not arrive within two minutes `408`. The
+bounds are per process: run one `mcp-relay` replica, or expect each to keep its
+own.
+
+A tool result carries texts, files and structured values of up to 512 KiB each and
+4 MiB together. A longer text is cut, and another part that does not fit is
+replaced by a text that says so. A picture over 256 KiB in base64 is saved again
+as a JPEG within that size and 2,000 pixels a side, in a process of its own
+([`pictures.py`](../../apps/backend/cloud_agent/mcp/pictures.py)): a runtime sends
+the pictures of a chat again with every model call, and the model relay takes
+32 MB for one.
 
 ### Listeners and connections
 
@@ -1419,8 +1430,10 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
-Of the optional protocol capabilities, the platform answers only `roots`: not
-elicitation, sampling, resource subscriptions, tasks or MCP Apps.
+The platform offers a server none of the optional protocol capabilities:
+elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
+exception is `roots` in the stateless revision (2026-07-28), where a server asks
+in its reply to a request. It gets an empty list.
 
 Discovery runs when a connection is tested
 (`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
@@ -2861,6 +2874,12 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- An upload that S3 or the control plane did not answer, or could not serve just
+  then, is tried up to three times, the last of them begun within a minute of the
+  first failure. If the fault lasts, or the disk is too full, the checkpoint is
+  taken again 60 seconds later and once more 5 minutes after that
+  (`sandbox_checkpoint_delayed`). Any other failure, such as a refused
+  permission, is not tried again.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
   default), or when storing it would leave less than 1 GiB of the disk free. The
@@ -2871,15 +2890,25 @@ permissions, and each object is written once.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
-  gives up after two more managers were killed during it. One killed in the
-  instant before it writes the record leaves a stop whose checkpoint covers
-  nothing.
-- It takes such checkpoints in the background, one at a time, together with the
-  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
-  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
-  to the queue after 30 seconds, and a stop, an archive or a deletion of the
-  sandbox is refused as in progress. Other background recoveries queue behind
-  them, and a final archive can wait for the one being taken.
+  gives up once two more tries did not store it, those after a passing fault
+  included. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- These later tries run in the background, one at a time, and hold no chat back.
+  When a turn, a terminal or a file request needs the sandbox, a running try is
+  given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
+  next stop then takes a new checkpoint. A try that was given up counts as none.
+  An archive or a deletion of the sandbox also ends the try, and waits up to 5
+  seconds for it. Another sandbox's stop ends it too, as does anything else that
+  captures or restores a sandbox, because a host does one of these at a time. No
+  try begins while final archives are queued. One that cannot even begin, because
+  its container cannot be read for example, is given up after 10 tries, about 40
+  minutes.
+- The first try is part of the stop. Until it ends, the chat waits for the stop.
+- A Sandbox Manager also finishes the final archives that a killed one left of
+  stopped sandboxes, one at a time. The chats of each such sandbox wait for its
+  own and for those ahead of it: a new turn goes back to the queue after 30
+  seconds, and a stop, an archive or a deletion of the sandbox is refused as in
+  progress. Other background recoveries queue behind them.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
@@ -3214,7 +3243,7 @@ These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 7200 s | One hung agent turn, which is cancelled and fenced |
+| `AGENT_TIMEOUT_S` | 7200 s | One agent turn, which is interrupted and fails. The chat goes on with the next message if the CLI ended the turn itself; otherwise its context is LOST |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |
@@ -4265,9 +4294,20 @@ accepted risks.
   (installed digest-checked at `/usr/local/libexec/`), which forks a loopback
   translator as the same member UID and execs the CLI. The translator forwards
   only to the connection's `/chat/completions`, answers only the member's own
-  token, refuses what Chat Completions cannot carry (hosted tools such as web
-  search, files, `previous_response_id`) and dies with the CLI. Codex starts
-  without web search and Claude Code without WebSearch on this path.
+  token, refuses a request for what Chat Completions cannot do (hosted tools
+  such as web search, `previous_response_id`) and dies with the CLI. Codex
+  starts without web search and Claude Code without WebSearch on this path.
+  Codex also starts with a model catalog of its own, which the launcher writes
+  to the member's Codex home, so that a model it knows by name, such as
+  `gpt-5.5`, gets the same function tools as any other: its own forms of a tool
+  exist on the Responses API alone.
+- **What a translated history leaves out.** A CLI sends the whole conversation
+  with every request, so an entry that Chat Completions has no form for is never
+  refused. A PDF, a file or a sound recording becomes a note that says it was
+  left out, Codex's freeform `apply_patch` becomes a function call, and the
+  record of a hosted tool, such as a web search on an earlier connection, is
+  dropped. An entry of a kind the translator does not know is named on the CLI's
+  stderr when it is dropped.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.
@@ -4714,10 +4754,12 @@ it, and Meta's written permission comes first.
    the chat's login directory, as a regular file of at most 64 KiB, and nothing
    else there. The host marks the chat with the file's SHA-256 as it hands it
    over, and the control plane keeps one copy per owner and agent, encrypted
-   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A copy it
-   certainly did not store is marked new again. A sign-in this does not reach
-   (the page was closed, or the host did not answer) is sent at the end of the
-   chat's next turn, while the turn still holds its lease.
+   with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain. A sign-in
+   this does not reach (the page was closed, or the host did not answer), or
+   that is not known to be stored, is sent at the end of the chat's next turn,
+   while the turn still holds its lease. It carries the time it was made, so one
+   that arrives late never replaces a later sign-in or undoes a later
+   **Forget**.
 2. A later turn of any of the owner's chats on the agent carries the copy to
    its host, which writes it into that chat's login directory, as the chat's
    member, before the status check and the CLI start. The chat starts signed
@@ -4725,8 +4767,19 @@ it, and Meta's written permission comes first.
 3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
    file, and the control plane takes it in place of the copy the chat started
    from. Where another chat's refresh or sign-in came first, the other chat's
-   copy stands, and this chat takes it at its next start. A sign-in made in any
-   chat's **Terminal** tab replaces the copy, whatever the other chats hold.
+   copy stands. A sign-in made in any chat's **Terminal** tab replaces the copy,
+   whatever the other chats hold.
+4. A chat whose agent is still running takes a newer copy with its next message:
+   the host closes the agent's process and resumes the session in a new one. It
+   does the same after a sign-in in the chat's own **Terminal** tab. The chat's
+   own refresh restarts nothing, and neither does a sign-in to Claude Code, which
+   reads its new login by itself. A claim names the copies that came before its
+   own, by SHA-256, and the host replaces only one of those, or a sign-in made
+   before the owner's last one, so a claim made before the chat signed in or
+   refreshed never puts an older login back. While a sign-in is open in the
+   chat's **Terminal** tab the agent keeps its process, because a new one would
+   end the sign-in. A shell in the tab runs as another user, and a new process
+   of the agent leaves it and its commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -4744,7 +4797,7 @@ gives it again at the end of a turn.
 An owner also accepts that anything that runs as the member of
 any one of their chats on the agent can change the sign-in that all their other
 chats start with. Two chats that refresh the same copy may sign one of them out
-until its next start, where the vendor accepts each refresh token only once.
+until its next message, where the vendor accepts each refresh token only once.
 Muse Code's `muse/auth.json` alone has not been checked with a signed-in Meta
 account: if Muse Code keeps more of its sign-in elsewhere in its configuration
 directory, a chat that takes the copy still asks for a sign-in. On every

@@ -338,6 +338,7 @@ class _FakeServer:
         self.list_gate.set()
         self.list_body: bytes | None = None
         self.unlisted_reads = 0
+        self.tools = ["bash"]
         self._pending: list[dict] = []
         server = self
 
@@ -363,7 +364,7 @@ class _FakeServer:
                     body = server.list_body or json.dumps(server.messages).encode()
                     return self._send(body)
                 if self.path.startswith("/experimental/tool"):
-                    tools = [{"id": "bash", "description": "Run", "parameters": {}}]
+                    tools = [{"id": name, "description": "Run"} for name in server.tools]
                     return self._send(json.dumps(tools).encode())
                 return self._send(b"{}", 404)
 
@@ -424,13 +425,14 @@ def _kinds(bridge) -> list[tuple[str, str | None]]:
     ]
 
 
+def _status(bridge, kind):
+    properties = {"sessionID": "ses-1", "status": {"type": kind}}
+    bridge._event_payload(json.dumps({"type": "session.status", "properties": properties}))
+
+
 def _settle(bridge, status="idle"):
-    for kind in ("busy", status):
-        event = {
-            "type": "session.status",
-            "properties": {"sessionID": "ses-1", "status": {"type": kind}},
-        }
-        bridge._event_payload(json.dumps(event))
+    _status(bridge, "busy")
+    _status(bridge, status)
 
 
 def _until(predicate, timeout=3.0):
@@ -466,6 +468,7 @@ def test_a_hung_read_holds_back_no_interrupt_settlement_or_next_turn(bridge):
     server.list_gate.clear()  # the server never answers the read in time
     started = time.monotonic()
     bridge.command({"id": "turn-1", "type": "turn", "prompt": "one"})
+    _status(bridge, "busy")  # both servers report the run they start, and a Stop waits for it
     bridge.command({"id": "int-1", "type": "interrupt", "turn_id": "turn-1"})
     _settle(bridge)
     bridge.command({"id": "turn-2", "type": "turn", "prompt": "two"})
@@ -506,3 +509,16 @@ def test_a_read_over_its_size_bound_or_never_listing_the_prompt_is_dropped(bridg
         "turn_accepted",
         "settled",
     ]
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+def test_the_context_counts_only_the_tools_that_kilo_offers(bridge, runtime):
+    """Kilo's list also names those that the prompt switched off."""
+    bridge, server = bridge
+    bridge.runtime = runtime
+    server.tools = ["bash", "suggest", "interactive_terminal", "plan_exit", "question"]
+    bridge.command({"id": "turn-1", "type": "turn", "prompt": "one"})
+    _until(lambda: ("context", "turn-1") in _kinds(bridge))
+    context = next(v for _at, v in bridge.emitted if v["bridge"] == "context")["context"]
+    listed = {e["label"] for e in context["entries"] if e["category"] == "tool_definitions"}
+    assert listed == ({"bash", "question"} if runtime == "kilo" else set(server.tools))

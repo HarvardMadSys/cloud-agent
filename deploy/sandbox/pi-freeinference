@@ -128,6 +128,9 @@ def main() -> None:
                 "baseUrl": base_url,
                 "api": "openai-completions",
                 "apiKey": api_key,
+                # With a reasoning level pi names the system prompt's role "developer" for a
+                # server it does not know. Many know only "system", which OpenAI takes too.
+                "compat": {"supportsDeveloperRole": False},
                 "models": [entry],
             }
         }

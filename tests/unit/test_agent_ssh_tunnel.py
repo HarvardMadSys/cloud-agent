@@ -1,7 +1,8 @@
 """A host's tunnel comes back after the network lost it, against a real sshd.
 
 The shipped tunnel script and the policy automatic setup writes, with both sides' probes
-sped up from 15 seconds to 1.
+sped up from 15 seconds to 1. A far machine that accepts and then says nothing is a socket
+nobody reads, with the script's limit on connecting sped up from 20 seconds to 1.
 """
 
 from __future__ import annotations
@@ -57,7 +58,11 @@ class _Network:
         with contextlib.suppress(OSError):
             while True:
                 near, _ = self._listener.accept()
-                far = socket.create_connection(("127.0.0.1", self._target))
+                try:
+                    far = socket.create_connection(("127.0.0.1", self._target))
+                except ConnectionRefusedError:
+                    near.close()  # sshd is still starting. The tunnel tries again.
+                    continue
                 self._sockets += [near, far]
                 threading.Thread(target=self._carry, args=(near, far), daemon=True).start()
 
@@ -188,3 +193,35 @@ def test_a_tunnel_the_network_lost_comes_back_with_its_reverse_port(
         if tunnel is not None and tunnel.poll() is None:
             tunnel.terminate()
             tunnel.wait()
+
+
+def test_a_tunnel_ends_when_the_far_sshd_accepts_and_never_answers(
+    tmp_path: Path, control_plane: tuple[dict[str, str], _Network]
+) -> None:
+    """Only a tunnel that ends is started again: one that waits keeps its host offline."""
+    environment, _ = control_plane
+    text = SCRIPT.read_text()
+    assert "-o ConnectTimeout=20 " in text
+    script = tmp_path / "tunnel.sh"
+    script.write_text(
+        text.replace("/tmp/tunnel-key", f"{tmp_path}/tunnel-key").replace(
+            "ConnectTimeout=20", "ConnectTimeout=1"
+        )
+    )
+    # The kernel completes the connection, as on a machine too short of memory to run sshd.
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        port = silent.getsockname()[1]
+        tunnel = subprocess.Popen(
+            ["sh", script],
+            env={**os.environ, **environment, "TUNNEL_SSH_PORT": str(port)},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            _, said = tunnel.communicate(timeout=20)
+        finally:
+            tunnel.kill()
+            tunnel.wait()
+    assert tunnel.returncode == 255
+    assert "timed out" in said

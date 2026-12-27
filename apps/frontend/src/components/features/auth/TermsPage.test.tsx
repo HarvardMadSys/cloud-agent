@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AuthOptions } from '@/lib/api/accounts';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { TermsPage } from './TermsPage';
 
 const state = vi.hoisted(() => ({
@@ -46,6 +47,7 @@ it("shows the deployment's Terms file in the reader's language", async () => {
     terms_text: 'English terms.',
     terms_by_locale: { en: 'English terms.', 'zh-CN': '中文条款。\n\n第二段。' },
   };
+  await loadDictionary('zh-CN');
   renderPage('zh-CN');
   expect(await screen.findByText('中文条款。')).toBeInTheDocument();
   expect(screen.getByText('第二段。')).toBeInTheDocument();

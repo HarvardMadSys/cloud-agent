@@ -17,7 +17,11 @@ import {
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerFrame } from '../composer/composerFrame';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
-import { ComposerMessageActions, ComposerTextarea } from '../composer/ConversationComposer';
+import {
+  ComposerMessageActions,
+  ComposerTextarea,
+  type InheritedModel,
+} from '../composer/ConversationComposer';
 import { AUTO_GROW_CLASS, useAutoGrow } from '../composer/useAutoGrow';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import type { RunState } from '../runState';
@@ -31,7 +35,7 @@ import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
 import { escapeStopsRunMark } from './escapeStopsRun';
 import { hasLostContext, isActiveJobState, workspaceStarted } from '../conversationJob';
-import { modelOverride } from '../composer/modelSource';
+import { modelOverride, type ModelChoice } from '../composer/modelSource';
 import { TaskModelConnectionNotice } from '../composer/TaskModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
 import { hasLiveWork } from '../goal/liveWork';
@@ -62,28 +66,36 @@ import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '../composer/effort';
+import { sameSkills } from '../composer/messageChoices';
 import { EffortPicker } from '../composer/EffortPicker';
 import { PromptRewrite } from '../composer/PromptRewrite';
 import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/**
- * How a draft can join the running turn: steered in, or, when it chose another model or source,
- * queued as the next turn.
- */
-function steerNote(
-  canSendNow: boolean,
-  otherModel: boolean,
-  apple: boolean,
-  t: ReturnType<typeof useT>,
-): string {
-  if (!canSendNow || otherModel) return '';
-  return ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}`;
+/** How a draft can join the running turn. */
+function steerNote(canSteer: boolean, apple: boolean, t: ReturnType<typeof useT>): string {
+  return canSteer ? ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}` : '';
 }
 
-function queuedNote(canSendNow: boolean, otherModel: boolean, t: ReturnType<typeof useT>) {
-  return canSendNow && otherModel ? t('modelSource.steerQueued') : '';
+/**
+ * Why a draft goes as the next turn instead of into the running one, or `''`. The running turn
+ * answers on its own model, source, reasoning level and skills. A draft that chose others is so
+ * never billed where its owner did not choose, nor answered without its skills.
+ */
+export function ownRunNote(
+  inherited: InheritedModel,
+  { choice, effort }: { choice: ModelChoice; effort: string },
+  skills: SelectedSkillApi[],
+  t: ReturnType<typeof useT>,
+): string {
+  if (
+    modelOverride(inherited, choice).model ||
+    'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort)
+  )
+    return t('modelSource.steerQueued');
+  const chosen = skills.map((skill) => skill.id);
+  return sameSkills(chosen, inherited.skillIds ?? []) ? '' : t('queue.steerQueuedSkills');
 }
 
 /** What the next message runs with. */
@@ -203,15 +215,10 @@ export function JobComposer({
     effortOffer,
   } = settings;
   const { restoring, unarchive } = runActions;
-  // Steering puts the draft into the running turn, which answers on its own model, source and
-  // reasoning level. A draft that chose another goes as the next turn, so it is never billed where
-  // its owner did not choose.
-  const otherModel =
-    Boolean(modelOverride(inherited, choice).model) ||
-    'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort);
+  const ownRun = ownRunNote(inherited, settings, selectedSkills, t);
   // A rewrite in flight, or its questions or result waiting, keeps the prompt options open.
   const [rewriting, setRewriting] = useState(false);
-  const canSteer = queue.canSendNow && !otherModel;
+  const canSteer = queue.canSendNow && !ownRun;
   const followUp = useComposerDraftValue(draft);
   const followUpBoxRef = useDraftTextBox(draft, followUpBox);
   useAutoGrow(followUpBox, followUp);
@@ -249,7 +256,7 @@ export function JobComposer({
   });
   const box = composerBox(rest.resting);
   const noteId = useId();
-  const queued = queuedNote(queue.canSendNow, otherModel, t);
+  const queued = queue.canSendNow ? ownRun : '';
   return (
     <>
       {/* The transcript scrolls under these sticky controls, so they occlude it with the page's
@@ -435,7 +442,7 @@ export function JobComposer({
                       {runtimeNote(job, t)}
                       {modelPicker ? '' : ` · ${inheritedLabel}`}
                       {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
-                      {steerNote(queue.canSendNow, otherModel, apple, t)}
+                      {steerNote(canSteer, apple, t)}
                     </p>
                   </ComposerOptionsPanel>
                   <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">

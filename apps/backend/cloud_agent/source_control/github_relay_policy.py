@@ -333,6 +333,10 @@ class PushRefused(Exception):
     """A push or request body the relay will not forward, with the reason the agent is shown."""
 
 
+class RefsRefused(PushRefused):
+    """A well-formed push that names a ref this session may not update."""
+
+
 @dataclass(frozen=True)
 class RefUpdate:
     """What one ``<old> <new> <ref>`` line of a push writes, and where."""
@@ -367,13 +371,26 @@ def split_push_commands(data: bytes) -> tuple[list[RefUpdate], int] | None:
         line = data[offset + 4 : offset + length]
         offset += length
         # Capabilities follow a NUL on the first command; a trailing LF is optional.
-        text = line.split(b"\0", 1)[0].rstrip(b"\n").decode("utf-8", "replace")
+        # A name that is not UTF-8 is kept, so that a refusal can name the ref as it was sent.
+        text = line.split(b"\0", 1)[0].rstrip(b"\n").decode("utf-8", "surrogateescape")
         if text.startswith("shallow "):
             continue
         parts = text.split(" ")
         if len(parts) != 3 or not _OID.match(parts[0]) or not _OID.match(parts[1]):
             raise PushRefused("the push names a ref update git does not send")
         updates.append(RefUpdate(new=parts[1], ref=parts[2]))
+
+
+def _ref_refusal(update: RefUpdate) -> str | None:
+    """Why this session may not make ``update``; ``None`` for one it may make.
+
+    Without the ref's name, so that it fits in a packet beside a ref of any length.
+    """
+    if _ZERO_OID.match(update.new):
+        return "deleting a branch or tag is not allowed from this session"
+    if not update.ref.startswith("refs/heads/") or update.ref == "refs/heads/":
+        return "only branches may be pushed from this session"
+    return None
 
 
 def check_push_commands(updates: list[RefUpdate]) -> None:
@@ -386,10 +403,86 @@ def check_push_commands(updates: list[RefUpdate]) -> None:
     if not updates:
         raise PushRefused("the push updates no ref")
     for update in updates:
-        if _ZERO_OID.match(update.new):
-            raise PushRefused(f"deleting {update.ref} is not allowed from this session")
-        if not update.ref.startswith("refs/heads/") or update.ref == "refs/heads/":
-            raise PushRefused(f"only branches may be pushed from this session, not {update.ref}")
+        refusal = _ref_refusal(update)
+        if refusal is not None:
+            raise RefsRefused(refusal)
+
+
+#: The most bytes of refs, with their reasons, a report of a refused push lists. The report then
+#: fits in one packet, which holds 65,516 bytes.
+_MAX_REPORT_BYTES = 32 << 10
+
+
+def _pkt(data: bytes) -> bytes:
+    return f"{len(data) + 4:04x}".encode() + data
+
+
+def _push_capabilities(head: bytes) -> frozenset[bytes]:
+    """What the client asked for in the first command of a push; empty if it has not arrived.
+
+    A push from a shallow checkout, as a sandbox's is, names its shallow commits before that.
+    """
+    offset = 0
+    while True:
+        try:
+            length = int(head[offset : offset + 4], 16)
+        except ValueError:
+            return frozenset()
+        line = head[offset + 4 : offset + length]
+        if length < 4 or len(line) < length - 4:
+            return frozenset()
+        if not line.startswith(b"shallow "):
+            return frozenset(line.partition(b"\0")[2].split())
+        offset += length
+
+
+def _report_status(head: bytes, reason: str) -> bytes | None:
+    """Git's report of a push that changed no ref, or ``None`` if it can name none of its refs.
+
+    A push is refused whole, so an allowed ref beside a refused one is reported too. The refused
+    ones come first, and past :data:`_MAX_REPORT_BYTES` the last one listed says how many are left
+    out: git shows for those that the remote reported no status.
+    """
+    try:
+        split = split_push_commands(head)
+    except PushRefused:
+        return None
+    if split is None or not split[0]:
+        return None
+    refusals = [(update.ref, _ref_refusal(update)) for update in split[0]]
+    if any(refusal for _, refusal in refusals):
+        reason = "nothing was pushed, as another ref is not allowed"
+    refusals.sort(key=lambda each: each[1] is None)
+    lines: list[bytes] = []
+    size = 0
+    for ref, refusal in refusals:
+        line = f"ng {ref} {refusal or reason}".encode("utf-8", "surrogateescape")
+        if size + len(line) <= _MAX_REPORT_BYTES:
+            size += len(line)
+            lines.append(line)
+    if not lines:
+        return None
+    if left_out := len(refusals) - len(lines):
+        lines[-1] += f" (and {left_out} more)".encode()
+    return _pkt(b"unpack ok\n") + b"".join(_pkt(line + b"\n") for line in lines) + b"0000"
+
+
+def push_refusal_answer(head: bytes, reason: str) -> bytes:
+    """The body of a ``git-receive-pack`` answer that makes git show why a push was refused.
+
+    ``head`` is what arrived of the push, decompressed. The client reads the
+    form it asked for there: a status for each ref, on a side band or without
+    one, or only an error.
+    """
+    capabilities = _push_capabilities(head)
+    side_band = b"side-band-64k" in capabilities
+    if capabilities & {b"report-status", b"report-status-v2"}:
+        report = _report_status(head, reason)
+        if report is not None:
+            return _pkt(b"\x01" + report) + b"0000" if side_band else report
+    if side_band:
+        return _pkt(b"\x03" + reason.encode() + b"\n") + b"0000"
+    return _pkt(b"ERR " + reason.encode())
 
 
 def check_ref_creation(ref: object) -> None:

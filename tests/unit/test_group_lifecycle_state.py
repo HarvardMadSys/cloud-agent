@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pytest
 from tests.support.group_lifecycle import new_state, set_strict_checks
 
+from cloud_agent_host.archive.running_retry import RunningRetry
 from cloud_agent_host.session_lifecycle import StaleStartFence
 from cloud_agent_host.supervisor.group_lifecycle_state import (
     FLAG_NAMES,
@@ -197,6 +198,31 @@ _ROWS: list[tuple[str, dict[str, Any], Callable[[GroupLifecycleState], object], 
         "release_archive/another_request",
         {"archive_request_id": "other"},
         lambda life: life.release_archive_locked("req"),
+        AssertionError,
+    ),
+    # A retry of the last stop's checkpoint, which refuses nothing.
+    (
+        "begin_checkpoint_retry",
+        {},
+        lambda life: life.begin_checkpoint_retry_locked(RunningRetry()),
+        (),
+    ),
+    (
+        "begin_checkpoint_retry/starting",
+        {"starting": True},
+        lambda life: life.begin_checkpoint_retry_locked(RunningRetry()),
+        AssertionError,
+    ),
+    (
+        "abandon_checkpoint_retry/none",
+        {},
+        lambda life: life.abandon_checkpoint_retry_locked(),
+        (),
+    ),
+    (
+        "end_checkpoint_retry/another",
+        {},
+        lambda life: life.end_checkpoint_retry_locked(RunningRetry()),
         AssertionError,
     ),
     # The exclusive workspace.
@@ -458,6 +484,21 @@ def test_every_transition_has_rows() -> None:
         and name not in {"begin_run_locked", "join_run_locked", "advance_generation_locked"}
     }
     assert transitions <= called
+
+
+def test_a_start_abandons_a_running_checkpoint_retry_and_a_stop_does_not() -> None:
+    life = new_state()
+    retry = RunningRetry()
+    with life.condition:
+        life.begin_checkpoint_retry_locked(retry)
+        life.end_stop_locked(life.begin_stop_locked(StopHolder.SHUTDOWN_RETRY))
+        assert not retry.abandoned
+        life.begin_start_locked()
+        assert retry.abandoned
+        # It ends when it notices.
+        assert life.checkpoint_retry is retry
+        life.end_checkpoint_retry_locked(retry)
+        assert life.checkpoint_retry is None
 
 
 def test_a_transition_without_the_lock_is_refused() -> None:
