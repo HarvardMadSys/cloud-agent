@@ -144,6 +144,10 @@ class RetainedChatLost(SandboxError):
     """The durable chat container is missing or is no longer the same object."""
 
 
+class SandboxNotRunning(SandboxError):
+    """The container is stopped or gone, so no exec into it can succeed until it is started."""
+
+
 class ArchiveExportTooLarge(SandboxError):
     """An archive would hold more bytes than it may.
 

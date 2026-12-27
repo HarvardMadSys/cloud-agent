@@ -8,7 +8,11 @@ from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
-from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
+from cloud_agent_shared.protocol_compat import (
+    CATALOG_PLACEHOLDER,
+    ORIGIN_PLACEHOLDER,
+    TOKEN_PLACEHOLDER,
+)
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_TOOLS_LIMIT_S
 
@@ -195,9 +199,14 @@ class CodexRuntime(AgentRuntime):
     #: retries every other failure gets.
     LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
 
-    #: The hosted ``web_search`` tool, which only a Responses provider runs: the helper
-    #: refuses a request carrying one.
-    TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
+    #: No hosted ``web_search`` tool and no model that Codex knows by name, whose tools have
+    #: forms of their own: only a Responses provider takes these, and the helper refuses them.
+    TRANSLATED_ARGS = (
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        f'model_catalog_json="{CATALOG_PLACEHOLDER}"',
+    )
 
     #: Further tries of one request after a connection failure or a 5xx, four by default. Codex
     #: starts a request it gave up five more times, so a lasting failure gets up to 42 tries in

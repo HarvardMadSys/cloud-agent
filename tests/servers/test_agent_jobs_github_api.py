@@ -578,6 +578,7 @@ async def test_the_outcome_of_a_connect_is_its_own_and_not_an_earlier_ones(
         assert await connect(second) == 400
         assert await outcome(second) == nothing
         assert await outcome(first, "gitlab") == nothing
+        assert await outcome("a-damaged-state-value-\u00e9") == nothing
 
     assert saved["saved"] is True
     assert [row["installation_id"] for row in saved["connections"]] == [77]

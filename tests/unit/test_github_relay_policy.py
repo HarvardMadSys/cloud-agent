@@ -12,6 +12,7 @@ from cloud_agent.source_control.github_relay_policy import (
     AnswerWithheld,
     Outcome,
     PushRefused,
+    RefsRefused,
     RefUpdate,
     check_lfs_request,
     check_pull_request_head,
@@ -20,6 +21,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
     is_lfs_request,
     lfs_download_answer,
+    push_refusal_answer,
     split_push_commands,
 )
 from cloud_agent.tokens import (
@@ -484,6 +486,47 @@ def test_push_commands_are_read_through_the_flush_packet():
         split_push_commands(b"zzzz")
 
 
+def _shallow_push(ref: str, new: str = _OID) -> bytes:
+    """A push from a checkout without its history, as a sandbox's is."""
+    return (
+        _pkt(f"shallow {'c' * 40}")
+        + _pkt(f"shallow {'d' * 40}\n")
+        + _pkt(f"{_ZERO} {new} {ref}\0 report-status-v2 side-band-64k object-format=sha1")
+        + b"0000PACK"
+    )
+
+
+def test_a_push_from_a_shallow_checkout_is_read_and_refused_like_any_other():
+    head = _shallow_push("refs/heads/fix")
+    split = split_push_commands(head)
+    assert split is not None and split[0] == [RefUpdate(_OID, "refs/heads/fix")]
+    assert head[split[1] :] == b"PACK"
+    check_push_commands(split[0])
+    for ref, new in (("refs/tags/v1", _OID), ("refs/heads/old", _ZERO)):
+        head = _shallow_push(ref, new)
+        split = split_push_commands(head)
+        assert split is not None and split[0] == [RefUpdate(new, ref)]
+        with pytest.raises(RefsRefused) as refusal:
+            check_push_commands(split[0])
+        [band] = _packets(push_refusal_answer(head, str(refusal.value)))
+        assert band[:1] == b"\x01"
+        assert _packets(band[1:]) == [b"unpack ok\n", f"ng {ref} {refusal.value}\n".encode()]
+
+
+def test_a_signed_push_is_refused_with_a_reason_git_shows():
+    head = (
+        _pkt(f"shallow {'c' * 40}")
+        + _pkt("push-cert\0 report-status side-band-64k\n")
+        + _pkt("certificate version 0.1\n")
+        + _pkt(f"{_ZERO} {_OID} refs/heads/fix\n")
+        + _pkt("push-cert-end\n")
+        + b"0000"
+    )
+    with pytest.raises(PushRefused):
+        split_push_commands(head)
+    assert push_refusal_answer(head, "no") == _pkt("\x03no\n") + b"0000"
+
+
 def test_a_push_may_write_branches_only_and_delete_nothing():
     check_push_commands([RefUpdate(_OID, "refs/heads/new"), RefUpdate("c" * 40, "refs/heads/old")])
     for update in (
@@ -495,6 +538,73 @@ def test_a_push_may_write_branches_only_and_delete_nothing():
             check_push_commands([update])
     with pytest.raises(PushRefused):
         check_push_commands([])
+
+
+def _packets(data: bytes) -> list[bytes]:
+    """The packets of ``data``, each within git's bound, through the flush packet that ends it."""
+    packets = []
+    while (length := int(data[:4], 16)) != 0:
+        assert 4 < length <= 65520
+        packets.append(data[4:length])
+        data = data[length:]
+    assert data == b"0000"
+    return packets
+
+
+def _refused_push_of(refs: list[bytes]) -> bytes:
+    head = b""
+    for number, ref in enumerate(refs):
+        line = f"{_ZERO} {_OID} ".encode() + ref
+        line += b"\0 report-status-v2 side-band-64k" if number == 0 else b""
+        head += f"{len(line) + 4:04x}".encode() + line
+    return head + b"0000PACK"
+
+
+def test_a_refused_push_of_many_refs_names_the_refused_ones_first_in_a_short_answer():
+    # One name does not fit in the answer, and one is not UTF-8.
+    refs = [b"refs/heads/b%06d" % number for number in range(5_000)]
+    refs += [b"refs/tags/" + b"x" * 65300, b"refs/tags/caf\xe9"]
+    answer = push_refusal_answer(_refused_push_of(refs), "refused")
+    assert len(answer) < 64 << 10
+    [band] = _packets(answer)
+    unpack, refused, *others = _packets(band[1:])
+    assert (band[:1], unpack) == (b"\x01", b"unpack ok\n")
+    assert refused == b"ng refs/tags/caf\xe9 only branches may be pushed from this session\n"
+    reason = b" nothing was pushed, as another ref is not allowed"
+    left_out = f" (and {len(refs) - 1 - len(others)} more)".encode()
+    assert len(others) > 300
+    assert others == [
+        b"ng " + ref + reason + (left_out if ref == refs[len(others) - 1] else b"") + b"\n"
+        for ref in refs[: len(others)]
+    ]
+
+
+def test_a_refused_push_of_a_ref_too_long_to_name_is_an_error_git_shows():
+    head = _refused_push_of([b"refs/tags/" + b"x" * 65300])
+    assert push_refusal_answer(head, "refused") == _pkt("\x03refused\n") + b"0000"
+
+
+@pytest.mark.parametrize(
+    ("head", "answer"),
+    [
+        # Its ref updates broke off, so there is no whole list of refs to report on.
+        (
+            _pkt(f"{_ZERO} {_OID} refs/heads/a\0 report-status side-band-64k") + b"00",
+            _pkt("\x03late\n") + b"0000",
+        ),
+        (
+            _pkt(f"{_ZERO} {_OID} refs/heads/a\0 side-band-64k") + b"0000",
+            _pkt("\x03late\n") + b"0000",
+        ),
+        (_pkt(f"{_ZERO} {_OID} refs/heads/a\0 report-status") + b"00", b"000cERR late"),
+        (_pkt(f"{_ZERO} {_OID} refs/heads/a\0 side-band-64k")[:60], b"000cERR late"),
+        (b"0000", b"000cERR late"),
+        (b"", b"000cERR late"),
+        (b"zzzz", b"000cERR late"),
+    ],
+)
+def test_a_refusal_without_a_report_for_each_ref_is_an_error_git_shows(head, answer):
+    assert push_refusal_answer(head, "late") == answer
 
 
 @pytest.mark.parametrize(

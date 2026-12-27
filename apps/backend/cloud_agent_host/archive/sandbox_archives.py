@@ -456,6 +456,10 @@ class SandboxArchiveService:
                 spool_bytes=spool_bytes,
                 retry=retry,
             )
+            if phase == "final":
+                # Its container is stopped and its chat waits, so what ran before it, such as a
+                # checkpoint, takes nothing from its own time.
+                operation.deadline = self._new_deadline()
             yield operation
         except BaseException:
             if retry is not None and retry.abandoned:

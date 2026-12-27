@@ -36,7 +36,11 @@ from cloud_agent_host.runtimes import (
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.model_connections import ModelConnectionAccess
-from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
+from cloud_agent_shared.protocol_compat import (
+    CATALOG_PLACEHOLDER,
+    ORIGIN_PLACEHOLDER,
+    TOKEN_PLACEHOLDER,
+)
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _KEY = "fixture-chat-upstream-key-0123456789"
@@ -74,6 +78,7 @@ def test_translated_codex_runs_behind_the_helper_with_only_a_token():
     assert _KEY not in joined and TOKEN_PLACEHOLDER not in joined
     assert f'base_url="{ORIGIN_PLACEHOLDER}/v1"' in joined
     assert 'web_search="disabled"' in joined
+    assert f'model_catalog_json="{CATALOG_PLACEHOLDER}"' in joined
     # A failed connection fails the turn after the bounded retries.
     assert "-c features.unbounded_connection_retries=false" in joined
     # Sub-agent tools stay on: the helper carries namespaced functions.
@@ -95,6 +100,7 @@ def test_direct_codex_is_unchanged_by_translation():
     )
     assert argv[: len(NATIVE_LAUNCHER) + 1] == [*NATIVE_LAUNCHER, "codex"]
     assert "web_search" not in " ".join(argv)
+    assert "model_catalog_json" not in " ".join(argv)
     assert env["CODEX_API_KEY"] == _KEY
     assert not any(name.startswith("AGENT_COMPAT_") for name in env)
 
@@ -120,7 +126,7 @@ def test_translated_claude_code_keeps_its_model_slot_behind_the_launcher():
     assert env["AGENT_COMPAT_CLIENT"] == "anthropic_messages"
     assert env["AGENT_COMPAT_UPSTREAM_KEY"] == _KEY
     assert env["AGENT_COMPAT_MODEL"] == ""
-    # The helper refuses a tool search's references: every tool goes up front.
+    # A tool search's references have no Chat form: every tool goes up front.
     assert env["ENABLE_TOOL_SEARCH"] == "false"
     assert env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] == "1"
 

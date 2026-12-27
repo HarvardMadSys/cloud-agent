@@ -40,19 +40,23 @@ export interface ApiSchemas {
     teams?: ApiSchemas['AccountTeam'][] | null;
     waitlist: ApiSchemas['WaitlistEntry'];
   };
-  /** How an account signs in. ``label`` is its email, else login name, else phone. */
+  /**
+   * How an account signs in. ``label`` is its email, else login name, else phone.
+   *
+   * The session answers leave out a field with no value, so each of those has a default.
+   */
   AccountIdentity: {
-    email: string | null;
+    email?: string | null;
     email_verified: boolean;
     has_password: boolean;
     identity_verified: boolean;
     label: string;
     locale?: string | null;
     locale_chosen_at?: string | null;
-    login_name: string | null;
-    phone: string | null;
+    login_name?: string | null;
+    phone?: string | null;
     provider_linked?: boolean;
-    user_name: string | null;
+    user_name?: string | null;
   };
   /** What ending the account's access, or erasing it, would reach now; it changes nothing. */
   AccountImpactResponse: {
@@ -5645,13 +5649,17 @@ export interface ApiSchemas {
   VerificationRefusalBody: {
     error: ApiSchemas['VerificationRefusal'];
   };
-  /** An account's Agent application and review; ``version`` is its one edit version. */
+  /**
+   * An account's Agent application and review; ``version`` is its one edit version.
+   *
+   * The session answers leave out a field with no value, so each of those has a default.
+   */
   WaitlistEntry: {
     purpose: string;
-    review_reason: string | null;
-    reviewed_at: string | null;
+    review_reason?: string | null;
+    reviewed_at?: string | null;
     status: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
-    submitted_at: string | null;
+    submitted_at?: string | null;
     version: number;
   };
   /** Apply for Agent use, or apply again after a rejection or revocation. */

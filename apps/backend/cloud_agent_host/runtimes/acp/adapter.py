@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cloud_agent_host.runtimes.acp.failures import antigravity_failure, grok_error
 from cloud_agent_shared.runtime_catalog import ANTIGRAVITY, GROK, MUSE
 from cloud_agent_shared.subscriptions import (
     ANTIGRAVITY_SUBSCRIPTION,
@@ -104,6 +105,14 @@ class AcpRuntime(AgentRuntime):
         """The agent's ACP process, running ``model``."""
         raise NotImplementedError
 
+    def read_error(self, error: Any) -> Any:
+        """The agent's JSON-RPC error, with the reason as its message."""
+        return error
+
+    def failure_notice(self, text: str) -> dict[str, Any] | None:
+        """The error that ``text``, the last piece of the answer, reports instead of an answer."""
+        return None
+
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``session/new``'s ``_meta`` carrying the platform's instructions, if the agent reads one.
 
@@ -144,6 +153,10 @@ class GrokRuntime(AcpRuntime):
     def live_argv(self, model: str) -> list[str]:
         """The stdio agent with every tool allowed."""
         return [self.binary, "agent", "--no-leader", "--always-approve", "--model", model, "stdio"]
+
+    def read_error(self, error: Any) -> Any:
+        """With the reason and a refused login from its data."""
+        return grok_error(error)
 
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``_meta.rules``, which Grok folds into the session's system prompt."""
@@ -208,6 +221,10 @@ class AntigravityRuntime(AcpRuntime):
     def live_argv(self, model: str) -> list[str]:
         """The ACP mode, which takes no model, with its tools allowed and its telemetry off."""
         return [self.binary, "acp", "--dangerously-skip-permissions", "--disable-telemetry"]
+
+    def failure_notice(self, text: str) -> dict[str, Any] | None:
+        """The notice Antigravity ends a failed turn with."""
+        return antigravity_failure(text)
 
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``_meta.antigravity.systemPrompt.append``."""
