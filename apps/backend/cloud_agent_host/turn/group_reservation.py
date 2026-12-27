@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.local_settings import (
     container_limits,
@@ -26,6 +26,7 @@ from cloud_agent_host.turn.startup_requests import (
 )
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
+from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.shared_protocol import FORK_HELPER, PLATFORM_MCP_SERVER_PREFIX
 
 if TYPE_CHECKING:
@@ -56,6 +57,19 @@ UNTRUSTED_DISK_QUOTA_RECOMMENDED = (
     "(sandbox_disk_mib) above 0 for this server, on Docker overlay2 backed by XFS "
     "with project quotas"
 )
+
+
+def shared_group_manifest(reservation: dict[str, Any], *, thread_id: str) -> list[dict[str, Any]]:
+    """Project the durable member manifest onto the sandbox manager's strict wire shape."""
+    raw = reservation.get("group_members")
+    members = [dict(item) for item in raw or [] if isinstance(item, dict)] or [dict(reservation)]
+    projected = member_manifest(members)
+    if not any(member.get("thread_id") == thread_id for member in projected):
+        raise SandboxError("shared sandbox manifest omitted the claimed chat")
+    for member in projected:
+        if member.get("resident_slot_id") is None:
+            raise SandboxError("shared sandbox manifest contains an unassigned resident slot")
+    return projected
 
 
 class GroupRefused(Exception):

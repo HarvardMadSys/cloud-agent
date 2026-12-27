@@ -61,6 +61,7 @@ from cloud_agent_host.turn.group_reservation import (
     GroupRefused,
     plan_group,
     reserve_group,
+    shared_group_manifest,
 )
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
@@ -105,7 +106,6 @@ from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
-from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
@@ -188,19 +188,6 @@ def _verified_native_session_id(
             f"(expected {previous!r}, observed {observed!r})"
         )
     return observed
-
-
-def _shared_group_manifest(reservation: dict[str, Any], *, thread_id: str) -> list[dict[str, Any]]:
-    """Project the durable member manifest onto the sandbox manager's strict wire shape."""
-    raw = reservation.get("group_members")
-    members = [dict(item) for item in raw or [] if isinstance(item, dict)] or [dict(reservation)]
-    projected = member_manifest(members)
-    if not any(member.get("thread_id") == thread_id for member in projected):
-        raise SandboxError("shared sandbox manifest omitted the claimed chat")
-    for member in projected:
-        if member.get("resident_slot_id") is None:
-            raise SandboxError("shared sandbox manifest contains an unassigned resident slot")
-    return projected
 
 
 def _classify_startup_path(container_action: str, resident_action: str) -> str:
@@ -331,7 +318,7 @@ class _SharedLiveAttempt:
         self.restore = restore
         self.has_context = bool(reservation.get("last_settled_job_id"))
         self.native_session_id = str(reservation.get("native_session_id") or "").strip() or None
-        self.manifest = _shared_group_manifest(reservation, thread_id=job.thread_id)
+        self.manifest = shared_group_manifest(reservation, thread_id=job.thread_id)
         self.supervisor: SandboxManagerClient | None = None
         self.source: GitSourcePrefetch | None = None
         self.lease_token: str | None = None
