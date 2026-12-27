@@ -337,6 +337,8 @@ class LaunchContext:
     #: Where a member on its owner's own vendor sign-in keeps that login; ``None`` for a
     #: member on a model connection.
     member_login_dir: str | None = None
+    #: The model's context size in tokens, as its provider lists it; ``None`` if unknown.
+    model_context_length: int | None = None
     #: The CLI version this member runs, which decides the flags a launch may pass.
     runtime_version: str | None = None
     #: Every value this launch brings into the sandbox, masked in quoted diagnostics.

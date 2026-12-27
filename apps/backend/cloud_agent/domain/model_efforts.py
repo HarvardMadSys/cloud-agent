@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.operator_models import entry_context_length
 from cloud_agent_shared.model_connections import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,
@@ -187,6 +188,14 @@ def effort_facts(
         }
         for model in models
     }
+
+
+def context_lengths(models: list[str], openai: ListingRead) -> dict[str, int | None]:
+    """The context size the OpenAI-style listing gives each model; empty when it was not read."""
+    if openai.failure or openai.body is None:
+        return {}
+    entries = _entries(openai.body)
+    return {model: entry_context_length(entries.get(model, {})) for model in models}
 
 
 def stored_fact(entry: dict[str, Any] | None, protocol: str) -> dict[str, Any]:

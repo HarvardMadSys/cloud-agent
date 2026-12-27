@@ -1410,6 +1410,29 @@ async def test_only_a_host_that_reads_the_context_size_is_sent_it(monkeypatch):
     assert access == {**without, "context_length": 200_000}
 
 
+@pytest.mark.parametrize(
+    ("runtime", "changes", "sent"),
+    [
+        ("codex", {}, {"context_length": 65_536}),
+        ("pi", {}, {"context_length": 65_536}),
+        ("opencode", {}, {}),
+        # The provider lists none, or what is stored is no size.
+        ("codex", {"context_length": None}, {}),
+        ("codex", {"context_length": "65536"}, {}),
+    ],
+)
+async def test_an_owners_own_model_goes_with_the_context_size_its_provider_lists(
+    runtime, changes, sent
+):
+    row = _connection_row()
+    row["model_checks"]["gpt-4.1"].update({"context_length": 65_536, **changes})
+    response = await _claim(_ConnectionClaimStore(row, runtime=runtime), [MODEL_CONTEXT_CAPABILITY])
+
+    assert response.status_code == 200, response.text
+    access = response.json()["model_connection"]
+    assert {key: value for key, value in access.items() if key == "context_length"} == sent
+
+
 @pytest.mark.parametrize(("runtime", "client"), [("codex", "responses")])
 async def test_a_translated_claim_names_both_protocols(runtime, client):
     store = _ConnectionClaimStore(_connection_row(), runtime=runtime)

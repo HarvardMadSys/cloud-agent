@@ -29,6 +29,8 @@ from cloud_agent_shared.model_connections import (
 )
 
 MAX_NAME_CHARS = 64
+#: Where a model's check entry keeps the context size its provider lists.
+CONTEXT_LENGTH = "context_length"
 
 UnusableReason = Literal[
     "not_found",
@@ -248,6 +250,12 @@ def current_check(connection: dict[str, Any], model: str) -> dict[str, Any] | No
     if entry.get("revision") != connection.get("config_revision"):
         return None
     return entry
+
+
+def stored_context_length(connection: dict[str, Any], model: str) -> int | None:
+    """The context size in tokens the provider's listing gave ``model``, if any."""
+    size = (current_check(connection, model) or {}).get(CONTEXT_LENGTH)
+    return size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else None
 
 
 def supported_protocols(result: dict[str, Any] | None) -> list[str]:

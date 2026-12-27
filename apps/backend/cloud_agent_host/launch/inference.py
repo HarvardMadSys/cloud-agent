@@ -37,7 +37,8 @@ class InferenceFacet(LaunchFacet):
     metered: bool = False
     # ``"1"`` on its owner's own vendor sign-in: no key, URL, meter or helper.
     subscription: str = ""
-    # The model's context size in tokens, which only pi has to be told.
+    # The model's context size in tokens. pi's wrapper reads it from the environment, and
+    # Codex is told it as its thread opens.
     context_length: int | None = None
 
     @override
