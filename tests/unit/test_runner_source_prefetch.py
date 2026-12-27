@@ -201,6 +201,30 @@ def test_a_new_chat_clones_while_its_container_starts(monkeypatch):
     assert not os.path.exists(source.workdirs[0]), "the clone's directory is removed"
 
 
+def test_a_stop_ends_a_turn_whose_repositories_are_still_cloned(monkeypatch):
+    """A clone may take minutes, and a project has several of them."""
+    source = Source(hold=True)
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def owner_stops() -> None:
+        assert source.started.wait(5)
+        heart.cancel_requested = True
+
+    def configure(manager: Mock, _supervisor: Mock) -> None:
+        # The last step before the turn waits for its source.
+        manager.reset_unsettled_state.side_effect = lambda *_args, **_kwargs: owner_stops()
+
+    turn = _run_turn(monkeypatch, source, heart=heart, configure=configure)
+
+    assert turn.result == 0
+    assert turn.finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    assert turn.imported == []
+    assert not turn.control.release_turn.called
+    for thread in _prefetch_threads():
+        thread.join(5)
+    assert len(source.workdirs) == 1 and not os.path.exists(source.workdirs[0])
+
+
 def test_a_failed_clone_fails_the_turn_at_its_checkout(monkeypatch):
     """The same failure, from the same stage, as when the clone came after the boot."""
     source = Source(error=RepositoryNotFetched("could not fetch o/n@" + "a" * 40))
