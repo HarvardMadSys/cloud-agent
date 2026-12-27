@@ -20,8 +20,10 @@ import { BAND, type NimboReaction } from '../reactions';
 export const ENDED_TOGETHER_MS = 400;
 /** A line about ended tasks waits this long for its turn, behind another line. */
 export const ENDED_WAITS_MS = 15_000;
-/** A title longer than this is cut. */
+/** A title wider than this is cut. A letter is one wide; a Chinese, Japanese or Korean one, two. */
 export const TITLE_LETTERS = 28;
+const WIDE =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
 /** How many of the tasks the page keeps are looked at: all it keeps (`SHOWN_TASKS_MAX`). */
 const KEPT_MAX = 20;
 /**
@@ -33,8 +35,15 @@ export const KEPT_AGAIN_MS = [2_000, 10_000];
 /** It juggles one ball for each running task, up to this many. */
 export const BALLS_MAX = 3;
 
-const shortTitle = (title: string) =>
-  title.length > TITLE_LETTERS ? `${cutText(title, TITLE_LETTERS - 1).trimEnd()}…` : title;
+function shortTitle(title: string): string {
+  let [wide, fits] = [0, 0];
+  for (let at = 0; at < title.length; at += 1) {
+    wide += WIDE.test(title[at]!) ? 2 : 1;
+    // What fits beside the ellipsis that takes the place of the rest.
+    if (wide < TITLE_LETTERS) fits = at + 1;
+  }
+  return wide > TITLE_LETTERS ? `${cutText(title, fits).trimEnd()}…` : title;
+}
 
 /** What to say of tasks that ended together, the most recent last. A failure comes first. */
 export function endedLine(
@@ -123,17 +132,22 @@ export function useTasksEnded(
       gather = undefined;
       const { opens, ...line } = endedLine(ended);
       ended = [];
-      window.clearTimeout(drop);
+      const stay = () => {
+        window.clearTimeout(drop);
+        drop = window.setTimeout(() => setTold(null), ENDED_WAITS_MS);
+      };
       setTold({
         id: 'task.ended',
         ...line,
         informs: true,
         repeats: true,
         priority: BAND.SERVICE + 40,
+        // Said after a wait, it stays for its mood, which comes with its line (`reactions.ts`).
+        onSaid: stay,
         onPress: () =>
           goToTask({ jobId: opens.jobId, threadId: opens.threadId, title: opens.title }),
       });
-      drop = window.setTimeout(() => setTold(null), ENDED_WAITS_MS);
+      stay();
     };
     const unlisten = onOwnTaskEnded((task) => {
       if (quiet.current || task.state === 'stopped' || seen.has(task.jobId)) return;

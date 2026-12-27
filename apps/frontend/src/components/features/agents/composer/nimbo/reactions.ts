@@ -34,12 +34,17 @@ import type { NimboMood } from './NimboArt';
  * What shows:
  *
  *  - Its look is the mood and the `wears` of the highest reaction that still lasts; of two equal
- *    ones, the later. The reader's play comes before any of it (`feels` in `useNimbo.ts`): held, in
- *    a trick, in its rain and rainbow and in the cheer on Run, it shows that and the reaction
- *    after. Left alone it also falls asleep over a reaction, and a new one wakes it. Only a
- *    reaction in the `SERVICE` band keeps it awake, so that a reader who comes back sees it.
+ *    ones, the later. A hat that a lower one `keepsOn` stays on with it.
+ *    While it says a line, it looks as that line's reaction has it, unless one of a higher band
+ *    lasts: it does not speak of its book while it juggles. The reader's play comes before any
+ *    of it (`feels` in `useNimbo.ts`): held, in a trick, in its rain and rainbow and in the cheer
+ *    on Run, it shows that and the reaction after. Left alone it also falls asleep over a
+ *    reaction, and a new one wakes it. Only a reaction in the `SERVICE` band keeps it awake, so
+ *    that a reader who comes back sees it.
  *  - It says one line at a time, the highest that waits, and what `informs` before the rest. An
  *    id is said once until the page is loaded again, or once for each happening with `repeats`.
+ *    A mood that lasts `moodMs` counts again from when its line is said, so a line that had to
+ *    wait comes with its face.
  *    A line stays `lineMs` and waits while the pointer is over it, also after its source has
  *    dropped it. After a line ends or is sent away, `SILENCE_MS` pass before the next. A line
  *    that `informs` waits for neither the silence nor a line that does not inform, which it
@@ -66,6 +71,11 @@ export interface NimboReaction {
    * An extra drawn with it (a book, a party hat ...), by name from the registry in `nimbo/props/`.
    */
   wears?: string;
+  /**
+   * What it wears stays on with whatever a higher reaction has: its face, and what that one
+   * wears. For a hat, which would else come off and on at every face it makes; not for a book.
+   */
+  keepsOn?: boolean;
   /**
    * Pressing the bubble does this (e.g. open a finished task). Then the bubble is a button with an
    * accessible name.
@@ -98,6 +108,8 @@ export const BAND = {
   /** The state of the service: load, a failure, a finished task. */
   SERVICE: 500,
 } as const;
+
+const bandOf = ({ priority }: NimboReaction) => Math.floor(priority / 100);
 
 /** Between the end of any line and the start of the next that does not inform. */
 export const SILENCE_MS = 20_000;
@@ -136,6 +148,54 @@ function first(reactions: NimboReaction[]): NimboReaction | undefined {
   }, undefined);
 }
 
+/**
+ * How it looks, of the reactions that still last, while it says `line`, and what it wears then.
+ */
+function lookOf(lasting: NimboReaction[], line: NimboReaction | null) {
+  // A hat stays on with whatever else it has, and under any face: it is never the look itself.
+  const isHat = ({ wears, keepsOn, mood }: NimboReaction) =>
+    Boolean(wears && keepsOn) && mood === undefined;
+  const hat = first(lasting.filter(isHat));
+  const looks = lasting.filter(
+    (reaction) => !isHat(reaction) && (reaction.mood !== undefined || reaction.wears),
+  );
+  const highest = first(looks);
+  // Its words and its look belong together: what it is saying shows over the rest of its band.
+  const speaks = line && looks.includes(line) ? line : undefined;
+  const look = speaks && highest && bandOf(highest) <= bandOf(speaks) ? speaks : highest;
+  const both = [hat, look].filter((reaction) => reaction !== undefined);
+  const worn = both.flatMap(({ wears }) => wears ?? []);
+  return {
+    look,
+    newest: look ?? hat,
+    wears: worn.length > 0 ? worn.join('+') : undefined,
+    shows: both.length > 0 ? both.map(({ id }) => id).join('+') : undefined,
+  };
+}
+
+/**
+ * Whether Nimbo is off its seat, in the reader's hand or in flight: a line would point at the
+ * empty seat. Read off Nimbo itself (`data-mood`, `data-flying`), as its play sets them.
+ */
+const NIMBO = 'button.ui-nimbo';
+function offSeat(): boolean {
+  const nimbo = document.querySelector(NIMBO);
+  return nimbo?.getAttribute('data-mood') === 'held' || nimbo?.hasAttribute('data-flying') === true;
+}
+function useOffSeat(): boolean {
+  const [off, setOff] = useState(offSeat);
+  useEffect(() => {
+    const nimbo = document.querySelector(NIMBO);
+    if (!nimbo) return undefined;
+    const read = () => setOff(offSeat());
+    read();
+    const watch = new MutationObserver(read);
+    watch.observe(nimbo, { attributes: true, attributeFilter: ['data-mood', 'data-flying'] });
+    return () => watch.disconnect();
+  }, []);
+  return off;
+}
+
 export interface NimboSays {
   reaction: NimboReaction;
   text: string;
@@ -145,8 +205,9 @@ export interface NimboShows {
   feels?: NimboMood;
   /** When the reaction it feels this about came: a new one wakes it, also with the same mood. */
   since?: number;
+  /** What it wears, by name. A hat it keeps on comes first, joined to the rest by `+`. */
   wears?: string;
-  /** The id of the reaction it looks like. */
+  /** The id of the reaction it looks like. With a hat it keeps on, the hat's first, and a `+`. */
   shows?: string;
   /** What it feels keeps it from falling asleep. */
   wakeful: boolean;
@@ -159,13 +220,16 @@ export interface NimboShows {
 
 /**
  * Picks what Nimbo shows of `sources`, by the rules at the top of this file. With `talks` off it
- * says only what informs; while `quiet` (its weather bubble is open) it says nothing.
+ * says only what informs; while `quiet` (its weather bubble is open) it says nothing, nor while
+ * it is off its seat, in the reader's hand or in flight.
  */
 export function useNimboReactions(
   sources: (NimboReaction | null)[],
-  { talks = true, quiet = false }: { talks?: boolean; quiet?: boolean } = {},
+  { talks = true, quiet: asked = false }: { talks?: boolean; quiet?: boolean } = {},
 ): NimboShows {
   const t = useT();
+  const away = useOffSeat();
+  const quiet = asked || away;
   const [drawn, again] = useReducer((count: number) => count + 1, 0);
   const [line, setLine] = useState<NimboReaction | null>(null);
   const [held, hold] = useState(false);
@@ -195,7 +259,7 @@ export function useNimboReactions(
   );
 
   const lasting = present.filter((reaction) => now < moodEnds(reaction));
-  const look = first(lasting.filter(({ mood, wears }) => mood !== undefined || wears));
+  const { look, newest, wears, shows } = lookOf(lasting, line);
   const nextEnd = Math.min(...lasting.map(moodEnds));
   useEffect(() => {
     if (nextEnd === Infinity) return undefined;
@@ -234,6 +298,8 @@ export function useNimboReactions(
     }
     said.ids.add(waits.id);
     said.happenings.add(waits);
+    // Its mood comes with its words: a line that waited for its turn has it from now.
+    if (waits.mood !== undefined && waits.moodMs !== undefined) arrived.set(waits, Date.now());
     waits.onSaid?.();
     shown.current = waits;
     setLine(waits);
@@ -266,9 +332,9 @@ export function useNimboReactions(
 
   return {
     feels: look?.mood,
-    since: look && arrived.get(look),
-    wears: look?.wears,
-    shows: look?.id,
+    since: newest && arrived.get(newest),
+    wears,
+    shows,
     wakeful: look !== undefined && look.priority >= BAND.SERVICE,
     line: line ? { reaction: line, text } : null,
     dismiss,
@@ -283,12 +349,26 @@ export function useNimboReactions(
 export function useNimboMoment(): [NimboReaction | null, (moment: NimboReaction) => void] {
   const [moment, setMoment] = useState<NimboReaction | null>(null);
   const timer = useRef<number>();
+  /** The last one fired: an earlier one no longer moves the timer. */
+  const last = useRef<NimboReaction>();
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const fire = useCallback((next: NimboReaction) => {
-    window.clearTimeout(timer.current);
-    setMoment({ ...next });
     const lasts = Math.max(next.moodMs ?? MOMENT_WAITS_MS, next.says ? MOMENT_WAITS_MS : 0);
-    timer.current = window.setTimeout(() => setMoment(null), lasts);
+    const stay = () => {
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setMoment(null), lasts);
+    };
+    const moment: NimboReaction = {
+      ...next,
+      // Said after a wait, it stays for its mood, which comes with its line.
+      onSaid: () => {
+        next.onSaid?.();
+        if (last.current === moment) stay();
+      },
+    };
+    last.current = moment;
+    setMoment(moment);
+    stay();
   }, []);
   return [moment, fire];
 }

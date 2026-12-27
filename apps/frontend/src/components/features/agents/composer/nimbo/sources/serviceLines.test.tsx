@@ -9,7 +9,7 @@ import { forgetOwnTasks, noteKeptTasks } from '../ownTasks';
 import NimboMind from '../NimboMind';
 import { forgetNimboLines } from '../reactions';
 import { talksStorageKey } from '../useNimboTalks';
-import { forgetOfflineLine, OFFLINE_AFTER_MS } from './offline';
+import { forgetOfflineLine, OFFLINE_AFTER_MS, OFFLINE_SAID_AFTER_MS } from './offline';
 import { ENDED_TOGETHER_MS } from './ownTasks';
 import { forgetFullLine } from './serviceLoad';
 
@@ -29,11 +29,18 @@ const taskBox = createRef<HTMLTextAreaElement>();
 let read: string[] = [];
 let watch: MutationObserver | undefined;
 
-function page() {
+function page(starting = false) {
   return (
     <LocaleProvider>
       <AppRouterContext.Provider value={router as unknown as ContextType<typeof AppRouterContext>}>
-        <NimboMind account="reader" taskBox={taskBox} quiet={false} played={0} onLook={onLook} />
+        <NimboMind
+          account="reader"
+          taskBox={taskBox}
+          starting={starting}
+          quiet={false}
+          played={0}
+          onLook={onLook}
+        />
       </AppRouterContext.Provider>
     </LocaleProvider>
   );
@@ -74,17 +81,6 @@ const kept = (key: string, state: string, title: string) => ({
     conversation_state: state === 'running' ? state : 'idle',
   },
 });
-/** Nimbo itself, which cheers while a task is being started. */
-function nimbo(mood: string) {
-  let button = document.querySelector('button.ui-nimbo');
-  if (!button) {
-    button = document.createElement('button');
-    button.className = 'ui-nimbo';
-    document.body.append(button);
-  }
-  button.setAttribute('data-mood', mood);
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   // A plain day and hour, at which nothing else has a word to say.
@@ -101,7 +97,6 @@ beforeEach(() => {
 afterEach(() => {
   watch?.disconnect();
   cleanup();
-  document.querySelector('button.ui-nimbo')?.remove();
   localStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -136,6 +131,9 @@ it('reads out the lost connection and its return, once each', async () => {
   open();
   act(() => void window.dispatchEvent(new Event('offline')));
   await pass(OFFLINE_AFTER_MS);
+  expect(look()).toEqual({ feels: 'sad', wakeful: true, ...plain });
+  expect(line()).toBeNull();
+  await pass(OFFLINE_SAID_AFTER_MS - OFFLINE_AFTER_MS);
   expect(line()).toHaveTextContent(
     'Uh-oh, I can’t see you through the fog! Check your connection?',
   );
@@ -156,6 +154,8 @@ it('reads out the lost connection and its return, once each', async () => {
 
 it('tells of a finished task in a button that opens it', async () => {
   act(() => noteKeptTasks('reader', [kept('a', 'running', 'Fix the login page')]));
+  // Read again, and still running: the first copy alone could be an old one.
+  act(() => noteKeptTasks('reader', [kept('a', 'running', 'Fix the login page')]));
   open();
   await pass(0);
   expect(look()).toEqual({ feels: undefined, wakeful: false, ...plain, front: true });
@@ -172,12 +172,11 @@ it('tells of a finished task in a button that opens it', async () => {
 });
 
 it('is sad, and silent, about a start that failed', async () => {
-  nimbo('calm');
-  open();
+  const view = open();
   await pass(0);
-  nimbo('cheering');
+  view.rerender(page(true));
   await pass(0);
-  nimbo('calm');
+  view.rerender(page(false));
   await pass(0);
   expect(look()).toEqual({ feels: 'sad', wakeful: true, ...plain });
   expect(line()).toBeNull();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { BAND, useNimboMoment, type NimboReaction } from '../reactions';
 
 const SORRY: NimboReaction = {
@@ -11,27 +11,10 @@ const SORRY: NimboReaction = {
 };
 
 /**
- * Whether a task is being started, read off Nimbo itself: it cheers from Run until the task has
- * started (`useNimbo.ts`), and that is in its `data-mood`. Asking the page instead would add to
- * what every reader downloads first.
- */
-export function useStarting(): boolean {
-  const [starting, setStarting] = useState(false);
-  useEffect(() => {
-    const nimbo = document.querySelector('button.ui-nimbo');
-    if (!nimbo) return undefined;
-    const read = () => setStarting(nimbo.getAttribute('data-mood') === 'cheering');
-    read();
-    const watch = new MutationObserver(read);
-    watch.observe(nimbo, { attributes: true, attributeFilter: ['data-mood'] });
-    return () => watch.disconnect();
-  }, []);
-  return starting;
-}
-
-/**
  * Nimbo is sorry when a task could not be started. A start that works leaves the page, so one
- * that ends here has failed. It says nothing: the task box shows what went wrong.
+ * that ends here has failed. It says nothing: the task box shows what went wrong. In the reader's
+ * hand its face is that of its play, and it shows the rest of this once it is let go
+ * (`settle` in `useNimbo.ts`).
  */
 export function useStartFailed(starting: boolean): NimboReaction | null {
   const [moment, fire] = useNimboMoment();

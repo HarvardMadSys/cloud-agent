@@ -153,6 +153,65 @@ it('waits under a mouse, and not under a finger that never leaves', () => {
   expect(line()).not.toBeInTheDocument();
 });
 
+it('keeps a number with the word after it, and marks the title of a task', () => {
+  given.sources = [{ ...HELLO, says: 'nimbo.task.done', values: { title: 'Fix login 2 times' } }];
+  render(page());
+  expect(line()).toHaveTextContent('Yay, all done! ‘Fix login 2 times’ is ready for you.');
+  // The reader's title is left as it is.
+  expect(line()!.querySelector('.ui-nimbo-title')!.textContent).toBe('Fix login 2 times');
+  cleanup();
+  forgetNimboLines();
+  given.sources = [{ ...HELLO, says: 'nimbo.task.manyDone', values: { n: '1,000' } }];
+  render(page());
+  expect(line()!.textContent).toContain('1,000\u00a0tasks');
+});
+
+it('waits while the keyboard is on a line that can be pressed, and hands the focus to Nimbo', () => {
+  given.sources = [{ ...HELLO, onPress: vi.fn() }];
+  const nimbo = document.createElement('button');
+  nimbo.className = 'ui-nimbo';
+  document.body.append(nimbo);
+  try {
+    render(page());
+    const button = screen.getByRole('button', { name: 'Partly cloudy' });
+    act(() => button.focus());
+    // A mouse that passes over it does not end the wait.
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    fireEvent.pointerLeave(button, { pointerType: 'mouse' });
+    pass(60_000);
+    expect(button).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(line()).not.toBeInTheDocument();
+    expect(nimbo).toHaveFocus();
+  } finally {
+    nimbo.remove();
+  }
+});
+
+it('says nothing while it is in the hand or in flight, and says it when it is back', async () => {
+  given.sources = [HELLO];
+  // What watches Nimbo is told after the change, not in it.
+  const seen = () => act(() => vi.advanceTimersByTimeAsync(1));
+  const nimbo = document.createElement('button');
+  nimbo.className = 'ui-nimbo';
+  nimbo.dataset.mood = 'held';
+  document.body.append(nimbo);
+  try {
+    render(page());
+    expect(line()).not.toBeInTheDocument();
+    expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ feels: 'amazed' }));
+    nimbo.dataset.mood = 'calm';
+    nimbo.dataset.flying = '';
+    await seen();
+    expect(line()).not.toBeInTheDocument();
+    delete nimbo.dataset.flying;
+    await seen();
+    expect(line()).toHaveTextContent('Partly cloudy');
+  } finally {
+    nimbo.remove();
+  }
+});
+
 it('says only what informs for an account that turned talking off', () => {
   localStorage.setItem(talksStorageKey('reader'), '0');
   given.sources = [HELLO];

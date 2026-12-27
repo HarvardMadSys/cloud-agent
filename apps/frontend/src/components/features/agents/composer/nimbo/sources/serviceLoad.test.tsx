@@ -87,7 +87,7 @@ it('is glad for a moment when the load is back to normal, and says nothing', () 
 
 it('is not glad when the level is normal only because it could not be read', () => {
   const { at } = shown();
-  at('full');
+  at('full')?.onSaid?.();
   service.failed = true;
   expect(at('normal')).toBeNull();
   // Nor does that count as a normal time between two lines.
@@ -107,6 +107,7 @@ it('says it is full again only after a normal time between, and ten minutes', ()
   const { at } = shown();
   const first = at('full');
   expect(first?.says).toBe('nimbo.load.full');
+  first?.onSaid?.();
   // From full to busy and back, it was never normal.
   at('busy');
   act(() => vi.advanceTimersByTime(FULL_SAID_EVERY_MS));
@@ -115,6 +116,7 @@ it('says it is full again only after a normal time between, and ten minutes', ()
   forgetFullLine();
   const second = at('normal') && at('full');
   expect(second?.says).toBe('nimbo.load.full');
+  second?.onSaid?.();
   at('normal');
   act(() => vi.advanceTimersByTime(FULL_SAID_EVERY_MS - 1_000));
   expect(at('full')).toMatchObject({ wears: 'papers', says: undefined });
@@ -124,4 +126,13 @@ it('says it is full again only after a normal time between, and ten minutes', ()
   expect(third?.says).toBe('nimbo.load.full');
   // A new happening, which the engine lets speak again.
   expect(third).not.toBe(second);
+});
+
+it('holds nothing back for a line that was made and never said', () => {
+  const { at } = shown();
+  // Full, with the line made, but the reader left before it could be said.
+  expect(at('full')?.says).toBe('nimbo.load.full');
+  // Full again at once, without a normal time between: the line is still owed.
+  at('busy');
+  expect(at('full')?.says).toBe('nimbo.load.full');
 });

@@ -42,6 +42,11 @@ vi.mock('../../../AgentReadProvider', () => ({
 }));
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const listed = (...rows: ReturnType<typeof row>[]) => act(() => noteKeptTasks('me', rows));
+/** Listed as running in two reads of each: the first copy alone could be an old one. */
+const seenRunning = (...keys: string[]) => {
+  listed(...keys.map((key) => row(key, 'running')));
+  listed(...keys.map((key) => row(key, 'running')));
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -67,6 +72,12 @@ it('cuts a long title to 28 letters with an ellipsis, and does without one that 
   expect(long.values?.title).toBe('Rewrite the billing exports…');
   expect(String(long.values?.title).length).toBeLessThanOrEqual(28);
   expect(endedLine([task('a', 'done', 'x'.repeat(28))]).values?.title).toBe('x'.repeat(28));
+  // A Chinese letter is two wide.
+  expect(endedLine([task('a', 'done', '修'.repeat(14))]).values?.title).toBe('修'.repeat(14));
+  expect(endedLine([task('a', 'done', '修'.repeat(15))]).values?.title).toBe(`${'修'.repeat(13)}…`);
+  expect(endedLine([task('a', 'done', `Fix ${'修'.repeat(15)}`)]).values?.title).toBe(
+    `Fix ${'修'.repeat(11)}…`,
+  );
   expect(endedLine([task('a', 'done', '')]).says).toBe('nimbo.task.oneDone');
   expect(endedLine([task('a', 'failed', ' ')]).says).toBe('nimbo.task.oneFailed');
 });
@@ -93,7 +104,7 @@ it('counts several that finished together, and opens the most recent', () => {
 });
 
 it('tells of a task that finished while the page was open, in a line that opens it', () => {
-  listed(row('a', 'running'));
+  seenRunning('a');
   const { result } = renderHook(() => useTasksEnded('me', false));
   expect(result.current).toBeNull();
   listed(row('a', 'done'));
@@ -113,8 +124,22 @@ it('tells of a task that finished while the page was open, in a line that opens 
   expect(result.current).toBeNull();
 });
 
+it('stays for its mood when its line had to wait for its turn', () => {
+  seenRunning('a');
+  const { result } = renderHook(() => useTasksEnded('me', false));
+  listed(row('a', 'done'));
+  pass(ENDED_TOGETHER_MS);
+  pass(ENDED_WAITS_MS - 100);
+  // Said only now, behind another line.
+  act(() => result.current?.onSaid?.());
+  pass(1_800);
+  expect(result.current).toMatchObject({ mood: 'happy' });
+  pass(ENDED_WAITS_MS);
+  expect(result.current).toBeNull();
+});
+
 it('tells of several in one line', () => {
-  listed(row('a', 'running'), row('b', 'running'));
+  seenRunning('a', 'b');
   const { result } = renderHook(() => useTasksEnded('me', false));
   listed(row('a', 'done'));
   pass(ENDED_TOGETHER_MS - 1);
@@ -126,7 +151,7 @@ it('tells of several in one line', () => {
 });
 
 it('says nothing of a task that ended before the page was open, or that its owner stopped', () => {
-  listed(row('a', 'running'), row('b', 'running'));
+  seenRunning('a', 'b');
   listed(row('a', 'done'));
   const { result } = renderHook(() => useTasksEnded('me', false));
   listed(row('b', 'cancelled'));
@@ -135,7 +160,7 @@ it('says nothing of a task that ended before the page was open, or that its owne
 });
 
 it('says nothing while a task is being started, nor after that start has failed', () => {
-  listed(row('a', 'running'), row('b', 'running'));
+  seenRunning('a', 'b');
   const { result, rerender } = renderHook(({ starting }) => useTasksEnded('me', starting), {
     initialProps: { starting: false },
   });
@@ -173,10 +198,26 @@ it('looks at what the page keeps when it opens, and again a moment later, and as
   const juggling = renderHook(() => useJuggling());
   const { result } = renderHook(() => useTasksEnded('me', false));
   expect(juggling.result.current).toMatchObject({ wears: 'juggling1' });
-  // The page read the task again, which had finished.
+  // The page read the task again, which still ran, and once more when it had finished.
+  page.kept = [row('a', 'running')];
+  pass(KEPT_AGAIN_MS[0]);
+  expect(juggling.result.current).toMatchObject({ wears: 'juggling1' });
+  page.kept = [row('a', 'done')];
+  pass(KEPT_AGAIN_MS[1] - KEPT_AGAIN_MS[0]);
+  expect(juggling.result.current).toBeNull();
+  pass(ENDED_TOGETHER_MS);
+  expect(result.current).toMatchObject({ says: 'nimbo.task.done', values: { title: 'Task a' } });
+});
+
+it('puts the balls away without a word when the copy it opened with was an old one', () => {
+  page.kept = [row('a', 'running')];
+  const juggling = renderHook(() => useJuggling());
+  const { result } = renderHook(() => useTasksEnded('me', false));
+  expect(juggling.result.current).toMatchObject({ wears: 'juggling1' });
+  // The first read of the task since shows that it had finished.
   page.kept = [row('a', 'done')];
   pass(KEPT_AGAIN_MS[0]);
   expect(juggling.result.current).toBeNull();
   pass(ENDED_TOGETHER_MS);
-  expect(result.current).toMatchObject({ says: 'nimbo.task.done', values: { title: 'Task a' } });
+  expect(result.current).toBeNull();
 });

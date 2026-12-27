@@ -17,6 +17,8 @@ import {
 } from './ownTasks';
 
 const kept = (thread: string, state: string, archived = false) => ({
+  // Another object for each read of the task.
+  thread: {},
   job: {
     id: `job-${thread}`,
     thread_id: thread,
@@ -99,12 +101,52 @@ it('takes a pushed title, and tells of a failure', () => {
   );
 });
 
-it('tells of an end that only a kept copy shows', () => {
+it('tells of an end that only a kept copy shows, of a task a later read still showed running', () => {
+  noteKeptTasks('me', [kept('a', 'running')]);
+  // The page has read the task again.
   noteKeptTasks('me', [kept('a', 'running')]);
   noteKeptTasks('me', [kept('a', 'succeeded')]);
   expect(ended).toHaveBeenCalledTimes(1);
   noteKeptTasks('me', [kept('a', 'succeeded')]);
   expect(ended).toHaveBeenCalledTimes(1);
+});
+
+it('tells nothing of a task whose first copy was old: it had ended before anyone looked', () => {
+  const { result } = renderHook(() => useRunningTasks());
+  const old = kept('a', 'running');
+  act(() => noteKeptTasks('me', [old]));
+  expect(result.current).toBe(1);
+  // The same copy, looked at again, says nothing new.
+  act(() => noteKeptTasks('me', [old]));
+  // Its title changed in this tab, which is no read of the task.
+  act(() => noteKeptTasks('me', [{ ...old, job: { ...old.job, title: 'Renamed' } }]));
+  act(() => noteKeptTasks('me', [kept('a', 'succeeded')]));
+  expect(result.current).toBe(0);
+  expect(ended).not.toHaveBeenCalled();
+  // From here on its state is known: a turn that starts and ends is told.
+  push('a', 'running');
+  pushes();
+  push('a', 'failed');
+  pushes();
+  expect(ended).toHaveBeenCalledTimes(1);
+});
+
+it('tells of an end the change stream brings, also of a task only one copy showed running', () => {
+  noteKeptTasks('me', [kept('a', 'running')]);
+  push('a', 'succeeded');
+  pushes();
+  expect(ended).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'a', state: 'done' }));
+});
+
+it('does not tell of a later turn that one old copy showed running', () => {
+  noteKeptTasks('me', [kept('a', 'succeeded')]);
+  const turn = kept('a', 'running');
+  turn.job.id = 'job-a-2';
+  noteKeptTasks('me', [turn]);
+  const over = kept('a', 'succeeded');
+  over.job.id = 'job-a-2';
+  noteKeptTasks('me', [over]);
+  expect(ended).not.toHaveBeenCalled();
 });
 
 it('takes the word of the change stream over an older kept copy, but its title', () => {

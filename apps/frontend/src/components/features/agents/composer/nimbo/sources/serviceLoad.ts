@@ -51,12 +51,17 @@ function answeredNormal(): boolean {
 }
 
 function fullNow(): NimboReaction {
-  const now = Date.now();
-  if (!fullLine.normalSince || now - fullLine.saidAt < FULL_SAID_EVERY_MS) return FULL_UNSAID;
-  fullLine.saidAt = now;
-  fullLine.normalSince = false;
-  // A new object is a new happening, which may say its line again.
-  return { ...FULL };
+  if (!fullLine.normalSince || Date.now() - fullLine.saidAt < FULL_SAID_EVERY_MS)
+    return FULL_UNSAID;
+  // A new object is a new happening, which may say its line again. The time counts from when it
+  // is said: one that was made and never shown, as on a page that was left, keeps nothing back.
+  return {
+    ...FULL,
+    onSaid: () => {
+      fullLine.saidAt = Date.now();
+      fullLine.normalSince = false;
+    },
+  };
 }
 
 /**

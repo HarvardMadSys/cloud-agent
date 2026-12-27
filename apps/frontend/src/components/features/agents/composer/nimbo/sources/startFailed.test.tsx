@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BAND } from '../reactions';
-import { useStartFailed, useStarting } from './startFailed';
+import { useStartFailed } from './startFailed';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -35,23 +35,4 @@ it('is not sorry any more once the next start is under way', () => {
   expect(result.current).not.toBeNull();
   rerender({ starting: true });
   expect(result.current).toBeNull();
-});
-
-it('reads a start off Nimbo, which cheers for as long as it lasts', async () => {
-  vi.useRealTimers();
-  const nimbo = document.createElement('button');
-  nimbo.className = 'ui-nimbo';
-  nimbo.setAttribute('data-mood', 'calm');
-  document.body.append(nimbo);
-  const { result } = renderHook(() => useStarting());
-  expect(result.current).toBe(false);
-  for (const [mood, starting] of [
-    ['happy', false],
-    ['cheering', true],
-    ['calm', false],
-  ] as const) {
-    nimbo.setAttribute('data-mood', mood);
-    await waitFor(() => expect(result.current).toBe(starting));
-  }
-  nimbo.remove();
 });

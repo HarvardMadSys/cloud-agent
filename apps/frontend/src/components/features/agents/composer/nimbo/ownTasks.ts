@@ -1,6 +1,10 @@
 // Which of the owner's tasks run, and which ended, as this tab already knows it: from the change
 // stream, and from the tasks the page keeps for a quick return (`shownTasks`, which the task list
 // fills ahead). It asks the server nothing, and starts to listen with the first who asks it.
+//
+// A kept copy can be old: the task it shows running may have ended long before anyone looked
+// here. So the first sight of a task only sets its state, and an end is told of a task that was
+// seen to run since: by the change stream, or by a later read of it.
 import { useSyncExternalStore } from 'react';
 import { onAgentRecordsChanged, type AgentRecordsChange } from '../../agentPush';
 
@@ -15,6 +19,8 @@ export interface OwnTask {
 
 /** A task as the page keeps it. */
 export interface KeptTask {
+  /** What the server last answered for it: another object after each read of the task. */
+  thread?: object;
   job: {
     id: string;
     thread_id: string;
@@ -37,7 +43,15 @@ export function ownTaskState(state: string, conversation?: string | null): OwnTa
 let owner: string | undefined;
 let pushes: (() => void) | null = null;
 let running = 0;
-const tasks = new Map<string, OwnTask>();
+/**
+ * What is known of a task. `sure`: it was seen to run while this was listening, and not only in
+ * the one copy (`copy`) that first showed it.
+ */
+interface Known extends OwnTask {
+  sure: boolean;
+  copy?: object;
+}
+const tasks = new Map<string, Known>();
 /** The turns the change stream has told of: its word is newer than a kept copy's. */
 const pushedJobs = new Set<string>();
 const endListeners = new Set<(task: OwnTask) => void>();
@@ -51,11 +65,17 @@ function counted(): void {
   for (const listener of [...countListeners]) listener();
 }
 
-function note(next: OwnTask): void {
+/** Takes in what the change stream said of a task, or what a kept `copy` of it shows. */
+function note(next: OwnTask, copy?: object): void {
   const before = tasks.get(next.threadId);
-  const task = { ...next, title: next.title || before?.title };
-  tasks.set(task.threadId, task);
-  if (before?.state === 'active' && task.state !== 'active')
+  const ran = before?.state === 'active';
+  // The stream tells of a change as it happens. A copy shows a task as it was when it was read.
+  const seenNow = copy === undefined;
+  const task: OwnTask = { ...next, title: next.title || before?.title };
+  const sure =
+    task.state === 'active' && (seenNow || (ran && (before.sure || copy !== before.copy)));
+  tasks.set(task.threadId, { ...task, sure, copy: copy ?? before?.copy });
+  if (ran && task.state !== 'active' && (before.sure || seenNow))
     for (const listener of [...endListeners]) listener(task);
 }
 
@@ -96,17 +116,20 @@ export function noteKeptTasks(account: string | undefined, kept: readonly KeptTa
     }
     owner = account;
   }
-  for (const { job } of kept) {
+  for (const { job, thread } of kept) {
     const known = tasks.get(job.thread_id);
     if (job.archived_at) tasks.delete(job.thread_id);
     else if (known && pushedJobs.has(known.jobId)) known.title ||= job.title ?? undefined;
     else {
-      note({
-        threadId: job.thread_id,
-        jobId: job.id,
-        title: job.title ?? undefined,
-        state: ownTaskState(job.state, job.conversation_state),
-      });
+      note(
+        {
+          threadId: job.thread_id,
+          jobId: job.id,
+          title: job.title ?? undefined,
+          state: ownTaskState(job.state, job.conversation_state),
+        },
+        thread ?? job,
+      );
     }
   }
   counted();

@@ -437,3 +437,32 @@ describe('a tickle', () => {
     expect(menu()).toBe(false);
   });
 });
+
+describe('let go while there is something the reader has to see', () => {
+  const held = (wakeful: boolean) =>
+    render(
+      <LocaleProvider>
+        <Nimbo feels="sad" since={1} wakeful={wakeful} onPlay={onPlay} />
+      </LocaleProvider>,
+    );
+
+  it('shows that at once, and not the glad face of its play', async () => {
+    held(true);
+    expect(nimbo()).toHaveAttribute('data-mood', 'sad');
+    carry([[30, 0]], 400);
+    expect(nimbo()).toHaveAttribute('data-mood', 'held');
+    pass(400);
+    letGo(30, 0);
+    expect(nimbo()).toHaveAttribute('data-mood', 'sad');
+  });
+
+  it('is glad first about anything less', async () => {
+    held(false);
+    carry([[30, 0]], 400);
+    pass(400);
+    letGo(30, 0);
+    expect(nimbo()).toHaveAttribute('data-mood', 'happy');
+    pass(1_800);
+    expect(nimbo()).toHaveAttribute('data-mood', 'sad');
+  });
+});
