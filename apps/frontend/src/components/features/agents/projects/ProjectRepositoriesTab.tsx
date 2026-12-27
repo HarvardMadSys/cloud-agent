@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
@@ -159,7 +159,8 @@ function InlineRepoPicker({
       searchRef.current?.focus();
     }
   }, [reposLoading, githubConnected]);
-  useEffect(() => {
+  // Restore focus before the dialog redirects it to Close when Retry disappears.
+  useLayoutEffect(() => {
     if (!reposNotice && document.activeElement === document.body) searchRef.current?.focus();
   }, [reposNotice]);
 
