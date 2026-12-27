@@ -291,7 +291,8 @@ class GroupRegistration:
 
         The creation waited for may be an older generation's: a restore goes on after the
         request that asked for it has ended. An older generation's exclusive hold is waited for
-        too: a preparation releases it shortly after its container has stopped.
+        too: a preparation releases it shortly after its container has stopped. So is a retry of
+        its checkpoint, which is told to stop.
         """
         groups, creating = self._state.groups, self._state.creating
 
@@ -300,8 +301,11 @@ class GroupRegistration:
             if group is None:
                 creation = spec.sandbox_id in creating
                 return "shared workspace creation is in progress" if creation else None
-            superseded = group.spec.generation < spec.generation
-            held = superseded and group.lifecycle.holds(Blocker.SNAPSHOTTING)
+            if group.spec.generation >= spec.generation:
+                return None
+            # The restore removes the container, which a commit may still read.
+            group.life.abandon_checkpoint_retry_locked()
+            held = group.life.checkpoint_retry or group.lifecycle.holds(Blocker.SNAPSHOTTING)
             return _OLDER_GENERATION_IN_USE if held else None
 
         self._state.wait_while_locked(busy, deadline=deadline)

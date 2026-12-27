@@ -15,6 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.servers.test_model_connections_api import (  # noqa: F401 -- autouse fixtures
     _UNUSABLE,
     FakeModelConnections,
+    FakeResidency,
     _encryption,
     _facts,
     _Provider,
@@ -113,6 +114,7 @@ def endpoint(monkeypatch) -> AccountEndpoint:
 class _Store:
     def __init__(self) -> None:
         self.model_connections = FakeModelConnections()
+        self.residency = FakeResidency()
         self.source_control = None
         self.host_pool = None
 

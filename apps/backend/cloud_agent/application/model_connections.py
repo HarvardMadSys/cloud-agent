@@ -24,7 +24,7 @@ import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
-from cloud_agent.application.residency import close_released_residencies
+from cloud_agent.application.residency import end_stale_residencies
 from cloud_agent.application.subscriptions import require_subscription, subscription_access
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
@@ -39,6 +39,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionUnusable,
     is_connection_id,
     require_usable,
+    stored_context_length,
 )
 from cloud_agent.domain.operator_models import OPERATOR_CONNECTION_KEY_DOMAIN
 from cloud_agent.logging_utils import get_logger
@@ -51,7 +52,7 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.runtime_catalog import PI
+from cloud_agent_shared.runtime_catalog import CODEX, PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ class ModelConnectionStorage(Protocol):
     """What resolving and invalidating a connection reaches for."""
 
     model_connections: ModelConnectionRepository
+    residency: ResidencyRepository
     host_pool: HostPoolRepository
 
 
@@ -302,24 +304,23 @@ async def invalidate_connection(
     user_id: str,
     connection_id: str,
 ) -> None:
-    """Close every member process still running on an older state of this connection.
+    """End every member process still running on an older state of this connection.
 
-    Called after the change committed. A host that does not answer closes the process
-    at its next residency heartbeat, which the release already refuses.
+    Called after the change committed. A turn running on it is stopped first. A host that
+    does not answer closes the process at its next residency heartbeat, which refuses it.
     """
-    released = await store.model_connections.release_stale_residencies(
-        user_id=user_id, connection_id=connection_id
-    )
-    if released:
+    ended = await end_stale_residencies(store, connection_id=connection_id)
+    if ended.released or ended.stopping:
         logger.info(
             "agent_model_connection_residencies_released",
             extra={
                 "event": "agent_model_connection_residencies_released",
                 "connection_id": connection_id,
-                "count": len(released),
+                "user_id": user_id,
+                "count": len(ended.released),
+                "stopping": len(ended.stopping),
             },
         )
-        await close_released_residencies(store.host_pool, released)
 
 
 class _ClaimStorage(Protocol):
@@ -339,6 +340,24 @@ class _TurnResidencyStorage(_ResidencyStorage, Protocol):
 def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refused:
     """The refusal a worker or Fork answers for a turn its connection cannot run."""
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
+
+
+#: The CLIs that compact a chat by the size they are told, and assume one for a model they do
+#: not know: 128,000 tokens in pi and 272,000 in Codex.
+_TOLD_CONTEXT_LENGTH = frozenset({PI.name, CODEX.name})
+
+
+async def _context_length(
+    connections: ModelConnectionRepository, claim: Mapping[str, Any], connection_id: str
+) -> int | None:
+    """The context size in tokens the provider lists for the claimed turn's model, if any."""
+    model = str(claim["model"])
+    if is_operator_connection_id(connection_id):
+        return await connections.operator_context_length(connection_id=connection_id, model=model)
+    row = await connections.get_model_connection(
+        user_id=str(claim["user_id"]), connection_id=connection_id
+    )
+    return None if row is None else stored_context_length(row, model)
 
 
 async def claim_model_connection(
@@ -362,13 +381,10 @@ async def claim_model_connection(
             raise waiting
         if (
             MODEL_CONTEXT_CAPABILITY in capabilities
-            and claim["runtime"] == PI.name
-            and is_operator_connection_id(access.connection_id)
+            and claim["runtime"] in _TOLD_CONTEXT_LENGTH
+            and not access.subscription
         ):
-            # pi compacts by the size it is told, and takes 128,000 tokens for any other model.
-            length = await store.model_connections.operator_context_length(
-                connection_id=access.connection_id, model=str(claim["model"])
-            )
+            length = await _context_length(store.model_connections, claim, access.connection_id)
             return access.model_copy(update={"context_length": length})
         return access
     except CredentialCipherError:

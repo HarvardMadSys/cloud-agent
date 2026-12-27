@@ -59,7 +59,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionModelTaken,
     taken_model,
 )
-from cloud_agent.domain.operator_models import listed_context_length, listed_prices, model_notes
+from cloud_agent.domain.operator_models import listed_prices, model_notes
 from cloud_agent.schemas.config import ProvidedModelNote
 from cloud_agent.schemas.operator_models import (
     OperatorModelConnectionList,
@@ -83,6 +83,7 @@ if TYPE_CHECKING:
         HostPoolRepository,
         LocalAccountRepository,
         OperatorModelRepository,
+        ResidencyRepository,
     )
 
 _MAX_USAGE_ROWS = 2000
@@ -94,6 +95,7 @@ class _Storage(Protocol):
     host_pool: HostPoolRepository
     local_accounts: LocalAccountRepository
     operator_models: OperatorModelRepository
+    residency: ResidencyRepository
 
 
 router = APIRouter(
@@ -267,7 +269,7 @@ async def _store_listing(store: _Storage, connection_id: str, listed: list[Liste
     await store.operator_models.set_operator_prices(
         connection_id=connection_id,
         prices={entry.id: listed_prices(entry.pricing) for entry in listed},
-        context_lengths={entry.id: listed_context_length(entry.context_length) for entry in listed},
+        context_lengths={entry.id: entry.context_length for entry in listed},
     )
 
 

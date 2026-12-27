@@ -589,6 +589,7 @@ class MemberSessions:
                 group.lifecycle.admit(Operation.MUTATION)
                 if not self._turn_admissible_locked(fence, token, transport):
                     raise SessionLeaseLost("shared sandbox lifecycle changed before turn admission")
+                member.prompted_lease = token
             turn = transport.start_turn(
                 prompt=prompt,
                 prompt_lead=prompt_lead,
@@ -1240,8 +1241,9 @@ class MemberSessions:
         """Close only the process whose renewable grant fence was rejected.
 
         The activation that took that process on ends with it: nothing else may be left to
-        settle it, and its lease would keep the group busy for good. A running turn stays with
-        its stream, and the activation ends once that turn is closed, by the sweep if need be.
+        settle it, and its lease would keep the group busy for good. The context is lost only if
+        that activation prompted the CLI. A running turn stays with its stream, and the
+        activation ends once that turn is closed, by the sweep if need be.
         An activation that is replacing the process under a newer residency keeps its lease.
         """
         with self._state.lock:
@@ -1287,10 +1289,9 @@ class MemberSessions:
                 self._manager.finish_guest_observation(group.spec, orphaned_observer_cursor)
         if ended_lease is not None:
             # A settlement or abandon that released the lease meanwhile ended it already.
+            ended, lost = (ended_lease, generation), member.prompted_lease == ended_lease
             with contextlib.suppress(SessionLeaseLost):
-                return self.abandon(
-                    thread_id, ended_lease, lost=True, residency=(ended_lease, generation)
-                )
+                return self.abandon(thread_id, ended_lease, lost=lost, residency=ended)
         with self._state.lock:
             return self._state.descriptor(group, member)
 

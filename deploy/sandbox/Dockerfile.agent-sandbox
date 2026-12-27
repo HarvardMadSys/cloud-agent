@@ -107,6 +107,8 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=
         openssh-client \
         patch \
         pkg-config \
+        poppler-data \
+        poppler-utils \
         procps \
         psmisc \
         python-is-python3 \
@@ -129,12 +131,15 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=
 # rebuild, and brings the shared libraries that a browser Playwright or
 # Puppeteer downloads needs too. Its own layer, so changing the list above does
 # not re-download it.
+# WenQuanYi Micro Hei draws Chinese, Japanese and Korean, on pages and in PDFs that bring no font
+# of their own; without it they come out as boxes.
 RUN --mount=type=cache,id=cloud-agent-sandbox-apt,target=/var/cache/apt,sharing=locked \
     apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         chromium \
         fonts-liberation \
         fonts-noto-color-emoji \
+        fonts-wqy-microhei \
     && rm -rf /var/lib/apt/lists/*
 
 # Go, Rust and uv from upstream, because Debian's are years behind, each checked
@@ -418,6 +423,9 @@ RUN set -eu; \
     command -v pnpm; \
     command -v yarn; \
     fd --version; \
+    # Claude Code reads a PDF of more than 10 pages through them.
+    command -v pdfinfo; \
+    command -v pdftoppm; \
     git lfs version; \
     gh --version
 

@@ -325,8 +325,13 @@ class GroupLifecycleController:
         group: _Group,
         inspection: ChatSandboxInspection,
         members: tuple[SharedMemberManifest, ...],
+        *,
+        checkpoint_later: bool = False,
     ) -> ChatSandboxInspection:
-        """Persist one clean stop, then release its durable retry marker."""
+        """Persist one clean stop, then release its durable retry marker.
+
+        ``checkpoint_later`` leaves its checkpoint to a retry, which does not hold the group.
+        """
         if inspection.running:
             raise SandboxError("refusing to archive a running shared sandbox as stopped")
         with self._state.lock:
@@ -334,7 +339,13 @@ class GroupLifecycleController:
             group.life.owe_final_locked(members)
             start_seq = group.life.run.checkpoint_seq
         with logged_stopped_archive_failure("final_archive", group.spec, inspection.container_id):
-            self._archive.stopped(group.spec, inspection, members, start_seq=start_seq)
+            self._archive.stopped(
+                group.spec,
+                inspection,
+                members,
+                start_seq=start_seq,
+                checkpoint_later=checkpoint_later,
+            )
         # The owned bridge is the durable marker that the final archive is not complete, so it
         # is released only after the upload; a cleanup failure leaves both for a retry.
         with logged_stopped_archive_failure("network_release", group.spec, inspection.container_id):
@@ -347,7 +358,12 @@ class GroupLifecycleController:
         return released
 
     def retry_stopped_archive(
-        self, group: _Group, *, persist: bool = True, fail_stop: bool = False
+        self,
+        group: _Group,
+        *,
+        persist: bool = True,
+        fail_stop: bool = False,
+        checkpoint_later: bool = False,
     ) -> None:
         """Finish a prepared stop, and upload its archive unless ``persist`` is false.
 
@@ -390,7 +406,7 @@ class GroupLifecycleController:
             group.life.refresh_final_members_locked(members)
         if not persist:
             return
-        self.persist_stopped_archive(group, inspection, members)
+        self.persist_stopped_archive(group, inspection, members, checkpoint_later=checkpoint_later)
 
     def stop_blocked_group(
         self,
@@ -1074,6 +1090,7 @@ class GroupLifecycleController:
     ) -> tuple[ChatSandboxSpec, dict[str, Any]]:
         """Hold a stopped group's admission barrier across S3 verification."""
         with self._state.lock:
+            self._state.end_checkpoint_retry_locked(self._state.member(thread_id)[0])
             group, _ = self._state.member(thread_id)
             if group.spec.generation != generation:
                 raise SessionLeaseLost("sandbox archive generation is stale")
@@ -1118,6 +1135,8 @@ class GroupLifecycleController:
     def commit_archive(self, spec: ChatSandboxSpec, *, request_id: str, container_id: str) -> None:
         """Remove a stopped group after durable authorization; cleanup is replayable."""
         with self._state.lock:
+            if (known := self._state.groups.get(spec.sandbox_id)) is not None:
+                self._state.end_checkpoint_retry_locked(known)
             group = self._state.groups.get(spec.sandbox_id)
             check = self._begin_commit_locked(
                 spec, group, request_id=request_id, container_id=container_id

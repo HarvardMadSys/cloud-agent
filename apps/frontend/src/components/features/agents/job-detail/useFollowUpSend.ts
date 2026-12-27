@@ -11,7 +11,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { composerOverrides } from '../composer/ConversationComposer';
 import { alreadyArrivedText, messageModel, messageSkills } from '../composer/messageChoices';
-import { notDeliveredText } from '../composer/PendingMessageQueue';
+import { notDeliveredText, sendNowRefusal } from '../composer/PendingMessageQueue';
 import type { ComposerDraftStore } from '../composer/useComposerDraft';
 import {
   watchPullRequestPrompt,
@@ -248,7 +248,7 @@ export function useFollowUpSend({
     const sent = await queue.sendNow(drafted.pending);
     if (!composerMounted.current) return;
     if (!sent.ok) {
-      setActionError(sent.error);
+      setActionError(sendNowRefusal(sent.code, sent.error, t));
       return;
     }
     const reason = sent.result.not_delivered_reason;

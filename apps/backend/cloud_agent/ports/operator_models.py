@@ -144,12 +144,6 @@ class OperatorModelRepository(Protocol):
         """Every enabled provided connection, oldest first: what owners are offered."""
         ...
 
-    async def release_stale_operator_residencies(
-        self, *, connection_id: str
-    ) -> list[dict[str, Any]]:
-        """End every open residency started on an older revision, or on a dead connection."""
-        ...
-
     async def resolve_model_relay_caller(
         self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:

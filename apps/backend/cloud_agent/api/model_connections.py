@@ -73,7 +73,7 @@ from cloud_agent_shared.model_connections import (
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.application.model_connection_efforts import EffortRead
-    from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository
+    from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository, ResidencyRepository
 
 
 class _ConnectionRoute(SensitiveRoute):
@@ -117,6 +117,7 @@ router = APIRouter(
 
 class _Storage(Protocol):
     model_connections: ModelConnectionRepository
+    residency: ResidencyRepository
     host_pool: HostPoolRepository
 
 

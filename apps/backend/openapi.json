@@ -55801,7 +55801,7 @@
     },
     "/v1/agent/subscription-logins/{runtime}/sign-in": {
       "post": {
-        "description": "Start a disposable CLI sign-in container so the owner can connect before sending a task.",
+        "description": "Start a disposable CLI sign-in container so the owner can connect before sending a task.\n\nAt the limit it takes the place of one of the owner's own, which a reloaded or closed page may\nhave left behind.",
         "operationId": "start_pre_task_sign_in_v1_agent_subscription_logins__runtime__sign_in_post",
         "parameters": [
           {
@@ -55931,7 +55931,7 @@
     },
     "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/complete": {
       "post": {
-        "description": "Harvest the finished disposable sign-in file and store it encrypted for future chats.",
+        "description": "Store the finished sign-in encrypted for future chats, then remove its sandbox.\n\nThe sandbox keeps the login until it is stored, so a request whose answer was lost, or that\nfailed on the way, is sent again.",
         "operationId": "complete_pre_task_sign_in_v1_agent_subscription_logins__runtime__sign_in__session_id__complete_post",
         "parameters": [
           {

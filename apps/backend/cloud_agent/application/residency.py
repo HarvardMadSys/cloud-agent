@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
@@ -11,7 +11,8 @@ from cloud_agent.settings import number_setting
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from cloud_agent.ports import HostPoolRepository
+    from cloud_agent.ports import HostPoolRepository, ResidencyRepository
+    from cloud_agent.ports.residency import EndedResidencies
 
 logger = get_logger("cloud_agent.api.hosts")
 
@@ -26,17 +27,44 @@ def residency_ttl_s() -> float:
     return number_setting("residency_ttl_s")
 
 
-async def close_released_residencies(
-    host_pool: HostPoolRepository, released: Iterable[dict[str, Any]]
-) -> None:
-    """Close each released member process now, best-effort, a bounded few at a time.
+async def _interrupt(host_pool: HostPoolRepository, turn: dict[str, Any]) -> None:
+    """Ask a stopped turn's host to interrupt it now; its runner else learns of the Stop later."""
+    from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
-    The release has committed, so its generation authorizes nothing more.
+    try:
+        host = await host_pool.get_host(host=str(turn["host"]))
+        manager = sandbox_manager_for_host(host) if host is not None else None
+        if manager is not None:
+            await manager.stop_shared_turn(
+                str(turn["thread_id"]), owner=f"attempt:{turn['attempt_id']}"
+            )
+    except Exception as exc:
+        logger.warning(
+            "agent_stopping_turn_interrupt_failed",
+            extra={
+                "event": "agent_stopping_turn_interrupt_failed",
+                "thread_id": turn["thread_id"],
+                "attempt_id": turn["attempt_id"],
+                "error_type": type(exc).__name__,
+            },
+        )
+
+
+async def close_released_residencies(
+    host_pool: HostPoolRepository,
+    released: Iterable[dict[str, Any]],
+    stopping: Iterable[dict[str, Any]] = (),
+) -> None:
+    """Close each released member process and interrupt each stopping turn now.
+
+    Best-effort, a bounded few at a time. The change has committed: a released generation
+    authorizes nothing more, and a stopping turn's residency ends with it.
     """
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 
     rows = list(released)
-    if not rows:
+    turns = list(stopping)
+    if not rows and not turns:
         return
     closing = asyncio.Semaphore(RELEASED_RESIDENCY_CLOSE_CONCURRENCY)
 
@@ -60,14 +88,55 @@ async def close_released_residencies(
                     },
                 )
 
+    async def interrupt_one(turn: dict[str, Any]) -> None:
+        async with closing:
+            await _interrupt(host_pool, turn)
+
     try:
         async with asyncio.timeout(RELEASED_RESIDENCY_CLOSE_TIMEOUT_S):
-            await asyncio.gather(*(close_one(row) for row in rows))
+            await asyncio.gather(
+                # The turns first: they are what still spends.
+                *(interrupt_one(turn) for turn in turns),
+                *(close_one(row) for row in rows),
+            )
     except TimeoutError:
         logger.warning(
             "agent_released_residency_close_timed_out",
             extra={
                 "event": "agent_released_residency_close_timed_out",
-                "threads": [row.get("thread_id") for row in rows],
+                "threads": [row.get("thread_id") for row in [*turns, *rows]],
             },
         )
+
+
+class ResidencyEndStorage(Protocol):
+    """What ending residencies, and telling their hosts, reaches for."""
+
+    residency: ResidencyRepository
+    host_pool: HostPoolRepository
+
+
+async def end_stale_residencies(
+    store: ResidencyEndStorage, *, connection_id: str
+) -> EndedResidencies:
+    """End what still runs on an older state of a connection, after its change committed."""
+    ended = await store.residency.end_stale_residencies(connection_id=connection_id)
+    await close_released_residencies(store.host_pool, ended.released, ended.stopping)
+    return ended
+
+
+async def close_due_residencies(store: ResidencyEndStorage, thread_id: str | None = None) -> None:
+    """Close the processes of stopped turns that have ended, or did not end in time."""
+    due = await store.residency.end_due_residencies(thread_id=thread_id)
+    if due:
+        await close_released_residencies(store.host_pool, due)
+        await store.residency.residencies_closed(due)
+
+
+async def finish_ended_residencies(store: ResidencyEndStorage) -> None:
+    """One pass: finish what a change or a Stop left half done, such as when this process died."""
+    ended = await store.residency.end_stale_residencies()
+    # Asked again: a turn whose host did not answer would spend until its runner hears of it.
+    turns = await store.residency.stopping_turns()
+    await close_released_residencies(store.host_pool, ended.released, turns)
+    await close_due_residencies(store)

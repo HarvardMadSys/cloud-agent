@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
+import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -26,10 +28,11 @@ from cloud_agent_host.archive.sandbox_archives import ArchiveBuildTooSlow, Sandb
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
+from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
 
 if TYPE_CHECKING:
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 _START_SEQ = 7
@@ -73,7 +76,7 @@ class _KillingBucket(_Bucket):
     def uploader(self, config: SandboxArchivePolicy) -> _BucketUploader:
         return _KillingUploader(config, self)
 
-    def began(self, phase: str) -> None:
+    def began(self, phase: str, retry: RunningRetry | None = None) -> None:
         if self.kills[:1] == [phase]:
             self.kills.pop(0)
             self.images.client_killed = True
@@ -82,7 +85,12 @@ class _KillingBucket(_Bucket):
             raise SandboxError("access denied")
         if phase == "checkpoint":
             self.uploading.set()
-            assert self.goes_on.wait(timeout=30)
+            until = time.monotonic() + 30
+            while not self.goes_on.is_set() and not (retry and retry.abandoned):
+                assert time.monotonic() < until
+                time.sleep(0.01)
+            if retry is not None:
+                retry.require()
 
 
 class _KillingUploader(_BucketUploader):
@@ -93,7 +101,7 @@ class _KillingUploader(_BucketUploader):
         return super().upload(**kwargs)
 
     def upload_checkpoint(self, **kwargs: Any) -> Any:
-        self.bucket.began("checkpoint")
+        self.bucket.began("checkpoint", self.retry)
         return super().upload_checkpoint(**kwargs)
 
 
@@ -122,7 +130,8 @@ class _Node:
         host = self.manager()
         for _ in range(3):
             host.supervisor.reconcile()
-            host.drain_recovery()
+            with contextlib.suppress(_KilledError):
+                host.drain_recovery()
             if self.images.client_killed:
                 break
         return host
@@ -207,16 +216,14 @@ def test_an_owed_checkpoint_does_not_hold_up_the_managers_start(tmp_path) -> Non
         assert node.bucket.uploading.wait(timeout=10)
         starting.join(timeout=10)
         assert not starting.is_alive()
-        # Only its own chats wait for it.
-        with pytest.raises(SessionBusy):
-            host.supervisor.operation_opened("athr_source", start_seq=_START_SEQ + 1)
+        # Not even its own chats wait for it.
+        host.supervisor.operation_opened("athr_source", start_seq=_START_SEQ + 1)
+        assert node.docker.items[_spec().container_name].running
     finally:
         node.bucket.goes_on.set()
-    host.drain_recovery()
-
-    assert node.checkpoints() == 1
-    host.supervisor.operation_opened("athr_source", start_seq=_START_SEQ + 1)
     host.close()
+    assert node.checkpoints() == 0
+    assert node.images.images == {}
 
 
 def test_a_slow_build_after_the_restart_leaves_the_checkpoint_owed(tmp_path, monkeypatch) -> None:

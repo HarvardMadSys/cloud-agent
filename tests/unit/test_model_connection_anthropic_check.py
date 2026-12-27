@@ -255,11 +255,13 @@ async def test_a_messages_model_list_refusal_is_a_category_not_a_body():
     assert stop.value.category == "auth" and _KEY not in str(stop.value)
 
 
-async def test_a_listing_keeps_each_entrys_pricing_and_context_size_as_listed():
+async def test_a_listing_keeps_each_entrys_pricing_and_context_size():
     entries = [
         {"id": "priced", "pricing": {"prompt": "0.3", "completion": "1.2"}, "context_length": 8192},
         {"id": "sized", "context_length": "131072", "max_output_length": 4096},
         {"id": "bare", "pricing": "free"},
+        # Not a size.
+        {"id": "worded", "context_length": "large"},
     ]
     listed = await discover_listing(
         base_url="https://api.example.com/v1",
@@ -269,6 +271,7 @@ async def test_a_listing_keeps_each_entrys_pricing_and_context_size_as_listed():
     )
     assert listed == [
         ListedModel("priced", {"prompt": "0.3", "completion": "1.2"}, 8192),
-        ListedModel("sized", None, "131072"),
+        ListedModel("sized", None, 131_072),
         ListedModel("bare", None, None),
+        ListedModel("worded", None, None),
     ]

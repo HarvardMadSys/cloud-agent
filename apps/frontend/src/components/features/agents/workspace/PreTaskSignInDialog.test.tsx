@@ -128,4 +128,49 @@ describe('PreTaskSignInDialog', () => {
     await waitFor(() => expect(cancelPreTaskSignIn).toHaveBeenCalledWith('grok', 'sgn_3'));
     expect(completePreTaskSignIn).not.toHaveBeenCalled();
   });
+
+  const session = { runtime: 'codex', state: 'running', rows: 24, cols: 80, last_seq: 0 };
+  const leave = (persisted: boolean) => {
+    const event = new Event('pagehide') as PageTransitionEvent;
+    Object.defineProperty(event, 'persisted', { value: persisted });
+    fireEvent(window, event);
+  };
+  const show = () =>
+    render(
+      <PreTaskSignInDialog
+        target={{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }}
+        onClose={vi.fn()}
+      />,
+    );
+
+  it('cancels when its page goes away for good, and not when it is kept for Back', async () => {
+    vi.mocked(startPreTaskSignIn).mockResolvedValue({ ...session, id: 'sgn_4' });
+    vi.mocked(streamPreTaskSignIn).mockImplementation(async (_runtime, _id, handlers) => {
+      handlers.onOutput('Open https://auth.openai.com/device and enter code WXYZ-5678\n');
+      await new Promise<void>(() => {});
+    });
+    show();
+    await screen.findByTestId('guided-device-code');
+    leave(true);
+    expect(cancelPreTaskSignIn).not.toHaveBeenCalled();
+    leave(false);
+    expect(cancelPreTaskSignIn).toHaveBeenCalledExactlyOnceWith('codex', 'sgn_4');
+  });
+
+  it('leaves a finished sign-in to the server while it is stored, and cancels it if that fails', async () => {
+    vi.mocked(startPreTaskSignIn).mockResolvedValue({ ...session, id: 'sgn_5' });
+    vi.mocked(streamPreTaskSignIn).mockImplementation(async (_runtime, _id, handlers) => {
+      handlers.onExit(0);
+    });
+    let refuse!: (cause: Error) => void;
+    vi.mocked(completePreTaskSignIn).mockImplementation(
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    );
+    show();
+    await waitFor(() => expect(completePreTaskSignIn).toHaveBeenCalled());
+    leave(false);
+    expect(cancelPreTaskSignIn).not.toHaveBeenCalled();
+    refuse(new Error('refused'));
+    await waitFor(() => expect(cancelPreTaskSignIn).toHaveBeenCalledWith('codex', 'sgn_5'));
+  });
 });

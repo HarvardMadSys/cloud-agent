@@ -24,6 +24,12 @@ export function messageModel(
   };
 }
 
+/** Whether two selections name the same skills, in any order. */
+export function sameSkills(a: readonly number[], b: readonly number[]): boolean {
+  const ids = (selection: readonly number[]) => [...new Set(selection)].sort().join();
+  return ids(a) === ids(b);
+}
+
 /**
  * The skills a message is sent with: the owner's pick, or those the composer shows when a waiting
  * message names others, which this one would inherit. Left out otherwise: an inherited skill is

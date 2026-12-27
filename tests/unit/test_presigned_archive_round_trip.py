@@ -36,10 +36,13 @@ from cloud_agent_host.archive import (
     sandbox_archive_ranges,
     sandbox_archive_s3,
 )
+from cloud_agent_host.archive.running_retry import CheckpointAbandoned, RunningRetry
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     ArchiveSigningError,
     PresignedS3ArchiveClient,
     S3ArchiveError,
+    S3ArchiveUnreachable,
+    archive_fault_passes,
 )
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     S3_CONNECT_TIMEOUT_S,
@@ -52,6 +55,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     archive_destination,
 )
 from cloud_agent_shared.environment_snapshots import owner_hash
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import MIB, MIN_MULTIPART_PART_BYTES
 
 if TYPE_CHECKING:
@@ -189,6 +193,112 @@ def test_a_large_archive_goes_in_parts_signed_a_window_at_a_time(
         ["complete_multipart_upload", "upload_part"],
         ["upload_part", "upload_part"],
     ]
+
+
+@pytest.mark.parametrize("stored", ["this checkpoint", "another object", "nothing", "unlisted"])
+def test_a_checkpoint_whose_completion_went_unanswered_is_compared_with_the_object(
+    archive: Archive, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    """S3 no longer has the upload the repeated completion names; the object tells what became."""
+    body = bytes(range(256)) * (MIN_MULTIPART_PART_BYTES // 256 + 1)
+    key = checkpoint_object_key(sandbox_id=SANDBOX, generation=1, checkpoint_id=SNAPSHOT_ID)
+    handle = archive.s3.handle
+    unanswered: list[str] = []
+
+    def lose_the_answer(request: httpx.Request) -> httpx.Response:
+        if request.method != "POST" or b"uploadId" not in request.url.query or unanswered:
+            return handle(request)
+        unanswered.append(key)
+        if stored in ("nothing", "unlisted"):
+            archive.s3.uploads.clear()
+            archive.s3.may_list = stored != "unlisted"
+        else:
+            handle(request)
+            if stored == "another object":
+                archive.s3.versions[key][-1].metadata["archive-sha256"] = "0" * 64
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    monkeypatch.setattr(archive.s3, "handle", lose_the_answer)
+
+    def upload() -> SandboxArchiveReceipt:
+        return archive.uploader.upload_checkpoint(
+            sandbox_id=SANDBOX,
+            generation=1,
+            checkpoint_id=SNAPSHOT_ID,
+            body=io.BytesIO(body),
+            size=len(body),
+            sha256=hashlib.sha256(body).hexdigest(),
+            deadline=None,
+        )
+
+    if stored == "this checkpoint":
+        receipt = upload()
+        (version,) = archive.s3.versions[key]
+        assert (receipt.key, receipt.size, receipt.version_id) == (
+            key,
+            len(body),
+            version.version_id,
+        )
+    elif stored == "another object":
+        with pytest.raises(SandboxArchiveUploadError, match="does not match"):
+            upload()
+    else:
+        with pytest.raises(S3ArchiveError) as refused:
+            upload()
+        assert refused.value.code == "NoSuchUpload"
+        assert archive_fault_passes(refused.value)
+    assert unanswered == [key]
+
+
+@pytest.mark.parametrize("moment", ["between parts", "within a part", "before the completion"])
+def test_an_abandoned_retry_ends_its_multipart_upload(
+    archive: Archive, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    monkeypatch.setattr(sandbox_archive_s3, "_PART_UPLOAD_WORKERS", 1)
+    body = bytes(range(256)) * (3 * MIN_MULTIPART_PART_BYTES // 256)
+    key = checkpoint_object_key(sandbox_id=SANDBOX, generation=1, checkpoint_id=SNAPSHOT_ID)
+    retry = RunningRetry()
+    uploader = archive.uploader.giving_way(retry)
+    handle = archive.s3.handle
+    parts: list[int] = []
+
+    def abandon_at_its_moment(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            parts.append(len(request.content))
+            if len(parts) == (3 if moment == "before the completion" else 1):
+                retry.abandon()
+        return handle(request)
+
+    if moment == "within a part":
+        pieces = presigned.PresignedS3ArchiveClient._pieces
+
+        def broken_off(client: PresignedS3ArchiveClient, chunk: bytes) -> Iterator[bytes]:
+            for piece in pieces(client, chunk):
+                yield piece
+                retry.abandon()
+
+        monkeypatch.setattr(PresignedS3ArchiveClient, "_pieces", broken_off)
+    monkeypatch.setattr(archive.s3, "handle", abandon_at_its_moment)
+
+    with pytest.raises((CheckpointAbandoned, S3ArchiveUnreachable)):
+        uploader.upload_checkpoint(
+            sandbox_id=SANDBOX,
+            generation=1,
+            checkpoint_id=SNAPSHOT_ID,
+            body=io.BytesIO(body),
+            size=len(body),
+            sha256=hashlib.sha256(body).hexdigest(),
+            deadline=None,
+        )
+
+    assert (
+        len(parts) == {"between parts": 1, "within a part": 0, "before the completion": 3}[moment]
+    )
+    assert archive.s3.uploads == {}
+    assert archive.s3.served[-1][0] == "abort_multipart_upload"
+    assert archive.s3.versions.get(key) is None
+    # Every other upload goes on.
+    assert _upload(archive, "final", body).size == len(body)
 
 
 def test_a_checkpoint_is_read_back_from_its_own_version_in_ranges(

@@ -7,6 +7,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -751,6 +752,38 @@ def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
         checks, anthropic=ListingRead(failure="auth"), openai=ListingRead(failure="auth")
     )
     assert efforts_io.refreshed_efforts(checks, unread) is None
+
+
+@pytest.mark.parametrize(
+    ("openai", "size"),
+    [
+        (ListingRead(body={"data": [{"id": MAPPED, "context_length": 65_536}]}), 65_536),
+        # Read, and it gives the model no size, or no longer lists it.
+        (ListingRead(body={"data": [{"id": MAPPED}]}), None),
+        (ListingRead(body={"data": []}), None),
+        # Not read: the size read last stands, as a level does.
+        (ListingRead(failure="unreachable"), 200_000),
+    ],
+)
+async def test_a_models_context_size_is_the_last_one_its_listing_gave(monkeypatch, openai, size):
+    anthropic = ListingRead(body={"data": []})
+
+    async def listing(url: str, *_: Any) -> ListingRead:
+        return anthropic if url.endswith("limit=1000") else openai
+
+    monkeypatch.setattr(efforts_io, "_listing", listing)
+    monkeypatch.setattr(efforts_io, "guard_base_url", AsyncMock())
+    read = await efforts_io.read_effort_facts(
+        base_url="https://gateway.example/v1", api_key="sk-owner-fixture", models=[MAPPED]
+    )
+    stored = {MAPPED: {"protocols": {}, "efforts": {}, "context_length": 200_000}}
+
+    refreshed = efforts_io.refreshed_efforts(stored, read.facts)
+    assert refreshed is not None
+    assert refreshed.checks[MAPPED]["context_length"] == size
+    # A save with a new key at the same Base URL keeps it by the same rule.
+    fresh = efforts_io.with_efforts({MAPPED: {"protocols": {}}}, read.facts)
+    assert efforts_io.with_kept_efforts(fresh, stored)[MAPPED]["context_length"] == size
 
 
 @pytest.mark.parametrize(

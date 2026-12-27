@@ -6,8 +6,8 @@ run here. Claude Code and Antigravity are refused unconditionally.
 
 Each session boots a single disposable sandbox container under the host's network guard,
 runs the unmodified official CLI login command in a PTY as member slot 0 with credentials on
-tmpfs only, and removes the container as soon as the login file is harvested, closed, or past
-its hard TTL. One that a crash or a failed removal left behind is found by its label and removed.
+tmpfs only, and removes the container when the control plane says that the login is stored, on a
+cancel, or past its hard TTL. One that a crash or a failed removal left behind is found by its label and removed.
 """
 
 from __future__ import annotations
@@ -407,7 +407,11 @@ class EphemeralSignInManager:
         return session.write(data, now=time.monotonic())
 
     def harvest(self, session_id: str) -> KeptLoginCopy | None:
-        """Read the completed sign-in file once CLI exits 0, then destroy the container."""
+        """Read the completed sign-in file once the CLI has exited with 0.
+
+        The container keeps the file until :meth:`delete`, so that an answer that was lost can be
+        asked for again.
+        """
         self.reap()
         with self._lock:
             entry = self._sessions.get(session_id)
@@ -416,13 +420,7 @@ class EphemeralSignInManager:
         snapshot = entry.terminal.safe_output()
         if snapshot["state"] == "running":
             raise HTTPException(status_code=409, detail="Sign-in has not finished yet.")
-        try:
-            copy = entry.prepared.harvest() if snapshot["exit_code"] == 0 else None
-        finally:
-            with self._lock:
-                self._sessions.pop(session_id, None)
-            self._teardown(entry)
-        return copy
+        return entry.prepared.harvest() if snapshot["exit_code"] == 0 else None
 
     def delete(self, session_id: str) -> dict[str, Any]:
         """Cancel and remove one sign-in session and its disposable container."""
