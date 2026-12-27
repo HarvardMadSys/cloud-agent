@@ -9,7 +9,7 @@ import { useOfferedEffort } from './effort';
 import { useAuth, useT } from '@/components/providers';
 import { useComposerDraftStore } from './useComposerDraft';
 import { Picker } from './Picker';
-import { PromptRewrite } from './PromptRewrite';
+import { DeferredPromptRewrite } from './DeferredPromptRewrite';
 import { ComposerFrame } from './composerFrame';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
@@ -637,7 +637,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                   />
                   <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
                   <ComposerOptionsPanel options={options}>
-                    <PromptRewrite
+                    <DeferredPromptRewrite
+                      open={options.open}
                       {...composerModel.rewrite}
                       value={task}
                       disabled={locked || submitting}
