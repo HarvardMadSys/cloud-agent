@@ -401,11 +401,13 @@ def test_a_restore_pulls_the_base_by_digest_and_loads_only_the_checked_archive(t
 class _RecordingGate(CaptureGate):
     def __init__(self) -> None:
         super().__init__(1)
-        self.spool_bytes: list[int] = []
+        self.spooled: list[tuple[Any, int]] = []
 
-    def acquire(self, *, spool_bytes: int = 0, **kwargs: Any) -> CaptureWaiter | None:
-        self.spool_bytes.append(spool_bytes)
-        return super().acquire(spool_bytes=spool_bytes, **kwargs)
+    def acquire(
+        self, *, spool_bytes: int = 0, spool_dir: Any = None, **kwargs: Any
+    ) -> CaptureWaiter | None:
+        self.spooled.append((spool_dir, spool_bytes))
+        return super().acquire(spool_bytes=spool_bytes, spool_dir=spool_dir, **kwargs)
 
 
 @pytest.mark.parametrize("stored", ["checkpoint", "environment snapshot"])
@@ -444,7 +446,7 @@ def test_an_object_stored_before_the_size_limit_was_lowered_still_loads(tmp_path
 
     assert len(docker.loaded) == 1
     # The object as downloaded and as checked, not what the policy lets a capture write.
-    assert gate.spool_bytes == [2 * len(archive)]
+    assert gate.spooled == [(tmp_path / "spool", 2 * len(archive))]
 
 
 def test_a_restore_spools_nothing_a_killed_sandbox_manager_could_leave_behind(tmp_path):

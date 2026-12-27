@@ -2904,11 +2904,11 @@ permissions, and each object is written once.
   given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
   next stop then takes a new checkpoint. A try that was given up counts as none.
   An archive or a deletion of the sandbox also ends the try, and waits up to 5
-  seconds for it. Another sandbox's stop ends it too, as does anything else that
-  captures or restores a sandbox, because a host does one of these at a time. No
-  try begins while final archives are queued. One that cannot even begin, because
-  its container cannot be read for example, is given up after 10 tries, about 40
-  minutes.
+  seconds for it. Another sandbox's stop ends it too, as does any other capture
+  or restore that would have to wait for it. After each try that was given up the
+  next one waits twice as long, from one minute up to an hour. No try begins while
+  final archives are queued. One that cannot even begin, because its container
+  cannot be read for example, is given up after 10 tries, about 40 minutes.
 - The first try is part of the stop. Until it ends, the chat waits for the stop.
 - A Sandbox Manager also finishes the final archives that a killed one left of
   stopped sandboxes, one at a time. The chats of each such sandbox wait for its

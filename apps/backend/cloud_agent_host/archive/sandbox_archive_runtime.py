@@ -43,6 +43,7 @@ from cloud_agent_host.archive.sandbox_archives import (
     free_scratch_bytes,
     names_container,
     safe_archive_error_type,
+    scratch_disk,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_initial_uploads import InitialUploadSpool, InitialUploadWorker
@@ -323,7 +324,7 @@ class SandboxArchiveController:
         self._capture_slots = CaptureGate(
             1,
             spool_budget_bytes=DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
-            free_bytes=free_scratch_bytes,
+            disk=scratch_disk,
         )
         self._condition = threading.Condition()
         self._policy: SandboxArchivePolicy | None = None
@@ -1072,7 +1073,7 @@ class SandboxArchiveController:
             if not self._capture_checkpoint(
                 self._owed, slot, spec, inspection, run, retry=retry, begun=begun
             ):
-                self._owed.put_back(spec, inspection, begun, owed)
+                self._owed.put_back(spec, inspection, begun, owed, stopped_midway=retry.abandoned)
         finally:
             self._release(slot)
 
