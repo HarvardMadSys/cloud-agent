@@ -1058,7 +1058,7 @@ class SandboxArchiveController:
             if not self._capture_checkpoint(
                 self._owed, slot, spec, inspection, run, retry=retry, begun=begun
             ):
-                self._owed.put_back(spec, inspection, begun, owed)
+                self._owed.put_back(spec, inspection, begun, owed, stopped_midway=retry.abandoned)
         finally:
             self._release(slot)
 

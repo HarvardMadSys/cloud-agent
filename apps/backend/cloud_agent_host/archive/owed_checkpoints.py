@@ -133,16 +133,24 @@ class OwedCheckpoints:
         inspection: ChatSandboxInspection,
         begun: OwedCheckpoint,
         owed: OwedCheckpoint,
+        *,
+        stopped_midway: bool,
     ) -> None:
-        """Take back a try that gave way. It is due again later, unless the container starts."""
+        """Take back a try that gave way. It is due again later, unless the container starts.
+
+        One that was ``stopped_midway`` had work done for nothing, so each of these makes the next
+        wait longer.
+        """
+        self._store.not_begun(begun, owed)
+        later = self._retries.gave_way if stopped_midway else self._retries.later
+        retry_in_s = later(spec.sandbox_id, inspection.container_id)
         _log(
             logging.INFO,
             "sandbox_checkpoint_abandoned",
             spec,
             "is not taken now: its sandbox or the host's capture slot is needed",
+            retry_in_s=retry_in_s,
         )
-        self._store.not_begun(begun, owed)
-        self._retries.later(spec.sandbox_id, inspection.container_id)
 
     def not_begun(self, spec: ChatSandboxSpec, container_id: str, error_type: str) -> None:
         """Try a checkpoint again later that could not even be begun, or give it up at last.

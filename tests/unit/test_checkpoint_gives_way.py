@@ -396,6 +396,38 @@ def test_a_retry_begins_only_after_the_finals_that_are_queued(machine) -> None:
     assert set(machine.storage.checkpoints) == {spec.sandbox_id for spec in (owing, first, second)}
 
 
+def test_a_retry_that_gives_way_again_and_again_waits_longer_each_time(
+    machine, monkeypatch
+) -> None:
+    """Each try commits and exports the sandbox again, however busy the host is."""
+    (spec,) = machine.groups("chat")
+    machine.owing_checkpoints(spec)
+    host = machine.manager()
+    host.supervisor.reconcile()
+    current = host.controller._current
+    assert current is not None
+
+    def gives_way(*_args: Any, retry: Any, **_kwargs: Any) -> None:
+        retry.abandon()
+        raise SandboxError("the capture was abandoned")
+
+    waits = []
+    with monkeypatch.context() as patch:
+        patch.setattr(current.service, "capture_checkpoint", gives_way)
+        for _ in range(8):
+            host.supervisor._checkpoints.run_due()
+            waits.append(0)
+            while not host.controller.checkpoints_due():
+                host.now[0] += 60
+                waits[-1] += 60
+
+    assert waits == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+    owed = machine.owed(host, spec)
+    assert owed is not None and owed.recoveries == 0
+    host.supervisor._checkpoints.run_due()
+    machine.assert_everything_is_stored(host, spec)
+
+
 def test_a_try_that_found_the_hosts_slot_taken_is_not_counted(machine) -> None:
     """Captures that no archive worker runs take the slot too, such as a snapshot's build."""
     (spec,) = machine.groups("chat")

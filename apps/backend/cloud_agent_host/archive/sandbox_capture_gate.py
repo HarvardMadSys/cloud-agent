@@ -25,7 +25,8 @@ class CaptureGate:
     them (``spool_bytes`` each) fit ``spool_budget_bytes``, and what ``free_bytes`` says the disk
     can take. It overtakes nobody waiting for the others.
 
-    A capture nobody waits for may say how it ``gives_way``. It is told to when any other comes.
+    A capture nobody waits for may say how it ``gives_way``. It is told to when another has to wait
+    for a slot, and not when one is admitted beside it.
     """
 
     def __init__(
@@ -53,17 +54,17 @@ class CaptureGate:
         """Take a slot once this capture is next, or return ``None`` at the timeout.
 
         ``spool_bytes`` is the most this capture can spool at once. ``gives_way`` is called, at once
-        and with the gate held, when another capture comes while this one has a slot.
+        and with the gate held, when another capture waits while this one has a slot.
         """
         waiter = CaptureWaiter(urgent=urgent, spool_bytes=spool_bytes, gives_way=gives_way)
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._changed:
             self._waiting.append(waiter)
-            for held in self._spooling:
-                if held.gives_way is not None:
-                    held.gives_way()
             try:
                 while not self._admit(waiter):
+                    for held in self._spooling:
+                        if held.gives_way is not None:
+                            held.gives_way()
                     remaining = None if deadline is None else deadline - time.monotonic()
                     if remaining is not None and remaining <= 0:
                         return None

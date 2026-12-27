@@ -499,6 +499,17 @@ def test_a_capture_nobody_waits_for_is_told_when_another_comes() -> None:
     assert told == ["gives way"]
 
 
+def test_a_capture_that_finds_room_beside_it_ends_no_other() -> None:
+    gate, told = CaptureGate(1, spool_budget_bytes=8), []
+    slot = gate.acquire(timeout=0, spool_bytes=4, gives_way=lambda: told.append("gives way"))
+    beside = gate.acquire(timeout=0, urgent=True, spool_bytes=4)
+    assert slot is not None and beside is not None and beside.beside
+    assert told == []
+    # The one place beside it is taken, so the next has to wait.
+    assert gate.acquire(timeout=0, urgent=True, spool_bytes=4) is None
+    assert told == ["gives way"]
+
+
 def test_an_urgent_capture_spools_beside_a_background_one_while_both_fit() -> None:
     gate = CaptureGate(1, spool_budget_bytes=8)
     final = gate.acquire(timeout=0, spool_bytes=4)

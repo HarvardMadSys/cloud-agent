@@ -1038,7 +1038,7 @@ class SandboxArchiveService:
     ) -> CaptureWaiter:
         """Backpressure before Docker copy, then fence a concurrent close.
 
-        A ``retry`` takes only a free slot, and leaves it to any other capture that comes.
+        A ``retry`` takes only a free slot, and leaves it to any other that has to wait.
         """
         self._require_accepting()
         slot = self._capture_slots.acquire(
