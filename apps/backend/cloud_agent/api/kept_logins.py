@@ -5,6 +5,7 @@ No route answers the file itself; :mod:`cloud_agent_shared.kept_logins` has the 
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -28,6 +29,7 @@ from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.worker import _lease_lost, _worker_claims
 from cloud_agent.api.workspace_errors import sandbox_manager_status
+from cloud_agent.application.detached_work import start_detached
 from cloud_agent.application.kept_logins import (
     keep_chat_login,
     keep_new_sign_in,
@@ -35,14 +37,21 @@ from cloud_agent.application.kept_logins import (
     owner_kept_logins,
     sign_in_host_candidates,
 )
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN, KEPT_LOGIN_MAX_CHARS, keepable_vendor
 
 if TYPE_CHECKING:
+    from cloud_agent.api._pre_task_sign_in import SignInBinding
     from cloud_agent.ports.host_pool import HostPoolRepository
     from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+
+logger = get_logger("cloud_agent.app")
+
+#: How long a request waits for the sandbox of a sign-in that is over to go; it goes on without.
+_REMOVAL_WAIT_S = 10.0
 
 
 class _Storage(Protocol):
@@ -248,6 +257,35 @@ async def _start_on_a_host(
     )
 
 
+async def _remove_sandbox(logins: SubscriptionLoginRepository, binding: SignInBinding) -> None:
+    """Remove a sign-in's sandbox, then give its slot back. Raises when the host does not say so."""
+    try:
+        await binding.sandbox_manager.delete_ephemeral_sign_in(binding.session_id)
+    except SandboxManagerError as exc:
+        if exc.status_code != 404:
+            raise
+    await logins.release_sign_in_slot(slot_id=binding.slot_id)
+
+
+async def _remove_ended_sandbox(
+    logins: SubscriptionLoginRepository, binding: SignInBinding
+) -> None:
+    """Remove the sandbox of a sign-in that is over, and wait for it only so long.
+
+    One that cannot be removed now goes at its own time limit, and its slot with it.
+    """
+
+    async def remove() -> None:
+        try:
+            await _remove_sandbox(logins, binding)
+        except SandboxManagerError:
+            logger.warning(
+                "agent_sign_in_sandbox_not_removed", extra={"session_id": binding.session_id}
+            )
+
+    await asyncio.wait({start_detached(remove())}, timeout=_REMOVAL_WAIT_S)
+
+
 @router.post("/{runtime}/sign-in", response_model=PreTaskSignInSessionResponse)
 async def start_pre_task_sign_in(
     runtime: str,
@@ -255,7 +293,11 @@ async def start_pre_task_sign_in(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
 ) -> PreTaskSignInSessionResponse:
-    """Start a disposable CLI sign-in container so the owner can connect before sending a task."""
+    """Start a disposable CLI sign-in container so the owner can connect before sending a task.
+
+    At the limit it takes the place of one of the owner's own, which a reloaded or closed page may
+    have left behind.
+    """
     if not keeps_sign_in(runtime):
         raise typed_error(
             404,
@@ -264,7 +306,10 @@ async def start_pre_task_sign_in(
         )
     user_id = str(user["user_id"])
     storage = require_store(store)
+    replaced = PRE_TASK_SIGN_INS.make_room(user_id)
     with PRE_TASK_SIGN_INS.reserve(user_id):
+        if replaced is not None:
+            await _remove_ended_sandbox(storage.subscription_logins, replaced)
         slot_id = "sslot_" + secrets.token_urlsafe(18)
         sandbox_manager, created = await _start_on_a_host(
             storage, runtime=runtime, slot_id=slot_id, rows=body.rows, cols=body.cols
@@ -311,7 +356,7 @@ async def stream_pre_task_sign_in(
         raise
     guard = sign_in_stream_guard(request, user_id)
     return StreamingResponse(
-        slot.hold(relay_sign_in_stream(upstream, request, guard)),
+        slot.hold(relay_sign_in_stream(upstream, request, guard, binding)),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )
@@ -347,37 +392,43 @@ async def complete_pre_task_sign_in(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
 ) -> PreTaskSignInCompleteResponse:
-    """Harvest the finished disposable sign-in file and store it encrypted for future chats."""
+    """Store the finished sign-in encrypted for future chats, then remove its sandbox.
+
+    The sandbox keeps the login until it is stored, so a request whose answer was lost, or that
+    failed on the way, is sent again.
+    """
     user_id = str(user["user_id"])
-    logins = require_store(store).subscription_logins
+    if PRE_TASK_SIGN_INS.was_kept(session_id=session_id, user_id=user_id, runtime=runtime):
+        return PreTaskSignInCompleteResponse(kept=True)
+    storage = require_store(store)
+    logins = storage.subscription_logins
     binding = PRE_TASK_SIGN_INS.require(session_id=session_id, user_id=user_id, runtime=runtime)
-    try:
-        answer = await binding.sandbox_manager.harvest_ephemeral_sign_in(session_id)
-    except SandboxManagerError as exc:
-        if exc.status_code == 404:
-            PRE_TASK_SIGN_INS.pop(session_id=session_id, user_id=user_id, runtime=runtime)
-            await logins.release_sign_in_slot(slot_id=binding.slot_id)
-        raise typed_error(
-            sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
-        ) from None
-    PRE_TASK_SIGN_INS.pop(session_id=session_id, user_id=user_id, runtime=runtime)
-    try:
+    with binding.stores_login():
+        try:
+            answer = await binding.sandbox_manager.harvest_ephemeral_sign_in(session_id)
+        except SandboxManagerError as exc:
+            if exc.status_code == 404:
+                PRE_TASK_SIGN_INS.finish(binding, kept=False)
+                await logins.release_sign_in_slot(slot_id=binding.slot_id)
+            raise typed_error(
+                sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
+            ) from None
         content = answer.get("content")
-        if not answer.get("changed") or not isinstance(content, str):
-            return PreTaskSignInCompleteResponse(kept=False)
-        outcome = await keep_new_sign_in(
-            require_store(store),
-            user_id=user_id,
-            job_id=None,
-            runtime=runtime,
-            content=content,
-        )
-    except ValueError as exc:
-        raise typed_error(422, "kept_login_invalid", str(exc)) from None
-    finally:
-        # The sandbox is gone. Only after the login is stored: this may fail.
-        await logins.release_sign_in_slot(slot_id=binding.slot_id)
-    return PreTaskSignInCompleteResponse(kept=outcome == "kept")
+        kept = False
+        invalid = None
+        if answer.get("changed") and isinstance(content, str):
+            try:
+                outcome = await keep_new_sign_in(
+                    storage, user_id=user_id, job_id=None, runtime=runtime, content=content
+                )
+                kept = outcome == "kept"
+            except ValueError as exc:
+                invalid = typed_error(422, "kept_login_invalid", str(exc))
+    PRE_TASK_SIGN_INS.finish(binding, kept=kept)
+    await _remove_ended_sandbox(logins, binding)
+    if invalid is not None:
+        raise invalid
+    return PreTaskSignInCompleteResponse(kept=kept)
 
 
 @router.delete("/{runtime}/sign-in/{session_id}", status_code=204)
@@ -394,11 +445,9 @@ async def cancel_pre_task_sign_in(
     if binding is None:
         return Response(status_code=204)
     try:
-        await binding.sandbox_manager.delete_ephemeral_sign_in(session_id)
+        await _remove_sandbox(require_store(store).subscription_logins, binding)
     except SandboxManagerError as exc:
-        if exc.status_code != 404:
-            raise typed_error(
-                sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
-            ) from None
-    await require_store(store).subscription_logins.release_sign_in_slot(slot_id=binding.slot_id)
+        raise typed_error(
+            sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
+        ) from None
     return Response(status_code=204)

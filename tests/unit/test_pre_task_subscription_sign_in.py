@@ -202,22 +202,17 @@ def test_host_ephemeral_sign_in_stream_harvest_and_cleanup() -> None:
         assert "event: output" in body
         assert "event: exit" in body
 
-        harvested = client.post(
-            f"/subscription-sign-ins/{session_id}/harvest",
-            headers=headers,
-        )
-        assert harvested.status_code == 200
-        payload = harvested.json()
-        assert payload["changed"] is True
-        assert base64.b64decode(payload["content"]) == b'{"access_token":"tok_123"}'
+        # The answer may be lost, so the sandbox keeps the login until it is told to go.
+        path = f"/subscription-sign-ins/{session_id}"
+        for _ in range(2):
+            harvested = client.post(f"{path}/harvest", headers=headers)
+            assert harvested.status_code == 200
+            payload = harvested.json()
+            assert payload["changed"] is True
+            assert base64.b64decode(payload["content"]) == b'{"access_token":"tok_123"}'
+        assert client.delete(path, headers=headers).status_code == 200
         assert runner.created[0][1].cleaned is True
-
-        # Session is gone once harvested.
-        again = client.post(
-            f"/subscription-sign-ins/{session_id}/harvest",
-            headers=headers,
-        )
-        assert again.status_code == 404
+        assert client.post(f"{path}/harvest", headers=headers).status_code == 404
 
 
 def test_host_ephemeral_sign_in_input_and_cancel_cleanup() -> None:

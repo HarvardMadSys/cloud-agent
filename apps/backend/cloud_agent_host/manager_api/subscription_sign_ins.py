@@ -105,7 +105,7 @@ class SubscriptionSignInRoutes:
 
     @route("POST", "/subscription-sign-ins/{session_id}/harvest")
     async def harvest_sign_in(self, session_id: str) -> dict[str, Any]:
-        """Read the completed login file once CLI exits 0, then destroy the container."""
+        """Read the completed login file once the CLI has exited with 0."""
         context = self._context
         try:
             copy = await context.endpoint_calls.run_on(
