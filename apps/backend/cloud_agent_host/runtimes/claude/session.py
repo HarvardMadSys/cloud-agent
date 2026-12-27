@@ -288,7 +288,6 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 self._saw_api_retry = True
                 self._note_key_refusal(None, record)
             elif isinstance(retry := record.get("subagent_retry"), dict):
-                self._saw_api_retry = True
                 self._note_key_refusal(str(retry.get("agent_id")), retry)
             elif record.get("type") == "assistant":
                 self._key_refusals.clear()
@@ -334,7 +333,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._key_refusals[agent] = refusals
         if refusals < KEY_REFUSALS or not self._begin_cancel():
             return
-        self._key_refused = True
+        self._key_refused = self._saw_api_retry = True
         with contextlib.suppress(OSError, DriverError):
             self._send_interrupt()
 

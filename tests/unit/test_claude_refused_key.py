@@ -153,6 +153,16 @@ def test_a_key_refused_to_a_subagent_ends_the_turn(tmp_path):
     assert claude.interrupts == 1 and session.retire_after_turn
 
 
+@pytest.mark.parametrize("status", [401, 429, 529])
+def test_a_subagents_retry_that_succeeds_keeps_the_process_and_its_commands(tmp_path, status):
+    claude = _Claude(_agent_retry(1, status), *_ANSWER)
+    session, turn = _turn(claude, tmp_path)
+    events = list(turn.iter_events())
+
+    assert turn.wait().status == "completed" and _errors(events) == []
+    assert not session.retire_after_turn
+
+
 def test_requests_of_several_agents_that_are_each_refused_twice_are_not_added_up(tmp_path):
     agents = [None, "a1", "a2"]
     claude = _Claude(
