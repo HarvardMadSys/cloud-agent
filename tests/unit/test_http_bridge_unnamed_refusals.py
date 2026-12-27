@@ -108,6 +108,43 @@ def test_a_model_that_refuses_every_request_is_not_asked_without_end() -> None:
     server.check(None)
 
 
+_ANSWER = {"error": _WORDS, "error_type": "validation"}
+
+
+@pytest.mark.parametrize("plugin", [True, False])
+@pytest.mark.parametrize("refusal", [_refused(_ANSWER), _refused_in_stream(_ANSWER)])
+def test_the_owner_reads_why_a_chat_cannot_go_on(monkeypatch, refusal, plugin) -> None:
+    """The server's own message is the name of a status, or the answer as JSON."""
+    monkeypatch.setattr(OpenCode, "refusal", refusal)
+    server = _history(*(45_000,) * 8, slow=True)
+    server.refusing, server.plugin = True, plugin
+
+    assert server.turn(_prompt(90, 45_000)) == "too long"
+
+    assert not window._told(server, "session.error")
+    [diagnostic] = server.diagnostics
+    assert diagnostic["cause"] == "model"
+    assert diagnostic["detail"].startswith("The model's context window is too small for this chat")
+    assert diagnostic["detail"].endswith(f"The model provider said: {_WORDS}")
+
+
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (_refused({"error": {"message": "too long", "code": 400}}), "too long"),
+        (_refused("too long"), "too long"),
+        (_refused({"code": 400}), "Unprocessable Content"),
+        (_refused_in_stream({"error": {"message": "too long"}}), "too long"),
+        ({"name": "UnknownError", "data": {"message": '{"message": "too long"}'}}, "too long"),
+        ({"name": "ContextOverflowError", "data": {"message": "too long"}}, "too long"),
+        ({"name": "UnknownError", "data": {"message": 5}}, None),
+        ({"name": "UnknownError"}, None),
+    ],
+)
+def test_the_providers_words_are_found(error: dict[str, Any], words: str | None) -> None:
+    assert BRIDGE["_provider_words"](error) == words
+
+
 @pytest.mark.parametrize("block", range(10))
 def test_a_chat_goes_on_after_any_turns(block: int) -> None:
     window.test_a_chat_goes_on_after_any_turns(block)
