@@ -357,6 +357,9 @@ class _SharedLiveAttempt:
             return 0 if self._refused_for_a_stop() else self._end_without_lease()
         except HandBack as exc:
             return self._hand_back(exc)
+        except SourcePreparationCancelled:
+            # The Stop, or the lost lease, ends the turn, and the clone with it.
+            return self._hand_back(HandBack("source_stopped", SANDBOX_NOT_PREPARED))
         except Exception as exc:
             return self._end_failed(exc)
         finally:
@@ -438,6 +441,7 @@ class _SharedLiveAttempt:
             new_group=not self.has_context
             and self.restore is None
             and not self.reservation.get("container_id"),
+            stopped=self._cancelled,
         )
         self.supervisor = supervisor = sandbox_manager_from_env()
         # One fragment per request. A refused one did work of its own, so the
@@ -648,13 +652,9 @@ class _SharedLiveAttempt:
         if self.source is None:
             raise SandboxError("a new chat's source was never prepared")
         observer = operation_profiling.stage_observer(self.measurement)
-        try:
-            self.base_sha = self.source.import_into(
-                self.manager, spec, observer=observer, stopped=self._cancelled
-            )
-        except SourcePreparationCancelled as stopped:
-            # The Stop, or the lost lease, ends the turn, and the clone with it.
-            raise HandBack("source_stopped", SANDBOX_NOT_PREPARED) from stopped
+        self.base_sha = self.source.import_into(
+            self.manager, spec, observer=observer, stopped=self._cancelled
+        )
         self.repository_bases = getattr(self.source, "repository_bases", {})
         if self.snapshot_outcome is not None:
             self.control.report_environment_snapshot(
