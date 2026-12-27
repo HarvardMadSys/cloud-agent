@@ -14,16 +14,16 @@ if TYPE_CHECKING:
 
 
 #: What the owner reads when a request no longer fits the model. Codex's own words send them
-#: to a new thread, and the session makes room in this one instead.
-FULL_CONTEXT_TEXT = (
-    "The chat no longer fits the model's context window. Codex is shortening it now: "
-    "send your message again."
-)
-#: And when the thread was shortened already, or cannot be. Codex keeps up to 20,000 tokens of
-#: the owner's messages, which can be more than a small model takes.
+#: to a new thread, and the session has Codex shorten this one instead.
+_FULL = "The chat no longer fits the model's context window"
+SHORTENED_TEXT = f"{_FULL}. Codex has shortened it: send your message again."
+SHORTENING_STOPPED_TEXT = f"{_FULL}, and shortening it was stopped."
+SHORTENING_FAILED_TEXT = f"{_FULL}, and Codex could not shorten it: "
+#: And when it does not fit after that. Codex keeps up to 20,000 tokens of the owner's messages,
+#: which can be more than a small model takes.
 NO_ROOM_TEXT = (
-    "The chat no longer fits the model's context window, and shortening it does not help. "
-    "Choose a model with a larger context window, or start a new task."
+    f"{_FULL}, and shortening it was not enough. Send a shorter message, choose a model with a "
+    "larger context window, or start a new task."
 )
 
 
@@ -134,40 +134,38 @@ _CALL_COUNTS = {
 }
 _TOTAL_COUNTS = {**_CALL_COUNTS, "totalTokens": "total_tokens"}
 
-#: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread,
-#: and the model that last shortened the thread, unless one has answered since. A quoted word
-#: inside a message is escaped there, so the search passes over it.
+#: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread.
+#: Also the model, if the last thing that happened was that Codex shortened the thread, or found
+#: it too long for that: a turn with no message of the owner's. A quoted word inside a message is
+#: escaped there, so the searches pass over it.
 HISTORY_SCRIPT = r"""
 import json, mmap, sys
 
 total = shortened_on = None
 with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text:
+
+    def payload_at(found):
+        start, end = text.rfind(b"\n", 0, found) + 1, text.find(b"\n", found)
+        return json.loads(text[start : end if end >= 0 else len(text)])["payload"]
+
     start = len(text)
     while (found := text.rfind(b'"token_count"', 0, start)) >= 0:
-        start, end = text.rfind(b"\n", 0, found) + 1, text.find(b"\n", found)
+        start = text.rfind(b"\n", 0, found) + 1
         try:
-            payload = json.loads(text[start : end if end >= 0 else len(text)])["payload"]
+            payload = payload_at(found)
             if payload["type"] == "token_count" and payload["info"]:
                 total = payload["info"]["total_token_usage"]
                 break
         except (KeyError, RecursionError, TypeError, ValueError):
             continue
-    found = text.rfind(b'"type":"compacted"')
-    text.seek(found if found >= 0 else len(text))
-    text.readline()
-    while line := text.readline():
-        try:
-            record = json.loads(line)
-            kind, item = record["type"], record["payload"]
-            if kind == "turn_context":
-                shortened_on = shortened_on or item["model"]
-            elif kind == "response_item" and (
-                item["type"] != "message" or item["role"] == "assistant"
-            ):
-                shortened_on = None
-                break
-        except (KeyError, RecursionError, TypeError, ValueError):
-            continue
+    turn, model = text.rfind(b'"type":"task_started"'), text.rfind(b'"type":"turn_context"')
+    if turn >= 0 and model >= 0 and text.find(b'"type":"user_message"', turn) < 0:
+        full = text.find(b'"codex_error_info":"context_window_exceeded"', turn)
+        if text.find(b'"type":"compacted"', turn) >= 0 or full >= 0:
+            try:
+                shortened_on = payload_at(model)["model"]
+            except (KeyError, RecursionError, TypeError, ValueError):
+                pass
 print(json.dumps({"total": total, "shortened_on": shortened_on}))
 """
 

@@ -41,9 +41,11 @@ from cloud_agent_host.runtimes import (
     raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
-    FULL_CONTEXT_TEXT,
     HISTORY_SCRIPT,
     NO_ROOM_TEXT,
+    SHORTENED_TEXT,
+    SHORTENING_FAILED_TEXT,
+    SHORTENING_STOPPED_TEXT,
     CodexTurnUsage,
     codex_error_text,
     codex_tool_output,
@@ -126,20 +128,18 @@ def _error_answer_event(error: Any, line: str) -> HarnessEvent:
 def _turn_error_event(note: _Notification, *, shortening: bool) -> HarnessEvent | None:
     """The error that fails the turn; a retried one, or a subagent's, stays raw.
 
-    ``shortening`` says that it came while Codex shortened the thread, which then did not help.
-    Otherwise the turn's end says what becomes of a thread that is full.
+    For a thread that is full, and while Codex is ``shortening`` it, the turn's end says why.
     """
     if note.params.get("willRetry") is True or note.owner:
         return None
     error = _mapping(note.params.get("error"))
     if not error.get("message"):
         return None
-    if is_full_context(error) and not shortening:
+    if shortening or is_full_context(error):
         return HarnessEvent(LINE, raw_line=note.line)
-    text = NO_ROOM_TEXT if is_full_context(error) else codex_error_text(error)
     return HarnessEvent(
         ERROR,
-        cut_by_runner({"text": text, "error": error}, text=2000),
+        cut_by_runner({"text": codex_error_text(error), "error": error}, text=2000),
         raw_line=note.line,
     )
 
@@ -314,6 +314,8 @@ class _Shortening:
     turn: JsonResidentTurn[CodexRuntime]
     #: The native turn that failed; the one that shortens the thread has an id of its own.
     failed_turn_id: str | None
+    #: Why it failed.
+    error: dict[str, Any]
     request_id: str
 
 
@@ -345,9 +347,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._reasoning = OpenReasoning() if translated else None
         #: The latest thread shortened because a turn found it full.
         self._shortening: _Shortening | None = None
-        #: The model for which the thread was shortened, or could not be, until a model answers.
-        self._no_room_on: str | None = None
-        #: What the owner reads at the end of the turn that found the thread full.
+        #: Whether the thread was shortened, or too long for it, and no model has answered since.
+        self._just_shortened = False
+        #: What the owner reads at the end of a turn that found the thread full.
         self._full_context: HarnessEvent | None = None
 
     def turn_lines(self, turn: JsonResidentTurn[CodexRuntime]) -> Iterator[str]:
@@ -476,8 +478,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         done = _mapping(self._call("history", "command/exec", params).get("result"))
         found = read_history(done.get("stdout"))
         self._usage.resumed(thread_id, found.get("total"))
-        if isinstance(found.get("shortened_on"), str):
-            self._no_room_on = found["shortened_on"]
+        # Another model may shorten it further.
+        self._just_shortened = found.get("shortened_on") == self._model
 
     def _list_models(self) -> None:
         """Ask which models the owner's ChatGPT sign-in offers; an error answer lists nothing."""
@@ -515,7 +517,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         value = self.read_line(line)
         if value is None:
             return False, False, False
-        if self._shortens(turn) and self._shortening_failed(value, turn):
+        shortening = self._shortening if self._shortens(turn) else None
+        if shortening is not None and self._shortening_failed(value, shortening):
             return True, True, True
         require(value, "method", str)
         self._note_answered(value)
@@ -531,10 +534,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if not completed or completed.get("id") != turn.protocol_turn_id:
             return False, False, False
         status = str(completed.get("status") or "").lower()
-        full = status == "failed" and is_full_context(completed.get("error"))
-        if self._shortens(turn):
-            self._no_room_on = self._model if full or status == "completed" else None
+        if shortening is not None:
+            self._end_shortening(shortening, completed)
             return True, True, True
+        full = status == "failed" and is_full_context(completed.get("error"))
         if full and self._makes_room(completed["error"], turn):
             return False, False, False
         return True, status not in {"completed", "interrupted"}, True
@@ -552,29 +555,50 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         )
 
     def _note_answered(self, value: dict[str, Any]) -> None:
-        """Remember whether a model has answered since the thread was last shortened."""
-        method, params = value.get("method"), _mapping(value.get("params"))
-        if method not in ("item/started", "item/completed") or self._thread_owner(params):
-            return
-        kind = _mapping(params.get("item")).get("type")
-        if kind == "contextCompaction":
-            if method == "item/completed":
-                self._no_room_on = self._model
-        elif kind != "userMessage":
-            self._no_room_on = None
+        """Remember that a model has answered since the thread was last shortened."""
+        params = _mapping(value.get("params"))
+        if (
+            value.get("method") in ("item/started", "item/completed")
+            and _mapping(params.get("item")).get("type") != "userMessage"
+            and not self._thread_owner(params)
+        ):
+            self._just_shortened = False
 
     def _makes_room(self, error: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]) -> bool:
-        """Whether Codex now shortens the thread this turn found full, and what the owner reads."""
-        asked = self._no_room_on != self._model and self._shorten_thread(turn)
-        if asked:
-            text = FULL_CONTEXT_TEXT
+        """Whether Codex now shortens the thread this turn found full.
+
+        A thread that is full again at once is not shortened again for the same message. For the
+        next one it is: Codex then cuts the messages that came since.
+        """
+        if self._just_shortened:
+            self._just_shortened = False
+            self._report_full(NO_ROOM_TEXT, error)
+            return False
+        if self._shorten_thread(error, turn):
+            return True
+        self._report_full(codex_error_text(error), error)
+        return False
+
+    def _end_shortening(self, shortening: _Shortening, completed: dict[str, Any]) -> None:
+        """Say at the end of the native turn that shortened the thread what came of it."""
+        error = _mapping(completed.get("error"))
+        done = completed.get("status") == "completed"
+        self._just_shortened = done or is_full_context(error)
+        if done:
+            text = SHORTENED_TEXT
+        elif is_full_context(error):
+            text = NO_ROOM_TEXT
+        elif shortening.turn.cancelled or not error:
+            text = SHORTENING_STOPPED_TEXT
         else:
-            text = NO_ROOM_TEXT if self._no_room_on == self._model else codex_error_text(error)
+            text = SHORTENING_FAILED_TEXT + codex_error_text(error)
+        self._report_full(text, shortening.error)
+
+    def _report_full(self, text: str, error: dict[str, Any]) -> None:
         payload = cut_by_runner({"text": text, "error": error}, text=2000)
         self._full_context = HarnessEvent(ERROR, payload)
-        return asked
 
-    def _shorten_thread(self, turn: JsonResidentTurn[CodexRuntime]) -> bool:
+    def _shorten_thread(self, error: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]) -> bool:
         """Have Codex summarize a thread the model refused as too long; whether it was asked.
 
         Codex does not do so itself: it counts the refused request as nothing, so each later
@@ -593,16 +617,18 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             )
         except DriverError:
             return False  # The process is gone, or the turn was stopped.
-        self._shortening = _Shortening(turn, turn.protocol_turn_id, request_id)
+        self._shortening = _Shortening(turn, turn.protocol_turn_id, error, request_id)
         return True
 
-    def _shortening_failed(
-        self, value: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]
-    ) -> bool:
+    def _shortening_failed(self, value: dict[str, Any], shortening: _Shortening) -> bool:
         """Follow the native turn that shortens the thread; whether Codex refused to start it."""
-        assert self._shortening is not None
-        if value.get("id") == self._shortening.request_id:
-            return value.get("error") is not None
+        turn = shortening.turn
+        if value.get("id") == shortening.request_id:
+            if value.get("error") is None:
+                return False
+            why = codex_error_text(_mapping(value["error"]))
+            self._report_full(SHORTENING_FAILED_TEXT + why, shortening.error)
+            return True
         params = _mapping(value.get("params"))
         started = _mapping(params.get("turn")).get("id")
         if value.get("method") == "turn/started" and started and not self._thread_owner(params):
@@ -707,10 +733,12 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
     def events_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
     ) -> list[HarnessEvent]:
-        """Normalize one line, and say what becomes of a full thread at the end of its turn."""
+        """Normalize one line, and say at the turn's end what became of a thread that was full."""
         full, self._full_context = self._full_context, None
         events = super().events_for_protocol_line(line, turn)
-        return events if full is None else [full, *events]
+        if full is None:
+            return events
+        return [full, *(event for event in events if event.event_type != ERROR)]
 
     def event_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
