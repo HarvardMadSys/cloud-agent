@@ -805,12 +805,12 @@ def _launch(**changes: Any) -> ResidentLaunch:
 def test_the_supervisor_copies_a_leased_members_login_only_between_turns(monkeypatch) -> None:
     steps: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
-        member_sessions,
+        host_kept,
         "take_kept_login",
         lambda manager, spec, **who: steps.append(("read", {"spec": spec, **who})),
     )
     monkeypatch.setattr(
-        member_sessions, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
+        host_kept, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
     )
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch()))
     sessions = _sessions(member)
