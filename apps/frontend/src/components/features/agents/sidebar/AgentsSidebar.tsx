@@ -59,11 +59,6 @@ import {
   type SidebarPinUpdate,
   type RowActions,
 } from './SidebarRows';
-import {
-  projectFolderActions,
-  SidebarProjectModals,
-  useSidebarProjectModals,
-} from './useSidebarProjectModals';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
@@ -126,7 +121,6 @@ export function AgentsSidebar({
     error: projectsError,
     reload: reloadProjects,
   } = useAgentProjects(false, active);
-  const projectModals = useSidebarProjectModals(reloadProjects);
   useEffect(() => {
     taskList.projects = projectsLoading || projectsError ? undefined : projects;
     taskList.changed?.();
@@ -548,12 +542,9 @@ export function AgentsSidebar({
               {folders.map((folder) => (
                 <ProjectFolder
                   key={folder.repo}
-                  repo={folder.repo}
-                  projectName={folder.project_name}
-                  repositories={folder.repositories}
-                  {...projectFolderActions(folder, projectModals)}
+                  folder={folder}
+                  reloadProjects={reloadProjects}
                   active={activeRepo === folder.repo}
-                  activeCount={folder.active_count}
                   expanded={preferences.expanded[folder.repo] ?? folder.repo === defaultRepo}
                   onToggle={() =>
                     updatePreferences((old) => ({
@@ -620,7 +611,6 @@ export function AgentsSidebar({
           onConfirm={() => void confirmDelete(pendingDelete)}
         />
       ) : null}
-      <SidebarProjectModals shown={shown} modals={projectModals} />
     </>
   );
 }

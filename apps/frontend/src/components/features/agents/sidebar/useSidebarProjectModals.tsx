@@ -4,8 +4,10 @@ import { useCallback, useState } from 'react';
 import { getAgentConfig } from '@/lib/api/agents';
 import { getNamedProject, type NamedProjectApi } from '@/lib/api/projects';
 import { namedProjectId } from '@/lib/temporaryWorkspace';
-import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
-import { DeleteProjectDialog } from '../projects/DeleteProjectDialog';
+import {
+  DeferredProjectDialog,
+  DeferredDeleteProjectDialog,
+} from '../projects/DeferredProjectDialog';
 import type { SidebarProject } from '../useAgentProjects';
 
 export interface SidebarProjectModalsState {
@@ -74,22 +76,7 @@ export function useSidebarProjectModals(reloadProjects: () => void): SidebarProj
   };
 }
 
-export function projectFolderActions(folder: SidebarProject, modals: SidebarProjectModalsState) {
-  if (!folder.project_id) return {};
-  return {
-    onEditProject: (tab: 'repositories' | 'environment') => modals.openEdit(folder, tab),
-    onDeleteProject: () => modals.openDelete(folder),
-  };
-}
-
-export function SidebarProjectModals({
-  shown = true,
-  modals,
-}: {
-  shown?: boolean;
-  modals: SidebarProjectModalsState;
-}) {
-  if (!shown) return null;
+export function SidebarProjectModals({ modals }: { modals: SidebarProjectModalsState }) {
   return (
     <>
       {modals.editing ? (
@@ -102,7 +89,7 @@ export function SidebarProjectModals({
         />
       ) : null}
       {modals.deleting ? (
-        <DeleteProjectDialog
+        <DeferredDeleteProjectDialog
           project={modals.deleting}
           onClose={modals.closeDelete}
           onDeleted={() => modals.onChanged()}

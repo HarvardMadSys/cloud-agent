@@ -1,5 +1,7 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/projects';
+
 import { useEffect, useId, useMemo, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';

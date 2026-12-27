@@ -1,10 +1,6 @@
-export const projectsEn = {
-  'projects.unnamed': 'Project',
-  'projects.groupHeading': 'Projects',
-  'projects.repositoriesHeading': 'Repositories',
-  'projects.createAction': 'New project…',
-  'projects.createTitle': 'Create Project',
-  'projects.editTitle': 'Project settings',
+import { english } from '../english';
+
+export const projectsEn = english({
   'projects.close': 'Close project dialog',
   'projects.tabs': 'Project settings tabs',
   'projects.tab.repositories': 'Repositories',
@@ -16,9 +12,6 @@ export const projectsEn = {
   'projects.nameRequired': 'Enter a project name.',
   'projects.reposRequired': 'Select at least one repository.',
   'projects.reposLimit': 'A project can bind at most {max} repositories.',
-  'projects.searchAvailable': 'Search repositories to add…',
-  'projects.availableLabel': 'Available GitHub repositories',
-  'projects.selectedLabel': 'Workspace layout ({count}/{max})',
   'projects.mountPathLabel': 'Mount directory for {repo}',
   'projects.mountInvalid': 'Use letters, numbers, dots, underscores or hyphens.',
   'projects.mountDuplicate': 'Each repository needs a unique /workspace/<dir> path.',
@@ -36,11 +29,6 @@ export const projectsEn = {
   'projects.saveEnvironment': 'Save environment',
   'projects.saving': 'Saving…',
   'projects.cancel': 'Cancel',
-  'projects.repoCount.one': '{count} repo',
-  'projects.repoCount.other': '{count} repos',
-  'projects.settingsAction': 'Project settings',
-  'projects.environmentAction': 'Project environment',
-  'projects.deleteAction': 'Delete project…',
   'projects.deleteTitle': 'Delete “{name}”?',
   'projects.deleteHint': 'Choose what happens to existing tasks in this project:',
   'projects.deleteKeep': 'Keep tasks (retain existing conversations and workspaces)',
@@ -48,5 +36,4 @@ export const projectsEn = {
   'projects.deletePurge': 'Delete all tasks in this project',
   'projects.deleteConfirm': 'Delete project',
   'projects.deleting': 'Deleting…',
-  'projects.builtinEnvironment': 'Built-in environment',
-};
+});

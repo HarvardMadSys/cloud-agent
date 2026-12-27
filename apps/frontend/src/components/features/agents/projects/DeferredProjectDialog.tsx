@@ -9,20 +9,17 @@ import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 type Props = ComponentProps<typeof import('./ProjectDialog').ProjectDialog>;
 
 function WaitingProjectDialog({
-  isEdit,
+  title,
   onClose,
   waiting,
 }: {
-  isEdit: boolean;
+  title: 'projects.editTitle' | 'projects.createTitle' | 'projects.deleteAction';
   onClose: () => void;
   waiting: Waiting;
 }) {
   const t = useT();
   return (
-    <ComposerDialogLoading
-      title={t(isEdit ? 'projects.editTitle' : 'projects.createTitle')}
-      onClose={onClose}
-    >
+    <ComposerDialogLoading title={t(title)} onClose={onClose}>
       <PartWaiting {...waiting} />
     </ComposerDialogLoading>
   );
@@ -32,6 +29,19 @@ function WaitingProjectDialog({
 export const DeferredProjectDialog = onDemand<Props>(
   () => import('./ProjectDialog').then((module) => module.ProjectDialog),
   ({ project, onClose }, waiting) => (
-    <WaitingProjectDialog isEdit={Boolean(project)} onClose={onClose} waiting={waiting} />
+    <WaitingProjectDialog
+      title={project ? 'projects.editTitle' : 'projects.createTitle'}
+      onClose={onClose}
+      waiting={waiting}
+    />
+  ),
+);
+
+type DeleteProps = ComponentProps<typeof import('./DeleteProjectDialog').DeleteProjectDialog>;
+
+export const DeferredDeleteProjectDialog = onDemand<DeleteProps>(
+  () => import('./DeleteProjectDialog').then((module) => module.DeleteProjectDialog),
+  ({ onClose }, waiting) => (
+    <WaitingProjectDialog title="projects.deleteAction" onClose={onClose} waiting={waiting} />
   ),
 );

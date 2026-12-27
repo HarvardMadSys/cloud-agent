@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/components/providers';
 import {
   MENU_ACTIONS,
@@ -10,23 +10,21 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { MoreIcon, TrashIcon } from '@/components/ui/icons';
+import type { SidebarProject } from '../useAgentProjects';
+import { SidebarProjectModals, useSidebarProjectModals } from './useSidebarProjectModals';
 import { SIDEBAR_ROW_ICON_BUTTON } from './sidebarIconButton';
 
 export function ProjectFolderMenu({
   projectName,
-  open,
-  onOpenChange: setOpen,
-  onEditRepositories,
-  onEditEnvironment,
-  onDelete,
+  folder,
+  onChanged,
 }: {
   projectName: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onEditRepositories: () => void;
-  onEditEnvironment: () => void;
-  onDelete: () => void;
+  folder: SidebarProject;
+  onChanged: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const modals = useSidebarProjectModals(onChanged);
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -84,7 +82,7 @@ export function ProjectFolderMenu({
             role="menuitem"
             tabIndex={-1}
             className={MENU_ROW}
-            onClick={choose(onEditRepositories)}
+            onClick={choose(() => modals.openEdit(folder, 'repositories'))}
           >
             {t('projects.settingsAction')}
           </button>
@@ -93,7 +91,7 @@ export function ProjectFolderMenu({
             role="menuitem"
             tabIndex={-1}
             className={MENU_ROW}
-            onClick={choose(onEditEnvironment)}
+            onClick={choose(() => modals.openEdit(folder, 'environment'))}
           >
             {t('projects.environmentAction')}
           </button>
@@ -102,13 +100,14 @@ export function ProjectFolderMenu({
             role="menuitem"
             tabIndex={-1}
             className={MENU_ROW_DESTRUCTIVE}
-            onClick={choose(onDelete)}
+            onClick={choose(() => modals.openDelete(folder))}
           >
             <TrashIcon />
             {t('projects.deleteAction')}
           </button>
         </div>
       ) : null}
+      <SidebarProjectModals modals={modals} />
     </>
   );
 }

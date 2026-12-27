@@ -12,7 +12,7 @@ vi.mock('@/components/providers', async () => {
 
 afterEach(cleanup);
 
-function renderPicker(overrides: Partial<Parameters<typeof RepositoryPicker>[0]> = {}) {
+async function renderPicker(overrides: Partial<Parameters<typeof RepositoryPicker>[0]> = {}) {
   const onChange = vi.fn();
   const onOpenChange = vi.fn();
   const onRefresh = vi.fn();
@@ -33,12 +33,13 @@ function renderPicker(overrides: Partial<Parameters<typeof RepositoryPicker>[0]>
       {...overrides}
     />,
   );
+  await screen.findByRole('dialog', { name: 'Project' });
   return { onChange, onOpenChange, onRefresh, onConfigure };
 }
 
 describe('RepositoryPicker', () => {
-  it('sorts and deduplicates repositories, searches, and keeps its footer actions', () => {
-    const { onChange, onRefresh, onConfigure } = renderPicker();
+  it('sorts and deduplicates repositories, searches, and keeps its footer actions', async () => {
+    const { onChange, onRefresh, onConfigure } = await renderPicker();
     const panel = screen.getByRole('dialog', { name: 'Project' });
     const options = [...panel.querySelectorAll('[data-repository-option]')].map((row) =>
       row.getAttribute('aria-label'),
@@ -63,8 +64,8 @@ describe('RepositoryPicker', () => {
     expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 
-  it('says its GitHub link leaves for GitHub, in a new tab', () => {
-    renderPicker({ onCreate: vi.fn() });
+  it('says its GitHub link leaves for GitHub, in a new tab', async () => {
+    await renderPicker({ onCreate: vi.fn() });
     expect(screen.getByRole('button', { name: 'Create repository' })).toBeInTheDocument();
     const github = screen.getByRole('link', { name: 'Create on GitHub (opens in a new tab)' });
     expect(github).toHaveAttribute('href', 'https://github.com/new');
@@ -72,8 +73,8 @@ describe('RepositoryPicker', () => {
     expect(within(github).getByText('↗')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('keeps Enter in the search as the first match and Escape with the trigger', () => {
-    const { onChange, onOpenChange } = renderPicker();
+  it('keeps Enter in the search as the first match and Escape with the trigger', async () => {
+    const { onChange, onOpenChange } = await renderPicker();
     const search = screen.getByRole('searchbox', { name: 'Search repositories…' });
     fireEvent.change(search, { target: { value: 'alpha' } });
     fireEvent.keyDown(search, { key: 'Enter' });
@@ -86,17 +87,17 @@ describe('RepositoryPicker', () => {
 
   it.each([{ isComposing: true }, { keyCode: 229 }])(
     'leaves an Enter that commits an input method’s word alone (%o)',
-    (composing) => {
-      const { onChange } = renderPicker();
+    async (composing) => {
+      const { onChange } = await renderPicker();
       const search = screen.getByRole('searchbox', { name: 'Search repositories…' });
       expect(fireEvent.keyDown(search, { key: 'Enter', ...composing })).toBe(true);
       expect(onChange).not.toHaveBeenCalled();
     },
   );
 
-  it('offers the temporary workspace and connects when GitHub is disconnected', () => {
+  it('offers the temporary workspace and connects when GitHub is disconnected', async () => {
     const onConnect = vi.fn();
-    renderPicker({
+    await renderPicker({
       disconnected: true,
       onConnect,
       onRefresh: undefined,

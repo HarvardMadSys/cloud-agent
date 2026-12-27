@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/ui/Spinner';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
-import { useEffect, useId, useState, type HTMLAttributes } from 'react';
+import { useEffect, useId, useState, type ComponentProps, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
@@ -29,7 +29,32 @@ import { PlusIcon } from '@/components/ui/icons';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { isNamedProject } from '@/lib/temporaryWorkspace';
 import { MultiRepoProjectMark } from '../projects/ProjectIcons';
-import { ProjectFolderMenu } from './ProjectFolderMenu';
+import { onDemand } from '@/lib/onDemand';
+import type { SidebarProject } from '../useAgentProjects';
+
+type MenuProps = ComponentProps<typeof import('./ProjectFolderMenu').ProjectFolderMenu>;
+
+// Only named folders need the project editor and its actions.
+const ProjectFolderMenu = onDemand<MenuProps>(
+  () => import('./ProjectFolderMenu').then((module) => module.ProjectFolderMenu),
+  (_, { retry }) => (retry ? <RetryProjectMenu retry={retry} /> : null),
+);
+
+function RetryProjectMenu({ retry }: { retry: () => void }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      data-row-action
+      className="ui-button ui-button-secondary"
+      onClick={retry}
+      title={t('common.partFailed')}
+    >
+      {t('common.retry')}
+    </button>
+  );
+}
+
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -476,34 +501,28 @@ export function reconcileSidebarPins(
 }
 
 function ProjectFolderHeader({
-  repo,
   label,
   fullTitle,
-  repositories,
-  onEditProject,
-  onDeleteProject,
+  folder,
+  reloadProjects,
   active,
-  activeCount,
   expanded,
   listId,
   onToggle,
   reorderProps,
 }: {
-  repo: string;
   label: string;
   fullTitle: string;
-  repositories?: readonly { repo: string }[] | null;
-  onEditProject?: (tab: 'repositories' | 'environment') => void;
-  onDeleteProject?: () => void;
+  folder: SidebarProject;
+  reloadProjects: () => void;
   active: boolean;
-  activeCount: number;
   expanded: boolean;
   listId: string;
   onToggle: () => void;
   reorderProps: SidebarReorderProps;
 }) {
   const t = useT();
-  const [folderMenuOpen, setFolderMenuOpen] = useState(false);
+  const { repo, repositories, active_count: activeCount } = folder;
   const named = isNamedProject(repo);
   const repoCount = named && repositories ? repositories.length : 0;
   return (
@@ -541,15 +560,8 @@ function ProjectFolderHeader({
           />
         ) : null}
       </button>
-      {named && onEditProject && onDeleteProject ? (
-        <ProjectFolderMenu
-          projectName={label}
-          open={folderMenuOpen}
-          onOpenChange={setFolderMenuOpen}
-          onEditRepositories={() => onEditProject('repositories')}
-          onEditEnvironment={() => onEditProject('environment')}
-          onDelete={onDeleteProject}
-        />
+      {named && folder.project_id ? (
+        <ProjectFolderMenu projectName={label} folder={folder} onChanged={reloadProjects} />
       ) : null}
       <EagerLink
         href={`/?repo=${encodeURIComponent(repo)}`}
@@ -566,14 +578,10 @@ function ProjectFolderHeader({
 }
 
 export function ProjectFolder({
-  repo,
-  projectName,
-  repositories,
-  onEditProject,
-  onDeleteProject,
+  folder,
+  reloadProjects,
   enabled,
   active,
-  activeCount,
   expanded,
   onToggle,
   selected,
@@ -593,14 +601,10 @@ export function ProjectFolder({
   reorderProps,
   ...actions
 }: RowActions & {
-  repo: string;
-  projectName?: string | null;
-  repositories?: readonly { repo: string }[] | null;
-  onEditProject?: (tab: 'repositories' | 'environment') => void;
-  onDeleteProject?: () => void;
+  folder: SidebarProject;
+  reloadProjects: () => void;
   enabled: boolean;
   active: boolean;
-  activeCount: number;
   expanded: boolean;
   onToggle: () => void;
   selected?: SidebarConversation;
@@ -621,6 +625,7 @@ export function ProjectFolder({
   reorderProps: SidebarReorderProps;
 }) {
   const t = useT();
+  const { repo, project_name: projectName, repositories } = folder;
   const label = projectLabel(repo, t, projectName);
   const fullTitle = projectTitle(repo, t, projectName, repositories);
   const list = useConversationList({
@@ -666,14 +671,11 @@ export function ProjectFolder({
       {/* A project is a heading for the rows under it, never painted as selected. The one that
           holds the current page has its chevron in the foreground ink. */}
       <ProjectFolderHeader
-        repo={repo}
         label={label}
         fullTitle={fullTitle}
-        repositories={repositories}
-        onEditProject={onEditProject}
-        onDeleteProject={onDeleteProject}
+        folder={folder}
+        reloadProjects={reloadProjects}
         active={active}
-        activeCount={activeCount}
         expanded={expanded}
         listId={listId}
         onToggle={onToggle}

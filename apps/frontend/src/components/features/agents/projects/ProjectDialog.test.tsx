@@ -7,6 +7,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import {
   createNamedProject,
+  deleteNamedProject,
   getNamedProjectEnvironment,
   saveNamedProjectEnvironment,
   type NamedProjectApi,
@@ -15,6 +16,7 @@ import { namedProjectKey } from '@/lib/temporaryWorkspace';
 import { RepositoryPicker } from '../composer/RepositoryPicker';
 import { GitRepoFilterBar } from '../job-detail/GitRepoFilterBar';
 import { ProjectDialog } from './ProjectDialog';
+import { ProjectFolderMenu } from '../sidebar/ProjectFolderMenu';
 
 vi.mock('@/lib/api/projects', () => ({
   createNamedProject: vi.fn(),
@@ -241,7 +243,33 @@ describe('Named Project UI components', () => {
     );
   });
 
-  it('lists Named Projects above single repositories in RepositoryPicker and renders GitRepoFilterBar pills', () => {
+  it('opens the delete dialog from the project menu and keeps existing tasks by default', async () => {
+    const onChanged = vi.fn();
+    const folder = {
+      ...SAMPLE_PROJECT,
+      repo: namedProjectKey(SAMPLE_PROJECT.id),
+      project_id: SAMPLE_PROJECT.id,
+      project_name: SAMPLE_PROJECT.name,
+    };
+    render(
+      <LocaleProvider>
+        <ProjectFolderMenu
+          folder={folder}
+          projectName={folder.project_name}
+          onChanged={onChanged}
+        />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Checkout Stack' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete project…' }));
+    expect(await screen.findByRole('radio', { name: /Keep tasks/ })).toBeChecked();
+    expect(deleteNamedProject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(deleteNamedProject).toHaveBeenCalledExactlyOnceWith(SAMPLE_PROJECT.id, 'keep');
+  });
+
+  it('lists Named Projects above single repositories in RepositoryPicker and renders GitRepoFilterBar pills', async () => {
     const onChange = vi.fn();
     render(
       <LocaleProvider>
@@ -271,7 +299,7 @@ describe('Named Project UI components', () => {
       </LocaleProvider>,
     );
 
-    const projectOption = screen.getByRole('button', { name: 'Checkout Stack' });
+    const projectOption = await screen.findByRole('button', { name: 'Checkout Stack' });
     expect(projectOption).toHaveAttribute('aria-current', 'true');
     fireEvent.click(projectOption);
     expect(onChange).toHaveBeenCalledWith(namedProjectKey(SAMPLE_PROJECT.id));
