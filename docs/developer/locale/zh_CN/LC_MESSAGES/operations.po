@@ -3105,6 +3105,21 @@ msgstr ""
 
 #: ../developer/operations.md:1393
 msgid ""
+"A sign-in looks for the server's resource metadata (RFC 9728) at its "
+"well-known addresses, then at the address that the server names when it "
+"refuses a request without a token. A server that has none signs in at its"
+" own origin, as MCP servers did before the revision 2025-06-18. Where the"
+" authorization server registers clients, the platform registers one: "
+"without a secret if the server lists `none`, else with the secret that "
+"the server issues."
+msgstr ""
+"登录时，平台先在服务器的 well-known 地址查找其资源元数据（RFC "
+"9728），然后查找服务器在拒绝不带令牌的请求时给出的地址。没有该元数据的服务器在其自身的源（origin）登录，这是 MCP 服务器在 "
+"2025-06-18 修订版之前的做法。如果授权服务器支持注册客户端，平台会注册一个：服务器列出 `none` "
+"时注册不带密钥的客户端，否则使用服务器签发的密钥。"
+
+#: ../developer/operations.md:1393
+msgid ""
 "The platform offers a server none of the optional protocol capabilities: "
 "elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one"
 " exception is `roots` in the stateless revision (2026-07-28), where a "
