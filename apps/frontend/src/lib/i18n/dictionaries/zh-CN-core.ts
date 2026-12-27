@@ -55,6 +55,7 @@ import { composerCommandsZhCN } from './composerCommands.zh-CN';
 import { pluginsZhCN } from './plugins.zh-CN';
 import { skillsZhCN } from './skills.zh-CN';
 import { skillLibraryZhCN } from './skillLibrary.zh-CN';
+import { forkBlockedZhCN } from './forkBlocked.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 import { firstRunZhCN } from './firstRun.zh-CN';
@@ -135,6 +136,7 @@ export const zhCNCore = {
   ...pluginsZhCN,
   ...skillsZhCN,
   ...skillLibraryZhCN,
+  ...forkBlockedZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,
   ...firstRunZhCN,

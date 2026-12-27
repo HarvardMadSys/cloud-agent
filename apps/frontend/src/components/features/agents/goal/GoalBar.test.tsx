@@ -220,6 +220,26 @@ describe('GoalBar', () => {
     expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
   });
 
+  it('only clears or pauses a goal its agent does not take', () => {
+    const bar = (state: AgentGoal['state']) => (
+      <GoalBar
+        threadId="thread_1"
+        goal={goal({ state })}
+        unsupported
+        state={idle}
+        onChanged={() => {}}
+      />
+    );
+    const { rerender } = render(bar('paused'));
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
+    expect(screen.getByRole('menuitem', { name: 'Clear goal' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit goal' })).not.toBeInTheDocument();
+
+    rerender(bar('active'));
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  });
+
   it('claims no basis for a completion that did not record one', () => {
     render(
       <GoalBar

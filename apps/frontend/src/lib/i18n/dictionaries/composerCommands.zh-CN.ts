@@ -28,5 +28,6 @@ export const composerCommandsZhCN: Record<keyof typeof composerCommandsEn, strin
   'context.command.close': '关闭',
 
   'goal.commandFailed': '无法设置目标',
+  'goal.agentUnsupported': '这个 Agent 无法上报目标进展。',
   'goal.needsObjective': '补上什么算完成——例如 /goal 让单元测试全绿',
 };

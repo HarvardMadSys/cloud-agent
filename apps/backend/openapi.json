@@ -4850,6 +4850,14 @@
           "goal_limits": {
             "$ref": "#/components/schemas/GoalLimits"
           },
+          "goal_runtimes": {
+            "description": "Runtimes that can work toward a goal; a goal on any other is refused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Goal Runtimes",
+            "type": "array"
+          },
           "kept_models": {
             "default": false,
             "description": "Whether `/v1/agent/model-connections/kept-models` may have models to add.",
@@ -55869,7 +55877,7 @@
         "summary": "Get Agent Goal"
       },
       "put": {
-        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal and starts the round count over.\nEditing only the bound leaves both alone, unless the goal was complete: that authorizes it\nagain, as a new goal. The goal is active afterwards, except that a paused one stays paused\nuntil it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,\nit overwrites whatever the goal currently says.",
+        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal and starts the round count over.\nEditing only the bound leaves both alone, unless the goal was complete: that authorizes it\nagain, as a new goal. The goal is active afterwards, except that a paused one stays paused\nuntil it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,\nit overwrites whatever the goal currently says. A 400 refuses a goal for an agent that cannot\nreport its progress.",
         "operationId": "set_agent_goal_v1_agent_threads__thread_id__goal_put",
         "parameters": [
           {

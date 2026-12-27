@@ -22,10 +22,20 @@ interface GoalBandState {
   live: boolean;
 }
 
+function offeredActions(goal: AgentGoal, unsupported: boolean) {
+  const complete = goal.state === 'complete';
+  return {
+    /** Pause or resume. */
+    switch: !complete && !(unsupported && goal.state === 'paused'),
+    edit: !complete && !unsupported,
+  };
+}
+
 export function GoalBar({
   threadId,
   goal,
   limits,
+  unsupported = false,
   state,
   onChanged,
   onCleared,
@@ -35,6 +45,8 @@ export function GoalBar({
   goal: AgentGoal;
   /** Until /config answers, only the server bounds the objective. */
   limits?: GoalLimitsApi;
+  /** The agent takes no goal, so that this one can only be paused and cleared. */
+  unsupported?: boolean;
   state: GoalBandState;
   onChanged: () => void;
   onCleared?: () => void;
@@ -57,6 +69,7 @@ export function GoalBar({
   const rounds = roundsText(t, goal);
   const paused = goal.state === 'paused';
   const complete = goal.state === 'complete';
+  const can = offeredActions(goal, unsupported);
   const needsInput = paused && goal.pauseReason === 'needs_input';
   const waiting = goal.state === 'active' && !state.live;
   const spent = goal.maxRounds !== null && goal.roundsUsed >= goal.maxRounds;
@@ -140,7 +153,7 @@ export function GoalBar({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {!complete && !editing ? (
+          {can.switch && !editing ? (
             <GoalAction
               busy={busy}
               tone={paused ? 'primary' : 'plain'}
@@ -155,7 +168,7 @@ export function GoalBar({
           ) : null}
           <GoalActionsMenu
             triggerRef={trigger}
-            canEdit={!complete}
+            canEdit={can.edit}
             disabled={busy || editing}
             onEdit={() => {
               clear();

@@ -29,6 +29,7 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
     repos_incomplete: false,
     runtimes: [],
     mcp_runtimes: RUNTIMES,
+    goal_runtimes: RUNTIMES,
     plugin_runtimes: [],
     default_model: null,
     default_model_connection_id: null,

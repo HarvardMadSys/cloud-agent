@@ -31,6 +31,7 @@ function Composer({
     setHint: vi.fn(),
     onApply,
     onError: vi.fn(),
+    goals: true,
     onContext: withContext ? context.open : undefined,
   });
   return (

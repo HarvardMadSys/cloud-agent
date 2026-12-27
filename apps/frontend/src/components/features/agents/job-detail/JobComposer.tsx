@@ -38,6 +38,7 @@ import { hasLostContext, isActiveJobState, workspaceStarted } from '../conversat
 import { modelOverride, type ModelChoice } from '../composer/modelSource';
 import { TaskModelConnectionNotice } from '../composer/TaskModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
+import { takesGoals } from '../goal/takesGoals';
 import { hasLiveWork } from '../goal/liveWork';
 import { useOpenThreadContext } from '../context/threadContextData';
 import {
@@ -228,6 +229,7 @@ export function JobComposer({
   const modelCommand = useModelCommand(Boolean(modelPicker));
   const actions: ComposerActions = { ...commands, model: modelCommand.action };
   const showCommandReason = useCommandReason(actions, goalHint, setGoalHint);
+  const goals = takesGoals(config, job.runtime);
   const goalCommand = useGoalCommand({
     value: followUp,
     setValue: setFollowUp,
@@ -235,6 +237,7 @@ export function JobComposer({
     setHint: setGoalHint,
     onApply: applyGoalObjective,
     onError: setActionError,
+    goals,
     onContext: openContext,
     actions,
     onUnavailable: showCommandReason,
@@ -303,6 +306,7 @@ export function JobComposer({
                 threadId={threadId}
                 goal={job.goal}
                 limits={config?.goal_limits}
+                unsupported={!goals}
                 state={{ live: hasLiveWork(job) }}
                 onChanged={() => {
                   onReload?.();

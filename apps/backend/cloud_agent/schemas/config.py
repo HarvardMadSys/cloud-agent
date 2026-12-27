@@ -167,6 +167,10 @@ class AgentConfigResponse(BaseModel):
         default_factory=list,
         description="Runtimes that can be given MCP servers; others refuse a job that names any.",
     )
+    goal_runtimes: list[str] = Field(
+        default_factory=list,
+        description="Runtimes that can work toward a goal; a goal on any other is refused.",
+    )
     weather_enabled: bool = Field(
         default=False,
         description="Whether `GET /v1/agent/weather` may have weather for the mascot to show.",
