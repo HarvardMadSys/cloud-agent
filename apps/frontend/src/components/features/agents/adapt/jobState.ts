@@ -92,6 +92,26 @@ function limitText(seconds: number): string {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
+/** The runner's reasons for a message its agent never received, in `turn/run_failure.py`. */
+const NOT_STARTED = new Map([
+  [
+    'sandbox could not be prepared for this message',
+    'The sandbox could not be prepared, so the agent did not receive this message.',
+  ],
+  [
+    'sandbox has no process left for this message',
+    'The sandbox ran out of processes. Send the message again.',
+  ],
+  [
+    'sandbox has no disk space left for this message',
+    'The sandbox’s disk is full. Delete files in its terminal, then send the message again.',
+  ],
+  [
+    'agent could not be started for this message',
+    'The agent could not be started, so it did not receive this message.',
+  ],
+]);
+
 /** Translate infrastructure failures only; task errors stay as they are. */
 export function ownerFailureMessage(detail: string): string {
   if (SCRIPT_FAILED.test(detail)) return scriptFailureMessage(detail) ?? detail;
@@ -100,12 +120,8 @@ export function ownerFailureMessage(detail: string): string {
   if (/^sandbox failed: /.test(detail)) {
     return 'The sandbox failed while running this response.';
   }
-  if (/^sandbox could not be prepared for this message$/.test(detail)) {
-    return 'The sandbox could not be prepared, so the agent did not receive this message.';
-  }
-  if (/^agent could not be started for this message$/.test(detail)) {
-    return 'The agent could not be started, so it did not receive this message.';
-  }
+  const notStarted = NOT_STARTED.get(detail);
+  if (notStarted) return notStarted;
   if (/^agent server failed: /.test(detail)) {
     return 'The agent stopped responding, so this response could not finish.';
   }

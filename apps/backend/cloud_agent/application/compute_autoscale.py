@@ -27,6 +27,7 @@ from cloud_agent.application.compute_pool_failures import (
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.domain.compute import fingerprint
+from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -40,9 +41,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_GIB = 1024**3
-_MIN_SLOTS = 2
-_MAX_SLOTS = 128
 _IN_FLIGHT = frozenset({"queued", "running", "retry_wait"})
 _NEEDS_RESOLUTION = frozenset({"blocked", "unknown", "failed"})
 _PROVIDER_LABELS = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
@@ -51,33 +49,6 @@ _CAPACITY_MEMBER_STATES = frozenset({"provisioning", "active", "blocked"})
 #: Refusals of a queued action that only mean the autoscaler's view was stale:
 #: the policy or its runtime moved on, and the next pass decides again.
 _STALE_VIEW = frozenset({ConflictCode.AUTOSCALING_RUNTIME_CONFLICT, ConflictCode.REVISION_CONFLICT})
-
-
-def desired_slots_v1(snapshot: object) -> tuple[int | None, str | None]:
-    """Return the v1 concurrency limit: two logical CPUs and 4 GiB per turn.
-
-    25% of the CPUs and 8 GiB are reserved for the host. Partial telemetry is no
-    evidence for raising a limit.
-    """
-    if not isinstance(snapshot, dict):
-        return None, "capacity_missing"
-    logical = snapshot.get("cpu_logical_count")
-    memory = snapshot.get("memory_total_bytes")
-    if (
-        isinstance(logical, bool)
-        or not isinstance(logical, int)
-        or logical <= 0
-        or isinstance(memory, bool)
-        or not isinstance(memory, int)
-        or memory <= 0
-    ):
-        return None, "capacity_incomplete"
-    cpu_slots = logical * 3 // 8
-    memory_slots = (memory - 8 * _GIB) // (4 * _GIB)
-    desired = min(cpu_slots, memory_slots, _MAX_SLOTS)
-    if desired < _MIN_SLOTS:
-        return None, "capacity_below_minimum"
-    return desired, None
 
 
 def _seconds(policy: Mapping[str, Any], key: str) -> float:

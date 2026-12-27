@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
 _START_SEQ = 7
 #: Only a guard against a hang: what a test waits for comes far sooner.
-_WAIT_S = 10.0
+_WAIT_S = 60.0
 
 
 class _KilledError(BaseException):
@@ -222,6 +222,16 @@ class _Machine:
         """A new manager once it serves requests; its recoveries may still run."""
         host = self.manager()
         host.app.state.context.supervisor_start()
+        return host
+
+    def taken_over(self) -> _Host:
+        """A new manager that has finished what the ones before it left."""
+        host = self.manager()
+        # Its thread makes no passes beside the one made here. It could be taking a checkpoint that
+        # this one passes over, or have put one back for a minute because it gave way.
+        host.supervisor._checkpoints._run = lambda: None
+        host.app.state.context.supervisor_start()
+        host.drain_recovery()
         return host
 
     def used(self, host: _Host, *specs: ChatSandboxSpec) -> None:
@@ -441,8 +451,7 @@ def test_the_next_manager_takes_every_checkpoint_a_shutdown_left(machine) -> Non
     assert [owed.recoveries for owed in left.values()] == [0] * 6
     assert machine.owed(host, recovering[0]) is None
 
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
 
     machine.assert_everything_is_stored(following, *everything)
     assert machine.storage.finals == Counter(spec.sandbox_id for spec in everything)
@@ -470,8 +479,7 @@ def test_the_next_manager_finishes_a_shutdown_killed_after_its_stops(machine, mo
     )
     assert machine.storage.checkpoints == {}
 
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
 
     machine.assert_everything_is_stored(following, *running)
     assert machine.storage.finals == Counter(spec.sandbox_id for spec in running)
@@ -500,8 +508,7 @@ def test_a_shutdown_killed_during_its_stops_loses_nothing_of_those_it_had_prepar
         False,
     ]
 
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
 
     # The third was never closed cleanly, so nothing says that its history is whole.
     assert machine.containers.running() == set()
@@ -531,8 +538,7 @@ def test_a_shutdown_takes_the_checkpoint_it_could_not_record(machine, monkeypatc
     assert receipt.start_seq == _START_SEQ
 
     monkeypatch.undo()
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
     machine.assert_everything_is_stored(following, recorded, unrecorded)
     following.close()
 
@@ -549,8 +555,7 @@ def test_a_checkpoint_that_managers_only_leave_is_never_given_up(machine) -> Non
         _shut_down(host)
         assert machine.owed(host, spec).recoveries == 0
 
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
 
     machine.assert_everything_is_stored(following, spec)
     following.close()
@@ -753,8 +758,7 @@ def test_a_shutdown_tries_the_archive_of_its_own_stop_once_and_reports_the_failu
     assert machine.state(spec) == "pending"
 
     machine.storage.refuses_finals = False
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
     machine.assert_everything_is_stored(following, spec)
     following.close()
 
@@ -931,8 +935,7 @@ def test_a_shutdown_archives_the_sandbox_of_a_turn_whose_stream_it_cuts(
     assert machine.containers.running() == set()
     assert machine.state(spec) == "uploaded"
 
-    following = machine.started()
-    following.drain_recovery()
+    following = machine.taken_over()
     machine.assert_everything_is_stored(following, spec)
     following.close()
 

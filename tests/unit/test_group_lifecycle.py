@@ -333,6 +333,18 @@ _CASES: list[tuple[Operation, dict[str, Any], bool, type[Exception] | None, str 
         "shared sandbox group still has active members",
     ),
     (Operation.IDLE_STOP, {}, False, None, None),
+    (Operation.FULL_STOP, {"starting": True}, False, SessionInTransition, GROUP_START),
+    (Operation.FULL_STOP, {"terminal_tokens": {"t": "athr_source"}}, False, None, None),
+    *(
+        (
+            Operation.FULL_STOP,
+            used,
+            False,
+            SessionBusy,
+            "shared sandbox group still has active members",
+        )
+        for used in ({"members": _leased()}, {"operation_tokens": {"t": "athr_source"}})
+    ),
     (Operation.TAKE_STOP, {"stopping": True}, False, SessionInTransition, GROUP_STOP),
     (Operation.TAKE_STOP, {"starting": True}, False, None, None),
     (Operation.TAKE_STOP, {"lifecycle_check": HELD_CHECK}, False, None, None),

@@ -5,7 +5,8 @@ dropped connection would look like a model that had finished. ``ClientStream``
 checks every payload first and reports success only when choice 0 reached a
 defined ``finish_reason`` and nothing went wrong before the stream ended.
 
-Nothing the upstream said is copied into a failure, since it may echo the key.
+Nothing the upstream said is copied into a failure, since it may echo the key; a
+full context is recognized and said in the client's words (``refusals.py``).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from . import ANTHROPIC_MESSAGES, RESPONSES
+from . import ANTHROPIC_MESSAGES, RESPONSES, refusals
 from .messages_chat import OpenAIToAnthropicStreamTranslator, openai_response_to_anthropic
 from .namespaces import restore_payload
 from .responses_chat import (
@@ -35,12 +36,16 @@ _MALFORMED = "The model provider's stream could not be read."
 _TRANSLATOR_ERRORS = (AttributeError, TypeError, KeyError, IndexError, ValueError)
 
 
+#: What Anthropic sends in a long pause. Claude Code takes it at any place in an answer.
+_PING = 'event: ping\ndata: {"type": "ping"}\n\n'
+
+
 def _data_frame(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload)}\n\n"
 
 
-def _messages_error(message: str) -> str:
-    payload = {"type": "error", "error": {"type": "api_error", "message": message}}
+def _messages_error(message: str, kind: str) -> str:
+    payload = {"type": "error", "error": {"type": kind, "message": message}}
     return f"event: error\ndata: {json.dumps(payload)}\n\n"
 
 
@@ -170,6 +175,8 @@ class ClientStream:
         self._names = names
         self._finished = False
         self._failure: str | None = None
+        self._full_context = False
+        self._max_tokens = request_body.get("max_tokens")
         self._closed = False
         self._tool_calls = _ToolCallIndexes()
         self._responses = (
@@ -200,7 +207,9 @@ class ClientStream:
         if payload is None or self._closed or self._failure is not None:
             return []
         if payload.get("error") is not None:
-            self.fail(_UPSTREAM_ERROR)
+            full = refusals.full_context_in(payload)
+            self._full_context = full is not None
+            self.fail(full.message(self.client, self._max_tokens) if full else _UPSTREAM_ERROR)
             return []
         valid, finish = _finish_of(payload)
         if not valid:
@@ -216,9 +225,9 @@ class ClientStream:
 
     def keepalive(self) -> list[str]:
         """What tells the client that the provider sent something that says nothing."""
-        if self._responses is None or self._closed or self._failure is not None:
+        if self._closed or self._failure is not None:
             return []
-        return [self._responses.keepalive()]
+        return [_PING if self._responses is None else self._responses.keepalive()]
 
     def _translate(self, payload: dict[str, Any]) -> list[str]:
         payload = self._tool_calls.renumber(payload)
@@ -237,13 +246,15 @@ class ClientStream:
             self.fail(_INCOMPLETE)
         if self._responses is not None:
             if self._failure is not None:
-                error = {"error": {"code": "upstream_error", "message": self._failure}}
+                code = refusals.CODE if self._full_context else "upstream_error"
+                error = {"error": {"code": code, "message": self._failure}}
                 list(self._responses.feed(_data_frame(error)))
             return self._restore(list(self._responses.finalize()))
         if self._messages is None:
             return []
         if self._failure is not None:
-            return [_messages_error(self._failure)]
+            kind = "invalid_request_error" if self._full_context else "api_error"
+            return [_messages_error(self._failure, kind)]
         return [frame.decode() for frame in self._messages.finalize()]
 
     def _restore(self, frames: list[str]) -> list[str]:
@@ -318,10 +329,13 @@ _MESSAGES_ERROR_TYPES = {
 }
 
 
-def client_error(client: str, status: int, message: str) -> dict[str, Any]:
-    """An error body in ``client``'s own shape; ``message`` must be safe to show."""
+def client_error(client: str, status: int, message: str, code: str | None = None) -> dict[str, Any]:
+    """An error body in ``client``'s own shape; ``message`` must be safe to show.
+
+    Only Responses has a place for ``code``.
+    """
     if client == ANTHROPIC_MESSAGES:
         kind = _MESSAGES_ERROR_TYPES.get(status, "api_error")
         return {"type": "error", "error": {"type": kind, "message": message}}
     kind = "invalid_request_error" if 400 <= status < 500 else "server_error"
-    return {"error": {"type": kind, "code": None, "param": None, "message": message}}
+    return {"error": {"type": kind, "code": code, "param": None, "message": message}}

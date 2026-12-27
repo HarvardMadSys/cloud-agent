@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from functools import partial
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -119,7 +120,7 @@ def test_values_are_quoted_and_never_executed(tmp_path):
     assert not marker.exists()
 
 
-def _launch_context(environment: BoundEnvironment | None):
+def _launch_context(environment: BoundEnvironment | None = None, **changes: Any):
     events: list[tuple] = []
 
     def spawn(spec, argv, **kwargs):
@@ -154,7 +155,7 @@ def _launch_context(environment: BoundEnvironment | None):
         credential="grant",
         slot_id=2,
         environment=environment,
-        **launch_connection("claude-code"),
+        **{**launch_connection("claude-code"), **changes},
     )
     context = ResidentTransportFactory(manager)._launch_context(spec, launch, credential="grant")
     return context, events

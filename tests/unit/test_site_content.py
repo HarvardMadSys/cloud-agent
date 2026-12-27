@@ -172,6 +172,10 @@ def test_portraits_reject_unsafe_or_malformed_sources(url: str) -> None:
         ("members:\n  - name: A\n    badge: {fr: Chef}", "unknown locales: fr"),
         ("members:\n  - name: A\n    website: ftp://x.example/", "members[0].website"),
         ("members: [", "not valid YAML"),
+        ("affiliation: 2026-02-30", "not valid YAML"),
+        ("source_url: https://[lab.example/", "source_url is not a URL"),
+        (r'source_url: "https://a.example/\ud800"', "source_url has a character"),
+        (r'members: [{name: "A\ud800"}]', "members[0].name has a character"),
     ],
 )
 def test_invalid_site_yaml_is_refused_with_where(raw: str, message: str) -> None:
@@ -315,6 +319,8 @@ def test_a_statement_may_be_longer_than_a_team_label() -> None:
         (f"- {{id: age, label: {'x' * 1001}}}", "longer than 1000 characters"),
         ("- {id: age, label: ''}", "confirmations[0].label"),
         ("- [", "not valid YAML"),
+        ("- {id: age, label: 2026-02-30}", "not valid YAML"),
+        (r'- {id: age, label: "\ud800"}', "confirmations[0].label has a character"),
     ],
 )
 def test_invalid_confirmations_are_refused_with_where(raw: str, message: str) -> None:

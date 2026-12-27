@@ -102,6 +102,13 @@ class Server:
     def stop(self, turn_id="turn-1"):
         self.bridge.command({"id": "stop", "type": "interrupt", "turn_id": turn_id})
 
+    def seen(self, mark):
+        """Wait until the bridge has read what sets ``mark``."""
+        deadline = time.monotonic() + 5
+        while not getattr(self.bridge, mark):
+            assert time.monotonic() < deadline, f"no {mark}: {self.emitted}"
+            time.sleep(0.01)
+
     def settled(self, timeout=5.0):
         """The line that ends the first turn, which must come."""
         deadline = time.monotonic() + timeout
@@ -130,7 +137,7 @@ def test_a_kilo_server_stopped_before_its_first_answer_is_replaced(answer_s, ret
     """Kilo ended every later turn of that server at once, without an answer."""
     server = Server("kilo", monkeypatch, start_s=0.0, answer_s=answer_s)
     server.prompt()
-    time.sleep(0.2)
+    server.seen("_turn_saw_busy" if answer_s is None else "_server_answered")
     server.stop()
     assert server.settled().get("retire") is retire
 
@@ -138,7 +145,7 @@ def test_a_kilo_server_stopped_before_its_first_answer_is_replaced(answer_s, ret
 def test_a_kilo_server_that_has_answered_stays_after_an_early_stop(monkeypatch):
     server = Server("kilo", monkeypatch, start_s=0.0)
     server.prompt()
-    time.sleep(0.2)
+    server.seen("_server_answered")
     server.event("session.idle")
     assert "retire" not in server.settled()
     server.emitted.clear()
@@ -148,9 +155,9 @@ def test_a_kilo_server_that_has_answered_stays_after_an_early_stop(monkeypatch):
     assert "retire" not in server.settled()
 
 
-def _is_given_up(server):
+def _is_given_up(server, status="completed"):
     """The turn settles as stopped, not as lost, and its server is ended for a new one."""
-    settled = {"bridge": "settled", "turn_id": "turn-1", "status": "completed", "retire": True}
+    settled = {"bridge": "settled", "turn_id": "turn-1", "status": status, "retire": True}
     assert server.settled() == settled
     assert server.bridge.child.ended
     assert not [line for line in server.emitted if line["bridge"] == "fatal"]
@@ -203,7 +210,7 @@ def test_the_limit_holds_whatever_the_requests_of_a_stop_do(failure, monkeypatch
     """The abort is answered, no idle follows, and the next request hangs or fails."""
     server = Server("opencode", monkeypatch, start_s=0.0, limits=(20.0, 0.3))
     server.prompt()
-    time.sleep(0.2)
+    server.seen("_turn_saw_busy")
     release, answered = threading.Event(), server.request
 
     def request(method, path, payload=None, *, timeout=30):
@@ -232,7 +239,8 @@ def test_a_stopped_turn_is_not_lost_with_the_event_stream(runtime, started, monk
     """The abort fails as the Stop's did, or is answered and lost before the run starts."""
     server = Server(runtime, monkeypatch, start_s=0.0 if started else None, limits=(20.0, 20.0))
     server.prompt()
-    time.sleep(0.2)
+    if started:
+        server.seen("_turn_saw_busy")
     answered = server.request
 
     def hang(method, path, payload=None, *, timeout=30):
@@ -244,6 +252,20 @@ def test_a_stopped_turn_is_not_lost_with_the_event_stream(runtime, started, monk
     server.stop()
     server.bridge._event_stream_lost("timed out")
     _is_given_up(server)
+
+
+@RUNTIMES
+def test_a_prompt_does_not_run_after_its_turn_was_lost_with_the_event_stream(runtime, monkeypatch):
+    """The abort was lost before the run started, and the prompt of the failed turn still ran."""
+    server = Server(runtime, monkeypatch, start_s=None)
+    if runtime == "kilo":  # Whose abort may also be answered.
+        answered = server.request
+        server.bridge.request = lambda method, path, *rest, **options: (
+            {} if path.endswith("/abort") else answered(method, path, *rest, **options)
+        )
+    server.prompt()
+    server.bridge._event_stream_lost("timed out")
+    _is_given_up(server, "failed")
 
 
 @pytest.mark.parametrize("retire", [True, False])

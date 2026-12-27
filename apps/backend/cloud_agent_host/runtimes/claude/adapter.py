@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
+from cloud_agent_host.shortened_record import SHORTENED, ShortenedRecord, shortened_payload
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
@@ -314,6 +315,11 @@ class ClaudeCodeRuntime(AgentRuntime):
             # message. Anthropic's own API drops that line; another provider reads it, and
             # then has to read all that follows again.
             env["CLAUDE_CODE_ATTRIBUTION_HEADER"] = "0"
+            # A model may think for long while its provider only sends pings. The CLI would
+            # ask, and pay, again after ten minutes of them. This is the longest it allows, so
+            # the translator's limit comes first, with its reason. When nothing arrives at all,
+            # other limits of the CLI still end the wait after five to ten minutes.
+            env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"] = "1800000"
         # Its task list on every model, which the chat's activity overview reads.
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
         if isinstance(model_base_url, MessagesViaChatUrl):
@@ -390,6 +396,14 @@ class ClaudeCodeRuntime(AgentRuntime):
         self._preview.clear()
         self._message_id = self._text_block = self._block_started = None
 
+    def shorten_line(self, start: str) -> ShortenedRecord:
+        """Any record less its large values.
+
+        A tool's result holds the file it read, or the text it changed, twice.
+        """
+        del start
+        return ShortenedRecord()
+
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Normalize one stream-json line."""
         line = line.strip()
@@ -401,7 +415,13 @@ class ClaudeCodeRuntime(AgentRuntime):
             return self._raw(line, "not json")
         if not isinstance(event, dict):
             return self._raw(line, "not an object")
+        found = self._from_record(line, event)
+        if found is None or not event.get(SHORTENED):
+            return found
+        return NormalizedEvent(found.event_type, shortened_payload(found.payload))
 
+    def _from_record(self, line: str, event: dict[str, Any]) -> NormalizedEvent | None:
+        """Normalize one stream-json record."""
         kind = event.get("type")
         if kind == "system":
             return self._from_system(line, event)

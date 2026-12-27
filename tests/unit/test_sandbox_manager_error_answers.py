@@ -22,7 +22,11 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxRestoreFailed,
 )
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
-from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
+from cloud_agent_host.driver_errors import (
+    AgentChoiceRefused,
+    ForkPointTooFar,
+    NativeSessionGone,
+)
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.manager_api.context import (
     FORK_FAILED,
@@ -523,6 +527,14 @@ def test_a_session_its_agent_no_longer_has_is_answered_as_a_lost_chat():
     assert (
         gone.status_code == supervisor_error(RetainedChatLost("the container is gone")).status_code
     )
+
+
+@pytest.mark.asyncio
+async def test_a_fork_tells_the_owner_that_its_message_is_too_far_into_the_chat(monkeypatch):
+    response = await _answer(monkeypatch, _FORK_ROUTE, ForkPointTooFar())
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("This chat is too long to fork at this message.")
 
 
 @pytest.mark.asyncio

@@ -207,10 +207,18 @@ def _confirms_without_node_list(operation: dict[str, Any], exc: ProviderError) -
     )
 
 
-def _retry_delay(streak: dict[str, Any]) -> float:
-    """The wait before the next try: doubling from the first, up to the cap."""
+def _retry_delay(operation: dict[str, Any], code: str, streak: dict[str, Any]) -> float:
+    """The wait before the next try: doubling from the first, up to the cap.
+
+    A read waits no longer than between two reads of a server whose provider answers. The server
+    takes no new sandbox without a recent read, so a longer wait would keep it closed after the
+    provider has come back. A provider that limits requests gets the longer waits.
+    """
+    longest = _RETRY_BACKOFF_CAP_SECONDS
+    if operation["kind"] == "inspect" and code != "rate_limited":
+        longest = min(longest, compute_config.observation_seconds())
     exponent = min(int(streak["count"]) - 1, 16)
-    return float(min(_RETRY_FIRST_SECONDS * 2**exponent, _RETRY_BACKOFF_CAP_SECONDS))
+    return float(min(_RETRY_FIRST_SECONDS * 2**exponent, longest))
 
 
 class ComputeReconciler:
@@ -529,7 +537,7 @@ class ComputeReconciler:
                     # A new count may alert again.
                     **(self.steps.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
                 },
-                retry=_retry_delay(interruptions),
+                retry=_retry_delay(operation, _INTERNAL_ERROR, interruptions),
             )
 
     async def _stop_move(self, operation: dict[str, Any], exc: Exception) -> bool:
@@ -1256,7 +1264,7 @@ class ComputeReconciler:
                 # A new run of them may alert again.
                 **(self.steps.untold(operation, code) if tries == 1 else {}),
             },
-            retry=_retry_delay(streak),
+            retry=_retry_delay(operation, code, streak),
         )
         return streak
 
@@ -1305,7 +1313,7 @@ class ComputeReconciler:
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                     "retry_streak": streak,
                 },
-                retry=_retry_delay(streak),
+                retry=_retry_delay(operation, code, streak),
             )
         elif code == "result_unknown":
             await self.steps.finish(
@@ -1341,7 +1349,7 @@ class ComputeReconciler:
             retry: float | None = None
             if streak is not None:
                 busy = code == "capacity_unavailable"
-                retry = _CAPACITY_RECHECK_SECONDS if busy else _retry_delay(streak)
+                retry = _CAPACITY_RECHECK_SECONDS if busy else _retry_delay(operation, code, streak)
                 if operation["kind"] == "extend":
                     retry = retry_before_end(retry, allocation, _now())
             await self.steps.finish(

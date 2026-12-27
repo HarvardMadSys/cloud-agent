@@ -677,9 +677,10 @@ async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(ledger_db
     )
     view = await _view(ledger_store, job)
     assert view is not None
-    # One item, so one operation.
+    # One item, so one operation, whose files are not listed.
     assert view.totals.files == 0
-    assert view.totals.unknown_path_operations == 1
+    assert view.totals.incomplete_changes == 1
+    assert view.totals.unknown_path_operations == 0
 
 
 async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(

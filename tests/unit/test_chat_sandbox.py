@@ -1373,12 +1373,12 @@ def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
         user_uid=MEMBER_UID_BASE,
         user_gid=manager.backend.gid,
         baseline=baseline,
+        resident=None,
     )
 
     assert baseline == ((41, 400), (42, 500))
-    assert calls[3][1]["input_bytes"] == b"41 400\n42 500\n"
+    assert json.loads(calls[2][1]["input_bytes"])["baseline"] == [[41, 400], [42, 500]]
     assert calls[1][0] == ["python3", "-I", MEMBER_REAPER_TARGET, "capture", str(MEMBER_UID_BASE)]
-    assert calls[3][0] == ["python3", "-I", MEMBER_REAPER_TARGET, "reap", str(MEMBER_UID_BASE)]
 
     with pytest.raises(SandboxError, match="malformed"):
         manager._parse_member_processes(b"41 nope\n")

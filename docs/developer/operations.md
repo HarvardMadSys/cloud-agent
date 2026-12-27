@@ -738,7 +738,9 @@ and **Skip** declines. Claude Code `ExitPlanMode` uses the same dialog:
 planning. Pending questions are read from the resident agent, so a reload finds
 them again. A turn that leaves more than 32 of them unanswered fails. An answer
 names the job, attempt and request, both the API and the host fence it, and
-answers are never queued as follow-ups.
+answers are never queued as follow-ups. Codex lets the model ask in its default
+mode only with `features.default_mode_request_user_input`, which every launch
+sets. Claude Code and Codex refuse a question from a subagent.
 
 Deploy the runner, Sandbox Manager and rebuilt sandbox image together. The
 `http-agent-live-bridge` helper pin is `5`
@@ -1431,6 +1433,13 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
+A sign-in looks for the server's resource metadata (RFC 9728) at its well-known
+addresses, then at the address that the server names when it refuses a request
+without a token. A server that has none signs in at its own origin, as MCP
+servers did before the revision 2025-06-18. Where the authorization server
+registers clients, the platform registers one: without a secret if the server
+lists `none`, else with the secret that the server issues.
+
 The platform offers a server none of the optional protocol capabilities:
 elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
 exception is `roots` in the stateless revision (2026-07-28), where a server asks
@@ -1544,14 +1553,21 @@ native request. The resident launch sets `CLAUDE_CODE_MAX_RETRIES=15` and
 seconds plus up to 25% jitter, honoring an integer `Retry-After` of up to 60
 seconds. Retries keep completed tool calls and the native session; when they run
 out, the turn fails with its context kept, and the runner never resends the
-prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
-refresh. The runner's execution timeout still bounds the turn, owner
-cancellation still interrupts a backoff, and the chat shows each retry.
+prompt. HTTP 400 and 403 are not retried. A 401 is retried too, and on a vendor
+sign-in the CLI renews its credential meanwhile. The owner's own API key cannot be
+renewed, so there the turn ends once the provider has refused a request three times
+in a row with a 401, about two seconds, and names the key as the reason. So it does
+for a subagent that the turn waits for, but not for one in the background, whose
+retries the CLI does not report. The model relay answers a request of a chat with no running turn with a
+409, which is retried and does not count as a refused key. The runner's
+execution timeout still bounds the turn, owner cancellation still interrupts a
+backoff, and the chat shows each retry.
 
 Codex is started with `request_max_retries=6`: it sends a request that got a
-connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
-fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
-seconds. In a control-plane release the model relay is away until every replaced
+connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
+fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
+429 fails it at once too unless it has a `Retry-After`, which Codex waits out
+whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -2445,17 +2461,18 @@ signalling, escalates TERM to KILL, and fails closed if anything survives. The
 baseline never lives in a member-writable file, so repository code cannot edit it
 to keep a process alive.
 
-A turn of Claude Code that leaves commands in the background is cleaned up by
-`left_commands_reaper.py`, which the host sends with the request. It also keeps
-each command that the CLI itself started and that still runs under it, with the
-processes below it. The kernel's process table decides that, so a process that
-detached from its command is still ended. When the host closes a Claude Code
-process, or finds one that has died, the same program ends every process of the
-member except those under a command that the host itself runs as the member, such
-as a sign-in in the Terminal. If that fails, the host logs
-`shared_member_left_commands_cleanup_failed`, and the member's next launch ends
-them. See
-[Commands left in the background](web-app.md#commands-left-in-the-background).
+The end of a turn runs `left_commands_reaper.py`, which the host sends with the
+request. A sign-in that is open in the Terminal stays: a process that the host
+started as the member on a terminal of its own. After a turn of Claude Code that
+leaves commands in the background it also keeps each command that the CLI itself
+started and that still runs under it, with the processes below it. The kernel's
+process table decides both, so a process that detached from its command is still
+ended. When the host closes a Claude Code process, or finds one that has died,
+the same program ends every process of the member except those under a command
+that the host itself runs as the member, such as a sign-in in the Terminal. If
+that fails, the host logs `shared_member_left_commands_cleanup_failed`, and the
+member's next launch ends them. See [Commands left in the
+background](web-app.md#commands-left-in-the-background).
 
 #### Fork compatibility and turn ordering
 
@@ -3000,7 +3017,12 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds after its first failure, 5 minutes after its
 second and 30 minutes after each later one. While another enrolled host reports
 heartbeats, the host that just failed waits 5 minutes longer, so the others get
-the group first.
+the group first. A host that still holds the group's older container keeps it
+until the checkpoint is loaded, because the container can be the only good copy.
+It removes the container before that only when it has checked the whole
+checkpoint and Docker has no room to load it, and then loads it again. A host
+whose archive state directory has no room for the download fails the restore
+(`ArchiveNoSpace` in its log) and keeps the container.
 
 Restores go on until one works. Only a checkpoint that is itself invalid ends
 them. A host reports it invalid when S3 answers that the recorded object or
@@ -3527,7 +3549,8 @@ host-root mount, so the `RequiresMountsFor=` drop-ins are the mount check.
 - Do not run `docker system prune`, container TTL cleanup, `docker rm` or image
   garbage collection against `org.freeinference.chat-sandbox=true` objects;
   operate on them through Docker (`docker inspect`, `docker exec`, `docker cp`)
-  and the sandbox manager, not by walking overlay directories.
+  and the sandbox manager, not by walking overlay directories. To free space,
+  [remove the images of earlier releases](#removing-the-images-of-earlier-releases).
 - Back up or move the stores only with both daemons stopped, preserving
   ownership, hard links, extended attributes and sparse files.
 
@@ -3616,6 +3639,44 @@ write (inodes, quotas and read-only remounts still fail), it includes every othe
 writer on the filesystem, and it does not predict how many more sandboxes fit.
 Rootless, remote-Docker, btrfs, ZFS and devicemapper hosts report `unsupported`,
 and Docker Desktop shows `unverified`.
+
+### Removing the images of earlier releases
+
+Nothing removes the images of earlier releases, so each release leaves the disk
+of both machines a little fuller. This command lists the images of Cloud Agent
+on a machine and whether a container uses them. It removes nothing.
+
+```bash
+containers="$(docker ps --all --quiet)" &&
+used="$(xargs -r docker inspect --type container --format '{{.Image}}' <<< "$containers")" &&
+images="$(docker image ls --all --no-trunc \
+  --filter label=io.hybridinference.artifact.role \
+  --format '{{.ID}}|{{.CreatedAt}}|{{.Size}}|{{.Repository}}|{{.Tag}}|{{.Digest}}')" &&
+USED="$used" awk -F '|' '
+  BEGIN { printf "%-6s  %-12s  %-29s  %8s  %s\n", "IN USE", "ID", "CREATED", "SIZE", "IMAGE" }
+  NF {
+    id = $1; sub(/^sha256:/, "", id)
+    printf "%-6s  %-12s  %-29s  %8s  %s\n", index(ENVIRON["USED"], $1) ? "yes" : "no",
+      substr(id, 1, 12), $2, $3, $4 ($5 == "<none>" && $6 != "<none>" ? "@" $6 : ":" $5)
+  }' <<< "$images"
+```
+
+Stopped containers and ones that were only created count as use. Do not go by the
+creation time alone: images with the same time may be of different releases.
+
+- **Keep** the images in use and, for each deployment on the machine, those of the
+  release it runs and of the release you would go back to. Compare the tags or digests
+  to tell which those are. On a host they include the image `AGENT_SANDBOX_IMAGE`
+  names: new sandboxes start from it, even when no container uses it at the moment.
+- **Leave** an image with `-agent-runtime-` in its repository's name. It is an agent
+  version that the runner downloaded, and new chats need it although no container
+  uses it. Leave those with `-checkpoint/` or `-environment/` in the name too. The
+  host removes all of these itself.
+- **Remove** others by ID with `docker image rm <ID>...`, and not while a deployment
+  runs. Never add `--force`: without it, Docker refuses an image that a container
+  uses.
+- A cold sandbox's base image is pulled again when the sandbox is restored. Remove an
+  old sandbox image only if it is still in the registry.
 
 ### Which machine runs the jobs
 
@@ -4275,6 +4336,12 @@ accepted risks.
   is refused (`effort_unknown`, `effort_unsupported` or
   `effort_level_unsupported`); see
   [reasoning levels](local-accounts.md#reasoning-levels).
+- **The context size** of each model is read at the same times, from the same
+  `GET <Base URL>/models` answer: `context_length`, `context_window`,
+  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  effect at the chat's next message, which starts the agent's process again and
+  resumes the conversation. When the provider lists none, as OpenAI's own listing
+  does, Codex assumes 272,000 tokens for a model it does not know.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -4309,9 +4376,20 @@ accepted risks.
   record of a hosted tool, such as a web search on an earlier connection, is
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
+- **What a translated turn says of a refusal.** The CLI gets the provider's
+  status and `Retry-After`, never its text, which may echo the key. One reason
+  is recognized: a full context (`protocol_compat/refusals.py` lists the
+  phrases). The CLI is told so in the words it knows, so Claude Code summarizes
+  the conversation and goes on. Codex shows no wait, so it is told of one only
+  at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
+  chat of each.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
-  deleting closes every process on the old state, stopping its turn; renaming or
-  removing models closes nothing.
+  deleting closes every process on the old state; renaming or removing models
+  closes nothing. A turn that is running on such a process is stopped first, as by
+  its owner's Stop, and says why. Its process closes when the turn has ended, so
+  the chat takes the next message. A turn that has not ended after 30 seconds loses
+  its process, and its chat is lost. The same holds when an account's Agent access
+  ends, and for a chat deleted during a turn.
 - **Deleted connections.** Deleting a connection erases its key from the
   database, but does not revoke it at the provider.
 
@@ -4648,8 +4726,14 @@ subscription.
 The sandbox of a sign-in made before a task lives for at most 16 minutes, longer
 than any vendor's code is valid, and holds one slot of its host until it is
 removed. Only a host that takes new sandboxes and has a slot free is given one;
-with none, the owner is asked to try again in a few minutes. When its
-sandbox manager starts, the host removes any that a crash left behind, and it
+with none, the owner is asked to try again in a few minutes. An owner has at most
+two such sign-ins at a time, and the deployment sixteen. At a limit, starting
+another ends one of the owner's own: the one whose page has been gone the
+longest, or, at the owner's limit, the older one when a page follows both, and
+that page says why. One whose sandbox could not be removed counts until it
+expires. A page that is closed cancels its sign-in. The sandbox keeps a finished
+sign-in until the control plane has stored it. When its sandbox manager starts,
+the host removes any that a crash left behind, and it
 tries again every minute until each is gone.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
@@ -4779,8 +4863,9 @@ it, and Meta's written permission comes first.
    before the owner's last one, so a claim made before the chat signed in or
    refreshed never puts an older login back. While a sign-in is open in the
    chat's **Terminal** tab the agent keeps its process, because a new one would
-   end the sign-in. A shell in the tab runs as another user, and a new process
-   of the agent leaves it and its commands running.
+   end the sign-in, and the end of a turn leaves the sign-in open. A shell in the
+   tab runs as another user, and a new process of the agent leaves it and its
+   commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -4935,13 +5020,16 @@ not converted: its prices are read as far too low. A price above zero too small
 to keep (under half a millionth of a dollar) counts as not listed, and while
 either price of a model is above zero and under $0.001, owners are shown neither.
 A model's context size is the
-listing's `context_length`, a positive whole number of tokens; anything else is
+listing's `context_length`, `context_window`, `max_model_len` or
+`max_context_length`, a positive whole number of tokens; anything else is
 kept as none. A connection saved before context sizes were kept has none until
 its listing is read again, by **Read models again** or by saving a new key or
-Base URL. Pi is told this size and compacts by it, from 40,000 tokens up; for
-every other model it assumes 128,000 tokens. A model ID can come from at most
-one provided connection, and an owner's own enabled connection offering the same
-model takes precedence for that owner.
+Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
+tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
+not know. A larger size changes nothing in Codex, which keeps the windows it has
+for its own models. Without a size, Pi assumes 128,000 tokens. A model ID can
+come from at most one provided connection, and an owner's own enabled connection
+offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
@@ -5027,7 +5115,8 @@ page warns while there are none.
 **Operating it:**
 
 - **A new key closes nothing**, because no process holds it. A new Base URL,
-  disabling and deleting close every member process on the connection.
+  disabling and deleting close every member process on the connection, and
+  [stop the turns running on them](#owner-model-connections) first.
 - **A new Base URL needs the key again.** The saved key goes only to the Base
   URL it was saved with, so an edit that changes the Base URL without the key
   is refused (`422 operator_model_connection_key_required`) before any provider
@@ -5052,7 +5141,8 @@ page warns while there are none.
   every `401` on that connection's key, and its answer stands for a minute, so
   a burst of `401`s costs the provider one listing. Only if that listing is
   refused with `401` too does it log `agent_model_relay_key_refused` and answer
-  `provider_refused_credential`, and the admin page shows since when, until a
+  `provider_refused_credential`, with `x-should-retry: false` so that Claude Code
+  does not try again, and the admin page shows since when, until a
   request succeeds or the key is replaced. Otherwise the request, not the key,
   was refused (`provider_refused_request`), and nothing is marked.
 - **Nothing falls back** between a provided connection and an owner's own.
@@ -5121,6 +5211,19 @@ it. Before the agent has the message, such a failure is recorded as
 logs the cause as `run failed`, with the stage, the job's ID and known Secrets
 masked. Reasons written for the owner keep their text, such as a sign-in the
 agent needs or a repository over the import limit.
+
+Two causes have a reason of their own. After a failed start the runner asks the
+sandbox what it has left. If the limit of 512 processes and threads leaves no
+room for the agent's CLI, the message returns to the queue
+(`sandbox_out_of_processes`). That ends the chat's CLI and its background
+commands. If there is still no room, the sandbox is stopped, which also ends its
+terminals and the background commands of other chats in it. It stays up while
+another chat's turn or a file operation uses it. From the fifth attempt on the
+message fails with `sandbox has no process left for this message`, and the owner
+can send it again. A command that found the disk full in a sandbox at its own
+disk limit is recorded as `sandbox has no disk space left for this message`. The
+terminal still opens, so the owner can delete files there. On a host without
+sandbox disk limits, a full disk is recorded as any other failure.
 
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the

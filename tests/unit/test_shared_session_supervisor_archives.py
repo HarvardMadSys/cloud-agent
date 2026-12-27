@@ -1196,6 +1196,8 @@ def test_the_commands_a_turn_leaves_in_the_background_outlive_the_turns_after_it
     assert run(CommandsLeft.ALL) == ("reap-leaving-commands", 0, resident, with_server, True)
     assert run(CommandsLeft.EARLIER) == ("reap-leaving-commands", 0, resident, with_server, False)
     assert run(CommandsLeft.NONE) == ("reap-except", 0, with_server)
+    # The cleanup is told of the CLI's own processes there too: none of them is a sign-in.
+    assert manager.reaped_beside == [resident]
     assert supervisor.status("athr_source").resident_state == "live"
 
 
@@ -1280,9 +1282,13 @@ def test_lost_shared_residency_preserves_observation_until_turn_closes():
     ]
 
 
-@pytest.mark.parametrize("turn", ["aborted"])
+@pytest.mark.parametrize("turn", ["aborted", "never started"])
 def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn):
-    """A runner that dies mid-activation never settles or abandons its member."""
+    """A runner that dies mid-activation never settles or abandons its member.
+
+    Its context is lost only if the CLI was given a prompt: a chat whose residency was released
+    while its turn was still starting goes on from the session it recorded.
+    """
     now = [1000.0]
     manager = _Manager()
     supervisor = hooked_supervisor(
@@ -1321,7 +1327,9 @@ def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn)
 
     assert ended.busy is False
     assert ended.group_busy is False
-    assert ended.context_status == ended.resident_state == "lost"
+    kept = turn == "never started"
+    assert ended.resident_state == ("restarting" if kept else "lost")
+    assert (ended.context_status == "lost") is not kept
     assert ended.residency_generation == 0
     assert ended.idle_deadline_monotonic == 1060.0
     with pytest.raises(SessionLeaseLost):
@@ -1331,6 +1339,20 @@ def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn)
     now[0] += 60
     assert [stopped.running for stopped in supervisor.sweep()] == [False]
     assert manager.items[_spec().container_name].running is False
+    if kept:
+        again = supervisor.acquire(
+            _spec(),
+            thread_id="athr_source",
+            owner="attempt:9",
+            activation_generation=2,
+            has_settled_context=True,
+            manifest=_members(),
+        )
+        launch = _launch("athr_source", native_session_id="native-source", slot=0)
+        started = supervisor.ensure_resident(
+            "athr_source", again.token, replace(launch, residency_generation=2)
+        )
+        assert started.resident_action == "resume"
 
 
 def test_a_loss_its_activation_rotated_past_meanwhile_leaves_the_new_process_running():

@@ -9,10 +9,12 @@ production tells them is pinned at the manager's exec call instead.
 
 from __future__ import annotations
 
+import io
 import os
 import stat
 import subprocess
 import sys
+import tarfile
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -21,11 +23,12 @@ import pytest
 from cloud_agent_host.container import chat_sandbox_markers as markers
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
-from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_shared.environment_snapshots import SETUP_MARKER_NAME
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import BinaryIO
 
 NAME = "final-archive-v1.json"
 LIMIT = 64
@@ -238,4 +241,75 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
         "user_gid": 0,
         "expected_container_id": CONTAINER,
         "input_bytes": PAYLOAD if sends_payload else None,
+        # A stop copies the final marker when no program can start, and needs no room for one.
+        "headroom": method
+        not in {"read_running_final_archive_marker", "write_final_archive_marker"},
     }
+
+
+class _FullContainer:
+    """Docker for a running container that can start no program: ``cp`` alone reaches its files."""
+
+    def __init__(self, manager: ChatSandboxManager, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.tar: bytes | None = None
+        current = SimpleNamespace(container_id=CONTAINER, running=True)
+        refused = subprocess.CompletedProcess(
+            [], 128, stdout=b"OCI runtime exec failed", stderr=b""
+        )
+        monkeypatch.setattr(manager.exact, "require", lambda _spec: current)
+        monkeypatch.setattr(manager, "exec_capture", lambda *_args, **_options: refused)
+        monkeypatch.setattr(manager.exact, "run_bytes", self._copy_in)
+        monkeypatch.setattr(manager, "export_archive", self._copy_out)
+
+    def _copy_in(self, argv: list[str], *, stdin: BinaryIO, **_options: object) -> object:
+        parent, _, name = markers.INITIAL_ARCHIVE_MARKER_ROOT.rpartition("/")
+        assert argv[1:] == ["cp", "-", f"{CONTAINER}:{parent}"]
+        with tarfile.open(fileobj=stdin) as copied, io.BytesIO() as marker:
+            directory, entry = copied.getmembers()
+            assert (directory.name, directory.mode) == (name, 0o700)
+            with tarfile.open(fileobj=marker, mode="w") as archive:
+                archive.addfile(entry, copied.extractfile(entry))
+            self.tar = marker.getvalue()
+        return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+
+    def _copy_out(
+        self, _spec: ChatSandboxSpec, path: str, output: BinaryIO, **_options: object
+    ) -> None:
+        if self.tar is None:
+            raise FileNotFoundError(path)
+        output.write(self.tar)
+
+
+def test_a_stop_marks_its_final_archive_in_a_container_that_can_start_no_program(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spec = ChatSandboxSpec(
+        thread_id="athr_01", sandbox_id="asbx_01", generation=3, runtime_id="claude-code"
+    )
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    _FullContainer(manager, monkeypatch)
+
+    def read() -> bytes | None:
+        return manager.read_running_final_archive_marker(spec, expected_container_id=CONTAINER)
+
+    assert read() is None
+    manager.write_final_archive_marker(spec, PAYLOAD, expected_container_id=CONTAINER)
+    assert read() == PAYLOAD
+
+
+def test_a_marker_the_program_does_not_trust_is_not_copied_instead(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spec = ChatSandboxSpec(
+        thread_id="athr_01", sandbox_id="asbx_01", generation=3, runtime_id="claude-code"
+    )
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    container = _FullContainer(manager, monkeypatch)
+    refused = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"marker cannot be trusted")
+    monkeypatch.setattr(manager, "exec_capture", lambda *_args, **_options: refused)
+
+    with pytest.raises(SandboxError, match="cannot be trusted"):
+        manager.read_running_final_archive_marker(spec, expected_container_id=CONTAINER)
+    with pytest.raises(SandboxError, match="could not be persisted"):
+        manager.write_final_archive_marker(spec, PAYLOAD, expected_container_id=CONTAINER)
+    assert container.tar is None

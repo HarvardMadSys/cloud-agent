@@ -72,7 +72,7 @@ async def test_a_read_that_keeps_failing_unexpectedly_goes_on_and_alerts_once(mo
         await worker.execute_claimed(h.operation)
         assert h.operation["state"] == "waiting"
 
-    assert _waits(h) == [30, 60, 120, 240, 480, 600, 600, 600]
+    assert _waits(h) == [30, 60, 120, 120, 120, 120, 120, 120]
     assert "secret-looking" not in str(h.repository.finish_operation.await_args_list)
     assert alerts == [
         (

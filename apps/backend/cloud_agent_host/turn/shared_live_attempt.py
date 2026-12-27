@@ -64,13 +64,18 @@ from cloud_agent_host.turn.group_reservation import (
 )
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
+    SANDBOX_DISK_FULL,
     SANDBOX_NOT_PREPARED,
+    SANDBOX_PROCESSES_FULL,
     UNEXPECTED,
     control_plane_failure,
+    from_sandbox,
     log_hidden_cause,
+    out_of_disk_space,
     owner_text,
     with_reason,
 )
+from cloud_agent_host.turn.sandbox_room import SandboxRoom, sandbox_room
 from cloud_agent_host.turn.sign_in_wait import open_resident_signed_in
 from cloud_agent_host.turn.source_preparation import (
     GitSourcePrefetch,
@@ -82,6 +87,7 @@ from cloud_agent_host.turn.source_preparation import (
     import_retained_base,
 )
 from cloud_agent_host.turn.startup_requests import (
+    SANDBOX_OUT_OF_PROCESSES,
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
@@ -343,6 +349,7 @@ class _SharedLiveAttempt:
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
         self.workspace_prepared = False  # prepared one here
         self.binary_found: bool | None = None  # until the container was asked
+        self.sandbox_full = False  # it had no process left for this turn
 
     def run(self) -> int:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
@@ -356,7 +363,7 @@ class _SharedLiveAttempt:
         except HandBack as exc:
             return self._hand_back(exc)
         except Exception as exc:
-            return self._fail_unfinished(exc, self._owner_detail(exc))
+            return self._end_failed(exc)
         finally:
             self._close()
 
@@ -1216,7 +1223,37 @@ class _SharedLiveAttempt:
         self._finish_decided("failed", detail, self.base_sha)
         return code
 
-    def _owner_detail(self, exc: Exception) -> str:
+    def _end_failed(self, exc: Exception) -> int:
+        """End an attempt that failed; the turn goes back if a sandbox without processes did it."""
+        unadmitted = not (self.admission_asked or self.context_invalid)
+        room = SandboxRoom()
+        if unadmitted and self.supervisor is not None and from_sandbox(exc):
+            room = sandbox_room(self.manager, self.spec)
+        if room.processes:
+            return self._fail_unfinished(exc, self._owner_detail(exc, room))
+        self.sandbox_full = True
+        full = HandBack(SANDBOX_OUT_OF_PROCESSES, SANDBOX_PROCESSES_FULL)
+        full.__cause__ = exc
+        return self._hand_back(full)
+
+    def _make_room(self) -> None:
+        """Stop the sandbox if it still has no process left once this chat's own have ended.
+
+        What fills it then belongs to a terminal, a service or another chat, whose commands end
+        too: nothing else can start beside them. It stays up while another chat's turn runs.
+        """
+        if self.supervisor is None or sandbox_room(self.manager, self.spec).processes:
+            return
+        try:
+            self.supervisor.stop_full_sandbox(
+                self.job.thread_id,
+                generation=self.spec.generation,
+                activation_generation=self.activation_generation,
+            )
+        except Exception as exc:
+            _log_control_failure("full_sandbox_stop", self.job.job_id, exc)
+
+    def _owner_detail(self, exc: Exception, room: SandboxRoom) -> str:
         """The reason recorded for a failure: its own text only if that is written for the owner."""
         written = owner_text(exc)
         if written is not None:
@@ -1225,6 +1262,8 @@ class _SharedLiveAttempt:
             exc, (DriverError, SandboxError, SandboxManagerError, WorktreeError)
         ):
             return with_reason(UNEXPECTED, control_plane_failure(exc))
+        if out_of_disk_space(exc) and self.spec.disk_limit_mib and not room.disk:
+            return SANDBOX_DISK_FULL
         return AGENT_NOT_STARTED if self.stage == "resident_start" else SANDBOX_NOT_PREPARED
 
     def _log_failure(self, exc: Exception) -> None:
@@ -1319,6 +1358,8 @@ class _SharedLiveAttempt:
                 )
             except Exception as exc:
                 _log_control_failure("supervisor_abandon", self.job.job_id, exc)
+        if self.sandbox_full:
+            self._make_room()
         self.abandoned = True
 
         def abandon() -> dict[str, Any]:

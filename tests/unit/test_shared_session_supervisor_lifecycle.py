@@ -1555,6 +1555,8 @@ def test_a_turn_refused_at_admission_closes_the_window_it_opened():
         "close",
     ]
     assert ("observe-finish", MEMBER_UID_BASE) in manager.events
+    assert ("reap-except", 0, manager.process_baseline) in manager.events
+    assert manager.reaped_beside == [manager.process_baseline]
 
 
 def test_a_group_stop_drops_the_window_of_a_running_turn():

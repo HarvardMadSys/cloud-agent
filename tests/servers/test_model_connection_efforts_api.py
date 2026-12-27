@@ -86,7 +86,7 @@ async def test_refreshing_reads_the_levels_of_a_saved_connection_and_changes_not
         == before["model_checks"]["gpt-4.1"]["protocols"]
     )
     # A level is re-checked when a turn is claimed: no process is closed.
-    assert store.model_connections.release_calls == []
+    assert store.residency.ended_for == []
     assert _KEY not in refreshed.text
 
 

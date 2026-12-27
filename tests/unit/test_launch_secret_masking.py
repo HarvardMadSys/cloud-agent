@@ -419,6 +419,9 @@ def test_a_members_stderr_diagnostics_mask_its_launch_values_before_the_cut(tmp_
 
 def test_a_members_launch_context_carries_its_launch_values():
     token = _fake("env-token")
-    context, _events = _handoff_context(_bound(EnvironmentVariable(name="TOKEN", value=token)))
+    context, _events = _handoff_context(
+        _bound(EnvironmentVariable(name="TOKEN", value=token)), inference_context_length=65_536
+    )
+    assert context.model_context_length == 65_536
     assert token in context.secrets.values()
     assert "secrets=" not in repr(context)

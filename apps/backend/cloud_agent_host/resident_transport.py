@@ -84,6 +84,7 @@ from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATH
 from cloud_agent_host.runtimes.live import get_driver, member_launch
 from cloud_agent_host.session_lifecycle import resident_start_deadline
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
+from cloud_agent_shared.model_connections import is_operator_connection_id
 from cloud_agent_shared.plugins import validate_sandbox_plugins
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import subscription_vendor
@@ -811,6 +812,7 @@ class ResidentTransportFactory:
         return LaunchContext(
             workdir=CHAT_WORKDIR,
             model_base_url=model_base_url,
+            provided=is_operator_connection_id(launch.inference_source.partition("@")[0]),
             credential=credential,
             spawn_live=spawn_live,
             base_env=base_env,
@@ -833,6 +835,7 @@ class ResidentTransportFactory:
                 batch=preparation,
             ),
             member_config_dir=steps.config_dir(launch),
+            model_context_length=launch.inference_context_length,
             platform_instructions=instructions,
             member_login_dir=(
                 member_login_dir(launch.slot_id, launch.thread_id)

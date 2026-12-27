@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
+from cloud_agent_host.shortened_record import ShortenedRecord
 from cloud_agent_shared.protocol_compat import (
     CATALOG_PLACEHOLDER,
     ORIGIN_PLACEHOLDER,
@@ -197,7 +198,17 @@ class CodexRuntime(AgentRuntime):
     #: From 0.174.0 Codex retries a failed connection without end by default, so a turn
     #: whose upstream is down would wait out the whole turn limit. Off, it gets the bounded
     #: retries every other failure gets.
-    LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
+    #: And without the second, off by default in 0.174.0, Codex offers the model a tool for
+    #: asking the owner a question, and refuses every call of it. The third keeps Codex from
+    #: writing in each new process that this feature is under development.
+    LAUNCH_ARGS = (
+        "-c",
+        "features.unbounded_connection_retries=false",
+        "-c",
+        "features.default_mode_request_user_input=true",
+        "-c",
+        "suppress_unstable_features_warning=true",
+    )
 
     #: No hosted ``web_search`` tool and no model that Codex knows by name, whose tools have
     #: forms of their own: only a Responses provider takes these, and the helper refuses them.
@@ -215,6 +226,13 @@ class CodexRuntime(AgentRuntime):
     #: until its slowest service has stopped, which can take 90 seconds, so this covers most
     #: releases and not all.
     REQUEST_MAX_RETRIES = 6
+
+    #: The window Codex takes for a model it does not know, of which it uses 95%. It also starts
+    #: from this size, or a larger one, for each model it knows.
+    ASSUMED_CONTEXT_WINDOW = 272_000
+    #: Codex's own instructions and tools take about 11,000 tokens. Told a window not far above
+    #: that, it would compact at every message.
+    MIN_CONTEXT_WINDOW = 16_000
 
     def __init__(self) -> None:
         """Remember the native thread locator the app-server announces."""
@@ -322,6 +340,14 @@ class CodexRuntime(AgentRuntime):
         ]
         return argv, {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
 
+    def shorten_line(self, start: str) -> ShortenedRecord:
+        """Any record less its large values, such as the text of a file a patch deleted.
+
+        A patch of very many files keeps their names longer than their diffs.
+        """
+        del start
+        return ShortenedRecord(first_to_go="diff")
+
     def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
         """The authenticated relay entry, as a ``-c`` override; empty without servers."""
         entries = []
@@ -339,6 +365,18 @@ class CodexRuntime(AgentRuntime):
                 f"{startup}, tool_timeout_sec = 1560 }}"
             )
         return ["-c", "mcp_servers = { " + ", ".join(entries) + " }"]
+
+    def context_config(self, length: int | None) -> dict[str, int]:
+        """The thread settings that make Codex compact before ``length`` tokens are full.
+
+        Codex compacts by the window it assumes, never because a provider refused a request, so
+        a chat on a smaller model would fail for good once it is full. A size from the assumed
+        one up is left out: it changes nothing for a model Codex does not know, and would raise
+        the window Codex chose for one it does.
+        """
+        if length is None or not self.MIN_CONTEXT_WINDOW <= length < self.ASSUMED_CONTEXT_WINDOW:
+            return {}
+        return {"model_context_window": length}
 
     def effort_args(self, effort: str | None) -> list[str]:
         """Express effort as a ``-c model_reasoning_effort`` override."""

@@ -146,6 +146,21 @@ def listed_context_length(value: Any) -> int | None:
     return int(tokens)
 
 
+#: What listings call the size, OpenRouter's name first, then Groq's, vLLM's and Mistral's.
+_CONTEXT_LENGTH_FIELDS = (
+    "context_length",
+    "context_window",
+    "max_model_len",
+    "max_context_length",
+)
+
+
+def entry_context_length(entry: Mapping[str, Any]) -> int | None:
+    """The context size in tokens that one ``/models`` entry gives, under any known name."""
+    sizes = (listed_context_length(entry.get(field)) for field in _CONTEXT_LENGTH_FIELDS)
+    return next((size for size in sizes if size is not None), None)
+
+
 def first_usable_model(models: list[str], runtimes: Mapping[str, list[str]]) -> str | None:
     """Where a new owner starts on a connection: its first model an agent can use."""
     return next((model for model in models if runtimes.get(model)), None)
