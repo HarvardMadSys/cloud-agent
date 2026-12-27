@@ -18,9 +18,11 @@ SHORTENED = "shortened_by_host"
 #: The key that marks one whose lists also lost elements. File Activity reads it.
 LISTS_CUT = "lists_cut_by_host"
 
-#: Longer strings are left out: fewer are kept once the record has grown.
-_LONGEST_STRING = 4000
+#: Longer strings are left out: fewer are kept once the record has grown, but for the names of
+#: files, which are no longer than Linux allows a path to be.
+_LONGEST_STRING = 4096
 _LONGEST_LATER_STRING = 300
+_FILE_NAMES = frozenset({'"path"', '"move_path"', '"filePath"', '"file_path"'})
 _EARLY_CHARS = 16_000
 #: How long a shortened record may grow before its lists end early. File Activity reads
 #: 60,000 characters of a record at most.
@@ -175,7 +177,8 @@ class ShortenedRecord:
         found = _IN_STRING.match(text, at)
         end = at if found is None else found.end()
         self._string_size += end - at
-        longest = _LONGEST_STRING if self._size < _EARLY_CHARS else _LONGEST_LATER_STRING
+        early = self._size < _EARLY_CHARS or not _FILE_NAMES.isdisjoint(self._kept[-2:-1])
+        longest = _LONGEST_STRING if early else _LONGEST_LATER_STRING
         if self._string_size > longest:
             self._string = None
         if self._string is not None:

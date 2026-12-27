@@ -14,6 +14,7 @@ import pytest
 from tests.support.model_urls import connection_url
 from tests.unit.test_live_sessions import _codex_turn
 
+from cloud_agent.file_activity.aggregate import group_files, totals_for
 from cloud_agent.file_activity.models import MAX_RECORDED_TEXT
 from cloud_agent.file_activity.normalize import CodexNotification
 from cloud_agent_host import bounded_output
@@ -174,6 +175,12 @@ def test_a_line_that_does_not_end_is_refused(monkeypatch):
         next(lines)
     assert len(read) == 50
 
+    # A line that only a notice stands in for is not held, however long it is.
+    lines = protocol_lines(
+        iter(["x" * 5000] * 100 + ["\n"]), max_bytes=5000, shorten=lambda _: "short"
+    )
+    assert list(lines) == ["short\n"]
+
 
 @pytest.mark.parametrize(
     ("content", "structured", "shown", "recorded"),
@@ -293,6 +300,26 @@ def test_files_a_patch_has_no_room_for_are_not_left_out_silently(tmp_path):
     # How many files the patch had is not known.
     assert {(one.patch_files, one.clipped) for one in named} == {(None, True)}
     assert (rest.path, rest.status, rest.clipped) == (None, "succeeded", True)
+    totals = totals_for(group_files([*named, rest]), [*named, rest])
+    assert (totals.incomplete_changes, totals.unknown_path_operations) == (1, 0)
+
+
+def test_a_long_path_is_kept_and_one_that_cannot_be_is_told_of(tmp_path):
+    def moved(name: str, to: str) -> dict:
+        kind = {"type": "update", "move_path": f"/w/{to}"}
+        return {"path": f"/w/{name}", "kind": kind, "diff": "+row\n" * 100}
+
+    long = [moved(f"{n:02}" + "a" * 900, f"{n:02}" + "b" * 900) for n in range(15)]
+    operations = _file_operations(tmp_path, [*_deleted(150), *long])
+    assert [one.path for one in operations[150:]] == [change["path"] for change in long]
+    assert [one.renamed_to for one in operations[150:]] == [
+        change["kind"]["move_path"] for change in long
+    ]
+
+    lost, kept, rest = _file_operations(
+        tmp_path, [moved("a", "b"), moved("c" * 5000, "d"), moved("e", "f")]
+    )
+    assert (lost.path, kept.path, rest.path, rest.clipped) == ("/w/a", "/w/e", None, True)
 
 
 def test_a_codex_output_and_diff_say_that_they_are_missing(tmp_path):

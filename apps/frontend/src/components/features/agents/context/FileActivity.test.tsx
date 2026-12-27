@@ -38,6 +38,7 @@ function view(overrides: Partial<FileActivityApi> = {}): FileActivityApi {
       added_unknown_files: 0,
       removed_unknown_files: 1,
       unknown_path_operations: 0,
+      incomplete_changes: 0,
       search_unknown_scope: 1,
     },
     filter_counts: { all: 2, read: 1, written: 2, searched: 1, images: 0 },
@@ -174,6 +175,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('FileActivity', () => {
+  it('says that the list is incomplete when a change could not be recorded in full', async () => {
+    mockedActivity.mockResolvedValue(
+      view({ totals: { ...view().totals, files: 549, incomplete_changes: 1 } }),
+    );
+    renderSection();
+    expect(await screen.findByText('549 files')).toBeInTheDocument();
+    expect(screen.getByText('some files not listed')).toBeInTheDocument();
+  });
+
   it('draws the recorded files with their counts, churn, paths and bounded window', async () => {
     renderSection();
     const name = await screen.findByText('app.ts');

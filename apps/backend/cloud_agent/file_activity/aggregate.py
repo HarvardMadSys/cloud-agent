@@ -127,13 +127,15 @@ def totals_for(
     """What the current search's files hold, plus what could not be attributed."""
     unattributed = [operation for operation in operations if operation.path is None]
     searches = sum(1 for operation in unattributed if operation.kind == "search")
+    incomplete = sum(1 for operation in unattributed if operation.clipped)
     return FileActivityTotals(
         files=len(rows),
         added=sum(row.added for row in rows),
         removed=sum(row.removed for row in rows),
         added_unknown_files=sum(1 for row in rows if row.added_unknown_ops),
         removed_unknown_files=sum(1 for row in rows if row.removed_unknown_ops),
-        unknown_path_operations=len(unattributed) - searches,
+        unknown_path_operations=len(unattributed) - searches - incomplete,
+        incomplete_changes=incomplete,
         search_unknown_scope=searches,
     )
 

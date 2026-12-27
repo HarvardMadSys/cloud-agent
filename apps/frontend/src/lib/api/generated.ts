@@ -3060,6 +3060,7 @@ export interface ApiSchemas {
     added: number;
     added_unknown_files: number;
     files: number;
+    incomplete_changes: number;
     removed: number;
     removed_unknown_files: number;
     search_unknown_scope: number;

@@ -18037,6 +18037,11 @@
             "title": "Files",
             "type": "integer"
           },
+          "incomplete_changes": {
+            "minimum": 0.0,
+            "title": "Incomplete Changes",
+            "type": "integer"
+          },
           "removed": {
             "minimum": 0.0,
             "title": "Removed",
@@ -18065,6 +18070,7 @@
           "added_unknown_files",
           "removed_unknown_files",
           "unknown_path_operations",
+          "incomplete_changes",
           "search_unknown_scope"
         ],
         "title": "FileActivityTotals",

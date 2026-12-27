@@ -651,8 +651,10 @@ class CodexNotification:
             clipped = self.payload.get("file_change_clipped")
             return [FileOperation(**base("edit", "edit"), clipped=True)] if clipped else []
         # The host left out the last files of a very large patch (``LISTS_CUT`` in
-        # ``shortened_record``): how many is not known, so one operation stands for them.
-        cut = self.notification.get("lists_cut_by_host") is True
+        # ``shortened_record``), or a path: one operation stands for all that is not named.
+        cut = self.notification.get("lists_cut_by_host") is True or any(
+            isinstance(change, dict) and "path" not in change for change in changes
+        )
         built: list[FileOperation] = []
         for index, change in enumerate(changes, start=1):
             raw = _usable_path(change.get("path")) if isinstance(change, dict) else None

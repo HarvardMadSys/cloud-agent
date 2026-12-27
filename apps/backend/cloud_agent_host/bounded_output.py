@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 OUTPUT_CHUNK_BYTES = 64 * 1024
 MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
-#: The most that is read of a line past that limit, of which only a part is kept.
+#: The most that is read of a line past that limit to keep a part of it.
 MAX_SHORTENED_LINE_BYTES = 256 * 1024 * 1024
 STDERR_TAIL_BYTES = 256 * 1024
 OUTPUT_QUEUE_ITEMS = 4
@@ -63,12 +63,17 @@ class _StandIn:
 
     def __init__(self, line: str | ShortenedRecord, read: list[str]) -> None:
         self._line = line
+        self._bytes = 0
         for piece in read:
             self.feed(piece)
 
     def feed(self, piece: str) -> None:
-        if isinstance(self._line, ShortenedRecord):
-            self._line.feed(piece)
+        if not isinstance(self._line, ShortenedRecord):
+            return
+        self._bytes += _utf8_bytes(piece)
+        if self._bytes > MAX_SHORTENED_LINE_BYTES:
+            raise SandboxError("sandbox output record exceeds the byte limit")
+        self._line.feed(piece)
 
     def line(self) -> str:
         line = self._line
@@ -84,8 +89,8 @@ def protocol_lines(
     """Preserve line framing while refusing an oversized native CLI record.
 
     ``shorten`` is given the start of such a record. It returns the line that stands in for
-    it, a :class:`ShortenedRecord` to read the whole of it, or ``None`` to refuse it. One past
-    :data:`MAX_SHORTENED_LINE_BYTES` is refused as well.
+    it, a :class:`ShortenedRecord` to read the whole of it, or ``None`` to refuse it. One read
+    whole is refused past :data:`MAX_SHORTENED_LINE_BYTES`.
     """
     pending: list[str] = []
     pending_bytes = 0
@@ -98,14 +103,10 @@ def protocol_lines(
             if terminated:
                 piece += "\n"
             if stand_in is not None:
-                pending_bytes += _utf8_bytes(piece)
-                if pending_bytes > MAX_SHORTENED_LINE_BYTES:
-                    raise SandboxError("sandbox output record exceeds the byte limit")
                 stand_in.feed(piece)
                 if terminated:
                     yield stand_in.line()
                     stand_in = None
-                    pending_bytes = 0
                 continue
             if not piece:
                 continue
@@ -117,10 +118,10 @@ def protocol_lines(
                     raise SandboxError("sandbox output record exceeds the byte limit")
                 stand_in = _StandIn(shortened, [*pending, piece])
                 pending = []
+                pending_bytes = 0
                 if terminated:
                     yield stand_in.line()
                     stand_in = None
-                    pending_bytes = 0
                 continue
             pending.append(piece)
             if terminated:

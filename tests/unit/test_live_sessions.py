@@ -834,8 +834,8 @@ def test_codex_app_server_two_turns_and_prompt_free_fork(tmp_path):
     assert all("one" not in json.dumps(line) for line in sent if line is fork)
 
 
-def test_codex_says_when_a_chat_is_too_long_to_fork_at_a_turn(tmp_path):
-    """The answer that lists the turns passed the limit on a line, and lost the last ones."""
+def test_codex_forks_a_chat_whose_turns_do_not_fit_on_one_line(tmp_path):
+    """The answer that holds the turns passed the limit on a line, and lost the last ones."""
     process, turn = _codex_turn(tmp_path)
     process.feed.extend(
         _turn_lines(
@@ -850,16 +850,39 @@ def test_codex_says_when_a_chat_is_too_long_to_fork_at_a_turn(tmp_path):
     read = {"thread": {"id": "thread-a", "turns": [{"id": "turn-a"}, {"id": "turn-b"}]}}
     fork = turn._session.fork_native
 
-    process.feed = _turn_lines({"id": "fork-read-far-4", "result": read, **cut})
-    with pytest.raises(DriverError, match="too large to fork at this turn"):
-        fork(source_session_id="thread-a", operation_id="far", source_native_turn_no=3)
-
     process.feed = _turn_lines(
-        {"id": "fork-read-near-5", "result": read, **cut},
-        {"id": "fork-near-6", "result": {"thread": {"id": "child"}}},
+        {"id": "fork-read-near-4", "result": read, **cut},
+        {"id": "fork-near-5", "result": {"thread": {"id": "child"}}},
     )
     child = fork(source_session_id="thread-a", operation_id="near", source_native_turn_no=2)
     assert child == "child"
+
+    pages = [
+        {"data": [{"id": "turn-a"}, {"id": "turn-b"}], "nextCursor": "more"},
+        {"data": [{"id": "turn-c"}], "nextCursor": None},
+    ]
+    process.feed = _turn_lines(
+        {"id": "fork-read-far-6", "result": read, **cut},
+        {"id": "fork-list-far-7", "result": pages[0]},
+        {"id": "fork-list-far-8", "result": pages[1]},
+        {"id": "fork-far-9", "result": {"thread": {"id": "child"}}},
+    )
+    fork(source_session_id="thread-a", operation_id="far", source_native_turn_no=3)
+    first, second, forked = (json.loads(line)["params"] for line in process.sent[-3:])
+    assert (first["itemsView"], first["sortDirection"], "cursor" in first) == (
+        "notLoaded",
+        "asc",
+        False,
+    )
+    assert (second["cursor"], forked["lastTurnId"]) == ("more", "turn-c")
+
+    process.feed = _turn_lines(
+        {"id": "fork-read-none-10", "result": read, **cut},
+        {"id": "fork-list-none-11", "result": pages[0]},
+        {"id": "fork-list-none-12", "result": pages[1]},
+    )
+    with pytest.raises(DriverError, match="4 of 3"):
+        fork(source_session_id="thread-a", operation_id="none", source_native_turn_no=4)
 
 
 def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(tmp_path):

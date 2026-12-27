@@ -8,6 +8,8 @@ export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.churnUnknownTip': '至少有一次写入或补丁的记录不足以计算行数；这些是未知，不是 0。',
   'files.unattributed': '{count} 个无路径',
   'files.unattributedTip': '记录中没有路径的操作：只计数，不命名。',
+  'files.incomplete': '部分文件未列出',
+  'files.incompleteTip': '涉及大量文件的改动可能无法完整记录。未写入记录的文件不在此列表中。',
   'files.filter': '文件筛选',
   'files.filter.all': '全部',
   'files.filter.read': '读取',

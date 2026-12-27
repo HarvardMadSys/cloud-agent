@@ -73,6 +73,8 @@ STEER_REPLY_TIMEOUT_S = 10.0
 
 #: What reading the end of a resumed thread's history may take of the CLI's start.
 LAST_TOTAL_TIMEOUT_MS = 5000
+#: The most turns Codex 0.174.0 lists at once.
+_TURNS_PAGE = 100
 
 #: The item types that are a tool the agent used.
 _TOOL_ITEMS = frozenset({"commandExecution", "mcpToolCall"})
@@ -963,7 +965,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if isinstance(turns, list):
             turns = message_turns(turns)
         if read.get(LISTS_CUT) and source_native_turn_no > len(turns or []):
-            raise DriverError("This chat's history is too large to fork at this turn")
+            turns = self._list_turns(source_session_id, operation_id, source_native_turn_no)
         if not isinstance(turns, list) or source_native_turn_no > len(turns):
             raise DriverError(
                 "Codex native history does not contain the requested fork turn "
@@ -986,3 +988,29 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if not child_id or child_id == source_session_id:
             raise DriverError("Codex thread/fork returned an invalid child id")
         return str(child_id)
+
+    def _list_turns(self, thread_id: str, operation_id: str, count: int) -> list[Any]:
+        """The first ``count`` turns without their items, or all of a thread that has fewer.
+
+        For a thread whose turns with their items do not fit in one line. Codex reads the whole
+        history again for each page, so this is slower.
+        """
+        turns: list[Any] = []
+        cursor: Any = None
+        while len(turns) < count:
+            page = self._result(
+                f"fork-list-{operation_id}",
+                "thread/turns/list",
+                {
+                    "threadId": thread_id,
+                    "limit": _TURNS_PAGE,
+                    "sortDirection": "asc",
+                    "itemsView": "notLoaded",
+                    **({} if cursor is None else {"cursor": cursor}),
+                },
+            )
+            listed, cursor = page.get("data"), page.get("nextCursor")
+            turns += listed if isinstance(listed, list) else []
+            if not listed or cursor is None:
+                break
+        return turns
