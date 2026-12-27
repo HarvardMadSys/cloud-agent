@@ -475,6 +475,20 @@ def is_full_context(error: Any) -> bool:
     return _says_full_context({"message": _parsed(said) or said})
 
 
+def _provider_words(error: dict[str, Any]) -> str | None:
+    """What the provider said, which the servers leave in the answer they could not read."""
+    data = error.get("data")
+    if not isinstance(data, dict):
+        return None
+    message = data.get("message")
+    message = message if isinstance(message, str) else None
+    unreadable = UNREADABLE.match(message or "")
+    answer = _parsed(data.get("responseBody") or (unreadable[1] if unreadable else message))
+    texts = (each.get(key) for each in reversed(_said(answer)) for key in ("message", "error"))
+    said = next((text for text in (answer, *texts) if isinstance(text, str) and text), None)
+    return (said or message or "")[:MAX_REFUSAL_CHARS] or None
+
+
 def _parsed(text: Any) -> Any:
     try:
         return json.loads(text)
@@ -1164,6 +1178,8 @@ PIECE_TIMEOUT_S = 3600
 
 #: How long a new prompt waits for what an ended turn left running in the server.
 REST_TIMEOUT_S = 10.0
+#: How long a server may take to store an error after it has reported it.
+ERROR_STORE_LIMIT_S = 3.0
 
 #: How long the model provider may fail without any progress of the model before
 #: the turn fails with its message. Both servers would try again for ever.
@@ -1188,14 +1204,18 @@ def _is_model_progress(event_type: str, properties: dict[str, Any]) -> bool:
     )
 
 
-def _window_too_small(error: dict[str, Any]) -> str:
+def _window_too_small(error: dict[str, Any], *, compacted: bool = True) -> str:
     """Why a turn that keeps exceeding the context window ends, with the provider's words."""
-    data = error.get("data")
-    message = data.get("message") if isinstance(data, dict) else None
+    message = _provider_words(error)
     said = f" The model provider said: {message}" if message else ""
+    why = (
+        "the request still did not fit after the conversation was compacted"
+        if compacted
+        else "the conversation could not be compacted to fit"
+    )
     return (
-        "The model's context window is too small for this chat: the request still did not fit "
-        f"after the conversation was compacted. Choose a model with a larger window.{said}"
+        f"The model's context window is too small for this chat: {why}. "
+        f"Choose a model with a larger window.{said}"
     )
 
 
@@ -2104,11 +2124,21 @@ class Bridge:
         return not repeated, None
 
     def _report_overflow(self, turn_id: str) -> None:
-        """Report the overflow that no compaction followed; the caller holds the turn lock."""
+        """Report the overflow that no compaction followed; the caller holds the turn lock.
+
+        The server says itself what an error of its own name means. Any other one is the
+        failed request's, whose message may be no more than the name of its status.
+        """
         event, self._errors.overflow = self._errors.overflow, None
-        if event is not None:
-            self._turn_failed = True
+        if event is None:
+            return
+        self._turn_failed = True
+        error = event["properties"]["error"]
+        if error.get("name") == "ContextOverflowError":
             self.emit({"bridge": "event", "turn_id": turn_id, "event": event})
+            return
+        detail = _window_too_small(error, compacted=False)
+        self.emit({"bridge": "diagnostic", "turn_id": turn_id, "detail": detail, "cause": "model"})
 
     def _note_message(self, info: Any) -> None:
         """Follow which assistant message the server writes; the caller holds the turn lock."""
@@ -2307,10 +2337,23 @@ class Bridge:
             self._log(f"compaction: {exc!r}")
             return {**body, "messageID": stored["info"]["id"], "parts": []}
 
+    def _refused_history(self) -> list[dict[str, Any]]:
+        """The session's messages, once the last answer holds the error that ended it.
+
+        The servers report the error, and that they are idle, just before they store it.
+        """
+        deadline = time.monotonic() + ERROR_STORE_LIMIT_S
+        while True:
+            history = _history(self.request("GET", self._session_path("message")))
+            last = history[-1]["info"] if history else {}
+            open_ = last.get("role") == "assistant" and not (last.get("finish") or last.get("error"))
+            if not open_ or time.monotonic() >= deadline:
+                return history
+            time.sleep(0.05)
+
     def _ask_to_compact(self) -> dict[str, Any]:
         """Write the request for a compaction that both servers write themselves; what runs it."""
-        history = _history(self.request("GET", self._session_path("message")))
-        refused = history[-1]
+        refused = self._refused_history()[-1]
         if is_full_context(refused["info"].get("error")):
             self._delete(refused)
         # A Stop from here on may leave the request behind.
@@ -2377,12 +2420,18 @@ class Bridge:
         prompt from the first piece on. A piece that is refused is halved, and every other
         one takes in a message at least, so the requests have a bound.
         """
-        history = self.request("GET", self._session_path("message"))
+        history = self._refused_history()
         left = unfinished_compaction(history)
         if left is None or not left.repeats or not _refused_for_length(left.leftovers):
             return None
         if self.model in left.in_vain_for:
             return None
+        part = _compaction_part(left.request) or {}
+        if part.pop("tail_start_id", None):
+            # OpenCode notes what stays behind a summary also when the summary was refused in
+            # words that it does not know, and then leaves out everything before that.
+            path = self._session_path("message", left.request["info"]["id"], "part", part["id"])
+            self.request("PATCH", path, part)
         self.emit({"bridge": "summarizing", "turn_id": turn_id})
         prompt = left.prompts[-1]
         prompt_id = prompt["info"]["id"]
