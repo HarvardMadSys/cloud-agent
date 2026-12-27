@@ -166,6 +166,21 @@ describe('runRecovery', () => {
     expect(fork({ forkUnavailable: 'running', state: 'failed' })).toBeUndefined();
   });
 
+  it('offers Retry where the vendor may accept the same sign-in a moment later', () => {
+    const refused = (next: string) =>
+      card(
+        stopped({
+          state: 'failed',
+          failureCause: 'subscription_sign_in_required',
+          stateNote:
+            'Claude did not accept the sign-in that Claude Code uses in this chat. Claude Code ' +
+            `says: “401” ${next} (subscription_sign_in_required)`,
+        }),
+      );
+    expect(refused('Send your message again.')?.retry).toBeDefined();
+    expect(refused("Open this chat's Terminal tab.")).toBeUndefined();
+  });
+
   it('offers nothing where another way on applies, or none does', () => {
     const none: AgentJob[] = [
       stopped({ state: 'done' }),

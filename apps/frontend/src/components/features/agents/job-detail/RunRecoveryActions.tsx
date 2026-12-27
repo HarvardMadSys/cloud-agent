@@ -41,6 +41,24 @@ function RecoveryButton({
   );
 }
 
+/** Sends the run's message again. */
+export function RetryButton({
+  action,
+  label = 'outcome.retry',
+}: {
+  action: RecoveryAction;
+  label?: TranslationKey;
+}) {
+  return (
+    <RecoveryButton
+      action={action}
+      label={label}
+      busyLabel="outcome.retrying"
+      hint="outcome.retryHint"
+    />
+  );
+}
+
 /** The recovery's buttons, in the card's row of actions. */
 export function RunRecoveryActions({ recovery }: { recovery: RunRecovery }) {
   const t = useT();
@@ -55,14 +73,7 @@ export function RunRecoveryActions({ recovery }: { recovery: RunRecovery }) {
           hint="outcome.resumeHint"
         />
       ) : null}
-      {retry ? (
-        <RecoveryButton
-          action={retry}
-          label="outcome.retry"
-          busyLabel="outcome.retrying"
-          hint="outcome.retryHint"
-        />
-      ) : null}
+      {retry ? <RetryButton action={retry} /> : null}
       {fork ? (
         <ForkActionButton
           label={t('outcome.forkFromRun', { number: fork.runNumber })}

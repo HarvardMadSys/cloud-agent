@@ -179,7 +179,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if error is None:
             return _mapping(value.get("result"))
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
-            raise SubscriptionSignInRequired(self.runtime.vendor)
+            raise self._signed_out()
         if method in _RESUMES and self.runtime.session_gone(_mapping(error)):
             raise NativeSessionGone(f"{self.runtime.agent} no longer has this chat's session")
         # Masked here: the sandbox manager answers with this error's text, and may cut it again.
@@ -545,6 +545,11 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             events.append(_tool_result(update, name, line))
         return events
 
+    def _signed_out(self) -> SubscriptionSignInRequired:
+        """The refusal of an agent that says it holds no login."""
+        kept = self._context.keeps_sign_in
+        return SubscriptionSignInRequired(self.runtime.vendor, kept=kept)
+
     def _prompt_failure(self, value: dict[str, Any]) -> dict[str, Any] | None:
         """The error the owner reads when the prompt failed or stopped short, else ``None``."""
         error = self.runtime.read_error(value.get("error"))
@@ -552,7 +557,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             error = self.runtime.failure_notice(self._notice)
         if error is not None:
             if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
-                return {"text": str(SubscriptionSignInRequired(self.runtime.vendor))}
+                return {"text": str(self._signed_out())}
             lead = f"{self.runtime.agent} could not run the turn: "
             return cut_by_runner(
                 {"text": lead + _error_text(error)}, text=len(lead) + _ERROR_MESSAGE_CHARS

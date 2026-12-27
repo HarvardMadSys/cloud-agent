@@ -708,7 +708,8 @@ class SandboxManagerClient:
         """The member's login, when it changed since its marker: the owner's credential.
 
         ``{"changed": False}``, or ``changed`` with the file in base64
-        (``content``), its ``digest`` and the marker it changed from (``base``).
+        (``content``), its ``digest``, the copy it changed from (``base``) and the ``marker``
+        that the chat holds now.
         """
         return self._shared_request(
             thread_id,
@@ -717,12 +718,12 @@ class SandboxManagerClient:
             timeout=30.0,
         )
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
-        """Record ``digest`` as the login the member last gave the control plane."""
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
+        """Record ``digest`` as the login the member last gave, in place of the marker ``over``."""
         self._shared_request(
             thread_id,
             "kept-login",
-            _body(SharedKeptLoginRequest.model_construct(token=token, mark=digest)),
+            _body(SharedKeptLoginRequest.model_construct(token=token, mark=digest, over=over)),
             timeout=30.0,
         )
 

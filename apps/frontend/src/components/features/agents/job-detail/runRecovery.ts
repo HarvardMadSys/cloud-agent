@@ -5,6 +5,7 @@
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
 import type { PendingQueue } from '../composer/usePendingMessages';
+import { signInRefusal } from '../adapt/jobState';
 import { hasLostContext, isActiveConversationState, isActiveJobState } from '../conversationJob';
 import { hasForkWorkspace, offersFork } from '../fork/forkAvailability';
 import type { AgentJob } from '../types';
@@ -108,7 +109,7 @@ function recoverable(job: AgentJob, laterTurn: boolean): boolean {
     !job.archivedAt &&
     !hasLostContext(job) &&
     !job.goalTurn &&
-    !NOT_RECOVERABLE.has(job.failureCause ?? '')
+    (!NOT_RECOVERABLE.has(job.failureCause ?? '') || Boolean(signInRefusal(job.stateNote)?.mayPass))
   );
 }
 

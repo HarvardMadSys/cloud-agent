@@ -91,6 +91,7 @@ def _session(
     rules: str = _RULES,
     secrets: dict[str, str] | None = None,
     agent: str = "grok",
+    kept: bool = False,
 ) -> tuple[AcpSession, list[tuple[list[str], dict[str, str]]]]:
     spawned: list[tuple[list[str], dict[str, str]]] = []
 
@@ -108,6 +109,7 @@ def _session(
         member_login_dir=_HOME,
         platform_instructions=rules,
         secrets=secrets or {},
+        keeps_sign_in=kept,
     )
     driver = get_driver(agent)
     session = (
@@ -477,17 +479,19 @@ def test_an_error_that_says_the_session_is_gone_does_not_settle_the_turn(
     assert (result.status, result.native_turn_settled) == ("failed", False)
 
 
-def test_a_sign_in_that_ends_mid_chat_fails_the_turn_with_the_way_back(tmp_path) -> None:
+@pytest.mark.parametrize("kept", [False, True])
+def test_a_sign_in_that_ends_mid_chat_fails_the_turn_with_the_way_back(tmp_path, kept) -> None:
     process = _AcpProcess(
         *_opened(),
         _answer("prompt-3", error={"code": -32000, "message": "Authentication required"}),
     )
-    session, _ = _session(process, tmp_path)
+    session, _ = _session(process, tmp_path, kept=kept)
 
     events = list(session.start_turn(TurnInput(prompt="hi", model=_MODEL)).iter_events())
 
     (error,) = [event.payload["text"] for event in events if event.event_type == ERROR]
     assert "Sign in to Grok" in error and error.endswith(f"({SIGN_IN_REQUIRED})")
+    assert ("Your other chats then start signed in too." in error) is kept
     assert events[-1].event_type == TURN_FAILED
 
 
