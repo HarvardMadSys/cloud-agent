@@ -10,17 +10,26 @@ const CURLS: Partial<Record<ReactionMood, string>> = {
 
 /**
  * What a reaction adds to Nimbo's picture: the face of its `mood`, and what it `wears` by its
- * name in `props/`. Not part of the first load, so `NimboArt` is handed this and does not ask.
+ * name in `props/`, or by several names joined with `+`. Not part of the first load, so
+ * `NimboArt` is handed this and does not ask.
  */
 export function reactionArt(mood?: NimboMood, wears?: string): NimboExtras | undefined {
-  const prop = wears ? NIMBO_PROPS[wears] : undefined;
+  // More than one where it keeps a hat on with the rest (`keepsOn` in `reactions.ts`).
+  const worn = (wears?.split('+') ?? []).flatMap((name) => {
+    const prop = Object.hasOwn(NIMBO_PROPS, name) ? NIMBO_PROPS[name] : undefined;
+    return prop ? [{ name, ...prop }] : [];
+  });
   const felt = mood && reacts(mood) ? mood : undefined;
-  if (!felt && !prop) return undefined;
+  if (!felt && worn.length === 0) return undefined;
+  const parts = (side: 'behind' | 'front') => {
+    const drawn = worn.flatMap(({ name, [side]: Part }) => (Part ? [<Part key={name} />] : []));
+    return drawn.length > 0 ? drawn : undefined;
+  };
   return {
     curl: felt && CURLS[felt],
     face: felt && <ReactionFace mood={felt} />,
     marks: felt && <ReactionMarks mood={felt} />,
-    behind: prop?.behind && <prop.behind />,
-    front: prop?.front && <prop.front />,
+    behind: parts('behind'),
+    front: parts('front'),
   };
 }

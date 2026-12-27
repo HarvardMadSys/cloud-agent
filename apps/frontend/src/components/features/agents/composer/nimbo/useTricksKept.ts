@@ -19,9 +19,9 @@ const SEATED = 'button.ui-nimbo:not(.ui-nimbo-standing)';
 
 /**
  * Notes each trick the reader finds (`found.ts`), in one place for all of them: what the engine
- * shows and says (`shows` and `says` are ids of reactions), the play Nimbo tells of, and the moods
- * and the weather its button shows. A trick counts when it happened in front of the reader, so
- * nothing is noted in a tab that is not in view.
+ * shows and says (`shows` and `says` are ids of reactions; `shows` may be two, joined by `+`),
+ * the play Nimbo tells of, and the moods and the weather its button shows. A trick counts when it
+ * happened in front of the reader, so nothing is noted in a tab that is not in view.
  */
 export function useTricksKept(account: string | undefined, shows?: string, says?: string) {
   const [, change] = useTricksFound(account);
@@ -43,10 +43,10 @@ export function useTricksKept(account: string | undefined, shows?: string, says?
   );
 
   const engine = useRef<(string | undefined)[]>([]);
-  engine.current = [shows, says];
+  // A hat it keeps on shows together with another reaction (`shows` in `reactions.ts`).
+  engine.current = [...(shows?.split('+') ?? []), says];
   useEffect(() => {
-    note(trickOf(shows));
-    note(trickOf(says));
+    engine.current.forEach((id) => note(trickOf(id)));
   }, [note, shows, says]);
 
   useEffect(() => {

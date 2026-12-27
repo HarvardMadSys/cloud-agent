@@ -13,7 +13,7 @@ import { useJuggling, useTasksEnded } from './ownTasks';
 import { usePlayLines } from './playLines';
 import { usePromptText } from './promptText';
 import { useLoadShown } from './serviceLoad';
-import { useStartFailed, useStarting } from './startFailed';
+import { useStartFailed } from './startFailed';
 import { useThemeChange } from './themeChange';
 import { useTricksTold } from './tricksKept';
 
@@ -24,6 +24,8 @@ export interface NimboRoom {
   taskBox: RefObject<HTMLTextAreaElement>;
   /** The reasoning level chosen for the task. */
   reasoning?: NimboReasoning;
+  /** A task is being started, from Run until it has started or failed. */
+  starting?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ export interface NimboRoom {
  * here; the order does not matter (`reactions.ts`).
  */
 export function useNimboSources(room: NimboRoom): (NimboReaction | null)[] {
-  const starting = useStarting();
+  const starting = room.starting === true;
   return [
     useBackAfterAway(),
     ...usePromptText(room),

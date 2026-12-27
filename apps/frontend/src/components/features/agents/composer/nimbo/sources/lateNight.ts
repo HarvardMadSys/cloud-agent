@@ -23,7 +23,7 @@ export function isLateNight(now: Date): boolean {
 function nightOf(night: string): Dated {
   return {
     key: night,
-    wear: { id: `time.late.${night}`, wears: 'nightcap', priority: BAND.AMBIENT },
+    wear: { id: `time.late.${night}`, wears: 'nightcap', keepsOn: true, priority: BAND.AMBIENT },
     line: {
       says: () => oneOf(LINES),
       wasSaid: (seen) => seen.late === night,

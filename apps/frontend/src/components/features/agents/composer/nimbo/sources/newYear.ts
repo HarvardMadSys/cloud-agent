@@ -20,7 +20,12 @@ export function newYearOf(now: Date): number | 'eve' | null {
 
 function turnOf(turn: number | 'eve'): Dated {
   // Over the nightcap, when the year is half an hour old.
-  const wear = { id: `time.newYear.${turn}`, wears: 'partyHat', priority: BAND.AMBIENT + 10 };
+  const wear = {
+    id: `time.newYear.${turn}`,
+    wears: 'partyHat',
+    keepsOn: true,
+    priority: BAND.AMBIENT + 10,
+  };
   if (turn === 'eve') return { key: turn, wear };
   return {
     key: String(turn),

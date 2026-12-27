@@ -11,6 +11,7 @@ import { BAND, forgetNimboLines, MOMENT_WAITS_MS } from '../reactions';
 import { seenStorageKey, type NimboSeen } from '../seen';
 import { LIST_READ_AGAIN_MS, useArrival } from './arrival';
 import { AWAY_MS, useBackAfterAway } from './backAfterAway';
+import { DATED_LINE_AFTER_MS } from './dated';
 import { useLateNight } from './lateNight';
 import { useNewYear } from './newYear';
 
@@ -36,6 +37,8 @@ function tasks(count?: number, movedAgo?: number) {
     taskList.changed?.();
   });
 }
+/** A dated line is offered a moment after the page shows, behind a greeting. */
+const settle = () => pass(DATED_LINE_AFTER_MS);
 /** As the engine does when it says the line. */
 const say = (reaction: { onSaid?: () => void } | null) => act(() => reaction!.onSaid!());
 
@@ -80,6 +83,7 @@ describe('late at night', () => {
     expect(result.current).toBeNull();
     // The cap goes on at the minute, on a page that was open before.
     pass(60_000);
+    expect(result.current).toMatchObject({ wears: 'nightcap' });
     expect(result.current).toMatchObject({
       id: 'time.late.2026-06-15',
       wears: 'nightcap',
@@ -88,23 +92,51 @@ describe('late at night', () => {
     });
     expect(result.current!.mood).toBeUndefined();
     expect(result.current!.informs).toBeUndefined();
+    // A line that has waited six seconds for its turn is not said on this visit.
+    pass(MOMENT_WAITS_MS);
     const worn = result.current;
-    pass(4 * HOUR + 29 * 60_000);
-    // One state for the whole night: the same object.
+    expect(worn).toMatchObject({ id: 'time.late.2026-06-15', wears: 'nightcap', keepsOn: true });
+    expect(worn!.says).toBeUndefined();
+    pass(4 * HOUR + 29 * 60_000 - MOMENT_WAITS_MS);
+    // One state for the rest of the night: the same object.
     expect(result.current).toBe(worn);
     pass(60_000);
     expect(result.current).toBeNull();
+  });
+
+  it('offers the line that had to wait again when the page is next opened', () => {
+    at(2026, 5, 15, 1);
+    const first = renderHook(() => useLateNight(room));
+    // The cap at once, the line a moment later: a greeting goes first.
+    expect(first.result.current).toMatchObject({ wears: 'nightcap' });
+    expect(first.result.current!.says).toBeUndefined();
+    settle();
+    expect(first.result.current!.says).toBeDefined();
+    pass(MOMENT_WAITS_MS);
+    expect(first.result.current!.says).toBeUndefined();
+    // Nor when the tab comes back into view.
+    turn(true);
+    turn(false);
+    settle();
+    expect(first.result.current!.says).toBeUndefined();
+    expect(seen().late).toBeUndefined();
+    first.unmount();
+    const next = renderHook(() => useLateNight(room));
+    settle();
+    expect(next.result.current!.says).toBeDefined();
   });
 
   it('says nothing more in the same night after a reload, and speaks again the next night', () => {
     at(2026, 5, 15, 1);
     const first = renderHook(() => useLateNight(room));
     expect(seen().late).toBeUndefined();
+    settle();
     say(first.result.current);
     expect(seen().late).toBe('2026-06-15');
     first.unmount();
     at(2026, 5, 15, 3);
     const again = renderHook(() => useLateNight(room));
+    settle();
     expect(again.result.current).toMatchObject({ wears: 'nightcap' });
     expect(again.result.current!.says).toBeUndefined();
     // Left open over the day.
@@ -116,9 +148,12 @@ describe('late at night', () => {
   it('offers the line again to a reader who left before it was said', () => {
     at(2026, 5, 15, 1);
     const first = renderHook(() => useLateNight(room));
+    settle();
     expect(first.result.current!.says).toBeDefined();
     first.unmount();
-    expect(renderHook(() => useLateNight(room)).result.current!.says).toBeDefined();
+    const next = renderHook(() => useLateNight(room));
+    settle();
+    expect(next.result.current!.says).toBeDefined();
   });
 
   it('keeps the line for a tab that is in view', () => {
@@ -129,6 +164,7 @@ describe('late at night', () => {
     expect(result.current).toMatchObject({ wears: 'nightcap' });
     expect(result.current!.says).toBeUndefined();
     turn(false);
+    settle();
     expect(result.current).toMatchObject({ wears: 'nightcap', says: 'nimbo.time.late.light' });
   });
 
@@ -146,6 +182,7 @@ describe('late at night', () => {
   it('has no line for a reader who is not signed in', () => {
     at(2026, 5, 15, 2);
     const { result } = renderHook(() => useLateNight({ taskBox }));
+    settle();
     expect(result.current).toMatchObject({ wears: 'nightcap' });
     expect(result.current!.says).toBeUndefined();
   });
@@ -191,19 +228,23 @@ describe('the new year', () => {
   it('wishes each account a happy new year once a year', () => {
     at(2027, 0, 1, 9);
     const first = renderHook(() => useNewYear(room));
+    settle();
     expect(first.result.current!.says).toBe('nimbo.time.newYear');
     say(first.result.current);
     first.unmount();
     at(2027, 0, 1, 15);
     const again = renderHook(() => useNewYear(room));
+    settle();
     expect(again.result.current).toMatchObject({ wears: 'partyHat' });
     expect(again.result.current!.says).toBeUndefined();
     again.unmount();
     const other = renderHook(() => useNewYear({ account: 'another', taskBox }));
+    settle();
     expect(other.result.current!.says).toBe('nimbo.time.newYear');
     other.unmount();
     at(2028, 0, 1, 9);
     const nextYear = renderHook(() => useNewYear(room));
+    settle();
     expect(nextYear.result.current).toMatchObject({ id: 'time.newYear.2028' });
     expect(nextYear.result.current!.says).toBe('nimbo.time.newYear');
   });
@@ -508,12 +549,13 @@ describe('an arrival', () => {
     });
     expect(arrive().result.current).toBeNull();
     at(2027, 0, 1, 2);
-    const wish = renderHook(() => useNewYear(room)).result.current;
-    expect(wish).toMatchObject({ wears: 'partyHat' });
-    expect(wish!.says).toBeUndefined();
-    const late = renderHook(() => useLateNight(room)).result.current;
-    expect(late).toMatchObject({ wears: 'nightcap' });
-    expect(late!.says).toBeUndefined();
+    const wish = renderHook(() => useNewYear(room));
+    const late = renderHook(() => useLateNight(room));
+    settle();
+    expect(wish.result.current).toMatchObject({ wears: 'partyHat' });
+    expect(wish.result.current!.says).toBeUndefined();
+    expect(late.result.current).toMatchObject({ wears: 'nightcap' });
+    expect(late.result.current!.says).toBeUndefined();
     refuses.mockRestore();
   });
 });
@@ -539,12 +581,14 @@ describe('with all it reacts to', () => {
     forgetNimboLines();
 
     const second = mind();
+    settle();
     expect(line()).toHaveTextContent("Up late? I'll keep a light on for you.");
     expect(seen().late).toBe('2026-06-15');
     second.unmount();
     forgetNimboLines();
 
     mind();
+    settle();
     expect(line()).not.toBeInTheDocument();
   });
 
@@ -557,6 +601,7 @@ describe('with all it reacts to', () => {
       expect(new Date().getHours()).toBe(1);
       met();
       mind();
+      settle();
       expect(line()).toHaveTextContent("Up late? I'll keep a light on for you.");
       // Past the line and the silence after it, into the second 01:30.
       pass(HOUR);

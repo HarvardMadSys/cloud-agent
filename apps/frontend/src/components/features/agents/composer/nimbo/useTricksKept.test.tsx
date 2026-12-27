@@ -261,3 +261,8 @@ describe('what is kept', () => {
     expect(new Set(TRICKS).size).toBe(TRICKS.length);
   });
 });
+
+it('notes a hat and what it juggles under it, which show together', () => {
+  render(page({ shows: 'time.late.2026-06-15+task.running' }));
+  expect(Object.keys(kept()).sort()).toEqual(['juggling', 'nightcap']);
+});

@@ -103,7 +103,9 @@ export function useNimbo({
   /** A cheer lasts until the task has started, nothing cuts the rain short, dizzy it is lost. */
   const minds = () =>
     !cheers.current && Date.now() >= pokes.current.rainsUntil && moodNow.current !== 'dizzy';
-  const settle = () => (cheers.current ? feel('cheering') : feel('happy', MOOD_MS));
+  // After play it is glad, unless there is something the reader has to see on its face.
+  const settle = () =>
+    cheers.current ? feel('cheering') : staysUp.current ? feel(rest) : feel('happy', MOOD_MS);
 
   const hand = useRef<NimboHand>();
   const faces = useRef<Partial<Record<NimboMood, NimboExtras>>>({});

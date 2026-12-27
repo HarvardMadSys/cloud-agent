@@ -63,6 +63,7 @@ export function NimboOnBox({
         account={account}
         taskBox={taskBox}
         reasoning={reasoning}
+        starting={cheering}
         quiet={talks && weather !== null}
         played={played}
         onLook={setLook}

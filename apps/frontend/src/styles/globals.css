@@ -1080,6 +1080,17 @@
   .ui-nimbo-line {
     @apply cursor-default select-none px-2.5 py-1.5 font-medium text-foreground;
     text-wrap: balance;
+    /*
+     * Chinese has no spaces, and balanced lines would part a word anywhere: it breaks after its
+     * punctuation and at a space instead. A title with neither still breaks where it must.
+     */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  /* The title of a task in it (`NimboLine.tsx`). */
+  .ui-nimbo-title {
+    word-break: normal;
   }
 
   .ui-nimbo-line::after {
@@ -1581,6 +1592,15 @@
   /* Late at night it blinks slowly under its nightcap (`sources/lateNight.ts`). */
   .ui-nimbo-body:has(.ui-nimbo-nightcap) .ui-nimbo-eyes ellipse {
     animation: ui-nimbo-blink 9.6s linear infinite;
+  }
+
+  /*
+   * Its curl is under the cap, also when it stands up in amazement, and so is the snow on its
+   * head: the cap's edge would look trimmed with fur.
+   */
+  .ui-nimbo-body:has(.ui-nimbo-nightcap) > path:first-child,
+  .ui-nimbo-body:has(.ui-nimbo-nightcap) .ui-nimbo-snowcap {
+    visibility: hidden;
   }
 
   @keyframes ui-nimbo-bob {

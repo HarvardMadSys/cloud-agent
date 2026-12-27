@@ -65,6 +65,45 @@ describe('the look of a reaction', () => {
     expect(result.current).toMatchObject({ feels: undefined, wakeful: false });
   });
 
+  it('keeps a hat on with the face and the wear of a higher reaction, but not a book', () => {
+    const cap: NimboReaction = { id: 'cap', wears: 'nightcap', keepsOn: true, priority: 200 };
+    const hat: NimboReaction = { id: 'hat', wears: 'partyHat', keepsOn: true, priority: 210 };
+    const book: NimboReaction = { id: 'book', wears: 'book', priority: 205 };
+    const busy: NimboReaction = { id: 'busy', mood: 'busy', priority: BAND.SERVICE };
+    const full: NimboReaction = { ...busy, id: 'full', wears: 'papers' };
+    const { result, rerender } = shows({ sources: [cap, busy] });
+    expect(result.current).toMatchObject({ feels: 'busy', wears: 'nightcap', wakeful: true });
+    rerender({ sources: [cap, full] });
+    expect(result.current).toMatchObject({ feels: 'busy', wears: 'nightcap+papers' });
+    expect(result.current.shows).toBe('cap+full');
+    rerender({ sources: [cap, book] });
+    expect(result.current).toMatchObject({ feels: undefined, wears: 'nightcap+book' });
+    rerender({ sources: [book, busy] });
+    expect(result.current).toMatchObject({ feels: 'busy', wears: undefined });
+    rerender({ sources: [cap, book, busy] });
+    expect(result.current).toMatchObject({ feels: 'busy', wears: 'nightcap' });
+    // One hat at a time, the higher.
+    rerender({ sources: [cap, hat] });
+    expect(result.current.wears).toBe('partyHat');
+    rerender({ sources: [cap, hat, book] });
+    expect(result.current.wears).toBe('partyHat+book');
+  });
+
+  it('is that of the line it says, over the rest of its band and under a higher one', () => {
+    const juggles: NimboReaction = { id: 'juggles', wears: 'juggling2', priority: 250 };
+    const reads: NimboReaction = { id: 'reads', wears: 'book', says: SHORT_LINE, priority: 201 };
+    const busy: NimboReaction = { id: 'busy', mood: 'busy', priority: BAND.SERVICE };
+    const { result, rerender } = shows({ sources: [juggles, reads] });
+    expect(result.current.line?.reaction).toBe(reads);
+    expect(result.current.wears).toBe('book');
+    rerender({ sources: [juggles, reads, busy] });
+    expect(result.current).toMatchObject({ feels: 'busy', wears: undefined });
+    rerender({ sources: [juggles, reads] });
+    pass(SHORT_MS);
+    expect(result.current.line).toBeNull();
+    expect(result.current.wears).toBe('juggling2');
+  });
+
   it('lasts `moodMs` from when the reaction came, and then the next one shows', () => {
     const amazed: NimboReaction = {
       id: 'a',
@@ -240,6 +279,38 @@ describe('what informs', () => {
     rerender({ sources: [done, load] });
     expect(result.current.line?.reaction).toBe(load);
   });
+
+  it('comes with its mood when it had to wait for its turn', () => {
+    const load: NimboReaction = {
+      id: 'load',
+      says: LONG_LINE,
+      informs: true,
+      priority: BAND.SERVICE + 1,
+    };
+    const done: NimboReaction = {
+      id: 'done',
+      mood: 'happy',
+      moodMs: 1_800,
+      says: SHORT_LINE,
+      informs: true,
+      priority: BAND.SERVICE,
+    };
+    const { result, rerender } = shows({ sources: [load] });
+    pass(10);
+    rerender({ sources: [load, done] });
+    expect(result.current.feels).toBe('happy');
+    pass(1_800);
+    expect(result.current.feels).toBeUndefined();
+    expect(result.current.line?.reaction).toBe(load);
+    pass(LONG_MS);
+    // Its turn: the face it has for these words, for as long as it always lasts.
+    expect(result.current.line?.reaction).toBe(done);
+    expect(result.current.feels).toBe('happy');
+    pass(1_700);
+    expect(result.current.feels).toBe('happy');
+    pass(200);
+    expect(result.current.feels).toBeUndefined();
+  });
 });
 
 describe('a page that is left', () => {
@@ -333,5 +404,32 @@ describe('a moment', () => {
     expect(result.current.moment).toBeNull();
     pass(SILENCE_MS + 10_000);
     expect(result.current.line).toBeNull();
+  });
+
+  it('whose line was said late stays for its mood', () => {
+    const first: NimboReaction = {
+      id: 'first',
+      says: LONG_LINE,
+      informs: true,
+      priority: BAND.SERVICE,
+    };
+    const onSaid = vi.fn();
+    const { result } = renderHook(
+      () => {
+        const [moment, fire] = useNimboMoment();
+        return { fire, moment, ...useNimboReactions([first, moment]) };
+      },
+      { wrapper },
+    );
+    // Fired so that the line before it ends a moment before it would be dropped.
+    pass(LONG_MS - MOMENT_WAITS_MS + 300);
+    act(() => result.current.fire({ ...SAVED, says: SHORT_LINE, informs: true, onSaid }));
+    pass(MOMENT_WAITS_MS - 300);
+    expect(result.current.line?.text).toBe('Partly cloudy');
+    expect(onSaid).toHaveBeenCalledTimes(1);
+    pass(1_700);
+    expect(result.current.feels).toBe('happy');
+    pass(200);
+    expect(result.current.feels).toBeUndefined();
   });
 });

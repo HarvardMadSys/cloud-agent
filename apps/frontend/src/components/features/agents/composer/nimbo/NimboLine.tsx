@@ -33,6 +33,39 @@ function useHugsWords(bubble: RefObject<HTMLElement | null>, words: string) {
     return () => window.removeEventListener('resize', hug);
   }, [bubble, words]);
 }
+/** A number stays with the word after it ("5 days", "100 个"), a long dash with the one before. */
+/** A number stays with the word after it ("5 days", "100 个"), a long dash with the one before. */
+function bound(part: string, key: string) {
+  return part
+    .replace(/(\d) /g, '$1\u00a0')
+    .split(/(\S——)/)
+    .map((piece, at) =>
+      at % 2 ? (
+        <span key={`${key}${at}`} className="whitespace-nowrap">
+          {piece}
+        </span>
+      ) : (
+        piece
+      ),
+    );
+}
+
+/**
+ * The words of a line, so that they break well (`bound`). The title of a task, which is the
+ * reader's and may have no place to break at, breaks as its language does (`.ui-nimbo-title` in
+ * globals.css).
+ */
+function wordsOf(text: string, title: unknown) {
+  const at = typeof title === 'string' && title ? text.indexOf(title) : -1;
+  if (at < 0) return bound(text, 'all');
+  return (
+    <>
+      {bound(text.slice(0, at), 'head')}
+      <span className="ui-nimbo-title">{title as string}</span>
+      {bound(text.slice(at + (title as string).length), 'tail')}
+    </>
+  );
+}
 
 /** Up to this many letters fit on one line of the bubble. */
 const ONE_LINE = 30;
@@ -57,9 +90,24 @@ export function NimboLine({
   const bubbleNow = reaction.onPress ? button : words;
   useHugsWords(bubbleNow, text);
   useSpeaksInPlace(bubbleNow);
+  // Sent away while the keyboard is on it, it hands the focus to Nimbo, which is next to it.
+  const pressed = Boolean(reaction.onPress);
+  useLayoutEffect(() => {
+    const pressable = button.current;
+    return () => {
+      if (pressable && document.activeElement === pressable)
+        document.querySelector<HTMLElement>('button.ui-nimbo')?.focus();
+    };
+  }, [pressed]);
+  // It waits under a pointer and for a reader whose keyboard is on it: for either, until both go.
+  const holds = useRef({ pointer: false, keys: false });
+  const hold = (by: 'pointer' | 'keys', held: boolean) => {
+    holds.current[by] = held;
+    onHold(holds.current.pointer || holds.current.keys);
+  };
   // A finger leaves no pointer over it to wait for.
   const over = (held: boolean) => (event: PointerEvent) => {
-    if (event.pointerType === 'mouse') onHold(held);
+    if (event.pointerType === 'mouse') hold('pointer', held);
   };
   const bubble = {
     className: 'ui-nimbo-bubble ui-nimbo-line',
@@ -70,6 +118,7 @@ export function NimboLine({
     onPointerLeave: over(false),
   };
   const { onPress } = reaction;
+  const said = wordsOf(text, reaction.values?.title);
   return (
     <>
       {onPress ? (
@@ -77,16 +126,18 @@ export function NimboLine({
           ref={button}
           type="button"
           {...bubble}
+          onFocus={() => hold('keys', true)}
+          onBlur={() => hold('keys', false)}
           onClick={() => {
             onPress();
             onDismiss();
           }}
         >
-          {text}
+          {said}
         </button>
       ) : (
         <div ref={words} aria-hidden="true" {...bubble} onClick={onDismiss}>
-          {text}
+          {said}
         </div>
       )}
     </>
