@@ -1,6 +1,7 @@
 import type { newTaskEn } from './newTask';
 
 export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
+  'home.suggestions.loading': '正在加载建议…',
   'composer.heading': '我们来做点什么？',
   'composer.subheadingFirstVisit': 'agent 在隔离沙箱里修改你仓库的副本，你让它开 PR 时再开。',
   'composer.placeholder': '描述一个任务',

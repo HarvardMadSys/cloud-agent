@@ -387,7 +387,9 @@ describe('TaskComposer source-control onboarding', () => {
     expect(image.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const box = screen.getByRole('textbox', { name: 'What shall we build?' });
     expect(box).toBeEnabled();
-    const suggestions = screen.getByRole('region', { name: 'Suggestions for your next request' });
+    const suggestions = await screen.findByRole('region', {
+      name: 'Suggestions for your next request',
+    });
     expect(
       box.compareDocumentPosition(suggestions) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

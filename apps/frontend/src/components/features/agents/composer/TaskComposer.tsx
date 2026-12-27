@@ -60,7 +60,7 @@ import { useEnvironmentStatus } from './useEnvironmentStatus';
 import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
 import { useStartModel } from './useStartModel';
 import { UserAvatar } from './UserAvatar';
-import { UserHomeInsights } from './UserHomeInsights';
+import { DeferredHomeInsights } from './DeferredHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { useAutoGrow } from './useAutoGrow';
 import { useStarterInsert } from './suggestionStarter';
@@ -656,7 +656,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       />
 
       {userId ? (
-        <UserHomeInsights
+        <DeferredHomeInsights
           view={userProfile.view}
           loading={userProfile.loading}
           error={userProfile.error}

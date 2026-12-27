@@ -9,6 +9,7 @@ import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
 import type { Translator } from '@/lib/i18n/translate';
 import { motionAllowed } from '@/lib/motion';
 import { useSettledValue } from '@/lib/useSettledValue';
+import '@/lib/i18n/dictionaries/homeSuggestions';
 import { SUGGESTIONS_ROOM } from './NewTaskHeading';
 
 /** The suggestions the server makes, by id, and their keys in `homeSuggestions.ts`. */

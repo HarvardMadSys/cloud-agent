@@ -1,4 +1,5 @@
 export const newTaskEn = {
+  'home.suggestions.loading': 'Loading your suggestions…',
   'composer.heading': 'What shall we build?',
   'composer.subheadingFirstVisit':
     'The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',

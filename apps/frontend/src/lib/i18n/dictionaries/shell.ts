@@ -11,7 +11,6 @@ import { backgroundCommandsEn } from './backgroundCommands';
 import { appShellEn } from './appShell';
 import { sidebarEn } from './sidebar';
 import { sidebarTimeEn } from './sidebarTime';
-import { homeSuggestionsEn } from './homeSuggestions';
 import { avatarEn } from './avatar';
 import { composerEn } from './composer';
 import { attachmentsEn } from './attachments';
@@ -52,7 +51,6 @@ export const shellEn = {
   ...appShellEn,
   ...sidebarEn,
   ...sidebarTimeEn,
-  ...homeSuggestionsEn,
   ...avatarEn,
   ...composerEn,
   ...attachmentsEn,
