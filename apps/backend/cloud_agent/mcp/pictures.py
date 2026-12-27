@@ -119,7 +119,9 @@ def smaller_picture(data: str) -> Picture | None:
             with Image.open(io.BytesIO(base64.b64decode(data)), formats=_PARSERS) as source:
                 if source.width * source.height > _MAX_PIXELS:
                     return None
-                frames = getattr(source, "n_frames", 1)
+                # A phone's JPEG may hold a second picture, which makes it no animation.
+                animated = source.format in ("PNG", "WEBP")
+                frames = getattr(source, "n_frames", 1) if animated else 1
                 picture = _on_white(ImageOps.exif_transpose(source))
     except (
         binascii.Error,

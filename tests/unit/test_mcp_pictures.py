@@ -88,6 +88,17 @@ def test_an_animation_becomes_its_first_frame_and_says_so(kind):
     assert red > 200 and blue < 50
 
 
+def test_a_photo_with_a_second_picture_inside_is_no_animation():
+    """Many phones save a photo this way (MPO)."""
+    output = io.BytesIO()
+    photo, inner = (Image.new("RGB", (64, 64), colour) for colour in ("red", "blue"))
+    photo.save(output, "MPO", save_all=True, append_images=[inner])
+    with Image.open(io.BytesIO(output.getvalue())) as saved:
+        assert saved.n_frames == 2
+    picture = smaller_picture(base64.b64encode(output.getvalue()).decode())
+    assert picture is not None and not picture.reduced
+
+
 @pytest.mark.parametrize(
     "data",
     [
