@@ -342,6 +342,8 @@ class LaunchContext:
     model_context_length: int | None = None
     #: The CLI version this member runs, which decides the flags a launch may pass.
     runtime_version: str | None = None
+    #: Whether the deployment provides the model connection, so that the key is not the owner's.
+    provided: bool = False
     #: Every value this launch brings into the sandbox, masked in quoted diagnostics.
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
 
@@ -692,6 +694,11 @@ class HarnessSession(Generic[_RuntimeT]):
     def on_subscription(self) -> bool:
         """Whether the CLI runs on its owner's own vendor sign-in."""
         return isinstance(self._context.model_base_url, SubscriptionBaseUrl)
+
+    @property
+    def on_owner_key(self) -> bool:
+        """Whether the CLI's requests go out with a key that its owner saved."""
+        return not self.on_subscription and not self._context.provided
 
     def list_models(self, values: list[object]) -> None:
         """Keep the models the CLI just listed, for the next turn to report.
