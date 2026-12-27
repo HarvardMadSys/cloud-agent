@@ -618,7 +618,9 @@ def export_from_content_store(
     inherited, added = _split_new_layers(layers, base_layers)
     manifest_body = store.read(manifest_digest)
     config_body = store.read(config_digest)
-    sizes = {layer: store.size(layer) for layer in added}
+    # An image can list a layer twice, but a restore accepts each blob once.
+    blobs = tuple(dict.fromkeys(added))
+    sizes = {layer: store.size(layer) for layer in blobs}
     if manifest_body is None or config_body is None or None in sizes.values():
         raise CheckpointContentUnavailable("checkpoint blobs are not in the content store")
     layer_sizes = {layer: size for layer, size in sizes.items() if size is not None}
@@ -633,7 +635,7 @@ def export_from_content_store(
     files: list[tuple[str, int]] = [
         (f"blobs/sha256/{manifest_digest}", len(manifest_body)),
         (f"blobs/sha256/{config_digest}", len(config_body)),
-        *((f"blobs/sha256/{layer}", layer_sizes[layer]) for layer in added),
+        *((f"blobs/sha256/{layer}", layer_sizes[layer]) for layer in blobs),
         ("index.json", len(index_body)),
         ("manifest.json", len(docker_manifest)),
         ("oci-layout", len(layout_body)),
@@ -649,7 +651,7 @@ def export_from_content_store(
 
         _add_bytes(target, f"blobs/sha256/{manifest_digest}", manifest_body)
         _add_bytes(target, f"blobs/sha256/{config_digest}", config_body)
-        for layer in added:
+        for layer in blobs:
             with store.open(layer) as source:
                 _copy_verified_blob(
                     target,
