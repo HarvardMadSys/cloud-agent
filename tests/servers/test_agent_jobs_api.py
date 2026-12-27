@@ -1355,6 +1355,7 @@ async def test_retained_lifecycle_writes_echo_every_generation_fence(
             "sandbox_generation": 3,
             "activation_generation": 7,
             "residency_generation": 11,
+            "files_point": "0123456789abcdef",
         },
         headers=auth,
     )
@@ -1393,6 +1394,8 @@ async def test_retained_lifecycle_writes_echo_every_generation_fence(
             "sandbox_generation": 3,
             "activation_generation": 7,
             "residency_generation": 11,
+            "files_point": "0123456789abcdef",
+            "files_point_reason": None,
         }
     ]
     assert store.sandbox_settlements == [

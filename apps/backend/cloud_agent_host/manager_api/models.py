@@ -129,7 +129,7 @@ class SharedRestorePointRequest(SharedLeaseRequest):
 
     #: The run itself wrote to the workspace while it prepared.
     changed: bool = False
-    most_points: int = Field(20, ge=1, le=100)
+    most_points: int = Field(..., ge=1, le=100)
 
 
 class SharedStopTurnRequest(BaseModel):

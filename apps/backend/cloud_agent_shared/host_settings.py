@@ -187,6 +187,21 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         scope="runner",
     ),
     HostSetting(
+        key="restore_points_per_sandbox",
+        env="AGENT_RESTORE_POINTS_PER_SANDBOX",
+        label="Restore points per sandbox",
+        description=(
+            "How many earlier states of a sandbox's files are kept, so that owners can undo a "
+            "run's file changes. 0 turns it off."
+        ),
+        guide="operations.md#restore-points",
+        unit="count",
+        default=0,
+        minimum=0,
+        maximum=100,
+        scope="runner",
+    ),
+    HostSetting(
         key="lease_ttl_s",
         env="AGENT_LEASE_TTL",
         label="Turn lease",

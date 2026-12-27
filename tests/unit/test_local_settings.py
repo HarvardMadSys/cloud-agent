@@ -28,6 +28,7 @@ def test_with_nothing_set_every_local_value_is_the_built_in_default() -> None:
         "source_import_max_mib": 1024,
         "storage_min_available_mib": 1024.0,
         "shared_resident_capacity": 8,
+        "restore_points_per_sandbox": 0,
         "sandbox_cpu_millicores": 2000,
         "sandbox_memory_mib": 4096,
         "sandbox_disk_mib": 0,

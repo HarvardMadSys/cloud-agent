@@ -529,8 +529,14 @@ class SandboxRepository(Protocol):
         sandbox_generation: int,
         activation_generation: int,
         residency_generation: int,
+        files_point: str | None = None,
+        files_point_reason: str | None = None,
     ) -> bool:
         """Reserve one prompt delivery durably before Agent CLI stdin.
+
+        ``files_point`` is the restore point of the files before the turn, and
+        ``files_point_reason`` why it has none. The first admission's stays: a
+        later attempt's point already holds what the first one changed.
 
         The update is idempotent for the same job/attempt, but a different job
         cannot replace an unresolved admission.  A control-plane reservation

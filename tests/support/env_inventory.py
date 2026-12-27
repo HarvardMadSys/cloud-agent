@@ -201,6 +201,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_CHAT_IDLE_TIMEOUT_S",
             "AGENT_STORAGE_MIN_AVAILABLE_MIB",
             "AGENT_SHARED_RESIDENT_CAPACITY",
+            "AGENT_RESTORE_POINTS_PER_SANDBOX",
             "AGENT_LEASE_TTL",
         ),
     ),

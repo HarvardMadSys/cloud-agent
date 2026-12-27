@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast, get_args
 
 from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
@@ -13,6 +13,7 @@ from cloud_agent.schemas.jobs import (
     BASE_REF_METADATA_KEY,
     AgentJobResponse,
     AgentPullRequestSummary,
+    FilesNotSaved,
 )
 from cloud_agent.schemas.mcp import McpBindingSummary
 from cloud_agent.schemas.messages import AgentPendingMessageAttachment, AgentPendingMessageResponse
@@ -109,6 +110,20 @@ def mid_turn_input_supported(job: Mapping[str, Any]) -> bool:
         return False
     sandbox = job.get("thread_sandbox") or {}
     return sandbox.get("mid_turn_input_capable") is True
+
+
+def _files_saved(job: Mapping[str, Any]) -> bool | None:
+    if job.get("files_point"):
+        return True
+    return False if job.get("files_point_reason") else None
+
+
+def _files_not_saved(job: Mapping[str, Any]) -> FilesNotSaved | None:
+    """The host's reason as an owner reads it; what only an admin can act on is ``failed``."""
+    if _files_saved(job) is not False:
+        return None
+    reason = str(job["files_point_reason"])
+    return cast("FilesNotSaved", reason) if reason in get_args(FilesNotSaved) else "failed"
 
 
 def _native_state(sandbox: dict[str, Any]) -> Any:
@@ -215,6 +230,8 @@ def _job_response(
         goal_report_parse=job.get("goal_report_parse"),
         goal_report_outcome=job.get("goal_report_outcome"),
         goal_report_detail=job.get("goal_report_reason") or job.get("goal_report_detail"),
+        files_saved=_files_saved(job),
+        files_not_saved=_files_not_saved(job),
         goal=_goal_view(job.get("goal")),
         metadata=metadata or None,
         mcp_bindings=[McpBindingSummary(**entry) for entry in (job.get("mcp_bindings") or [])],

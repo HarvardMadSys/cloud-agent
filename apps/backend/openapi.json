@@ -6541,6 +6541,37 @@
             "$ref": "#/components/schemas/ExecutionProfile",
             "default": "trusted-v1"
           },
+          "files_not_saved": {
+            "anyOf": [
+              {
+                "enum": [
+                  "other_run",
+                  "stopped",
+                  "too_large",
+                  "timed_out",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why they were not, exactly when files_saved is false.",
+            "title": "Files Not Saved"
+          },
+          "files_saved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the files as they were before this turn were saved. Null before it starts, and where restore points are off.",
+            "title": "Files Saved"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -34860,6 +34891,30 @@
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
+          },
+          "files_point": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Point"
+          },
+          "files_point_reason": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z_]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Point Reason"
           },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,

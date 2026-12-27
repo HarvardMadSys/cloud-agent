@@ -323,10 +323,22 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         sandbox_generation: int,
         activation_generation: int,
         residency_generation: int,
+        files_point: str | None = None,
+        files_point_reason: str | None = None,
     ) -> bool:
+        records_point = files_point is not None or files_point_reason is not None
         async with self._pool.acquire() as conn, conn.transaction():
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return False
+            if records_point:
+                # Attempt, thread, job, membership, as in ``settle_thread_sandbox``: the job's
+                # change also rewrites its thread.
+                await conn.execute(
+                    "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
+                )
+                await conn.execute(
+                    "SELECT id FROM agent_jobs WHERE id = $1 FOR NO KEY UPDATE", job_id
+                )
             locked_membership = await conn.fetchval(
                 """
                 SELECT thread_id FROM agent_thread_sandbox_memberships
@@ -362,6 +374,16 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL,
                 thread_id,
             )
+            if records_point:
+                await conn.execute(
+                    """
+                    UPDATE agent_jobs SET files_point = $2, files_point_reason = $3
+                    WHERE id = $1 AND files_point IS NULL AND files_point_reason IS NULL
+                    """,
+                    job_id,
+                    files_point,
+                    files_point_reason,
+                )
             return True
 
     @override

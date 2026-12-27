@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from cloud_agent_host.stream_redaction import Row
+    from cloud_agent_host.turn.restore_point import RestorePoint
 
 # Heartbeats must answer before the lease runs out.
 _HEARTBEAT_TIMEOUT_S = 10.0
@@ -558,14 +559,26 @@ class ControlPlane:
         sandbox_generation: int,
         activation_generation: int,
         residency_generation: int,
+        restore_point: RestorePoint | None = None,
     ) -> None:
-        """Reserve this job before its prompt may reach Agent CLI stdin."""
+        """Reserve this job before its prompt may reach Agent CLI stdin.
+
+        ``restore_point`` is what its files were before it, where points are made at all.
+        """
         self._post(
             "sandbox/admit",
             {
                 "sandbox_generation": sandbox_generation,
                 "activation_generation": activation_generation,
                 "residency_generation": residency_generation,
+                **(
+                    {
+                        "files_point": restore_point.point,
+                        "files_point_reason": restore_point.reason,
+                    }
+                    if restore_point is not None
+                    else {}
+                ),
             },
             timeout=10.0,
         )

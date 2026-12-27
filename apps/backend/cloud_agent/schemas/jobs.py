@@ -247,6 +247,11 @@ class AgentPullRequestSummary(BaseModel):
     draft: bool = False
 
 
+#: Why a turn has no restore point: another conversation was working on the same files, saving
+#: them failed several times in a row, they are too large, it took too long, or anything else.
+FilesNotSaved = Literal["other_run", "stopped", "too_large", "timed_out", "failed"]
+
+
 class AgentJobResponse(BaseModel):
     """One agent job as returned to its owner."""
 
@@ -299,6 +304,14 @@ class AgentJobResponse(BaseModel):
     goal_report_parse: GoalReportParse | None = None
     goal_report_outcome: GoalReportOutcome | None = None
     goal_report_detail: str | None = None
+    files_saved: bool | None = Field(
+        None,
+        description="Whether the files as they were before this turn were saved. Null before it "
+        "starts, and where restore points are off.",
+    )
+    files_not_saved: FilesNotSaved | None = Field(
+        None, description="Why they were not, exactly when files_saved is false."
+    )
     # The conversation's live goal, on every turn of it.
     goal: GoalView | None = None
     skills: list[SelectedSkill] = Field(default_factory=list)

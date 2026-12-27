@@ -75,6 +75,8 @@ class JobRow(TypedDict):
     goal_report_outcome: GoalReportOutcome | None
     goal_report_reason: str | None
     goal_report_detail: str | None
+    files_point: str | None
+    files_point_reason: str | None
     input_seq_at_create: int
     thread_user_input_seq: int
     goal: dict[str, Any] | None

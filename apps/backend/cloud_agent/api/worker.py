@@ -822,6 +822,8 @@ async def worker_admit_thread_sandbox_turn(
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         residency_generation=body.residency_generation,
+        files_point=body.files_point,
+        files_point_reason=body.files_point_reason,
     )
     if not recorded:
         raise _lease_lost()

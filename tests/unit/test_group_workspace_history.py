@@ -358,6 +358,9 @@ def test_a_run_that_never_asked_makes_the_point_before_it_useless(chat: _Chat) -
     chat.run_a_turn(CommandsLeft.NONE, token)
     chat.settle(token=token)
     chat.until_saved()
+    # Nor is anything saved after it: an admin may have turned the points off.
+    assert len(chat.program.calls) == calls
+    chat.point(token=chat.acquire())
     assert len(chat.program.calls) == calls + 1
 
 

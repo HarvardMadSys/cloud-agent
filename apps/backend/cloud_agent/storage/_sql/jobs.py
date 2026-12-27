@@ -28,7 +28,7 @@ JOB_OWN_COLUMNS = (
     "metadata, skills, attachments, fork_source_job_id, "
     "turn_source, goal_round, goal_round_kind, goal_revision, goal_id, "
     "goal_report_parse, goal_report_outcome, goal_report_reason, goal_report_detail, "
-    "input_seq_at_create, created_at, updated_at, revision"
+    "files_point, files_point_reason, input_seq_at_create, created_at, updated_at, revision"
 )
 
 # The thread's ``goal_id``, ``goal_revision`` and ``revision`` are aliased:
