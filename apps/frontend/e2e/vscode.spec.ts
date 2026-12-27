@@ -71,7 +71,15 @@ test('opens the workspace, saves to it, and asks before saving over the agent', 
   page.on('console', (message) => {
     if (/Content.Security.Policy|Refused to/i.test(message.text())) refusals.push(message.text());
   });
+  // The repository's settings apply, but not those for saving.
+  const settings = {
+    'editor.lineNumbers': 'off',
+    'files.autoSave': 'afterDelay',
+    'files.autoSaveDelay': 1,
+    'files.saveConflictResolution': 'overwriteFileOnDisk',
+  };
   const files = new Map([
+    ['.vscode/settings.json', JSON.stringify(settings)],
     ['README.md', '# Demo\n'],
     ['src/main.py', 'def main():\n    return 1\n'],
   ]);
@@ -91,6 +99,9 @@ test('opens the workspace, saves to it, and asks before saving over the agent', 
   await code.click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('# mine');
+  await expect(page.locator('.monaco-editor .line-numbers')).toHaveCount(0);
+  await expect(page.locator('.tab.dirty')).toBeVisible();
+  expect(files.get('src/main.py')).toBe('def main():\n    return 1\n');
   await page.keyboard.press('Control+s');
   await expect.poll(() => files.get('src/main.py')).toBe('def main():\n    return 1\n# mine');
 

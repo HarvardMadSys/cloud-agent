@@ -15,6 +15,12 @@ import {
   initialize,
 } from '@codingame/monaco-vscode-api/services';
 import { URI } from '@codingame/monaco-vscode-api/vscode/vs/base/common/uri';
+import {
+  ConfigurationScope,
+  Extensions,
+  type IConfigurationRegistry,
+} from '@codingame/monaco-vscode-api/vscode/vs/platform/configuration/common/configurationRegistry';
+import { Registry } from '@codingame/monaco-vscode-api/vscode/vs/platform/registry/common/platform';
 import { IWorkingCopyService } from '@codingame/monaco-vscode-api/vscode/vs/workbench/services/workingCopy/common/workingCopyService.service';
 import getConfigurationServiceOverride, {
   initUserConfiguration,
@@ -72,6 +78,19 @@ function startWorker(_module: string, label: string): Worker {
   );
 }
 
+/**
+ * The agent writes to the workspace too, so a repository's `.vscode/settings.json` has no say in
+ * when a file is saved, or in what happens to a change that the reader has not seen.
+ */
+function keepSavingToTheReader() {
+  const settings = Registry.as<IConfigurationRegistry>(
+    Extensions.Configuration,
+  ).getConfigurationProperties();
+  for (const key of ['files.autoSave', 'files.saveConflictResolution']) {
+    settings[key].scope = ConfigurationScope.APPLICATION;
+  }
+}
+
 /** Once per page load: VS Code cannot be started again, or taken away. */
 export async function startEditor(
   container: HTMLElement,
@@ -88,10 +107,10 @@ export async function startEditor(
     JSON.stringify({
       [THEME_SETTING]: COLOR_THEMES[theme],
       'workbench.startupEditor': 'none',
-      // The agent writes here too, so nothing is saved until the reader says so.
       'files.autoSave': 'off',
     }),
   );
+  keepSavingToTheReader();
   await initialize(
     {
       ...getModelServiceOverride(),
