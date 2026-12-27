@@ -16,6 +16,7 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_NAME
 from cloud_agent_host.runtimes import NormalizedEvent  # noqa: TC001 — Public method introspection.
+from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_shared.event_payloads import (
     NUMBER_NOTICE,
@@ -55,7 +56,7 @@ logger = get_logger(__name__)
 
 def keepalive_client(**kwargs: Any) -> httpx.Client:
     """A client for the host's control-plane calls that keeps its connection."""
-    return httpx.Client(limits=_CONTROL_PLANE_LIMITS, **kwargs)
+    return SharedClient(limits=_CONTROL_PLANE_LIMITS, **kwargs)
 
 
 def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
@@ -227,7 +228,10 @@ class ControlPlane:
             self._streams.add_secrets(merged)
 
     def close(self) -> None:
-        """Stop the event sender, dropping what is still queued, and release the connections."""
+        """Stop the event sender, dropping what is still queued, and release the connections.
+
+        A renewal or an upload that is still under way keeps its connection until it ends.
+        """
         self._events.close()
         self._client.close()
 
