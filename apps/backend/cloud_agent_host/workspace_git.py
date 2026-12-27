@@ -513,23 +513,27 @@ def _prefix_quoted_or_plain(token: str, side: str, mount_path: str) -> str:
     return token
 
 
+#: The two names after ``diff --git``. Git quotes each on its own account.
+_DIFF_NAMES = re.compile(r'(a/.+?|"a/(?:[^"\\]|\\.)*") (b/.+|"b/(?:[^"\\]|\\.)*")')
+
+
+def _diff_names(names: str) -> tuple[str, str] | None:
+    """Split the names of a ``diff --git`` line. Unquoted, a name may hold `` b/`` itself."""
+    half = len(names) // 2
+    if names[half : half + 1] == " " and names[2:half] == names[half + 3 :]:
+        return names[:half], names[half + 1 :]
+    found = _DIFF_NAMES.fullmatch(names)
+    return (found[1], found[2]) if found else None
+
+
 def _rewrite_diff_header_line(line: str, mount_path: str) -> str:
     if line.startswith("diff --git "):
-        rest = line[len("diff --git ") :]
-        if rest.startswith('"a/'):
-            # Quoted git path pair: "a/..." "b/..."
-            sep = rest.find('" "b/')
-            if sep != -1:
-                left = _prefix_quoted_or_plain(rest[: sep + 1], "a", mount_path)
-                right = _prefix_quoted_or_plain(rest[sep + 2 :], "b", mount_path)
-                return f"diff --git {left} {right}"
-        else:
-            parts = rest.split(" b/", 1)
-            if len(parts) == 2 and parts[0].startswith("a/"):
-                left = _prefix_quoted_or_plain(parts[0], "a", mount_path)
-                right = _prefix_quoted_or_plain("b/" + parts[1], "b", mount_path)
-                return f"diff --git {left} {right}"
-        return line
+        names = _diff_names(line[len("diff --git ") :])
+        if names is None:
+            return line
+        left = _prefix_quoted_or_plain(names[0], "a", mount_path)
+        right = _prefix_quoted_or_plain(names[1], "b", mount_path)
+        return f"diff --git {left} {right}"
     if line.startswith("--- ") and line != "--- /dev/null":
         return "--- " + _prefix_quoted_or_plain(line[4:], "a", mount_path)
     if line.startswith("+++ ") and line != "+++ /dev/null":
@@ -547,22 +551,16 @@ def prefix_patch_paths(patch: str, mount_path: str) -> str:
     """Prefix unified diff file headers with ``<mount_path>/`` without touching hunk bodies."""
     if not patch:
         return ""
-    out: list[str] = []
+    lines = patch.split("\n")  # a line of a file may hold any other line separator
     in_header = False
-    for line in patch.splitlines(keepends=True):
-        stripped = line.rstrip("\r\n")
-        ending = line[len(stripped) :]
-        if stripped.startswith("diff --git "):
+    for number, line in enumerate(lines):
+        if line.startswith("diff --git "):
             in_header = True
-            out.append(_rewrite_diff_header_line(stripped, mount_path) + ending)
-        elif in_header and (stripped.startswith("@@ ") or stripped.startswith("GIT binary patch")):
+        elif line.startswith(("@@ ", "GIT binary patch")):
             in_header = False
-            out.append(line)
-        elif in_header:
-            out.append(_rewrite_diff_header_line(stripped, mount_path) + ending)
-        else:
-            out.append(line)
-    return "".join(out)
+        if in_header:
+            lines[number] = _rewrite_diff_header_line(line, mount_path)
+    return "\n".join(lines)
 
 
 def _combined_revision(parts: Sequence[tuple[str, str]]) -> str:

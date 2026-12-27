@@ -22,6 +22,7 @@ from cloud_agent_host.workspace_git import (
     GitMount,
     prefix_patch_paths,
     read_multi_base_file,
+    run_git,
     run_multi_git,
     run_multi_git_metadata,
     validate_git_mount,
@@ -181,6 +182,36 @@ def test_prefix_patch_paths_handles_renames_and_quoted_paths() -> None:
     assert 'rename to "web/dir with space/new.txt"' in prefixed
     assert '--- "a/web/dir with space/old.txt"' in prefixed
     assert '+++ "b/web/dir with space/new.txt"' in prefixed
+
+
+def test_every_name_git_writes_in_a_diff_gets_its_folder(
+    tmp_path: Path, backend: ProcessBackend
+) -> None:
+    kept = "".join(f"line {number}\n" for number in range(20))
+    before = {"plain.txt": kept, "résumé.txt": kept + "x\n", "Plan b/n.txt": "1\n", "a.c": "a\n"}
+    repo, base = _init_subrepo(tmp_path, "web", before)
+    # Git quotes only one of the two names of each of these.
+    (repo / "plain.txt").rename(repo / "简历.txt")
+    (repo / "résumé.txt").rename(repo / "resume.txt")
+    (repo / "Plan b" / "n.txt").write_text("2\n")
+    (repo / "a.c").write_text("a\n\fdiff --git a/x b/y\n\u2028--- a/z\n")
+    _git("add", "-A", cwd=repo)
+
+    patch = run_multi_git(backend, tmp_path, [GitMount("org/web", "web", base)])["patch"]
+
+    alone = run_git(backend, repo, base)["patch"]
+    names = [line for line in patch.split("\n") if line.startswith(("diff --git", "rename "))]
+    assert names == [
+        "diff --git a/web/Plan b/n.txt b/web/Plan b/n.txt",
+        "diff --git a/web/a.c b/web/a.c",
+        'diff --git "a/web/r\\303\\251sum\\303\\251.txt" b/web/resume.txt',
+        'rename from "web/r\\303\\251sum\\303\\251.txt"',
+        "rename to web/resume.txt",
+        'diff --git a/web/plain.txt "b/web/\\347\\256\\200\\345\\216\\206.txt"',
+        "rename from web/plain.txt",
+        'rename to "web/\\347\\256\\200\\345\\216\\206.txt"',
+    ]
+    assert patch.replace("/web/", "/").replace(" web/", " ").replace('"web/', '"') == alone
 
 
 def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mounts(
