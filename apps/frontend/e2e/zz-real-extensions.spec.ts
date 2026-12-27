@@ -66,13 +66,13 @@ for (const [id, name] of TRIES) {
       await row.waitFor({ timeout: 20_000 });
       found.row = (await row.innerText()).replace(/\s+/g, ' ').slice(0, 200);
       found.label = (await row.getAttribute('aria-label'))?.slice(0, 200);
-      const install = row.getByText('Install', { exact: true });
-      found.installable = await install.isVisible();
+      const install = row.getByRole('button', { name: 'Install', exact: true });
+      found.installable = await install.isEnabled();
       if (found.installable) {
         await install.click();
         const trust = page.getByRole('button', { name: /Trust Publisher/ });
         await trust.click({ timeout: 10_000 }).catch(() => (found.trust = 'not asked'));
-        await expect(row.getByText('Install', { exact: true }))
+        await expect(row.getByRole('button', { name: 'Install', exact: true }))
           .toHaveCount(0, { timeout: 25_000 })
           .catch(() => (found.installed = false));
         await page.waitForTimeout(3000);
@@ -110,6 +110,18 @@ for (const [id, name] of TRIES) {
           .first()
           .evaluate((e) => getComputedStyle(e, '::before').backgroundImage.slice(0, 120));
       }
+      await page.getByRole('tab', { name: /^Extensions/ }).click();
+      await row.click();
+      await page.waitForTimeout(3000);
+      found.page = (
+        await page
+          .locator('.extension-editor')
+          .first()
+          .innerText()
+          .catch(() => '')
+      )
+        .replace(/\s+/g, ' ')
+        .slice(0, 420);
       found.notices = (await page.locator('.notification-list-item').allInnerTexts()).map((t) =>
         t.replace(/\s+/g, ' ').slice(0, 250),
       );
@@ -123,6 +135,7 @@ for (const [id, name] of TRIES) {
       ).slice(0, 700);
     }
     found.said = [...new Set(said)].slice(0, 8);
+    delete found.label;
     const message = JSON.stringify(found).replace(/%/g, '%25');
     // eslint-disable-next-line no-console
     console.log(`\n::notice title=real ${id}::${message}`);

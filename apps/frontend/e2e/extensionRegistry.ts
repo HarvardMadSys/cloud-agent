@@ -56,8 +56,8 @@ export async function serveRegistry(page: Page, code: string) {
     ],
   };
   await page.route('https://open-vsx.org/**', (route) => {
-    const address = route.request().url();
-    if (address.startsWith(`${REGISTRY}/gallery/extensionquery`)) {
+    const [address] = route.request().url().split('?');
+    if (address === `${REGISTRY}/gallery/extensionquery`) {
       return route.fulfill({ headers, json: answer });
     }
     if (address === `${files}/package.json`) return route.fulfill({ headers, json: manifest });

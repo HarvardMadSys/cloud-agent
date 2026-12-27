@@ -188,7 +188,7 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
   await page.keyboard.type('probe');
   const found = page.locator('.extensions-list .monaco-list-row').first();
   await expect(found).toContainText('Says what it can reach');
-  await found.getByText('Install', { exact: true }).click();
+  await found.getByRole('button', { name: 'Install', exact: true }).click();
   await page.getByRole('button', { name: /Trust Publisher/ }).click();
 
   const reached = {
