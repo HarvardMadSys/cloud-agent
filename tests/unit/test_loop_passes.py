@@ -392,10 +392,10 @@ def _compute(
 async def test_a_loop_with_a_clock_of_its_own_reports_a_pass_that_succeeded_and_no_other(
     loop: Callable[[Callable[[], Awaitable[None]]], Coroutine[Any, Any, None]],
     monkeypatch: pytest.MonkeyPatch,
+    admin_profiling: None,
 ) -> None:
     sleep = asyncio.sleep
     monkeypatch.setattr(settings.asyncio, "sleep", lambda _seconds: sleep(0.001))
-    monkeypatch.setenv("AGENT_OPERATION_PROFILE_MODE", "admin")
     assert await _successes(lambda: loop(_works)) > 0
     assert await _successes(lambda: loop(_broken)) == 0
 

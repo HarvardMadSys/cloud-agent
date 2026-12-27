@@ -290,16 +290,22 @@ def test_a_file_larger_than_a_login_is_never_copied_out(login) -> None:
 
 
 def test_marking_records_what_the_control_plane_kept(login) -> None:
-    digest = login_digest(_OWN_FILE)
+    digest, over = login_digest(_OWN_FILE), ""
     # A chat with no login dir has nothing to mark.
-    mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, **_MEMBER)  # type: ignore[arg-type]
+    mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, over=over, **_MEMBER)  # type: ignore[arg-type]
     assert not login.exists()
     _hold(login, _OWN_FILE, None)
-    mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, **_MEMBER)  # type: ignore[arg-type]
+    mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, over=over, **_MEMBER)  # type: ignore[arg-type]
     assert (login / KEPT_LOGIN_MARKER).read_text() == digest
+    # The owner signed in after the copy was read, and the page may have taken that one already.
+    for since in (KEPT_LOGIN_NEW, KEPT_LOGIN_NEW + login_digest(_KEPT_FILE)):
+        _hold(login, _OWN_FILE, since)
+        over = KEPT_LOGIN_NEW + digest
+        mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, over=over, **_MEMBER)  # type: ignore[arg-type]
+        assert (login / KEPT_LOGIN_MARKER).read_text() == since
     for refused in ("../x", KEPT_LOGIN_NEW):
         with pytest.raises(ValueError):
-            mark_kept_login(_Sandbox(), SimpleNamespace(), digest=refused, **_MEMBER)  # type: ignore[arg-type]
+            mark_kept_login(_Sandbox(), SimpleNamespace(), digest=refused, over="", **_MEMBER)  # type: ignore[arg-type]
 
 
 def test_a_step_that_fails_is_a_sandbox_error(login) -> None:
@@ -399,7 +405,7 @@ def test_a_launch_carries_a_kept_sign_in_only_on_its_own_agents_subscription() -
 
 def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     launch = resident_launch(
-        _THREAD, SharedResidentLaunchConfig(**_subscription(kept_login=_kept()))
+        _THREAD, SharedResidentLaunchConfig(**_subscription(kept_login=_kept(), keeps_sign_in=True))
     )
     client = SandboxManagerClient.__new__(SandboxManagerClient)
     sent: dict[str, Any] = {}
@@ -412,6 +418,7 @@ def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     client.ensure_shared_resident(_THREAD, token="lease", launch=launch)
     wire = json.loads(json.dumps(sent["launch"]))
     assert wire["kept_login"] == _kept().model_dump(mode="json")
+    assert wire["keeps_sign_in"] is True
     assert resident_launch(_THREAD, SharedResidentLaunchConfig(**wire)).kept_login == _kept()
 
 
@@ -465,7 +472,7 @@ class _Supervisor:
             raise self.fail
         return self.copy
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
         self.calls.append(("mark", digest))
 
 
@@ -504,6 +511,7 @@ _CHANGED = {
     "digest": login_digest(_OWN_FILE),
     "base": None,
     "signed_in_at": _SIGNED_IN_AT,
+    "marker": KEPT_LOGIN_NEW + login_digest(_OWN_FILE),
 }
 
 
@@ -553,13 +561,14 @@ class _MemberLogin:
             "digest": copy.digest,
             "base": copy.base,
             "signed_in_at": copy.signed_in_at,
+            "marker": copy.marker,
         }
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
         self.calls.append(("mark", digest))
         if self.fail_marks:
             raise SandboxError("the chat's kept sign-in could not be marked")
-        mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, **_MEMBER)  # type: ignore[arg-type]
+        mark_kept_login(_Sandbox(), SimpleNamespace(), digest=digest, over=over, **_MEMBER)  # type: ignore[arg-type]
 
 
 class _Order(_Control):
@@ -595,6 +604,46 @@ def test_a_new_sign_in_is_marked_as_sent_before_it_is_given(login) -> None:
     assert seen == [(_SENT, _SIGNED_IN_AT)]
     assert control.given[0]["signed_in_at"] == _SIGNED_IN_AT
     assert _marker(login)[0] == first
+
+
+@pytest.mark.parametrize("marker", [KEPT_LOGIN_NEW, login_digest(_KEPT_FILE)])
+@pytest.mark.parametrize("window", ["read", "upload"])
+def test_a_sign_in_made_while_the_turns_end_gives_the_login_is_given_next(
+    login, monkeypatch, window, marker
+) -> None:
+    """In the chat's Terminal, after the login was read or while it is uploaded."""
+    _hold(login, _OWN_FILE, marker)
+    newer = b'{"tokens": {"refresh_token": "signed-in-meanwhile"}}\n'
+
+    def signs_in() -> None:
+        _hold(login, newer, KEPT_LOGIN_NEW)
+
+    member = _MemberLogin()
+
+    class _Busy(_Order):
+        def keep_subscription_login(self, **body: Any) -> bool:
+            if window == "upload":
+                signs_in()
+            return super().keep_subscription_login(**body)
+
+    read = host_kept.read_kept_login
+
+    def reads(*args: Any, **options: Any) -> KeptLoginCopy | None:
+        copy = read(*args, **options)
+        if window == "read":
+            signs_in()
+        return copy
+
+    with monkeypatch.context() as patched:
+        patched.setattr(host_kept, "read_kept_login", reads)
+        control = _Busy(True, member)
+        _SharedLiveAttempt._give_kept_login(_turn(control, _kept()), member, "lease")  # type: ignore[arg-type]
+    assert _marker(login)[0] == KEPT_LOGIN_NEW
+    # So a Forget made before it leaves it alone, and it goes as a sign-in, not as a refresh.
+    given = _take(_Sandbox())
+    assert given is not None
+    assert (given.data, given.base) == (newer, None)
+    assert given.signed_in_at is not None
 
 
 @pytest.mark.parametrize(
@@ -756,22 +805,24 @@ def _launch(**changes: Any) -> ResidentLaunch:
 def test_the_supervisor_copies_a_leased_members_login_only_between_turns(monkeypatch) -> None:
     steps: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
-        member_sessions,
+        host_kept,
         "take_kept_login",
         lambda manager, spec, **who: steps.append(("read", {"spec": spec, **who})),
     )
     monkeypatch.setattr(
-        member_sessions, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
+        host_kept, "mark_kept_login", lambda manager, spec, **who: steps.append(("mark", who))
     )
     member = SimpleNamespace(current_turn=None, transport=SimpleNamespace(launch=_launch()))
     sessions = _sessions(member)
     member_sessions.MemberSessions.kept_login(sessions, _THREAD, "lease")  # type: ignore[arg-type]
-    member_sessions.MemberSessions.kept_login(sessions, _THREAD, "lease", mark="a" * 64)  # type: ignore[arg-type]
+    member_sessions.MemberSessions.kept_login(
+        sessions, _THREAD, "lease", mark="a" * 64, over="b" * 64
+    )  # type: ignore[arg-type]
     assert sessions._state.tokens == ["lease", "lease"]
     who = {"slot_id": 2, "thread_id": _THREAD, "user_uid": MEMBER_UID_BASE + 2, "user_gid": 10001}
     assert steps == [
         ("read", {"spec": "the group's spec", "runtime_id": "codex", **who}),
-        ("mark", {"digest": "a" * 64, **who}),
+        ("mark", {"digest": "a" * 64, "over": "b" * 64, **who}),
     ]
     member.current_turn = object()
     with pytest.raises(SessionBusy):

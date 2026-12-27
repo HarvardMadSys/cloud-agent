@@ -11,6 +11,7 @@ process's memory and event loop.
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from cloud_agent.application.process_lane import LaneFailed as ReadFailed, ProcessLane
@@ -90,10 +91,13 @@ class _Residency:
 class RelaySlot:
     """One admitted request's place in the counts, given back exactly once."""
 
-    __slots__ = ("_has_turn", "_held", "_key", "_limits", "_released", "_residency")
+    __slots__ = ("_has_turn", "_held", "_key", "_limits", "_person", "_released", "_residency")
 
-    def __init__(self, limits: RelayLimits, key: Hashable, residency: _Residency) -> None:
-        """Record a request ``limits`` has already counted for ``key``."""
+    def __init__(
+        self, limits: RelayLimits, key: Hashable, residency: _Residency, person: str | None
+    ) -> None:
+        """Record a request ``limits`` has already counted for ``key`` and ``person``."""
+        self._person = person
         self._limits = limits
         self._key = key
         self._residency = residency
@@ -146,7 +150,7 @@ class RelaySlot:
         self._released = True
         if self._has_turn:
             self._residency.reading.release()
-        self._limits._leave(self._key, self._residency)
+        self._limits._leave(self._key, self._residency, self._person)
 
     def __del__(self) -> None:
         """Give the place back if the request ended without releasing it."""
@@ -162,6 +166,7 @@ class RelayLimits:
         name: str = "model",
         per_residency: int = RESIDENCY_MAX_IN_FLIGHT,
         total: int = MAX_IN_FLIGHT,
+        per_person: int | None = None,
         residency_body_bytes: int = RESIDENCY_MAX_BODY_BYTES,
         body_bytes: int = MAX_BODY_BYTES_HELD,
         inline_read_bytes: int = INLINE_READ_BYTES,
@@ -174,6 +179,7 @@ class RelayLimits:
         self.name = name
         self.per_residency = per_residency
         self.total = total
+        self.per_person = per_person
         self.residency_body_bytes = residency_body_bytes
         self.body_bytes = body_bytes
         self.inline_read_bytes = inline_read_bytes
@@ -181,13 +187,22 @@ class RelayLimits:
         self.in_flight = 0
         self.held = 0
         self._residencies: dict[Hashable, _Residency] = {}
+        self._people: Counter[str] = Counter()
 
-    def admit(self, key: Hashable) -> RelaySlot:
-        """Count one more request in flight for residency ``key``, or refuse it."""
+    def admit(self, key: Hashable, *, person: str | None = None) -> RelaySlot:
+        """Count one more request in flight for residency ``key`` of ``person``, or refuse it."""
         residency = self._residencies.get(key)
         if residency is not None and residency.in_flight >= self.per_residency:
             raise RelayBusy(
                 f"This task already has {self.per_residency} {self.name} requests in flight."
+            )
+        if (
+            person is not None
+            and self.per_person is not None
+            and self._people[person] >= self.per_person
+        ):
+            raise RelayBusy(
+                f"Your tasks already have {self.per_person} {self.name} requests in flight together."
             )
         if self.in_flight >= self.total:
             raise RelayBusy(
@@ -197,14 +212,20 @@ class RelayLimits:
             residency = self._residencies[key] = _Residency()
         residency.in_flight += 1
         self.in_flight += 1
-        return RelaySlot(self, key, residency)
+        if person is not None:
+            self._people[person] += 1
+        return RelaySlot(self, key, residency, person)
 
     def close(self) -> None:
         """End the lane's process; nothing else is held past a request."""
         self.lane.close()
 
-    def _leave(self, key: Hashable, residency: _Residency) -> None:
+    def _leave(self, key: Hashable, residency: _Residency, person: str | None) -> None:
         residency.in_flight -= 1
         self.in_flight -= 1
+        if person is not None:
+            self._people[person] -= 1
+            if not self._people[person]:
+                del self._people[person]
         if residency.in_flight <= 0 and self._residencies.get(key) is residency:
             del self._residencies[key]

@@ -12,6 +12,7 @@ See "Subscription sign-in" in ``docs/developer/operations.md``.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -35,8 +36,11 @@ from cloud_agent_shared.subscriptions import (
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.manager_api.models import TerminalSignIn
 
+#: How much of the CLI's own words a refusal quotes: the mark after it has to stay.
+_REFUSAL_CHARS = 300
 #: How long the CLI's status command may take; one may first refresh an expired login.
 STATUS_TIMEOUT_S = 60.0
 #: What the check passes on from the member's launch environment.
@@ -88,24 +92,53 @@ _MARK_AFTER = (
 
 
 class SubscriptionSignInRequired(DriverError):
-    """The member's CLI holds no login of its owner's: the turn cannot start.
+    """The member's CLI holds no login its vendor accepts: the turn cannot start or go on.
 
     The owner reads the message on the failed turn. It ends with the machine-readable reason,
     so the web app can offer sign-in next to it.
     """
 
-    def __init__(self, vendor: SubscriptionVendor, *, kept: bool = False) -> None:
-        """``kept``: the deployment keeps the owner's sign-in across their chats."""
+    def __init__(
+        self,
+        vendor: SubscriptionVendor,
+        *,
+        kept: bool = False,
+        refused: str = "",
+        over: bool = False,
+    ) -> None:
+        """``kept``: the deployment keeps the owner's sign-in across their chats.
+
+        ``refused``: what a CLI that holds a login says of its refusal. The login may be good, and
+        the vendor's service that renews it away, so the owner is not told that it is over, unless
+        ``over``: only a new sign-in helps.
+        """
+        terminal = (
+            f"this chat's Terminal tab, choose Sign in to {vendor.account}, finish signing in"
+        )
+        if refused:
+            says = f"\N{LEFT DOUBLE QUOTATION MARK}{refused}\N{RIGHT DOUBLE QUOTATION MARK}"
+            what_to_do = (
+                f"{vendor.account} did not accept the sign-in that {vendor.agent} uses in this "
+                f"chat. {vendor.agent} says: {says} "
+            )
+            if over:
+                what_to_do += f"Open {terminal} there, and send your message again."
+            else:
+                what_to_do += (
+                    f"Send your message again. If this goes on, open {terminal} there, and send it "
+                    "once more."
+                )
+        else:
+            what_to_do = (
+                f"{vendor.agent} is not signed in to {vendor.account} in this chat. Open "
+                f"{terminal} there, and send your message again."
+            )
         lasts = (
             "Your other chats then start signed in too."
             if kept
             else "A sign-in lasts while this chat's sandbox runs."
         )
-        super().__init__(
-            f"{vendor.agent} is not signed in to {vendor.account} in this chat. Open this "
-            f"chat's Terminal tab, choose Sign in to {vendor.account}, finish signing in "
-            f"there, and send your message again. {lasts} ({SIGN_IN_REQUIRED})"
-        )
+        super().__init__(f"{what_to_do} {lasts} ({SIGN_IN_REQUIRED})")
         self.vendor = vendor
         #: How many sign-ins the member's terminals had finished before this start.
         self.sign_ins = 0
@@ -117,6 +150,17 @@ def required_vendor(runtime_id: str) -> SubscriptionVendor:
     if vendor is None:
         raise DriverError(f"{runtime_id} cannot run on its own vendor sign-in")
     return vendor
+
+
+def refused_sign_in(
+    event: HarnessEvent, runtime_id: str, *, kept: bool, over: bool = False
+) -> HarnessEvent:
+    """The ``error`` a turn ended with, worded for an owner whose login was not accepted."""
+    said = str(event.payload.get("text") or "").strip()[:_REFUSAL_CHARS]
+    refusal = SubscriptionSignInRequired(
+        required_vendor(runtime_id), kept=kept, refused=said, over=over
+    )
+    return replace(event, payload={**event.payload, "text": str(refusal)})
 
 
 def member_login_dir(slot_id: int, thread_id: str) -> str:

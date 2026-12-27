@@ -23,6 +23,7 @@ from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused, token_refused
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
+from cloud_agent.mcp.transports import TransportError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
 from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
@@ -308,6 +309,37 @@ async def resolve_live_binding(
     )
     _require_same_authority(previous, current)
     return current
+
+
+async def secret_in_force(
+    authorized: Authorized, identity: dict[str, Any], store: McpRelayStorage
+) -> str | None:
+    """The credential for the rest of a running call, refused once the right to its server ended."""
+    try:
+        current = await resolve_live_binding(
+            identity,
+            authorized.alias,
+            store,
+            attempt_id=authorized.attempt_id,
+            lease_generation=authorized.lease_generation,
+        )
+    except HTTPException as exc:
+        raise TransportError("the right to use this connection ended during the call") from exc
+    except Exception as exc:
+        logger.warning(
+            "agent_mcp_right_not_read_during_call",
+            extra={"event": "agent_mcp_right_not_read_during_call", "alias": authorized.alias},
+            exc_info=True,
+        )
+        raise TransportError("the right to use this connection could not be read again") from exc
+    before, now = authorized.connection, current.connection
+    if (
+        current.connection_id != authorized.connection_id
+        or now.config_revision != before.config_revision
+        or now.authorization_epoch != before.authorization_epoch
+    ):
+        raise TransportError("this connection was changed during the call")
+    return current.secret
 
 
 def _require_same_authority(previous: Authorized, current: Authorized) -> None:

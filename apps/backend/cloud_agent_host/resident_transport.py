@@ -186,6 +186,9 @@ class ResidentLaunch:
     # What the deployment keeps of the owner's sign-in, taken into the member's login dir
     # before a new process starts; a live one serves a turn whatever is kept now.
     kept_login: KeptLogin | None = field(default=None, repr=False)
+    # Whether the deployment keeps the sign-in. Told apart from ``kept_login``, which is left out
+    # after a sign-in in this chat: what the owner reads depends on it.
+    keeps_sign_in: bool = False
 
     def __post_init__(self) -> None:
         if not self.thread_id or not self.runtime_id or not self.model:
@@ -774,7 +777,7 @@ class ResidentTransportFactory:
                     thread_id=launch.thread_id,
                     user_uid=uid,
                     user_gid=self._manager.backend.gid,
-                    kept=launch.kept_login is not None and launch.kept_login.keeping,
+                    kept=launch.keeps_sign_in,
                 )
             pidfile = f"{MEMBER_TMPFS_ROOT}/{launch.slot_id}/resident-{secrets.token_hex(16)}.pid"
             argv, env = steps.with_platform_instructions(argv, env, instructions)
@@ -837,6 +840,7 @@ class ResidentTransportFactory:
             member_config_dir=steps.config_dir(launch),
             model_context_length=launch.inference_context_length,
             platform_instructions=instructions,
+            keeps_sign_in=launch.keeps_sign_in,
             member_login_dir=(
                 member_login_dir(launch.slot_id, launch.thread_id)
                 if launch.inference_subscription

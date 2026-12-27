@@ -340,6 +340,8 @@ class LaunchContext:
     member_login_dir: str | None = None
     #: The model's context size in tokens, as its provider lists it; ``None`` if unknown.
     model_context_length: int | None = None
+    #: Whether the deployment keeps that login across its owner's chats.
+    keeps_sign_in: bool = False
     #: The CLI version this member runs, which decides the flags a launch may pass.
     runtime_version: str | None = None
     #: Whether the deployment provides the model connection, so that the key is not the owner's.

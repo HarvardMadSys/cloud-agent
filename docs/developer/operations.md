@@ -738,7 +738,9 @@ and **Skip** declines. Claude Code `ExitPlanMode` uses the same dialog:
 planning. Pending questions are read from the resident agent, so a reload finds
 them again. A turn that leaves more than 32 of them unanswered fails. An answer
 names the job, attempt and request, both the API and the host fence it, and
-answers are never queued as follow-ups.
+answers are never queued as follow-ups. Codex lets the model ask in its default
+mode only with `features.default_mode_request_user_input`, which every launch
+sets. Claude Code and Codex refuse a question from a subagent.
 
 Deploy the runner, Sandbox Manager and rebuilt sandbox image together. The
 `http-agent-live-bridge` helper pin is `5`
@@ -1343,9 +1345,8 @@ the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body
-is read, a request takes one of 64 places per residency and 1,000 in all, and
-keeps it until the sandbox has read the answer. How long a tool runs is not
-bounded here. A body is at most 4 MiB and 250,000 JSON values, or it is answered
+is read, a request takes one of 64 places per residency, 250 per person and 1,000
+in all, and keeps it until the sandbox has read the answer. A body is at most 4 MiB and 250,000 JSON values, or it is answered
 `413`; 4 MiB of ordinary JSON, such as a list of tools, hold up to 144,000. Its
 characters, as four bytes each when one of them is not ASCII, and 200 bytes more
 for each of its values (the most that one takes beside its text once decoded)
@@ -1389,6 +1390,13 @@ discovery stores a capability snapshot. Templates only prefill the form. MCP
 OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
+
+A sign-in looks for the server's resource metadata (RFC 9728) at its well-known
+addresses, then at the address that the server names when it refuses a request
+without a token. A server that has none signs in at its own origin, as MCP
+servers did before the revision 2025-06-18. Where the authorization server
+registers clients, the platform registers one: without a secret if the server
+lists `none`, else with the secret that the server issues.
 
 The platform offers a server none of the optional protocol capabilities:
 elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
@@ -1443,6 +1451,13 @@ message that says so.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
   with an error that asks for its Streamable HTTP address.
+- **A slow tool may go on while its server reports progress.** A call ends when
+  the server has sent nothing but pings for the request timeout (120 seconds, the
+  setting `mcp_request_timeout_s`), and after 24 minutes in any case. The server
+  is then told to stop, as it is when the agent leaves, and the agent is told that
+  the tool may have run. A server that numbers the events of an answer may close
+  the stream early: the relay asks for the rest, after it has checked the
+  caller's right to the connection again.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
@@ -1651,6 +1666,12 @@ Chrome DevTools presets drive that browser.
   only 10 seconds. It is recorded as `mcp_server_failed`
   ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
   next prompt says it.
+- **Pictures.** A CLI sends every picture of its chat again with each model
+  request, and the model relay takes 32 MB. So the gateway sends a tool's picture
+  of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),
+  which saves it again within that size, as it does for a remote server's. A
+  picture that the relay does not make smaller is passed on as it is up to 1 MiB,
+  and replaced by a text above that. The relay takes none over 4 MiB.
 - **How long the CLIs wait.** Every CLI waits up to 180 seconds for the gateway
   (`SANDBOX_TOOLS_LIMIT_S`), Pi longer. Claude Code has one limit for all its MCP
   servers, so in a chat with sandbox servers it waits that long for the relay too,
@@ -1681,13 +1702,22 @@ the sandbox's name.
   sandbox MCP program could not start or exited on its own; it names the chat and
   the server), `archive_too_large` and `archive_no_space` (the workspace was
   [not archived](#sandbox-archives), for its size or because the host's disk was
-  full). A stop or deletion the platform made is not an incident.
+  full), `initial_archive_too_large` (the same before a new chat's first prompt,
+  whose sandbox goes on running), `checkpoint_too_large`, `checkpoint_no_space` and
+  `checkpoint_failed` (a stop's [checkpoint](#restorable-checkpoints) was given up,
+  for its size, a full disk or any other fault; one that is still to be tried again
+  is none). A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
 - **What people see.** A running chat shows a line for `out_of_memory`,
   `container_exited` and its own `mcp_server_failed`, and the agent's next prompt
-  lists what happened since it was last told.
+  lists what happened since it was last told. A chat whose last stop left no copy
+  of its sandbox (`archive_too_large`, or any of the three about a checkpoint)
+  shows a line for it in its next turn.
+- **When it is over.** An archive or checkpoint that was not stored counts until
+  the sandbox has a later checkpoint. After that neither the sandbox list nor the
+  chat's next turn mentions it; the event list keeps it.
 - **Contents.** Kinds, times, exit codes, limits and MCP aliases only: no stderr,
   URL, command line or environment.
 - **Where to look.** The browser service journals to
@@ -2411,17 +2441,18 @@ signalling, escalates TERM to KILL, and fails closed if anything survives. The
 baseline never lives in a member-writable file, so repository code cannot edit it
 to keep a process alive.
 
-A turn of Claude Code that leaves commands in the background is cleaned up by
-`left_commands_reaper.py`, which the host sends with the request. It also keeps
-each command that the CLI itself started and that still runs under it, with the
-processes below it. The kernel's process table decides that, so a process that
-detached from its command is still ended. When the host closes a Claude Code
-process, or finds one that has died, the same program ends every process of the
-member except those under a command that the host itself runs as the member, such
-as a sign-in in the Terminal. If that fails, the host logs
-`shared_member_left_commands_cleanup_failed`, and the member's next launch ends
-them. See
-[Commands left in the background](web-app.md#commands-left-in-the-background).
+The end of a turn runs `left_commands_reaper.py`, which the host sends with the
+request. A sign-in that is open in the Terminal stays: a process that the host
+started as the member on a terminal of its own. After a turn of Claude Code that
+leaves commands in the background it also keeps each command that the CLI itself
+started and that still runs under it, with the processes below it. The kernel's
+process table decides both, so a process that detached from its command is still
+ended. When the host closes a Claude Code process, or finds one that has died,
+the same program ends every process of the member except those under a command
+that the host itself runs as the member, such as a sign-in in the Terminal. If
+that fails, the host logs `shared_member_left_commands_cleanup_failed`, and the
+member's next launch ends them. See [Commands left in the
+background](web-app.md#commands-left-in-the-background).
 
 #### Fork compatibility and turn ordering
 
@@ -2627,6 +2658,11 @@ shows the saved revision beside the revision each sandbox manager has confirmed,
 archives are enabled, a host or runner replica that has not applied the current
 revision claims nothing.
 
+A retention rule must not expire objects under `cloud-agent/sandbox/v2/`. They
+are the [checkpoints](#restorable-checkpoints), and the last one of a stopped chat
+is the only copy that another server can restore. Without it the chat is lost when
+its server ends or is removed. The control plane deletes no object there.
+
 **What is archived.** The initial object captures `/workspace` once, after source
 and setup and before the first prompt, and is immutable. Each clean stop managed
 by the sandbox manager flushes native Agent state and stores a final object with
@@ -2701,11 +2737,11 @@ workspace over either limit is not archived, and its chat continues:
   with `reason: too_large`). It stores no checkpoint either, so the chat cannot
   move to another server until a later stop stores one.
 
-The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
-host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it. The limit applies when an
-archive, checkpoint or environment snapshot is made: lowering it leaves the ones
-already stored restorable.
+The sandbox gets an `initial_archive_too_large` or `archive_too_large`
+[incident](#sandbox-incidents), and the host's log says in `detail` what was over
+its limit. Raising the maximum archive size raises the limit on uncompressed bytes
+with it. The limit applies when an archive, checkpoint or environment snapshot is
+made: lowering it leaves the ones already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
@@ -2850,10 +2886,12 @@ permissions, and each object is written once.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
   default), or when storing it would leave less than 1 GiB of the disk free. The
-  `error_type` of `sandbox_checkpoint_failed` is then `ArchiveExportTooLarge` or
-  `ArchiveNoSpace`. The chat continues, but it cannot move to another server until
-  a later stop stores a checkpoint. An environment snapshot has the same limits,
-  and a build over them fails.
+  `error_type` of `sandbox_checkpoint_failed` is then `CheckpointTooLarge` or
+  `ArchiveNoSpace`, and the sandbox gets a `checkpoint_too_large` or
+  `checkpoint_no_space` [incident](#sandbox-incidents). The chat continues, but it
+  cannot move to another server until a later try or a later stop stores a
+  checkpoint. An environment snapshot has the same limits, and a build over them
+  fails.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
@@ -2966,7 +3004,12 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds after its first failure, 5 minutes after its
 second and 30 minutes after each later one. While another enrolled host reports
 heartbeats, the host that just failed waits 5 minutes longer, so the others get
-the group first.
+the group first. A host that still holds the group's older container keeps it
+until the checkpoint is loaded, because the container can be the only good copy.
+It removes the container before that only when it has checked the whole
+checkpoint and Docker has no room to load it, and then loads it again. A host
+whose archive state directory has no room for the download fails the restore
+(`ArchiveNoSpace` in its log) and keeps the container.
 
 Restores go on until one works. Only a checkpoint that is itself invalid ends
 them. A host reports it invalid when S3 answers that the recorded object or
@@ -4285,7 +4328,9 @@ accepted risks.
   `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
   effect at the chat's next message, which starts the agent's process again and
   resumes the conversation. When the provider lists none, as OpenAI's own listing
-  does, Codex assumes 272,000 tokens for a model it does not know.
+  does, Codex assumes 272,000 tokens for a model it does not know. OpenCode and Kilo
+  ask for answers of at most 32,000 tokens from a model of 200,000 tokens or more,
+  and otherwise of at most 16,384 tokens or a quarter of the size, whichever is less.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
   `/responses` to the Base URL as written. Claude Code appends `/v1/messages` to
   `ANTHROPIC_BASE_URL`, so one trailing `/v1` is dropped first: `https://host`,
@@ -4327,6 +4372,13 @@ accepted risks.
   the conversation and goes on. Codex shows no wait, so it is told of one only
   at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
   chat of each.
+- **Pictures and a model that reads none.** Both CLIs let the agent open a
+  picture with any model, and it stays in the conversation. When a translated
+  turn's provider refuses a request because its model reads no images, the
+  translator sends it once more with a note in place of each image. When that
+  is answered, it leaves the images out at once until the CLI's process ends.
+  On the other connections such a chat goes on only with a model that reads
+  images.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by
@@ -4710,8 +4762,15 @@ tries again every minute until each is gone.
    again. **Stop** ends the wait at once. Fifteen minutes after the turn began
    to wait, it fails, with a message that says how to sign in
    (`subscription_sign_in_required`), and the failed turn offers the same
-   button. After a sign-in started from there, the page sends the message again
-   as the chat's next turn, with the model, effort and skills the failed one
+   button. So does a turn that its agent ends because the vendor did not accept
+   the login. The agent itself names that kind of error: a tool, an MCP server or
+   a command that is refused never counts as one, and neither does a 403 about
+   the account, its plan or its region. The failed turn quotes what the agent
+   said. The login may be good and the vendor in trouble, so its card also has
+   **Send again**, and the page leaves this sign-in to its button, unless Claude
+   Code says that the login was revoked or that its vendor refused to renew it.
+   After a sign-in started from there, the page sends the message again as the
+   chat's next turn, with the model, effort and skills the failed one
    had, and only while the failed turn is still the chat's latest with nothing
    waiting behind it. It leaves a goal round to its goal, and a message that
    carried files to its owner, since each upload goes with one message only.
@@ -4807,8 +4866,9 @@ it, and Meta's written permission comes first.
    before the owner's last one, so a claim made before the chat signed in or
    refreshed never puts an older login back. While a sign-in is open in the
    chat's **Terminal** tab the agent keeps its process, because a new one would
-   end the sign-in. A shell in the tab runs as another user, and a new process
-   of the agent leaves it and its commands running.
+   end the sign-in, and the end of a turn leaves the sign-in open. A shell in the
+   tab runs as another user, and a new process of the agent leaves it and its
+   commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -4970,9 +5030,11 @@ its listing is read again, by **Read models again** or by saving a new key or
 Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
 tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
 not know. A larger size changes nothing in Codex, which keeps the windows it has
-for its own models. Without a size, Pi assumes 128,000 tokens. A model ID can
-come from at most one provided connection, and an owner's own enabled connection
-offering the same model takes precedence for that owner.
+for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
+are told it too: it sets how long an answer they ask for, and Kilo plans the
+summary of a full chat by it from 32,768 tokens up. They take a size under 16,000
+for none. A model ID can come from at most one provided connection, and an owner's
+own enabled connection offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
@@ -5154,6 +5216,19 @@ it. Before the agent has the message, such a failure is recorded as
 logs the cause as `run failed`, with the stage, the job's ID and known Secrets
 masked. Reasons written for the owner keep their text, such as a sign-in the
 agent needs or a repository over the import limit.
+
+Two causes have a reason of their own. After a failed start the runner asks the
+sandbox what it has left. If the limit of 512 processes and threads leaves no
+room for the agent's CLI, the message returns to the queue
+(`sandbox_out_of_processes`). That ends the chat's CLI and its background
+commands. If there is still no room, the sandbox is stopped, which also ends its
+terminals and the background commands of other chats in it. It stays up while
+another chat's turn or a file operation uses it. From the fifth attempt on the
+message fails with `sandbox has no process left for this message`, and the owner
+can send it again. A command that found the disk full in a sandbox at its own
+disk limit is recorded as `sandbox has no disk space left for this message`. The
+terminal still opens, so the owner can delete files there. On a host without
+sandbox disk limits, a full disk is recorded as any other failure.
 
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the

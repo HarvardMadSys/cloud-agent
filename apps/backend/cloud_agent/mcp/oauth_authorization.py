@@ -23,6 +23,7 @@ from cloud_agent.mcp.transports import (
     exchange,
     fetch_metadata,
     guard_target,
+    named_resource_metadata,
 )
 from cloud_agent.settings import application_name
 
@@ -47,6 +48,10 @@ class ClientIdNeeded:
 
     message: str
     redirect_uri: str
+
+
+class RegistrationRefused(Refused):
+    """The authorization server registers no client for whoever asks."""
 
 
 class SignInUnavailable(Exception):
@@ -189,6 +194,7 @@ async def _discover(
             resource_url=str(connection.config.url),
             policy=policy,
             issuer=connection.auth.oauth.issuer if connection.auth.oauth else None,
+            challenge=named_resource_metadata,
         )
     except (oauth.OAuthError, TransportError, EndpointRejected) as exc:
         raise _invalid(str(exc)) from exc
@@ -232,13 +238,13 @@ async def _without_replaced_client(
     if (
         not client_id
         or not metadata.registration_endpoint
-        or not metadata.allows_public_clients()
         or configured.get("managed_github_oauth")
     ):
         return row
     client = oauth.ClientIdentity(client_id=client_id, registration="preregistered")
     if row.get("registration") != "dcr" and (
         row.get("client_secret_ciphertext")
+        or not metadata.allows_public_clients()
         or not await _forgotten(metadata, client, policy=policy, redirect_uri=redirect_uri)
     ):
         return row
@@ -338,13 +344,24 @@ async def _register_client(
     """Register dynamically."""
     if not metadata.registration_endpoint:
         raise _invalid("this authorization server has no registration endpoint")
+    auth_method = oauth.choose_registration(metadata).auth_method
     body = oauth.registration_request_body(
         client_name=application_name(),
         redirect_uris=[callback_url(base_url, connection_id)],
         scopes=metadata.scopes_supported,
+        auth_method=auth_method,
     )
-    payload = await post_json(metadata.registration_endpoint, body, policy=policy)
-    return oauth.parse_registration_response(payload)
+    try:
+        payload = await post_json(metadata.registration_endpoint, body, policy=policy)
+    except RegistrationRefused as exc:
+        if metadata.allows_public_clients():
+            raise
+        raise oauth.OAuthError(
+            "this server requires a registered client secret and does not allow "
+            "automatic registration. Provide a client id and secret for it.",
+            kind="client_registration_required",
+        ) from exc
+    return oauth.parse_registration_response(payload, asked_for=auth_method)
 
 
 def _automatic_client(row: Mapping[str, Any]) -> oauth.ClientIdentity | None:
@@ -550,17 +567,21 @@ async def start_authorization(
             requested_client_id=client_id,
             github_client=github_client,
         )
+        if chosen.identity.registration == "dcr":
+            identity = await _registered_client(
+                stored,
+                chosen.metadata,
+                policy=policy,
+                base_url=base_url,
+                connection_id=connection_id,
+            )
+            chosen = replace(chosen, identity=identity)
     except oauth.OAuthError as exc:
         if exc.kind == "client_registration_required":
             return ClientIdNeeded(
                 message=str(exc), redirect_uri=callback_url(base_url, connection_id)
             )
         raise _invalid(str(exc)) from exc
-    if chosen.identity.registration == "dcr":
-        identity = await _registered_client(
-            stored, chosen.metadata, policy=policy, base_url=base_url, connection_id=connection_id
-        )
-        chosen = replace(chosen, identity=identity)
     flow = _flow(connection, connection_id, chosen, resource_metadata, base_url=base_url)
     try:
         authorization_url = flow.authorization_url()
@@ -590,7 +611,12 @@ async def post_json(
         reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
         raise _invalid(f"the authorization server could not be reached: {reason}") from exc
     if reply.status >= 400:
-        raise _invalid(f"the authorization server answered {reply.status} to registration")
+        refused = reply.status < 500 and reply.status != 429
+        raise (RegistrationRefused if refused else Refused)(
+            "invalid",
+            "invalid_request_error",
+            f"the authorization server answered {reply.status} to registration",
+        )
     try:
         return reply.document()
     except ValueError as exc:

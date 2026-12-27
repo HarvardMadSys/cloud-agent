@@ -9,6 +9,7 @@ import { landingEn } from './landing';
 import { contextDashboardEn } from './contextDashboard';
 import { contextRequestEn } from './contextRequest';
 import { commandExecutionsEn } from './commandExecutions';
+import { sandboxIncidentsEn } from './sandboxIncidents';
 import { filesEn } from './files';
 import { contextParityEn } from './contextParity';
 import { contextEn } from './context';
@@ -56,6 +57,7 @@ export const en = {
   ...contextDashboardEn,
   ...contextRequestEn,
   ...commandExecutionsEn,
+  ...sandboxIncidentsEn,
   ...filesEn,
   ...contextParityEn,
   ...contextEn,

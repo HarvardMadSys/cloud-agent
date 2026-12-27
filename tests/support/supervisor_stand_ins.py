@@ -60,6 +60,8 @@ class StandInManager:
         self.host_rule_renewal_failures = 0
         self.pruned_specs: list[ChatSandboxSpec] = []
         self.process_baseline: tuple[tuple[int, int], ...] = ((41, 400),)
+        #: The CLI's own processes, as each reap that leaves no command was told of them.
+        self.reaped_beside: list[tuple[tuple[int, int], ...] | None] = []
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
 
@@ -269,6 +271,7 @@ class StandInManager:
         return self.process_baseline
 
     def reap_member_processes_except(self, spec: ChatSandboxSpec, **kwargs) -> None:
+        self.reaped_beside.append(kwargs["resident"])
         self.events.append(("reap-except", kwargs["slot_id"], kwargs["baseline"]))
 
     def reap_member_processes_leaving_commands(self, spec: ChatSandboxSpec, **kwargs) -> None:

@@ -9,6 +9,24 @@ passes fences the advance too, and it only moves forward.
 
 from __future__ import annotations
 
+from cloud_agent_shared.sandbox_incidents import KINDS_ENDED_BY_CHECKPOINT, REPEATED_SUFFIX
+
+_ENDED_BY_CHECKPOINT = ", ".join(
+    f"'incident.{kind}{suffix}'"
+    for kind in sorted(KINDS_ENDED_BY_CHECKPOINT)
+    for suffix in ("", REPEATED_SUFFIX)
+)
+
+#: Whether incident ``e`` said that a sandbox was not saved, and a later checkpoint of it was stored.
+#: Both times are the host's.
+INCIDENT_ENDED_SQL = f"""
+CASE WHEN e.event_type IN ({_ENDED_BY_CHECKPOINT}) THEN EXISTS (
+    SELECT 1 FROM agent_sandbox_checkpoints c
+    WHERE c.sandbox_id = e.sandbox_id
+      AND c.captured_at >= (e.details->>'observed_at')::timestamptz
+) ELSE FALSE END
+"""
+
 #: Move the thread's cursor to what attempt ``$1``'s prompt told, if anything.
 ADVANCE_INCIDENT_CURSOR_SQL = """
 INSERT INTO agent_thread_incident_cursors (thread_id, told_through)

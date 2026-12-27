@@ -30,6 +30,13 @@ REPORT_INSTRUCTIONS = (
     "nothing to report — means no block at all: keep working and say so in prose."
 )
 
+#: For a round that no owner started, so that nobody may be there to answer. A question holds
+#: the turn until its time limit.
+_NO_QUESTIONS = (
+    "Nobody may be watching this round, so do not ask the user a question with a tool that "
+    'waits for the answer. Report "needs_input" instead.'
+)
+
 _REPORT_BOUNDS = (
     f"`reason` is required and at most {MAX_REASON_CHARS} characters; "
     f"`evidence` is optional, at most {MAX_EVIDENCE_ITEMS} items, "
@@ -83,6 +90,7 @@ def render_round_prompt(
         lines.append(f"What the previous turn reported: {previous}")
     lines.append(f"Objective: {json.dumps(objective, ensure_ascii=False)}")
     lines.append(REPORT_INSTRUCTIONS)
+    lines.append(_NO_QUESTIONS)
     lines.append(_REPORT_BOUNDS)
     lines.append("</goal_round>")
     return "\n".join(lines)

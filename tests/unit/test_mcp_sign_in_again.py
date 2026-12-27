@@ -70,6 +70,8 @@ class Issuer:
                 answer["token_endpoint_auth_method"] = "client_secret_post"
                 self.secrets[client] = self.client_secret
             return httpx.Response(201, json=answer)
+        if str(request.url) == _URL:  # Its server, which names nothing to a caller with no token.
+            return httpx.Response(401)
         assert path == "/token"
         return self._token(parse_qs(request.content.decode()))
 

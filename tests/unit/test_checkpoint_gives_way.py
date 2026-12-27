@@ -44,8 +44,9 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 _FAILED = "sandbox_checkpoint_failed"
-#: How long an owner may wait for a retry to give way, and the retry to end.
-_AT_ONCE_S = 2.0
+#: How long an owner may wait for a retry to give way, and the retry to end. A loaded machine takes
+#: seconds for it, and a retry that nobody ends takes ``_WAIT_S``.
+_AT_ONCE_S = 20.0
 
 
 class _Steps(_FakeDocker):
@@ -170,6 +171,8 @@ class _LeavableUploader(_StorageUploader):
 @pytest.fixture
 def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Machine]:
     monkeypatch.setattr(checkpoint_retry_worker, "CHECKPOINT_RETRY_POLL_S", 0.01)
+    # So that whoever waits for a retry to end by itself waits far longer than ``_AT_ONCE_S``.
+    monkeypatch.setattr(shared_session_state, "CHECKPOINT_RETRY_END_S", _WAIT_S)
     machine = _Machine(tmp_path)
     machine.images = _Steps()
     machine.storage = _Uploads(machine)
@@ -331,7 +334,7 @@ def test_another_chats_stop_never_waits_for_a_running_retry(
     assert machine.state(other) == "uploaded"
     _open_file(host, other)
 
-    assert time.monotonic() - began < _AT_ONCE_S + 1
+    assert time.monotonic() - began < _AT_ONCE_S
     owed = machine.owed(host, owing)
     assert owed is not None and owed.recoveries == 0
     host.supervisor._checkpoints.start()

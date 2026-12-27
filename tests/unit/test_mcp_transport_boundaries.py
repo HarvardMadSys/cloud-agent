@@ -215,12 +215,12 @@ async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limi
         body = b":" + b"x" * 33 + b"\n"
     elif limit == "stream":
         monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
-        body = b": keep-alive\n" * 3
+        body = b": keep-alive\n" * 6
     else:
         monkeypatch.setattr(transports, "MAX_RESPONSE_BYTES", 32)
         body = b"data: " + b"x" * 32
         if limit == "event":
-            body = (b"data: " + b"x" * 16 + b"\n") * 3
+            body = (b"data: " + b"x" * 16 + b"\n") * 2
     replies = []
 
     def handler(_):
@@ -236,7 +236,8 @@ async def test_an_sse_limit_ends_a_call_that_is_not_sent_again(monkeypatch, limi
             handshake=protocol.Handshake(protocol_version="2025-11-25"),
         )
         call = host.McpHost().call_tool(session, name="search")
-        if limit == "retry":
+        if limit in ("retry", "stream"):
+            # What is on the stream before the answer does not say that the tool is done.
             with pytest.raises(host.HostError) as raised:
                 await call
             told = str(raised.value)

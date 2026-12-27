@@ -14,6 +14,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 _COMPLETED = {"kind": "result", "status": "completed", "exit_code": 0}
 _FAILED_CALL = {
@@ -131,6 +132,8 @@ def test_only_a_reason_written_for_the_owner_is_quoted(caplog, written_for_the_o
         ("429 rate limited", "agent reported an error: 429 rate limited"),
         # The bridge said this, not the agent, so the reason is not the agent's.
         ("agent server failed: timed out", "agent server failed: timed out"),
+        # Nor is this, which Admin counts as a missing sign-in.
+        (f"Sign in. ({SIGN_IN_REQUIRED})", f"Sign in. ({SIGN_IN_REQUIRED})"),
     ],
 )
 def test_a_failed_turn_is_explained_by_whoever_reported_the_error(text, reported):

@@ -1,23 +1,39 @@
-const LINES: Record<string, (alias: string, crashed: boolean) => string> = {
-  out_of_memory: () => 'The environment ran out of memory, and some processes were stopped.',
-  container_exited: () =>
-    'The environment stopped unexpectedly. It starts again with your next message.',
-  mcp_server_failed: (alias, crashed) =>
-    crashed
-      ? `${alias} stopped unexpectedly. It starts again when it is next used.`
-      : `${alias} could not start, so its tools were not available.`,
+import '@/lib/i18n/dictionaries/sandboxIncidents';
+import { say, translate, type Message, type TranslationKey } from '@/lib/i18n/translate';
+
+const LINES: Partial<Record<string, TranslationKey>> = {
+  out_of_memory: 'sandboxIncident.outOfMemory',
+  container_exited: 'sandboxIncident.exited',
+  archive_too_large: 'sandboxIncident.tooLargeToKeep',
+  checkpoint_too_large: 'sandboxIncident.tooLargeToKeep',
+  checkpoint_no_space: 'sandboxIncident.noRoomToKeep',
+  checkpoint_failed: 'sandboxIncident.notKept',
 };
+
+function toolServerFailed(alias: unknown, crashed: boolean): Message {
+  if (typeof alias === 'string' && alias) {
+    const key = crashed ? 'sandboxIncident.toolServerExited' : 'sandboxIncident.toolServerFailed';
+    return { key, vars: { alias } };
+  }
+  return {
+    key: crashed ? 'sandboxIncident.aToolServerExited' : 'sandboxIncident.aToolServerFailed',
+  };
+}
 
 /**
  * The line for a `sandbox_incident` event ("Sandbox incidents" in docs/developer/operations.md);
  * an unknown kind reads generically.
  */
-export function sandboxIncidentMessage(payload: Record<string, unknown>): string {
+export function sandboxIncidentMessage(payload: Record<string, unknown>): Message {
   const kind = typeof payload.incident === 'string' ? payload.incident : '';
-  const alias =
-    typeof payload.alias === 'string' && payload.alias ? payload.alias : 'A tool server';
-  const line = Object.hasOwn(LINES, kind) ? LINES[kind] : undefined;
-  return line
-    ? line(alias, payload.server_phase === 'crashed')
-    : 'Something went wrong in the environment.';
+  if (kind === 'mcp_server_failed') {
+    return toolServerFailed(payload.alias, payload.server_phase === 'crashed');
+  }
+  const key = Object.hasOwn(LINES, kind) ? LINES[kind] : undefined;
+  return { key: key ?? 'sandboxIncident.unknown' };
+}
+
+/** The same line in English, which rows are compared and kept by. */
+export function sandboxIncidentText(message: Message): string {
+  return say((key, vars) => translate('en', key, vars), message);
 }

@@ -62,6 +62,7 @@ from cloud_agent_host.container.chat_sandbox_terminal import (
 from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
+from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT, ProcessHeadroom
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, TerminalProcess
 from cloud_agent_host.network.chat_sandbox_network import (
     CHAT_BOOTSTRAP_NETWORK,
@@ -111,6 +112,7 @@ class ChatSandboxManager(
     def __init__(self, backend: ContainerBackend) -> None:
         self.backend = backend
         self.exact = ExactContainer(backend, state_roots=(CHAT_WORKDIR, CHAT_STATE_DIR))
+        self._process_headroom = ProcessHeadroom(self.exact)
         self._network_lifecycle = ChatSandboxNetwork(self)
         # One observer critical section per container: fork siblings admit turns concurrently.
         self._guest_observers = GuestObserverLocks()
@@ -597,6 +599,8 @@ class ChatSandboxManager(
             )
         if current.container_id != exact_container_id:
             raise RetainedChatLost("chat sandbox container identity changed during start")
+        if (current.pids_limit or 0) > SANDBOX_PIDS_LIMIT:
+            self._process_headroom.restore(exact_container_id)
         if current.running:
             if facts is not None:
                 facts.note("reuse")

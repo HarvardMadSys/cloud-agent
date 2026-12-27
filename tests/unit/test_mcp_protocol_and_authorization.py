@@ -488,7 +488,12 @@ class TestHostRendering:
                 self.calls: list[dict] = []
 
             async def request(
-                self, method: str, params: dict | None = None, *, input_schema: object = None
+                self,
+                method: str,
+                params: dict | None = None,
+                *,
+                input_schema: object = None,
+                **_: object,
             ) -> object:
                 self.calls.append(dict(params or {}))
                 if len(self.calls) == 1:

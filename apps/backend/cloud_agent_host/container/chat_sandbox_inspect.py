@@ -217,6 +217,7 @@ def container_inspection(raw: Any) -> ChatSandboxInspection:
                 sorted(str(path) for path in (raw.get("HostConfig") or {}).get("Tmpfs") or {})
             ),
             started_at=str(state.get("StartedAt") or ""),
+            pids_limit=(raw.get("HostConfig") or {}).get("PidsLimit"),
         )
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
         raise SandboxError("Docker returned an invalid chat sandbox inspection") from exc

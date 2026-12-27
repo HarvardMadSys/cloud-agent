@@ -81,6 +81,8 @@ class SharedTurnStream:
 #: How long a request with minutes to wait for its answer has to reach the sandbox manager, which
 #: is on the same host.
 _CONNECT_TIMEOUT_S = 10.0
+#: How long a turn waits for its full sandbox to stop.
+_FULL_STOP_TIMEOUT_S = 60.0
 
 
 @dataclass
@@ -706,7 +708,8 @@ class SandboxManagerClient:
         """The member's login, when it changed since its marker: the owner's credential.
 
         ``{"changed": False}``, or ``changed`` with the file in base64
-        (``content``), its ``digest`` and the marker it changed from (``base``).
+        (``content``), its ``digest``, the copy it changed from (``base``) and the ``marker``
+        that the chat holds now.
         """
         return self._shared_request(
             thread_id,
@@ -715,12 +718,12 @@ class SandboxManagerClient:
             timeout=30.0,
         )
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
-        """Record ``digest`` as the login the member last gave the control plane."""
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
+        """Record ``digest`` as the login the member last gave, in place of the marker ``over``."""
         self._shared_request(
             thread_id,
             "kept-login",
-            _body(SharedKeptLoginRequest.model_construct(token=token, mark=digest)),
+            _body(SharedKeptLoginRequest.model_construct(token=token, mark=digest, over=over)),
             timeout=30.0,
         )
 
@@ -764,6 +767,27 @@ class SandboxManagerClient:
             ),
             # A stop that finds an archive still owed uploads it before it answers.
             timeout=1800.0,
+        )
+
+    def stop_full_sandbox(
+        self, thread_id: str, *, generation: int, activation_generation: int
+    ) -> dict[str, Any]:
+        """Stop a sandbox without a process left, whatever its terminals run.
+
+        One that a turn or a workspace operation is using is refused.
+        """
+        return self._shared_request(
+            thread_id,
+            "stop-idle",
+            _body(
+                SharedIdleStopRequest.model_construct(
+                    generation=generation,
+                    activation_generation=activation_generation,
+                    reason="full",
+                )
+            ),
+            # The caller's turn waits for it. The manager goes on without the caller.
+            timeout=_FULL_STOP_TIMEOUT_S,
         )
 
 
