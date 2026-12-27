@@ -1390,8 +1390,10 @@ OAuth uses `AGENT_MCP_PUBLIC_BASE_URL` for the API callback and
 `AGENT_WEB_BASE_URL` for the browser's return to `/settings/plugins`, for example
 `https://agents.example.org/api` and `https://agents.example.org`.
 
-Of the optional protocol capabilities, the platform answers only `roots`: not
-elicitation, sampling, resource subscriptions, tasks or MCP Apps.
+The platform offers a server none of the optional protocol capabilities:
+elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
+exception is `roots` in the stateless revision (2026-07-28), where a server asks
+in its reply to a request. It gets an empty list.
 
 Discovery runs when a connection is tested
 (`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
