@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import copy
 import itertools
+import threading
+import time
 from typing import Any
 
 import pytest
@@ -21,38 +23,48 @@ _COUNT = BRIDGE["fork_payload"]
 
 
 class Kilo(Server):
-    """A Kilo session whose last answer used ``used`` tokens."""
+    """A Kilo session whose last answer used ``used`` tokens.
+
+    An abort makes the server refuse to store a message: for a time during a run, and for good
+    if nothing ran yet.
+    """
 
     def __init__(self, used: int = 60_000, **info: Any) -> None:
         self.ids = (f"m-{number:02}" for number in itertools.count())
         #: How many requests to store a message fail.
         self.failures = 0
+        self.working = self.aborting = self.broken = False
         super().__init__("kilo")
+        self.bridge._get_bounded = lambda path: self._request("GET", path)
+        self.bridge._abort_session = lambda **_options: self._abort()
         self.history.clear()
         self.answer()
         self.status("idle")
-        #: Whether a summary is refused, whether the owner stops the turn during one, and
-        #: where that begins which stays behind it.
+        #: Whether a summary is refused, when the owner stops the turn, and where that begins
+        #: which stays behind the summary.
         self.refusing = False
-        self.stops = False
+        self.stops: str | None = None
         self.kept_from: str | None = None
         self.summaries = 0
         tokens = {"input": used - 30, "output": 10, "cache": {"read": 15, "write": 5}}
         self.add("user", [{"type": "text", "text": "earlier"}])
         self.add("assistant", [], finish="stop", tokens=tokens, **info)
         self.add("assistant", [], error={"name": "MessageAbortedError"})
+        for message in self.history:
+            message["info"]["time"]["created"] -= 60_000
 
     def add(self, role: str, parts: list[dict[str, Any]], **info: Any) -> dict[str, Any]:
         message_id = next(self.ids)
         owned = {"messageID": message_id, "sessionID": "session-a"}
         parts = [{**part, "id": f"p-{message_id}-{at}", **owned} for at, part in enumerate(parts)]
-        message = {"info": {"id": message_id, "role": role, **info}, "parts": parts}
+        owned = {"id": message_id, "role": role, "time": {"created": time.time() * 1000}}
+        message = {"info": {**owned, **info}, "parts": parts}
         self.history.append(message)
         return message
 
     def _request(self, method: str, path: str, payload: Any = None, *, timeout: float = 30) -> Any:
         if method == "POST" and path.endswith("/message"):
-            if self.failures:
+            if self.failures or self.aborting or self.broken:
                 self.failures -= 1
                 raise BRIDGE["BridgeError"](f"POST {path} returned 500: an abort")
             return copy.deepcopy(self.add("user", payload["parts"]))
@@ -61,28 +73,54 @@ class Kilo(Server):
             return self._summarize()
         if method == "POST" and path.endswith("/prompt_async"):
             self.add("user", payload["parts"])
+        if method == "POST" and path.endswith("/abort"):
+            return self._abort()
         return super()._request(method, path, payload, timeout=timeout)
 
+    def _abort(self) -> None:
+        if self.working:
+            self.aborting = True
+        else:
+            self.broken = True
+
+    def stop(self) -> threading.Thread:
+        """The owner's Stop, which is at work until the server is idle."""
+        interrupt = {"id": "stop", "type": "interrupt", "turn_id": self.bridge._turn_id}
+        stopper = threading.Thread(target=self.bridge.command, args=(interrupt,), daemon=True)
+        stopper.start()
+        while not self.bridge._errors.stopped:
+            time.sleep(0.001)
+        return stopper
+
     def _summarize(self) -> bool:
+        if self.stops == "before the run":
+            self.stop()
+            time.sleep(0.05)
         self.summaries += 1
         part = {"type": "compaction", "auto": False}
         if self.kept_from is not None:
             part["tail_start_id"] = self.kept_from
         request = self.add("user", [part])
+        self.working = True
         self.status("busy")
         self.event("message.part.updated", part={**request["parts"][0], "sessionID": "session-a"})
         summary = self.add("assistant", [], summary=True, parentID=request["info"]["id"])["info"]
         self.message(summary["id"], summary=True)
         if self.stops:
-            self.bridge._errors.stopped = True
+            if self.stops == "during it":
+                self.stop()
+            while not self.aborting:
+                time.sleep(0.001)
             summary["error"] = {"name": "MessageAbortedError", "data": {"message": "Aborted"}}
             self.event("session.error", error=summary["error"])
+            self.working = self.aborting = False
         elif self.refusing:
             summary["error"] = REFUSAL
             self.event("session.error", error=REFUSAL)
         else:
             summary["finish"] = "stop"
             self.event("session.compacted")
+        self.working = False
         self.status("idle")
         return True
 
@@ -173,51 +211,93 @@ def test_the_agent_goes_on_with_a_message_it_had_begun(kept: bool) -> None:
     assert _COUNT(server.history, 2, 2) == {}
 
 
+_STOPS = ["before the run", "during it"]
+
+
+@pytest.mark.parametrize("stops", _STOPS)
 @pytest.mark.parametrize("failures", [0, 2])
-def test_a_message_stopped_during_the_summary_stays_in_the_chat(failures: int) -> None:
+def test_a_message_stopped_during_the_summary_stays_in_the_chat(stops: str, failures: int) -> None:
     server = Kilo()
     server.send()
-    server.stops, server.failures = True, failures
+    server.stops, server.failures = stops, failures
     server.work()
 
     assert server.asked == {}
     # The abort is an error of Kilo's; the host knows that the owner stopped the turn.
     assert server.outcome == "failed"
-    assert _texts(server.history[-1]) == ["hello"]
+    assert _COUNT(server.history, 2, 2) == {}
+    assert not server.broken
+
+
+@pytest.mark.parametrize("stops", _STOPS)
+def test_a_message_stopped_before_it_was_ever_sent_is_in_the_chat(monkeypatch, stops: str) -> None:
+    monkeypatch.setenv("KILO_GATEWAY_CONTEXT_WINDOW", "65536")
+    server = Kilo(90_000)
+    server.bridge.command({"id": "turn-b", "type": "turn", "prompt": "hello"})
+    server.stops = stops
+    server.work()
+
+    assert server.asked == {}
+    assert "prompt_lost" not in server.emitted[-1]
     assert _COUNT(server.history, 2, 2) == {}
 
 
 def test_a_message_stopped_while_it_is_taken_back_stays_in_the_chat() -> None:
     server = Kilo()
-    server.send()
+    prompt = server.send()
     server.bridge._errors.stopped = True
     server.work()
 
     assert (server.asked, server.summaries) == ({}, 0)
-    assert _texts(server.history[-1]) == ["hello"]
+    assert server.history[-1] == prompt
+
+
+def test_a_message_is_not_stored_twice_when_a_request_failed_late() -> None:
+    server = Kilo()
+    server.send()
+    server.stops = "during it"
+    stores = server.bridge.request
+
+    def fails_late(method: str, path: str, payload: Any = None, *, timeout: float = 30) -> Any:
+        answer = stores(method, path, payload, timeout=timeout)
+        if method == "POST" and path.endswith("/message"):
+            raise BRIDGE["BridgeError"](f"POST {path} failed: timed out")
+        return answer
+
+    server.bridge.request = fails_late
+    server.work()
+
+    assert _COUNT(server.history, 2, 2) == {}
 
 
 def test_a_message_that_cannot_be_put_back_is_reported_lost(monkeypatch) -> None:
     monkeypatch.setitem(BRIDGE_NAMES, "ERROR_STORE_LIMIT_S", 0)
     server = Kilo()
     server.send()
-    server.stops, server.failures = True, 9
+    server.stops, server.failures = "during it", 99
     server.work()
 
     assert server.emitted[-1]["prompt_lost"] is True
 
 
-def test_a_message_that_a_hung_server_does_not_hold_is_reported_lost(monkeypatch) -> None:
-    server = Kilo()
-    server.send()
+@pytest.mark.parametrize("failures", [0, 99])
+def test_a_message_is_put_back_before_the_server_is_ended(monkeypatch, failures: int) -> None:
+    """A summary that does not end at a Stop, or whose events are lost."""
+    monkeypatch.setitem(BRIDGE_NAMES, "ERROR_STORE_LIMIT_S", 0.01)
+    monkeypatch.setenv("KILO_GATEWAY_CONTEXT_WINDOW", "65536")
+    server = Kilo(90_000)
+    server.bridge.command({"id": "turn-b", "type": "turn", "prompt": "hello"})
+    ended: list[list[str]] = []
     monkeypatch.setattr(server.bridge, "stop", lambda: None, raising=False)
-    monkeypatch.setattr(server.bridge, "_stop_processes", lambda _found: None)
     monkeypatch.setattr(server.bridge, "_turn_processes", list)
-    monkeypatch.setattr(server.bridge, "_prompt_is_missing", lambda: True)
-    server.bridge._errors.taken_back = True
+    monkeypatch.setattr(
+        server.bridge, "_stop_processes", lambda _found: ended.append(_texts(server.history[-1]))
+    )
+    server.failures = failures
     server.bridge._give_up_locked("turn-b")
 
-    assert server.emitted[-1]["prompt_lost"] is True
+    assert ended == [[] if failures else ["hello"]]
+    assert server.emitted[-1].get("prompt_lost", False) is bool(failures)
 
 
 def _too_small(server: Kilo) -> str:

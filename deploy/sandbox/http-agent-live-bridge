@@ -1255,8 +1255,10 @@ class TurnErrors:
     piece_chars: int | None = None
     #: The prompt that the server was asked to go on with behind them.
     gone_on_with: str | None = None
-    #: Whether the prompt is out of the chat while Kilo summarizes what comes before it.
-    taken_back: bool = False
+    #: The request that sends the prompt, while the prompt is out of the chat and Kilo
+    #: summarizes what comes before it. ``storing`` is held to change either.
+    unsent: dict[str, Any] | None = None
+    storing: Any = field(default_factory=threading.Lock)
     #: Their ``session.compacted``, kept until all are made: the owner is told of one.
     compacted: dict[str, Any] | None = None
     #: When the provider began to fail without progress since, on the monotonic
@@ -1458,8 +1460,11 @@ class Bridge:
 
     def _run_started_locked(self) -> bool:
         """Whether an abort finds the turn's run, or something else that ends it."""
-        errors = self._errors
-        return self._turn_saw_busy or errors.piece_ended is not None or errors.aborted
+        errors, summary = self._errors, self._errors.piece_ended
+        if summary is not None and self.runtime == "kilo":
+            # The summary may be the server's first run, which an abort before it breaks.
+            return self._turn_saw_busy or summary.is_set() or errors.aborted
+        return self._turn_saw_busy or summary is not None or errors.aborted
 
     def _stop_once_running(self, turn_id: str, command_id: str) -> None:
         """Stop a turn whose prompt the server has taken and not started yet.
@@ -1467,6 +1472,7 @@ class Bridge:
         An abort before the run is lost in OpenCode, which then runs the prompt. In Kilo it
         can drop the run without a word, or never return.
         """
+        self._put_back(self._errors)
         deadline = time.monotonic() + RUN_START_LIMIT_S
         while time.monotonic() < deadline:
             with self._turn_lock:
@@ -1489,6 +1495,7 @@ class Bridge:
         timer.daemon = True
         timer.start()
         try:
+            self._put_back(errors)
             self._abort_session(timeout=30)
             self.emit({"bridge": "interrupt_accepted", "id": command_id})
             deadline = time.monotonic() + 30
@@ -1518,8 +1525,8 @@ class Bridge:
         self._log("the turn's run may still go on; ending the server")
         self._events_connected.clear()
         settled = {"bridge": "settled", "turn_id": turn_id, "status": status, "retire": True}
-        unseen = not self._turn_saw_busy or self._errors.taken_back
-        if unseen and self._prompt_is_missing():
+        stored = self._put_back(self._errors)
+        if not stored or (not self._turn_saw_busy and self._prompt_is_missing()):
             settled["prompt_lost"] = True
         self._stop_processes(self._turn_processes())
         self.stop()
@@ -1535,23 +1542,23 @@ class Bridge:
         Kilo stores the prompt of its first run only as the run starts. OpenCode stores a
         message at once and its parts a moment later, and a Fork counts none that has no parts.
         """
-        path = f"{self._session_path('message')}?limit={PROMPT_LOOKBACK}"
         deadline = time.monotonic() + PROMPT_STORE_LIMIT_S
         try:
-            while True:
-                messages = self._get_bounded(path)
-                if not isinstance(messages, list):
-                    raise TypeError(f"the answer is a {type(messages).__name__}")
-                users = [message for message in messages if message["info"]["role"] == "user"]
-                prompts = [message["info"] for message in users if _is_platform_user(message)]
-                if any(info["time"]["created"] >= self._admitted_ms for info in prompts):
-                    return False
+            while not self._prompt_is_stored():
                 if time.monotonic() >= deadline:
                     return True
                 time.sleep(0.05)
         except Exception as exc:
             self._log(f"the turn's prompt could not be looked up: {type(exc).__name__}: {exc}")
-            return False
+        return False
+
+    def _prompt_is_stored(self) -> bool:
+        messages = self._get_bounded(f"{self._session_path('message')}?limit={PROMPT_LOOKBACK}")
+        if not isinstance(messages, list):
+            raise TypeError(f"the answer is a {type(messages).__name__}")
+        users = [message for message in messages if message["info"]["role"] == "user"]
+        prompts = [message["info"] for message in users if _is_platform_user(message)]
+        return any(info["time"]["created"] >= self._admitted_ms for info in prompts)
 
     def _abort_session(self, *, timeout: float, stop_rest: bool = True) -> None:
         """POST the session-wide abort, and end what the turn left running.
@@ -1818,6 +1825,7 @@ class Bridge:
             # ``detail`` is the turn's error now.
             self._errors.overflow = None
             self._errors.aborted = True
+            self._put_back(self._errors)
             if self._errors.stopped and not self._turn_saw_busy:
                 # The run may not have started, and an abort would then be lost.
                 self._give_up_locked(turn_id)
@@ -2254,8 +2262,9 @@ class Bridge:
         self._compaction_open = False
         return body
 
-    def _delete(self, message: dict[str, Any]) -> None:
-        self.request("DELETE", self._session_path("message", message["info"]["id"]))
+    def _delete(self, message: dict[str, Any], *, timeout: float = 30) -> None:
+        path = self._session_path("message", message["info"]["id"])
+        self.request("DELETE", path, timeout=timeout)
 
     def _has_pieces(self) -> bool:
         """Whether the server has the plugin without which each piece is the whole again."""
@@ -2363,6 +2372,7 @@ class Bridge:
         repeats nothing, the next prompt is sent whole and those messages with it.
         """
         self._errors.piece_ended = threading.Event()
+        self._errors.unsent = body
         args = (turn_id, self._errors, body)
         threading.Thread(target=self._send_behind_summary, args=args, daemon=True).start()
 
@@ -2371,8 +2381,7 @@ class Bridge:
     ) -> None:
         first, summarized = body is not None, None
         try:
-            body = body or self._take_back_prompt()
-            errors.taken_back = body is not None
+            body = body or self._take_back_prompt(errors)
             self.emit({"bridge": "summarizing", "turn_id": turn_id})
             summarized = self._summarize_chat(errors)
             if summarized and body is None:
@@ -2385,45 +2394,51 @@ class Bridge:
             if self._turn_id == turn_id and self._errors is errors:
                 # If it could not be asked for, Kilo may still take the prompt as it is.
                 goes_on = summarized or (first and summarized is None)
-                self._end_summary_locked(turn_id, body if goes_on else None, body)
+                self._end_summary_locked(turn_id, body if goes_on else None)
                 if first and errors.unanswered:
                     self._start_context_read(turn_id, body["parts"][0]["text"], self._admitted_ms)
 
-    def _end_summary_locked(
-        self, turn_id: str, body: dict[str, Any] | None, unsent: dict[str, Any] | None
-    ) -> None:
+    def _end_summary_locked(self, turn_id: str, body: dict[str, Any] | None) -> None:
         """Send ``body``, or end the turn and leave the prompt in the chat."""
         errors = self._errors
         try:
             if body and not (errors.stopped or errors.aborted or self._turn_failed):
                 self.request("POST", self._session_path("prompt_async"), body)
-                errors.taken_back = False
+                errors.unsent = None
                 errors.unanswered = True
                 return
         except Exception as exc:
             self._log(f"compaction: {exc!r}")
-        if unsent and errors.taken_back:
-            errors.taken_back = not self._put_back({**unsent, "noReply": True})
+        self._put_back(errors)
         if not errors.stopped and not self._turn_failed:
             errors.overflow = errors.overflow or errors.refusal
             self._turn_failed = True
         self._turn_saw_busy = True
         self._settle_locked(turn_id)
 
-    def _put_back(self, body: dict[str, Any]) -> bool:
-        """Whether the prompt is in the chat again. Kilo may fail to store it during an abort."""
-        deadline = time.monotonic() + ERROR_STORE_LIMIT_S
-        while True:
-            try:
-                self.request("POST", self._session_path("message"), body)
-                return True
-            except BridgeError as exc:
-                self._log(f"compaction: {exc}")
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.1)
+    def _put_back(self, errors: TurnErrors) -> bool:
+        """Store the prompt if it is out of the chat; whether it is in the chat then.
 
-    def _take_back_prompt(self) -> dict[str, Any] | None:
+        For a turn that will not send it. This comes before an abort, which makes Kilo refuse
+        to store a message for a time, or for good if the server had not run anything yet.
+        """
+        deadline = time.monotonic() + ERROR_STORE_LIMIT_S
+        with errors.storing:
+            while errors.unsent is not None:
+                try:
+                    # A request that failed may have stored it.
+                    if not self._prompt_is_stored():
+                        body = {**errors.unsent, "noReply": True}
+                        self.request("POST", self._session_path("message"), body, timeout=5)
+                    errors.unsent = None
+                except Exception as exc:
+                    self._log(f"compaction: {exc!r}")
+                    if time.monotonic() >= deadline:
+                        return False
+                    time.sleep(0.1)
+        return True
+
+    def _take_back_prompt(self, errors: TurnErrors) -> dict[str, Any] | None:
         """The request that sends the refused prompt again, which is no longer in the chat.
 
         None if the agent has begun to work on it: then it stays, and so do the steps. So
@@ -2438,9 +2453,16 @@ class Bridge:
             return None
         if not _asked(rows[:at]):
             raise BridgeError("nothing comes before the prompt that does not fit")
-        for message in reversed(rows[at:]):
+        for message in reversed(rows[at + 1 :]):
             self._delete(message)
-        return self._run_body(parts)
+        body = self._run_body(parts)
+        with errors.storing:
+            if errors.stopped or errors.aborted:
+                return None
+            errors.unsent = body
+            # A Stop waits for this.
+            self._delete(rows[at], timeout=5)
+        return body
 
     def _go_on_working(self) -> list[dict[str, Any]]:
         """What has the agent go on: also the owner's words, where only the summary has them."""
@@ -2870,7 +2892,7 @@ class Bridge:
             )
         status = "failed" if self._turn_failed else "completed"
         settled: dict[str, Any] = {"bridge": "settled", "turn_id": turn_id, "status": status}
-        if self._errors.taken_back:
+        if self._errors.unsent is not None:
             settled["prompt_lost"] = True
         cut_short = self._errors.stopped or self._errors.aborted
         if self.runtime == "kilo" and cut_short and not self._server_answered:
