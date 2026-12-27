@@ -52,6 +52,7 @@ from cloud_agent_host.runtimes.claude.background import (
 )
 from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
+from cloud_agent_host.shortened_record import SHORTENED
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -588,6 +589,11 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             or not isinstance(request, dict)
             or request.get("subtype") != "can_use_tool"
         ):
+            return
+        if record.get(SHORTENED):
+            # An approval sends the input back, which is no longer whole.
+            message = "The request is too large. Ask the user in chat instead."
+            self._reply_permission(native_id, {"behavior": "deny", "message": message})
             return
         original = request.get("input")
         tool_name = request.get("tool_name")
@@ -1200,6 +1206,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             assert self._context.spawn_live is not None
             self._process = self._context.spawn_live(argv, {**self._context.base_env, **extra_env})
             self._input_writer = NativeProcessInput(self._process.write_line, self._process.kill)
+            self._process.shorten_line = self.runtime.shorten_line
             self._lines = self._process.lines()
             self._model = model
             self._reasoning_effort = reasoning_effort

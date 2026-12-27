@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
     from cloud_agent_host.container.sandbox import SandboxProcess
+    from cloud_agent_host.shortened_record import ShortenedRecord
 
 
 class DialectRuntime(Protocol):
@@ -108,7 +109,7 @@ class ResidentLiveRuntime(DialectRuntime, Protocol):
         """Build the argv and environment a resident live process starts with."""
         ...
 
-    def shorten_line(self, start: str) -> str | None:
+    def shorten_line(self, start: str) -> str | ShortenedRecord | None:
         """See :meth:`AgentRuntime.shorten_line`."""
         ...
 

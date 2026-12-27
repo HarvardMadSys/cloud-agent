@@ -14,6 +14,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Generic, TypeVar
 
 from cloud_agent_host.driver_errors import DriverError
+from cloud_agent_host.shortened_record import ShortenedRecord
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
@@ -55,20 +56,37 @@ def text_chunks(pipe: IO[str]) -> Iterator[str]:
         yield final
 
 
+class _StandIn:
+    """A line past the limit, whose own text is read and not kept."""
+
+    def __init__(self, line: str | ShortenedRecord, read: list[str]) -> None:
+        self._line = line
+        for piece in read:
+            self.feed(piece)
+
+    def feed(self, piece: str) -> None:
+        if isinstance(self._line, ShortenedRecord):
+            self._line.feed(piece)
+
+    def line(self) -> str:
+        line = self._line
+        return (line.finish() if isinstance(line, ShortenedRecord) else line) + "\n"
+
+
 def protocol_lines(
     chunks: Iterator[str],
     *,
     max_bytes: int = MAX_PROTOCOL_LINE_BYTES,
-    shorten: Callable[[str], str | None] | None = None,
+    shorten: Callable[[str], str | ShortenedRecord | None] | None = None,
 ) -> Iterator[str]:
     """Preserve line framing while refusing an oversized native CLI record.
 
-    ``shorten`` is given the start of such a record, and returns the line that stands in for it
-    or ``None`` to refuse it. The rest of a record that it shortens is read and not kept.
+    ``shorten`` is given the start of such a record. It returns the line that stands in for
+    it, a :class:`ShortenedRecord` to read the whole of it, or ``None`` to refuse it.
     """
     pending: list[str] = []
     pending_bytes = 0
-    shortened: str | None = None
+    stand_in: _StandIn | None = None
     for chunk in chunks:
         # NDJSON is LF-framed; Unicode line separators, VT and FF can occur in JSON strings.
         pieces = chunk.split("\n")
@@ -76,10 +94,11 @@ def protocol_lines(
             terminated = index < len(pieces) - 1
             if terminated:
                 piece += "\n"
-            if shortened is not None:
+            if stand_in is not None:
+                stand_in.feed(piece)
                 if terminated:
-                    yield shortened + "\n"
-                    shortened = None
+                    yield stand_in.line()
+                    stand_in = None
                 continue
             if not piece:
                 continue
@@ -89,11 +108,12 @@ def protocol_lines(
                 shortened = None if shorten is None else shorten(start)
                 if shortened is None:
                     raise SandboxError("sandbox output record exceeds the byte limit")
+                stand_in = _StandIn(shortened, [*pending, piece])
                 pending = []
                 pending_bytes = 0
                 if terminated:
-                    yield shortened + "\n"
-                    shortened = None
+                    yield stand_in.line()
+                    stand_in = None
                 continue
             pending.append(piece)
             if terminated:

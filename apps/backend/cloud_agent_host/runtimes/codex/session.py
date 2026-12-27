@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
@@ -55,6 +55,7 @@ from cloud_agent_host.runtimes.codex.app_server import (
 )
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
+from cloud_agent_host.shortened_record import SHORTENED, shortened_payload
 from cloud_agent_host.stream_deltas import StreamDelta
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -762,7 +763,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             item_type=str(item.get("type") or ""),
             owner=self._thread_owner(params),
         )
-        return self._notification_event(note, turn) or _raw_row(value, line, note.owner)
+        event = self._notification_event(note, turn) or _raw_row(value, line, note.owner)
+        if value.get(SHORTENED) and event.event_type != LINE:
+            return replace(event, payload=shortened_payload(event.payload))
+        return event
 
     def _note_spawned_threads(
         self, item: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]
