@@ -1,4 +1,4 @@
-"""The settings loop goes on after its database's machine vanished and another took over."""
+"""What waits for a database whose machine vanished, or whose connection was lost, goes on."""
 
 from __future__ import annotations
 
@@ -107,3 +107,44 @@ async def test_a_saved_setting_arrives_although_the_database_went_silent(
         pool.terminate()
         settings.reset_settings()
         await direct.close()
+
+
+@pytest.mark.parametrize("lost_by", ["the server", "the pool"])
+async def test_a_large_write_ends_when_its_connection_is_lost(lost_by: str) -> None:
+    """The server reads nothing while the first row waits for a lock, so the write waits as well."""
+    config = db_config()
+    where = f"{config['host']}:{config['port']}/{config['database']}"
+    pool = await create_database_pool(f"postgresql://{config['user']}:{config['password']}@{where}")
+    direct = await asyncpg.connect(**config)
+    await direct.execute("DROP TABLE IF EXISTS lost_write")
+    await direct.execute("CREATE TABLE lost_write (id int PRIMARY KEY, body bytea)")
+    lock = direct.transaction()
+    await lock.start()
+    await direct.execute("INSERT INTO lost_write VALUES (0, '')")
+    writer = await pool.acquire()
+    server_pid = writer.get_server_pid()
+
+    async def write() -> None:
+        async with writer.transaction():
+            rows = [(number, b"x" * 200_000) for number in range(200)]
+            await writer.executemany("INSERT INTO lost_write VALUES ($1, $2)", rows)
+
+    writing = asyncio.create_task(write())
+    try:
+        done, _ = await asyncio.wait({writing}, timeout=1)
+        assert not done
+        if lost_by == "the server":
+            assert await pool.fetchval("SELECT pg_terminate_backend($1)", server_pid)
+        else:
+            writer.terminate()
+        done, _ = await asyncio.wait({writing}, timeout=10)
+        assert done, "the write still waits on a connection that is gone"
+        assert writing.exception() is not None
+        await pool.release(writer)
+        assert await pool.fetchval("SELECT 1") == 1
+    finally:
+        writing.cancel()
+        await lock.rollback()
+        await direct.execute("DROP TABLE lost_write")
+        await direct.close()
+        pool.terminate()

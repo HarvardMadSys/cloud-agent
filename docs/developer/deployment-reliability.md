@@ -275,8 +275,10 @@ virtual machine was paused, does not count.
 One read of the settings ends after 30 seconds and one step of the reaper after
 60, so a slow database can delay these loops and not stop them. When the
 database machine disappears without closing its connections, the API process and
-the relays drop each connection after about a minute without an answer and open
-a new one.
+the relays replace a quiet connection after about a minute without an answer,
+and the one of a pass that ran out of time within 10 seconds. A statement that
+never reached the database, in work without a time limit, waits until the kernel
+gives up, on Linux up to about 15 minutes.
 
 ## Metrics
 

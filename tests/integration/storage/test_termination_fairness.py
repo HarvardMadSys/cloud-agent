@@ -143,3 +143,16 @@ async def test_a_hung_host_does_not_hold_up_the_accounts_other_hosts(storage, ho
         assert await terminate_owner_access(storage, account_id, generation) is False
     assert hosts.cleaned == [f"{account_id}@healthy"]
     assert await storage.local_accounts.open_terminations(limit=10) == [(account_id, generation)]
+
+
+async def test_hosts_that_stay_away_use_up_no_pass(storage, hosts, monkeypatch):
+    """Each pass ends by itself, so it counts as a success, and leaves nobody out for good."""
+    monkeypatch.setattr(owner_termination, "ACCOUNTS_START_FOR_S", 0.3)
+    monkeypatch.setattr(owner_termination, "ACCOUNT_DEADLINE_S", 0.2)
+    hung = [await _revoked(storage, hosts, f"hung-{n}", "hung-host") for n in range(5)]
+    later, _generation = await _revoked(storage, hosts, "later", "healthy")
+    for _ in range(3):
+        async with asyncio.timeout(5):
+            await enforce_ended_access(storage)
+    assert hosts.cleaned == [f"{later}@healthy"]
+    assert sorted(await storage.local_accounts.open_terminations(limit=10)) == sorted(hung)

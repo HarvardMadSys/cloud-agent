@@ -28,6 +28,9 @@ _META = (
 
 # With a LEFT JOIN to the uploads, a live attempt always yields a row, so authorization and
 # bytes come from one statement and a stale worker cannot race between two.
+#: Uploads one statement purges, each with its content, so that many of them do not make it long.
+_PURGE_BATCH = 100
+
 _WORKER_FENCE = """
     FROM agent_jobs j
     JOIN agent_attempts a ON a.id = j.current_attempt_id AND a.job_id = j.id
@@ -190,10 +193,20 @@ class PostgresAttachmentRepository(AttachmentRepository):
 
     @override
     async def purge_stale_staged(self, *, older_than_hours: int) -> int:
-        async with self._pool.acquire() as conn:
-            result = await conn.execute(
-                "DELETE FROM agent_job_attachments WHERE job_id IS NULL "
-                "AND pending_message_id IS NULL "
-                f"AND created_at < NOW() - INTERVAL '{int(older_than_hours)} hours'",
-            )
-        return int(result.rsplit(" ", 1)[-1] or 0)
+        stale = (
+            "job_id IS NULL AND pending_message_id IS NULL "
+            f"AND created_at < NOW() - INTERVAL '{int(older_than_hours)} hours'"
+        )
+        purged = 0
+        while True:
+            async with self._pool.acquire() as conn:
+                result = await conn.execute(
+                    # Both times: a turn may take an upload while this waits for its row.
+                    f"DELETE FROM agent_job_attachments WHERE {stale} AND id = ANY(ARRAY("
+                    f"SELECT id FROM agent_job_attachments WHERE {stale} LIMIT $1))",
+                    _PURGE_BATCH,
+                )
+            deleted = int(result.rsplit(" ", 1)[-1] or 0)
+            purged += deleted
+            if deleted < _PURGE_BATCH:
+                return purged

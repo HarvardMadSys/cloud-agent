@@ -19,9 +19,9 @@ async def test_the_kernel_watches_every_pooled_connection() -> None:
         (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE): 30,
         (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL): 10,
         (socket.IPPROTO_TCP, socket.TCP_KEEPCNT): 3,
-        # In milliseconds. Probes are sent on an idle connection alone; this covers a statement
-        # that was sent and never acknowledged.
-        (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT): 60_000,
+        # A limit here would end a healthy connection too, whose server reads nothing while a
+        # large write waits for a lock.
+        (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT): 0,
     }
     async with FakePostgres() as server:
         pool = await create_database_pool(server.dsn)

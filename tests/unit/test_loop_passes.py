@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.application.owner_termination import ENFORCEMENT_INTERVAL_S
+from cloud_agent.application.owner_termination import (
+    ENFORCEMENT_DEADLINE_S,
+    ENFORCEMENT_INTERVAL_S,
+)
 from cloud_agent.bootstrap.background_loops import BackgroundLoops, RunningTime
 from cloud_agent.bootstrap.readiness import (
     BACKGROUND_LOOPS,
@@ -224,8 +227,7 @@ async def test_a_slow_database_leaves_it_ready(
     [
         ("reaper_task", attempts.REAP_INTERVAL_S + 5 * attempts.REAP_PASS_DEADLINE_S),
         ("settings_task", 5.0 + settings.SETTINGS_READ_DEADLINE_S),
-        # Its pass is given as long as its interval.
-        ("account_access_task", 2 * ENFORCEMENT_INTERVAL_S),
+        ("account_access_task", ENFORCEMENT_INTERVAL_S + ENFORCEMENT_DEADLINE_S),
     ],
 )
 def test_every_limit_is_well_beyond_the_longest_round_that_succeeds(
@@ -402,7 +404,7 @@ async def test_a_loop_with_a_clock_of_its_own_reports_a_pass_that_succeeded_and_
 async def test_the_deletion_loop_succeeds_only_when_its_three_parts_do(
     failing: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def delete(_store: Any, *, packing: bool) -> bool:
+    async def delete(_store: Any, *, packing: bool, claimed: object) -> bool:
         if failing == ("packing" if packing else "deleting"):
             await _broken()
         return False
@@ -421,6 +423,45 @@ async def test_the_deletion_loop_succeeds_only_when_its_three_parts_do(
     )
     # The first sweep can end before a deletion was tried at all.
     assert successes > 1 if failing == "nothing" else successes <= 1
+
+
+async def test_a_deletion_that_takes_hours_after_an_error_is_no_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The error was the last look's. This one found work, so the queue answers again."""
+    looks = 0
+
+    async def claim(*, packing: bool, **_kwargs: Any) -> dict[str, Any] | None:
+        nonlocal looks
+        if not packing:
+            return None
+        looks += 1
+        if looks == 1:
+            await _broken()
+        return {"stage": "queued"}
+
+    async def pack_and_send(_attempt: Any) -> None:
+        await _hangs()
+
+    attempt = SimpleNamespace(stage="queued", discarding=False, reach=lambda _stage: _works())
+    monkeypatch.setattr(sandbox_deletion._Attempt, "claimed", lambda *_a, **_k: attempt)
+    monkeypatch.setattr(sandbox_deletion, "_archive_and_delete", pack_and_send)
+    monkeypatch.setattr(sandbox_deletion, "_record_failure", lambda *_args: _works())
+    monkeypatch.setattr(
+        sandbox_deletion, "retire_deleted_session_sandboxes", lambda _store: _works()
+    )
+    sandbox = SimpleNamespace(
+        claim_due_admin_sandbox_deletion=claim,
+        recover_reclaimed_admin_sandbox_discard=lambda **_kwargs: _works(),
+    )
+    store: Any = SimpleNamespace(sandbox=sandbox)
+    successes = await _successes(
+        lambda: sandbox_deletion.coordinate_sandbox_deletions(
+            store, interval_seconds=0.001, deleted_sessions_interval_seconds=0.001
+        )
+    )
+    assert looks == 2
+    assert successes > 3
 
 
 async def test_the_listener_succeeds_each_time_its_server_answers(
