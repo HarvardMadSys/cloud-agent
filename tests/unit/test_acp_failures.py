@@ -124,13 +124,18 @@ def test_a_refused_grok_session_names_the_reason(tmp_path) -> None:
         ),
         # A page from a server before the vendor's own.
         (
-            "Error 502, Message: <html><head><title>Try later</title></head>\n<body>\n"
+            "Error 502, Message: <html><head><style>\nbody{margin:0}\n</style>\n"
+            "<title>Try later</title></head>\n<body>\n"
             "<h1>Bad Gateway</h1></body></html>, Status: 502 Bad Gateway, Details: []\n",
             "Try later (502 Bad Gateway)",
         ),
         (
-            "Error 502, Message: <html>\r\n<h1>502 Bad Gateway</h1></html>, "
+            "Error 502, Message: <html>\r\n<h1>Oops</h1></html>, "
             "Status: 502 Bad Gateway, Details: []\n",
+            "502 Bad Gateway",
+        ),
+        (
+            'Error 502, Message: {\n  "detail": "x"\n}, Status: 502 Bad Gateway, Details: []\n',
             "502 Bad Gateway",
         ),
         (

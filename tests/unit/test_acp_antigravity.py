@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from tests.unit.test_acp_session import _AcpProcess, _answer, _initialized, _text
+from tests.unit.test_acp_session import (
+    _AcpProcess,
+    _answer,
+    _initialized,
+    _text,
+    _unasked,
+    _update,
+)
 
 from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
@@ -140,7 +147,8 @@ def test_a_resumed_session_is_given_the_rules_again(tmp_path) -> None:
 
     session.start_turn(TurnInput(prompt="go on", model=_MODEL)).wait()
 
-    assert process.methods() == ["initialize", "session/resume", "session/prompt"]
+    methods = ["initialize", "session/resume", "session/cancel", "session/prompt"]
+    assert process.methods() == methods
     resumed = process.sent[1]["params"]
     assert resumed == {
         "cwd": "/workspace",
@@ -149,6 +157,26 @@ def test_a_resumed_session_is_given_the_rules_again(tmp_path) -> None:
         "sessionId": "sess-prev",
     }
     assert _prompts(process) == [[_text("go on")]]
+
+
+def test_what_antigravity_starts_as_it_resumes_is_not_the_answer(tmp_path) -> None:
+    """It takes up a command that the end of its last process cut off (1.5.25)."""
+
+    def says(text: str) -> dict:
+        return _update("agent_message_chunk", "sess-prev", content=_text(text))
+
+    process = _AcpProcess(
+        _initialized(**_CAPABILITIES),
+        _answer("session-resume-2", {"models": _models(_MODEL)}),
+        _unasked(says("I start it again.")),
+        says("The answer."),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path, resume="sess-prev")
+
+    turn = session.start_turn(TurnInput(prompt="go on", model=_MODEL))
+
+    assert turn.wait().final_output == "The answer."
 
 
 def test_the_turns_model_is_selected_in_the_session(tmp_path) -> None:
@@ -464,6 +492,7 @@ def test_a_resumed_session_keeps_its_level_and_takes_another(tmp_path) -> None:
         "initialize",
         "session/resume",
         "session/set_config_option",
+        "session/cancel",
         "session/prompt",
     ]
     assert process.sent[2]["params"] == {

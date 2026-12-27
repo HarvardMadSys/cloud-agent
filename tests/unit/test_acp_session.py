@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+import threading
+import time
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -17,7 +19,7 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes.acp.session import CLIENT_CAPABILITIES, AcpSession
+from cloud_agent_host.runtimes.acp.session import CANCEL_READ, CLIENT_CAPABILITIES, AcpSession
 from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.events import (
     ERROR,
@@ -38,30 +40,87 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.subscription_models import MODELS_LISTED
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 _HOME = "/home/agent-member-1/.grok-members/home"
 _RULES = "Work in /workspace. Never push to main."
 _MODEL = "grok-4.6"
 
 
-class _AcpProcess:
-    """Grok Build's stdio: its scripted lines out, every message it is sent kept."""
+class _Unasked(str):
+    """A line the agent writes without waiting for the owner's next prompt."""
 
-    def __init__(self, *feed: dict[str, Any]) -> None:
-        self.feed = [json.dumps(line) for line in feed]
+
+def _unasked(line: dict[str, Any]) -> _Unasked:
+    return _Unasked(json.dumps(line))
+
+
+class _AcpProcess:
+    """Grok Build's stdio: its scripted lines out, every message it is sent kept.
+
+    What follows the handshake or the answer to a prompt waits for the next prompt, unless it is
+    ``_unasked``.
+    """
+
+    def __init__(self, *feed: dict[str, Any] | _Unasked) -> None:
+        self.feed = [line if isinstance(line, str) else json.dumps(line) for line in feed]
         self.sent: list[dict[str, Any]] = []
+        self.killed = threading.Event()
 
     def write_line(self, text: str) -> None:
-        self.sent.append(json.loads(text))
+        message = json.loads(text)
+        self.sent.append(message)
+        if message.get("method") == CANCEL_READ:
+            self.answer_unknown(message)
+
+    def answer_unknown(self, request: dict[str, Any]) -> None:
+        """As the agents do at once: no such method."""
+        error = {"code": -32601, "message": "Method not found"}
+        self.feed.insert(0, _unasked(_answer(request["id"], error=error)))
 
     def lines(self):
+        answered = 0
         while self.feed:
-            yield self.feed.pop(0)
+            if not answered and not any(map(self._answers_handshake, self.feed)):
+                answered = 1
+            while not isinstance(self.feed[0], _Unasked) and self._prompts() < answered:
+                if self.killed.wait(0.002):
+                    return
+            line = self.feed.pop(0)
+            value = self._value(line)
+            if "method" not in value and str(value.get("id")).startswith("prompt-"):
+                answered = self._prompts() + 1
+            yield line
+
+    @staticmethod
+    def _value(line: str) -> dict[str, Any]:
+        """A line's message; one nested too deep to read is no answer."""
+        try:
+            return json.loads(line)
+        except RecursionError:
+            return {"method": None}
+
+    @classmethod
+    def _answers_handshake(cls, line: str) -> bool:
+        value = cls._value(line)
+        return "method" not in value and not str(value.get("id")).startswith("prompt-")
+
+    def _prompts(self) -> int:
+        return self.methods().count("session/prompt")
+
+    def wait_until(self, done: Callable[[], object]) -> None:
+        """Wait for what the session does by itself between two turns."""
+        deadline = time.monotonic() + 5
+        while not done():
+            assert time.monotonic() < deadline
+            time.sleep(0.002)
 
     def close_stdin(self) -> None:
         pass
 
     def kill(self) -> None:
-        pass
+        self.killed.set()
 
     def poll(self) -> int | None:
         return None
@@ -76,7 +135,9 @@ class _AcpProcess:
         return []
 
     def methods(self) -> list[str]:
-        return [message["method"] for message in self.sent if "method" in message]
+        """What it was asked, without the question whether it has read a cancel."""
+        methods = [message["method"] for message in self.sent if "method" in message]
+        return [method for method in methods if method != CANCEL_READ]
 
     def answers(self) -> dict[Any, dict[str, Any]]:
         """What the session answered the agent's own requests, by their ids."""
