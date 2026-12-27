@@ -616,6 +616,8 @@ test('action rows keep a common inset and open from trigger arrows', async ({ pa
 
 /** Where each row's words start: the end of its 16px icon slot and the gap. */
 async function labelEdges(rows: import('@playwright/test').Locator) {
+  // `evaluateAll` waits for nothing, and a panel opens a moment after the click.
+  await expect(rows.first()).toBeVisible();
   return rows.evaluateAll((elements) =>
     elements.map((element) => {
       const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, (node) =>
