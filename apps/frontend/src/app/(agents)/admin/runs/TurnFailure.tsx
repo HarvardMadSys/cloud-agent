@@ -17,6 +17,9 @@ const REASONS: Record<AdminRunFailureReason, string> = {
   sandbox_failed: 'The sandbox failed while the turn ran.',
   sandbox_not_prepared:
     'The sandbox could not be prepared, so the agent never received the message. The server’s log has the cause, as “run failed”.',
+  sandbox_processes_full:
+    'The sandbox was at its limit of processes and threads, so the agent never received the message.',
+  sandbox_disk_full: 'The sandbox was at its disk limit, so the agent never received the message.',
   agent_not_started:
     'The agent could not be started in the sandbox, so it never received the message. The server’s log has the cause, as “run failed”.',
   agent_missing: 'The agent is not installed on the server that ran the turn.',

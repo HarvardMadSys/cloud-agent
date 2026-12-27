@@ -2083,6 +2083,8 @@
               "sign_in_required",
               "sandbox_failed",
               "sandbox_not_prepared",
+              "sandbox_processes_full",
+              "sandbox_disk_full",
               "agent_not_started",
               "agent_missing",
               "dispatch_failed",

@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import time
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MemberProcessReceiptMissing,
 )
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
+from cloud_agent_host.container.process_headroom import ProcessHeadroom, refused_a_process
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
     ContainerBackend,
@@ -116,6 +118,7 @@ class MemberExecMixin(GuestRootExec):
     """Run bounded execs as a chat's members and fence their processes."""
 
     backend: ContainerBackend
+    _process_headroom: ProcessHeadroom
 
     def build_exec_command(
         self,
@@ -643,6 +646,7 @@ class MemberExecMixin(GuestRootExec):
         observer: StageObserver | None = None,
         expected_container_id: str | None = None,
         max_stdout_bytes: int = EXEC_CAPTURE_LIMIT_BYTES,
+        headroom: bool = True,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one bounded command and capture its bytes.
 
@@ -653,6 +657,9 @@ class MemberExecMixin(GuestRootExec):
 
         ``expected_container_id`` fences the exec on that exact container, inspected first;
         otherwise a proven container is entered by id (:meth:`ExactContainer.exec_target`).
+
+        A command that a full sandbox refused runs again with room of its own
+        (:mod:`.process_headroom`), unless ``headroom`` is false.
         """
         current, proven = self.exact.exec_target(spec, expected_container_id)
         # Attaching and immediately closing an empty stdin can wedge the Kata shim; without an
@@ -670,17 +677,22 @@ class MemberExecMixin(GuestRootExec):
             user_gid=user_gid,
             container_id=current.container_id,
         )
+        capture = partial(
+            capture_bounded,
+            command,
+            env=self.exec_client_env(env),
+            input=input_bytes,
+            stdin=stdin,
+            timeout=timeout_s,
+            max_stdout_bytes=max_stdout_bytes,
+            max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
+        )
         try:
             with substage(observer, "exec"):
-                result = capture_bounded(
-                    command,
-                    env=self.exec_client_env(env),
-                    input=input_bytes,
-                    stdin=stdin,
-                    timeout=timeout_s,
-                    max_stdout_bytes=max_stdout_bytes,
-                    max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
-                )
+                result = capture()
+                # Docker may have read some of ``stdin`` already.
+                if headroom and stdin is None and refused_a_process(result):
+                    result = self._process_headroom.run_again(current.container_id, capture)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
         return self.exact.checked_exec(spec, proven, result)
@@ -791,38 +803,40 @@ _AWAIT_LAUNCH_SCRIPT = (
 )
 #: The member reaper's exit when no process receipt appeared in its wait.
 _REAPER_NO_RECEIPT = 125
-#: Wait for one PID/start receipt, verify it, and kill its process group.
+#: Wait for one PID/start receipt, verify it, and kill its process group. Once there is a receipt,
+#: only builtins run until the group has ended: in a sandbox at its limit of processes the shell can
+#: start none. So the waits for the group read the clock and do not sleep.
 _MEMBER_REAPER_SCRIPT = (
     'set -eu; expected_uid="$1"; pidfile="$2"; '
+    # In hundredths of a second.
+    'read_clock() { read -r clock rest < /proc/uptime; clock="${clock%.*}${clock#*.}"; }; '
     # kill -0 sees zombies too, and a delayed reap is not a surviving command, so look at each
     # process's state.
     'group_alive() { kill -0 "-$pid" 2>/dev/null || return 1; '
     "for task in /proc/[0-9]*/stat; do "
-    'read -r raw < "$task" 2>/dev/null || continue; '
+    '{ read -r raw < "$task"; } 2>/dev/null || continue; '
     'set -- ${raw##*) }; [ "${3:-}" = "$pid" ] || continue; '
     'case "${1:-}" in Z|X) continue;; esac; return 0; '
     "done; return 1; }; "
-    'attempt=0; ready=0; pid=""; started=""; '
+    'ends_within() { read_clock; until="$((clock + $1))"; '
+    'while group_alive; do read_clock; [ "$clock" -lt "$until" ] || return 1; done; }; '
+    "attempt=0; ready=0; "
     'while [ "$attempt" -lt 40 ]; do '
-    'receipt=$(cat -- "$pidfile" 2>/dev/null || :); set -- $receipt; '
-    'if [ "$#" -eq 2 ]; then pid="$1"; started="$2"; '
+    'pid=""; started=""; { read -r pid started < "$pidfile"; } 2>/dev/null || :; '
     'case "$pid" in ""|*[!0-9]*) ;; *) case "$started" in '
-    '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; fi; '
+    '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; '
     "attempt=$((attempt + 1)); sleep 0.05; done; "
     f'[ "$ready" = 1 ] || exit {_REAPER_NO_RECEIPT}; '
-    '[ "$(stat -c %u "/proc/$pid" 2>/dev/null || :)" = "$expected_uid" ] '
-    '|| { rm -f -- "$pidfile"; exit 0; }; '
-    'fields=$(sed "s/^[^)]*) //" "/proc/$pid/stat" 2>/dev/null || :); '
-    "set -- $fields; current_pgid=${3:-}; current_started=${20:-}; "
+    'owner=""; { while read -r key real owner rest; do [ "$key" != Uid: ] || break; owner=""; '
+    'done < "/proc/$pid/status"; } 2>/dev/null || :; '
+    '[ "$owner" = "$expected_uid" ] || exec rm -f -- "$pidfile"; '
+    'raw=""; { read -r raw < "/proc/$pid/stat"; } 2>/dev/null || :; '
+    "set -- ${raw##*) }; current_pgid=${3:-}; current_started=${20:-}; "
     '[ "$current_pgid" = "$pid" ] && [ "$current_started" = "$started" ] '
     '|| { rm -f -- "$pidfile"; exit 126; }; '
-    'kill -TERM "-$pid" 2>/dev/null || :; attempt=0; '
-    "while group_alive; do attempt=$((attempt + 1)); "
-    '[ "$attempt" -lt 40 ] || { kill -KILL "-$pid" 2>/dev/null || :; '
-    "attempt=0; while group_alive; do "
-    'attempt=$((attempt + 1)); [ "$attempt" -lt 100 ] || exit 124; '
-    "sleep 0.05; done; break; }; "
-    'sleep 0.05; done; rm -f -- "$pidfile"'
+    'kill -TERM "-$pid" 2>/dev/null || :; '
+    'ends_within 200 || { kill -KILL "-$pid" 2>/dev/null || :; ends_within 500 || exit 124; }; '
+    'exec rm -f -- "$pidfile"'
 )
 
 #: How long a killed command whose receipt is gone may take to finish exiting.

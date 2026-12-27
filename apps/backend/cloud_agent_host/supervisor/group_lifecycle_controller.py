@@ -15,7 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn
 
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive.archive_failure_diagnostics import (
@@ -80,7 +80,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
-StopReason = Literal["idle", "orphaned_attempt", "lost", "unguarded"]
+StopReason = Literal["idle", "full", "orphaned_attempt", "lost", "unguarded"]
+#: What each reason for a stop has to be admitted as; any other is a plain stop.
+_STOP_OPERATIONS: Final[dict[StopReason, Operation]] = {
+    "idle": Operation.IDLE_STOP,
+    "full": Operation.FULL_STOP,
+}
 #: How many running groups a shutdown stops at once. Each stop waits on Docker, not on uploads.
 MAX_SHUTDOWN_STOPS = 8
 #: A shutdown's stop that failed within this was refused. One that failed later ran into the
@@ -657,7 +662,7 @@ class GroupLifecycleController:
                 raise SessionLeaseLost(
                     "shared sandbox member activation changed after stop request"
                 )
-            group.lifecycle.admit(Operation.IDLE_STOP if reason == "idle" else Operation.STOP)
+            group.lifecycle.admit(_STOP_OPERATIONS.get(reason, Operation.STOP))
             if (
                 reason == "idle"
                 and require_expired_deadline
