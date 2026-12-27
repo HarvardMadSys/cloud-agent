@@ -163,6 +163,19 @@ async def test_an_http_error_to_a_call_ends_the_session_only_if_it_may_be_lost(
     await built.aclose()
 
 
+async def test_an_answered_error_between_two_failures_keeps_the_session(monkeypatch):
+    server = SessionServer()
+    built, session = await _open(monkeypatch, server)
+    await _call_answered(built, server, 503)
+    server.on_call = lambda body: _reply(body, error={"code": -32602, "message": "bad argument"})
+    with pytest.raises(HostError, match="bad argument"):
+        await built.call_tool(session, name="t")
+    await _call_answered(built, server, 503)
+    await _call_answered(built, server, None)
+    assert server.ran == ["s1"] * 4
+    await built.aclose()
+
+
 async def test_calls_that_fail_together_leave_the_session(monkeypatch):
     server = SessionServer()
     built, session = await _open(monkeypatch, server)

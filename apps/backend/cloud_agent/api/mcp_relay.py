@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from cloud_agent.api._mcp_relay_callers import (
     authorize_fence,
     host_catalogue,
+    read_again,
     recheck_authorized,
     recheck_fence,
     refresh_catalogue_entry,
@@ -42,7 +43,7 @@ from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol, sandbox_tools
 from cloud_agent.mcp.authorization import decide
-from cloud_agent.mcp.host import HostError, SessionKey
+from cloud_agent.mcp.host import ConnectionChanged, HostError, SessionKey
 from cloud_agent.mcp.jsonrpc import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -260,10 +261,15 @@ async def _send_upstream[T](
     """
 
     async def sent(caller: Authorized) -> T:
-        session = await _host_session(caller)
-        await recheck_authorized(caller, store)
-        if not session.reusable:
-            # Another call's failure ended it since, and nothing of this one has been sent.
+        try:
+            session = await _host_session(caller)
+            await recheck_authorized(caller, store)
+        except ConnectionChanged:
+            session = None
+        if session is None or not session.reusable:
+            # Another call's failure or a change of the connection ended it since, and nothing of
+            # this one has been sent. The address and the secret may be old by now.
+            caller = await read_again(caller, identity, store)
             session = await _host_session(caller)
             await recheck_authorized(caller, store)
         return await send(session)

@@ -75,6 +75,10 @@ def _unreadable(exc: Exception, *, connection_id: str) -> HostError:
     return HostError("the server's reply could not be processed", kind="protocol_incompatible")
 
 
+class ConnectionChanged(HostError):
+    """Raised for a caller whose connection or credential is older than the open session's."""
+
+
 class SandboxProgram(HostError):
     """Raised for a stdio connection: it runs in the task's sandbox, not here."""
 
@@ -257,6 +261,7 @@ class Session:
             self._retired = True
             raise HostError(str(exc), kind="protocol_incompatible") from exc
         except JsonRpcError as exc:
+            self._failed = False
             raise HostError(str(exc), kind="protocol_incompatible") from exc
         except Exception as exc:
             self._retired = True
@@ -291,6 +296,14 @@ class SessionFingerprint:
             credential_version=connection.credential_version,
             config_revision=connection.config_revision,
             authorization_epoch=connection.authorization_epoch,
+        )
+
+    def newer_than(self, connection: McpConnection) -> bool:
+        """Whether ``connection`` was read before what this session was opened with."""
+        return (
+            self.config_revision > connection.config_revision
+            or self.authorization_epoch > connection.authorization_epoch
+            or self.credential_version > connection.credential_version
         )
 
 
@@ -340,7 +353,10 @@ class McpHost:
     async def _open(
         self, connection: McpConnection, *, secret: str | None, key: SessionKey
     ) -> Session:
-        """Return the key's session while it still fits what the caller passed, or replace it."""
+        """Return the key's session while it still fits what the caller passed, or replace it.
+
+        A caller that read the connection before it changed never replaces a session opened after.
+        """
         if self._closed:
             raise HostError("the MCP host is shutting down")
         if any(session.key.supersedes(key) for session in self._sessions.values()):
@@ -348,6 +364,9 @@ class McpHost:
         existing = self._sessions.get(key.handle())
         if existing is not None and self._still_describes(existing, connection, secret):
             return existing
+        opened_with = self._opened_with.get(key.handle())
+        if existing is not None and opened_with is not None and opened_with.newer_than(connection):
+            raise ConnectionChanged("this MCP connection was changed; try the call again")
         if existing is not None:
             # A refreshed token, a changed timeout and a repointed connection all arrive under the
             # same key.
