@@ -502,10 +502,7 @@ class _SharedLiveAttempt:
                     DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
                     with_reason("sandbox busy", owner_text(exc)),
                 ) from exc
-            # A container this restore made and then lost holds nothing the checkpoint does not.
-            self.context_invalid = (
-                self.has_context and self.restore is None and exc.status_code == 410
-            )
+            self.context_invalid = self._chat_is_gone(exc)
             raise
         self.lease = lease
         self.lease_token = str(lease["token"])
@@ -955,6 +952,11 @@ class _SharedLiveAttempt:
             **model_connection_launch(job),
         )
 
+    def _chat_is_gone(self, exc: SandboxManagerError) -> bool:
+        """Whether a refusal says that the chat's container or native session no longer exists."""
+        # A container this restore made and then lost holds nothing the checkpoint does not.
+        return self.has_context and self.restore is None and exc.status_code == 410
+
     def _open_resident(
         self, launch: ResidentLaunch, *, signed_in_here: bool = False
     ) -> tuple[ResidentLaunch, dict[str, Any], str | None]:
@@ -1007,6 +1009,7 @@ class _SharedLiveAttempt:
             )
         except SandboxManagerError as exc:
             report_refused_start_models(self.control, job, exc)
+            self.context_invalid = self._chat_is_gone(exc)
             raise
         return launch, resident_descriptor, resident_call
 

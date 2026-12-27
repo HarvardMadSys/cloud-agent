@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from tests.unit.test_acp_session import _AcpProcess, _answer, _initialized, _text
 
-from cloud_agent_host.driver_errors import AgentChoiceRefused
+from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
 from cloud_agent_host.runtimes.acp.session import AcpSession
 from cloud_agent_host.runtimes.base import (
@@ -178,18 +178,39 @@ def test_a_model_antigravity_refuses_fails_the_turn_with_its_reason(tmp_path) ->
         session.ensure_started(model=_MODEL, reasoning_effort=None)
 
 
+#: 1.5.25's answer to a resume, whether the session is gone or its files cannot be read.
+_UNREAD = {
+    "code": -32603,
+    "message": "Failed to read session x; retry, or load it with session/load",
+}
+
+
 def test_a_session_antigravity_no_longer_has_is_never_replaced_by_a_new_one(tmp_path) -> None:
     """The chat's context is its session: losing it fails the turn, and starts nothing new."""
     process = _AcpProcess(
         _initialized(**_CAPABILITIES),
-        _answer("session-resume-2", error={"code": -32002, "message": "session not found"}),
+        _answer("session-resume-2", error=_UNREAD),
+        _answer("session-load-3", error={"code": -32002, "message": "Session not found: x"}),
     )
     session, _ = _session(process, tmp_path, resume="sess-prev")
 
-    with pytest.raises(DriverError, match="Antigravity refused session/resume"):
+    with pytest.raises(NativeSessionGone, match="Antigravity no longer has this chat's session"):
         session.ensure_started(model=_MODEL, reasoning_effort=None)
 
-    assert process.methods() == ["initialize", "session/resume"]
+    assert process.methods() == ["initialize", "session/resume", "session/load"]
+
+
+def test_a_session_antigravity_could_not_read_this_time_is_loaded(tmp_path) -> None:
+    process = _AcpProcess(
+        _initialized(**_CAPABILITIES),
+        _answer("session-resume-2", error=_UNREAD),
+        _answer("session-load-3", {"models": _models(_MODEL)}),
+    )
+    session, _ = _session(process, tmp_path, resume="sess-prev")
+
+    session.ensure_started(model=_MODEL, reasoning_effort=None)
+
+    assert session.runtime.session_id == "sess-prev"
 
 
 def test_antigravity_needs_its_members_login_dir(tmp_path) -> None:

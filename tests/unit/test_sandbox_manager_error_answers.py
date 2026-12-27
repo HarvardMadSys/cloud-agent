@@ -22,7 +22,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxRestoreFailed,
 )
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
-from cloud_agent_host.driver_errors import AgentChoiceRefused
+from cloud_agent_host.driver_errors import AgentChoiceRefused, NativeSessionGone
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.manager_api.context import (
     FORK_FAILED,
@@ -501,6 +501,7 @@ async def test_a_fork_still_tells_the_owner_to_sign_in(monkeypatch, caplog):
         (RuntimeNotDownloaded("codex 1.2 is not downloaded on this host"), True),
         (AgentChoiceRefused("Muse offers no high thinking level for m"), True),
         (RetainedChatLost("the container is gone"), True),
+        (NativeSessionGone("Muse Code no longer has this chat's session"), True),
         (SessionBusy("another turn is active"), True),
         (DriverError("stderr"), False),
         (SandboxError("docker"), False),
@@ -514,6 +515,14 @@ def test_an_answer_says_whether_its_text_is_written_for_the_owner(error, readabl
     assert ((answer.headers or {}).get(OWNER_READABLE_HEADER) == "1") is readable
     if readable:
         assert answer.detail == str(error), "the owner reads it whole"
+
+
+def test_a_session_its_agent_no_longer_has_is_answered_as_a_lost_chat():
+    gone = supervisor_error(NativeSessionGone("Muse Code no longer has this chat's session"))
+
+    assert (
+        gone.status_code == supervisor_error(RetainedChatLost("the container is gone")).status_code
+    )
 
 
 @pytest.mark.asyncio

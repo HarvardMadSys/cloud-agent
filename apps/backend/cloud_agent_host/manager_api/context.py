@@ -18,7 +18,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxRestoreFailed,
 )
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.driver_errors import AgentChoiceRefused, DriverError
+from cloud_agent_host.driver_errors import AgentChoiceRefused, DriverError, NativeSessionGone
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
@@ -74,6 +74,7 @@ FORK_FAILED = "chat could not be forked"
 #: The failures whose own text is written for the owner, or fixed. Any other may quote Docker.
 _OWNER_READABLE = (
     EnvironmentScriptFailed,
+    NativeSessionGone,
     RetainedChatLost,
     RetainedWorkspaceError,
     RuntimeNotDownloaded,
@@ -142,7 +143,7 @@ def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
         valid = exc.checkpoint_valid
         read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
         return HTTPException(status_code=424, detail=brief, headers=read)
-    if isinstance(exc, RetainedChatLost):
+    if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
         return HTTPException(status_code=410, detail=detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
         # The header tells a caller which conflict it is, and so whether to ask again.

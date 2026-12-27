@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     TURN_FAILED,
@@ -275,6 +276,46 @@ def test_grok_build_started_on_its_model_is_not_moved_by_the_models_it_lists(
     ((argv, _env),) = spawned
     assert argv[argv.index("--model") + 1] == _MODEL
     assert [m["method"] for m in process.sent] == ["initialize", "session/new", "session/prompt"]
+
+
+_NO_DIRECTORY = {"detail": "No such file or directory (os error 2)", "code": "FS_NOT_FOUND"}
+_NO_ACCESS = {"detail": "Permission denied (os error 13)", "code": "FS_PERMISSION_DENIED"}
+
+
+@pytest.mark.parametrize(
+    ("agent", "error", "gone"),
+    [
+        ("grok", {"code": -32603, "message": "Path not found.", "data": _NO_DIRECTORY}, True),
+        ("grok", {"code": -32603, "message": "Permission denied.", "data": _NO_ACCESS}, False),
+        ("muse", {"code": -32020, "message": "session sess-prev not found"}, True),
+        ("muse", {"code": -32603, "message": "internal error: acquire writer lease"}, False),
+    ],
+    ids=["grok-gone", "grok-unreadable", "muse-gone", "muse-lock"],
+)
+def test_a_refused_resume_says_whether_the_session_is_gone(tmp_path, agent, error, gone) -> None:
+    process = _AcpProcess(
+        _initialized(loadSession=True, sessionCapabilities={"resume": {}}),
+        _answer("session-resume-2", error=error),
+        _answer("session-load-3", error=error),
+    )
+    session, _ = _session(process, tmp_path, resume="sess-prev", agent=agent)
+
+    with pytest.raises(DriverError) as refused:
+        session.ensure_started(model=_MODEL, reasoning_effort=None)
+
+    assert isinstance(refused.value, NativeSessionGone) is gone
+
+
+@pytest.mark.parametrize("code", [-32021, -32022, -32024])
+def test_muse_without_its_session_is_replaced_and_keeps_the_chat(tmp_path, code) -> None:
+    """Every later prompt would fail in this process; a new one resumes the session."""
+    refusal = _answer("prompt-3", error={"code": code, "message": "session is not loaded"})
+    session, _ = _session(_AcpProcess(*_opened(), refusal), tmp_path, agent="muse")
+
+    result = session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    assert (result.status, result.native_turn_settled) == ("failed", True)
+    assert session.retire_after_turn
 
 
 def test_a_session_picked_up_by_load_drops_the_history_it_replays(tmp_path) -> None:
