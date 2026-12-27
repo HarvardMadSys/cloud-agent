@@ -1343,8 +1343,9 @@ the control plane.
 browser. VS Code marks the others as not available. An extension that starts a
 program, such as a language server that is not JavaScript or WebAssembly, or
 that needs Node.js, has nowhere to run: nothing is started in the sandbox for
-it. An extension's own panels (web views) do not open, snippets are not offered,
-and an extension that needs `.git` finds no repository.
+it. An extension's own panels (web views) do not open, nor does its description
+in the **Extensions** view. Snippets are not offered, and an extension that needs
+`.git` finds no repository.
 
 **What one can reach.** An extension is other people's code. It runs in a worker
 inside a frame with no origin of its own (`/vscode-extension-host`), whose
