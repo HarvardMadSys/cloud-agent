@@ -145,3 +145,27 @@ def test_the_instructions_say_facts_and_no_way_of_working(monkeypatch):
     (about_files,) = files.strip().split("\n\n")[1:]
     assert "`$TMPDIR`" in about_files and "`chmod 600`" in about_files
     assert about_files in text and about_files in local
+
+
+def test_a_projects_agent_is_told_of_no_branch_that_is_not_there(monkeypatch):
+    """A project names no base branch, so a pull request's base is not in the checkout either."""
+    from types import SimpleNamespace
+
+    from cloud_agent_host.platform_instructions import platform_instructions
+
+    monkeypatch.setenv("AGENT_SANDBOX_GITHUB_RELAY_CA_FILE", "/ca.pem")
+    launch = SimpleNamespace(
+        github_credential="agh.placeholder",
+        github_repo="",
+        github_repositories=(("api", "owner/api"), ("web", "owner/web")),
+        git_coauthor=None,
+    )
+    text = platform_instructions(launch, coauthor_trailer=True)
+    monkeypatch.delenv("AGENT_SANDBOX_GITHUB_RELAY_CA_FILE", raising=False)
+    local = platform_instructions(launch, coauthor_trailer=True)
+
+    assert "`gh api repos/{owner}/{repo} --jq .default_branch`" in text
+    assert "gh api" not in local
+    for instructions in (text, local):
+        assert "`git branch` lists it" not in instructions
+        assert "There is no local branch with the default branch's name." in instructions
