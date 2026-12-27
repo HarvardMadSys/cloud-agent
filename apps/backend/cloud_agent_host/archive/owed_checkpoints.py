@@ -144,8 +144,8 @@ class OwedCheckpoints:
         self._store.not_begun(begun, owed)
         self._retries.later(spec.sandbox_id, inspection.container_id)
 
-    def not_begun(self, spec: ChatSandboxSpec, container_id: str, error_type: str) -> None:
-        """Try a checkpoint again later that could not even be begun, or give it up at last.
+    def not_begun(self, spec: ChatSandboxSpec, container_id: str, error_type: str) -> bool:
+        """Try a checkpoint again later that could not even be begun; whether it is given up.
 
         Its record does not count these: a fault of the host's, as while Docker restarts, is none
         of the checkpoint's.
@@ -153,8 +153,9 @@ class OwedCheckpoints:
         failures = self._retries.not_begun(spec.sandbox_id)
         if failures >= MAX_FAILED_BEGINNINGS:
             self.give_up(spec, error_type)
-        else:
-            self._retries.later(spec.sandbox_id, container_id, recoveries=failures - 1)
+            return True
+        self._retries.later(spec.sandbox_id, container_id, recoveries=failures - 1)
+        return False
 
     def failed(
         self,
@@ -163,8 +164,8 @@ class OwedCheckpoints:
         run: CheckpointedRun,
         error: Exception,
         begun: OwedCheckpoint | None = None,
-    ) -> None:
-        """Try a checkpoint again later that ``error`` kept from being stored, or give it up.
+    ) -> bool:
+        """Try a checkpoint again later that ``error`` kept from being stored; whether it is given up.
 
         It is given up when the fault will not pass, when it was begun as often as a debt allows,
         and without a record of it.
@@ -176,7 +177,7 @@ class OwedCheckpoints:
             or owed.recoveries >= MAX_CHECKPOINT_RECOVERIES
         ):
             self.give_up(spec, safe_archive_error_type(error), begun)
-            return
+            return True
         retry_in_s = self._retries.later(
             spec.sandbox_id, inspection.container_id, recoveries=owed.recoveries
         )
@@ -188,6 +189,7 @@ class OwedCheckpoints:
             error_type=safe_archive_error_type(error),
             retry_in_s=retry_in_s,
         )
+        return False
 
     def give_up(
         self, spec: ChatSandboxSpec, error_type: str, begun: OwedCheckpoint | None = None

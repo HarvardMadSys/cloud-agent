@@ -1,4 +1,4 @@
-"""A stop whose checkpoint is not stored, for its size or a full disk, is an incident."""
+"""A stop whose checkpoint is given up is an incident, and one that is tried again is none."""
 
 from __future__ import annotations
 
@@ -10,7 +10,12 @@ from tests.unit.test_killed_manager_checkpoint import _Node
 from tests.unit.test_superseded_archive_lifecycle import _idle_stop_after_files, _spec
 
 from cloud_agent_host.archive import sandbox_checkpoints
-from cloud_agent_host.archive.checkpoint_retries import CHECKPOINT_RETRY_DELAYS_S
+from cloud_agent_host.archive.checkpoint_retries import (
+    CHECKPOINT_RETRY_DELAYS_S,
+    MAX_CHECKPOINT_RECOVERIES,
+    MAX_FAILED_BEGINNINGS,
+)
+from cloud_agent_host.archive.sandbox_archive_presigned import S3ArchiveUnreachable
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 
 if TYPE_CHECKING:
@@ -55,30 +60,71 @@ def test_a_checkpoint_over_the_limit_is_an_incident(
     ] == ["CheckpointTooLarge"]
 
 
-def test_a_checkpoint_the_disk_has_no_room_for_is_an_incident(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("fault", ["full disk", "outage"])
+def test_only_the_last_try_of_a_checkpoint_is_an_incident(
+    tmp_path, monkeypatch, fault: str
+) -> None:
     node = _Node(tmp_path)
 
-    def full(*_args: Any, **_kwargs: Any) -> None:
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        if fault == "outage":
+            raise S3ArchiveUnreachable("the connection broke off")
         raise ArchiveNoSpace(17, free_bytes=17)
 
+    monkeypatch.setattr(sandbox_checkpoints, "_require_room", fail)
     host = node.manager()
-    with monkeypatch.context() as patch:
-        patch.setattr(sandbox_checkpoints, "_require_room", full)
-        assert _stop(node, host) == [("checkpoint_no_space", {"limit": 17})]
+    reported = [_stop(node, host)]
+    for delay in (*CHECKPOINT_RETRY_DELAYS_S, *CHECKPOINT_RETRY_DELAYS_S):
+        incidents = _incidents()
+        host.controller._on_unarchived = incidents.observe_unarchived
+        host.now[0] += delay
+        host.supervisor._checkpoints.run_due()
+        reported.append(_reported(incidents, _spec().sandbox_id))
+
+    last = {
+        "full disk": ("checkpoint_no_space", {"limit": 17}),
+        "outage": ("checkpoint_failed", {}),
+    }[fault]
+    assert reported == [[], [], [last], [], []]
     assert node.checkpoints() == 0
 
-    # A later try reports nothing more, and its checkpoint ends the incident.
-    incidents = _incidents()
-    host.controller._on_unarchived = incidents.observe_unarchived
-    host.now[0] += CHECKPOINT_RETRY_DELAYS_S[0]
-    host.supervisor._checkpoints.run_due()
-    assert (_reported(incidents, _spec().sandbox_id), node.checkpoints()) == ([], 1)
 
-
-def test_a_stored_checkpoint_or_one_refused_for_another_reason_is_none(tmp_path) -> None:
+def test_a_checkpoint_that_is_stored_is_no_incident(tmp_path) -> None:
     node = _Node(tmp_path)
     assert (_stop(node), node.checkpoints()) == ([], 1)
 
-    refused = _Node(tmp_path / "refused")
-    refused.bucket.refuses_checkpoints = True
-    assert (_stop(refused), refused.checkpoints()) == ([], 0)
+
+def test_a_checkpoint_refused_for_good_is_an_incident_at_once(tmp_path) -> None:
+    node = _Node(tmp_path)
+    node.bucket.refuses_checkpoints = True
+    assert (_stop(node), node.checkpoints()) == ([("checkpoint_failed", {})], 0)
+
+
+@pytest.mark.parametrize("ended", ["during each try", "before any begins"])
+def test_a_checkpoint_no_manager_could_take_is_an_incident(tmp_path, ended: str) -> None:
+    node = _Node(tmp_path)
+    host = node.manager()
+    host.controller.leave_checkpoints()
+    _idle_stop_after_files(host, _spec())
+    current = node.docker.items[_spec().container_name]
+    owed = host.checkpoints.owed(_spec(), current)
+    assert owed is not None
+    host = node.manager()
+    incidents = _incidents()
+    host.controller._on_unarchived = incidents.observe_unarchived
+    if ended == "during each try":
+        host.checkpoints.owe(
+            _spec(),
+            current,
+            owed.members,
+            start_seq=owed.start_seq,
+            recoveries=MAX_CHECKPOINT_RECOVERIES,
+        )
+        host.supervisor.reconcile()
+        host.supervisor._checkpoints.run_due()
+    else:
+        for _ in range(MAX_FAILED_BEGINNINGS):
+            host.controller.checkpoint_not_begun(_spec(), current.container_id, "SandboxError")
+
+    assert _reported(incidents, _spec().sandbox_id) == [("checkpoint_failed", {})]
+    assert host.checkpoints.owed(_spec(), current) is None

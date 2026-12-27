@@ -1673,17 +1673,18 @@ the sandbox's name.
   the server), `archive_too_large` and `archive_no_space` (the workspace was
   [not archived](#sandbox-archives), for its size or because the host's disk was
   full), `initial_archive_too_large` (the same before a new chat's first prompt,
-  whose sandbox goes on running), `checkpoint_too_large` and `checkpoint_no_space`
-  (the same for a stop's [checkpoint](#restorable-checkpoints)). A stop or deletion
-  the platform made is not an incident.
+  whose sandbox goes on running), `checkpoint_too_large`, `checkpoint_no_space` and
+  `checkpoint_failed` (a stop's [checkpoint](#restorable-checkpoints) was given up,
+  for its size, a full disk or any other fault; one that is still to be tried again
+  is none). A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
 - **What people see.** A running chat shows a line for `out_of_memory`,
   `container_exited` and its own `mcp_server_failed`, and the agent's next prompt
   lists what happened since it was last told. A chat whose last stop left no copy
-  of its sandbox (`archive_too_large`, `checkpoint_too_large` or
-  `checkpoint_no_space`) shows a line for it in its next turn.
+  of its sandbox (`archive_too_large`, or any of the three about a checkpoint)
+  shows a line for it in its next turn.
 - **When it is over.** An archive or checkpoint that was not stored counts until
   the sandbox has a later checkpoint. After that neither the sandbox list nor the
   chat's next turn mentions it; the event list keeps it.

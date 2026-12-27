@@ -79,7 +79,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
-        SandboxCheckpointReceipt,
     )
     from cloud_agent_host.archive.sandbox_initial_uploads import SpooledInitialUpload
     from cloud_agent_host.container.chat_sandbox import (
@@ -285,7 +284,7 @@ class SandboxArchiveController:
         service_factory: Callable[[SandboxArchivePolicy], SandboxArchiveService] | None = None,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_upload_dir: Path | None = None,
-        on_unarchived: Callable[[UnarchivedKind, str, str, int], None] | None = None,
+        on_unarchived: Callable[[UnarchivedKind, str, str, int | None], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Archive through ``s3_client``, shared by every policy's service and closed last.
@@ -1005,28 +1004,22 @@ class SandboxArchiveController:
         if incident and self._on_unarchived is not None:
             self._on_unarchived("archive_no_space", spec.sandbox_id, container_id, exc.room_bytes)
 
-    def _stored_checkpoint(
+    def _report_unsaved(
         self,
-        slot: _ServiceSlot,
         spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        run: CheckpointedRun,
-        retry: RunningRetry | None,
-    ) -> SandboxCheckpointReceipt:
-        """Take and store a checkpoint; its size or a full disk that prevents it is an incident."""
-        report = self._on_unarchived or (lambda *_: None)
-        try:
-            return slot.service.capture_checkpoint(
-                spec, inspection, run.members, start_seq=run.start_seq, retry=retry
-            )
-        except ArchiveExportTooLarge:
-            limit = slot.policy.max_archive_bytes
-            report("checkpoint_too_large", spec.sandbox_id, inspection.container_id, limit)
-            raise
-        except ArchiveNoSpace as exc:
-            room = exc.room_bytes
-            report("checkpoint_no_space", spec.sandbox_id, inspection.container_id, room)
-            raise
+        container_id: str,
+        error: Exception | None = None,
+        policy: SandboxArchivePolicy | None = None,
+    ) -> None:
+        """Report that a stop's checkpoint was given up, which ``error`` under ``policy`` caused."""
+        kind: UnarchivedKind = "checkpoint_failed"
+        limit = None
+        if isinstance(error, ArchiveExportTooLarge) and policy is not None:
+            kind, limit = "checkpoint_too_large", policy.max_archive_bytes
+        elif isinstance(error, ArchiveNoSpace):
+            kind, limit = "checkpoint_no_space", error.room_bytes
+        if self._on_unarchived is not None:
+            self._on_unarchived(kind, spec.sandbox_id, container_id, limit)
 
     def _report_too_large(
         self,
@@ -1046,8 +1039,8 @@ class SandboxArchiveController:
         self, spec: ChatSandboxSpec, container_id: str, error_type: str
     ) -> None:
         """Have a due checkpoint that could not be begun tried again later, or give it up."""
-        if self._owed is not None:
-            self._owed.not_begun(spec, container_id, error_type)
+        if self._owed is not None and self._owed.not_begun(spec, container_id, error_type):
+            self._report_unsaved(spec, container_id)
 
     def retry_checkpoint(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, retry: RunningRetry
@@ -1073,6 +1066,7 @@ class SandboxArchiveController:
             return
         if owed.recoveries >= MAX_CHECKPOINT_RECOVERIES:
             self._owed.give_up(spec, "ManagerKilled", owed)
+            self._report_unsaved(spec, inspection.container_id)
             return
         with self._condition:
             self._require_running_locked()
@@ -1109,11 +1103,14 @@ class SandboxArchiveController:
         or another capture had the host's slot.
         """
         try:
-            receipt = self._stored_checkpoint(slot, spec, inspection, run, retry)
+            receipt = slot.service.capture_checkpoint(
+                spec, inspection, run.members, start_seq=run.start_seq, retry=retry
+            )
         except Exception as exc:
             if retry is not None and (retry.abandoned or isinstance(exc, CaptureSlotTimeout)):
                 return False
-            debts.failed(spec, inspection, run, exc, begun)
+            if debts.failed(spec, inspection, run, exc, begun):
+                self._report_unsaved(spec, inspection.container_id, exc, slot.policy)
         else:
             logger.info(
                 "sandbox checkpoint stored",

@@ -327,7 +327,13 @@ async def _checkpoint(db, checkpoint_id: str, captured_at: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "kind", ["archive_too_large", "checkpoint_too_large", "checkpoint_no_space.repeated"]
+    "kind",
+    [
+        "archive_too_large",
+        "checkpoint_too_large",
+        "checkpoint_no_space.repeated",
+        "checkpoint_failed",
+    ],
 )
 async def test_only_a_later_checkpoint_ends_an_incident_of_a_stop_that_was_not_saved(
     ledger_db, ledger_store, kind: str

@@ -16,5 +16,7 @@ export const sandboxIncidentsEn = english({
     'The environment is too large for a copy to be kept. If its server shuts down, its files are lost. Push or download the work you need.',
   'sandboxIncident.noRoomToKeep':
     'Its server had no room to keep a copy of the environment. If the server shuts down, its files are lost. Push or download the work you need.',
+  'sandboxIncident.notKept':
+    'No copy of the environment could be kept. If its server shuts down, its files are lost. Push or download the work you need.',
   'sandboxIncident.unknown': 'Something went wrong in the environment.',
 });

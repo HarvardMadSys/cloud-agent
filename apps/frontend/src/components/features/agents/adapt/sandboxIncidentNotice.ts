@@ -7,6 +7,7 @@ const LINES: Partial<Record<string, TranslationKey>> = {
   archive_too_large: 'sandboxIncident.tooLargeToKeep',
   checkpoint_too_large: 'sandboxIncident.tooLargeToKeep',
   checkpoint_no_space: 'sandboxIncident.noRoomToKeep',
+  checkpoint_failed: 'sandboxIncident.notKept',
 };
 
 function toolServerFailed(alias: unknown, crashed: boolean): Message {

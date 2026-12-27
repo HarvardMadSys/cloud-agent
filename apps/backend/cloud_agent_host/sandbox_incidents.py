@@ -552,16 +552,19 @@ class SandboxIncidents:
             )
 
     def observe_unarchived(
-        self, kind: UnarchivedKind, sandbox_id: str, container_id: str, limit: int
+        self, kind: UnarchivedKind, sandbox_id: str, container_id: str, limit: int | None
     ) -> None:
-        """A workspace was not archived: ``limit`` is the bytes allowed, or the disk's room."""
+        """A workspace was not archived: ``limit`` is the bytes allowed, or the disk's room.
+
+        ``None`` when neither was the reason.
+        """
         now = self._clock()
         self.outbox.observe(
             sandbox_id,
             kind,
             incident_id=f"{kind}:{container_id[:12]}:{int(now)}",
             observed_at=now,
-            details={"limit": limit},
+            details={} if limit is None else {"limit": limit},
         )
 
     def _watch_events(self) -> None:

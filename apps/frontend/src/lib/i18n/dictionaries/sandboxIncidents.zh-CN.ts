@@ -11,5 +11,7 @@ export const sandboxIncidentsZhCN: Record<keyof typeof sandboxIncidentsEn, strin
     '环境太大，无法保留副本。如果所在服务器关闭，其中的文件会丢失。请推送或下载你需要的内容。',
   'sandboxIncident.noRoomToKeep':
     '环境所在的服务器没有空间保留副本。如果该服务器关闭，其中的文件会丢失。请推送或下载你需要的内容。',
+  'sandboxIncident.notKept':
+    '未能保留环境的副本。如果所在服务器关闭，其中的文件会丢失。请推送或下载你需要的内容。',
   'sandboxIncident.unknown': '环境出现了问题。',
 };

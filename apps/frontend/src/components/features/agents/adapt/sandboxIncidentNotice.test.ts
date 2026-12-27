@@ -51,6 +51,9 @@ describe('sandbox incident lines', () => {
       );
     }
     expect(line({ incident: 'checkpoint_no_space' })).toContain('had no room to keep a copy');
+    expect(line({ incident: 'checkpoint_failed' })).toBe(
+      'No copy of the environment could be kept. If its server shuts down, its files are lost. Push or download the work you need.',
+    );
   });
 
   it('read generically for a kind this release does not know', () => {
