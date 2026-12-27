@@ -690,6 +690,12 @@ def test_operations_page_continues_within_one_patch():
     assert seen == [(2, 1), (2, 2), (2, 3), (1, None)]
     assert cursor is None
 
+    without_a_section = OperationsCursor(scope="s", at=NOW, event_id=2)
+    rest = build_operations_page(
+        path="/w/a.py", operations=operations, cursor=without_a_section, limit=10, scope="s"
+    )
+    assert [operation.event_id for operation in rest.operations] == [1]
+
 
 def test_coverage_reports_its_events_and_cap():
     view = build_view(

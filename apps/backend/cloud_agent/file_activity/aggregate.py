@@ -7,6 +7,7 @@ record: a missing delta raises its unknown counter instead of reading as zero.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from math import inf
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.cursors import encode_cursor
@@ -176,9 +177,16 @@ def build_view(
     )
 
 
-def _position(row: FileOperation | OperationsCursor) -> tuple[datetime, int, int]:
-    """Where an operation stands, by age; of one patch's sections the first is the newest."""
-    return (row.at or _EARLIEST, row.event_id, -(row.patch_index or 0))
+def _position(row: FileOperation | OperationsCursor) -> tuple[datetime, int, float]:
+    """Where an operation stands, by age; of one patch's sections the first is the newest.
+
+    A cursor that names no section stands after all of its event's.
+    """
+    if row.patch_index is None and isinstance(row, OperationsCursor):
+        section = inf
+    else:
+        section = row.patch_index or 0
+    return (row.at or _EARLIEST, row.event_id, -section)
 
 
 def build_operations_page(
