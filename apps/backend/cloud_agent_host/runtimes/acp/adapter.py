@@ -9,7 +9,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from cloud_agent_host.runtimes.acp.failures import antigravity_failure, grok_error
-from cloud_agent_host.runtimes.acp.reports import antigravity_usage, grok_output, grok_usage
+from cloud_agent_host.runtimes.acp.reports import (
+    antigravity_usage,
+    grok_output,
+    grok_retry,
+    grok_usage,
+)
 from cloud_agent_shared.runtime_catalog import ANTIGRAVITY, GROK, MUSE
 from cloud_agent_shared.subscriptions import (
     ANTIGRAVITY_SUBSCRIPTION,
@@ -150,6 +155,10 @@ class AcpRuntime(AgentRuntime):
         """The tokens one prompt spent, if ``line`` reports them."""
         return None
 
+    def model_retry(self, line: Mapping[str, Any]) -> dict[str, Any] | None:
+        """The notice that a failed model request is sent again, if ``line`` reports it."""
+        return None
+
     def tool_output(self, raw: object) -> str | None:
         """A finished call's output where its content has none, or not all of it."""
         return None
@@ -203,6 +212,10 @@ class GrokRuntime(AcpRuntime):
     def prompt_usage(self, line: Mapping[str, Any]) -> dict[str, int] | None:
         """From the notification that ends a prompt."""
         return grok_usage(line, self.session_id)
+
+    def model_retry(self, line: Mapping[str, Any]) -> dict[str, Any] | None:
+        """From ``retry_state``."""
+        return grok_retry(line)
 
     def tool_output(self, raw: object) -> str | None:
         """From ``rawOutput``."""

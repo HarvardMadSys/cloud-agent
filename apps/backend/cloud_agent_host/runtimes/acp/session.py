@@ -95,6 +95,9 @@ _STOPPED = {
 }
 #: The permission options allowed, best first: once, so nothing is remembered.
 _ALLOW_KINDS = ("allow_once", "allow_always")
+#: A vendor that has failed for this long without one answer fails the turn. Grok Build would
+#: go on for 23 minutes (1.0.92).
+FAILING_S = 5 * 60.0
 #: The requests that open an existing session.
 _RESUMES = ("session/resume", "session/load")
 #: The updates by which an agent shows that it works.
@@ -159,6 +162,9 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
         self.sent_again = False
         #: Whether the agent worked on the prompt since it was sent.
         self.worked = False
+        #: Since when the vendor has failed without an answer, and why the turn was given up.
+        self.failing_since: float | None = None
+        self.gave_up = ""
         #: Whether the agent has said that the owner's prompt runs, and has answered it.
         self.begun = self.answered = False
         #: Whether a command of an earlier turn ended during this one.
@@ -632,25 +638,56 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             if self._work.note(value, self.runtime.session_id):
                 self._owners_prompt_runs(turn)
             turn.worked = turn.worked or self._works_on(value, turn)
+            self._limit_retries(value, turn)
             if answer is None and self._cancelled_unasked(value, turn):
                 if self._sent_again(turn):
                     yield line
                     continue
                 if not turn.stopped:
-                    reason = _CUT_SHORT if turn.worked else _CANCELLED
-                    line = self._failed_answer(turn, {"message": reason})
+                    reason = turn.gave_up or (_CUT_SHORT if turn.worked else _CANCELLED)
+                    line = self._failed_answer(line, {"message": reason})
             if answer is None and self._answers_too_early(value, turn):
                 answer, turn.answered, self._work.error = line, True, None
                 continue
             yield line
         assert answer is not None
-        if self._work.error is not None:
-            answer = self._failed_answer(turn, self._work.error)
+        # Given up only now, the prompt's own answer still stands.
+        if self._work.error is not None and not turn.gave_up:
+            answer = self._failed_answer(answer, self._work.error)
         yield answer
 
     @staticmethod
-    def _failed_answer(turn: AcpTurn, error: dict[str, Any]) -> str:
-        return json.dumps({"jsonrpc": "2.0", "id": turn.protocol_turn_id, "error": error})
+    def _failed_answer(answer: str, error: dict[str, Any]) -> str:
+        """The prompt's answer as a failure. Its result stays, since that can hold the usage."""
+        return json.dumps({**json.loads(answer), "error": error})
+
+    def _limit_retries(self, value: dict[str, Any], turn: AcpTurn) -> None:
+        """Stop the turn once the vendor has failed the session for too long.
+
+        A subagent's requests count for nothing: the agent that waits for it can be at work
+        itself, and the cancel would end that too. Nor does a request beside a running call.
+        """
+        params = _mapping(value.get("params"))
+        if params.get("sessionId") != self.runtime.session_id:
+            return
+        retry = self.runtime.model_retry(value)
+        if retry is None:
+            update = _mapping(params.get("update"))
+            if value.get("method") == "session/update" and one_of(
+                update.get("sessionUpdate"), _WORKS
+            ):
+                turn.failing_since = None
+            return
+        if turn.unkinded is not None or not turn.reported_tools <= turn.finished_tools:
+            return
+        now = time.monotonic()
+        turn.failing_since = turn.failing_since or now
+        if turn.gave_up or now - turn.failing_since < FAILING_S:
+            return
+        turn.gave_up = retry["message"] or "the model provider keeps failing"
+        with contextlib.suppress(StaleActivationWrite):  # The owner stopped it just now.
+            cancelled = {"sessionId": self.runtime.session_id}
+            self._send({"method": "session/cancel", "params": cancelled}, activation=turn)
 
     def _works_on(self, value: dict[str, Any], turn: AcpTurn) -> bool:
         """Whether a line shows that the agent has begun the turn's prompt.
@@ -683,7 +720,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _sent_again(self, turn: AcpTurn) -> bool:
         """Send the prompt once more, unless the agent has begun it or a Stop came meanwhile."""
-        if turn.worked or turn.sent_again:
+        if turn.worked or turn.sent_again or turn.gave_up:
             return False
         turn.sent_again, answered = True, turn.protocol_turn_id
         try:
@@ -708,6 +745,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         return (
             self._work.goes_on
             and not turn.stopped
+            and not turn.gave_up
             and self._answers_prompt(value, turn)
             and value.get("error") is None
             and self._prompt_failure(value) is None
@@ -859,6 +897,10 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             or params.get("sessionId") != self.runtime.session_id
             or self._is_elsewhere(value, update, turn)
         ):
+            retry = self.runtime.model_retry(value)
+            if retry is not None:
+                retry = cut_by_runner(retry, message=_ERROR_MESSAGE_CHARS)
+                return [_event(LIFECYCLE, retry, line)]
             return self._usage(value, line) or [HarnessEvent(LINE, raw_line=line)]
         return [
             *self.held_use(turn, line, update),
