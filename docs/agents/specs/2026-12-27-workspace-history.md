@@ -102,10 +102,10 @@ Four threads scan best on Kata, and eight readers halve the first capture. The f
 A run asks for its point just before its prompt, once its uploads and its environment are in place.
 
 - **When.** The end of a run saves the workspace in the background, and the next run gets that point if nothing used the folder since. Whatever may write counts as a use: another run, a terminal, a saved file, an environment's services, or commands that a run left going. Otherwise the run waits for a point of its own. A process that a closed terminal detached is not noticed.
-- **Beside another run** there is no point (rule 3). Of two runs that start together, the first to ask gets one, and the second waits until it is made.
+- **Beside another run** there is no point (rule 3). Of two runs that start together one gets a point, and the other waits until it is made.
 - **No program is paused** for a capture. A file that is written meanwhile is read again or left out. Captures, previews and restores take turns, and whatever freezes the sandbox's programs waits for the one in progress, which would stop with them.
-- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, and a state that does not fit by itself is not saved. After three misses in a row, history pauses for that folder for ten minutes. A run waits up to 35 s for a preview or a capture in progress, and then goes ahead without a point.
-- **A restore** needs every run to have ended. It holds off new uses of the folder, waits up to 30 s for open requests, and pauses terminals and background commands meanwhile. Its time limit ends when it begins to replace files.
+- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, and a state that does not fit by itself is not saved. After three misses in a row, history pauses for that folder for ten minutes. A run waits up to 50 s for a preview or a capture in progress, and then goes ahead without a point.
+- **A restore** needs every run to have ended. It holds off new uses of the folder, waits up to 50 s for open requests, and pauses terminals and background commands meanwhile. Its time limit ends when it begins to replace files. The program ends itself before the host stops waiting for it, because the end of a `docker exec` leaves the process running. A restore whose connection to Docker breaks is the exception: it goes on, while the writers do too.
 
 What the host remembers is lost when it restarts, which costs one more capture.
 

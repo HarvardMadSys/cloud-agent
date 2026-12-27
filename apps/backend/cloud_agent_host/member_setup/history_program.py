@@ -47,6 +47,8 @@ _EXTRA_S = 15.0
 #: The same for a restore, whose time ends when it begins to replace files. Then it goes on to the
 #: end, however large they are, and nothing else may use the workspace before that.
 _REPLACING_S = 900.0
+#: How long before the host gives up on a command its program ends itself.
+_LAST_S = 5.0
 
 _MAIN = (
     b"import os, sys\n"
@@ -110,8 +112,11 @@ def run_history(
             what="workspace history program",
         ),
     )
+    timeout_s = seconds + (_REPLACING_S if command == "restore" else _EXTRA_S)
     request |= {
         "command": command,
+        # The end of a timed-out exec leaves its process running in the container.
+        "ends_after": int(timeout_s - _LAST_S),
         "workspace": CHAT_WORKDIR,
         "store": STORE_PATH,
         "threads": _KATA_THREADS if manager.backend.runtime == KATA_RUNTIME else 1,
@@ -122,7 +127,7 @@ def run_history(
             spec,
             ["python3", "-I", PROGRAM_PATH, json.dumps(request)],
             workdir="/",
-            timeout_s=seconds + (_REPLACING_S if command == "restore" else _EXTRA_S),
+            timeout_s=timeout_s,
             expected_container_id=expected_container_id,
         )
         answer = json.loads(done.stdout)

@@ -42,13 +42,15 @@ Program = Callable[..., dict[str, Any]]
 #: Seconds a capture may read the workspace. The first one reads every file.
 CAPTURE_S = 5.0
 FIRST_CAPTURE_S = 30.0
-#: Seconds a run waits for another program of the history, or for whatever holds the workspace.
-WAIT_S = 35.0
+#: Seconds a run waits for whatever holds the workspace, or for another program of the history,
+#: whose longest is a first capture.
+WAIT_S = 50.0
 #: Seconds a comparison may take, for which a run has to wait, and a restore until it replaces files.
 COMPARE_S = 30.0
 RESTORE_S = 120.0
-#: Seconds a restore waits for the requests that were already reading the workspace.
-DRAIN_S = 30.0
+#: Seconds a restore waits for the requests that were already using the workspace, a comparison
+#: among them.
+DRAIN_S = 50.0
 #: The most room a history takes, and the part of the sandbox's own disk limit it may be.
 MOST_BYTES = 512 * 1024 * 1024
 DISK_SHARE = 4
@@ -99,7 +101,8 @@ class WorkspaceHistory:
                 return self._answer_locked(group, member, reason=OTHER_RUN)
             container_id = group.inspection.container_id
             point = history.current(container_id)
-            if point is not None:
+            # What another run writes while it prepares is known only once it asks or ends.
+            if point is not None and not _prepares_beside(group, member):
                 return self._answer_locked(group, member, point=point)
             if time.monotonic() < history.retry_at:
                 return self._answer_locked(group, member, reason=STOPPED)
@@ -111,6 +114,9 @@ class WorkspaceHistory:
             # is of the moment the run began.
             if reason is not None:
                 return self._answer_locked(group, member, reason=reason)
+            if _runs_beside(group, member):
+                # One that waited for this capture began first.
+                return self._answer_locked(group, member, reason=OTHER_RUN)
             return self._answer_locked(group, member, point=history.point)
 
     def _answer_locked(
@@ -221,12 +227,19 @@ class WorkspaceHistory:
     # --- what the owner asks for ---
 
     def compare_with_point(self, thread_id: str, point: str) -> dict[str, Any]:
-        """What a restore of ``point`` would change now. The caller keeps the group awake."""
+        """What a restore of ``point`` would change now.
+
+        The caller keeps the group awake, which whoever takes the workspace waits for: so this
+        waits only for another program, and is refused once the workspace is taken.
+        """
         with self._state.lock:
             group, _member = self._state.member(thread_id)
-            self._state.wait_while_locked(
-                lambda: _in_use_locked(group), deadline=time.monotonic() + WAIT_S
-            )
+
+            def busy() -> str | None:
+                group.lifecycle.admit(Operation.MUTATION)
+                return _program_runs(group)
+
+            self._state.wait_while_locked(busy, deadline=time.monotonic() + WAIT_S)
             container_id = group.inspection.container_id
             group.history.running = True
         try:
@@ -298,6 +311,10 @@ class WorkspaceHistory:
             )
             return answer
         finally:
+            with self._state.lock:
+                # The answer holds until the writers go on.
+                group.history.use()
+                uses = group.history.uses
             try:
                 if manifest is not None:
                     thaw_writers(
@@ -310,20 +327,28 @@ class WorkspaceHistory:
                     )
             finally:
                 with self._state.lock:
-                    group.history.use()
                     if answer:
                         group.history.last_restore = (request_id, answer)
                     if answer.get("now") is not None and not answer.get("repeated"):
-                        group.history.saved(answer["now"], group.history.uses, container_id)
+                        group.history.saved(answer["now"], uses, container_id)
                     group.life.end_exclusive_locked(hold)
                     self._state.arm_idle_if_quiescent(group)
 
 
 def _in_use_locked(group: _Group) -> str | None:
     """What a program of the history has to wait for, if anything."""
-    if group.history.running:
-        return "the workspace is being saved"
-    return group.lifecycle.busy_reason(Operation.MUTATION)
+    return _program_runs(group) or group.lifecycle.busy_reason(Operation.MUTATION)
+
+
+def _program_runs(group: _Group) -> str | None:
+    return "the workspace is being saved" if group.history.running else None
+
+
+def _prepares_beside(group: _Group, member: _Member) -> bool:
+    """Whether another member holds a lease, and may write to the workspace while it prepares."""
+    return any(
+        peer is not member and peer.lease_token is not None for peer in group.members.values()
+    )
 
 
 def _runs_beside(group: _Group, member: _Member | None) -> bool:

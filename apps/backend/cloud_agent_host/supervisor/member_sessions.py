@@ -425,6 +425,7 @@ class MemberSessions:
             },
         )
         member.lease_token = None
+        group.history.use()
         member.lease_owner = None
         member.settlement_receipt = None
         member.lost_turn = None
@@ -1078,6 +1079,7 @@ class MemberSessions:
                 else:
                     self._retire(retiring.close_cli, thread_id)
             member.lease_token = None
+            group.history.use()
             member.lease_owner = None
             self._state.arm_idle_if_quiescent(group)
             descriptor = self._state.descriptor(group, member)
@@ -1184,6 +1186,7 @@ class MemberSessions:
             member.transport = None
             member.clear_turn()
             member.lease_token = None
+            group.history.use()
             member.lease_owner = None
             # A stale acknowledgement must not replay against what the restart leaves behind.
             member.settlement_receipt = None

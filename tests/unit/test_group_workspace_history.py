@@ -342,6 +342,98 @@ def test_a_stop_of_the_sandbox_ends_what_was_writing(chat: _Chat) -> None:
     assert chat.group.history.uses > before
 
 
+def test_a_run_that_never_asked_makes_the_point_before_it_useless(chat: _Chat) -> None:
+    """It may have written while it prepared, or prompted where points were just turned on."""
+    _settled(chat)
+    chat.supervisor.abandon(_SOURCE, chat.acquire(), lost=False)
+    token = chat.acquire()
+    calls = len(chat.program.calls)
+    chat.point(token=token)
+    assert len(chat.program.calls) == calls + 1
+    chat.settle(token=token)
+    chat.until_saved()
+
+    token = chat.acquire()
+    calls = len(chat.program.calls)
+    chat.run_a_turn(CommandsLeft.NONE, token)
+    chat.settle(token=token)
+    chat.until_saved()
+    assert len(chat.program.calls) == calls + 1
+
+
+def test_a_point_from_before_another_run_prepares_is_made_anew(chat: _Chat) -> None:
+    _settled(chat)
+    chat.acquire(_PEER)
+    calls = len(chat.program.calls)
+    chat.point(token=chat.acquire())
+    assert len(chat.program.calls) == calls + 1
+
+
+def test_a_run_that_began_during_a_capture_leaves_it_without_a_point(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace_history, "WAIT_S", 0.05)
+    peer = chat.acquire(_PEER)
+    chat.program.gate.clear()
+    answers: list[dict[str, Any]] = []
+    asking = threading.Thread(target=lambda: answers.append(chat.point()))
+    asking.start()
+    assert chat.program.entered.wait(_WAIT_S)
+    assert chat.point(_PEER, peer) == {"point": None, "reason": "busy"}
+    chat.program.gate.set()
+    asking.join(_WAIT_S)
+    assert answers == [{"point": None, "reason": "other_run"}]
+
+
+def test_a_preview_that_waits_gives_way_to_a_restore(chat: _Chat) -> None:
+    point = _settled(chat)
+    chat.program.entered.clear()
+    chat.program.gate.clear()
+    refused: list[Exception] = []
+
+    def preview() -> None:
+        token, _ = chat.supervisor.operation_opened(_SOURCE, reads_only=True)
+        try:
+            chat.history.compare_with_point(_SOURCE, point)
+        except SessionBusy as exc:
+            refused.append(exc)
+        finally:
+            chat.supervisor.operation_closed(_SOURCE, token)
+
+    previews = [threading.Thread(target=preview) for _ in range(2)]
+    previews[0].start()
+    assert chat.program.entered.wait(_WAIT_S)
+    previews[1].start()
+    restoring = threading.Thread(
+        target=lambda: chat.history.restore_point(_SOURCE, point, request_id="r1")
+    )
+    restoring.start()
+    # The second one stops waiting as soon as the restore holds the workspace.
+    previews[1].join(_WAIT_S)
+    assert len(refused) == 1
+    chat.program.gate.set()
+    restoring.join(_WAIT_S)
+    previews[0].join(_WAIT_S)
+    assert chat.program.commands[-2:] == ["compare", "restore"]
+
+
+def test_what_a_terminal_writes_as_a_restore_ends_is_a_use(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    point = _settled(chat)
+    terminal, _ = chat.supervisor.terminal_opened(_SOURCE)
+    thaw = chat.manager.thaw_shared_writers
+
+    def thawed(*args: Any, **kwargs: Any) -> Any:
+        answer = thaw(*args, **kwargs)
+        chat.supervisor.terminal_closed(_SOURCE, terminal)
+        return answer
+
+    monkeypatch.setattr(chat.manager, "thaw_shared_writers", thawed)
+    chat.history.restore_point(_SOURCE, point, request_id="r1")
+    assert chat.group.history.current(chat.group.inspection.container_id) is None
+
+
 def test_a_run_that_lost_its_lease_is_told_so(chat: _Chat) -> None:
     with pytest.raises(SessionLeaseLost):
         chat.point(token="stale")
@@ -529,9 +621,11 @@ def test_the_program_runs_as_the_sandbox_user_within_its_time(
     (asked,) = execs.asked
     # No other user is named: the exec's own is the sandbox user, as which no agent runs.
     assert "user_uid" not in asked
-    assert asked["timeout_s"] > 5
+    # The program is gone before the host stops waiting for it.
+    assert asked["timeout_s"] == 20
     assert json.loads(asked["argv"][-1]) == {
         "command": "capture",
+        "ends_after": 15,
         "workspace": "/workspace",
         "store": "/home/agent/.workspace-history",
         "threads": threads,
