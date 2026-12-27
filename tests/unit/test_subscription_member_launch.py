@@ -462,6 +462,7 @@ def test_codex_runs_its_own_openai_provider_on_the_chatgpt_login() -> None:
     assert argv[-1] == "app-server"
     assert 'model_provider="openai"' in argv and 'forced_login_method="chatgpt"' in argv
     assert "features.unbounded_connection_retries=false" in argv
+    assert "features.default_mode_request_user_input=true" in argv
     assert env["CODEX_HOME"] == f"/agent-state/codex-homes/{_KEY}"
     assert not set(env) & set(CODEX_SUBSCRIPTION.clear_env)
     assert "chatgpt.com" not in " ".join(argv)

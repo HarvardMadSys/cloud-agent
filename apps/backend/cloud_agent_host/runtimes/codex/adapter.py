@@ -197,7 +197,14 @@ class CodexRuntime(AgentRuntime):
     #: From 0.174.0 Codex retries a failed connection without end by default, so a turn
     #: whose upstream is down would wait out the whole turn limit. Off, it gets the bounded
     #: retries every other failure gets.
-    LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
+    #: And without the second, off by default in 0.174.0, Codex offers the model a tool for
+    #: asking the owner a question, and refuses every call of it.
+    LAUNCH_ARGS = (
+        "-c",
+        "features.unbounded_connection_retries=false",
+        "-c",
+        "features.default_mode_request_user_input=true",
+    )
 
     #: No hosted ``web_search`` tool and no model that Codex knows by name, whose tools have
     #: forms of their own: only a Responses provider takes these, and the helper refuses them.

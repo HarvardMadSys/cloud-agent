@@ -738,7 +738,10 @@ and **Skip** declines. Claude Code `ExitPlanMode` uses the same dialog:
 planning. Pending questions are read from the resident agent, so a reload finds
 them again. A turn that leaves more than 32 of them unanswered fails. An answer
 names the job, attempt and request, both the API and the host fence it, and
-answers are never queued as follow-ups.
+answers are never queued as follow-ups. Codex lets the model ask in its default
+mode only with `features.default_mode_request_user_input`, which every launch
+sets and Codex 0.174.0 lists as under development. Claude Code and Codex refuse a
+question from a subagent.
 
 Deploy the runner, Sandbox Manager and rebuilt sandbox image together. The
 `http-agent-live-bridge` helper pin is `5`

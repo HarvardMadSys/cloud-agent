@@ -81,6 +81,8 @@ def test_translated_codex_runs_behind_the_helper_with_only_a_token():
     assert f'model_catalog_json="{CATALOG_PLACEHOLDER}"' in joined
     # A failed connection fails the turn after the bounded retries.
     assert "-c features.unbounded_connection_retries=false" in joined
+    # Without it Codex refuses each question that the model asks the owner.
+    assert "-c features.default_mode_request_user_input=true" in joined
     # Sub-agent tools stay on: the helper carries namespaced functions.
     assert "multi_agent" not in joined
     assert env["CODEX_API_KEY"] == env["OPENAI_API_KEY"] == TOKEN_PLACEHOLDER
