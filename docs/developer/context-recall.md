@@ -228,6 +228,15 @@ itself, before the turn fails. So the next message has earlier ones cut, in a ne
 server process too, and the pieces are not asked for again until a summary was made or
 the model has changed.
 
+The bridge starts a compaction in Kilo too: after a refusal in words that Kilo does not
+know, and before the first prompt to a model whose window the chat exceeds. A compaction
+that repeats the prompt by itself often replaces a long prompt by a summary of it. So the
+bridge takes the prompt out of the session, has Kilo summarize what comes before, and sends
+the prompt again as it was written. After a Stop or a failure it puts the prompt back. If
+the agent had begun to work on the prompt, the prompt stays where it is, and a message of
+the bridge behind the summary repeats the owner's words. A prompt that does not fit behind
+the summary either fails and asks for a model with a larger window.
+
 The limit of a piece is set by our plugin `opencode-summary-pieces.ts`. With a plugin,
 OpenCode does not start before it has installed `@opencode-ai/plugin` from npm, so
 the wrapper that starts it lists ours only where that is already installed, in any

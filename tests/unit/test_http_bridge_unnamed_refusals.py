@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from tests.unit import test_http_bridge_window as window
 from tests.unit.protocol_compat.test_refusals import _FULL, _OTHER
-from tests.unit.test_http_bridge_turn_errors import BRIDGE, Server
+from tests.unit.test_http_bridge_turn_errors import BRIDGE
 from tests.unit.test_http_bridge_window import WINDOW, OpenCode, _by_hand, _history, _prompt
 
 from cloud_agent_host.runtimes import KiloRuntime
@@ -133,6 +133,7 @@ def test_the_owner_reads_why_a_chat_cannot_go_on(monkeypatch, refusal, plugin) -
     [
         (_refused({"error": {"message": "too long", "code": 400}}), "too long"),
         (_refused("too long"), "too long"),
+        (_refused({"detail": "too long"}), "too long"),
         (_refused({"code": 400}), "Unprocessable Content"),
         (_refused_in_stream({"error": {"message": "too long"}}), "too long"),
         ({"name": "UnknownError", "data": {"message": '{"message": "too long"}'}}, "too long"),
@@ -190,80 +191,6 @@ def test_nothing_is_left_of_a_compaction_that_the_owner_stopped(stopped: str) ->
     assert server.asked == {}
     assert server.bridge._turn_id is None
     assert [m["info"]["id"] for m in server.history] == [*before, prompt["info"]["id"]]
-
-
-class Kilo(Server):
-    """A Kilo session whose last answer used ``used`` tokens."""
-
-    def __init__(self, used: int, **info: Any) -> None:
-        super().__init__("kilo")
-        self.answer()
-        self.status("idle")
-        tokens = {"input": used - 30, "output": 10, "cache": {"read": 15, "write": 5}}
-        self.ids = iter(f"m-{number}" for number in range(9))
-        self.add("user", [{"type": "text", "text": "earlier"}])
-        self.add("assistant", [], finish="stop", tokens=tokens, **info)
-        self.add("assistant", [], error={"name": "MessageAbortedError"})
-
-    def add(self, role: str, parts: list[dict[str, Any]], **info: Any) -> dict[str, Any]:
-        message_id = next(self.ids)
-        owned = {"messageID": message_id, "sessionID": "session-a"}
-        parts = [{**part, "id": f"p-{message_id}", **owned} for part in parts]
-        message = {"info": {"id": message_id, "role": role, **info}, "parts": parts}
-        self.history.append(message)
-        return message
-
-    def _request(self, method: str, path: str, payload: Any = None, *, timeout: float = 30) -> Any:
-        if method == "POST" and path.endswith("/message"):
-            return self.add("user", payload["parts"])
-        return super()._request(method, path, payload, timeout=timeout)
-
-
-@pytest.mark.parametrize(
-    ("listed", "used", "info", "kept"),
-    [
-        ("65536", 65_536, {}, True),
-        ("65536", 65_535, {}, False),
-        ("65536", 90_000, {"summary": True}, False),
-        # Kilo is told no size, or none so small, and then waits for a refusal.
-        ("", 90_000, {}, False),
-        ("many", 90_000, {}, False),
-        ("24000", 90_000, {}, False),
-    ],
-)
-def test_a_message_to_a_model_with_a_smaller_window_is_kept(
-    monkeypatch, listed, used, info, kept
-) -> None:
-    """Kilo compacts before it sends one, and the model got only a summary of the message."""
-    monkeypatch.setenv("KILO_GATEWAY_CONTEXT_WINDOW", listed)
-    server = Kilo(used, **info)
-    server.start("turn-b")
-
-    assert server.asked["snapshotInitialization"] == "wait"
-    if not kept:
-        assert [part["text"] for part in server.asked["parts"]] == ["hello"]
-        return
-    prompt, request = server.history[-2:]
-    assert [part["text"] for part in prompt["parts"]] == ["hello"]
-    # The request that Kilo makes for a refusal: it then repeats the message before it.
-    [part] = request["parts"]
-    assert (part["type"], part["auto"], part["overflow"]) == ("compaction", True, True)
-    assert (server.asked["messageID"], server.asked["parts"]) == (request["info"]["id"], [])
-
-
-def test_a_message_is_sent_once_when_the_compaction_cannot_be_asked_for(monkeypatch) -> None:
-    monkeypatch.setenv("KILO_GATEWAY_CONTEXT_WINDOW", "65536")
-    server = Kilo(90_000)
-
-    def fails() -> None:
-        raise BRIDGE["BridgeError"]("the server is busy")
-
-    server.bridge._ask_to_compact = fails
-    server.start("turn-b")
-
-    assert server.asked["parts"] == []
-    assert server.asked["messageID"] == server.history[-1]["info"]["id"]
-    assert [part["text"] for part in server.history[-1]["parts"]] == ["hello"]
 
 
 def test_the_wrapper_tells_kilo_the_sizes_that_the_bridge_expects_it_to_know() -> None:

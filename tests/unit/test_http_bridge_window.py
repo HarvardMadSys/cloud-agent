@@ -54,7 +54,8 @@ WORK: list[Callable[[], None]] = []
 
 
 def _thread(*, target: Callable[..., None], args: tuple[Any, ...] = (), daemon: bool) -> Any:
-    if getattr(target, "__name__", "") not in {"_go_on_in_pieces", "_compact"}:
+    by_hand = {"_go_on_in_pieces", "_compact", "_send_behind_summary"}
+    if getattr(target, "__name__", "") not in by_hand:
         return threading.Thread(target=target, args=args, daemon=daemon)
     return SimpleNamespace(start=lambda: WORK.append(lambda: target(*args)))
 
