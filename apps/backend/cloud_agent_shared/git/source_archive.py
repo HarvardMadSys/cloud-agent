@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 from typing import TYPE_CHECKING, Final
 
-from cloud_agent_shared.errors import SandboxError, SourceRefused
+from cloud_agent_shared.errors import SandboxError, SourceRefused, SourceTooLarge
 from cloud_agent_shared.git.source_cancellation import (
     CancellableArchiveWriter,
     check_source_stop,
@@ -127,7 +127,7 @@ def _write_source_manifest(
         relative = os.fsencode(path.removeprefix(prefix))
         manifest_bytes += _MANIFEST_LENGTH.size + len(relative)
         if manifest_bytes > max_manifest_bytes:
-            raise SourceRefused(
+            raise SourceTooLarge(
                 f"source checkout manifest exceeds this host's "
                 f"{_human_size(max_manifest_bytes)} retained import metadata limit"
             )
@@ -136,7 +136,7 @@ def _write_source_manifest(
         manifest.write(relative)
     # Measured to the end, so the error says how large the repository is.
     if estimated > max_bytes:
-        raise SourceRefused(
+        raise SourceTooLarge(
             f"source checkout ({_human_size(estimated)} including its Git objects) exceeds "
             f"this host's {_human_size(max_bytes)} retained import size limit"
         )
@@ -173,7 +173,7 @@ def _write_source_tar(
     stop: StopSignal | None = None,
 ) -> int:
     """Replay the bounded manifest without retaining tar's write-only member index."""
-    over_limit = SourceRefused(
+    over_limit = SourceTooLarge(
         f"source archive exceeds this host's {_human_size(max_bytes)} retained import size limit"
     )
     start = out.tell()
