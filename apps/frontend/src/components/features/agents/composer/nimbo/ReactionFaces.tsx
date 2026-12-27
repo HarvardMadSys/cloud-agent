@@ -103,6 +103,33 @@ function Sad() {
   );
 }
 
+/** A coil from the middle of an eye outwards, `turns` times round. */
+function coil(x: number, y: number, turns: number, radius: number): string {
+  const steps = 28;
+  return Array.from({ length: steps + 1 }, (_, step) => {
+    const along = step / steps;
+    const angle = along * turns * 2 * Math.PI;
+    const [px, py] = [x + radius * along * Math.cos(angle), y + radius * along * Math.sin(angle)];
+    return `${step ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
+  }).join('');
+}
+
+/** Eyes that go round and round, and a mouth that wavers: it was shaken. */
+function Dizzy() {
+  return (
+    <>
+      {[47.5, 72.5].map((x) => (
+        <g key={x} className="ui-nimbo-coil">
+          {/* The ring holds the coil's middle still as it turns. */}
+          <circle cx={x} cy="54.5" r="6.6" fill="#FFF" stroke={DARK} strokeWidth="1.6" />
+          <path d={coil(x, 54.5, 1.6, 5)} {...LINE} strokeWidth="2" />
+        </g>
+      ))}
+      <path d="M52 66q2.7 -3.4 5.3 0t5.4 0t5.3 0" {...LINE} strokeWidth="2.2" />
+    </>
+  );
+}
+
 /** Whether `mood` is one of those drawn here. */
 export const reacts = (mood: NimboMood): mood is ReactionMood => mood in FACES;
 
@@ -111,6 +138,7 @@ const FACES: Record<ReactionMood, () => JSX.Element> = {
   amazed: Amazed,
   busy: Busy,
   sad: Sad,
+  dizzy: Dizzy,
 };
 
 /** Its eyes, brows and mouth, in place of the face of `NimboArt`. */
@@ -153,9 +181,22 @@ function Effort() {
   );
 }
 
-/** What stands beside it, outside its body: a question, or the signs of work. */
+const STAR = 'l2 4.5 4.5 2 -4.5 2 -2 4.5 -2 -4.5 -4.5 -2 4.5 -2z';
+
+/** Two small stars that go round its head under the curl, half a turn apart (`ui-nimbo-orbit`). */
+function Stars() {
+  return (
+    <g fill="#E9B44C" stroke="#B9862A" strokeWidth="0.8" strokeLinejoin="round">
+      <path className="ui-nimbo-orbit" d={`M63 13.5${STAR}`} />
+      <path className="ui-nimbo-orbit" d={`M63 13.5${STAR}`} />
+    </g>
+  );
+}
+
+/** What stands beside it, outside its body: a question, the signs of work, or stars. */
 export function ReactionMarks({ mood }: { mood: ReactionMood }) {
   if (mood === 'confused') return <Question />;
   if (mood === 'busy') return <Effort />;
+  if (mood === 'dizzy') return <Stars />;
   return null;
 }

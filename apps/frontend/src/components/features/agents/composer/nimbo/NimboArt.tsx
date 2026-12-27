@@ -11,8 +11,8 @@ const WeatherInFront = aside(() => drawing().then((parts) => parts.WeatherInFron
 
 /** How it feels at rest and in play. */
 type PlayMood = 'calm' | 'happy' | 'cheering' | 'held' | 'asleep' | 'stormy' | 'rainbow';
-/** How it feels about what happens around it (`reactions.ts`). */
-export type ReactionMood = 'confused' | 'amazed' | 'busy' | 'sad';
+/** How it feels about what happens around it (`reactions.ts`), and dizzy after a shake. */
+export type ReactionMood = 'confused' | 'amazed' | 'busy' | 'sad' | 'dizzy';
 /** How Nimbo feels: its face and its weather follow from this (`.ui-nimbo` in globals.css). */
 export type NimboMood = PlayMood | ReactionMood;
 

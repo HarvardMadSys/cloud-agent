@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { Nimbo, type NimboLook } from './Nimbo';
+// What it does under the pointer, which on the page comes with its reactions.
+import './play';
 import { POKES_TO_RAIN, SLEEPS_AFTER_MS } from './useNimbo';
 
 const box = createRef<HTMLTextAreaElement>();
