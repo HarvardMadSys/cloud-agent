@@ -1133,7 +1133,7 @@ class _SharedLiveAttempt:
 
     def _end_unsettled_turn(self, outcome: _TurnOutcome) -> int | None:
         """End a turn the sandbox manager did not settle; ``None`` for one it did."""
-        if outcome.settled_stop:
+        if outcome.settled_stop or outcome.settled_timeout:
             return None
         if outcome.exit_code == 130:
             self.failure_detail = "cancelled by owner after shared-session admission"
@@ -1195,6 +1195,15 @@ class _SharedLiveAttempt:
         if outcome.settled_stop:
             self._finish_decided("cancelled", "cancelled by owner", self.base_sha)
             return 0
+        if outcome.settled_timeout:
+            limit = host_setting("agent_timeout_s", self.settings)
+            self._finish_decided(
+                "failed",
+                f"shared Agent CLI turn exceeded its execution timeout of {limit:.0f} seconds; "
+                "send a message to continue",
+                self.base_sha,
+            )
+            return 1
         if outcome.settled_failure:
             # After the settlements, so later retries and historical forks keep
             # matching the CLI transcript.

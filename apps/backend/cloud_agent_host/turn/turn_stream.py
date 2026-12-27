@@ -89,6 +89,11 @@ class _TurnOutcome(NamedTuple):
         """Whether the CLI itself ended the stopped turn, so the next message is a follow-up."""
         return self.exit_code == 130 and self.native_boundary
 
+    @property
+    def settled_timeout(self) -> bool:
+        """Whether the CLI itself ended the turn its time limit stopped, as for a Stop."""
+        return self.exit_code == 124 and self.native_boundary
+
 
 class _Interrupter:
     """Interrupts the running turn, and asks again while the request does not land."""
@@ -223,19 +228,17 @@ class _TurnRelay:
         """Interrupt the turn on the owner's Stop or at its deadline; repeat one that failed."""
         if self._heart.cancel_requested and self._forced_exit_code is None:
             self._interrupter.send("stop")
-            self._control.append_event(
-                NormalizedEvent("lifecycle", {"phase": "cancelled_by_owner"})
-            )
-            self._forced_exit_code = 130
+            self._stopped_by_owner()
             self._interrupt_deadline = now + _SHARED_TURN_INTERRUPT_DRAIN_S
         if self._forced_exit_code is None and now > self._deadline:
             self._interrupter.send("timeout")
-            self._control.append_event(
-                NormalizedEvent("error", {"text": f"agent exceeded {self._timeout_s:.0f}s"})
-            )
             self._forced_exit_code = 124
             self._interrupt_deadline = now + _SHARED_TURN_INTERRUPT_DRAIN_S
         self._interrupter.retry_due(now)
+
+    def _stopped_by_owner(self) -> None:
+        self._control.append_event(NormalizedEvent("lifecycle", {"phase": "cancelled_by_owner"}))
+        self._forced_exit_code = 130
 
     def _take_frame(self, frame: dict[str, Any]) -> _TurnOutcome | None:
         """Act on one frame; the turn's outcome when the frame ends the stream."""
@@ -304,9 +307,16 @@ class _TurnRelay:
         """The outcome of a stream that is over, by its result frame."""
         if self._result_frame is None:
             raise SandboxManagerError(502, "shared turn ended without a result")
+        status = str(self._result_frame.get("status") or "failed")
+        if (
+            self._forced_exit_code == 124
+            and status != "cancelled"
+            and self._result_frame.get("native_turn_settled") is True
+        ):
+            # The agent finished by itself before the interrupt reached it.
+            self._forced_exit_code = None
         if self._forced_exit_code is not None:
             return self._outcome(self._forced_exit_code)
-        status = str(self._result_frame.get("status") or "failed")
         exit_code = int(self._result_frame.get("exit_code") or 0)
         if status == "cancelled":
             exit_code = 130
@@ -315,9 +325,7 @@ class _TurnRelay:
             # answer to the last upload says so.
             self._control.flush()
             if self._heart.cancel_requested:
-                self._control.append_event(
-                    NormalizedEvent("lifecycle", {"phase": "cancelled_by_owner"})
-                )
+                self._stopped_by_owner()
         elif status != "completed" and exit_code == 0:
             exit_code = 1
         if self._tool_errors:
@@ -330,6 +338,15 @@ class _TurnRelay:
     def _outcome(self, exit_code: int) -> _TurnOutcome:
         # Events the control plane could not record fail the turn before its outcome counts.
         self._control.flush()
+        if exit_code == self._forced_exit_code == 124:
+            # A Stop that came after the time limit is the owner's word on the turn.
+            if self._heart.cancel_requested:
+                self._stopped_by_owner()
+                exit_code = 130
+            else:
+                text = f"agent exceeded {self._timeout_s:.0f}s"
+                self._control.append_event(NormalizedEvent("error", {"text": text}))
+            self._control.flush()
         if self._agent_error:
             error = self._control.redactor.head(self._agent_error, 900)
             prefix = "" if error.startswith(SERVER_FAILED_PREFIX) else "agent reported an error: "
