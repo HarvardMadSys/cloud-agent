@@ -24,7 +24,7 @@ import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
-from cloud_agent.application.residency import close_released_residencies
+from cloud_agent.application.residency import end_stale_residencies
 from cloud_agent.application.subscriptions import require_subscription, subscription_access
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
@@ -76,6 +76,7 @@ class ModelConnectionStorage(Protocol):
     """What resolving and invalidating a connection reaches for."""
 
     model_connections: ModelConnectionRepository
+    residency: ResidencyRepository
     host_pool: HostPoolRepository
 
 
@@ -302,24 +303,23 @@ async def invalidate_connection(
     user_id: str,
     connection_id: str,
 ) -> None:
-    """Close every member process still running on an older state of this connection.
+    """End every member process still running on an older state of this connection.
 
-    Called after the change committed. A host that does not answer closes the process
-    at its next residency heartbeat, which the release already refuses.
+    Called after the change committed. A turn running on it is stopped first. A host that
+    does not answer closes the process at its next residency heartbeat, which refuses it.
     """
-    released = await store.model_connections.release_stale_residencies(
-        user_id=user_id, connection_id=connection_id
-    )
-    if released:
+    ended = await end_stale_residencies(store, connection_id=connection_id)
+    if ended.released or ended.stopping:
         logger.info(
             "agent_model_connection_residencies_released",
             extra={
                 "event": "agent_model_connection_residencies_released",
                 "connection_id": connection_id,
-                "count": len(released),
+                "user_id": user_id,
+                "count": len(ended.released),
+                "stopping": len(ended.stopping),
             },
         )
-        await close_released_residencies(store.host_pool, released)
 
 
 class _ClaimStorage(Protocol):

@@ -4,16 +4,29 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, override
 
-from cloud_agent.ports.residency import ResidencyRepository
+from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
+from cloud_agent.ports.residency import EndedResidencies, ResidencyRepository
 from cloud_agent.storage._sql.fences import attempt_lease_is_live
+from cloud_agent.storage._sql.goals import arm_stopped_turn_wakeup
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
+from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
+from cloud_agent.storage._sql.residency_ends import (
+    CONNECTION_CHANGED,
+    end_stale_residencies,
+    release_due_residencies,
+)
+from cloud_agent.storage._sql.sandbox import lock_memberships
 from cloud_agent.storage._sql.sandbox_transitions import (
+    CLEAR_MARKS_MEMBERS_SQL,
     ESTABLISH_RESIDENCY_MEMBERS_SQL,
     EXTEND_MEMBERS_SQL,
+    PROCESSES_TO_CLOSE_SQL,
     REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL,
     RELEASE_ARCHIVED_MEMBERS_SQL,
     RELEASE_RESIDENCY_MEMBERS_SQL,
     RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL,
+    STALE_THREADS_SQL,
+    STOPPING_TURNS_SQL,
 )
 from cloud_agent.storage.deadlocks import retry_deadlock_victim
 
@@ -21,6 +34,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import asyncpg
+
+
+#: Chats whose stale residencies one transaction ends.
+STALE_BATCH = 25
 
 
 class PostgresResidencyRepository(ResidencyRepository):
@@ -226,3 +243,70 @@ class PostgresResidencyRepository(ResidencyRepository):
                 limit,
             )
         return [dict(row) for row in rows]
+
+    @override
+    async def end_stale_residencies(
+        self, *, connection_id: str | None = None, limit: int = 500
+    ) -> EndedResidencies:
+        async with self._pool.acquire() as conn:
+            found = await conn.fetch(STALE_THREADS_SQL, limit, connection_id)
+        threads = [str(row["thread_id"]) for row in found]
+        ended = EndedResidencies()
+        for start in range(0, len(threads), STALE_BATCH):
+            batch = threads[start : start + STALE_BATCH]
+
+            async def end(chats: list[str] = batch) -> EndedResidencies:
+                async with self._pool.acquire() as conn, conn.transaction():
+                    return await _end_stale(conn, chats, connection_id)
+
+            part = await retry_deadlock_victim("end_stale_residencies", end)
+            ended.released += part.released
+            ended.stopping += part.stopping
+        return ended
+
+    @override
+    async def stopping_turns(self) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            return [dict(row) for row in await conn.fetch(STOPPING_TURNS_SQL)]
+
+    @override
+    async def end_due_residencies(self, *, thread_id: str | None = None) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            await release_due_residencies(conn, thread_id)
+            return [dict(row) for row in await conn.fetch(PROCESSES_TO_CLOSE_SQL, thread_id)]
+
+    @override
+    async def residencies_closed(self, released: Sequence[dict[str, Any]]) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                CLEAR_MARKS_MEMBERS_SQL,
+                [str(row["thread_id"]) for row in released],
+                [int(row["generation"]) for row in released],
+            )
+
+
+async def _end_stale(conn: Any, threads: list[str], connection_id: str | None) -> EndedResidencies:
+    """End these chats' stale residencies, and stop the turns that were running on them."""
+    # Conversations, turns, memberships: the order of every write that stops turns.
+    await conn.execute(
+        "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE",
+        threads,
+    )
+    await conn.execute(
+        "SELECT id FROM agent_jobs WHERE thread_id = ANY($1::text[]) AND state = 'running' "
+        "ORDER BY id FOR NO KEY UPDATE",
+        threads,
+    )
+    await lock_memberships(conn, threads)
+    ended = await end_stale_residencies(conn, threads, connection_id)
+    stopped = await conn.fetch(
+        "UPDATE agent_jobs SET cancel_requested = TRUE, stop_reason = $2, updated_at = NOW() "
+        "WHERE id = ANY($1::text[]) AND NOT cancel_requested RETURNING id, thread_id",
+        [row["job_id"] for row in ended.stopping],
+        CONNECTION_CHANGED,
+    )
+    # What the owner's own Stop does to the chat: its waiting messages and its goal wait too.
+    await conn.execute(PAUSE_QUEUE_SQL, [row["thread_id"] for row in stopped], QUEUE_PAUSED_STOPPED)
+    for row in stopped:
+        await arm_stopped_turn_wakeup(conn, thread_id=row["thread_id"], job_id=row["id"])
+    return ended

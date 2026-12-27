@@ -32,6 +32,7 @@ _EXPECTED_SHUTDOWN_TASKS = (
     "mcp_maintenance_task",
     "mcp_catalog_task",
     "reaper_task",
+    "residency_ends_task",
     "environment_maintenance_task",
     "notification_maintenance_task",
     "queued_follow_up_maintenance_task",
@@ -315,6 +316,7 @@ def _prepare(
     for target, label in (
         ("cloud_agent.settings.synchronize_settings", "settings_task"),
         ("cloud_agent.bootstrap.lifespan.reap_expired_attempts", "reaper_task"),
+        ("cloud_agent.bootstrap.lifespan.run_residency_ends", "residency_ends_task"),
         (
             "cloud_agent.bootstrap.lifespan.run_environment_maintenance",
             "environment_maintenance_task",

@@ -3,8 +3,9 @@
 The administrator's transaction has already committed the denial and an open
 *termination record*; from then on nothing new starts. This stops what was under
 way: queued and running turns, waiting messages, goals and environment runs end, and
-every residency is released, in one transaction; the released processes are closed;
-and in each sandbox group that is all this owner's, the terminals are killed.
+every residency is released, in one transaction; that of a running turn ends with it, or
+after a short time. The released processes are closed, the running turns interrupted, and
+in each sandbox group that is all this owner's, the terminals are killed.
 
 The record stays open, blocking re-approval, until every step is acknowledged and no
 turn still runs; the enforcement pass retries it. So a retry never touches work
@@ -115,7 +116,11 @@ async def terminate_owner_access(
 async def _stop_work(storage: Storage, user_id: str, record: tuple[int | None, int | None]) -> bool:
     generation = record[0]
     result = await storage.owner_work.end_owner_work(user_id)
-    await close_released_residencies(storage.host_pool, result.get("released_residencies") or [])
+    await close_released_residencies(
+        storage.host_pool,
+        result.get("released_residencies") or [],
+        result.get("stopping_turns") or [],
+    )
     token = f"account-access:{user_id}:{generation or 0}"
     groups_done = await _end_terminals(storage, result.get("groups") or [], token)
     running = int(result.get("running") or 0)

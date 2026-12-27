@@ -17,9 +17,6 @@ from cloud_agent.ports.operator_models import ChargeOutcomeUnknown, OperatorMode
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.fences import RESIDENCY_CALLER_FROM, live_residency_caller_sql
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.sandbox_transitions import (
-    RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL,
-)
 from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, is_operator_connection_id
 
 if TYPE_CHECKING:
@@ -505,14 +502,6 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 """
             )
         return [_connection(row) for row in rows]
-
-    @override
-    async def release_stale_operator_residencies(
-        self, *, connection_id: str
-    ) -> list[dict[str, Any]]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL, connection_id)
-        return [dict(row) for row in rows]
 
     @override
     async def resolve_model_relay_caller(

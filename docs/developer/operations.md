@@ -4240,8 +4240,12 @@ accepted risks.
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
-  deleting closes every process on the old state, stopping its turn; renaming or
-  removing models closes nothing.
+  deleting closes every process on the old state; renaming or removing models
+  closes nothing. A turn that is running on such a process is stopped first, as by
+  its owner's Stop, and says why. Its process closes when the turn has ended, so
+  the chat takes the next message. A turn that has not ended after 30 seconds loses
+  its process, and its chat is lost. The same holds when an account's Agent access
+  ends, and for a chat deleted during a turn.
 - **Deleted connections.** Deleting a connection erases its key from the
   database, but does not revoke it at the provider.
 
@@ -4944,7 +4948,8 @@ page warns while there are none.
 **Operating it:**
 
 - **A new key closes nothing**, because no process holds it. A new Base URL,
-  disabling and deleting close every member process on the connection.
+  disabling and deleting close every member process on the connection, and
+  [stop the turns running on them](#owner-model-connections) first.
 - **A new Base URL needs the key again.** The saved key goes only to the Base
   URL it was saved with, so an edit that changes the Base URL without the key
   is refused (`422 operator_model_connection_key_required`) before any provider

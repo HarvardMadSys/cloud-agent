@@ -25,6 +25,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionModelTaken,
     taken_model,
 )
+from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent_shared.model_connections import MAX_MODELS
 
 pytestmark = pytest.mark.asyncio
@@ -179,9 +180,9 @@ class _Repository:
     async def operator_usage(self, *, connection_id, start, end, limit):
         return [row for row in self.usage_rows if start <= row["day"] <= end][:limit]
 
-    async def release_stale_operator_residencies(self, *, connection_id):
+    async def end_stale_residencies(self, *, connection_id):
         self.released.append(connection_id)
-        return []
+        return EndedResidencies()
 
 
 class _Accounts:
@@ -215,6 +216,7 @@ class _Harness:
 
         self.store = SimpleNamespace(
             operator_models=self.repository,
+            residency=self.repository,
             audit=Audit(),
             local_accounts=_Accounts(),
             host_pool=SimpleNamespace(),

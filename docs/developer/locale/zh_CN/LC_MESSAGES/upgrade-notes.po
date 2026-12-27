@@ -1272,6 +1272,43 @@ msgstr ""
 "`0180_oauth_state_saved` 为 `agent_oauth_states` "
 "增加一个可为空的列，记录某次授权的连接是何时保存的。被替换的控制平面可以在这个版本上继续服务。迁移最多等待锁五秒，拿不到锁就失败，不做任何改动；重新应用即可。降级会删除这一列。"
 
+#: ../developer/upgrade-notes.md
+msgid "A changed model connection no longer ends the chats running on it"
+msgstr "修改模型连接不再终止在其上运行的对话"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"A new key, a disabled or deleted connection, and ended Agent access close"
+" the agent processes that run on it. A chat whose turn was running then "
+"was lost for good. The turn is now stopped first and its process closed "
+"when it has ended ([model connections](operations.md#owner-model-"
+"connections))."
+msgstr ""
+"新密钥、停用或删除的连接，以及结束的 Agent 访问权限，都会关闭在其上运行的 Agent "
+"进程。以前，当时正在运行轮次的对话会永久丢失。现在轮次会先停止，结束后才关闭进程（[模型连接](operations.md#owner-"
+"model-connections)）。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"`0184_residency_ends` adds two nullable columns: when a residency ends, "
+"to `agent_thread_sandbox_memberships`, and why a turn was stopped, to "
+"`agent_jobs`. It also adds an index over the marked residencies, none of "
+"which exist yet. The control plane being replaced serves on the revision."
+" The revision waits at most five seconds for each lock and fails without "
+"a change when it cannot get it; apply it again. The downgrade drops both "
+"columns."
+msgstr ""
+"`0184_residency_ends` 添加两个可为空的列：`agent_thread_sandbox_memberships` "
+"上的驻留结束时间，以及 `agent_jobs` "
+"上的轮次停止原因。它还为已标记的驻留添加一个索引，此时尚无这样的驻留。被替换的控制平面可以在此修订上运行。该修订获取每个锁最多等待五秒，获取不到时失败且不作任何更改，重新应用即可。降级会删除这两列。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"Hosts and the control plane can be updated in either order. Until a host "
+"runs this release, a turn that is only starting at such a change can "
+"still lose its chat."
+msgstr "主机和控制平面可以按任意顺序更新。在主机运行此版本之前，发生这类修改时刚开始启动的轮次仍可能使其对话丢失。"
+
 #: ../developer/upgrade-notes.md:705
 msgid "Host settings that never applied are gone"
 msgstr "从未生效的主机设置已移除"

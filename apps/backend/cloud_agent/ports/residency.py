@@ -9,10 +9,24 @@ operations it needs rather than on the whole persistence surface.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+@dataclass
+class EndedResidencies:
+    """What ending some residencies left for their hosts to do.
+
+    ``released`` are processes to close: ``thread_id``, ``generation`` and ``host``.
+    ``stopping`` are turns to interrupt, whose residency ends with them: ``thread_id``,
+    ``job_id``, ``attempt_id`` and ``host``.
+    """
+
+    released: list[dict[str, Any]] = field(default_factory=list)
+    stopping: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ResidencyRepository(Protocol):
@@ -128,5 +142,35 @@ class ResidencyRepository(Protocol):
         The control plane's unilateral half of the fence: the host may still
         be running the sandbox, but its generation no longer opens anything —
         not heartbeats, not credentials — and the next turn goes COLD.
+        """
+        ...
+
+    async def end_stale_residencies(
+        self, *, connection_id: str | None = None, limit: int = 500
+    ) -> EndedResidencies:
+        """End the residencies started on an older revision of a connection, or on a dead one.
+
+        ``None`` means every connection, which finds what an interrupted change left. A
+        residency that serves no admitted turn is released. An admitted turn is stopped as by
+        its owner's Stop, and its residency ends with it, or after a short time. At most
+        ``limit`` chats, a few in each transaction; the maintenance pass takes the rest.
+        """
+        ...
+
+    async def stopping_turns(self) -> list[dict[str, Any]]:
+        """The stopped turns whose residency still waits for them: what hosts should interrupt."""
+        ...
+
+    async def end_due_residencies(self, *, thread_id: str | None = None) -> list[dict[str, Any]]:
+        """Release the residencies whose stopped turn has ended, or did not in time.
+
+        Returns every process still to close, until :meth:`residencies_closed` names it.
+        """
+        ...
+
+    async def residencies_closed(self, released: Sequence[dict[str, Any]]) -> None:
+        """Forget the processes whose hosts were asked to close them.
+
+        A host that did not answer closes its own at its next heartbeat, which refuses it.
         """
         ...

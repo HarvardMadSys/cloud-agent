@@ -23,6 +23,10 @@ from cloud_agent.storage._sql.jobs import (
     lock_conversation_by_job,
 )
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
+from cloud_agent.storage._sql.residency_ends import (
+    STOP_REASON_FIRST,
+    release_due_residencies,
+)
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_GROUP_SQL,
@@ -151,6 +155,8 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                         context_lost,
                         thread_id,
                     )
+                # Before the chat's next turn can be claimed, which must not borrow the process.
+                await release_due_residencies(conn, thread_id)
                 if context_lost:
                     await conn.execute(
                         "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1",
@@ -191,7 +197,8 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             f"""
             UPDATE agent_jobs j
             SET state = $4,
-                detail = COALESCE($5, j.detail),
+                detail = CASE WHEN $4 = 'cancelled' THEN {STOP_REASON_FIRST.format(detail="$5")}
+                              ELSE COALESCE($5, j.detail) END,
                 base_sha = COALESCE(j.base_sha, $7),
                 updated_at = NOW()
             WHERE j.id = $1

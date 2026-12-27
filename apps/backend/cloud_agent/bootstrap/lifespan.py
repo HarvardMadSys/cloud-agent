@@ -29,6 +29,7 @@ from cloud_agent.workers.recovery_maintenance import (
     run_pending_message_maintenance,
     run_queued_follow_up_maintenance,
 )
+from cloud_agent.workers.residency_ends import run_residency_ends
 from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
 from cloud_agent.workers.sandbox_move_out import coordinate_move_out
 from cloud_agent.workers.stop_notice import STOP_NOTICE
@@ -118,6 +119,7 @@ _SHUTDOWN_TASK_ATTRS: tuple[str, ...] = (
     "mcp_maintenance_task",
     "mcp_catalog_task",
     "reaper_task",
+    "residency_ends_task",
     "environment_maintenance_task",
     "notification_maintenance_task",
     "queued_follow_up_maintenance_task",
@@ -429,6 +431,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             app.state.mcp_catalog = McpCatalog(storage.mcp_catalog, http)
             _spawn(app, "mcp_catalog_task", app.state.mcp_catalog.run)
             _spawn(app, "reaper_task", partial(reap_expired_attempts, storage))
+            _spawn(app, "residency_ends_task", partial(run_residency_ends, storage))
             _spawn(
                 app,
                 "environment_maintenance_task",

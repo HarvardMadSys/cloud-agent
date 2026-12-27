@@ -18,6 +18,7 @@ from tests.support.model_connections import (
 
 from cloud_agent.application.model_connections import bind_residency_access, new_connection_id
 from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -400,12 +401,7 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
         connection_id=connection["id"],
         changes={"name": "Renamed", "models": connection["models"], "enabled": True},
     )
-    assert (
-        await job_store.model_connections.release_stale_residencies(
-            user_id=OWNER_ID, connection_id=connection["id"]
-        )
-        == []
-    )
+    assert await _ended(job_store, connection) == EndedResidencies()
     member = await _membership(job_pool, job["thread_id"])
     assert member["residency_model_connection_id"] == connection["id"]
     assert member["residency_model_connection_revision"] == 1
@@ -428,13 +424,12 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
     # A key rotation must not stop a newer Gateway process merely because an
     # older generation of this member used the key.
     assert await _commit(job_store, connection, {"api_key_ciphertext": "ciphertext-2"})
-    assert (
-        await job_store.model_connections.release_stale_residencies(
-            user_id=OWNER_ID, connection_id=connection["id"]
-        )
-        == []
-    )
+    assert await _ended(job_store, connection) == EndedResidencies()
     assert (await _membership(job_pool, job["thread_id"]))["residency_status"] == "hot"
+
+
+async def _ended(job_store, connection) -> EndedResidencies:
+    return await job_store.residency.end_stale_residencies(connection_id=connection["id"])
 
 
 @pytest.mark.parametrize("change", ["rotate", "delete"])
@@ -457,24 +452,18 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
             user_id=OWNER_ID, connection_id=connection["id"]
         )
 
-    # Another owner cannot release it, even naming the same connection id.
-    assert (
-        await job_store.model_connections.release_stale_residencies(
-            user_id=OTHER_OWNER_ID, connection_id=connection["id"]
-        )
-        == []
+    # Another connection's change does not reach it.
+    assert await _ended(job_store, {"id": "mconn_" + "f" * 32}) == EndedResidencies()
+    # The turn is only starting: there is no turn to stop, and its process goes at once.
+    assert await _ended(job_store, connection) == EndedResidencies(
+        released=[
+            {
+                "thread_id": job["thread_id"],
+                "generation": sandbox["residency_generation"],
+                "host": "shared-runner",
+            }
+        ]
     )
-    released = await job_store.model_connections.release_stale_residencies(
-        user_id=OWNER_ID, connection_id=connection["id"]
-    )
-
-    assert released == [
-        {
-            "thread_id": job["thread_id"],
-            "generation": sandbox["residency_generation"],
-            "host": "shared-runner",
-        }
-    ]
     assert (await _membership(job_pool, job["thread_id"]))["residency_status"] == "none"
     assert not await job_store.model_connections.bind_residency(
         user_id=OWNER_ID,

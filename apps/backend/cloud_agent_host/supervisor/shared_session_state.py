@@ -165,6 +165,8 @@ class _Member:
     #: The lease whose activation took on the member's process, and that process's residency
     #: generation. Losing that residency ends the activation.
     lease_residency: tuple[str, int] | None = None
+    #: The lease under which a prompt was last handed to the CLI.
+    prompted_lease: str | None = None
     #: The running turn whose process a residency loss closed; its activation ends with it.
     lost_turn: _LostTurn | None = field(default=None, repr=False)
     # Only the last completed activation can replay its acknowledgement.
