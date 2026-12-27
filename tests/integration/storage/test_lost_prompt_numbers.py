@@ -1,0 +1,113 @@
+"""The numbers by which a Fork finds a turn in the CLI's own history.
+
+Kilo keeps no prompt of a first run that ended before it started. Such a turn took a number
+all the same, so every later one was one ahead of the history.
+"""
+
+from __future__ import annotations
+
+import pytest
+from tests.integration.storage.test_unadmitted_turn_sandbox import (
+    HOST,
+    IDLE_TIMEOUT_S,
+    _claim,
+    _fence,
+    _finish,
+    _first_turn,
+)
+from tests.support.follow_ups import append_follow_up
+from tests.support.session_forks import refused_fork
+
+from cloud_agent_shared.shared_protocol import FORK_HELPER, SHARED_SANDBOX_HELPER_PINS
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+_SANDBOX = (
+    "sandbox_id",
+    "container_name",
+    "runtime_id",
+    "runtime_version",
+    "sandbox_image_digest",
+    "execution_profile",
+)
+
+
+async def _settle(store, job, claim, sandbox, *, lost):
+    """Run one turn to its end; a lost one is settled as failed. Its row, read again."""
+    turn = {
+        **_fence(job, claim, sandbox),
+        "residency_generation": sandbox["residency_generation"],
+        "job_id": job["id"],
+    }
+    assert await store.sandbox.admit_thread_sandbox_turn(**turn)
+    # Twice, as a runner does that lost the first answer.
+    for _ in range(2):
+        assert await store.sandbox.settle_thread_sandbox(
+            **turn,
+            context_status="live",
+            native_session_id="native-1",
+            idle_timeout_seconds=IDLE_TIMEOUT_S,
+            base_sha=job["base_sha"],
+            **({"prompt_lost": True} if lost else {}),
+        )
+    await _finish(store, job, claim, "failed" if lost else "succeeded")
+    return job
+
+
+async def _chat(pool, store, lost):
+    """A chat with one turn for each of ``lost``, which says whether its prompt was lost."""
+    job, claim, sandbox = await _first_turn(store)
+    jobs = [await _settle(store, job, claim, sandbox, lost=lost[0])]
+    for is_lost in lost[1:]:
+        queued = await append_follow_up(
+            pool, parent_job_id=jobs[-1]["id"], user_id=job["user_id"], prompt="next"
+        )
+        claim = await _claim(store)
+        assert claim is not None and claim["id"] == queued["id"]
+        reserved = await store.sandbox.reserve_thread_sandbox(
+            thread_id=job["thread_id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            host=HOST,
+            **{column: sandbox[column] for column in _SANDBOX},
+        )
+        assert reserved is not None
+        jobs.append(await _settle(store, queued, claim, reserved, lost=is_lost))
+    return jobs
+
+
+async def _numbers(pool, job):
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT native_turn_no FROM agent_jobs WHERE thread_id = $1 ORDER BY turn_no",
+            job["thread_id"],
+        )
+    return [row["native_turn_no"] for row in rows]
+
+
+@pytest.mark.parametrize(
+    ("lost", "numbers"),
+    [
+        ([True, False, False], [None, 1, 2]),
+        ([False, True, False], [1, None, 2]),
+        ([False, False, True], [1, 2, None]),
+    ],
+)
+async def test_a_turn_whose_prompt_the_cli_lost_takes_no_number(job_pool, job_store, lost, numbers):
+    jobs = await _chat(job_pool, job_store, lost)
+    assert await _numbers(job_pool, jobs[0]) == numbers
+
+
+async def test_a_chat_is_forked_at_the_turn_before_a_lost_one(job_pool, job_store):
+    """The last settled turn has no number, which says nothing about the ones before it."""
+    first, last = await _chat(job_pool, job_store, [False, True])
+    assert await refused_fork(job_store, last, "at-the-lost-turn") == "anchor_not_settled"
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET fork_helper_version = $1",
+            SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
+        )
+    operation = await job_store.session_fork.prepare_session_fork(
+        source_job_id=first["id"], user_id=first["user_id"], idempotency_key="before-the-lost-turn"
+    )
+    assert operation is not None and operation["source_native_turn_no"] == 1

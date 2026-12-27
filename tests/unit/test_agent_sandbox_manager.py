@@ -57,6 +57,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
     TerminalProcess,
 )
+from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
 from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
@@ -2481,12 +2482,7 @@ async def test_activation_boundary_failure_is_not_reported_as_success():
             return iter(())
 
         def wait(self):
-            return SimpleNamespace(
-                status="completed",
-                final_output="done",
-                exit_code=0,
-                native_turn_settled=False,
-            )
+            return TurnResult(status="completed", final_output="done", exit_code=0)
 
         def stderr_text(self):
             return ""
@@ -2545,7 +2541,7 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
 
         @staticmethod
         def wait():
-            return SimpleNamespace(
+            return TurnResult(
                 status="failed" if failed else "completed",
                 final_output="" if failed else "done",
                 exit_code=1 if failed else 0,

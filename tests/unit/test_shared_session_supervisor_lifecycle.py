@@ -1290,6 +1290,7 @@ class _StreamedTurn(QuestionlessTurn, _Turn):
             final_output="done",
             exit_code=0,
             native_turn_settled=False,
+            prompt_lost=False,
         )
 
     @staticmethod

@@ -274,6 +274,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
                 final_output="hi",
                 exit_code=0,
                 native_turn_settled=True,
+                prompt_lost=False,
             )
 
         @staticmethod

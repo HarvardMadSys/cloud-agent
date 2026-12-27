@@ -6002,6 +6002,7 @@ export interface ApiSchemas {
     context_status: 'new' | 'live' | 'restored';
     idle_timeout_seconds?: number;
     native_session_id?: string | null;
+    prompt_lost?: boolean;
     residency_generation: number;
     sandbox_generation: number;
   };
