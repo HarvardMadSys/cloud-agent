@@ -481,6 +481,27 @@ def test_source_control_urls_their_flows_accept_can_be_saved(key, url):
     assert settings.encode_changes({key: url}) == {key: url}
 
 
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [
+        ("", True),
+        ("vscodevim.vim, dracula-theme,*", True),
+        ("vscodevim.vim dracula-theme", False),
+        ("vscodevim.", False),
+        ("a.b.c", False),
+        ("a,,b", False),
+        ("https://open-vsx.org", False),
+    ],
+)
+def test_vs_code_extensions_are_named_by_publisher_and_name(value, valid):
+    setting = settings.SETTINGS_BY_KEY["vscode_extensions"]
+    if valid:
+        assert setting.validate(value) == value
+    else:
+        with pytest.raises(settings.InvalidSetting):
+            setting.validate(value)
+
+
 def test_a_stored_install_url_the_connect_flow_refuses_reads_as_unconfigured():
     """Saved before the rule existed: setup asks for it instead of claiming it works."""
     stored = {

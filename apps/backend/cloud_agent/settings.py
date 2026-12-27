@@ -278,9 +278,8 @@ SETTINGS: tuple[Setting, ...] = (
         check=lambda value: bool(_VSCODE_EXTENSIONS.fullmatch(value)),
         hint="Use publisher.name, publisher or *, separated by commas.",
         description=(
-            "What owners may install from Open VSX in VS Code: publisher.name, publisher or * for "
-            "any. Comma-separated; empty allows none. An extension can read and change the chat's "
-            "workspace."
+            "What owners may install from Open VSX: publisher.name, publisher, or * for any. "
+            "Comma-separated; empty allows none."
         ),
         guide="operations.md#extensions",
     ),
