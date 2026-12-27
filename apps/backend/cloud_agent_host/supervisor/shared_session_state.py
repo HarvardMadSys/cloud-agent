@@ -25,6 +25,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
     conflict_deadline,
 )
+from cloud_agent_host.supervisor.group_history import GroupHistory
 from cloud_agent_host.supervisor.group_lifecycle import GroupLifecycle, Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import GroupLifecycleState, RunLabel
 
@@ -171,6 +172,8 @@ class _Member:
     lease_residency: tuple[str, int] | None = None
     #: The lease under which a prompt was last handed to the CLI.
     prompted_lease: str | None = None
+    #: The lease whose run was told its restore point, and may change the workspace since.
+    history_lease: str | None = None
     #: The running turn whose process a residency loss closed; its activation ends with it.
     lost_turn: _LostTurn | None = field(default=None, repr=False)
     # Only the last completed activation can replay its acknowledgement.
@@ -231,6 +234,7 @@ class _Group:
     #: What a freeze stopped and nothing has resumed yet; settled before anything else runs here.
     unresumed_writers: UnresumedWriters | None = None
     fork_mutex: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    history: GroupHistory = field(default_factory=GroupHistory)
 
     @property
     def lifecycle(self) -> GroupLifecycle:

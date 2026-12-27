@@ -406,8 +406,12 @@ class ManagerContext:
         *,
         call: SandboxManagerCall | None = None,
         start_seq: int | None = None,
+        reads_only: bool = False,
     ) -> dict[str, Any]:
-        """Open a workspace, run one operation, and answer its measurement ``call``."""
+        """Open a workspace, run one operation, and answer its measurement ``call``.
+
+        ``reads_only`` says that the operation leaves the workspace's files alone.
+        """
         active = call or SandboxManagerCall()
         owner = self.retained_owner(workspace_id)
         token: str | None = None
@@ -416,7 +420,9 @@ class ManagerContext:
             # so its clock must never be later than this one.
             admitted_from = time.monotonic()
             with active.stage("admission"):
-                token, _ = owner.operation_opened(workspace_id, start_seq=start_seq)
+                token, _ = owner.operation_opened(
+                    workspace_id, start_seq=start_seq, reads_only=reads_only
+                )
             retained = owner.backend(workspace_id, network_proved_at=admitted_from)
             return active.answer(operation(retained, active))
         except RetainedWorkspaceError as exc:
@@ -440,7 +446,9 @@ class ManagerContext:
 
         def run() -> dict[str, Any]:
             try:
-                return self.retained_operation(workspace_id, operation, start_seq=start_seq)
+                return self.retained_operation(
+                    workspace_id, operation, start_seq=start_seq, reads_only=True
+                )
             finally:
                 give_back()
 

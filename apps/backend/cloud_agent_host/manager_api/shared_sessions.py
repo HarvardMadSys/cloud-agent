@@ -33,6 +33,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedQuestionAnswerRequest,
     SharedResidencyLostRequest,
     SharedResidentLaunchRequest,
+    SharedRestorePointRequest,
     SharedSandboxAcquireRequest,
     SharedSandboxIdentityRequest,
     SharedSettleRequest,
@@ -186,6 +187,22 @@ class SharedSessionRoutes:
             SandboxError,
             ValueError,
             executor=self._context.container_pool,
+        )
+
+    @route("POST", "/shared-sandboxes/{thread_id}/restore-point")
+    async def shared_restore_point(
+        self, thread_id: str, body: SharedRestorePointRequest
+    ) -> dict[str, Any]:
+        """The ``point`` that puts the files back to before the leased member's next prompt.
+
+        Without one, ``reason`` says why there is none; the run goes ahead either way.
+        """
+        return await self._context.supervisor_call(
+            lambda owner: owner.history.point_for_run(
+                thread_id, body.token, changed=body.changed, most_points=body.most_points
+            ),
+            SandboxError,
+            executor=self._context.preparation_pool,
         )
 
     @route("POST", "/shared-sandboxes/{thread_id}/interrupt")

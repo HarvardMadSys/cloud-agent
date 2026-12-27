@@ -35,6 +35,7 @@ from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.service import host_service
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_shared.environment import BoundEnvironment
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -271,7 +272,7 @@ async def test_a_container_started_for_a_request_that_then_failed_gets_a_deadlin
     with pytest.raises(SandboxError, match="receipt"):
         host.supervisor.prepare_environment(
             host.thread_id,
-            SimpleNamespace(binding_id="binding"),
+            BoundEnvironment(binding_id="binding"),
             SimpleNamespace(status=unreadable),
         )
     assert host.running

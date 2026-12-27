@@ -58,6 +58,8 @@ class Restored(NamedTuple):
     unequal: list[str]
     #: Paths whose replaced contents ``before`` lacks, because something wrote to them meanwhile.
     unkept: list[str]
+    #: A repeated request found this restore done. The workspace may have changed since.
+    repeated: bool = False
 
 
 class Interrupted(NamedTuple):
@@ -98,7 +100,7 @@ def restore(store: Store, workspace: Workspace, point_id: str, request_id: str =
         goal = _Goal.decode(data)
         if goal.request_id == request_id:
             changes = compare(store, store.point(goal.before).root, goal.target)
-            return Restored(goal.before, now.decode() or None, changes, [], [])
+            return Restored(goal.before, now.decode() or None, changes, [], [], True)
     target = store.point(point_id).root
     store.free_reserve()
     present = Reading(store, workspace, Saving.LINK).run()

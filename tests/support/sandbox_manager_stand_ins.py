@@ -357,7 +357,9 @@ class SharedSupervisor:
             stages=[],
         )
 
-    def operation_opened(self, thread_id: str, *, start_seq: int | None = None):
+    def operation_opened(
+        self, thread_id: str, *, start_seq: int | None = None, reads_only: bool = False
+    ):
         self.calls.append(("operation_opened", thread_id))
         self.start_seqs.append(start_seq)
         return "operation-token", session_descriptor(thread_id)

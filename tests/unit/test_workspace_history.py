@@ -10,6 +10,7 @@ import mmap
 import os
 import random
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -540,7 +541,7 @@ def test_a_repeated_request_is_answered_and_not_done_again(sandbox: Sandbox) -> 
     sandbox.write("a", "3")
     again = sandbox.run("restore", point=point, id="once")
     assert (sandbox.workspace / "a").read_text() == "3"
-    assert again == first
+    assert again == {**first, "repeated": True}
     sandbox.run("restore", point=first["before"], id="back")
     assert (sandbox.workspace / "a").read_text() == "2"
 
@@ -1035,3 +1036,17 @@ def test_the_command_line_answers_in_json(sandbox: Sandbox, python: str) -> None
     assert call(command="restore", point="gone")[1]["error"] == "unknown_point"
     assert call(command="restore", point=answer["point"])[0] == 0
     assert len(list(sandbox.workspace.iterdir())) == 2
+
+
+def test_a_command_ends_itself_when_nobody_waits_for_it_any_more(tmp_path: Path) -> None:
+    script = (
+        "import json, sys, time\n"
+        "from cloud_agent_host.workspace_history import program\n"
+        "program.run = lambda _request: time.sleep(60)\n"
+        "program.main([json.dumps({'ends_after': 1})])\n"
+    )
+    began = time.monotonic()
+    done = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, capture_output=True)
+    assert done.returncode == -signal.SIGALRM
+    assert done.stdout == b""
+    assert time.monotonic() - began < 30

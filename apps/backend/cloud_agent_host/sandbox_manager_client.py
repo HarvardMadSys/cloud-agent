@@ -21,6 +21,7 @@ from cloud_agent_host.manager_api.models import (
     SharedLeaseRequest,
     SharedNativeMemoriesRequest,
     SharedResidencyLostRequest,
+    SharedRestorePointRequest,
     SharedSettleRequest,
     SharedTurnRequest,
 )
@@ -218,6 +219,10 @@ def _group_identity(
 _SANDBOX_MANAGER_LIMITS = httpx.Limits(
     max_connections=100, max_keepalive_connections=20, keepalive_expiry=4.0
 )
+
+
+#: The first capture of a large project, after one that was already running.
+_RESTORE_POINT_TIMEOUT_S = 120.0
 
 
 class SandboxManagerClient:
@@ -693,6 +698,21 @@ class SandboxManagerClient:
                 )
             ),
             timeout=10.0,
+        )
+
+    def restore_point(
+        self, thread_id: str, *, token: str, changed: bool, most_points: int
+    ) -> dict[str, Any]:
+        """The ``point`` of the workspace before the member's next prompt, or a ``reason``."""
+        return self._shared_request(
+            thread_id,
+            "restore-point",
+            _body(
+                SharedRestorePointRequest.model_construct(
+                    token=token, changed=changed, most_points=most_points
+                )
+            ),
+            timeout=_RESTORE_POINT_TIMEOUT_S,
         )
 
     def sign_in_wait(self, thread_id: str, *, token: str) -> dict[str, Any]:

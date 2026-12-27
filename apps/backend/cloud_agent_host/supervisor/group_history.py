@@ -1,0 +1,75 @@
+"""What a host remembers of one group's workspace history, changed only under the lock."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+#: The programs an environment's start script left running, among what may change the workspace.
+SERVICES = "environment services"
+#: After this many captures in a row that made no point, none is tried for :data:`RETRY_S`.
+MOST_MISSES = 3
+RETRY_S = 600.0
+
+
+@dataclass
+class GroupHistory:
+    """What this host knows of one group's history. Losing it costs one more capture."""
+
+    #: How many points its runs ask to keep; none while no run asked for one.
+    most_points: int = 0
+    #: Raised whenever something may have changed the workspace.
+    uses: int = 0
+    #: What may be changing it now: terminals and requests by their tokens, the members whose runs
+    #: left commands in the background, and :data:`SERVICES`.
+    changing: set[str] = field(default_factory=set)
+    #: The point of the workspace as it is now, unless :attr:`uses` moved on from ``point_uses``.
+    point: str | None = None
+    point_uses: int = -1
+    container_id: str | None = None
+    #: A program of the history runs. One at a time: a second would find the history locked.
+    running: bool = False
+    #: Captures in a row that made no point, and when the next one may be tried after too many.
+    misses: int = 0
+    retry_at: float = 0.0
+    #: The last restore's request and answer, for a repeat of it.
+    last_restore: tuple[str, dict[str, Any]] | None = None
+    #: Whether a point was ever made in this container, as far as this host knows.
+    begun: bool = False
+
+    def use(self) -> None:
+        """Note that something may have changed the workspace; the lock is held."""
+        self.uses += 1
+
+    def opened(self, token: str) -> None:
+        """Note that a terminal or a request may change the workspace until it is closed."""
+        self.changing.add(token)
+        self.use()
+
+    def closed(self, token: str) -> None:
+        """Note the end of what :meth:`opened` noted, if it did."""
+        if token in self.changing:
+            self.changing.discard(token)
+            self.use()
+
+    def container_stopped(self) -> None:
+        """Note that every program of the container ended, each of which may have written last."""
+        self.changing.clear()
+        self.use()
+
+    def missed(self, now: float) -> None:
+        """Note a capture that made no point. After :data:`MOST_MISSES` the next has to wait."""
+        self.misses += 1
+        if self.misses >= MOST_MISSES:
+            self.misses = 0
+            self.retry_at = now + RETRY_S
+
+    def current(self, container_id: str) -> str | None:
+        """The point of the workspace as it is now, if there is one."""
+        known = self.point_uses == self.uses and self.container_id == container_id
+        return self.point if known and not self.changing else None
+
+    def saved(self, point: str | None, uses: int, container_id: str) -> None:
+        """Note the point of the workspace as it was at ``uses``."""
+        self.point, self.point_uses, self.container_id = point, uses, container_id
+        self.begun, self.misses = True, 0

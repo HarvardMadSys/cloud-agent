@@ -260,7 +260,7 @@ def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> No
                 if new != was:
                     mismatches.append((operation, allow, group.life.combination()))
     assert mismatches == []
-    assert states == 34_560
+    assert states == 46_080
 
 
 def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:
@@ -405,7 +405,7 @@ def test_no_transition_from_a_valid_state_breaks_a_proven_invariant() -> None:
     # 8,640 less those with a stop of a stop or reconciliation but no check, with
     # a start and a stop in progress (U1), or with a preserved initial archive
     # whose barrier is not the initial archive's (I5).
-    assert valid == 2_880
+    assert valid == 3_600
 
 
 # Reachable combinations (A2 spec section 7.2, check 3). Starting from an idle

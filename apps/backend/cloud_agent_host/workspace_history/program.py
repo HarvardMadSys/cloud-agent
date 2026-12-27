@@ -11,6 +11,7 @@ import errno
 import gc
 import json
 import os
+import signal
 import sys
 import traceback
 from typing import TYPE_CHECKING, Any
@@ -149,6 +150,7 @@ def _done(done: Restored) -> dict[str, Any]:
     return {
         "before": done.before,
         "now": done.now,
+        "repeated": done.repeated,
         "unequal": [printable(path) for path in done.unequal[:_NAMED]],
         "unkept": [printable(path) for path in done.unkept[:_NAMED]],
         **describe(done.changes),
@@ -161,7 +163,11 @@ def main(arguments: list[str]) -> int:
     # One short run that frees next to nothing before it ends.
     gc.disable()
     try:
-        answer, status = run(json.loads(arguments[0])), 0
+        request = json.loads(arguments[0])
+        # Whoever asked waits no longer than this, and cannot end this process from outside the
+        # sandbox. A kill at any moment is safe: the next command goes on from what is stored.
+        signal.alarm(request.get("ends_after", 0))
+        answer, status = run(request), 0
     except HistoryError as exc:
         answer, status = {"error": exc.code, "message": str(exc)}, 1
         if exc.path is not None:

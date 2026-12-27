@@ -12,6 +12,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
 )
 from cloud_agent_host.supervisor.environment_ready_boot import ready_boot
+from cloud_agent_host.supervisor.group_history import SERVICES
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.shared_session_state import (
@@ -61,6 +62,8 @@ class GroupEnvironmentPreparation:
             start_seq = _SAME_RUN
         with self._state.lock:
             group, _member = self._state.member(thread_id)
+            # Also for a boot that is ready: an earlier process of this host may have prepared it.
+            _note_services_locked(group, environment)
         finish_thaw(self._state, group)
         ready = ready_boot(self._state, thread_id, environment, preparer, activation_owner)
         if ready is not None:
@@ -112,6 +115,9 @@ class GroupEnvironmentPreparation:
                     expected_container_id=expected,
                 )
             )
+            with self._state.lock:
+                # Again: a stop since the first note cleared it.
+                _note_services_locked(group, environment)
             result = preparer.prepare(backend, environment, cancel=cancelled)
             self._state.require_current_inspection(group)
             if cancelled.is_set():
@@ -161,6 +167,7 @@ class GroupEnvironmentPreparation:
         ):
             raise SessionBusy("Environment preparation waits for active workspace operations")
         self._state.join_run_locked(group, start_seq)
+        group.history.use()
         cancelled = threading.Event()
         group.environment_cancel = cancelled
         group.environment_owner = activation_owner
@@ -221,6 +228,12 @@ class GroupEnvironmentPreparation:
             group, _ = self._state.member(thread_id)
             if group.environment_owner == activation_owner and group.environment_cancel:
                 group.environment_cancel.set()
+
+
+def _note_services_locked(group: _Group, environment: Any) -> None:
+    """Tell the group's history that the start script's services may write from now on."""
+    if environment.start_script.strip() and not environment.skip_start:
+        group.history.opened(SERVICES)
 
 
 def _require_activation_lease(member: _Member, activation_owner: str | None) -> None:

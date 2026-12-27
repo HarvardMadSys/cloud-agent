@@ -88,6 +88,8 @@ class ExclusiveHolder(Enum):
     #: An environment preparation, or the resume of what an earlier freeze left stopped.
     ENVIRONMENT = "environment"
     INITIAL_ARCHIVE = "initial_archive"
+    #: A restore of the workspace to an earlier state.
+    HISTORY = "history"
 
 
 class StartOutcome(Enum):
