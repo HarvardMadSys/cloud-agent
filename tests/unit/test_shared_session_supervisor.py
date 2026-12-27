@@ -3994,7 +3994,8 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
             assert (current.container_id, current.running) == (expected_container_id, running)
             return current
 
-        read_final_archive_marker = ChatSandboxManager.read_final_archive_marker
+        _copy_final_marker_out = ChatSandboxManager._copy_final_marker_out
+        _copy_final_marker_out_optional = ChatSandboxManager._copy_final_marker_out_optional
         read_stopped_final_archive_marker_optional = (
             ChatSandboxManager.read_stopped_final_archive_marker_optional
         )
@@ -4006,8 +4007,7 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
             assert path == f"{INITIAL_ARCHIVE_MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
             if self.marker is None:
                 self.missing_exports += 1
-                # The real Docker copy normalizes this exact missing source
-                # into FileNotFoundError before writing any archive bytes.
+                # What the real Docker copy raises for this source, before it writes any bytes.
                 raise FileNotFoundError(path)
             with tarfile.open(fileobj=destination, mode="w") as archive:
                 entry = tarfile.TarInfo(FINAL_ARCHIVE_MARKER_NAME)
@@ -4023,8 +4023,7 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
             self.marker = payload
             self.marker_writes += 1
             assert (
-                self.read_final_archive_marker(spec, expected_container_id=expected_container_id)
-                == payload
+                self._copy_final_marker_out(spec, expected_container_id, running=False) == payload
             )
             self.events.append("fence")
 

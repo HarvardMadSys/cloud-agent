@@ -5162,6 +5162,19 @@ logs the cause as `run failed`, with the stage, the job's ID and known Secrets
 masked. Reasons written for the owner keep their text, such as a sign-in the
 agent needs or a repository over the import limit.
 
+Two causes have a reason of their own. After a failed start the runner asks the
+sandbox what it has left. If the limit of 512 processes and threads leaves no
+room for the agent's CLI, the message returns to the queue
+(`sandbox_out_of_processes`). That ends the chat's CLI and its background
+commands. If there is still no room, the sandbox is stopped, which also ends its
+terminals and the background commands of other chats in it. It stays up while
+another chat's turn or a file operation uses it. From the fifth attempt on the
+message fails with `sandbox has no process left for this message`, and the owner
+can send it again. A command that found the disk full in a sandbox at its own
+disk limit is recorded as `sandbox has no disk space left for this message`. The
+terminal still opens, so the owner can delete files there. On a host without
+sandbox disk limits, a full disk is recorded as any other failure.
+
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the
 workspace cannot be reached or started for a terminal, the owner sees only

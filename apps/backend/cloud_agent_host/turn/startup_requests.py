@@ -27,10 +27,20 @@ if TYPE_CHECKING:
 CONTROL_PLANE_UNAVAILABLE = "control_plane_unavailable"
 #: The release reason of a turn whose installation snapshot was asked for and never answered.
 SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
-#: The attempt that fails a turn released for either reason instead. A hand-back spends no
-#: attempt, so without this a request that can never be answered would return its turn to the
-#: queue for ever. A claim does not say how earlier attempts ended, so all of them count.
+#: The release reason of a turn whose sandbox had no process left. The hand-back makes room.
+SANDBOX_OUT_OF_PROCESSES = "sandbox_out_of_processes"
+#: The attempt that fails a turn released for one of these reasons instead. A hand-back spends no
+#: attempt, so without this a turn that can never start would return to the queue for ever. A
+#: claim does not say how earlier attempts ended, so all of them count.
 LAST_UNANSWERED_ATTEMPT = 3
+#: Higher for a full sandbox: attempts that ended for another reason may have come first, and the
+#: room it was given is worth another one.
+LAST_FULL_SANDBOX_ATTEMPT = LAST_UNANSWERED_ATTEMPT + 2
+_LAST_ATTEMPT = {
+    CONTROL_PLANE_UNAVAILABLE: LAST_UNANSWERED_ATTEMPT,
+    SNAPSHOT_LOAD_UNANSWERED: LAST_UNANSWERED_ATTEMPT,
+    SANDBOX_OUT_OF_PROCESSES: LAST_FULL_SANDBOX_ATTEMPT,
+}
 
 
 class HandBack(Exception):
@@ -47,10 +57,8 @@ class HandBack(Exception):
 
 def fails_instead(job: ClaimedJob, handed_back: HandBack) -> bool:
     """Whether this hand-back would be one too many, so the turn fails with its reason."""
-    return (
-        handed_back.reason in {CONTROL_PLANE_UNAVAILABLE, SNAPSHOT_LOAD_UNANSWERED}
-        and job.attempt_no >= LAST_UNANSWERED_ATTEMPT
-    )
+    last = _LAST_ATTEMPT.get(handed_back.reason)
+    return last is not None and job.attempt_no >= last
 
 
 def release_to_queue(
