@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from httpx import ASGITransport, AsyncClient, Response
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.sandbox_manager_stand_ins import manager_app
 from tests.unit.test_shared_session_supervisor import _Manager
 from tests.unit.test_shared_session_supervisor_archive_worker import (
     _groups,
@@ -194,4 +197,41 @@ def test_a_closing_worker_gives_no_turn(uploads: _Uploads) -> None:
 
     uploads.release.set()
     closing.join(10)
+    assert uploads.stored == [host.specs[0].sandbox_id]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_waits_does_not_hold_up_the_managers_shutdown(uploads: _Uploads) -> None:
+    """The shutdown first waits for every request, and its time runs out in half a minute."""
+    host = _Host(uploads)
+    app = manager_app(host.supervisor)  # type: ignore[arg-type]
+    lifespan = app.router.lifespan_context(app)
+    await lifespan.__aenter__()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://manager") as client:
+
+        async def stop(spec: ChatSandboxSpec) -> Response:
+            return await client.post(
+                f"/shared-sandboxes/{spec.thread_id}/stop-idle",
+                headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
+                json={
+                    "generation": 1,
+                    "activation_generation": 0,
+                    "reason": "orphaned_attempt",
+                    "member_activation_generations": {spec.thread_id: host.activation(spec)},
+                },
+            )
+
+        assert (await stop(host.specs[0])).status_code == 200
+        waiting = asyncio.ensure_future(stop(host.specs[1]))
+        await asyncio.sleep(0.1)
+        assert not waiting.done()
+
+        closing = asyncio.ensure_future(lifespan.__aexit__(None, None, None))
+        refused = await asyncio.wait_for(waiting, timeout=5)
+
+    assert refused.status_code == 409
+    assert "another shared sandbox is being archived" in refused.text
+    assert host.specs[1].sandbox_id in host.running()
+    uploads.release.set()
+    await asyncio.wait_for(closing, timeout=10)
     assert uploads.stored == [host.specs[0].sandbox_id]

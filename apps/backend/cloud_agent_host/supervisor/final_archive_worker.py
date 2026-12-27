@@ -66,16 +66,23 @@ class FinalArchiveWorker:
         self._thread: threading.Thread | None = None
         self._queue: queue.SimpleQueue[StoppedFinal | None] | None = None
         self._closed = False
+        self._refusing_turns = False
 
     def start(self) -> None:
         """Take finals again when the supervisor restarts."""
         with self._lock:
-            self._closed = False
+            self._closed = self._refusing_turns = False
+
+    def refuse_turns(self) -> None:
+        """Refuse every stop that waits for its turn, and any later one; finals are still taken."""
+        with self._changed:
+            self._refusing_turns = True
+            self._changed.notify_all()
 
     def quiesce(self) -> None:
         """Take no more finals, and finish every one already handed before returning."""
         with self._lock:
-            self._closed = True
+            self._closed = self._refusing_turns = True
             self._changed.notify_all()
             thread, finals = self._thread, self._queue
             self._thread = self._queue = None
@@ -89,8 +96,8 @@ class FinalArchiveWorker:
     def turn(self) -> Iterator[None]:
         """Hold the one turn to stop a group whose final can then be uploaded at once.
 
-        Raises :class:`SessionInTransition` when the turn does not come in time, or the worker
-        closes: a shutdown stops the groups itself.
+        Raises :class:`SessionInTransition` when the turn does not come in time, or the manager
+        shuts down (:meth:`refuse_turns`), which stops the groups itself.
         """
         until = time.monotonic() + _TURN_WAIT_S
         held = object()
@@ -98,7 +105,7 @@ class FinalArchiveWorker:
             while True:
                 now = time.monotonic()
                 free_at = self._free_at_locked(now)
-                if self._closed or (free_at is not None and now >= until):
+                if self._refusing_turns or (free_at is not None and now >= until):
                     raise SessionInTransition("another shared sandbox is being archived")
                 if free_at is None:
                     break

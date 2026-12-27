@@ -441,6 +441,10 @@ class SandboxArchiveService:
                 urgent=urgent,
                 spool_bytes=spool_bytes,
             )
+            if phase == "final":
+                # Its container is stopped and its chat waits, so what ran before it, such as a
+                # checkpoint, takes nothing from its own time.
+                operation.deadline = self._new_deadline()
             yield operation
         finally:
             if operation.slot is not None:

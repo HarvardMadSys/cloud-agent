@@ -262,6 +262,9 @@ class SharedSupervisor:
         self.started = True
         self.events.append("supervisor.start")
 
+    def refuse_waiting_stops(self) -> None:
+        return None
+
     def stop_running_for_shutdown(self):
         self.events.append("supervisor.stop_running")
 

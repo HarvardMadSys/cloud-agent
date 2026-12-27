@@ -364,6 +364,10 @@ class SharedChatSessionSupervisor:
                 hand_off=self._hand_off_final,
             )
 
+    def refuse_waiting_stops(self) -> None:
+        """End every :meth:`stop_in_turn` that still waits; a shutdown first waits for them all."""
+        self._finals.refuse_turns()
+
     def _hand_off_final(self, final: StoppedFinal) -> None:
         """Give the archive worker one final a stop owes.
 
