@@ -197,19 +197,18 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     if (draft) forgetComposerDraft(userId);
   }, [draft, userId]);
 
-  const { applyConfig, locked, loading, configRefreshing, refreshConfig } = useNewTaskConfig({
-    config,
-    setConfig,
-    setProvisional,
-    taskBox,
-    adoptModels: composerModel.adoptModels,
-    configRead: firstRun.configRead,
-    settleRepo,
-    setRuntime,
-    setError,
-    t,
-    userId,
-  });
+  const { applyConfig, locked, loading, loadError, configRefreshing, refreshConfig } =
+    useNewTaskConfig({
+      config,
+      setConfig,
+      setProvisional,
+      taskBox,
+      adoptModels: composerModel.adoptModels,
+      configRead: firstRun.configRead,
+      settleRepo,
+      setRuntime,
+      userId,
+    });
 
   // A switch to a pair without the chosen level puts it back on Auto.
   const effortChoice = useOfferedEffort(
@@ -319,12 +318,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
    */
   async function refreshRepositories() {
     const cfg = await refreshConfig(note ? { retry: true } : { fresh: true });
-    if (cfg) {
-      setError(null);
-      if (unavailableRepo && cfg.repos.includes(unavailableRepo)) {
-        setRepo(unavailableRepo);
-        setUnavailableRepo(null);
-      }
+    if (cfg && unavailableRepo && cfg.repos.includes(unavailableRepo)) {
+      setRepo(unavailableRepo);
+      setUnavailableRepo(null);
     }
   }
 
@@ -577,6 +573,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         unavailableHint={composerModel.unavailableHint}
         unavailableRepo={unavailableRepo}
         disconnected={disconnected}
+        loadError={loadError}
         error={error}
         config={config}
         refreshing={refreshing}

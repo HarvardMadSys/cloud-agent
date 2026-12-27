@@ -296,6 +296,55 @@ describe('New task while GitHub is still listing the repositories', () => {
   });
 });
 
+describe('New task after its choices could not be loaded', () => {
+  const recheck = () => act(async () => vi.advanceTimersByTimeAsync(3_000));
+  const failed = () => screen.queryByText('The service is down.');
+
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  /** Reads that fail behind a list still being read, until the page says so. */
+  async function loseTheService() {
+    vi.mocked(getAgentConfig).mockRejectedValue(new Error('The service is down.'));
+    for (let read = 0; read < 3; read += 1) await recheck();
+    await waitFor(() => expect(failed()).toBeInTheDocument());
+  }
+
+  it('says so no longer once a return to the tab has loaded them', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_reading: true }),
+    );
+    render(<TaskComposer />);
+    await waitFor(() => expect(project()).toBeEnabled());
+    await loseTheService();
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(failed()).toBeNull());
+    expect(offered()).toEqual(['Scratch', 'owner/a', 'owner/b']);
+  });
+
+  it('keeps what sending the task said, through a failed load and Retry', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ repos_incomplete: true, repos_reading: true }),
+    );
+    vi.mocked(createAgentJob).mockRejectedValue(new Error('No sandbox is free.'));
+    render(<TaskComposer initialRepo="owner/a" />);
+    fireEvent.change(await box(), { target: { value: 'Fix the flaky test' } });
+    const run = screen.getByRole('button', { name: 'Run' });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    expect(await screen.findByText('No sandbox is free.')).toBeInTheDocument();
+    await recheck();
+    expect(screen.getByText('No sandbox is free.')).toBeInTheDocument();
+
+    await loseTheService();
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(failed()).toBeNull());
+    expect(screen.getByText('No sandbox is free.')).toBeInTheDocument();
+  });
+});
+
 describe('New task for a repository that has to go', () => {
   const DISCONNECTED = config({ repos: [], github_connected: false });
   const EMPTY = config({ repos: [] });
