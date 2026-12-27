@@ -351,6 +351,7 @@ def test_bridge_abort_drains_old_events_before_replacement_admission():
     bridge._turn_lock = threading.Lock()
     bridge._turn_id = "turn-a"
     bridge._turn_saw_busy = True
+    bridge._server_answered = True  # It ran a tool.
     bridge._turn_failed = False
     bridge._questions = set()
     bridge._permission_sessions = {"session-a"}
@@ -1368,6 +1369,9 @@ def publish(status):
         published.append(
             {"type": "session.status", "properties": {"sessionID": "ses_fake", "status": {"type": status}}}
         )
+        if status == "busy":
+            info = {"id": "msg_fake", "sessionID": "ses_fake", "role": "assistant"}
+            published.append({"type": "message.updated", "properties": {"sessionID": "ses_fake", "info": info}})
         changed.notify_all()
 
 
