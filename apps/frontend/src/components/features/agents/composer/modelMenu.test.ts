@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi, ProvidedModelSourceApi } from '@/lib/api/agents/config';
 import { translate } from '@/lib/i18n/translate';
+import { formatComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
 import {
   agentConfig,
   providedSource,
@@ -194,6 +195,113 @@ describe('a plan’s sign-in in the new-task Model menu', () => {
     expect(menu(plans(), 'grok', null).groupNotes).toEqual({
       'Your Grok plan':
         'If Grok Build is not signed in yet, you sign in before it starts, in the task’s Terminal tab.',
+    });
+  });
+
+  it('shows a quiet cooldown tag and note when a snapshot has a future rejected window', () => {
+    const nowMs = Date.parse('2026-12-25T12:00:00Z');
+    const rejectedSnapshot = new Map([
+      [
+        'grok',
+        {
+          runtime: 'grok',
+          account_label: null,
+          plan_tier: 'SuperGrok',
+          updated_at: '2026-12-25T11:59:00Z',
+          windows: [
+            {
+              id: '5h',
+              label: '5h',
+              used_percent: 100,
+              resets_at: '2026-12-25T12:48:00Z',
+              status: 'rejected' as const,
+            },
+          ],
+        },
+      ],
+    ]);
+    const picker = modelPicker(plans(), listedChoices(plans(), 'grok'), NO_MODEL, () => {}, t, {
+      grouped: true,
+      keptSignIns: new Set(['grok']),
+      quotaNotice: (runtime) =>
+        formatComposerQuotaNotice(rejectedSnapshot.get(runtime), t, 'en', nowMs),
+    });
+    expect(picker.groupTags).toEqual({
+      'Your Grok plan': 'Limit reached · Resets in 48m',
+    });
+    expect(picker.groupNotes?.['Your Grok plan']).toContain('Limit reached (Resets in 48m).');
+
+    const warningSnapshot = new Map([
+      [
+        'grok',
+        {
+          runtime: 'grok',
+          account_label: null,
+          plan_tier: 'SuperGrok',
+          updated_at: '2026-12-25T11:59:00Z',
+          windows: [
+            {
+              id: '5h',
+              label: '5h',
+              used_percent: 85,
+              resets_at: '2026-12-25T14:00:00Z',
+              status: 'allowed' as const,
+            },
+          ],
+        },
+      ],
+    ]);
+    const warningPicker = modelPicker(
+      plans(),
+      listedChoices(plans(), 'grok'),
+      NO_MODEL,
+      () => {},
+      t,
+      {
+        grouped: true,
+        keptSignIns: new Set(['grok']),
+        quotaNotice: (runtime) =>
+          formatComposerQuotaNotice(warningSnapshot.get(runtime), t, 'en', nowMs),
+      },
+    );
+    expect(warningPicker.groupTags).toEqual({
+      'Your Grok plan': '15% left',
+    });
+
+    const priorTask = modelPicker(
+      plans(),
+      listedChoices(plans(), 'claude-code'),
+      NO_MODEL,
+      () => {},
+      t,
+      {
+        grouped: true,
+        keptSignIns: new Set(),
+        quotaNotice: () =>
+          formatComposerQuotaNotice(
+            { ...rejectedSnapshot.get('grok')!, runtime: 'claude-code' },
+            t,
+            'en',
+            nowMs,
+          ),
+      },
+    );
+    expect(priorTask.groupTags).toEqual({ 'Your Claude plan': 'Per-task sign-in' });
+    expect(priorTask.groupNotes?.['Your Claude plan']).not.toContain('Limit reached');
+
+    const expired = modelPicker(plans(), listedChoices(plans(), 'grok'), NO_MODEL, () => {}, t, {
+      grouped: true,
+      keptSignIns: new Set(['grok']),
+      quotaNotice: (runtime) =>
+        formatComposerQuotaNotice(
+          rejectedSnapshot.get(runtime),
+          t,
+          'en',
+          Date.parse('2026-12-25T13:00:00Z'),
+        ),
+    });
+    expect(expired.groupTags).toEqual({
+      'Your Grok plan': 'Signed in',
     });
   });
 });

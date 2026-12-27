@@ -354,13 +354,12 @@ export const taskPageEn = english({
   'gitPanel.repoFilter': 'Filter by repository',
   'gitPanel.allRepos': 'All ({count})',
   'subscription.startTitle': 'Sign in to {account} to start {agent}',
-  'subscription.startRuns':
-    'Finish signing in in the Terminal tab: your message runs as soon as you are signed in.',
+  'subscription.startRuns': 'Your task starts automatically once you sign in.',
   'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
   'subscription.refusedTitle': '{account} did not accept the sign-in {agent} uses in this task',
   'subscription.refusedMayPass': 'This may pass: try sending your message again first.',
   'subscription.sendAgain': 'Send again',
-  'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
+  'subscription.failedResends': 'Your message will be sent again automatically after sign-in.',
   'subscription.failedSendAgain': 'Sign in, then send your message again.',
   'subscription.failedSendAgainFiles':
     'Sign in, then send your message again, attaching its files again.',

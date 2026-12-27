@@ -475,6 +475,7 @@ async def materialize_session_fork(
             operation_id=operation_id,
             source_native_session_id=str(operation["source_native_session_id"]),
             source_native_turn_no=int(operation["source_native_turn_no"]),
+            latest_native_turn_no=int(operation["latest_native_turn_no"]),
             target_thread_id=str(operation["target_thread_id"]),
             target_slot_id=int(operation["target_resident_slot_id"]),
             source_launch={

@@ -4,13 +4,19 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { forgetKeptSignIn, listKeptSignIns, type KeptSignIn } from '@/lib/api/subscriptionLogins';
+import {
+  forgetKeptSignIn,
+  getSubscriptionState,
+  type SubscriptionState,
+  type KeptSignIn,
+  type SubscriptionSnapshot,
+} from '@/lib/api/subscriptionLogins';
 import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
 
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 import { KeptSignInsCard } from './KeptSignInsCard';
-import { keptSignIns } from './settingsReads';
+import { subscriptionState } from './settingsReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
@@ -18,7 +24,7 @@ vi.mock('@/components/providers/AuthProvider', async (original) => ({
 }));
 
 vi.mock('@/lib/api/subscriptionLogins', () => ({
-  listKeptSignIns: vi.fn(),
+  getSubscriptionState: vi.fn(),
   forgetKeptSignIn: vi.fn(),
 }));
 
@@ -34,14 +40,15 @@ const grok: KeptSignIn = {
 };
 
 beforeEach(() => {
-  vi.mocked(listKeptSignIns).mockReset();
+  subscriptionState.empty();
+  vi.mocked(getSubscriptionState).mockReset();
   vi.mocked(forgetKeptSignIn).mockReset().mockResolvedValue();
 });
 afterEach(() => cleanup());
 
 describe('the sign-ins kept for an owner’s chats, in Settings', () => {
   it('lists each agent and account, and forgets the one asked', async () => {
-    vi.mocked(listKeptSignIns).mockResolvedValue([codex, grok]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({ kept: [codex, grok], snapshots: [] });
     render(<KeptSignInsCard />);
 
     const card = await screen.findByRole('region', { name: 'Your subscriptions' });
@@ -63,7 +70,7 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
   });
 
   it('keeps listing a sign-in it could not forget, and says so', async () => {
-    vi.mocked(listKeptSignIns).mockResolvedValue([codex]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({ kept: [codex], snapshots: [] });
     vi.mocked(forgetKeptSignIn).mockRejectedValue(new Error('unavailable'));
     render(<KeptSignInsCard />);
 
@@ -78,38 +85,38 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
   });
 
   it('forgets one from the list as it is by then', async () => {
-    keptSignIns.keep('alice', [codex]);
-    const list = deferred<KeptSignIn[]>();
+    subscriptionState.keep('alice', { kept: [codex], snapshots: [] });
+    const list = deferred<SubscriptionState>();
     const forgotten = deferred();
-    vi.mocked(listKeptSignIns).mockReturnValue(list.promise);
+    vi.mocked(getSubscriptionState).mockReturnValue(list.promise);
     vi.mocked(forgetKeptSignIn).mockReturnValue(forgotten.promise);
     render(<KeptSignInsCard />);
     fireEvent.click(screen.getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }));
-    await act(async () => list.resolve([codex, grok]));
+    await act(async () => list.resolve({ kept: [codex, grok], snapshots: [] }));
     await act(async () => forgotten.resolve());
     expect(screen.queryByText('Codex · your ChatGPT plan')).not.toBeInTheDocument();
     expect(screen.getByText('Grok Build · your Grok plan')).toBeInTheDocument();
-    expect(keptSignIns.last('alice')).toEqual([grok]);
+    expect(subscriptionState.last('alice')).toEqual({ kept: [grok], snapshots: [] });
   });
 
   it('is not there when nothing is kept', async () => {
-    vi.mocked(listKeptSignIns).mockResolvedValue([]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({ kept: [], snapshots: [] });
     const { container } = render(<KeptSignInsCard />);
     await act(async () => {});
-    expect(listKeptSignIns).toHaveBeenCalledOnce();
+    expect(getSubscriptionState).toHaveBeenCalledOnce();
     expect(container).toBeEmptyDOMElement();
   });
 
   it('is not there when the list cannot be read', async () => {
-    vi.mocked(listKeptSignIns).mockRejectedValue(new Error('unavailable'));
+    vi.mocked(getSubscriptionState).mockRejectedValue(new Error('unavailable'));
     const { container } = render(<KeptSignInsCard />);
     await act(async () => {});
-    expect(listKeptSignIns).toHaveBeenCalledOnce();
+    expect(getSubscriptionState).toHaveBeenCalledOnce();
     expect(container).toBeEmptyDOMElement();
   });
 
   it('lists offered subscriptions with Sign in for keepable agents and Per-task sign-in for others', async () => {
-    vi.mocked(listKeptSignIns).mockResolvedValue([]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({ kept: [], snapshots: [] });
     render(
       <KeptSignInsCard
         config={
@@ -144,7 +151,9 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
   });
 
   it('keeps showing the empty-kept status after forgetting the last sign-in triggers a reread', async () => {
-    vi.mocked(listKeptSignIns).mockResolvedValueOnce([codex]).mockResolvedValueOnce([]);
+    vi.mocked(getSubscriptionState)
+      .mockResolvedValueOnce({ kept: [codex], snapshots: [] })
+      .mockResolvedValueOnce({ kept: [], snapshots: [] });
     vi.mocked(forgetKeptSignIn).mockImplementation(async () => {
       notifyKeptSignInsChanged();
     });
@@ -155,9 +164,134 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
       within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),
     );
 
-    await waitFor(() => expect(listKeptSignIns).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getSubscriptionState).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('region', { name: 'Your subscriptions' })).toHaveTextContent(
       'No sign-ins are kept for your tasks now.',
     );
+  });
+
+  it('shows plan tier, account label, and quota bars from passive snapshots, and drops snapshot on forget', async () => {
+    const futureReset = new Date(Date.now() + 2 * 60 * 60_000 + 14 * 60_000).toISOString();
+    const snapshots: SubscriptionSnapshot[] = [
+      {
+        runtime: 'codex',
+        account_label: 'alice@example.com',
+        plan_tier: 'Pro',
+        updated_at: new Date(Date.now() - 3 * 60_000).toISOString(),
+        windows: [
+          {
+            id: '5h',
+            label: '5h',
+            used_percent: 28,
+            resets_at: futureReset,
+            status: 'allowed',
+          },
+        ],
+      },
+      {
+        runtime: 'claude-code',
+        account_label: null,
+        plan_tier: 'Max',
+        updated_at: new Date(Date.now() - 60_000).toISOString(),
+        windows: [
+          {
+            id: '5h',
+            label: '5h',
+            used_percent: 88,
+            resets_at: futureReset,
+            status: 'warning',
+          },
+        ],
+      },
+    ];
+    vi.mocked(getSubscriptionState).mockResolvedValue({ kept: [codex], snapshots });
+
+    render(
+      <KeptSignInsCard
+        config={
+          {
+            kept_sign_in_runtimes: ['codex'],
+            subscription_sources: [
+              {
+                id: 'sub_codex',
+                name: 'ChatGPT',
+                agent: 'Codex',
+                models: ['gpt-6'],
+                model_runtimes: { 'gpt-6': ['codex'] },
+                model_efforts: {},
+              },
+              {
+                id: 'sub_claude-code',
+                name: 'Claude',
+                agent: 'Claude Code',
+                models: ['opus'],
+                model_runtimes: { opus: ['claude-code'] },
+                model_efforts: {},
+              },
+            ],
+          } as never
+        }
+      />,
+    );
+
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    const summary = await within(card).findByRole('button', { name: /Codex · ChatGPT Pro/ });
+    expect(summary).toHaveTextContent('72% left');
+    expect(within(card).queryByText('alice@example.com')).toBeNull();
+    expect(within(card).queryByText('12% left')).toBeNull();
+    expect(within(card).queryByRole('progressbar')).toBeNull();
+    fireEvent.click(summary);
+    expect(within(card).getByText('alice@example.com')).toBeVisible();
+    expect(
+      within(card).getByRole('progressbar', { name: '5h quota: 72% remaining' }),
+    ).toBeVisible();
+    fireEvent.click(within(card).getByRole('button', { name: /Claude Code/ }));
+    expect(within(card).getByText('Last task only · Claude Max')).toBeVisible();
+    expect(within(card).getByText('12% left')).toBeVisible();
+
+    fireEvent.click(
+      within(card).getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }),
+    );
+    await waitFor(() => expect(within(card).queryByText('alice@example.com')).toBeNull());
+    expect(within(card).getByRole('button', { name: 'Sign in to ChatGPT' })).toHaveFocus();
+    expect(within(card).getByText('12% left')).toBeVisible();
+  });
+
+  it('shows a first-task quota hint when signed in without quota windows yet', async () => {
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [codex],
+      snapshots: [
+        {
+          runtime: 'codex',
+          account_label: 'alice@example.com',
+          plan_tier: 'Pro',
+          updated_at: new Date().toISOString(),
+          windows: [],
+        },
+      ],
+    });
+    render(
+      <KeptSignInsCard
+        config={
+          {
+            kept_sign_in_runtimes: ['codex'],
+            subscription_sources: [
+              {
+                id: 'sub_codex',
+                name: 'ChatGPT',
+                agent: 'Codex',
+                models: ['gpt-6'],
+                model_runtimes: { 'gpt-6': ['codex'] },
+                model_efforts: {},
+              },
+            ],
+          } as never
+        }
+      />,
+    );
+
+    const card = await screen.findByRole('region', { name: 'Your subscriptions' });
+    fireEvent.click(await within(card).findByRole('button', { name: /Codex · ChatGPT Pro/ }));
+    expect(within(card).getByText(/Quota appears here when a task reports it/)).toBeVisible();
   });
 });

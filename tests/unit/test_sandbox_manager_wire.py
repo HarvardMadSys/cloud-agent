@@ -150,6 +150,7 @@ _FORK_OPERATION = {
         "model_connection_id": CONNECTION_ID,
     },
     "source_native_turn_no": 1,
+    "latest_native_turn_no": 1,
 }
 
 

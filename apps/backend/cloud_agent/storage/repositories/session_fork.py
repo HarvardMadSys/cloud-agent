@@ -1249,4 +1249,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # From the native settlement, not the job's final state: a lease may expire between the
             # two, and later turns must still resolve to the provider's ordinal.
             result["source_native_turn_no"] = int(source["native_turn_no"] or 0)
+            # The CLI's history has to hold as many prompts, or the number finds another turn.
+            result["latest_native_turn_no"] = await conn.fetchval(
+                "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
+                operation["source_thread_id"],
+            )
         return result

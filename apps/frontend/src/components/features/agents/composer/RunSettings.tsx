@@ -1,5 +1,7 @@
 'use client';
 
+import { onDemand } from '@/lib/onDemand';
+import { subscriptionSources } from './providedModels';
 import { PopupChevron } from '@/components/ui/PopupChevron';
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
@@ -16,10 +18,16 @@ import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { NEW_MODELS_SECTION } from './NewModelsSection';
 import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
 import { ChoiceRows } from './ChoiceRows';
-import { PlanBadge } from './SubscriptionMode';
 import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
 import { useNewModels } from './useNewModels';
+
+// On narrow subscription toolbars an icon replaces the agent name. Reserve its space
+// until the shared account artwork is ready, keeping the button's full accessible name.
+const CompactAgentMark = onDemand<{ runtime: string; label: string }>(
+  () => import('../SubscriptionMark').then((module) => module.SubscriptionMark),
+  ({ label }) => <span className="w-4 text-center">{label.slice(0, 1)}</span>,
+);
 
 /**
  * What the chip says: the agent, the model (or that one is still to be chosen), and the reasoning
@@ -86,6 +94,7 @@ export function RunSettings({
   open,
   onOpenChange,
   summary,
+  runtime,
   unseen = 0,
   quiet = false,
   children,
@@ -93,6 +102,7 @@ export function RunSettings({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   summary: string[];
+  runtime?: string;
   /** How many new models are on offer that the owner has not seen. */
   unseen?: number;
   /** The level is the default, Auto: said, but not shown on the chip. */
@@ -151,7 +161,6 @@ export function RunSettings({
           event.preventDefault();
           onOpenChange(true);
         }}
-        // Wide enough at rest to read: in a narrow box it takes the next row with Run.
         className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center text-foreground ui-press-wide hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         }`}
@@ -160,9 +169,18 @@ export function RunSettings({
         <span id={`${id}-value`} className="sr-only">
           {shown}
         </span>
+        {runtime ? (
+          <span data-run-mark="" aria-hidden className="hidden">
+            <CompactAgentMark runtime={runtime} label={agent} />
+          </span>
+        ) : null}
         <span aria-hidden className="min-w-0 truncate font-medium">
-          {agent}
-          {model ? <span className="ml-[7px] font-normal text-secondary">{model}</span> : null}
+          <span data-run-agent="">{agent}</span>
+          {model ? (
+            <span data-run-model="" className="ml-[7px] font-normal text-secondary">
+              {model}
+            </span>
+          ) : null}
           {level && !quiet ? <span className="font-normal text-secondary"> · {level}</span> : null}
         </span>
         {unseen ? (
@@ -284,10 +302,7 @@ export function RunSetting({
   );
 }
 
-/**
- * The new task's chip and panel, with the plan's badge beside the chip while the agent runs on the
- * owner's own plan; leaving the plan opens the panel.
- */
+/** Model selection stays independent of the task's account control. */
 export function TaskRunSettings({
   open,
   onOpenChange,
@@ -312,51 +327,47 @@ export function TaskRunSettings({
   const { picker } = model;
   const newModels = useNewModels(config, modes.mode === 'subscription');
   return (
-    <>
-      <RunSettings
-        open={open}
-        onOpenChange={onOpenChange}
-        unseen={newModels.unseen}
-        quiet={!effort.value || effort.value === AUTO_EFFORT}
-        summary={runSettingsSummary(
-          t,
-          { value: modes.runtime, labels: modes.agentLabels },
-          picker,
-          { value: effort.value, offer: effort.choice.offer },
-        )}
-      >
-        <RunSettingColumns>
-          <RunSetting name="agent">
-            <ChoiceRows
-              // Choosing an agent can move the composer onto a plan or drop a level, so passing one
-              // with the arrow keys must not choose it.
-              name={`${id}-agent`}
-              label={t('composer.agent')}
-              value={modes.runtime}
-              options={modes.agents}
-              optionLabels={modes.agentLabels}
-              optionNotes={modes.agentNotes}
-              onChange={modes.chooseAgent}
-            />
-          </RunSetting>
-          <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
-            <ModelChoices agent={modes.runtime} picker={picker} newModels={newModels} />
-          </RunSetting>
-        </RunSettingColumns>
-        {effort.choice.offer ? (
-          <RunSetting name="reasoning" label={t('composer.reasoning')}>
-            <ReasoningChoice
-              name={`${id}-reasoning`}
-              value={effort.value}
-              offer={effort.choice.offer}
-              connectionId={effort.connectionId}
-              dropped={effort.choice.dropped}
-              onChange={effort.choice.choose}
-            />
-          </RunSetting>
-        ) : null}
-      </RunSettings>
-      <PlanBadge config={config} modes={modes} onLeft={() => onOpenChange(true)} />
-    </>
+    <RunSettings
+      open={open}
+      onOpenChange={onOpenChange}
+      runtime={subscriptionSources(config).length ? modes.runtime : undefined}
+      unseen={newModels.unseen}
+      quiet={!effort.value || effort.value === AUTO_EFFORT}
+      summary={runSettingsSummary(t, { value: modes.runtime, labels: modes.agentLabels }, picker, {
+        value: effort.value,
+        offer: effort.choice.offer,
+      })}
+    >
+      <RunSettingColumns>
+        <RunSetting name="agent">
+          <ChoiceRows
+            // Choosing an agent can move the composer onto a plan or drop a level, so passing one
+            // with the arrow keys must not choose it.
+            name={`${id}-agent`}
+            label={t('composer.agent')}
+            value={modes.runtime}
+            options={modes.agents}
+            optionLabels={modes.agentLabels}
+            optionNotes={modes.agentNotes}
+            onChange={modes.chooseAgent}
+          />
+        </RunSetting>
+        <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
+          <ModelChoices agent={modes.runtime} picker={picker} newModels={newModels} />
+        </RunSetting>
+      </RunSettingColumns>
+      {effort.choice.offer ? (
+        <RunSetting name="reasoning" label={t('composer.reasoning')}>
+          <ReasoningChoice
+            name={`${id}-reasoning`}
+            value={effort.value}
+            offer={effort.choice.offer}
+            connectionId={effort.connectionId}
+            dropped={effort.choice.dropped}
+            onChange={effort.choice.choose}
+          />
+        </RunSetting>
+      ) : null}
+    </RunSettings>
   );
 }

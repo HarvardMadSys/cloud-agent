@@ -15,6 +15,9 @@ export const SETTINGS_PATHS = {
 /** The account's own usage: figures to read, so a page beside My settings and not one of its. */
 export const USAGE_PATH = '/usage';
 
+export const SUBSCRIPTIONS_ANCHOR = '#settings-subscriptions';
+export const SUBSCRIPTIONS_HREF = `${SETTINGS_PATHS.models}${SUBSCRIPTIONS_ANCHOR}`;
+
 export const MODEL_CONNECTIONS_ANCHOR = '#settings-connections';
 
 /** Where a link that means "set up your own connection" goes; the anchor also opens the section. */

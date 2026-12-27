@@ -70,7 +70,7 @@ export function SubscriptionSignIn({
   }
 
   return (
-    <div className="mb-2 shrink-0 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs leading-5 text-gray-600 dark:text-gray-300">
+    <div className="mb-2 shrink-0 rounded-xl border border-border bg-surface px-3.5 py-3 text-xs leading-5 text-secondary">
       <p>
         {t(SIGN_IN_STEPS[signIn.runtime] ?? 'subscription.signInOther')}{' '}
         {signIn.kept ? `${t('subscription.signInKept')} ` : null}

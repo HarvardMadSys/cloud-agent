@@ -1148,6 +1148,10 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 and turn["turn_no"] <= source["turn_no"]
                 and turn["state"] == "succeeded"
             ),
+            "latest_native_turn_no": sum(
+                turn["thread_id"] == source["thread_id"] and turn["state"] == "succeeded"
+                for turn in self.jobs.values()
+            ),
             "source_activation_generation": sandbox.get("activation_generation", 1),
             "resident_slot_id": sandbox.get("resident_slot_id", 0),
             "target_thread_id": f"athr_fork_{self._next_job:04d}",

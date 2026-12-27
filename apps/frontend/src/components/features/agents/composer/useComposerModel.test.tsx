@@ -6,7 +6,9 @@ import { agentConfig, providedSource, TEST_PROVIDED } from '@/test/connectionCon
 import { useComposerModel } from './useComposerModel';
 import { useStartModel } from './useStartModel';
 
-vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
+vi.mock('@/components/providers', () => ({
+  useLocale: () => ({ locale: 'en', t: (key: string) => key }),
+}));
 
 const PROVIDED = { model: 'model-1', connectionId: TEST_PROVIDED };
 
@@ -54,6 +56,32 @@ describe('a provided model a new owner starts on', () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe('the model previewed before switching task accounts', () => {
+  it.each([
+    { connection: '', expected: PROVIDED },
+    { connection: 'removed-source', expected: null },
+  ])(
+    'matches the submitted choice for a draft with connection "$connection"',
+    ({ connection, expected }) => {
+      const draft = { chosenModel: 'old-model', chosenModelConnectionId: connection };
+      const view = renderHook(
+        (mode: 'models' | 'subscription') =>
+          useComposerModel(draft, 'codex', mode, () => {}, useStartModel()),
+        { initialProps: 'subscription' as 'models' | 'subscription' },
+      );
+      act(() => view.result.current.adoptModels(loaded()));
+      expect(view.result.current.destination('models', 'codex')).toEqual(expected);
+      view.rerender('models');
+      expect(view.result.current.missingModel).toBe(expected === null);
+      expect(view.result.current.requestFields).toEqual(
+        expected
+          ? { model: expected.model, model_connection_id: expected.connectionId }
+          : { model: '' },
+      );
+    },
+  );
 });
 
 describe('the default model of a config that is still to be confirmed', () => {

@@ -2936,10 +2936,10 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
     factory = _TransportFactory()
     supervisor: SharedChatSessionSupervisor
 
-    def native_forker(spec, source_transport, operation_id, target_launch, source_native_turn_no):
+    def native_forker(spec, source_transport, operation_id, target_launch, *turn_nos):
         assert source_transport.native_session_id == "native-source"
         assert operation_id == "fork-one"
-        assert source_native_turn_no == 1
+        assert turn_nos == (1, 3)
         assert target_launch.plugins == source_transport.launch.plugins
         token, peer = supervisor.operation_opened("athr_peer")
         assert peer.operation_count == 1
@@ -2994,6 +2994,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
         operation_id="fork-one",
         source_native_session_id="native-source",
         source_native_turn_no=1,
+        latest_native_turn_no=3,
         target_thread_id="athr_child",
         target_slot_id=2,
         source_launch=source_launch,
@@ -3031,7 +3032,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
     factory = _TransportFactory()
     fork_calls: list[str] = []
 
-    def native_forker(_spec, _transport, operation_id, _launch, _turn_no):
+    def native_forker(_spec, _transport, operation_id, _launch, *_turn_nos):
         fork_calls.append(operation_id)
         return "native-child"
 
@@ -3126,9 +3127,7 @@ def test_native_fork_retry_rotates_only_source_and_hidden_child_processes():
     factory = _TransportFactory()
     fork_calls: list[str] = []
 
-    def native_forker(
-        _spec, _source_transport, operation_id, _target_launch, _source_native_turn_no
-    ):
+    def native_forker(_spec, _source_transport, operation_id, _target_launch, *_turn_nos):
         fork_calls.append(operation_id)
         return "native-child"
 
@@ -3192,9 +3191,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
     factory = _TransportFactory()
     observations = []
 
-    def native_forker(
-        _spec, source_transport, _operation_id, _target_launch, _source_native_turn_no
-    ):
+    def native_forker(_spec, source_transport, _operation_id, _target_launch, *_turn_nos):
         source_transport.alive = False
 
         # HTTP-backed CLIs close the source while persisting/copying the

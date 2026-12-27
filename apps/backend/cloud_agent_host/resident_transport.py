@@ -858,6 +858,7 @@ class ResidentTransportFactory:
         operation_id: str,
         target_launch: ResidentLaunch,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None = None,
     ) -> str:
         """Materialize or recover one prompt-free, journaled native fork."""
         source_id = self._check_fork_request(
@@ -893,7 +894,13 @@ class ResidentTransportFactory:
 
         if not child_id:
             child_id = self._make_fork_child(
-                spec, source, operation_id, source_id, source_native_turn_no, baseline
+                spec,
+                source,
+                operation_id,
+                source_id,
+                source_native_turn_no,
+                latest_native_turn_no,
+                baseline,
             )
         if not child_id or child_id == source_id:
             raise DriverError(f"runtime {runtime_id!r} returned an invalid fork child id")
@@ -970,6 +977,7 @@ class ResidentTransportFactory:
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None,
         baseline: set[str] | None,
     ) -> str:
         """Ask the runtime for the fork's child session and return its id."""
@@ -980,6 +988,7 @@ class ResidentTransportFactory:
             operation_id=operation_id,
             source_id=source_id,
             source_native_turn_no=source_native_turn_no,
+            latest_native_turn_no=latest_native_turn_no,
             baseline=baseline,
         )
 
