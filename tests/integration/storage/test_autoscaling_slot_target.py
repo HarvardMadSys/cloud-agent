@@ -347,3 +347,35 @@ async def test_only_a_hold_that_differs_is_written_again(host_pool_db, host_pool
 
     assert revisions[1] == revisions[2] == revisions[0] + 1
     assert (await _left(host_pool_db))[0] == HELD
+
+
+@pytest.mark.parametrize(
+    ("memory", "outcome", "held"),
+    [
+        pytest.param(64, "ready", [], id="same-capacity"),
+        pytest.param(65, "ready", [], id="same-limit"),
+        pytest.param(16, "refused", HELD, id="smaller"),
+        pytest.param(None, "refused", HELD, id="incomplete"),
+    ],
+)
+async def test_a_heartbeat_during_the_check_closes_the_server_only_if_its_limit_changed(
+    host_pool_db, host_pool_store, hosts, memory, outcome, held
+):
+    """The pool sized the Host from the sample before."""
+    allocation_id, sampled_at = await _member(host_pool_db, host_pool_store, hosts)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            """UPDATE agent_runner_hosts
+               SET capacity_sampled_at=capacity_sampled_at+INTERVAL '1 second',
+                   capacity_snapshot=jsonb_build_object(
+                       'cpu_logical_count',16,'memory_total_bytes',$1::bigint)""",
+            memory and memory * 1024**3,
+        )
+
+    result = await _apply(host_pool_store, allocation_id, sampled_at, target_slots=6)
+
+    assert (result["outcome"], result["blocker_code"]) == (
+        outcome,
+        None if outcome == "ready" else "autoscaling_capacity_changed",
+    )
+    assert await _left(host_pool_db) == (held, 6)

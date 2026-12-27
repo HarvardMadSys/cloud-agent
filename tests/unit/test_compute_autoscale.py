@@ -8,11 +8,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from cloud_agent.application.compute_autoscale import (
-    CloudLabAutoscaler,
-    desired_slots_v1,
-)
+from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.domain.compute import fingerprint
+from cloud_agent.domain.slot_limit import desired_slots_v1
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
 if TYPE_CHECKING:
