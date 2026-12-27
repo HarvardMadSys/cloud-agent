@@ -54,7 +54,14 @@ class ProjectRepository(Protocol):
         project_id: str,
         conversations_action: ProjectConversationsAction = "keep",
     ) -> dict[str, Any]:
-        """Soft-delete a named project and optionally archive or delete its conversations."""
+        """Soft-delete a named project and optionally archive or delete its conversations.
+
+        ``affected_conversations`` counts the main ones this archived or deleted.
+
+        Raises:
+            ProjectNotFound: The owner has no active project of this id.
+            SelectedSessionForking: A conversation to delete is in an unfinished Fork.
+        """
         ...
 
     async def list_thread_repositories(self, *, thread_id: str) -> list[dict[str, Any]]:
