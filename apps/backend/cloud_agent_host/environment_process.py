@@ -8,7 +8,7 @@ import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
+from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.logging_utils import get_logger
 
@@ -95,9 +95,12 @@ _RETRY_S = 1.0
 #: How many guest waits in a row may fail before the script is given up. Docker can be too busy to
 #: start one in its time while the script, whose exec runs already, goes on.
 _WAIT_FAILURES = 10
-#: For how long a failed read of an ended script's receipt is made again. The caller looks for a
-#: stop only after it.
+#: A failed read of an ended script's receipt is made again for this long and this often, whichever
+#: is more: a read Docker is too slow for fails only after 10 s.
 _END_READ_S = 5.0
+_END_READS = 3
+#: After this long no further read is made. The caller looks for a stop only after the last one.
+_END_READ_MAX_S = 30.0
 #: How often an abandoned phase is reaped, and how long its exec may take to end after each.
 _ABANDON_TRIES = 3
 _ABANDON_WAIT_S = 2.0
@@ -322,6 +325,7 @@ class EnvironmentProcess(SandboxProcess):
         self.script_bytes: int | None = None
         self._guest_wait: Future[subprocess.CompletedProcess[bytes]] | None = None
         self._next_wait = 0.0
+        self._killed = False
         self._failed_waits = 0
         self._lock = threading.Lock()
 
@@ -364,7 +368,7 @@ class EnvironmentProcess(SandboxProcess):
         """What an ended guest wait answered, or ``None`` for a failure the next may make good."""
         try:
             result = wait.result()
-        except RetainedChatLost:
+        except (RetainedChatLost, SandboxNotRunning):
             raise
         except Exception as exc:
             self._failed_waits += 1
@@ -414,15 +418,22 @@ class EnvironmentProcess(SandboxProcess):
         )
 
     def _read_end(self) -> subprocess.CompletedProcess[bytes]:
-        """Read the receipt at once, and again for a while when the read itself fails."""
-        until = time.monotonic() + _END_READ_S
+        """Read the receipt at once, and again for a while when the read itself fails.
+
+        Of a script that was killed nobody needs the receipt, so that read is made once.
+        """
+        began = time.monotonic()
+        reads = 0
         while True:
             try:
                 return self._read(0)
-            except RetainedChatLost:
+            except (RetainedChatLost, SandboxNotRunning):
                 raise
             except SandboxError:
-                if time.monotonic() >= until:
+                reads += 1
+                waited = time.monotonic() - began
+                enough = reads >= _END_READS and waited >= _END_READ_S
+                if enough or self._killed or waited >= _END_READ_MAX_S:
                     raise
             time.sleep(_RETRY_S)
 
@@ -453,6 +464,7 @@ class EnvironmentProcess(SandboxProcess):
 
     def kill(self) -> None:
         """Reap only this phase identity, including detached children."""
+        self._killed = True
         kill_identity(self.backend, self.uid)
 
     def abandon(self) -> None:
