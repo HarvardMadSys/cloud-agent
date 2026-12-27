@@ -1203,6 +1203,7 @@ class _SharedLiveAttempt:
                 native_session_id=settled_session_id,
                 base_sha=self.base_sha,
                 idle_timeout_seconds=self.idle_timeout_s,
+                prompt_lost=outcome.prompt_lost,
             ),
             heart=self.heart,
         )

@@ -2,7 +2,8 @@
 
 ``Server`` answers as OpenCode 1.18.9 and Kilo 7.4.17 do: it takes a prompt at once and
 starts the run later. OpenCode answers an abort in between and then runs the prompt. Kilo
-does not answer such an abort, and drops the run.
+does not answer such an abort, and drops the run. OpenCode stores the prompt as it takes
+it, and Kilo as the run starts.
 """
 
 import json
@@ -38,6 +39,11 @@ class _Process:
         return 0
 
 
+def _message(role, age_ms=0):
+    created = time.time() * 1000 + age_ms
+    return {"info": {"role": role, "time": {"created": created}}, "parts": []}
+
+
 class Server:
     """A bridge and the server it talks to."""
 
@@ -51,6 +57,7 @@ class Server:
         monkeypatch.setitem(code, "ABORT_GRACE_S", 0.1)
         self.runtime, self.start_s, self.answer_s = runtime, start_s, answer_s
         self.lock, self.run, self.aborts = threading.Lock(), None, 0
+        self.history = [_message("user", -60_000), _message("assistant", -50_000)]
         self.emitted = []
         bridge = self.bridge = namespace["Bridge"](runtime)
         bridge.session_id = "chat"
@@ -58,6 +65,7 @@ class Server:
         bridge.request = self.request
         bridge.emit = self.emitted.append
         bridge._start_context_read = lambda *_: None
+        bridge._get_bounded = self.read
         bridge._still_running = lambda: False
         bridge._turn_processes = set
         bridge._events_connected.set()
@@ -69,6 +77,8 @@ class Server:
     def request(self, method, path, payload=None, *, timeout=30):
         if path.split("?")[0].endswith("/prompt_async"):
             self.run = "waiting"
+            if self.runtime == "opencode":
+                self.history.append(_message("user"))
             if self.start_s is not None:
                 threading.Timer(self.start_s, self.begin).start()
         elif path.endswith("/abort"):
@@ -83,11 +93,18 @@ class Server:
                 self.event("session.idle")
         return [] if method == "GET" else {}
 
+    def read(self, path):
+        assert path == "/session/chat/message?limit=10"
+        assert not self.bridge.child.ended
+        return self.history
+
     def begin(self):
         with self.lock:
             if self.run != "waiting":
                 return
             self.run = "busy"
+            if self.runtime == "kilo":
+                self.history.append(_message("user"))
         self.event("session.status", status={"type": "busy"})
         if self.answer_s is not None:
             threading.Timer(self.answer_s, self.answer).start()
@@ -155,9 +172,11 @@ def test_a_kilo_server_that_has_answered_stays_after_an_early_stop(monkeypatch):
     assert "retire" not in server.settled()
 
 
-def _is_given_up(server, status="completed"):
+def _is_given_up(server, status="completed", *, lost=False):
     """The turn settles as stopped, not as lost, and its server is ended for a new one."""
     settled = {"bridge": "settled", "turn_id": "turn-1", "status": status, "retire": True}
+    if lost:
+        settled["prompt_lost"] = True
     assert server.settled() == settled
     assert server.bridge.child.ended
     assert not [line for line in server.emitted if line["bridge"] == "fatal"]
@@ -170,7 +189,7 @@ def test_a_stopped_turn_settles_when_the_server_never_runs_it(runtime, monkeypat
     server.prompt()
     asked = time.monotonic()
     server.stop()
-    _is_given_up(server)
+    _is_given_up(server, lost=runtime == "kilo")
     assert time.monotonic() - asked < 2
     assert server.aborts == 0
 
@@ -251,25 +270,48 @@ def test_a_stopped_turn_is_not_lost_with_the_event_stream(runtime, started, monk
     server.bridge.request = hang
     server.stop()
     server.bridge._event_stream_lost("timed out")
-    _is_given_up(server)
+    _is_given_up(server, lost=runtime == "kilo" and not started)
 
 
-@RUNTIMES
-def test_a_prompt_does_not_run_after_its_turn_was_lost_with_the_event_stream(runtime, monkeypatch):
-    """The abort was lost before the run started, and the prompt of the failed turn still ran."""
+@pytest.mark.parametrize(
+    ("runtime", "answers"), [("opencode", True), ("kilo", True), ("kilo", False)]
+)
+def test_a_prompt_does_not_run_after_its_turn_was_lost_with_the_event_stream(
+    runtime, answers, monkeypatch
+):
+    """The abort was lost before the run started, and the prompt of the failed turn still ran.
+
+    Kilo may answer that abort or not. The chat was closed for good when it did not.
+    """
     server = Server(runtime, monkeypatch, start_s=None)
-    if runtime == "kilo":  # Whose abort may also be answered.
+    if runtime == "kilo" and answers:
         answered = server.request
         server.bridge.request = lambda method, path, *rest, **options: (
             {} if path.endswith("/abort") else answered(method, path, *rest, **options)
         )
     server.prompt()
     server.bridge._event_stream_lost("timed out")
+    _is_given_up(server, "failed", lost=runtime == "kilo")
+
+
+@pytest.mark.parametrize("answer", [None, {}, [{}], [{"info": {"role": "user"}}], OSError("cut")])
+def test_a_prompt_is_not_called_lost_when_the_server_does_not_say(answer, monkeypatch):
+    server = Server("kilo", monkeypatch, start_s=None)
+
+    def read(_path):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    server.bridge._get_bounded = read
+    server.prompt()
+    server.bridge._event_stream_lost("timed out")
     _is_given_up(server, "failed")
 
 
+@pytest.mark.parametrize("lost", [True, False])
 @pytest.mark.parametrize("retire", [True, False])
-def test_the_host_replaces_a_server_that_the_bridge_gives_up(retire, tmp_path):
+def test_the_host_replaces_a_server_that_the_bridge_gives_up(retire, lost, tmp_path):
     process = _LiveProcess()
     context, _ = _protocol_context(process, tmp_path)
     process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
@@ -278,8 +320,11 @@ def test_the_host_replaces_a_server_that_the_bridge_gives_up(retire, tmp_path):
     turn = session.start_turn(TurnInput(prompt="go", model="model-a"))
     turn.interrupt()
     settled = {"bridge": "settled", "turn_id": turn.protocol_turn_id, "status": "completed"}
-    process.feed = _turn_lines(settled | ({"retire": True} if retire else {}))
+    process.feed = _turn_lines(
+        settled | ({"retire": True} if retire else {}) | ({"prompt_lost": True} if lost else {})
+    )
     list(turn.iter_events())
     assert turn.wait().status == "cancelled"
     assert turn.wait().native_turn_settled
     assert session.retire_after_turn is retire
+    assert turn.wait().prompt_lost is lost

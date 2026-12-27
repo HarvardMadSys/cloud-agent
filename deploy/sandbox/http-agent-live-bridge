@@ -537,6 +537,8 @@ CONTEXT_READ_MAX_BYTES = 8 * 1024 * 1024
 CONTEXT_READ_TIMEOUT_S = 5.0
 #: As ``cloud_agent_shared.sandbox_mcp.SANDBOX_TOOLS_LIMIT_S``.
 SANDBOX_TOOLS_LIMIT_S = 180
+#: How many of the newest messages are searched for the prompt of a run that was not seen.
+PROMPT_LOOKBACK = 10
 #: The server may list the turn's prompt a moment after accepting it.
 CONTEXT_PROMPT_POLLS = 10
 CONTEXT_PROMPT_POLL_S = 0.2
@@ -1116,6 +1118,8 @@ class Bridge:
     _context_reader: threading.Thread | None = None
     #: The ``serve`` process, once ``start`` has spawned it.
     child: subprocess.Popen[str] | None = None
+    #: When the active turn's prompt was sent. A user message from then on is that prompt.
+    _admitted_ms = 0.0
     #: Every process of this UID when the active turn was admitted.
     _turn_baseline: frozenset[ProcessIdentity] = frozenset()
 
@@ -1337,13 +1341,33 @@ class Bridge:
         """
         self._log("the turn's run may still go on; ending the server")
         self._events_connected.clear()
+        settled = {"bridge": "settled", "turn_id": turn_id, "status": status, "retire": True}
+        if not self._turn_saw_busy and self._prompt_is_missing():
+            settled["prompt_lost"] = True
         self._stop_processes(self._turn_processes())
         self.stop()
-        self.emit({"bridge": "settled", "turn_id": turn_id, "status": status, "retire": True})
+        self.emit(settled)
         self._turn_id = None
         self._turn_saw_busy = False
         self._turn_failed = False
         self._questions.clear()
+
+    def _prompt_is_missing(self) -> bool:
+        """Whether the server has not stored the active turn's prompt. If it does not say, no.
+
+        Kilo stores the prompt of its first run only as the run starts, and OpenCode at once.
+        """
+        path = f"{self._session_path('message')}?limit={PROMPT_LOOKBACK}"
+        try:
+            messages = self._get_bounded(path)
+            if not isinstance(messages, list):
+                raise TypeError(f"the answer is a {type(messages).__name__}")
+            infos = [message["info"] for message in messages]
+            prompts = [info["time"]["created"] for info in infos if info["role"] == "user"]
+            return all(created < self._admitted_ms for created in prompts)
+        except Exception as exc:
+            self._log(f"the turn's prompt could not be looked up: {type(exc).__name__}: {exc}")
+            return False
 
     def _abort_session(self, *, timeout: float, stop_rest: bool = True) -> None:
         """POST the session-wide abort, and end what the turn left running.
@@ -1624,6 +1648,10 @@ class Bridge:
             except BridgeError as abort_error:
                 if self._errors.stopped:
                     self._give_up_locked(turn_id)
+                    return
+                if settle_without_idle and not self._turn_saw_busy:
+                    # Kilo may never answer an abort that comes before the run.
+                    self._give_up_locked(turn_id, "failed")
                     return
                 self._events_connected.clear()
                 self._turn_id = None
@@ -2451,7 +2479,7 @@ class Bridge:
                     if self.child is not None
                     else frozenset()
                 )
-                admitted_ms = time.time() * 1000 - 1
+                admitted_ms = self._admitted_ms = time.time() * 1000 - 1
                 try:
                     body = self._admission(prompt, command.get("prompt_lead"))
                     if self.runtime == "kilo":

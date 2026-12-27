@@ -380,6 +380,8 @@ class WorkerSandboxSettleRequest(BaseModel):
     native_session_id: StorableName | None = Field(None, max_length=512)
     base_sha: StorableName | None = Field(None, min_length=7, max_length=64)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
+    #: The CLI kept no record of the turn's prompt, so the turn gets no native number.
+    prompt_lost: bool = False
 
     @field_validator("native_session_id")
     @classmethod

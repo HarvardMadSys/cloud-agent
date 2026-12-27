@@ -217,6 +217,7 @@ class _TurnStream:
                     "final_output": result.final_output,
                     "exit_code": result.exit_code,
                     "native_turn_settled": result.native_turn_settled,
+                    "prompt_lost": result.prompt_lost,
                     "raw_tail": raw_tail.text(),
                     # Whole: the runner masks it before it keeps its own tail, so a value the
                     # cut would split is masked first.

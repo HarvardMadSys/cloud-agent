@@ -306,6 +306,8 @@ class TurnResult:
     exit_code: int
     # The CLI returned a native turn boundary, even if the request failed.
     native_turn_settled: bool = False
+    # The CLI ended the turn without keeping its prompt, so its history has no such turn.
+    prompt_lost: bool = False
 
     def __post_init__(self) -> None:
         if self.status == "completed" and not self.final_output.strip():
@@ -863,6 +865,8 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         self._session: JsonResidentSession[_LiveRuntimeT] = session
         self._saw_result = False
         self._saw_native_result = False
+        #: Set with the settling line, by a CLI that says so.
+        self.prompt_lost = False
         self._protocol_failed = False
         self._answer_unreadable = False
         self.protocol_turn_id: str | None = None
@@ -1077,7 +1081,9 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             else:
                 exit_code = self._process.wait() or 1
             self._result = replace(
-                self._build_result(exit_code), native_turn_settled=self._saw_native_result
+                self._build_result(exit_code),
+                native_turn_settled=self._saw_native_result,
+                prompt_lost=self.prompt_lost,
             )
             self._clear_questions()
             self._session.turn_finished()

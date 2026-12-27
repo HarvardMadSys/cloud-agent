@@ -527,6 +527,7 @@ class ControlPlane:
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None,
+        prompt_lost: bool = False,
     ) -> dict[str, Any]:
         """Persist a native context boundary before the host starts its idle timer."""
         return self._post(
@@ -539,6 +540,7 @@ class ControlPlane:
                 "native_session_id": native_session_id,
                 "base_sha": base_sha,
                 "idle_timeout_seconds": idle_timeout_seconds,
+                "prompt_lost": prompt_lost,
             },
             timeout=10.0,
         )

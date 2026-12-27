@@ -848,6 +848,7 @@ async def worker_settle_thread_sandbox(
         native_session_id=body.native_session_id,
         base_sha=body.base_sha,
         idle_timeout_seconds=body.idle_timeout_seconds,
+        prompt_lost=body.prompt_lost,
     )
     if row is None:
         raise _lease_lost()

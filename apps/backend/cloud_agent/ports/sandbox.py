@@ -553,8 +553,13 @@ class SandboxRepository(Protocol):
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None = None,
+        prompt_lost: bool = False,
     ) -> ThreadSandboxRow | None:
-        """Close one turn boundary and arm deactivation without deleting state."""
+        """Close one turn boundary and arm deactivation without deleting state.
+
+        A turn whose prompt the CLI did not keep gets no native number: a Fork counts the
+        turns in the CLI's own history by them.
+        """
         ...
 
     async def reconcile_thread_sandbox_observation(

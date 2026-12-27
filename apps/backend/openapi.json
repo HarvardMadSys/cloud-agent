@@ -34263,6 +34263,11 @@
             ],
             "title": "Native Session Id"
           },
+          "prompt_lost": {
+            "default": false,
+            "title": "Prompt Lost",
+            "type": "boolean"
+          },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
