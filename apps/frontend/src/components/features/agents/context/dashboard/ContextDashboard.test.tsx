@@ -19,6 +19,7 @@ import {
   type ThreadTimingApi,
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { jobRow } from '@/test/agentJobs';
 import { APIError } from '@/lib/utils/errors';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
@@ -1140,6 +1141,7 @@ describe('ContextDashboard', () => {
   });
 
   it('answers in Chinese', async () => {
+    await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     show();
     expect(await screen.findByRole('heading', { name: '上下文趋势' })).toBeInTheDocument();
