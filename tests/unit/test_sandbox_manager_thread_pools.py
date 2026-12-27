@@ -22,14 +22,14 @@ from tests.support.sandbox_manager_stand_ins import (
     session_descriptor,
 )
 
-from cloud_agent_host import terminal_session
+from cloud_agent_host import sandbox_manager, terminal_session
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api import workspaces
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S
+from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionLeaseLost
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.environment import BoundEnvironment, environment_payload
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
@@ -581,7 +581,7 @@ _REPEATED_READS = [
     [
         *((request, 5, "container-step") for request in _CONTAINER_STEPS),
         *((request, 1, "container-step") for request in _REPEATED_READS),
-        (("GET", f"{_WORKSPACE}/environment/status?binding_id=bound", None), 1, "owner-request"),
+        (("GET", f"{_WORKSPACE}/environment/status?binding_id=bound", None), 1, "container-step"),
         (("POST", _TERMINALS, {"environment": _ENVIRONMENT}), 1, "environment-preparation"),
     ],
     ids=lambda value: " ".join(value[:2]) if isinstance(value, tuple) else str(value),
@@ -623,6 +623,68 @@ async def test_a_container_docker_gives_no_answer_for_leaves_stop_and_the_health
 
     assert len({(answer.status_code, answer.text) for answer in answers}) == 1
     assert set(sandboxes.waits) == {pool}
+
+
+@pytest.mark.asyncio
+async def test_with_every_container_step_waiting_stop_and_the_health_check_are_answered(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(sandbox_manager, "MAX_CONTAINER_STEPS", 2)
+    sandboxes = _SilentSandboxes(monkeypatch)
+    sandboxes.docker_gives_no_answer()
+    sandboxes.supervisor.stop_turn = lambda *_args, **_kwargs: True  # type: ignore[attr-defined]
+    async with AsyncClient(
+        transport=ASGITransport(app=sandboxes.app), base_url="http://sandbox_manager"
+    ) as client:
+        reads = [asyncio.ensure_future(client.get("/sandboxes", headers=AUTH)) for _ in range(6)]
+        try:
+            assert await _until(lambda: len(sandboxes.waits) == 2)
+            stop = client.post(f"{_GROUP}/stop-turn", headers=AUTH, json={"owner": "attempt:1"})
+            assert (await asyncio.wait_for(stop, timeout=10)).json() == {"interrupted": True}
+            health = await asyncio.wait_for(client.get("/health", headers=AUTH), timeout=10)
+            assert health.status_code == 200
+            assert len(sandboxes.waits) == 2
+        finally:
+            sandboxes.answer.set()
+            await asyncio.gather(*reads)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [_GROUP, "/sandboxes?thread_id=athr_source", _TERMINALS])
+async def test_whoever_joined_a_read_that_a_start_superseded_asks_once_more(
+    monkeypatch: pytest.MonkeyPatch, path: str
+):
+    """The one who asked first gets the failure, as before."""
+    sandboxes = _SilentSandboxes(monkeypatch)
+    started = threading.Event()
+    reads: list[None] = []
+
+    def read(answer):
+        def superseded_at_first(*_args):
+            reads.append(None)
+            if len(reads) == 1:
+                assert started.wait(60)
+                raise SessionLeaseLost("shared sandbox lifecycle changed during observation")
+            return answer
+
+        return superseded_at_first
+
+    descriptor = session_descriptor("athr_source")
+    monkeypatch.setattr(sandboxes.supervisor, "status", read(descriptor), raising=False)
+    monkeypatch.setattr(sandboxes.supervisor, "list_for_thread", read([descriptor]), raising=False)
+    async with AsyncClient(
+        transport=ASGITransport(app=sandboxes.app), base_url="http://sandbox_manager"
+    ) as client:
+        first = asyncio.ensure_future(client.get(path, headers=AUTH))
+        assert await _until(lambda: reads)
+        joined = [asyncio.ensure_future(client.get(path, headers=AUTH)) for _ in range(3)]
+        await asyncio.sleep(0.1)
+        assert len(reads) == 1
+        started.set()
+        answers = [answer.status_code for answer in await asyncio.gather(first, *joined)]
+
+    assert answers == [409, 200, 200, 200]
+    assert len(reads) == 2, "those who joined share the second read too"
 
 
 @pytest.mark.asyncio

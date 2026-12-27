@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
+from cloud_agent_host.session_lifecycle import SessionLeaseLost
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
     from concurrent.futures import Executor
@@ -91,7 +93,22 @@ class _JoinedReads:
     async def read(
         self, name: str, executor: Executor, function: Callable[..., Any], /, *args: Any
     ) -> Any:
-        """Run the read ``name`` on ``executor``, or wait for the one of that name that runs."""
+        """Run the read ``name`` on ``executor``, or wait for the one of that name that runs.
+
+        A sandbox started or registered while a read runs makes that read fail. A caller that only
+        joined it may have asked after the change, so it asks once more.
+        """
+        joins = name in self._running
+        try:
+            return await self._read(name, executor, function, *args)
+        except Exception as exc:
+            if not joins or not _superseded(exc):
+                raise
+        return await self._read(name, executor, function, *args)
+
+    async def _read(
+        self, name: str, executor: Executor, function: Callable[..., Any], /, *args: Any
+    ) -> Any:
         running = self._running.get(name)
         if running is None:
             running = asyncio.ensure_future(self._calls.run_on(executor, function, *args))
@@ -104,6 +121,11 @@ class _JoinedReads:
         if not read.cancelled():
             # Marks a failure as seen, also when every caller has gone.
             read.exception()
+
+
+def _superseded(exc: Exception) -> bool:
+    """Whether a read failed because its group changed, also once made an HTTP answer."""
+    return isinstance(exc, SessionLeaseLost) or isinstance(exc.__cause__, SessionLeaseLost)
 
 
 class _EndingStreamingResponse(StreamingResponse):

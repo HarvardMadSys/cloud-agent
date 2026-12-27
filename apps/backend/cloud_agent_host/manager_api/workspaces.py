@@ -241,7 +241,7 @@ class WorkspaceRoutes:
 
         # The page asks every few seconds, whether or not the last question was answered.
         return await context.joined_reads.read(
-            f"environment {workspace_id} {binding_id}", context.owner_pool, read_status
+            f"environment {workspace_id} {binding_id}", context.container_pool, read_status
         )
 
     @route("POST", "/workspaces/{workspace_id}/environment/cancel")
