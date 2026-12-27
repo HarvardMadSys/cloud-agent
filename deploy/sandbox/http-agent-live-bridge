@@ -55,6 +55,10 @@ class BridgeError(RuntimeError):
     """A local protocol or server error that must fail closed."""
 
 
+class ForkPointUnknown(BridgeError):
+    """The history does not hold the chat's turns, so none can be found in it by its number."""
+
+
 class ForeignSocket(BridgeError):
     """A socket of another UID could receive what the bridge sends its server."""
 
@@ -627,15 +631,28 @@ def _platform_users(messages: list[Any]) -> list[dict[str, Any]]:
     return users
 
 
-def fork_payload(messages: Any, source_native_turn_no: int) -> dict[str, str]:
-    """Resolve one settled ordinal to the servers' exclusive fork boundary."""
+def fork_payload(
+    messages: Any, source_native_turn_no: int, latest_native_turn_no: int | None = None
+) -> dict[str, str]:
+    """Resolve one settled ordinal to the servers' exclusive fork boundary.
+
+    ``latest_native_turn_no`` is the chat's highest number, or None from an older control
+    plane. A history with another count of prompts lacks one that has a number, or holds one
+    that has none. Nothing tells where, so only the turn that ends it can be found.
+    """
     if source_native_turn_no < 1:
         raise BridgeError("fork source_native_turn_no must be positive")
     if not isinstance(messages, list):
         raise BridgeError("native message history has an invalid shape")
     user_messages = _platform_users(messages)
+    if latest_native_turn_no not in {None, len(user_messages)}:
+        if source_native_turn_no == latest_native_turn_no > len(user_messages) > 0:
+            return {}
+        raise ForkPointUnknown(
+            f"native history holds {len(user_messages)} prompts for {latest_native_turn_no} turns"
+        )
     if source_native_turn_no > len(user_messages):
-        raise BridgeError(
+        raise ForkPointUnknown(
             "native history does not contain the requested fork turn "
             f"({source_native_turn_no} of {len(user_messages)})"
         )
@@ -664,6 +681,8 @@ CONTEXT_READ_TIMEOUT_S = 5.0
 SANDBOX_TOOLS_LIMIT_S = 180
 #: How many of the newest messages are searched for the prompt of a run that was not seen.
 PROMPT_LOOKBACK = 10
+#: How long a server that is given up may still take to store the prompt it accepted.
+PROMPT_STORE_LIMIT_S = 3.0
 #: The server may list the turn's prompt a moment after accepting it.
 CONTEXT_PROMPT_POLLS = 10
 CONTEXT_PROMPT_POLL_S = 0.2
@@ -1482,16 +1501,23 @@ class Bridge:
     def _prompt_is_missing(self) -> bool:
         """Whether the server has not stored the active turn's prompt. If it does not say, no.
 
-        Kilo stores the prompt of its first run only as the run starts, and OpenCode at once.
+        Kilo stores the prompt of its first run only as the run starts. OpenCode stores a
+        message at once and its parts a moment later, and a Fork counts none that has no parts.
         """
         path = f"{self._session_path('message')}?limit={PROMPT_LOOKBACK}"
+        deadline = time.monotonic() + PROMPT_STORE_LIMIT_S
         try:
-            messages = self._get_bounded(path)
-            if not isinstance(messages, list):
-                raise TypeError(f"the answer is a {type(messages).__name__}")
-            infos = [message["info"] for message in messages]
-            prompts = [info["time"]["created"] for info in infos if info["role"] == "user"]
-            return all(created < self._admitted_ms for created in prompts)
+            while True:
+                messages = self._get_bounded(path)
+                if not isinstance(messages, list):
+                    raise TypeError(f"the answer is a {type(messages).__name__}")
+                users = [message for message in messages if message["info"]["role"] == "user"]
+                prompts = [message["info"] for message in users if _is_platform_user(message)]
+                if any(info["time"]["created"] >= self._admitted_ms for info in prompts):
+                    return False
+                if time.monotonic() >= deadline:
+                    return True
+                time.sleep(0.05)
         except Exception as exc:
             self._log(f"the turn's prompt could not be looked up: {type(exc).__name__}: {exc}")
             return False
@@ -2794,7 +2820,9 @@ class Bridge:
                 "GET",
                 f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/message",
             )
-            payload = fork_payload(messages, source_native_turn_no)
+            payload = fork_payload(
+                messages, source_native_turn_no, command.get("latest_native_turn_no")
+            )
             child = self.request(
                 "POST",
                 f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/fork?"
@@ -2829,7 +2857,10 @@ class Bridge:
                 command_id = ""
                 with contextlib.suppress(Exception):
                     command_id = str(value.get("id") or "")  # type: ignore[possibly-undefined]
-                self.emit({"bridge": "command_error", "id": command_id, "detail": str(exc)})
+                failure = {"bridge": "command_error", "id": command_id, "detail": str(exc)}
+                if isinstance(exc, ForkPointUnknown):
+                    failure["fork_point_unknown"] = True
+                self.emit(failure)
         self.stop()
 
     def stop(self) -> None:

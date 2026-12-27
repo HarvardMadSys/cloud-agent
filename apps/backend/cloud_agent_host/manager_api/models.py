@@ -346,6 +346,8 @@ class SharedForkRequest(SharedSandboxIdentityRequest):
     operation_id: str = Field(..., min_length=1, max_length=256)
     source_native_session_id: str = Field(..., min_length=1, max_length=512)
     source_native_turn_no: int = Field(..., ge=1, le=100_000)
+    #: The highest number of a turn of the source. Absent from an older control plane.
+    latest_native_turn_no: int | None = Field(None, ge=1)
     target_thread_id: str = Field(..., min_length=1, max_length=256)
     target_slot_id: int = Field(..., ge=0, le=127)
     source_launch: SharedResidentLaunchConfig

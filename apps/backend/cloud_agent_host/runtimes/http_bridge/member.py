@@ -25,6 +25,7 @@ class HttpBridgeMember(MemberLaunch):
     """OpenCode's steps, which Kilo shares: the live bridge, npm plugins, wrapper instructions."""
 
     always_uses_mcp_helpers = True
+    fork_checks_count = True
 
     def __init__(self, runtime_id: str) -> None:
         self.runtime_id = runtime_id

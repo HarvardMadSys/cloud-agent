@@ -111,3 +111,19 @@ async def test_a_chat_is_forked_at_the_turn_before_a_lost_one(job_pool, job_stor
         source_job_id=first["id"], user_id=first["user_id"], idempotency_key="before-the-lost-turn"
     )
     assert operation is not None and operation["source_native_turn_no"] == 1
+    assert operation["latest_native_turn_no"] == 1
+
+
+async def test_a_fork_names_the_highest_number_of_its_chat(job_pool, job_store):
+    """The host compares it with the CLI's own history."""
+    first, *_later = await _chat(job_pool, job_store, [False, True, False])
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET fork_helper_version = $1",
+            SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
+        )
+    operation = await job_store.session_fork.prepare_session_fork(
+        source_job_id=first["id"], user_id=first["user_id"], idempotency_key="at-the-first-turn"
+    )
+    assert operation is not None
+    assert (operation["source_native_turn_no"], operation["latest_native_turn_no"]) == (1, 2)
