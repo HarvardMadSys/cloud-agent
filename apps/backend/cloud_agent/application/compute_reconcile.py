@@ -212,10 +212,16 @@ def _retry_delay(operation: dict[str, Any], code: str, streak: dict[str, Any]) -
 
     A read waits no longer than between two reads of a server whose provider answers. The server
     takes no new sandbox without a recent read, so a longer wait would keep it closed after the
-    provider has come back. A provider that limits requests gets the longer waits.
+    provider has come back. An extension that was sent waits as a read does: it reads first, and
+    no other read of the server runs meanwhile. A provider that limits requests gets the longer
+    waits.
     """
     longest = _RETRY_BACKOFF_CAP_SECONDS
-    if operation["kind"] == "inspect" and code != "rate_limited":
+    reads = operation["kind"] == "inspect" or (
+        operation["kind"] == "extend"
+        and bool((operation.get("result") or {}).get("extension_requested"))
+    )
+    if reads and code != "rate_limited":
         longest = min(longest, compute_config.observation_seconds())
     exponent = min(int(streak["count"]) - 1, 16)
     return float(min(_RETRY_FIRST_SECONDS * 2**exponent, longest))

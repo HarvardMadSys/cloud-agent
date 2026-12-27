@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
-from tests.unit.test_compute_reconcile import harness
+from tests.unit.test_compute_reconcile import NOW, harness
 
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS
 from cloud_agent.ports.external.compute_provider import ProviderError
@@ -47,3 +49,20 @@ async def test_the_longest_wait_follows_the_observation_interval(monkeypatch, in
 async def test_other_operations_keep_the_longer_waits(monkeypatch):
     h = harness(monkeypatch, kind="retire", identified=True)
     assert (await _waits(h, "temporarily_unavailable"))[-1] == 600
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("sent", "longest"), [(True, 120), (False, 600)])
+async def test_an_extension_that_was_sent_is_read_as_often_as_the_server(
+    monkeypatch, sent, longest
+):
+    """No other read of the server runs while it waits."""
+    h = harness(monkeypatch, kind="extend", identified=True)
+    h.operation["parameters"] = {
+        "target_expires_at": (NOW + timedelta(days=2)).isoformat(),
+        "reason": "renewal",
+    }
+    h.operation["result"] = {"extension_requested": sent}
+    assert (await _waits(h, "temporarily_unavailable"))[-1] == longest
+    h.operation["result"] = {"extension_requested": sent}
+    assert (await _waits(h, "rate_limited"))[-1] == 600

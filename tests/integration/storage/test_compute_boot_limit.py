@@ -410,6 +410,13 @@ async def test_a_new_server_shown_ready_before_its_nodes_is_set_up_once_they_are
 async def test_a_server_whose_nodes_are_never_listed_ends_like_one_that_never_boots(
     host_pool_db, host_pool_store, hosts, monkeypatch, pooled
 ):
+    told = []
+
+    async def deliver(event, details):
+        if event == "compute_server_boot_timeout":
+            told.append(details["reason"])
+
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     r = await _stuck(host_pool_store, hosts, monkeypatch)
     await _look(r, host_pool_db)
     if pooled:
@@ -424,3 +431,10 @@ async def test_a_server_whose_nodes_are_never_listed_ends_like_one_that_never_bo
         ("failed", ["resource_failed"]) if pooled else ("blocked", ["boot_timeout"])
     )
     assert bool(r.cloud.released) is pooled
+    # It is ready, so nobody is told that it does not boot.
+    assert ended["message"].startswith(
+        "CloudLab did not list this server's nodes within 2 hours; it was released"
+        if pooled
+        else "CloudLab shows this server as ready, but has not listed all its nodes within 2 hours."
+    )
+    assert told == ([] if pooled else ["nodes not listed after 2 hours"])
