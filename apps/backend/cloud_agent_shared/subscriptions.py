@@ -69,6 +69,8 @@ class SubscriptionVendor:
     #: owner's chats; ``None`` where the vendor forbids a platform storing it.
     #: Never more: the rest of the CLI's state can name an endpoint or a command.
     kept_login_file: str | None = None
+    #: A running CLI reads a new login file by itself; any other uses the one it started with.
+    rereads_login: bool = False
 
     def efforts(self, model: str) -> tuple[str, ...]:
         """The levels the vendor documents for ``model``; none for an id it does not name."""
@@ -103,6 +105,8 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
     ),
     # The CLI's own aliases for the newest model of each family.
     default_models=("opus", "fable", "sonnet", "haiku"),
+    # Before each request (2.1.337).
+    rereads_login=True,
     protocol="anthropic_messages",
 )
 CODEX_SUBSCRIPTION = SubscriptionVendor(

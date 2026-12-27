@@ -25,7 +25,6 @@ from cloud_agent.application.kept_logins import (
 from cloud_agent.application.model_connections import model_connection_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.subscriptions import enabled_key
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.tokens import ENV_SIGNING_SECRET, mint_worker_token
 from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest
 
@@ -128,13 +127,25 @@ async def test_a_claim_hands_over_what_is_kept_for_its_owner(deployment) -> None
     assert await claim_kept_login(_Store(_Logins()), **claim) == KeptLogin(
         runtime="codex", state="none"
     )
-    forgotten = {"login_ciphertext": None, "login_digest": None, "updated_at": _WHEN}
+    # With the copies held before, so a host can tell an older login from a newer one.
+    before = {"previous_digests": ["b" * 64, "a" * 64], "signed_in_at": _WHEN, "updated_at": _WHEN}
+    forgotten = {"login_ciphertext": None, "login_digest": None, **before}
     assert await claim_kept_login(_Store(_Logins(forgotten)), **claim) == KeptLogin(
-        runtime="codex", state="forgotten"
+        runtime="codex",
+        state="forgotten",
+        previous=("b" * 64, "a" * 64),
+        signed_in_at=int(_WHEN.timestamp()),
     )
-    row = {"login_ciphertext": cipher.encrypt(_CONTENT), "login_digest": _DIGEST}
+    row = {"login_ciphertext": cipher.encrypt(_CONTENT), "login_digest": _DIGEST, **before}
     kept = await claim_kept_login(_Store(_Logins(row)), **claim)
-    assert kept == KeptLogin(runtime="codex", state="kept", content=_CONTENT, digest=_DIGEST)
+    assert kept == KeptLogin(
+        runtime="codex",
+        state="kept",
+        content=_CONTENT,
+        digest=_DIGEST,
+        previous=("b" * 64, "a" * 64),
+        signed_in_at=int(_WHEN.timestamp()),
+    )
     # Stored under another key, it reads as nothing kept, and the chat's own replaces it.
     stale = {"login_ciphertext": kept_login_cipher("x" * 46).encrypt(_CONTENT), **row}
     stale["login_ciphertext"] = kept_login_cipher("x" * 46).encrypt(_CONTENT)
@@ -154,11 +165,16 @@ async def test_a_chats_copy_is_stored_encrypted_in_a_domain_of_its_own(deploymen
     fence = {"job_id": "ajob_1", "attempt_id": 7, "lease_generation": 3, "runtime": "codex"}
     # Not kept: nothing is stored.
     assert (
-        await keep_chat_login(_Store(logins), content=_CONTENT, base_digest=None, **fence) is None
+        await keep_chat_login(
+            _Store(logins), content=_CONTENT, base_digest=None, signed_in_at=5, **fence
+        )
+        is None
     )
     assert logins.kept == []
     deployment(_offered())
-    outcome = await keep_chat_login(_Store(logins), content=_CONTENT, base_digest="b" * 64, **fence)
+    outcome = await keep_chat_login(
+        _Store(logins), content=_CONTENT, base_digest="b" * 64, signed_in_at=None, **fence
+    )
     assert outcome == "kept"
     (stored,) = logins.kept
     assert {name: stored[name] for name in fence} == fence
@@ -169,11 +185,15 @@ async def test_a_chats_copy_is_stored_encrypted_in_a_domain_of_its_own(deploymen
     with pytest.raises(CredentialCipherError):
         model_connection_cipher(_KEY).decrypt(stored["ciphertext"])
     with pytest.raises(ValueError):
-        await keep_chat_login(_Store(logins), content="not base64!", base_digest=None, **fence)
+        await keep_chat_login(
+            _Store(logins), content="not base64!", base_digest=None, signed_in_at=5, **fence
+        )
     # A file cut short as its CLI rewrote it is no login: never stored.
     torn = encode_login(_FILE[:20])
     with pytest.raises(ValueError):
-        await keep_chat_login(_Store(logins), content=torn, base_digest=None, **fence)
+        await keep_chat_login(
+            _Store(logins), content=torn, base_digest=None, signed_in_at=5, **fence
+        )
 
 
 @pytest.mark.asyncio
@@ -189,18 +209,13 @@ async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deploym
 class _Host:
     """A sandbox manager holding a chat's new sign-in, or none."""
 
-    def __init__(self, answer: dict[str, Any], *, give_back_fails: bool = False) -> None:
+    def __init__(self, answer: dict[str, Any]) -> None:
         self.answer = answer
-        self.give_back_fails = give_back_fails
         self.calls: list[dict[str, Any]] = []
 
     async def new_sign_in(self, thread_id: str, **values: Any) -> dict[str, Any]:
         self.calls.append({"thread_id": thread_id, **values})
-        if values.get("give_back") is None:
-            return self.answer
-        if self.give_back_fails:
-            raise SandboxManagerError(503, "unavailable")
-        return {"changed": False}
+        return self.answer
 
 
 class _FailingLogins(_Logins):
@@ -210,7 +225,7 @@ class _FailingLogins(_Logins):
 
 _CHAT = {"user_id": "owner", "job_id": "ajob_1", "thread_id": "athr_1", "slot_id": 2}
 _TAKE = {"thread_id": "athr_1", "runtime_id": "codex", "slot_id": 2}
-_NEW = {"changed": True, "content": _CONTENT, "digest": _DIGEST}
+_NEW = {"changed": True, "content": _CONTENT, "signed_in_at": 1_700_000_000}
 
 
 @pytest.mark.asyncio
@@ -223,35 +238,29 @@ async def test_a_terminal_sign_in_is_kept_at_once_marked_as_it_is_taken(deployme
     assert await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
     (stored,) = logins.owner_kept
     assert (stored["user_id"], stored["job_id"], stored["digest"]) == ("owner", "ajob_1", _DIGEST)
+    assert stored["signed_in_at"] == 1_700_000_000
     assert kept_login_cipher(_KEY).decrypt(stored["ciphertext"]) == _CONTENT
     # The host marked the chat as it handed the sign-in over: nothing more to send.
     assert host.calls == [_TAKE]
 
 
 @pytest.mark.asyncio
-async def test_a_terminal_sign_in_certainly_not_stored_is_given_back(deployment) -> None:
+async def test_a_terminal_sign_in_not_stored_is_left_to_the_next_turns_end(deployment) -> None:
     deployment(_offered())
-    # No new sign-in in the chat: nothing is stored or given back.
+    # No new sign-in in the chat: nothing is stored.
     host, logins = _Host({"changed": False}), _Logins()
     assert not await keep_terminal_sign_in(_Store(logins), host, runtime="codex", **_CHAT)
     assert logins.owner_kept == [] and host.calls == [_TAKE]
-    # Not stored (not the owner's job, say): marked new again, for the turn's end.
+    # Not stored (not the owner's job, say): the chat's marker says that it was only sent.
     host = _Host(_NEW)
     assert not await keep_terminal_sign_in(
         _Store(_Logins(outcome="lease_lost")), host, runtime="codex", **_CHAT
     )
-    assert host.calls == [_TAKE, {**_TAKE, "give_back": _DIGEST}]
-    # Not a whole login: never stored, and given back.
-    torn = _Host({"changed": True, "content": encode_login(_FILE[:20]), "digest": "e" * 64})
+    # Not a whole login: never stored.
+    torn = _Host({**_NEW, "content": encode_login(_FILE[:20])})
     logins = _Logins()
     assert not await keep_terminal_sign_in(_Store(logins), torn, runtime="codex", **_CHAT)
-    assert logins.owner_kept == [] and torn.calls[-1]["give_back"] == "e" * 64
-    # A give-back that fails is only logged.
-    failing = _Host(_NEW, give_back_fails=True)
-    assert not await keep_terminal_sign_in(
-        _Store(_Logins(outcome="lease_lost")), failing, runtime="codex", **_CHAT
-    )
-    # A store that may have committed keeps its mark: the chat's next start decides.
+    assert logins.owner_kept == []
     host = _Host(_NEW)
     with pytest.raises(ConnectionError):
         await keep_terminal_sign_in(_Store(_FailingLogins()), host, runtime="codex", **_CHAT)

@@ -399,6 +399,9 @@ class StandInTransport:
     retire_after_turn = False
     resident_processes: tuple[tuple[int, int], ...] | None = None
 
+    #: As ``ResidentTransport`` says of a kept sign-in it could not take in.
+    kept_login_failed = False
+
     def __init__(self, launch: ResidentLaunch) -> None:
         self.launch = launch
         self.native_session_id = launch.native_session_id or "native-child"

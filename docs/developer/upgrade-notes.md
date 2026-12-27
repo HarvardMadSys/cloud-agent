@@ -729,6 +729,13 @@ host's slots while it lasts.
 nothing. The control plane being replaced serves on the revision. The downgrade
 drops the table.
 
+### A kept sign-in records when it was made
+
+`0183_kept_login_signed_in_at` adds a column to `agent_subscription_logins` for
+when the owner last signed in to the agent or forgot the sign-in, and fills it
+from `updated_at`. The control plane being replaced serves on the revision. The
+downgrade drops the column.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

@@ -31,7 +31,7 @@ from cloud_agent_host.drivers import (
 from cloud_agent_host.kept_logins import (
     KeptLoginCopy,
     mark_kept_login,
-    read_kept_login,
+    take_kept_login,
     take_new_sign_in,
 )
 from cloud_agent_host.native_memories import leased_member_notes
@@ -519,7 +519,7 @@ class MemberSessions:
         if not member.turn_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
             raise SessionBusy(f"chat {thread_id!r} is still busy with its last turn or start")
         try:
-            with starting_cli(self._state, member):
+            with starting_cli(self._state, group, member, launch, borrow_only=borrow_only):
                 resident_action = self.ensure_transport(
                     group,
                     member,
@@ -1036,7 +1036,7 @@ class MemberSessions:
                 user_gid=gid,
             )
             return None
-        return read_kept_login(
+        return take_kept_login(
             self._manager,
             spec,
             runtime_id=launch.runtime_id,
@@ -1046,17 +1046,14 @@ class MemberSessions:
             user_gid=gid,
         )
 
-    def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
-    ) -> KeptLoginCopy | None:
-        """Take the sign-in the owner just made in a member's Terminal; or give it back."""
+    def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> KeptLoginCopy | None:
+        """Take the sign-in the owner just made in a member's Terminal."""
         return take_new_sign_in(
             self._state,
             self._manager,
             thread_id,
             runtime_id=runtime_id,
             slot_id=slot_id,
-            give_back=give_back,
         )
 
     def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:
