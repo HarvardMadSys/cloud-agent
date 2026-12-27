@@ -475,14 +475,28 @@ def test_the_capture_gate_is_a_bounded_semaphore_otherwise() -> None:
     assert slot is not None
     assert not gate.acquire(timeout=0)
     assert not gate.acquire(timeout=0.01, urgent=True)
-    began = time.monotonic()
-    assert not gate.acquire(timeout=30, called_off=lambda: time.monotonic() > began + 0.01)
-    assert time.monotonic() - began < 15
     assert gate._waiting == [], "a wait that ended leaves nothing queued"
     gate.release(slot)
     with pytest.raises(ValueError, match="released too many times"):
         gate.release(slot)
     assert gate.acquire(timeout=0, urgent=True)
+
+
+def test_a_capture_nobody_waits_for_is_told_when_another_comes() -> None:
+    gate, told = CaptureGate(1), []
+    slot = gate.acquire(timeout=0, gives_way=lambda: told.append("gives way"))
+    assert slot is not None and told == []
+    waiting = threading.Thread(target=lambda: gate.release(gate.acquire(timeout=5)))
+    waiting.start()
+    deadline = time.monotonic() + 5
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert told == ["gives way"]
+    gate.release(slot)
+    waiting.join(5)
+    # One that had given its slot back is told nothing.
+    assert gate.acquire(timeout=0) is not None
+    assert told == ["gives way"]
 
 
 def test_an_urgent_capture_spools_beside_a_background_one_while_both_fit() -> None:
@@ -1527,15 +1541,17 @@ def test_a_build_beside_another_leaves_what_that_one_may_still_spool(
 
 
 @pytest.mark.parametrize(
-    ("read_bytes", "slot_wait_s", "expected"),
+    ("phase", "read_bytes", "slot_wait_s", "expected"),
     [
-        pytest.param(65, 0, ArchiveBuildTooSlow, id="large-with-its-whole-share"),
-        pytest.param(64, 0, SandboxError, id="no-larger-than-the-object-limit"),
-        pytest.param(65, 300, SandboxError, id="after-a-long-wait-for-the-slot"),
+        pytest.param("final", 65, 0, ArchiveBuildTooSlow, id="large-with-its-whole-share"),
+        pytest.param("final", 64, 0, SandboxError, id="no-larger-than-the-object-limit"),
+        pytest.param("final", 65, 300, ArchiveBuildTooSlow, id="a-final-after-a-long-wait"),
+        pytest.param("initial", 65, 0, ArchiveBuildTooSlow, id="an-initial"),
+        pytest.param("initial", 65, 300, SandboxError, id="after-a-long-wait-for-the-slot"),
     ],
 )
 def test_a_build_is_too_slow_only_for_a_large_workspace_that_had_its_whole_share_of_the_time(
-    read_bytes: int, slot_wait_s: int, expected: type[SandboxError]
+    phase: str, read_bytes: int, slot_wait_s: int, expected: type[SandboxError]
 ) -> None:
     """Docker or the disk may have stalled: time alone says nothing about the workspace."""
     now = 0.0
@@ -1563,13 +1579,22 @@ def test_a_build_is_too_slow_only_for_a_large_workspace_that_had_its_whole_share
             raise SandboxError("chat sandbox archive export timed out")
 
     spec = _spec()
-    manager = SlowManager(spec, running=False)
+    manager = SlowManager(spec, running=phase == "initial")
     uploader = _Uploader(replace(_config(), max_archive_bytes=64, multipart_threshold_bytes=64))
     service = _service(manager, uploader, capture_slots=Gate(1), clock=lambda: now)
     service.start()
     try:
         with pytest.raises(SandboxError) as caught:
-            service.queue_final(spec, manager.current)
+            if phase == "final":
+                service.queue_final(spec, manager.current)
+            else:
+                service.capture_initial(
+                    RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
+                    expected_container_id=_CONTAINER_ID,
+                    preparation_id=_PREPARATION_ID,
+                    base_sha=_BASE_SHA,
+                    marker_payload=manager.marker,
+                )
     finally:
         service.close()
 
@@ -1597,6 +1622,30 @@ def test_operation_deadline_expires_before_copy_when_capture_admission_consumes_
 
     assert manager.export_calls == []
     assert uploader.calls == []
+
+
+def test_a_final_that_waited_for_a_checkpoint_keeps_its_whole_time() -> None:
+    now = 0.0
+
+    class Gate(CaptureGate):
+        def acquire(self, **kwargs: Any) -> CaptureWaiter | None:
+            nonlocal now
+            now += 0.75
+            return super().acquire(**kwargs)
+
+    spec = _spec()
+    manager = _Manager(spec, running=False)
+    uploader = _Uploader(_config())
+    service = _service(
+        manager, uploader, capture_slots=Gate(1), operation_timeout_s=1.0, clock=lambda: now
+    )
+    service.start()
+    try:
+        service.queue_final(spec, manager.current)
+    finally:
+        service.close()
+
+    assert [call["deadline"] for call in uploader.calls] == [1.75]
 
 
 def test_final_retries_stop_before_backoff_would_cross_operation_deadline() -> None:

@@ -94,8 +94,10 @@ class GroupArchivePolicy(Protocol):
         """Take what a stopped container still owes, until ``retry`` is told to stop."""
         ...
 
-    def delay_checkpoint(self, sandbox_id: str, container_id: str) -> None:
-        """Have a due checkpoint that could not be begun tried again a little later."""
+    def checkpoint_not_begun(
+        self, spec: ChatSandboxSpec, container_id: str, error_type: str
+    ) -> None:
+        """Have a due checkpoint that could not be begun tried again later, or give it up."""
         ...
 
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
@@ -191,9 +193,11 @@ class ControllerArchivePolicy:
         """Let the controller take it with the policy its stop was bound to."""
         self.controller.retry_checkpoint(spec, inspection, retry)
 
-    def delay_checkpoint(self, sandbox_id: str, container_id: str) -> None:
-        """Have the controller wait with it."""
-        self.controller.delay_checkpoint(sandbox_id, container_id)
+    def checkpoint_not_begun(
+        self, spec: ChatSandboxSpec, container_id: str, error_type: str
+    ) -> None:
+        """Have the controller count it."""
+        self.controller.checkpoint_not_begun(spec, container_id, error_type)
 
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
         """Read, and give the next turn to one of, the finals the controller found no room for."""

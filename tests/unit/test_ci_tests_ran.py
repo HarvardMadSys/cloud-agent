@@ -183,6 +183,59 @@ def test_running_skips_only_still_fails_a_test_that_skipped(tmp_path: Path) -> N
     assert ci_tests_ran.main(["--running-skips-only", str(report)]) == 1
 
 
+def test_only_the_accepted_reasons_let_a_test_skip(tmp_path: Path) -> None:
+    """A tool that goes missing fails the step beside a skip that is meant to be."""
+    meant = """
+        import pytest
+
+        @pytest.mark.skipif(True, reason="needs root to mount")
+        def test_mounts():
+            pass
+        """
+    missing = """
+        import pytest
+
+        @pytest.mark.skipif(True, reason="needs Node.js")
+        def test_runs_a_script():
+            pass
+        """
+    module = """
+        import pytest
+
+        pytest.skip("needs jq", allow_module_level=True)
+        """
+    accept = ["--accept", "needs root", "--accept", "needs a local Chromium"]
+
+    report = _report(tmp_path, meant)
+    assert ci_tests_ran.main([str(report)]) == 1
+    assert ci_tests_ran.main([*accept, str(report)]) == 0
+
+    report = _report(tmp_path, meant, missing, module)
+    _, skipped = ci_tests_ran.declined(report, accepted=["needs root"])
+    assert len(skipped) == 2
+    assert any("needs Node.js" in name for name in skipped)
+    assert any("needs jq" in name for name in skipped)
+    assert ci_tests_ran.main([*accept, str(report)]) == 1
+    assert ci_tests_ran.main([*accept, "--accept", "needs jq", str(report)]) == 1
+
+
+def test_the_unit_tier_has_node_and_fails_when_a_tool_is_missing() -> None:
+    """Its report is read, and no accepted reason covers the tests that need Node.js."""
+    steps = yaml.safe_load(CI.read_text())["jobs"]["test"]["steps"]
+    [run] = [index for index, step in enumerate(steps) if step.get("name") == "Pytest"]
+    assert any("actions/setup-node@" in step.get("uses", "") for step in steps[:run])
+    report = _REPORT.search(steps[run]["run"])
+    assert report
+    [reader] = [
+        step for step in steps[run + 1 :] if "scripts/ci_tests_ran.py" in step.get("run", "")
+    ]
+    assert f'"{report.group(1)}"' in reader["run"]
+    assert "if" not in reader
+    accepted = re.findall(r'--accept "([^"]+)"', reader["run"])
+    assert accepted
+    assert not [part for part in accepted if part in "needs a Node.js that reads TypeScript"]
+
+
 def _floor(command: str) -> int:
     """The `--min` a `scripts/ci_tests_ran.py` command reads its reports with, or 0."""
     found = re.search(r"scripts/ci_tests_ran\.py .*--min (\d+)", command)

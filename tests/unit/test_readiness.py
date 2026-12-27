@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -89,6 +90,19 @@ async def test_liveness_does_not_follow_readiness() -> None:
 
 async def test_essential_loops_are_loops_the_lifespan_starts() -> None:
     assert set(_SHUTDOWN_TASK_ATTRS) >= ESSENTIAL_LOOPS
+
+
+def test_nothing_shipped_restarts_or_cuts_off_the_control_plane_because_of_it() -> None:
+    """Requests are still served while a background loop fails, so only a person is told."""
+    deploy = Path(__file__).resolve().parents[2] / "deploy"
+    acting = [
+        f"{path.relative_to(deploy)}:{number}"
+        for path in sorted(deploy.rglob("*"))
+        if path.is_file() and "monitoring" not in path.parts and path.suffix != ".md"
+        for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1)
+        if "readyz" in line and not line.lstrip().startswith("#")
+    ]
+    assert acting == []
 
 
 async def test_a_question_that_resists_cancellation_holds_nobody_past_the_timeout() -> None:

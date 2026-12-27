@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.archive.checkpoint_retries import (
     MAX_CHECKPOINT_RECOVERIES,
+    MAX_FAILED_BEGINNINGS,
     CheckpointRetries,
     checkpoint_fault_passes,
 )
@@ -120,8 +121,9 @@ class OwedCheckpoints:
             start_seq=begun.start_seq,
             recoveries=begun.recoveries,
         ):
-            self.delay(spec.sandbox_id, inspection.container_id)
+            self.not_begun(spec, inspection.container_id, "NotRecorded")
             return None
+        self._retries.begun(spec.sandbox_id)
         _log(logging.INFO, "sandbox_checkpoint_resumed", spec, "of an earlier stop is taken")
         return begun
 
@@ -137,14 +139,22 @@ class OwedCheckpoints:
             logging.INFO,
             "sandbox_checkpoint_abandoned",
             spec,
-            "is not taken now: its sandbox is needed",
+            "is not taken now: its sandbox or the host's capture slot is needed",
         )
         self._store.not_begun(begun, owed)
-        self.delay(spec.sandbox_id, inspection.container_id)
+        self._retries.later(spec.sandbox_id, inspection.container_id)
 
-    def delay(self, sandbox_id: str, container_id: str) -> None:
-        """Have a due checkpoint that was not begun tried again a little later."""
-        self._retries.later(sandbox_id, container_id)
+    def not_begun(self, spec: ChatSandboxSpec, container_id: str, error_type: str) -> None:
+        """Try a checkpoint again later that could not even be begun, or give it up at last.
+
+        Its record does not count these: a fault of the host's, as while Docker restarts, is none
+        of the checkpoint's.
+        """
+        failures = self._retries.not_begun(spec.sandbox_id)
+        if failures >= MAX_FAILED_BEGINNINGS:
+            self.give_up(spec, error_type)
+        else:
+            self._retries.later(spec.sandbox_id, container_id, recoveries=failures - 1)
 
     def failed(
         self,

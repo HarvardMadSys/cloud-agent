@@ -378,7 +378,7 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Apply a group- and activation-fenced stop."""
         descriptor = await self._context.supervisor_call(
-            lambda owner: owner.stop_if_idle(
+            lambda owner: owner.stop_in_turn(
                 thread_id,
                 generation=body.generation,
                 activation_generation=body.activation_generation,

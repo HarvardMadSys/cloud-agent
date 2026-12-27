@@ -330,6 +330,22 @@ async def test_uploads_no_task_ever_claimed_are_collected_and_release_quota(
     assert replacement["path"] == "replacement.txt"
 
 
+@pytest.mark.parametrize("stale", [4, 5])
+async def test_a_purge_goes_on_until_no_abandoned_upload_is_left(
+    job_store, job_pool, monkeypatch, stale
+):
+    monkeypatch.setattr("cloud_agent.storage.repositories.attachments._PURGE_BATCH", 2)
+    for number in range(stale):
+        await stage(job_store, path=f"{number}.txt")
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_job_attachments SET created_at = NOW() - INTERVAL '25 hours'"
+        )
+    kept = await stage(job_store, path="kept.txt")
+    assert await job_store.attachments.purge_stale_staged(older_than_hours=24) == stale
+    assert await job_pool.fetch("SELECT id FROM agent_job_attachments") == [(kept["id"],)]
+
+
 async def claimed_upload(store):
     """Bind an upload and claim it through the production enrollment contract."""
     upload = await stage(store, content=b"payload")
