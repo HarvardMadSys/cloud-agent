@@ -26,6 +26,7 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
       max_path_length: 512,
     },
     repos: [],
+    repos_incomplete: false,
     runtimes: [],
     mcp_runtimes: RUNTIMES,
     plugin_runtimes: [],

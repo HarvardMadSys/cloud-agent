@@ -68,6 +68,9 @@ class SourceControlProviderResponse(BaseModel):
     accounts: list[SourceControlAccount] = Field(default_factory=list)
     repositories: list[SourceControlRepository] = Field(default_factory=list)
     error: str | None = None
+    #: What ``error`` says of a connected account, for a client that words it itself:
+    #: ``unreachable`` passes, and its ``repositories`` may lack some; ``reconnect`` does not.
+    error_code: Literal["unreachable", "reconnect"] | None = None
     #: The deployment's side: ``unavailable`` is configured but not loaded, and being retried.
     #: Required, so no response can default to a state nobody checked.
     load_status: LoadStatus

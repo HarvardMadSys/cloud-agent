@@ -15,6 +15,7 @@ from cloud_agent.source_control.entitlement import (
     repos_for_user,
     require_entitled_repo,
 )
+from cloud_agent.source_control.repository_listings import RepositoryListings
 
 
 async def test_an_unconfigured_deployment_allows_nothing():
@@ -97,6 +98,7 @@ async def test_a_listed_name_with_a_trailing_newline_is_not_offered(monkeypatch)
         remember_user_repositories=lambda *args: None,
         cached_user_installation_repositories=lambda *args: None,
         remember_user_installation_repositories=lambda *args: None,
+        listings=RepositoryListings(),
         writable_repositories_for_user=writable_repositories_for_user,
     )
 
@@ -115,7 +117,10 @@ def test_a_list_is_read_with_whitespace_and_blanks_tolerated():
 async def test_a_repository_listed_and_connected_is_offered_once_as_github_spells_it():
     """The allowlist is read lowercased, the connection keeps GitHub's spelling."""
     store = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 1}]))
-    app = SimpleNamespace(cached_user_repositories=lambda *args: ["Example-Org/Repo"])
+    app = SimpleNamespace(
+        listings=RepositoryListings(),
+        cached_user_repositories=lambda *args: ["Example-Org/Repo"],
+    )
     env = {"AGENT_REPO_ALLOWLIST": "Example-Org/Repo,Example-Org/Listed"}
 
     repos = await repos_for_user("user_1", store=store, app_credentials=app, env=env)

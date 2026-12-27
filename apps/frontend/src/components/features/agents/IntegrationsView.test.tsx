@@ -147,6 +147,7 @@ const integrations: AgentIntegrationsApi = {
         { id: '2', name: 'HarvardMadSys/b', web_url: null },
       ],
       error: null,
+      error_code: null,
       load_status: 'ready',
     },
     {
@@ -159,6 +160,7 @@ const integrations: AgentIntegrationsApi = {
       accounts: [],
       repositories: [],
       error: null,
+      error_code: null,
       load_status: 'ready',
     },
   ],
@@ -177,6 +179,7 @@ function unloadedGithub(
     accounts: [],
     repositories: [],
     error: null,
+    error_code: null,
     load_status: 'unavailable',
     ...overrides,
   };
@@ -781,6 +784,61 @@ describe('IntegrationsView', () => {
     expect(screen.queryByText(/^Disconnect murphy\?/)).not.toBeInTheDocument();
   });
 
+  it('says that GitHub cannot be reached, and looks again until it is', async () => {
+    vi.useFakeTimers();
+    try {
+      mockedGetIntegrations
+        .mockResolvedValueOnce({
+          providers: [
+            {
+              ...integrations.providers[0],
+              repositories: [],
+              error: 'GitHub repositories are temporarily unavailable.',
+              error_code: 'unreachable',
+            },
+            integrations.providers[1],
+          ],
+        })
+        .mockResolvedValue(integrations);
+      await act(async () => {
+        render(<IntegrationsView />);
+      });
+      expect(
+        screen.getByText(
+          'Connected as HarvardMadSys · GitHub cannot be reached, some repositories may be missing',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getByText('Connected as HarvardMadSys · 2 repositories')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers to reauthorize a GitLab whose access has ended', async () => {
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        {
+          ...integrations.providers[1],
+          connected: true,
+          connect_url: 'https://gitlab.com/oauth/authorize?state=again',
+          accounts: [{ id: 'gl-7', label: 'murphy' }],
+          error: 'GitLab access has ended. Reauthorize GitLab.',
+          error_code: 'reconnect',
+        },
+      ],
+    });
+    render(<IntegrationsView />);
+    expect(await screen.findByText('Access to GitLab has ended.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reauthorize GitLab' })).toHaveAttribute(
+      'href',
+      'https://gitlab.com/oauth/authorize?state=again',
+    );
+  });
+
   it('keeps a connected GitLab account manageable', async () => {
     // "Coming soon" replaces the invitation to connect, not the way out of a connection.
     mockedGetIntegrations.mockResolvedValue({
@@ -862,6 +920,24 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByRole('menu', { name: '管理 GitHub' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: '断开 GitHub' }));
     expect(screen.getByText('断开 GitHub？重新连接之前，Agent 将无法使用它。')).toBeVisible();
+  });
+
+  it('says in Chinese that a provider cannot be reached or has to be authorized again', async () => {
+    const [github, gitlab] = integrations.providers;
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        { ...github, error: 'GitHub is unavailable.', error_code: 'unreachable' },
+        { ...gitlab, connected: true, error: 'GitLab access ended.', error_code: 'reconnect' },
+      ],
+    });
+    renderInChinese(<IntegrationsView />);
+    expect(
+      await screen.findByText(
+        '已连接：HarvardMadSys · 2 个仓库 · 无法连接 GitHub，部分仓库可能没有列出',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('GitLab 的授权已失效。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '重新授权 GitLab' })).toBeInTheDocument();
   });
 
   it('changes language in place, without asking the service again', async () => {

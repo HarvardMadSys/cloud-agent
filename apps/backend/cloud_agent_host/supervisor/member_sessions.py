@@ -30,8 +30,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.kept_logins import (
     KeptLoginCopy,
-    mark_kept_login,
-    take_kept_login,
+    leased_kept_login,
     take_new_sign_in,
 )
 from cloud_agent_host.native_memories import leased_member_notes
@@ -1013,43 +1012,8 @@ class MemberSessions:
     def kept_login(
         self, thread_id: str, token: str, *, mark: str | None = None, over: str = ""
     ) -> KeptLoginCopy | None:
-        """A leased member's login when it changed since its marker; or put ``mark`` over ``over``.
-
-        The file is read and the marker written outside the lock: the lease keeps every other
-        turn off the member meanwhile.
-        """
-        with self._state.lock:
-            group, member = self._state.leased_member(thread_id, token)
-            if member.current_turn is not None:
-                raise SessionBusy("cannot copy a member's login while its turn is running")
-            transport = member.transport
-            if transport is None or not transport.launch.inference_subscription:
-                raise SandboxError("no process of this member runs on its owner's sign-in")
-            launch = transport.launch
-            spec = group.spec
-        slot_id = launch.slot_id
-        uid, gid = MEMBER_UID_BASE + slot_id, self._manager.backend.gid
-        if mark is not None:
-            mark_kept_login(
-                self._manager,
-                spec,
-                slot_id=slot_id,
-                thread_id=thread_id,
-                digest=mark,
-                over=over,
-                user_uid=uid,
-                user_gid=gid,
-            )
-            return None
-        return take_kept_login(
-            self._manager,
-            spec,
-            runtime_id=launch.runtime_id,
-            slot_id=slot_id,
-            thread_id=thread_id,
-            user_uid=uid,
-            user_gid=gid,
-        )
+        """A leased member's changed login, or none (:func:`.kept_logins.leased_kept_login`)."""
+        return leased_kept_login(self._state, self._manager, thread_id, token, mark=mark, over=over)
 
     def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> KeptLoginCopy | None:
         """Take the sign-in the owner just made in a member's Terminal."""

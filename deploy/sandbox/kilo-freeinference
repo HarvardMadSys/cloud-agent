@@ -28,6 +28,18 @@ _ENV_REFERENCE = "{env:" + MCP_TOKEN_ENV + "}"
 #: are base64url and contain neither.
 _UNSAFE_IN_TOKEN = ('"', "\\")
 
+#: The most tokens of an answer to ask for. Undeclared, the CLI asks for 32,000, and a
+#: provider refuses every request that asks for more than its model can write, or than its
+#: window has left beside the prompt.
+MAX_OUTPUT_TOKENS = 16_384
+#: What it asks for from a model with a context window of at least this many tokens.
+LARGE_CONTEXT_WINDOW = 200_000
+LARGE_MAX_OUTPUT_TOKENS = 32_000
+#: The CLI's own prompt has over 10,000 tokens, so a smaller size is taken for a wrong listing.
+MIN_CONTEXT_WINDOW = 16_000
+#: Kilo compacts after every message, or gives up, in a window it is told and barely fits in.
+MIN_TOLD_CONTEXT_WINDOW = 32_768
+
 
 def plugin_sources() -> list[str]:
     """Point the CLI at packages already installed in the member's home."""
@@ -91,6 +103,29 @@ def mcp_servers() -> dict[str, object]:
         for alias, url in endpoints.items()
     }
 
+
+def model_limits() -> dict[str, int]:
+    """The model's limits. A context of 0 is an unknown one.
+
+    Kilo writes the summary of a full chat in one request when it knows the size, and in
+    many small ones when it does not.
+    """
+    listed = os.environ.get("KILO_GATEWAY_CONTEXT_WINDOW", "")
+    window = int(listed) if listed.isdecimal() else 0
+    if window < MIN_CONTEXT_WINDOW:
+        window = 0
+    if window >= LARGE_CONTEXT_WINDOW:
+        output = LARGE_MAX_OUTPUT_TOKENS
+    else:
+        output = min(MAX_OUTPUT_TOKENS, window // 4 or MAX_OUTPUT_TOKENS)
+    if window < MIN_TOLD_CONTEXT_WINDOW:
+        return {"context": 0, "output": output}
+    # Kilo compacts by `input`. By `context` it only shortens the answer it asks for, from
+    # 16,000 tokens before the end and down to 1,024, which cuts off a file it writes. Twice
+    # the size keeps the answer whole; a request that is then too large is compacted.
+    return {"context": 2 * window, "input": window, "output": output}
+
+
 def main() -> None:
     """Write Kilo's provider config from the environment and exec it."""
     try:
@@ -111,9 +146,10 @@ def main() -> None:
         config_path = os.path.join(config_dir, "config.json")
     else:
         config_path = os.path.expanduser("~/.kilo-freeinference.json")
+    limits = model_limits()
     # In the pinned CLI only `options.reasoningEffort` reaches the wire;
     # `options.reasoning_effort` and a top-level key silently do nothing.
-    model_entry: dict[str, object] = {"name": model}
+    model_entry: dict[str, object] = {"name": model, "limit": limits}
     effort = os.environ.get("KILO_GATEWAY_REASONING_EFFORT")
     if effort:
         model_entry["options"] = {"reasoningEffort": effort}
@@ -133,6 +169,12 @@ def main() -> None:
             }
         }
     }
+    if limits["context"]:
+        # `reserved`: compact when the window is full. Earlier, Kilo answers a finished
+        # message a second time. `tail_turns`: summarize every message. With a known size the
+        # pinned CLI loses messages between the summary and a tail it keeps; without one it
+        # needs the tail, or the message it is answering is lost.
+        config["compaction"] = {"reserved": 0, "tail_turns": 0}
     # The platform's instructions, written every run: a previous run's must not
     # linger.
     instructions_path = os.path.join(os.path.dirname(config_path), "freeinference-instructions.md")

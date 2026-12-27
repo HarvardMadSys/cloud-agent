@@ -101,6 +101,13 @@ class AgentConfigResponse(BaseModel):
         default_factory=list,
         description="Repositories this deployment is entitled to work on. Empty means none.",
     )
+    repos_incomplete: bool = Field(
+        False,
+        description=(
+            "Whether GitHub could not be asked for all of the connected user's repositories, so "
+            "that one missing from `repos` may still be theirs."
+        ),
+    )
     runtimes: list[str] = Field(default_factory=list, description="Runtime ids that can run here.")
     sign_in_only_runtimes: list[str] = Field(
         default_factory=list,

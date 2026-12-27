@@ -167,6 +167,30 @@ async def test_integrations_gitlab_uses_source_control_repository(
         store.source_control.update_gitlab_tokens.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(200, None), (401, "reconnect"), (403, "unreachable"), (503, "unreachable")],
+)
+@pytest.mark.asyncio
+async def test_a_gitlab_connection_says_whether_it_has_to_be_made_again(
+    store: Storage, status: int, code: str | None
+) -> None:
+    """GitLab refuses the token of a user who took the application's access away with 401."""
+    gitlab = _gitlab(lambda _: httpx.Response(status, json=[]))
+    store.source_control.get_gitlab_connection.return_value = _connection(gitlab, expired=False)
+    app = _app(store, gitlab)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/v1/agent/integrations")
+
+    provider = response.json()["providers"][1]
+    assert provider["connected"] is True
+    assert provider["connect_url"], "the way to reauthorize"
+    assert provider["error_code"] == code
+    assert bool(provider["error"]) is (code is not None)
+
+
 @pytest.mark.asyncio
 async def test_disconnect_gitlab_revokes_only_the_deleted_connection_token(
     store: Storage,

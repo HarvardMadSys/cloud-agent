@@ -36,7 +36,7 @@ from cloud_agent.schemas.config import (
 )
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.settings import boolean_setting, text_setting
-from cloud_agent.source_control.entitlement import repos_for_user
+from cloud_agent.source_control.entitlement import ListedRepositories, list_repositories
 from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,  # noqa: TC001 — FastAPI resolves it.
@@ -68,6 +68,10 @@ def _no_store(response: Response) -> None:
 router = APIRouter(prefix="/v1/agent", dependencies=[Depends(_no_store)])
 
 logger = get_logger("cloud_agent.api.routes")
+
+#: How long the answer waits for GitHub to list the user's repositories: New task starts nothing
+#: while it reads this.
+_LISTING_WAIT_S = 5.0
 
 
 class ModelPreferenceReader(Protocol):
@@ -107,7 +111,7 @@ async def get_agent_config(
     if fresh and github.credentials is not None:
         github.credentials.forget_user(user["user_id"])
     (
-        (repos, github_account),
+        (listed_repos, github_account),
         preference,
         model_connections,
         provided,
@@ -146,11 +150,13 @@ async def get_agent_config(
         github_connected = False
     elif github_connect_configured(github.credentials):
         # Where users can connect their own GitHub, connecting comes first. A connection whose
-        # token GitHub has refused has to be made again.
-        github_connected = bool(github_account and github_account.get("access_token_ciphertext"))
+        # token GitHub has refused, or this deployment cannot read, has to be made again.
+        github_connected = not listed_repos.reconnect and bool(
+            github_account and github_account.get("access_token_ciphertext")
+        )
     else:
         # Nothing to connect to: the allowlist is the whole entitlement.
-        github_connected = bool(repos)
+        github_connected = bool(listed_repos.names)
     # An agent that speaks no connection's protocol (Grok Build) runs only on its owner's own
     # sign-in.
     signed_in = {
@@ -165,7 +171,8 @@ async def get_agent_config(
         if runtime_protocol(runtime) or runtime in signed_in
     ]
     return AgentConfigResponse(
-        repos=repos,
+        repos=listed_repos.names,
+        repos_incomplete=github_connected and not listed_repos.complete,
         runtimes=runtimes,
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
         kept_sign_in_runtimes=kept_sign_in_runtimes(),
@@ -212,12 +219,13 @@ async def get_agent_config(
 
 async def _repositories_and_account(
     store: _ConfigStorage | None, github: GitHubAppState, user_id: str
-) -> tuple[list[str], dict[str, Any] | None]:
+) -> tuple[ListedRepositories, dict[str, Any] | None]:
     """Read repository entitlement before the GitHub account it can invalidate."""
-    repos = await repos_for_user(
+    repos = await list_repositories(
         user_id,
         store=None if store is None else store.source_control,
         app_credentials=github.credentials,
+        wait_s=_LISTING_WAIT_S,
     )
     # Read after entitlement, which can clear a revoked user token.
     account = (

@@ -22,7 +22,6 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/agents/sidebar/AddWorkspace.tsx",
         "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": { "complexity": ["error", 18] }
@@ -85,14 +84,11 @@
     },
     {
       "files": [
+        "src/components/features/agents/composer/TaskComposer.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
       "rules": { "complexity": ["error", 27] }
-    },
-    {
-      "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 28] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.tsx"],
@@ -108,6 +104,7 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
+        "src/components/features/agents/composer/RepositoryPicker.tsx",
         "src/components/features/agents/job-detail/JobComposer.tsx"
       ],
       "rules": { "complexity": ["error", 31] }
@@ -120,10 +117,7 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/components/features/agents/composer/RepositoryPicker.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {
