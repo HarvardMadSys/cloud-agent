@@ -1329,17 +1329,17 @@ class Bridge:
             if self._turn_id == turn_id:
                 self._give_up_locked(turn_id)
 
-    def _give_up_locked(self, turn_id: str) -> None:
-        """Settle a stopped turn and end the server, which may yet start or go on with its run.
+    def _give_up_locked(self, turn_id: str, status: str = "completed") -> None:
+        """Settle a turn and end the server, which may yet start or go on with its run.
 
         The host closes a chat for good when a stopped turn stays open or ends as lost. The
         conversation is saved, so a new server can go on with it.
         """
-        self._log("the server did not end a stopped turn; ending the server")
+        self._log("the turn's run may still go on; ending the server")
         self._events_connected.clear()
         self._stop_processes(self._turn_processes())
         self.stop()
-        self.emit({"bridge": "settled", "turn_id": turn_id, "status": "completed", "retire": True})
+        self.emit({"bridge": "settled", "turn_id": turn_id, "status": status, "retire": True})
         self._turn_id = None
         self._turn_saw_busy = False
         self._turn_failed = False
@@ -1639,6 +1639,10 @@ class Bridge:
                 )
                 return
 
+            if settle_without_idle and not self._turn_saw_busy:
+                # The abort was lost if the run had yet to start.
+                self._give_up_locked(turn_id, "failed")
+                return
             self._turn_failed = True
             self._turn_saw_busy = True
             if settle_without_idle:

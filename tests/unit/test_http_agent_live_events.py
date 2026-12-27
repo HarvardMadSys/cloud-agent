@@ -258,8 +258,7 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
     bridge_type = runpy.run_path(str(script))["Bridge"]
     bridge = object.__new__(bridge_type)
     bridge.runtime = "opencode"
-    bridge.session_id = "session-a"
-    bridge.model = "model-a"
+    bridge.session_id, bridge.model = "session-a", "model-a"
 
     cleared = threading.Event()
 
@@ -272,10 +271,9 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
     bridge._events_connected.set()
     bridge._turn_lock = threading.Lock()
     bridge._turn_id = None
-    bridge._turn_saw_busy = False
-    bridge._turn_failed = False
-    bridge._questions = set()
-    bridge._permission_sessions = {"session-a"}
+    bridge._turn_saw_busy = bridge._turn_failed = False
+    bridge._stopping, bridge._port_reservation = threading.Event(), socket.socket()
+    bridge._questions, bridge._permission_sessions = set(), {"session-a"}
     emitted = []
     requested = []
     prompt_entered = threading.Event()
@@ -333,7 +331,9 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
         "/session/session-a/abort",
     ]
     assert requested[-1] == ("POST", "/session/session-a/abort", None, {"timeout": 5})
-    assert emitted[-1] == {"bridge": "settled", "turn_id": "turn-a", "status": "failed"}
+    # The server is ended, so that the accepted prompt cannot run on.
+    settled = {"bridge": "settled", "turn_id": "turn-a", "status": "failed", "retire": True}
+    assert emitted[-1] == settled and bridge._stopping.is_set()
     assert not bridge._events_connected.is_set()
     assert bridge._turn_id is None
 
