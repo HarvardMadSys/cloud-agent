@@ -40,6 +40,7 @@ def _ended(name: str, *, minutes: int, booted: bool = False, placed: bool = True
         "latest_acquire_completed_at": ended,
         "latest_acquire_message": REASON,
         "latest_acquire_server_failed": placed,
+        "latest_acquire_unplaced": not placed,
     }
 
 
@@ -226,6 +227,9 @@ async def test_tries_that_got_no_node_grow_further_apart_and_start_again_after_a
     assert failure_pause(failed) == timedelta(minutes=1)
     ready = counted_failures(decision, [_ended("ready", minutes=20, booted=True)])
     assert failure_pause(ready) == timedelta(minutes=1)
+    # Nor does one that somebody ended before it had a node say that none was free.
+    ended = _ended("ended", minutes=20, placed=False) | {"latest_acquire_unplaced": False}
+    assert failure_pause(counted_failures(decision, [ended])) == timedelta(minutes=1)
 
 
 async def test_the_pool_waits_out_the_longer_pause_below_its_minimum():

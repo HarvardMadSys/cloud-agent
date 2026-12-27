@@ -896,12 +896,20 @@ class CloudLabProvider(ComputeProvider):
         """
         config = CloudLabConfig.model_validate(ref.config)
         external_id = str(UUID(ref.external_id))
-        _, listed = await self._list(
-            "experiments",
-            {"project": config.project},
-            config.credential_ref,
-            _labels(config, external_id=external_id),
-        )
+        query = {"project": config.project}
+        labels = _labels(config, external_id=external_id)
+        try:
+            _, listed = await self._list(
+                "experiments",
+                {**query, "experiment_id": external_id},
+                config.credential_ref,
+                labels,
+            )
+        except ProviderError as exc:
+            if exc.code != "not_found":
+                raise
+            # The filter may look it up as a read does, and that is the answer in question.
+            _, listed = await self._list("experiments", query, config.credential_ref, labels)
         return any(
             isinstance(item, dict)
             and item.get("id") == external_id

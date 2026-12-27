@@ -310,14 +310,18 @@ async def _use_a_connection(db, r) -> None:
         )
 
 
-async def _save_credential(db) -> None:
+async def _save_credential(db, secret: str = "another-ciphertext") -> None:
     async with db.acquire() as conn:
-        await conn.execute("UPDATE agent_compute_connections SET revision=revision+1")
+        await conn.execute(
+            "UPDATE agent_compute_connections SET revision=revision+1,secret_ciphertext=$1", secret
+        )
 
 
+@pytest.mark.parametrize("secret", ["another-ciphertext", "ciphertext"], ids=["new", "same"])
 async def test_a_404_for_another_credential_does_not_end_a_server(
-    host_pool_db, host_pool_store, hosts, monkeypatch, alerts
+    host_pool_db, host_pool_store, hosts, monkeypatch, alerts, secret
 ):
+    """A new name or a check of the account keeps its secret, and changes nothing."""
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
     portal = Portal(["provisioning"], [404])
     portal.answer_for_t1(r.cloud, monkeypatch)
@@ -327,13 +331,16 @@ async def test_a_404_for_another_credential_does_not_end_a_server(
     async def after_a_new_credential(ref):
         observation = await inspect(ref)
         if ref.external_id == portal.external_id:
-            await _save_credential(host_pool_db)
+            await _save_credential(host_pool_db, secret)
         return observation
 
     monkeypatch.setattr(r.cloud, "inspect", after_a_new_credential)
     await move(r)
     await settle(r, host_pool_db)
     rotation = await rotation_of(r, r.allocation_id)
+    if secret == "ciphertext":
+        assert rotation["state"] == "succeeded"
+        return
     assert rotation["state"] == "blocked"
     candidate = rotation["result"]["candidate"]["id"]
     assert (await r.repo.get_allocation(candidate))["observed_state"] != "terminated"
@@ -413,3 +420,30 @@ async def test_a_watch_that_learns_nothing_alerts_and_keeps_the_records(
         kept.append(bool(await r.repo.taken_as_gone(given_up)))
     assert told == [0, 0, 1, 1, 1, 1, 1]
     assert kept == [True, True, True, True, True, False, False]
+
+
+async def test_a_watch_that_starts_again_alerts_again_when_no_list_can_be_read(
+    host_pool_db, host_pool_store, hosts, monkeypatch, alerts
+):
+    r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch)
+    portal = Portal(["provisioning"], [400])
+    portal.answer_for_t1(r.cloud, monkeypatch)
+    await moved(r, host_pool_db)
+    alerts.clear()
+    start = datetime.now(UTC)
+    told = []
+    for hours, status, listed in (
+        (0.1, 403, False),
+        (2.1, 403, False),
+        (2.3, 200, True),
+        (2.5, 403, False),
+        (4.5, 403, False),
+    ):
+        now = start + timedelta(hours=hours)
+        monkeypatch.setattr(compute_gone, "_now", lambda now=now: now)
+        monkeypatch.setattr("cloud_agent.application.compute_reconcile._now", lambda now=now: now)
+        portal.list_status, portal.listed = status, listed
+        await r.worker.reconciler.schedule()
+        await settle(r, host_pool_db)
+        told.append(sum("does not say" in reason for reason in alerts))
+    assert told == [0, 1, 1, 1, 2]

@@ -20,7 +20,8 @@ async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]
         for row in await conn.fetch("""
         SELECT a.*, m.state AS autoscaling_member_state,
                (m.allocation_id IS NOT NULL) AS autoscaling_owned,
-               c.status AS connection_status, c.revision AS connection_revision
+               c.status AS connection_status, c.revision AS connection_revision,
+               md5(c.secret_ciphertext) AS connection_secret_hash
         FROM agent_compute_allocations a
         LEFT JOIN agent_cloudlab_autoscaling_members m ON m.allocation_id=a.id
         LEFT JOIN agent_compute_connections c ON c.id=a.connection_id

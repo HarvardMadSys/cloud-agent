@@ -286,7 +286,9 @@ class Portal:
                 200, json={"profiles": [{"name": "cloud-agent-node", "project": "lab"}]}
             )
         if path == "/experiments/" and method == "GET":
-            return httpx.Response(200, json={"experiments": [self.shown(e) for e in self.alive()]})
+            wanted = request.url.params.get("experiment_id")
+            listed = [e for e in self.alive() if wanted in {None, e.id}]
+            return httpx.Response(200, json={"experiments": [self.shown(e) for e in listed]})
         if path == "/experiments/" and method == "POST":
             payload = json.loads(request.content)
             if any(e.name == payload["name"] for e in self.alive()):
@@ -762,6 +764,36 @@ class World:
                 await step()
             except Exception as exc:
                 self.note("pass_failed", name, f"{type(exc).__name__}: {exc}")
+
+    async def administer(self) -> None:
+        """Do what the alerts about an acquisition that stopped for good ask an administrator to.
+
+        One whose create has an unknown outcome names no experiment: a create sent after a node
+        type was skipped ends so when its answer is lost. One whose failed server had a node stops
+        when the answer to its DELETE is lost.
+        """
+        for operation in await self.repo.list_operations(kinds=["acquire"]):
+            name = "ca-" + operation["allocation_id"].replace("-", "")[:10]
+            made = [e for e in self.portal.alive() if e.name.startswith(name)]
+            reasons = operation["result"].get("blocked_reasons") or [{}]
+            if operation["state"] == "unknown" and made:
+                await self.repo.resolve_acquisition(
+                    operation_id=operation["id"], external_id=made.pop().id
+                )
+            elif operation["state"] == "unknown" or (
+                (operation["state"], operation["step"]) == ("blocked", "releasing_failed")
+                and reasons[0].get("code") == "resource_visibility_unknown"
+            ):
+                server = await self.repo.get_allocation(operation["allocation_id"])
+                await self.commands.force_remove_server(
+                    server["id"], expected_revision=server["revision"], on_ended=AsyncMock()
+                )
+            else:
+                continue
+            self.note("administrator", name, f"deleted {len(made)} there")
+            for experiment in made:
+                experiment.ends = "deleted"
+                self.ended(experiment, "deleted by the administrator")
 
     async def dump(self) -> dict:
         state = await self.repo.get_cloudlab_autoscaling()

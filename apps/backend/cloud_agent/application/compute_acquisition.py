@@ -38,7 +38,12 @@ from cloud_agent.application.compute_gone import (
 from cloud_agent.application.compute_release import acknowledged_release
 from cloud_agent.application.compute_steps import name_at_provider, server_name
 from cloud_agent.application.host_commands import HostCommands
-from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
+from cloud_agent.domain.compute import (
+    OBSERVATION_FRESH_SECONDS,
+    chosen_node_type,
+    observation_error_blocks,
+    prefers_node_types,
+)
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -132,21 +137,12 @@ _NEXT_TYPE_SECONDS = 5
 _PLACEMENT_POLL_SECONDS = 15
 
 
-def chosen_node_type(configuration: dict[str, Any]) -> str | None:
-    """The node type a provider configuration's hardware binding names, if any."""
-    binding = configuration.get("node_type_binding") or "phystype"
-    value = (configuration.get("bindings") or {}).get(binding)
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
 def picks_node_type(allocation: dict[str, Any], provider: ComputeProvider) -> bool:
     """Whether the provider picks this server's node type from its preference list."""
-    configuration = allocation.get("configuration") or {}
     return (
         allocation.get("mode") == "provision"
         and allocation.get("management_mode") == "manage"
-        and bool(configuration.get("node_types"))
-        and chosen_node_type(configuration) is None
+        and prefers_node_types(allocation.get("configuration") or {})
         # The others refuse at once a type they cannot place.
         and provider.capabilities().places_after_accepting
     )
@@ -312,13 +308,22 @@ class ComputeAcquisition:
         """Read a server being acquired; one that never had a node and is not shown has failed.
 
         CloudLab removes an experiment that it could not place, perhaps before its failure was
-        read. A failed one is deleted, whether or not it is still there.
+        read. A failed one is deleted, whether or not it is still there. A server with a fixed type
+        that an administrator added has no other type or server after it, so it stops instead, and
+        Retry reads it again.
         """
         try:
             observation = await provider.inspect(ref)
         except ProviderError as exc:
-            if exc.code != NOT_SHOWN or not await self.reconciler.gone.never_placed(
-                operation, allocation, provider, ref
+            replaced = (
+                allocation.get("autoscaling_owned")
+                or (operation.get("parameters") or {}).get("rotation_operation_id")
+                or picks_node_type(allocation, provider)
+            )
+            if (
+                exc.code != NOT_SHOWN
+                or not replaced
+                or not await self.reconciler.gone.never_placed(operation, allocation, provider, ref)
             ):
                 raise
             return ResourceObservation(

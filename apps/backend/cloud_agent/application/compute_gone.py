@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.application.compute_clock import now as _now
 from cloud_agent.application.compute_creation_progress import provider_name
 from cloud_agent.application.compute_steps import server_name
+from cloud_agent.domain.compute import prefers_node_types
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ResourceObservation,
@@ -55,8 +56,11 @@ _WATCH_LIMIT = timedelta(hours=24)
 
 
 def shown_to(allocation: dict[str, Any], ref: ResourceRef) -> str:
-    """The resource and the credential a read of it uses now; saving a new one changes it."""
-    account = f"{ref.config.get('credential_ref')}:{allocation.get('connection_revision')}"
+    """The resource and the credential a read of it uses now.
+
+    Only a new secret changes it: a new name or a check of the account leaves the stored one alone.
+    """
+    account = f"{ref.config.get('credential_ref')}:{allocation.get('connection_secret_hash')}"
     return f"{ref.external_id}@{account}"
 
 
@@ -109,8 +113,14 @@ class ComputeGone:
         ):
             return False
         acquired = await self._acquired(operation)
-        mark = {**acquired, **(operation.get("result") or {})}.get(SHOWN_TO)
-        return _created_here(acquired) and mark == shown_to(allocation, ref)
+        if not _created_here(acquired):
+            return False
+        known = {**acquired, **(operation.get("result") or {})}
+        if SHOWN_TO not in known:
+            # Its create was answered before that was recorded. An acquisition with a preference
+            # list went on to the next type then, and still does.
+            return prefers_node_types(allocation.get("configuration") or {})
+        return bool(known[SHOWN_TO] == shown_to(allocation, ref))
 
     async def counts_as_gone(
         self,
@@ -260,9 +270,10 @@ class ComputeGone:
                 "delete it if it is still there: it may cost money until then",
                 mark=f"compute_operation_failing:{ref.external_id}",
             )
-        # This account saw it now, so its lists count from here on.
+        # This account saw it now, so its lists count from here on. The new watch alerts by itself
+        # if they cannot be read.
         entry = {
-            **entry,
+            **{key: value for key, value in entry.items() if key != "unread_alerted"},
             "since": _now().isoformat(),
             "shown_to": shown_to(allocation, ref),
             "alerted": True,

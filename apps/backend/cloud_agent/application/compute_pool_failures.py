@@ -10,8 +10,9 @@ the release for hours.
 
 A server that got no node does not count. Usually none was free, and one may be later, so the
 pool goes on trying. After any failure it waits for its cooldown, and for ``FAILURE_PAUSE`` when
-the cooldown is shorter or off. That pause doubles with each server in a row that got no node, up
-to ``LONGEST_PAUSE``.
+the cooldown is shorter or off. That pause doubles with each server in a row that the provider
+accepted and then failed without a node, up to ``LONGEST_PAUSE``. A refused credential, quota or
+profile stops the acquisition instead, and with it the pool.
 
 The count is kept with the pool's last decision, and with it when and why the last server failed,
 because the records of a released server are deleted about an hour later.
@@ -79,7 +80,7 @@ def counted_failures(decision: Mapping[str, Any], members: list[dict[str, Any]])
             )
         failed = member.get("latest_acquire_state") == "failed" or member.get("given_up")
         failed_at = at if failed else None
-        unplaced = unplaced + 1 if failed and not member.get("latest_acquire_server_failed") else 0
+        unplaced = unplaced + 1 if member.get("latest_acquire_unplaced") else 0
         until = at
     if until is None or (not kept and failed_at is None and not count):
         return {}

@@ -60,6 +60,7 @@ async def drive(world: World, hours: float, *, faulty: bool, arrivals_per_hour: 
                 await world.submit()
         if tick % 2 == 0:
             await world.control()
+            await world.administer()
             await world.renew()
             await world.reap()
         await world.consume()
@@ -67,24 +68,19 @@ async def drive(world: World, hours: float, *, faulty: bool, arrivals_per_hour: 
 
 
 async def untracked(world: World) -> list[str]:
-    """The experiments that exist, and cost money, while no record says so."""
+    """The experiments that exist, and cost money, while no record says so or looks for them."""
     known = {
         row["external_id"]
         for row in await world.repo.list_allocations()
         if row["observed_state"] not in {"terminated", "absent"}
     }
-    unanswered = []
+    for row in await world.repo.list_allocations():
+        for found in await world.repo.taken_as_gone(row["id"]):
+            known |= {entry["resource_ref"]["external_id"] for entry in found["entries"]}
     for operation in await world.repo.list_operations(kinds=["acquire"]):
         if operation["state"] in {"running", "waiting", "blocked", "unknown"}:
             known.add((operation["result"].get("resource_ref") or {}).get("external_id"))
-        if operation["state"] == "unknown":
-            # It stopped with an alert, for an administrator to find what its create made.
-            unanswered.append("ca-" + operation["allocation_id"].replace("-", "")[:10])
-    return [
-        experiment.name
-        for experiment in world.portal.alive()
-        if experiment.id not in known and not experiment.name.startswith(tuple(unanswered))
-    ]
+    return [experiment.name for experiment in world.portal.alive() if experiment.id not in known]
 
 
 def report(world: World, seed: int, state: dict, problems: list) -> None:

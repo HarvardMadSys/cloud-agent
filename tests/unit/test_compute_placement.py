@@ -197,8 +197,9 @@ async def test_a_rejected_delete_of_an_unplaced_experiment_is_confirmed_by_its_a
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "of-the-version-before"])
 async def test_an_experiment_gone_before_it_was_seen_placed_gives_way_to_the_next_type(
-    monkeypatch,
+    monkeypatch, recorded
 ):
     """CloudLab removes an experiment it failed on its own. One gone before this
     acquisition saw its failure was never placed either; waiting on it would
@@ -211,6 +212,8 @@ async def test_an_experiment_gone_before_it_was_seen_placed_gives_way_to_the_nex
     assert h.operation["step"] == "awaiting_placement"
 
     h.operation["state"] = "running"
+    if not recorded:
+        del h.operation["result"]["shown_to"]
     h.provider.inspect.side_effect = ProviderError(
         "resource_visibility_unknown", "CloudLab cannot confirm this experiment's existence"
     )
@@ -302,3 +305,25 @@ async def test_an_explicit_node_type_that_fails_still_fails_the_acquisition(monk
     assert h.allocation["external_id"] == UNPLACED_ID
     assert h.operation["state"] == "failed"
     assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_failed"
+
+
+@pytest.mark.asyncio
+async def test_a_server_added_with_a_fixed_type_stops_when_its_experiment_is_not_shown(
+    monkeypatch,
+):
+    """Nothing comes after it, so an administrator decides; Retry reads it again."""
+    h = _preferring(monkeypatch)
+    submitted = _chosen("c6525-25g", UNPLACED_ID)
+    h.allocation["configuration"] = submitted.config
+    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=submitted)
+    h.provider.inspect.side_effect = ProviderError("resource_visibility_unknown", "Not shown")
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "blocked"
+    h.provider.release.assert_not_awaited()
+
+    h.operation["state"] = "running"
+    h.provider.inspect.side_effect = None
+    h.provider.inspect.return_value = _seen(submitted, "pending", nodes=(NODE,))
+    await h.reconciler.execute(h.operation)
+    assert h.operation["step"] == "waiting_for_resource"

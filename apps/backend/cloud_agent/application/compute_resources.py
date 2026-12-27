@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import re
 from datetime import UTC, datetime
@@ -51,6 +52,7 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, ResourceRef
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import observation_seconds
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import (
     AddComputeConnection,
@@ -555,11 +557,13 @@ class ComputeCommands:
         """Rotate in place without returning credentials or trusting stale editors."""
         old = await self._connection(connection_id)
         entry = self.registry.get(old["provider_id"])
-        secret = (
-            request.secret.get_secret_value()
-            if request.secret is not None
-            else self.secrets.decrypt(connection_id, entry.id, old["secret_ciphertext"])
-        )
+        ciphertext: str | None = old["secret_ciphertext"]
+        if request.secret is None:
+            secret = self.secrets.decrypt(connection_id, entry.id, old["secret_ciphertext"])
+        else:
+            secret = request.secret.get_secret_value()
+            if not self._same_secret(old, secret):
+                ciphertext = None
         configuration = entry.validate_secret(
             old["configuration"] if request.configuration is None else request.configuration,
             secret,
@@ -570,7 +574,8 @@ class ComputeCommands:
             name=request.name or old["name"],
             provider_id=entry.id,
             configuration=configuration,
-            secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
+            # Encrypting it again would make the same secret look like a new one.
+            secret_ciphertext=ciphertext or self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
             # Renaming the account must not make a refused credential usable again.
             status=(
@@ -600,6 +605,16 @@ class ComputeCommands:
                     }:
                         raise
         return public_connection(row)
+
+    def _same_secret(self, connection: dict[str, Any], secret: str) -> bool:
+        """Whether this secret is the stored one; one that cannot be read any more is another."""
+        try:
+            stored = self.secrets.decrypt(
+                connection["id"], connection["provider_id"], connection["secret_ciphertext"]
+            )
+        except ComputeSecretError:
+            return False
+        return hmac.compare_digest(stored.encode(), secret.encode())
 
     async def validate_connection(self, connection_id: str) -> dict[str, Any]:
         """Check credential material; cloud adapters may additionally verify access."""

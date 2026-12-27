@@ -152,13 +152,21 @@ def test_public_projection_allowlists_each_release_evidence_field():
     ],
     ids=["ready", "failed", "ended", "another", "empty"],
 )
-async def test_an_experiment_is_looked_for_in_its_projects_list(listed, shown):
+@pytest.mark.parametrize("filters", [True, False])
+async def test_an_experiment_is_looked_for_in_its_projects_list(listed, shown, filters):
+    """The list is asked for one experiment. A 404 to that says no more than one to its read."""
+
     def respond(request: httpx.Request) -> httpx.Response:
         assert request.url.path.endswith("/experiments/")
         assert request.url.params["project"] == CONFIG["project"]
+        asked.append(request.url.params.get("experiment_id"))
+        if not filters and asked[-1]:
+            return httpx.Response(404, json={"error": "No such experiment"})
         return httpx.Response(200, json={"experiments": listed})
 
+    asked: list[str | None] = []
     assert await provider(respond).still_lists(REF) is shown
+    assert asked == ([EXPERIMENT] if filters else [EXPERIMENT, None])
 
 
 def test_an_end_taken_from_a_404_says_so():

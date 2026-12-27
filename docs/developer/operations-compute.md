@@ -758,8 +758,8 @@ The pool adds one server at a time: at once while it has fewer working servers
 than **Minimum hosts**, and otherwise after turns have waited for the configured
 time and the cooldown has ended. When its last new server failed, it waits for the
 cooldown below the minimum too, and for at least a minute whatever the cooldown is.
-That minute doubles with each server in a row for which the provider had no node, up
-to an hour, and starts again when a server becomes ready or the settings are saved.
+That minute doubles with each server in a row that the provider accepted and then
+failed without a node, up to an hour, and starts again when a server becomes ready or the settings are saved.
 It never holds more than **Maximum hosts**.
 While turns wait and it adds none, **Last decision** under **Current status**
 gives the reason.
@@ -991,10 +991,15 @@ After a DELETE a `404` is enough (`not_found_after_delete`) in two cases, in
 which no Host ever took work on the server. One is an experiment that no read
 showed with a node: CloudLab fails one that it cannot place and removes it on its
 own, and may answer the DELETE with `400` meanwhile. The acquisition then tries
-the next type, or fails if the type is fixed, and the pool or the move goes on.
+the next type, or fails if the type is fixed, and the pool or the move goes on. If
+you added the server yourself with a fixed type and the experiment disappears before
+its failure was read, the acquisition stops as `blocked` instead: look for it in
+CloudLab, and Retry reads it again.
 The other is a replacement node that a move gave up, if its release read it before
 it sent the DELETE and only the answer was lost. In both cases the credential must
-be the one that created or last read the experiment. An acquisition that you
+be the one that created or last read the experiment. A new name for the account or
+**Check** does not change it; saving another token does, and the server then stops as
+`blocked` unless a read with that token has shown the experiment. An acquisition that you
 resolved with an experiment UUID is never ended this way, because a mistyped UUID
 answers `404` too.
 
