@@ -60,7 +60,8 @@ for (const kind of ['included', 'clicked']) {
       );
     const code = page.locator('.monaco-editor .view-lines').first();
     const edit = async (name: string) => {
-      await page.getByRole('tab', { name: /^Explorer/ }).click();
+      const row = page.getByRole('treeitem', { name });
+      if (!(await row.isVisible())) await page.getByRole('tab', { name: /^Explorer/ }).click();
       await page.getByRole('treeitem', { name }).dblclick();
       await page.getByRole('tab', { name }).first().waitFor();
       await code.click();
@@ -96,7 +97,7 @@ for (const kind of ['included', 'clicked']) {
         found.formatted = Date.now() - began;
         await look('prettier');
       });
-      for (const name of ['a.yaml', 'a.toml']) {
+      for (const name of ['a.toml']) {
         await step(name, async () => {
           await edit(name);
           await page.waitForTimeout(9000);
@@ -126,9 +127,15 @@ for (const kind of ['included', 'clicked']) {
     } else {
       await page.getByRole('tab', { name: /^Extensions/ }).click();
       await page.waitForTimeout(6000);
-      for (const name of ['Vim', 'Dracula', 'Material Icon Theme']) {
+      found.view = await flat('.sidebar .pane', 900);
+      print('view');
+      for (const name of DEFAULTS.filter((id) => !/prettier|toml/.test(id))) {
         await step(name, async () => {
-          const row = page.locator('.extensions-list .monaco-list-row', { hasText: name }).first();
+          await page.locator('.extensions-search-container .monaco-editor').click();
+          await page.keyboard.press('Control+A');
+          await page.keyboard.type(`@id:${name}`);
+          await page.waitForTimeout(3000);
+          const row = page.locator('.extensions-list .monaco-list-row').first();
           await row.getByRole('button', { name: 'Install', exact: true }).click();
           await page.getByRole('button', { name: /Trust Publisher/ }).click();
           await row.getByRole('button', { name: /^Install/ }).waitFor({ state: 'detached' });
@@ -141,6 +148,11 @@ for (const kind of ['included', 'clicked']) {
           print(name);
         });
       }
+      await step('yaml', async () => {
+        await edit('a.yaml');
+        await page.waitForTimeout(8000);
+        await look('yaml');
+      });
       await step('vim', async () => {
         await edit('a.js');
         await page.waitForTimeout(3000);

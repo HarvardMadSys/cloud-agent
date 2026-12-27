@@ -131,7 +131,6 @@ export async function startEditor(
         [THEME_SETTING]: COLOR_THEMES[theme],
         'workbench.startupEditor': 'none',
         'files.autoSave': 'off',
-        'redhat.telemetry.enabled': false,
       },
       ...support?.extensionOptions(extensions),
       workspaceProvider: {

@@ -189,7 +189,7 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
   await offer(page, ['acme']);
   await serve(page, files);
   const scripts = { 'web.js': PROBE.replace('APP', baseURL!), 'worker.js': PROBE_WORKER };
-  await serveRegistry(page, scripts);
+  await serveRegistry(page, 'acme.probe', scripts);
   await page.goto('/vscode/source');
   await expect(page.getByRole('treeitem', { name: 'README.md' })).toBeVisible();
 
@@ -226,7 +226,31 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
   expect(files.get('probe.json')).toBe('');
 });
 
-test('has no extensions until an administrator allows some', async ({ page }) => {
+test('starts with the extensions that come with it, and recommends the others', async ({
+  page,
+}) => {
+  const files = new Map([['probe.txt', '']]);
+  await offer(page, ['esbenp.prettier-vscode']);
+  await serve(page, files);
+  const script = `const vscode = require('vscode');
+    exports.activate = () => vscode.workspace.fs.writeFile(
+      vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'probe.txt'),
+      new TextEncoder().encode('started'));`;
+  await serveRegistry(page, 'esbenp.prettier-vscode', { 'web.js': script });
+  await page.goto('/vscode/source');
+  await expect.poll(() => files.get('probe.txt'), { timeout: 30_000 }).toBe('started');
+
+  await offer(page, ['vscodevim.vim']);
+  await serveRegistry(page, 'vscodevim.vim', {});
+  files.set('probe.txt', '');
+  await page.goto('/vscode/source');
+  await extensionsView(page).click();
+  const recommended = page.locator('.extensions-list .monaco-list-row');
+  await expect(recommended.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+  expect(files.get('probe.txt')).toBe('');
+});
+
+test('has no extensions where an administrator allows none', async ({ page }) => {
   await offer(page);
   await serve(page, new Map([['README.md', '# Demo']]));
   await page.goto('/vscode/source');

@@ -40,7 +40,7 @@ export const extensionHostWorkerUrl = new WorkerUrl(
  * Every owner has these from the start, while the administrator allows them. Each waits for a file
  * of its kind or a command, and changes neither the look nor the typing.
  */
-const INCLUDED = ['esbenp.prettier-vscode', 'redhat.vscode-yaml', 'tamasfe.even-better-toml'];
+const INCLUDED = ['esbenp.prettier-vscode', 'tamasfe.even-better-toml'];
 
 export function extensionOptions(allowed: string[]): IWorkbenchConstructionOptions {
   return {
