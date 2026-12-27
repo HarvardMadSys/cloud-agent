@@ -28,6 +28,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
 )
+from cloud_agent_host.supervisor.checkpoint_retry_worker import CheckpointRetryWorker
 from cloud_agent_host.supervisor.final_archive_worker import (
     FinalArchiveWorker,
     FinalArchiveWorkerUnavailable,
@@ -91,6 +92,7 @@ class SharedChatSessionSupervisor:
         self._guard_thread: threading.Thread | None = None
         self._lifecycle = GroupLifecycleController(self._state)
         self._finals = FinalArchiveWorker(self._finish_final)
+        self._checkpoints = CheckpointRetryWorker(self._state)
         self._registration = GroupRegistration(self._state)
         self._reconciler = GroupReconciler(self._state, lifecycle=self._lifecycle)
         self._recovery = self._reconciler.recovery
@@ -222,6 +224,7 @@ class SharedChatSessionSupervisor:
                 name="shared-chat-sandbox-network-guard",
             )
             self._guard_thread.start()
+            self._checkpoints.start()
             if self._sampler_thread is None or not self._sampler_thread.is_alive():
                 self._sampler_thread = threading.Thread(
                     target=self._sample_loop,
@@ -231,8 +234,12 @@ class SharedChatSessionSupervisor:
                 self._sampler_thread.start()
 
     def _end_background_threads(self) -> None:
-        """End the sweep, the network guard and the sampler, and wait for what they are doing."""
+        """End the sweep, the network guard and the sampler, and wait for what they are doing.
+
+        A checkpoint's retry is only told to stop. :meth:`quiesce` waits for it.
+        """
         self._stop.set()
+        self._checkpoints.abandon()
         threads = (self._thread, self._guard_thread, self._sampler_thread)
         current_thread = threading.current_thread()
         if any(thread is current_thread for thread in threads):
@@ -263,6 +270,7 @@ class SharedChatSessionSupervisor:
         self._end_background_threads()
         self._finals.quiesce()
         self._recovery.quiesce()
+        self._checkpoints.quiesce()
 
     def close(self) -> None:
         """Stop the supervisor process; leave Docker-owned state intact."""

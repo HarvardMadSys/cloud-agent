@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 
 #: How often a waiting capture may be overtaken before it goes next.
 MAX_OVERTAKEN = 2
+#: How often a waiting capture that may be called off looks whether it was.
+_CALLED_OFF_POLL_S = 0.25
 
 
 class CaptureGate:
@@ -41,11 +43,17 @@ class CaptureGate:
         self._changed = threading.Condition()
 
     def acquire(
-        self, *, timeout: float | None = None, urgent: bool = False, spool_bytes: int = 0
+        self,
+        *,
+        timeout: float | None = None,
+        urgent: bool = False,
+        spool_bytes: int = 0,
+        called_off: Callable[[], bool] | None = None,
     ) -> CaptureWaiter | None:
         """Take a slot once this capture is next, or return ``None`` at the timeout.
 
-        ``spool_bytes`` is the most this capture can spool at once.
+        ``spool_bytes`` is the most this capture can spool at once. It returns ``None`` too soon
+        after ``called_off`` says that the capture is no longer wanted.
         """
         waiter = CaptureWaiter(urgent=urgent, spool_bytes=spool_bytes)
         deadline = None if timeout is None else time.monotonic() + timeout
@@ -56,6 +64,10 @@ class CaptureGate:
                     remaining = None if deadline is None else deadline - time.monotonic()
                     if remaining is not None and remaining <= 0:
                         return None
+                    if called_off is not None:
+                        if called_off():
+                            return None
+                        remaining = min(remaining or _CALLED_OFF_POLL_S, _CALLED_OFF_POLL_S)
                     self._changed.wait(remaining)
                 self._spooling.append(waiter)
                 return waiter

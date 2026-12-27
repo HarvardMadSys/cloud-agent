@@ -288,14 +288,14 @@ class _ContendedSlot(CaptureGate):
         self.urgent: list[bool] = []
 
     def acquire(
-        self, *, timeout: float | None = None, urgent: bool = False, spool_bytes: int = 0
+        self, *, timeout: float | None = None, urgent: bool = False, **options: Any
     ) -> CaptureWaiter | None:
         self.urgent.append(urgent)
-        slot = super().acquire(timeout=0, urgent=urgent, spool_bytes=spool_bytes)
+        slot = super().acquire(timeout=0, urgent=urgent, **options)
         if slot is not None:
             return slot
         self.contended.set()
-        return super().acquire(timeout=timeout, urgent=urgent, spool_bytes=spool_bytes)
+        return super().acquire(timeout=timeout, urgent=urgent, **options)
 
 
 def _service(
@@ -475,6 +475,9 @@ def test_the_capture_gate_is_a_bounded_semaphore_otherwise() -> None:
     assert slot is not None
     assert not gate.acquire(timeout=0)
     assert not gate.acquire(timeout=0.01, urgent=True)
+    began = time.monotonic()
+    assert not gate.acquire(timeout=30, called_off=lambda: time.monotonic() > began + 0.01)
+    assert time.monotonic() - began < 15
     assert gate._waiting == [], "a wait that ended leaves nothing queued"
     gate.release(slot)
     with pytest.raises(ValueError, match="released too many times"):

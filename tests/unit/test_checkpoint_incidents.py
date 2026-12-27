@@ -10,15 +10,18 @@ from tests.unit.test_killed_manager_checkpoint import _Node
 from tests.unit.test_superseded_archive_lifecycle import _idle_stop_after_files, _spec
 
 from cloud_agent_host.archive import sandbox_checkpoints
+from cloud_agent_host.archive.checkpoint_retries import CHECKPOINT_RETRY_DELAYS_S
 from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 
 if TYPE_CHECKING:
     from typing import Any
 
+    from tests.unit.test_superseded_archive_lifecycle import _Host
 
-def _stop(node: _Node) -> list[tuple[str, dict[str, Any]]]:
+
+def _stop(node: _Node, host: _Host | None = None) -> list[tuple[str, dict[str, Any]]]:
     """Stop the sandbox cleanly; what the next heartbeat says about it."""
-    host = node.manager()
+    host = host or node.manager()
     incidents = _incidents()
     host.controller._on_unarchived = incidents.observe_unarchived
     _idle_stop_after_files(host, _spec())
@@ -58,10 +61,18 @@ def test_a_checkpoint_the_disk_has_no_room_for_is_an_incident(tmp_path, monkeypa
     def full(*_args: Any, **_kwargs: Any) -> None:
         raise ArchiveNoSpace(17, free_bytes=17)
 
-    monkeypatch.setattr(sandbox_checkpoints, "_require_room", full)
-
-    assert _stop(node) == [("checkpoint_no_space", {"limit": 17})]
+    host = node.manager()
+    with monkeypatch.context() as patch:
+        patch.setattr(sandbox_checkpoints, "_require_room", full)
+        assert _stop(node, host) == [("checkpoint_no_space", {"limit": 17})]
     assert node.checkpoints() == 0
+
+    # A later try reports nothing more, and its checkpoint ends the incident.
+    incidents = _incidents()
+    host.controller._on_unarchived = incidents.observe_unarchived
+    host.now[0] += CHECKPOINT_RETRY_DELAYS_S[0]
+    host.supervisor._checkpoints.run_due()
+    assert (_reported(incidents, _spec().sandbox_id), node.checkpoints()) == ([], 1)
 
 
 def test_a_stored_checkpoint_or_one_refused_for_another_reason_is_none(tmp_path) -> None:

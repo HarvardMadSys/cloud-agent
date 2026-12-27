@@ -389,7 +389,7 @@ class _FakeDocker:
             case ["image", "history"]:
                 lines = [self.layer_bytes, *(str(len(layer)) for layer in reversed(BASE))]
             case ["image", "rm"]:
-                self.images.pop(argv[-1], None)
+                returncode = 0 if self.images.pop(argv[-1], None) else 1
             case ["image", "ls"]:
                 returncode = self.list_returncode
                 lines = [
