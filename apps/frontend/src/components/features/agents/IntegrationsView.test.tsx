@@ -48,7 +48,7 @@ vi.mock('@/lib/api/modelConnections', () => ({
 }));
 // It lists the owner's kept sign-ins too; this owner has none.
 vi.mock('@/lib/api/subscriptionLogins', () => ({
-  listKeptSignIns: () => Promise.resolve([]),
+  getSubscriptionState: () => Promise.resolve({ kept: [], snapshots: [] }),
   forgetKeptSignIn: vi.fn(),
 }));
 

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { listKeptModels, listModelConnections } from '@/lib/api/modelConnections';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import { getSubscriptionState } from '@/lib/api/subscriptionLogins';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { ModelConnectionsLink } from './ModelConnectionsLink';
@@ -22,7 +22,7 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   listKeptModels: vi.fn(),
 }));
 vi.mock('@/lib/api/subscriptionLogins', () => ({
-  listKeptSignIns: vi.fn(),
+  getSubscriptionState: vi.fn(),
   forgetKeptSignIn: vi.fn(),
 }));
 
@@ -77,7 +77,7 @@ beforeEach(() => {
     sign_in: null,
   });
   vi.mocked(listKeptModels).mockReset().mockResolvedValue([]);
-  vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([]);
+  vi.mocked(getSubscriptionState).mockReset().mockResolvedValue({ kept: [], snapshots: [] });
   window.location.hash = '';
 });
 afterEach(() => {
@@ -88,9 +88,10 @@ afterEach(() => {
 describe('the models a deployment provides, in Settings', () => {
   it('lists below them the sign-ins kept for the owner’s chats', async () => {
     providing(providedSource(['house-fast']));
-    vi.mocked(listKeptSignIns).mockResolvedValue([
-      { runtime: 'codex', agent: 'Codex', account: 'ChatGPT' },
-    ]);
+    vi.mocked(getSubscriptionState).mockResolvedValue({
+      kept: [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }],
+      snapshots: [],
+    });
     render(<ModelsSettingsView />);
 
     const kept = await screen.findByRole('region', { name: 'Your subscriptions' });

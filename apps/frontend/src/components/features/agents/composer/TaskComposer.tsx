@@ -45,7 +45,8 @@ import { DeferredSourceControlNotice } from './DeferredSourceControlNotice';
 import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
-import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
+import { ComposerModeNotices } from './SubscriptionMode';
+import { taskAccountLayout } from './taskAccountLayout';
 import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
@@ -136,7 +137,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const branchChoice = useBranchChoice(draft);
   const { branches, branch, branchOptionsRepo } = branchChoice;
   const startModel = useStartModel();
-  const modes = useComposerMode(config, draft, startModel.start);
+  const modes = useComposerMode(config, draft, startModel.start, userId);
   const { mode, runtime, setRuntime } = modes;
   const [signInTarget, setSignInTarget] = useState<PreTaskSignInTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -151,6 +152,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     modes.switchMode,
     startModel,
     openPlanSignIn,
+    modes.subscriptions,
   );
   const { draftFields, requestFields, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
@@ -338,6 +340,53 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Keep room for the coming suggestions from the first paint, so the centred column does not move.
   const reserveSuggestions = !firstVisit;
   const room = useRoomUnderBox();
+  const projectControls = (
+    <>
+      <RepositoryPicker
+        repos={selectableRepos(config)}
+        note={note}
+        value={repo}
+        onChange={chooseRepository}
+        open={repoPickerOpen}
+        onOpenChange={(next) => {
+          if (next) openRepositoryPicker(false);
+          else setRepoPickerOpen(false);
+        }}
+        onRefresh={() => void runRefresh(refreshRepositories)}
+        onConfigure={config?.github_install_url ? () => void goToGitHub('manage') : undefined}
+        onCreate={() => {
+          if (!submitting) setCreateRepositoryOpen(true);
+        }}
+        disconnected={disconnected}
+        onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
+        refreshing={refreshing}
+        createDisabled={submitting}
+        returnFocusTo={repoPickerFromTask ? taskBox : undefined}
+      />
+      {temporary ? null : (
+        <Picker
+          toolbar
+          label={t('composer.branch')}
+          value={branch}
+          options={branches}
+          onChange={(next) => branchChoice.pickBranch(repo, next)}
+          note={branchListNote(branchChoice.truncated, t)}
+        />
+      )}
+    </>
+  );
+
+  const layout = taskAccountLayout(
+    {
+      config,
+      modes,
+      model: composerModel,
+      onSignIn: openPlanSignIn,
+      onOpenModels: () => setSettingsOpen(true),
+    },
+    projectControls,
+    loading,
+  );
 
   return (
     <NewTaskFrame room={room}>
@@ -427,7 +476,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                 onSummaryChange={environmentSummary.onChange}
               />
               <div className="p-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+                <div className={layout.toolbarClass}>
                   <ComposerPlusMenu
                     toolbar
                     tooltipSide="below"
@@ -463,47 +512,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                       focusDraft={() => taskBox.current?.focus()}
                     />
                   </ComposerOptionsPanel>
-                  <RepositoryPicker
-                    repos={selectableRepos(config)}
-                    note={note}
-                    value={repo}
-                    onChange={chooseRepository}
-                    open={repoPickerOpen}
-                    onOpenChange={(next) => {
-                      if (next) openRepositoryPicker(false);
-                      else setRepoPickerOpen(false);
-                    }}
-                    onRefresh={() => void runRefresh(refreshRepositories)}
-                    onConfigure={
-                      config?.github_install_url ? () => void goToGitHub('manage') : undefined
-                    }
-                    onCreate={() => {
-                      if (!submitting) setCreateRepositoryOpen(true);
-                    }}
-                    disconnected={disconnected}
-                    onConnect={canConnect ? () => void goToGitHub('connect') : undefined}
-                    refreshing={refreshing}
-                    createDisabled={submitting}
-                    returnFocusTo={repoPickerFromTask ? taskBox : undefined}
-                  />
-                  {temporary ? null : (
-                    <Picker
-                      toolbar
-                      label={t('composer.branch')}
-                      value={branch}
-                      options={branches}
-                      onChange={(next) => branchChoice.pickBranch(repo, next)}
-                      note={branchListNote(branchChoice.truncated, t)}
+                  {layout.project}
+                  <div className={layout.modelClass}>
+                    <TaskRunSettings
+                      open={settingsOpen}
+                      onOpenChange={setSettingsOpen}
+                      config={config}
+                      modes={modes}
+                      model={composerModel}
+                      effort={{ value: effort, choice: effortChoice, connectionId }}
                     />
-                  )}
-                  <TaskRunSettings
-                    open={settingsOpen}
-                    onOpenChange={setSettingsOpen}
-                    config={config}
-                    modes={modes}
-                    model={composerModel}
-                    effort={{ value: effort, choice: effortChoice, connectionId }}
-                  />
+                  </div>
                   <RunButton
                     disabled={!canRun}
                     starting={submitting || goalCommand.busy}
@@ -511,12 +530,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                     onRun={() => void run()}
                   />
                 </div>
-                <PlanHint modes={modes} onSignIn={openPlanSignIn} />
               </div>
             </>
           )}
         </ComposerFrame.Provider>
       </div>
+
+      {layout.footer}
 
       <NewTaskStatus
         pluginsBlocked={pluginsBlocked}

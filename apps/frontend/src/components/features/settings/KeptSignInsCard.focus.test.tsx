@@ -2,14 +2,18 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { forgetKeptSignIn, listKeptSignIns, type KeptSignIn } from '@/lib/api/subscriptionLogins';
+import {
+  forgetKeptSignIn,
+  getSubscriptionState,
+  type KeptSignIn,
+} from '@/lib/api/subscriptionLogins';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { press } from '@/test/heldRequest';
 
 // A browser takes focus from a disabled button, and from one removed.
 
 vi.mock('@/lib/api/subscriptionLogins', () => ({
-  listKeptSignIns: vi.fn(),
+  getSubscriptionState: vi.fn(),
   forgetKeptSignIn: vi.fn(),
 }));
 
@@ -30,7 +34,9 @@ async function forgotten(item: KeptSignIn) {
 }
 
 beforeEach(() => {
-  vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([codex, grok, muse]);
+  vi.mocked(getSubscriptionState)
+    .mockReset()
+    .mockResolvedValue({ kept: [codex, grok, muse], snapshots: [] });
   vi.mocked(forgetKeptSignIn).mockReset().mockResolvedValue();
 });
 afterEach(cleanup);
