@@ -43,6 +43,7 @@ from cloud_agent_host.runtimes import (
 from cloud_agent_host.runtimes.codex.app_server import (
     HISTORY_SCRIPT,
     NO_ROOM_TEXT,
+    OWN_SHORTENING_FAILED_TEXT,
     SHORTENED_TEXT,
     SHORTENING_FAILED_TEXT,
     SHORTENING_STOPPED_TEXT,
@@ -125,10 +126,13 @@ def _error_answer_event(error: Any, line: str) -> HarnessEvent:
     )
 
 
-def _turn_error_event(note: _Notification, *, shortening: bool) -> HarnessEvent | None:
+def _turn_error_event(
+    note: _Notification, *, shortening: bool, by_itself: bool
+) -> HarnessEvent | None:
     """The error that fails the turn; a retried one, or a subagent's, stays raw.
 
-    For a thread that is full, and while Codex is ``shortening`` it, the turn's end says why.
+    For a thread that is full, and while the host has it shortened, the turn's end says why.
+    ``by_itself`` says that Codex was shortening it of its own accord.
     """
     if note.params.get("willRetry") is True or note.owner:
         return None
@@ -137,9 +141,10 @@ def _turn_error_event(note: _Notification, *, shortening: bool) -> HarnessEvent 
         return None
     if shortening or is_full_context(error):
         return HarnessEvent(LINE, raw_line=note.line)
+    text = (OWN_SHORTENING_FAILED_TEXT if by_itself else "") + codex_error_text(error)
     return HarnessEvent(
         ERROR,
-        cut_by_runner({"text": codex_error_text(error), "error": error}, text=2000),
+        cut_by_runner({"text": text, "error": error}, text=2000),
         raw_line=note.line,
     )
 
@@ -349,6 +354,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._shortening: _Shortening | None = None
         #: Whether the thread was shortened, or too long for it, and no model has answered since.
         self._just_shortened = False
+        #: Whether Codex is shortening the thread in the middle of a message's turn.
+        self._shortens_by_itself = False
         #: What the owner reads at the end of a turn that found the thread full.
         self._full_context: HarnessEvent | None = None
 
@@ -533,6 +540,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         require(completed, "id", str)
         if not completed or completed.get("id") != turn.protocol_turn_id:
             return False, False, False
+        self._shortens_by_itself = False
         status = str(completed.get("status") or "").lower()
         if shortening is not None:
             self._end_shortening(shortening, completed)
@@ -557,12 +565,14 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
     def _note_answered(self, value: dict[str, Any]) -> None:
         """Remember that a model has answered since the thread was last shortened."""
         params = _mapping(value.get("params"))
-        if (
-            value.get("method") in ("item/started", "item/completed")
-            and _mapping(params.get("item")).get("type") != "userMessage"
-            and not self._thread_owner(params)
-        ):
+        method = value.get("method")
+        if method not in ("item/started", "item/completed") or self._thread_owner(params):
+            return
+        kind = _mapping(params.get("item")).get("type")
+        if kind != "userMessage":
             self._just_shortened = False
+        if kind == "contextCompaction":
+            self._shortens_by_itself = method == "item/started"
 
     def _makes_room(self, error: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]) -> bool:
         """Whether Codex now shortens the thread this turn found full.
@@ -793,7 +803,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
                 return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
             case "error":
-                return _turn_error_event(note, shortening=self._shortens(turn))
+                return _turn_error_event(
+                    note, shortening=self._shortens(turn), by_itself=self._shortens_by_itself
+                )
             case "item/tool/requestUserInput":
                 self._receive_question(note, turn)
                 return None
