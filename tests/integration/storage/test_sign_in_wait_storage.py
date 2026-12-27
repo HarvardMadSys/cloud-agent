@@ -70,6 +70,19 @@ async def test_a_repeated_event_moves_nothing_again(job_store):
     assert (await _read(job_store, job))[3] == revision
 
 
+async def test_a_late_copy_of_the_wait_does_not_undo_the_sign_in(job_store):
+    """A host sends a batch again when its answer is lost, and the copy may arrive last."""
+    job, fence = await _claimed(job_store)
+    await _append(job_store, fence, _WAITING)
+    await _append(job_store, fence, _SIGNED_IN, first_seq=2)
+    signed_in = await _read(job_store, job)
+    assert signed_in[:3] == (False, False, False)
+
+    await _append(job_store, fence, _WAITING)
+
+    assert await _read(job_store, job) == signed_in
+
+
 async def test_the_owners_tabs_hear_of_it(job_store, job_pool):
     job, fence = await _claimed(job_store)
     heard = await _listen(OWNER_CHANGES_CHANNEL)

@@ -251,7 +251,7 @@
         "type": "object"
       },
       "AccountIdentity": {
-        "description": "How an account signs in. ``label`` is its email, else login name, else phone.",
+        "description": "How an account signs in. ``label`` is its email, else login name, else phone.\n\nThe session answers leave out a field with no value, so each of those has a default.",
         "properties": {
           "email": {
             "anyOf": [
@@ -343,13 +343,9 @@
           }
         },
         "required": [
-          "email",
           "email_verified",
-          "login_name",
-          "phone",
           "has_password",
           "identity_verified",
-          "user_name",
           "label"
         ],
         "title": "AccountIdentity",
@@ -32198,7 +32194,7 @@
         "type": "object"
       },
       "WaitlistEntry": {
-        "description": "An account's Agent application and review; ``version`` is its one edit version.",
+        "description": "An account's Agent application and review; ``version`` is its one edit version.\n\nThe session answers leave out a field with no value, so each of those has a default.",
         "properties": {
           "purpose": {
             "title": "Purpose",
@@ -32258,10 +32254,7 @@
         "required": [
           "status",
           "purpose",
-          "review_reason",
-          "version",
-          "submitted_at",
-          "reviewed_at"
+          "version"
         ],
         "title": "WaitlistEntry",
         "type": "object"

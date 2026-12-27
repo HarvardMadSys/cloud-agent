@@ -7,6 +7,7 @@ record: a missing delta raises its unknown counter instead of reading as zero.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from math import inf
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.cursors import encode_cursor
@@ -176,8 +177,16 @@ def build_view(
     )
 
 
-def _position(row: FileOperation | OperationsCursor) -> tuple[datetime, int]:
-    return (row.at or _EARLIEST, row.event_id)
+def _position(row: FileOperation | OperationsCursor) -> tuple[datetime, int, float]:
+    """Where an operation stands, by age; of one patch's sections the first is the newest.
+
+    A cursor that names no section stands after all of its event's.
+    """
+    if row.patch_index is None and isinstance(row, OperationsCursor):
+        section = inf
+    else:
+        section = row.patch_index or 0
+    return (row.at or _EARLIEST, row.event_id, -section)
 
 
 def build_operations_page(
@@ -188,7 +197,7 @@ def build_operations_page(
     limit: int,
     scope: str,
 ) -> FileOperationsPage:
-    """One file's operations, newest first, paged by time then event id."""
+    """One file's operations, newest first, paged by time, event id and patch section."""
     matching = [operation for operation in operations if operation.path == path]
     remaining = sorted(matching, key=_position, reverse=True)
     if cursor is not None:
@@ -198,6 +207,8 @@ def build_operations_page(
     if len(remaining) > len(page):
         last = page[-1]
         next_cursor = encode_cursor(
-            OperationsCursor(scope=scope, at=last.at, event_id=last.event_id)
+            OperationsCursor(
+                scope=scope, at=last.at, event_id=last.event_id, patch_index=last.patch_index
+            )
         )
     return FileOperationsPage(total=len(matching), operations=page, next_cursor=next_cursor)

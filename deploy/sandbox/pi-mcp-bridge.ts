@@ -12,7 +12,8 @@
  * - A relay that cannot be reached fails the run, or the agent would work around
  *   missing tools and the job would read as a success.
  *
- * It also numbers the chat's turns in pi's session: see `numberTurns`.
+ * It also numbers the chat's turns in pi's session (`numberTurns`), and keeps pi from
+ * running a tool call that the model did not finish (`refuseCutCalls`).
  */
 
 import type {
@@ -444,12 +445,95 @@ function numberTurns(pi: ExtensionAPI): void {
   });
 }
 
+/** Whether a JSON text ends inside a string, an object or a list. */
+function endsEarly(json: string): boolean {
+  let depth = 0;
+  let quoted = false;
+  for (let at = 0; at < json.length; at += 1) {
+    const character = json[at];
+    if (quoted) {
+      if (character === "\\") at += 1;
+      else if (character === '"') quoted = false;
+    } else if (character === '"') quoted = true;
+    else if (character === "{" || character === "[") depth += 1;
+    else if (character === "}" || character === "]") depth -= 1;
+  }
+  return quoted || depth > 0;
+}
+
+/**
+ * Keep pi from running a tool call that the model did not finish.
+ *
+ * An answer can end inside a call: at the model's output limit, or because the provider's
+ * stream broke off. pi 0.73.1 closes the JSON of such a call itself and runs it, so half a
+ * file replaces a whole one. pi 1.2.0 still does where the provider names a cut call a
+ * finished one.
+ *
+ * A call runs only if this saw how its arguments arrived, so a call whose events are missing
+ * is refused. The model reads the reason and can send the call again.
+ */
+function refuseCutCalls(pi: ExtensionAPI): void {
+  /** What arrived of each call of the answer under way, by its place in the answer. */
+  let arrived = new Map<number, { json: string; ended: boolean }>();
+  /** The last answer's calls, by id: whether each one is whole. */
+  let whole = new Map<string, boolean>();
+  const at = (place: number) => {
+    const call = arrived.get(place) ?? { json: "", ended: false };
+    arrived.set(place, call);
+    return call;
+  };
+  pi.on("message_start", (event) => {
+    if (event.message.role !== "assistant") return;
+    arrived = new Map();
+    whole = new Map();
+  });
+  pi.on("message_update", (event) => {
+    const change = event.assistantMessageEvent;
+    if (change.type === "toolcall_start") at(change.contentIndex);
+    else if (change.type === "toolcall_delta") at(change.contentIndex).json += change.delta;
+    else if (change.type === "toolcall_end") at(change.contentIndex).ended = true;
+  });
+  pi.on("message_end", (event) => {
+    const answer = event.message;
+    if (answer.role !== "assistant") return;
+    whole = new Map();
+    answer.content.forEach((part, place) => {
+      if (part.type !== "toolCall") return;
+      const { json, ended } = at(place);
+      // pi reports a stream that broke off as `stop`, and then without a token count.
+      const finished =
+        answer.stopReason === "toolUse" ||
+        (answer.stopReason === "stop" && answer.usage.totalTokens > 0);
+      const complete =
+        ended && answer.stopReason !== "length" && (json.trim() ? !endsEarly(json) : finished);
+      whole.set(part.id, complete && whole.get(part.id) !== false);
+    });
+  });
+  pi.on("tool_call", (event) => {
+    // A tool of pi 1.x can make calls of its own, which no answer holds.
+    if ("parentToolCallId" in event || whole.get(event.toolCallId)) return undefined;
+    return {
+      block: true,
+      reason:
+        "This call was not run: the model's answer ended before the call was complete. " +
+        "Send the call again. If it is long, split it into smaller ones.",
+    };
+  });
+}
+
 /**
  * Register every tool this job's connections offer. At load time, so a failure
  * stops the run.
  */
 export default async function bridge(pi: ExtensionAPI): Promise<void> {
   numberTurns(pi);
+  refuseCutCalls(pi);
+  // pi 0.73.1 takes no failure from what a tool returns.
+  pi.on("tool_result", (event) =>
+    (event.details as { failed?: unknown } | undefined)?.failed === true
+      ? { isError: true }
+      : undefined,
+  );
 
   const raw = process.env[MCP_SERVERS_ENV] || "{}";
   let endpoints: Record<string, string>;
@@ -488,7 +572,12 @@ export default async function bridge(pi: ExtensionAPI): Promise<void> {
           return {
             content: outcome.content,
             isError: outcome.isError,
-            details: { server: alias, tool: tool.name, unsupported: outcome.unsupported },
+            details: {
+              server: alias,
+              tool: tool.name,
+              unsupported: outcome.unsupported,
+              failed: outcome.isError,
+            },
           };
         },
       });

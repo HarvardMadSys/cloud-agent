@@ -27,6 +27,7 @@ from cloud_agent.file_activity.models import (
     OperationsCursor,
 )
 from cloud_agent.file_activity.normalize import (
+    ACTION_KIND_NAMES,
     ACTION_TOOL_NAMES,
     CodexNotification,
     _diff_deltas,
@@ -38,7 +39,10 @@ from cloud_agent.file_activity.normalize import (
     tool_operations,
 )
 from cloud_agent.file_activity.scan import scan_operations
-from cloud_agent.storage._sql.file_activity import ACTION_TOOL_NAMES as SQL_TOOL_NAMES
+from cloud_agent.storage._sql.file_activity import (
+    ACTION_KIND_NAMES as SQL_KIND_NAMES,
+    ACTION_TOOL_NAMES as SQL_TOOL_NAMES,
+)
 
 NOW = datetime(2026, 10, 31, 9, 0, tzinfo=UTC)
 
@@ -103,9 +107,25 @@ def test_a_shell_or_unknown_tool_is_never_file_activity(tool):
     assert classify(tool) == (None, "unknown")
 
 
-def test_the_sql_projection_and_the_reducer_agree_on_every_tool_name():
+@pytest.mark.parametrize(
+    ("tool", "tool_kind", "expected"),
+    [
+        ("Edit app.py", "edit", ("edit", "edit")),
+        ("Delete app.py", "delete", ("edit", "delete")),
+        # The kind decides: a command's title can be a file tool's name.
+        ("ls", "execute", (None, "unknown")),
+        ("read_file", "other", ("read", "read")),
+        ("read_file", None, ("read", "read")),
+    ],
+)
+def test_an_acp_agents_call_is_read_by_its_kind(tool, tool_kind, expected):
+    assert classify(tool, tool_kind) == expected
+
+
+def test_the_sql_projection_and_the_reducer_agree_on_every_name():
     """The SQL prefilter and the classifier must not drift apart."""
     assert set(SQL_TOOL_NAMES) == set(ACTION_TOOL_NAMES)
+    assert set(SQL_KIND_NAMES) == set(ACTION_KIND_NAMES)
 
 
 def test_a_bash_command_that_mentions_paths_produces_no_operation():
@@ -453,7 +473,7 @@ def test_codex_file_change_reads_only_its_own_notification():
                 "type": "fileChange",
                 "status": "completed",
                 "changes": [
-                    {"path": "a.py", "kind": {"type": "add"}, "diff": "+x\n+y\n"},
+                    {"path": "a.py", "kind": {"type": "add"}, "diff": "x\ny\n"},
                     {"path": "b.py", "kind": {"type": "delete"}},
                     {"path": "c.py", "kind": {"type": "update"}, "diff": "@@\n-a\n+b\n"},
                 ],
@@ -475,6 +495,24 @@ def test_codex_file_change_reads_only_its_own_notification():
     assert (by_path["/w/c.py"].added, by_path["/w/c.py"].removed) == (1, 1)
     assert by_path["/w/a.py"].kind == "write"
     assert by_path["/w/c.py"].kind == "edit"
+
+
+def test_a_codex_change_that_moves_a_file_names_both_paths():
+    item = {
+        "id": "fc1",
+        "type": "fileChange",
+        "status": "completed",
+        "changes": [
+            {
+                "path": "/w/a.py",
+                "kind": {"type": "update", "move_path": "/w/b.py"},
+                "diff": "@@ -1 +1 @@\n-x\n+y\n\n\nMoved to: /w/b.py",
+            }
+        ],
+    }
+    [moved] = scan_operations([_announced(1, "item/completed", item, projected=True)])
+    assert (moved.action, moved.path, moved.renamed_to) == ("rename", "/w/a.py", "/w/b.py")
+    assert (moved.added, moved.removed) == (1, 1)
 
 
 def test_codex_shell_command_text_is_not_scanned_for_paths():
@@ -672,6 +710,31 @@ def test_operations_page_continues_without_repeating():
     assert ids == [4, 3, 2, 1, 0]
 
 
+def test_operations_page_continues_within_one_patch():
+    """A patch may change one file in several sections, which share their event and time."""
+    section = op("/w/a.py", "edit", event=2)
+    operations = [
+        op("/w/a.py", "read", event=1),
+        *(section.model_copy(update={"patch_index": index}) for index in (1, 2, 3)),
+    ]
+    seen: list[tuple[int, int | None]] = []
+    cursor = None
+    for _ in operations:
+        page = build_operations_page(
+            path="/w/a.py", operations=operations, cursor=cursor, limit=1, scope="s"
+        )
+        seen += [(operation.event_id, operation.patch_index) for operation in page.operations]
+        cursor = decode_cursor(page.next_cursor, OperationsCursor, "s")
+    assert seen == [(2, 1), (2, 2), (2, 3), (1, None)]
+    assert cursor is None
+
+    without_a_section = OperationsCursor(scope="s", at=NOW, event_id=2)
+    rest = build_operations_page(
+        path="/w/a.py", operations=operations, cursor=without_a_section, limit=10, scope="s"
+    )
+    assert [operation.event_id for operation in rest.operations] == [1]
+
+
 def test_coverage_reports_its_events_and_cap():
     view = build_view(
         operations=[op("/w/a.py")],
@@ -738,7 +801,7 @@ def test_a_duplicated_completed_codex_item_counts_once():
         "id": "fc-2",
         "type": "fileChange",
         "status": "completed",
-        "changes": [{"path": "b.py", "kind": {"type": "add"}, "diff": "+x\n+y\n"}],
+        "changes": [{"path": "b.py", "kind": {"type": "add"}, "diff": "x\ny\n"}],
     }
     rows = [_codex_row(1, 1, "item/completed", item), _codex_row(2, 2, "item/completed", item)]
     operations = scan_operations(rows)
@@ -1135,10 +1198,10 @@ def _reduction_digest(reduced: dict[str, Any]) -> str:
 
 #: SHA-256 of each corpus's reduction.
 _RECORDED_REDUCTIONS: dict[int, str] = {
-    0: "c778e5c38a347b6539595aca82bd9d0b6c258cd77da83e69963645a512742354",
-    1: "b4a1fb8dcb93e3ee1724f9d3ac241a4170261b30f4eff5be96a7a091db9061b0",
-    2: "d331e684b5ddd61385f0c74b6babda16620d6d23a6d5744a1d0267d7bdbd3a48",
-    3: "d2b97bd74cc161005196775782530fa528b7330e058efc6a77683993f4aa0693",
+    0: "ca34ba3be58524c056d90e8152c7f84bcca694a5b9ecc43d3a0e49125b34bf5b",
+    1: "7f3dae549f25ac90e824952e757cec25cadbcb74b31f5d368edc0680f0bc4407",
+    2: "1ecf6e7206380ab99af5ed584f90bdc4a12b8ae968f2f73655c515537f7a94f4",
+    3: "ee921863b2bca01d190ba7fd2dd74cb8fb367ee4f54b6829213c031d84d72472",
 }
 
 

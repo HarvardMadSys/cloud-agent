@@ -761,7 +761,7 @@ class SandboxManagerClient:
                     member_activation_generations=member_activation_generations,
                 )
             ),
-            # A clean stop archives before it answers: Docker's export and bounded S3 retries.
+            # A stop that finds an archive still owed uploads it before it answers.
             timeout=1800.0,
         )
 

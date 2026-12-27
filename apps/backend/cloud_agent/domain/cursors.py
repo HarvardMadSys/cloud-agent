@@ -51,7 +51,7 @@ def encode_cursor(cursor: BaseModel) -> str:
 def refuse_unstorable_values(cursor: BaseModel) -> None:
     """Raise ``ValueError`` for a value no query can take.
 
-    That is a time UTC cannot hold, a number past a ``bigint``, or text with NUL.
+    That is a time without a zone or one UTC cannot hold, a number past a ``bigint``, or text with NUL.
     """
     for _, value in cursor:
         if isinstance(value, int) and not BIGINT_MIN <= value <= BIGINT_MAX:
@@ -59,6 +59,8 @@ def refuse_unstorable_values(cursor: BaseModel) -> None:
         if isinstance(value, str) and "\x00" in value:
             raise ValueError("Invalid cursor text.")
         if isinstance(value, datetime):
+            if value.tzinfo is None:
+                raise ValueError("Invalid cursor time.")
             try:
                 value.astimezone(UTC)
             except OverflowError:

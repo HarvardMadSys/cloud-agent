@@ -439,7 +439,9 @@ class PostgresGoalRepository(GoalRepository):
             for row in withdrawn:
                 if row["goal_state"] != "active" or row["goal_id"] is None:
                     continue
-                # Only the round was stale: the goal still needs a decision.
+                # Only the round was stale: the goal still needs a decision. One, though: the
+                # write that made the round stale asked too, and would get a round of its own.
+                await void_goal_wakeups(conn, str(row["thread_id"]), "asked again for the goal")
                 await insert_goal_wakeup(
                     conn,
                     thread_id=str(row["thread_id"]),

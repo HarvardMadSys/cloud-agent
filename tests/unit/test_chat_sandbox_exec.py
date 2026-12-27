@@ -30,7 +30,7 @@ from cloud_agent_host.container.chat_sandbox import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.chat_sandbox_inspect import INSPECT_BATCH
-from cloud_agent_host.container.chat_sandbox_models import CHAT_PROBE_LABEL
+from cloud_agent_host.container.chat_sandbox_models import CHAT_PROBE_LABEL, SandboxNotRunning
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 
 _NAMESPACE = "this-stack"
@@ -237,8 +237,8 @@ def test_exec_is_bound_to_the_inspected_container_and_workspace(monkeypatch):
 @pytest.mark.parametrize(
     ("change", "error", "message"),
     [
-        ("stopped", SandboxError, "must be started before exec"),
-        ("removed", SandboxError, "chat sandbox is missing"),
+        ("stopped", SandboxNotRunning, "must be started before exec"),
+        ("removed", SandboxNotRunning, "chat sandbox is missing"),
         ("replaced", RetainedChatLost, "identity changed"),
     ],
 )

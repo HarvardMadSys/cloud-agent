@@ -13,6 +13,8 @@ import contextlib
 import json
 import os
 import subprocess
+import threading
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -33,7 +35,6 @@ from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
 
 if TYPE_CHECKING:
-    import threading
     from collections.abc import Callable, Collection, Iterator, Mapping
     from typing import IO
 
@@ -61,6 +62,9 @@ HELPER_VERSION_LABEL_PREFIX = "org.freeinference.helper."
 #: Where ``deploy/sandbox/install-runtimes.sh`` puts every version. Every CLI resolves its binary
 #: through ``PATH``, so selecting a version is a PATH prepend and nothing more.
 RUNTIME_BIN_ROOT = "/opt/runtimes"
+#: How long a failed read of the sandbox image stands before the image is read again. A read can
+#: wait 30 s for Docker.
+IMAGE_INSPECT_RETRY_S = 10.0
 
 #: How a version stamp reads the versions downloaded since the image was built: ``"recent"``, the
 #: menu last read, seldom waiting for Docker; ``"fresh"``, Docker read now; ``"skip"``, only the
@@ -78,6 +82,17 @@ SANDBOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 def runtime_bin_dir(runtime_id: str, version: str) -> str:
     """Where this runtime's ``version`` keeps its binaries inside the image."""
     return f"{RUNTIME_BIN_ROOT}/{runtime_id}/{version}/bin"
+
+
+def _log_failed_inspect(image: str, detail: str) -> None:
+    logger.warning(
+        "agent_sandbox_image_inspect_failed",
+        extra={
+            "event": "agent_sandbox_image_inspect_failed",
+            "image": image,
+            "detail": detail[:300],
+        },
+    )
 
 
 def _labelled(labels: dict[str, Any], prefix: str, suffix: str) -> dict[str, str]:
@@ -271,7 +286,9 @@ class SandboxBackend(ABC):
         """Return trusted, owner-visible metadata for this execution backend."""
         return {"sandbox_backend": self.name}
 
-    def version_stamp(self, *, downloads: DownloadsRead = "recent") -> dict[str, Any]:
+    def version_stamp(
+        self, *, downloads: DownloadsRead = "recent", inspect: bool = True
+    ) -> dict[str, Any]:
         """What actually runs here, for the host heartbeat to report."""
         return {}
 
@@ -468,6 +485,10 @@ class ContainerBackend(SandboxBackend):
         self.gid = gid
         # The image is pinned for this backend's lifetime, so one inspect answers every heartbeat.
         self._version_stamp: dict[str, Any] | None = None
+        # When an inspect that failed may be made again, by the monotonic clock.
+        self._stamp_retry_at = 0.0
+        # One inspect at a time: who asks meanwhile waits for its answer.
+        self._stamp_lock = threading.Lock()
         # Versions downloaded since the image was built, which change while the process runs.
         self.downloaded_versions = DownloadedVersions(docker_binary, sandbox_namespace)
         # What the last stamp too long to report left off, per runtime.
@@ -488,16 +509,21 @@ class ContainerBackend(SandboxBackend):
             metadata["sandbox_runtime"] = self.runtime
         return metadata
 
-    def version_stamp(self, *, downloads: DownloadsRead = "recent") -> dict[str, Any]:
+    def version_stamp(
+        self, *, downloads: DownloadsRead = "recent", inspect: bool = True
+    ) -> dict[str, Any]:
         """Report runtime, image, CLI versions and the preflight kernel probe.
 
         ``sandbox_runtime`` is always present: ``""`` attests runc on the shared kernel, where
         absent would read as "not reported". Digest and versions degrade to empty when the inspect
-        fails, so liveness reporting never depends on the local image store.
+        fails, so liveness reporting never depends on the local image store. The inspect is then
+        made again after some seconds. Without ``inspect`` it is left to another caller: an image
+        nobody has read yet is reported as a failed read.
         """
-        if self._version_stamp is None:
-            self._version_stamp = self._collect_version_stamp()
-        stamp = {**self._version_stamp, **self._kernel_probe}
+        image = self._image_stamp() if inspect else self._version_stamp
+        if image is None or not (inspect or image["sandbox_image_digest"]):
+            return {**self._unread_stamp(), **self._kernel_probe}
+        stamp = {**image, **self._kernel_probe}
         own = stamp.get("runtime_versions_available") or {}
         menus = {runtime: list(versions) for runtime, versions in own.items()}
         downloaded = (
@@ -556,19 +582,34 @@ class ContainerBackend(SandboxBackend):
 
     def image_menu(self) -> dict[str, list[str]]:
         """The versions the image itself holds, default first, without the downloaded ones."""
-        if self._version_stamp is None:
-            self._version_stamp = self._collect_version_stamp()
-        menus = self._version_stamp.get("runtime_versions_available") or {}
+        menus = self._image_stamp().get("runtime_versions_available") or {}
         return {runtime: list(versions) for runtime, versions in menus.items()}
 
-    def _collect_version_stamp(self) -> dict[str, Any]:
-        stamp: dict[str, Any] = {
+    def _image_stamp(self) -> dict[str, Any]:
+        """What the image says of itself: kept once read, and a failed read for some seconds."""
+        with self._stamp_lock:
+            held = self._version_stamp
+            if held is not None and (
+                held["sandbox_image_digest"] or time.monotonic() < self._stamp_retry_at
+            ):
+                return held
+            stamp = self._collect_version_stamp()
+            if not stamp["sandbox_image_digest"]:
+                self._stamp_retry_at = time.monotonic() + IMAGE_INSPECT_RETRY_S
+            self._version_stamp = stamp
+            return stamp
+
+    def _unread_stamp(self) -> dict[str, Any]:
+        return {
             "sandbox_runtime": self.runtime or "",
             "sandbox_image_digest": "",
             "runtime_versions": {},
             "runtime_versions_available": {},
             "helper_versions": {},
         }
+
+    def _collect_version_stamp(self) -> dict[str, Any]:
+        stamp = self._unread_stamp()
         try:
             proc = subprocess.run(
                 [self.docker_binary, "image", "inspect", self.image, "--format", "{{json .}}"],
@@ -577,13 +618,16 @@ class ContainerBackend(SandboxBackend):
                 timeout=30,
                 check=False,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _log_failed_inspect(self.image, str(exc))
             return stamp
         if proc.returncode != 0:
+            _log_failed_inspect(self.image, proc.stderr.strip())
             return stamp
         try:
             info = json.loads(proc.stdout.strip() or "{}")
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            _log_failed_inspect(self.image, str(exc))
             return stamp
         if not isinstance(info, dict):
             return stamp

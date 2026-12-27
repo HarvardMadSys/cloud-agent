@@ -73,6 +73,12 @@ MAX_EXCHANGE_BYTES = 256 * 1024
 #: The longest that ending one session may take.
 SESSION_CLOSE_TIMEOUT_S = 2.0
 
+#: What a server answers to a request in a session it does not know: 404 by the specification, 400
+#: by older servers.
+_UNKNOWN_SESSION = frozenset({400, 404})
+#: The caller, the size of the request and its rate: nothing of these is about the session.
+_REFUSED_REQUEST = frozenset({401, 403, 413, 429})
+
 #: A server offering only the 2024-11-05 HTTP+SSE transport answers a POST with 405 or 404.
 NOT_STREAMABLE_HTTP = (
     "this address does not accept MCP requests over Streamable HTTP (it answered "
@@ -169,6 +175,16 @@ class TransportError(RuntimeError):
         self.kind = kind
         self.status = status
         self.payload = payload
+
+    @property
+    def ends_session(self) -> bool:
+        """Whether the exchange broke, or the server does not know the session any more."""
+        return self.status is None or self.status in _UNKNOWN_SESSION
+
+    @property
+    def leaves_session(self) -> bool:
+        """Whether the server's answer says nothing against the session."""
+        return self.status in _REFUSED_REQUEST
 
     def modern_error(self) -> JsonRpcError | None:
         """The MCP-reserved error in this reply's body, if there is one."""

@@ -155,6 +155,12 @@ class DeltaBatcher:
             rows.extend(self.flush())
         return rows
 
+    def overdue(self) -> list[HarnessEvent]:
+        """Report what is gathered if its time has come, though no line followed it."""
+        if self._first is None or self._clock() - self._reported_at[self._key] < self.INTERVAL_S:
+            return []
+        return self.flush()
+
     def flush(self) -> list[HarnessEvent]:
         """Report whatever is gathered, as one row."""
         first = self._first

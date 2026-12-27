@@ -391,11 +391,13 @@ class EphemeralSignInManager:
             raise
 
     def get(self, session_id: str) -> _TerminalSession:
-        """Return one live or recently exited sign-in terminal session."""
-        self.reap()
+        """Return one live or recently exited sign-in terminal session.
+
+        Removing the container of an expired one is the reaper's: it can wait for Docker.
+        """
         with self._lock:
             entry = self._sessions.get(session_id)
-        if entry is None:
+        if entry is None or time.monotonic() - entry.created_at >= self._ttl_s:
             raise HTTPException(status_code=404, detail="Sign-in session not found.")
         return entry.terminal
 

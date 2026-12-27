@@ -203,22 +203,30 @@ async def fail_unrunnable_follow_ups(
     conn: Any,
     *,
     thread_id: str,
-    detail: str = "not run because an earlier turn lost the retained sandbox context",
+    cause: str = "an earlier turn lost the retained sandbox context",
 ) -> None:
     """Fail a chat's queued turns once its context is LOST: no claim ever takes them.
 
-    Every LOST transition calls this in the transaction that fences the
-    sandbox row.
+    ``cause`` completes a sentence: what lost the context. The chat's active goal
+    pauses with it, because a round that failed in the queue asks for no other
+    and the goal would stay active with nothing to run. Every LOST transition
+    calls this in the transaction that fences the sandbox row, holding the
+    conversation's lock.
     """
-    await conn.execute(
+    failed = await conn.fetch(
         """
             UPDATE agent_jobs
             SET state = 'failed', detail = $2, updated_at = NOW()
             WHERE thread_id = $1 AND state = 'queued'
+            RETURNING id
             """,
         thread_id,
-        detail[:2000],
+        f"not run because {cause}",
     )
+    if failed:
+        await conn.execute(
+            PAUSE_GOALS_SQL, [thread_id], "context_lost", f"no round can run because {cause}"
+        )
 
 
 #: Take the conversation's row before any of its jobs'. The order is **attempt

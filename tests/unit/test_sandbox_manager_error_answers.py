@@ -240,7 +240,7 @@ ROUTES = (
         "POST",
         f"{_MEMBER}/stop-idle",
         {"generation": 3, "activation_generation": 4},
-        "stop_if_idle",
+        "stop_in_turn",
         _SANDBOX_VALUE,
     ),
     # Fork makes two calls, and either can fail.
