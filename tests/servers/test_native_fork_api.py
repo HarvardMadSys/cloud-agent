@@ -131,10 +131,12 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
 
     class SandboxManager(_RegisteringManager):
         def __init__(self) -> None:
-            self.native_turns: list[int] = []
+            self.native_turns: list[tuple[int, int]] = []
 
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
-            self.native_turns.append(kwargs["source_native_turn_no"])
+            self.native_turns.append(
+                (kwargs["source_native_turn_no"], kwargs["latest_native_turn_no"])
+            )
             return {
                 "operation_id": kwargs["operation_id"],
                 "sandbox_id": kwargs["identity"]["sandbox_id"],
@@ -194,7 +196,7 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
     forked = store.jobs[response.json()["id"]]
     assert forked["turn_no"] == 1
     assert forked["fork_source_job_id"] == first_id
-    assert sandbox_manager.native_turns == [1]
+    assert sandbox_manager.native_turns == [(1, 2)]
     assert second["thread_id"] == first["thread_id"]
 
 

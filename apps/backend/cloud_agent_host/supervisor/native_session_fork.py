@@ -60,7 +60,7 @@ class NativeSessionForkResult:
 
 
 NativeForker = Callable[
-    [ChatSandboxSpec, ResidentTransport[DialectRuntime], str, ResidentLaunch, int],
+    [ChatSandboxSpec, ResidentTransport[DialectRuntime], str, ResidentLaunch, int, int | None],
     str,
 ]
 
@@ -97,10 +97,12 @@ class ForkService:
         source_launch: ResidentLaunch,
         target_launch: ResidentLaunch,
         start_seq: int | None = None,
+        latest_native_turn_no: int | None = None,
     ) -> NativeSessionForkResult:
         """Fork immediately, then prove the child live before returning.
 
-        ``start_seq`` is the fence the control plane took for the Fork.
+        ``start_seq`` is the fence the control plane took for the Fork, and
+        ``latest_native_turn_no`` the source's highest number, if it sent it.
         """
         with self._state.lock:
             group, source = self._state.member(source_thread_id)
@@ -128,6 +130,7 @@ class ForkService:
                         operation_id=operation_id,
                         source_native_session_id=source_native_session_id,
                         source_native_turn_no=source_native_turn_no,
+                        latest_native_turn_no=latest_native_turn_no,
                         target_thread_id=target_thread_id,
                         target_slot_id=target_slot_id,
                         source_launch=source_launch,
@@ -206,6 +209,7 @@ class ForkService:
         operation_id: str,
         source_native_session_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None,
         target_thread_id: str,
         target_slot_id: int,
         source_launch: ResidentLaunch,
@@ -286,6 +290,7 @@ class ForkService:
             operation_id,
             replace(target_launch, native_session_id=None),
             source_native_turn_no,
+            latest_native_turn_no,
         )
         # Some HTTP-backed CLIs persist the child, then close the server that
         # handled the fork request; the source must stay resident too.

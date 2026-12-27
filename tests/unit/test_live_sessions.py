@@ -14,7 +14,7 @@ from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess, pi_answer
 
-from cloud_agent_host.driver_errors import ForkPointTooFar
+from cloud_agent_host.driver_errors import ForkPointTooFar, ForkPointUnknown
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     TURN_FAILED,
@@ -1576,6 +1576,7 @@ def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime
             source_session_id="ses-a",
             operation_id="op",
             source_native_turn_no=1,
+            latest_native_turn_no=2,
         )
         == "ses-child"
     )
@@ -1583,7 +1584,21 @@ def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime
     argv, env = spawned[0]
     assert argv == ["http-agent-live-bridge", runtime_name]
     assert env["AGENT_LIVE_WORKDIR"] == "/w"
-    assert json.loads(process.sent[-1])["source_native_turn_no"] == 1
+    sent = json.loads(process.sent[-1])
+    assert (sent["source_native_turn_no"], sent["latest_native_turn_no"]) == (1, 2)
+
+    process.feed = _turn_lines(
+        {
+            "bridge": "command_error",
+            "id": "fork-again-3",
+            "detail": "native history holds 1 prompts for 2 turns",
+            "fork_point_unknown": True,
+        }
+    )
+    with pytest.raises(ForkPointUnknown, match="does not match the chat"):
+        session.fork_native(
+            source_session_id="ses-a", operation_id="again", source_native_turn_no=1
+        )
 
 
 def test_codex_previews_its_answer_in_batches_under_the_item_id(tmp_path):

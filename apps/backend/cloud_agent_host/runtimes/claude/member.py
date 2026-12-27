@@ -113,6 +113,7 @@ class ClaudeMember(MemberLaunch):
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None,
         baseline: set[str] | None,
     ) -> str:
         # Claude's result can precede the asynchronous transcript write: EOF and reap the

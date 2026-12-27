@@ -406,9 +406,10 @@ class OpenCode(Server):
             ends = (prompt[:20], prompt[-20:])
             assert any(t.startswith(ends[0]) and t.endswith(ends[1]) for t in texts), case
         self.check_view(self.history, case)
-        assert BRIDGE["fork_payload"](self.history, len(self.sent)) == {}, case
+        turns = len(self.sent)
+        assert BRIDGE["fork_payload"](self.history, turns, turns) == {}, case
         with pytest.raises(BRIDGE["BridgeError"]):
-            BRIDGE["fork_payload"](self.history, len(self.sent) + 1)
+            BRIDGE["fork_payload"](self.history, turns + 1)
 
 
 def _seen(history: list[dict[str, Any]], begins: str) -> int:

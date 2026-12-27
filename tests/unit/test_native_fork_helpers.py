@@ -80,6 +80,24 @@ def test_opencode_and_kilo_ignore_compaction_and_synthetic_continuations() -> No
     assert payload(messages, 2) == {}
 
 
+def test_opencode_and_kilo_fork_no_history_with_another_count_of_prompts() -> None:
+    """A turn whose prompt the server lost still took a number. A Fork was cut one turn off."""
+    script = _script("deploy/sandbox/http-agent-live-bridge")
+    payload, unknown = script["fork_payload"], script["ForkPointUnknown"]
+    messages = [
+        {"info": {"id": f"user-{n}", "role": "user"}, "parts": [{"type": "text", "text": "go"}]}
+        for n in (1, 2)
+    ]
+
+    assert payload(messages, 1, 2) == payload(messages, 1, None) == {"messageID": "user-2"}
+    assert payload(messages, 2, 2) == {}
+    # One prompt is missing, nothing says which: only the whole history is known to fit.
+    assert payload(messages, 3, 3) == {}
+    for source, latest, held in ((1, 3, messages), (2, 3, messages), (1, 1, messages), (1, 1, [])):
+        with pytest.raises(unknown, match=f"holds {len(held)} prompts for {latest} turns"):
+            payload(held, source, latest)
+
+
 @pytest.mark.parametrize("overflow", [True, False], ids=["refused", "kilo-preflight"])
 def test_opencode_and_kilo_do_not_count_the_prompt_written_again_after_a_compaction(
     overflow: bool,

@@ -41,7 +41,8 @@ class _Process:
 
 def _message(role, age_ms=0):
     created = time.time() * 1000 + age_ms
-    return {"info": {"role": role, "time": {"created": created}}, "parts": []}
+    info = {"role": role, "time": {"created": created}}
+    return {"info": info, "parts": [{"type": "text", "text": "go"}]}
 
 
 class Server:
@@ -54,6 +55,7 @@ class Server:
         code = namespace["Bridge"].__init__.__globals__
         for name, value in zip(("RUN_START_LIMIT_S", "STOP_SETTLE_LIMIT_S"), limits, strict=True):
             monkeypatch.setitem(code, name, value)
+        monkeypatch.setitem(code, "PROMPT_STORE_LIMIT_S", 0.3)
         monkeypatch.setitem(code, "ABORT_GRACE_S", 0.1)
         self.runtime, self.start_s, self.answer_s = runtime, start_s, answer_s
         self.lock, self.run, self.aborts = threading.Lock(), None, 0
@@ -292,6 +294,31 @@ def test_a_prompt_does_not_run_after_its_turn_was_lost_with_the_event_stream(
     server.prompt()
     server.bridge._event_stream_lost("timed out")
     _is_given_up(server, "failed", lost=runtime == "kilo")
+
+
+@RUNTIMES
+@pytest.mark.parametrize("stored", [True, False])
+def test_a_prompt_is_stored_once_it_has_its_parts(stored, runtime, monkeypatch):
+    """The server writes a message before its parts, and may end in between.
+
+    A Fork counts no message without parts, so a number for one moved every later turn's.
+    """
+    server = Server(runtime, monkeypatch, start_s=None)
+    prompt = _message("user", 1000)
+    parts, prompt["parts"] = prompt["parts"], []
+    reads = []
+
+    def read(path):
+        reads.append(path)
+        if stored and len(reads) == 3:
+            prompt["parts"] = parts
+        return [prompt]
+
+    server.bridge._get_bounded = read
+    server.prompt()
+    server.bridge._event_stream_lost("timed out")
+    _is_given_up(server, "failed", lost=not stored)
+    assert not stored or len(reads) == 3
 
 
 @pytest.mark.parametrize("answer", [None, {}, [{}], [{"info": {"role": "user"}}], OSError("cut")])

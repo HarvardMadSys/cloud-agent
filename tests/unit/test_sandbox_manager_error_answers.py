@@ -25,6 +25,7 @@ from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.driver_errors import (
     AgentChoiceRefused,
     ForkPointTooFar,
+    ForkPointUnknown,
     NativeSessionGone,
 )
 from cloud_agent_host.drivers import DriverError
@@ -530,11 +531,18 @@ def test_a_session_its_agent_no_longer_has_is_answered_as_a_lost_chat():
 
 
 @pytest.mark.asyncio
-async def test_a_fork_tells_the_owner_that_its_message_is_too_far_into_the_chat(monkeypatch):
-    response = await _answer(monkeypatch, _FORK_ROUTE, ForkPointTooFar())
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (ForkPointTooFar, "This chat is too long to fork at this message."),
+        (ForkPointUnknown, "This chat cannot be forked at this message, because"),
+    ],
+)
+async def test_a_fork_tells_the_owner_why_its_message_is_not_found(monkeypatch, failure, said):
+    response = await _answer(monkeypatch, _FORK_ROUTE, failure())
 
     assert response.status_code == 503
-    assert response.json()["detail"].startswith("This chat is too long to fork at this message.")
+    assert response.json()["detail"].startswith(said)
 
 
 @pytest.mark.asyncio
