@@ -872,6 +872,62 @@ async def test_attempt_expiry_during_sandbox_manager_io_leaves_recovery_the_rece
     assert "target turn ended" in message["last_error"]
 
 
+@pytest.mark.parametrize(
+    ("turn", "message", "joins"),
+    [
+        ([], ["notes"], False),
+        (["notes"], [], False),
+        (["notes"], ["notes", "style"], False),
+        (["notes", "style"], ["style", "notes"], True),
+        (["notes"], None, True),
+    ],
+    ids=["chosen", "dropped", "added", "same", "not-named"],
+)
+async def test_a_message_never_steers_into_a_turn_without_its_skills(
+    api, monkeypatch, turn, message, joins
+):
+    """The turn got its skills with its prompt, so others would be dropped without a word."""
+    await _steerable(api)
+    sandbox_manager = _SandboxManager()
+    _route_input_to(monkeypatch, sandbox_manager)
+    skills = {
+        name: (
+            await api.store.skills.create_skill(
+                user_id=_OWNER,
+                values={
+                    "name": name,
+                    "description": name,
+                    "instructions": f"Use {name}.",
+                    "source": "created",
+                },
+            )
+        )["id"]
+        for name in ("notes", "style")
+    }
+    job = await api.create(skill_ids=[skills[name] for name in turn])
+    running = await api.start(job)
+    chosen = {} if message is None else {"skill_ids": [skills[name] for name in message]}
+    waiting = (await api.send(job["thread_id"], "and this", **chosen)).json()["pending"]
+
+    sent = await _send_now(api, job["thread_id"], waiting)
+
+    if joins:
+        assert sent.status_code == 200, sent.text
+        assert len(sandbox_manager.calls) == 1
+        return
+    assert sent.status_code == 409, sent.text
+    assert sent.json()["detail"]["error"]["type"] == "send_now_skill_mismatch"
+    assert sandbox_manager.calls == []
+    # It runs next, as a turn of its own with the skills it chose.
+    await api.finish(running)
+    following = (await api.turns(job["thread_id"]))[-1]
+    assert following["task_prompt"] == "and this"
+    snapshots = await api.pool.fetchval(
+        "SELECT skills::text FROM agent_jobs WHERE id = $1", following["id"]
+    )
+    assert {skill["name"] for skill in json.loads(snapshots)} == set(message)
+
+
 async def test_send_now_refuses_what_it_cannot_do_and_leaves_the_message_as_it_was(
     api, monkeypatch
 ):

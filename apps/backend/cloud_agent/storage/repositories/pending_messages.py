@@ -27,6 +27,7 @@ from cloud_agent.domain.conversation_refusals import (
     SendNowHasAttachments,
     SendNowModelMismatch,
     SendNowNotRunning,
+    SendNowSkillMismatch,
     SessionArchived,
     TurnAlreadyWaiting,
 )
@@ -216,6 +217,14 @@ def _steerable_into(message: Any, live: Any) -> bool:
     return message["model"] == live["model"] and (message["model_connection_id"] or None) == (
         live["model_connection_id"] or None
     )
+
+
+def _same_skills(message: Any, live: Any) -> bool:
+    """Whether ``message`` names no skills of its own, or those ``live`` runs with."""
+    chosen = load_json(message["skill_ids"])
+    if chosen is None:
+        return True
+    return set(chosen) == {skill["id"] for skill in load_json(live["skills"]) or []}
 
 
 async def _submit_idle_only(
@@ -760,7 +769,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 raise SessionArchived
             live = await conn.fetchrow(
                 "SELECT id, state, cancel_requested, current_attempt_id, model, "
-                "model_connection_id FROM agent_jobs "
+                "model_connection_id, skills FROM agent_jobs "
                 f"WHERE thread_id = $1 AND {LIVE_TURN_SQL} ORDER BY turn_no DESC LIMIT 1",
                 thread_id,
             )
@@ -773,6 +782,9 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             if not _steerable_into(locked, live):
                 # Billed where its owner did not choose, so it waits for its own turn.
                 raise SendNowModelMismatch
+            if not _same_skills(locked, live):
+                # The turn got its skills with its prompt, so these would be dropped.
+                raise SendNowSkillMismatch
             await conn.execute(
                 """
                 UPDATE agent_pending_messages

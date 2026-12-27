@@ -11,6 +11,7 @@ import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
 import { useAddedFade } from '../conversation/useArrivals';
 import { isComposerSubmit } from './composerKeys';
+import { sameSkills } from './messageChoices';
 import { sameChoice, turnChoice } from './modelSource';
 import { QueueTrayMotion } from './queueTrayMotion';
 import type { PendingQueue } from './usePendingMessages';
@@ -68,15 +69,20 @@ function sendNowRefusal(code: string, error: string, t: Translate): string {
   if (code === 'mid_turn_input_unsupported') return t('queue.sendNowRefused.unsupported');
   if (code === 'send_now_has_attachments') return t('queue.sendNowFiles');
   if (code === 'send_now_model_mismatch') return t('modelSource.sendNowMismatch');
+  if (code === 'send_now_skill_mismatch') return t('queue.sendNowSkills');
   if (code === 'revision_conflict') return t('queue.conflict');
   return error;
 }
 
+/** What a waiting message's own choices are compared with. */
+interface LiveTurn {
+  model: string;
+  modelConnectionId?: string | null;
+  skillIds?: readonly number[];
+}
+
 /** Whether ``message`` named a model or source other than the live turn's. */
-function choosesOtherModel(
-  message: PendingMessageApi,
-  liveTurn: { model: string; modelConnectionId?: string | null } | undefined,
-): boolean {
+function choosesOtherModel(message: PendingMessageApi, liveTurn: LiveTurn | undefined): boolean {
   if (!message.model || !liveTurn) return false;
   return !sameChoice(turnChoice(liveTurn), {
     model: message.model,
@@ -84,15 +90,23 @@ function choosesOtherModel(
   });
 }
 
-function sendNowTitle(
+/** Whether ``message`` named other skills than the live turn's, which got its own at its start. */
+function choosesOtherSkills(message: PendingMessageApi, liveTurn: LiveTurn | undefined): boolean {
+  if (!message.skill_ids || !liveTurn?.skillIds) return false;
+  return !sameSkills(message.skill_ids, liveTurn.skillIds);
+}
+
+/** Why ``message`` starts a run of its own instead of joining the live one. */
+function ownRunReason(
   message: PendingMessageApi,
   files: unknown,
-  liveTurn: { model: string; modelConnectionId?: string | null } | undefined,
+  liveTurn: LiveTurn | undefined,
   t: Translate,
-): string {
+): string | null {
   if (files) return t('queue.sendNowFiles');
   if (choosesOtherModel(message, liveTurn)) return t('modelSource.sendNowMismatch');
-  return t('queue.sendNow');
+  if (choosesOtherSkills(message, liveTurn)) return t('queue.sendNowSkills');
+  return null;
 }
 
 /** Whether the list is shut: as the reader last chose, else shut on a compact card. */
@@ -225,10 +239,11 @@ export function PendingMessageQueue({
   /** The conversation cannot take changes (archived, context lost). */
   disabled?: boolean;
   /**
-   * The running turn's model and source. A message that chose another cannot be sent into it: it
-   * would be answered and billed where the owner did not choose. The server refuses it too.
+   * The running turn's model, source and skills. A message that chose others cannot be sent into
+   * it: it would be answered and billed where the owner did not choose, or without its skills. The
+   * server refuses it too.
    */
-  liveTurn?: { model: string; modelConnectionId?: string | null };
+  liveTurn?: LiveTurn;
   /** One line, the count and any pause, until the reader opens the list. */
   compact?: boolean;
 }) {
@@ -594,14 +609,13 @@ export function PendingMessageQueue({
                     <ActionButton
                       action="send-now"
                       label={t('queue.sendNowLabel')}
-                      title={sendNowTitle(message, files, liveTurn, t)}
+                      title={ownRunReason(message, files, liveTurn, t) ?? t('queue.sendNow')}
                       word={t('queue.sendNow')}
                       busy={busy}
                       disabled={
                         locked ||
                         message.state !== 'queued' ||
-                        Boolean(files) ||
-                        choosesOtherModel(message, liveTurn)
+                        ownRunReason(message, files, liveTurn, t) !== null
                       }
                       onClick={() => void sendNow(message)}
                     />
