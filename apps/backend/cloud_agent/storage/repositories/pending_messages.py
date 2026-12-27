@@ -27,6 +27,7 @@ from cloud_agent.domain.conversation_refusals import (
     SendNowHasAttachments,
     SendNowModelMismatch,
     SendNowNotRunning,
+    SendNowSkillMismatch,
     SessionArchived,
     TurnAlreadyWaiting,
 )
@@ -215,6 +216,24 @@ def _steerable_into(message: Any, live: Any) -> bool:
         return True
     return message["model"] == live["model"] and (message["model_connection_id"] or None) == (
         live["model_connection_id"] or None
+    )
+
+
+async def _same_skills(conn: asyncpg.Connection, message: Any, live: Any) -> bool:
+    """Whether ``message`` names no skills of its own, or those ``live`` runs with.
+
+    One that its owner has deleted since cannot be named, so a message without it chose no other.
+    """
+    chosen = load_json(message["skill_ids"])
+    if chosen is None:
+        return True
+    running = {skill["id"] for skill in load_json(live["skills"]) or []}
+    if not running.issuperset(chosen):
+        return False
+    return not await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM agent_skills "
+        "WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL)",
+        list(running.difference(chosen)),
     )
 
 
@@ -760,7 +779,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 raise SessionArchived
             live = await conn.fetchrow(
                 "SELECT id, state, cancel_requested, current_attempt_id, model, "
-                "model_connection_id FROM agent_jobs "
+                "model_connection_id, skills FROM agent_jobs "
                 f"WHERE thread_id = $1 AND {LIVE_TURN_SQL} ORDER BY turn_no DESC LIMIT 1",
                 thread_id,
             )
@@ -773,6 +792,9 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             if not _steerable_into(locked, live):
                 # Billed where its owner did not choose, so it waits for its own turn.
                 raise SendNowModelMismatch
+            if not await _same_skills(conn, locked, live):
+                # The turn got its skills with its prompt, so these would be dropped.
+                raise SendNowSkillMismatch
             await conn.execute(
                 """
                 UPDATE agent_pending_messages

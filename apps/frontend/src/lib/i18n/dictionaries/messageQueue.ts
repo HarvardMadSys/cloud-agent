@@ -26,6 +26,10 @@ export const messageQueueEn = english({
   'queue.sendNowLabel': 'Add to this run now',
   'queue.sendNowFiles':
     'A message with files starts a run of its own; it cannot join the run in progress.',
+  'queue.sendNowSkills':
+    'This message uses different skills than the run in progress, so it starts its own next run.',
+  'queue.steerQueuedSkills':
+    'Different skills are selected, so this message starts the next run instead of joining the run in progress.',
   'queue.notDelivered.turnEnded': 'The run just ended; this message goes next.',
   'queue.notDelivered.unreachable':
     'Could not reach the host of this run; it will be sent when the run ends.',

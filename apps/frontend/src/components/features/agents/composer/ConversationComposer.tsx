@@ -9,11 +9,12 @@ import { isComposerSubmit } from './composerKeys';
 import { effortOverride } from './effort';
 import { modelOverride, type ModelChoice } from './modelSource';
 
-/** The model, source and effort a follow-up inherits; a null or absent source cannot run. */
+/** The model, source, effort and skills a follow-up inherits; without a source it cannot run. */
 export interface InheritedModel {
   model: string;
   modelConnectionId?: string | null;
   reasoningEffort?: string;
+  skillIds?: number[];
 }
 
 /**
