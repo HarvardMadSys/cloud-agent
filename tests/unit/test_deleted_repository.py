@@ -5,9 +5,11 @@ The runner's own import runs here with real Git, on a directory that stands in f
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -22,6 +24,10 @@ from cloud_agent_host.workspace_git import run_git
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+
+#: A submodule here is another directory, which Git fetches from only when told to.
+_LOCAL_FETCH = ("-c", "protocol.file.allow=always")
 
 
 def _nothing(_workspace: Path) -> None:
@@ -105,36 +111,97 @@ def test_a_chat_goes_on_after_its_agent_deleted_the_repository(
     _assert_shared(chat.workspace / ".git")
 
 
-def test_a_repositorys_chat_goes_on_from_its_base(tmp_path, monkeypatch, backend, remote) -> None:
-    """Only the agent's own changes count as changes, and Git works on the short history."""
+@pytest.fixture
+def repository_chat(tmp_path, monkeypatch, backend, remote) -> _Chat:
+    """A chat on the fourth commit of a repository, which has a submodule."""
     base_url, repo, _first, _head = remote
-    bare = tmp_path / "remotes" / "owner" / "name.git"
-    for subject in ("third", "fourth"):
-        tree = _git("rev-parse", "HEAD^{tree}", cwd=bare).strip()
-        commit = _git("commit-tree", tree, "-p", "HEAD", "-m", subject, cwd=bare).strip()
-        _git("update-ref", "HEAD", commit, cwd=bare)
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base_url)
-    chat = _Chat(
-        tmp_path,
-        monkeypatch,
-        backend,
-        SourceRequest(repo=repo, base_sha=commit, thread_id="athr_1"),
-    )
-    tracked = sorted(chat.git("ls-files").splitlines())
-    (chat.workspace / tracked[0]).write_text("changed by the agent\n")
+    library = tmp_path / "library"
+    library.mkdir()
+    _git("init", "--quiet", "-b", "main", cwd=library)
+    (library / "lib.py").write_text("1\n")
+    _git("add", "-A", cwd=library)
+    _git("commit", "--quiet", "-m", "library", cwd=library)
+    bare = tmp_path / "remotes" / "owner" / "name.git"
+    work = tmp_path / "work"
+    _git("clone", "--quiet", str(bare), str(work), cwd=tmp_path)
+    _git(*_LOCAL_FETCH, "submodule", "--quiet", "add", str(library), "vendor/lib", cwd=work)
+    _git("commit", "--quiet", "-m", "third", cwd=work)
+    _git("commit", "--quiet", "--allow-empty", "-m", "fourth", cwd=work)
+    _git("push", "--quiet", "origin", "HEAD", cwd=work)
+    commit = _git("rev-parse", "HEAD", cwd=work).strip()
+    request = SourceRequest(repo=repo, base_sha=commit, thread_id="athr_01", base_ref="release/2")
+    chat = _Chat(tmp_path, monkeypatch, backend, request)
+    assert chat.base == commit
+    return chat
+
+
+def test_a_repositorys_chat_goes_on_from_its_base(repository_chat) -> None:
+    """Only the agent's own changes count as changes, and Git works on the short history."""
+    chat = repository_chat
+    (chat.workspace / "second.txt").write_text("changed by the agent\n")
+    (chat.workspace / "new.txt").write_text("new\n")
+    shutil.rmtree(chat.workspace / ".git")
+    # An import that was killed may have left this.
+    (chat.workspace / ".git-new-abc123").mkdir()
+    (chat.workspace / ".git-new-abc123" / "HEAD").write_text("half made\n")
+
+    chat.next_turn()
+
+    _assert_shared(chat.workspace / ".git")
+    # The files that did not change are not read again for every view.
+    assert chat.git("diff-files", "--name-only") == "second.txt"
+    assert [change["path"] for change in chat.changes()] == ["second.txt", "new.txt"]
+    # The branches of a new chat's workspace.
+    assert chat.git("symbolic-ref", "HEAD") == "refs/heads/agent/athr_01"
+    assert chat.git("for-each-ref", "--format=%(refname) %(objectname)").splitlines() == [
+        f"refs/heads/agent/athr_01 {chat.base}",
+        f"refs/heads/release/2 {chat.base}",
+    ]
+    assert chat.git("log", "--format=%s").splitlines() == ["fourth", "third"]
+    chat.git("add", "-A")
+    chat.git("commit", "--quiet", "-m", "the agent's work")
+    assert chat.git("show", "--name-only", "--format=").splitlines() == ["new.txt", "second.txt"]
+    chat.git("gc", "--quiet", "--prune=now")
+    chat.git("fsck", "--strict")
+
+
+def test_a_submodule_whose_repository_went_too_can_be_set_up_again(repository_chat) -> None:
+    """Its ``.git`` file still names the deleted one, which stops every command of Git's."""
+    chat = repository_chat
+    chat.git(*_LOCAL_FETCH, "submodule", "--quiet", "update", "--init")
+    assert (chat.workspace / "vendor/lib/.git").is_file()
     (chat.workspace / "new.txt").write_text("new\n")
     shutil.rmtree(chat.workspace / ".git")
 
     chat.next_turn()
 
-    _assert_shared(chat.workspace / ".git")
-    assert [change["path"] for change in chat.changes()] == [tracked[0], "new.txt"]
-    assert chat.git("rev-parse", "HEAD") == chat.base == commit
-    assert chat.git("log", "--format=%s").splitlines() == ["fourth", "third"]
+    assert (chat.workspace / "vendor/lib/lib.py").read_text() == "1\n"
+    assert [change["path"] for change in chat.changes()] == ["new.txt"]
     chat.git("add", "-A")
-    chat.git("commit", "--quiet", "-m", "the agent's work")
-    chat.git("gc", "--quiet", "--prune=now")
-    chat.git("fsck", "--strict")
+    assert chat.git("diff", "--name-only", "HEAD") == "new.txt"
+    shutil.rmtree(chat.workspace / "vendor/lib")
+    chat.git(*_LOCAL_FETCH, "submodule", "--quiet", "update", "--init")
+    assert chat.git("submodule", "status").startswith(
+        _git("rev-parse", "HEAD", cwd=chat.workspace / "vendor/lib").strip()
+    )
+
+
+def test_chats_of_one_sandbox_may_go_on_at_the_same_time(repository_chat, tmp_path) -> None:
+    chat = repository_chat
+    abandoned = tmp_path / "tmpfs" / "base-killed.bundle"
+    abandoned.write_bytes(b"left by an import that was killed")
+    os.utime(abandoned, (0, 0))
+    for _ in range(3):
+        shutil.rmtree(chat.workspace / ".git")
+        with ThreadPoolExecutor(4) as chats:
+            for turn in [chats.submit(chat.next_turn) for _ in range(4)]:
+                turn.result()
+
+        assert chat.git("rev-parse", "HEAD") == chat.base
+        assert chat.git("status", "--porcelain") == ""
+        assert not list(chat.workspace.glob(".git-new-*"))
+        assert not list((tmp_path / "tmpfs").iterdir())
 
 
 def test_a_repository_the_agent_started_again_stays_its_own(chat) -> None:
