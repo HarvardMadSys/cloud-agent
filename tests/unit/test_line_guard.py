@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
 import json
 import logging
@@ -44,11 +45,16 @@ class _Fault:
                         sys.setprofile(None)
                         raise self.error
 
+            # A collection calls the finalizers of whatever other tests left behind.
+            collects = gc.isenabled()
+            gc.disable()
             sys.setprofile(on_call)
             try:
                 return parse(line, *args)
             finally:
                 sys.setprofile(None)
+                if collects:
+                    gc.enable()
 
         return faulty
 
