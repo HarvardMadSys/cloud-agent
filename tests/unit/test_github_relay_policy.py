@@ -551,22 +551,37 @@ def _packets(data: bytes) -> list[bytes]:
     return packets
 
 
-def test_a_refused_push_of_many_and_long_refs_is_reported_in_packets_git_reads():
-    # The longest name that fits in a command of a push, and one that is not UTF-8.
-    refs = [b"refs/tags/" + b"x" * 65300, b"refs/tags/caf\xe9"]
-    refs += [b"refs/heads/b%06d" % number for number in range(5_000)]
+def _refused_push_of(refs: list[bytes]) -> bytes:
     head = b""
     for number, ref in enumerate(refs):
         line = f"{_ZERO} {_OID} ".encode() + ref
         line += b"\0 report-status-v2 side-band-64k" if number == 0 else b""
         head += f"{len(line) + 4:04x}".encode() + line
-    bands = _packets(push_refusal_answer(head + b"0000PACK", "refused"))
-    assert len(bands) > 1 and {band[:1] for band in bands} == {b"\x01"}
-    unpack, *lines = _packets(b"".join(band[1:] for band in bands))
-    assert unpack == b"unpack ok\n"
-    assert [line.split(b" ", 2)[:2] for line in lines] == [[b"ng", ref] for ref in refs]
-    assert lines[1].endswith(b" only branches may be pushed from this session\n")
-    assert lines[-1].endswith(b" nothing was pushed, as another ref is not allowed\n")
+    return head + b"0000PACK"
+
+
+def test_a_refused_push_of_many_refs_names_the_refused_ones_first_in_a_short_answer():
+    # One name does not fit in the answer, and one is not UTF-8.
+    refs = [b"refs/heads/b%06d" % number for number in range(5_000)]
+    refs += [b"refs/tags/" + b"x" * 65300, b"refs/tags/caf\xe9"]
+    answer = push_refusal_answer(_refused_push_of(refs), "refused")
+    assert len(answer) < 64 << 10
+    [band] = _packets(answer)
+    unpack, refused, *others = _packets(band[1:])
+    assert (band[:1], unpack) == (b"\x01", b"unpack ok\n")
+    assert refused == b"ng refs/tags/caf\xe9 only branches may be pushed from this session\n"
+    reason = b" nothing was pushed, as another ref is not allowed"
+    left_out = f" (and {len(refs) - 1 - len(others)} more)".encode()
+    assert len(others) > 300
+    assert others == [
+        b"ng " + ref + reason + (left_out if ref == refs[len(others) - 1] else b"") + b"\n"
+        for ref in refs[: len(others)]
+    ]
+
+
+def test_a_refused_push_of_a_ref_too_long_to_name_is_an_error_git_shows():
+    head = _refused_push_of([b"refs/tags/" + b"x" * 65300])
+    assert push_refusal_answer(head, "refused") == _pkt("\x03refused\n") + b"0000"
 
 
 @pytest.mark.parametrize(

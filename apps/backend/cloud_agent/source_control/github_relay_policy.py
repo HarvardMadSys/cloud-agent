@@ -408,8 +408,9 @@ def check_push_commands(updates: list[RefUpdate]) -> None:
             raise RefsRefused(refusal)
 
 
-#: The most a packet holds after its four length digits.
-_MAX_PACKET_BYTES = 65516
+#: The most bytes of refs, with their reasons, a report of a refused push lists. The report then
+#: fits in one packet, which holds 65,516 bytes.
+_MAX_REPORT_BYTES = 32 << 10
 
 
 def _pkt(data: bytes) -> bytes:
@@ -436,9 +437,11 @@ def _push_capabilities(head: bytes) -> frozenset[bytes]:
 
 
 def _report_status(head: bytes, reason: str) -> bytes | None:
-    """Git's report of a push that changed no ref, or ``None`` if ``head`` lacks its updates.
+    """Git's report of a push that changed no ref, or ``None`` if it can name none of its refs.
 
-    A push is refused whole, so an allowed ref beside a refused one is reported too.
+    A push is refused whole, so an allowed ref beside a refused one is reported too. The refused
+    ones come first, and past :data:`_MAX_REPORT_BYTES` the last one listed says how many are left
+    out: git shows for those that the remote reported no status.
     """
     try:
         split = split_push_commands(head)
@@ -449,9 +452,19 @@ def _report_status(head: bytes, reason: str) -> bytes | None:
     refusals = [(update.ref, _ref_refusal(update)) for update in split[0]]
     if any(refusal for _, refusal in refusals):
         reason = "nothing was pushed, as another ref is not allowed"
-    lines = [f"ng {ref} {refusal or reason}\n" for ref, refusal in refusals]
-    report = b"".join(_pkt(line.encode("utf-8", "surrogateescape")) for line in lines)
-    return _pkt(b"unpack ok\n") + report + b"0000"
+    refusals.sort(key=lambda each: each[1] is None)
+    lines: list[bytes] = []
+    size = 0
+    for ref, refusal in refusals:
+        line = f"ng {ref} {refusal or reason}".encode("utf-8", "surrogateescape")
+        if size + len(line) <= _MAX_REPORT_BYTES:
+            size += len(line)
+            lines.append(line)
+    if not lines:
+        return None
+    if left_out := len(refusals) - len(lines):
+        lines[-1] += f" (and {left_out} more)".encode()
+    return _pkt(b"unpack ok\n") + b"".join(_pkt(line + b"\n") for line in lines) + b"0000"
 
 
 def push_refusal_answer(head: bytes, reason: str) -> bytes:
@@ -466,11 +479,7 @@ def push_refusal_answer(head: bytes, reason: str) -> bytes:
     if capabilities & {b"report-status", b"report-status-v2"}:
         report = _report_status(head, reason)
         if report is not None:
-            if not side_band:
-                return report
-            size = _MAX_PACKET_BYTES - 1
-            parts = (report[at : at + size] for at in range(0, len(report), size))
-            return b"".join(_pkt(b"\x01" + part) for part in parts) + b"0000"
+            return _pkt(b"\x01" + report) + b"0000" if side_band else report
     if side_band:
         return _pkt(b"\x03" + reason.encode() + b"\n") + b"0000"
     return _pkt(b"ERR " + reason.encode())

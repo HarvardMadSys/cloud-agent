@@ -28,6 +28,7 @@ from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.source_control import SourceControlCipher
 from cloud_agent.tokens import mint_residency_github_token
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent_shared.shared_protocol import RESIDENCY_GITHUB_CREDENTIAL_PREFIX
 
 if TYPE_CHECKING:
@@ -1157,27 +1158,75 @@ async def test_the_rest_of_a_refused_push_is_read_without_a_place_at_github(
     assert github.requests == []
 
 
-async def test_a_refused_push_that_stops_arriving_is_answered_at_its_deadline(monkeypatch):
-    monkeypatch.setattr(github_relay, "_REFUSED_PUSH_DEADLINE_S", 0.05)
-    github, never = _GitHub(), asyncio.Event()
+async def _stalled_push(more: asyncio.Event):
+    yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+    await more.wait()
+    yield b"PACK"
 
-    async def stalled():
-        yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
-        await never.wait()
-        yield b"PACK"
 
+async def _send_refused(content: Any, store: _Store | None = None) -> None:
+    """Push a tag as ``content`` and expect its refusal, with nothing sent to GitHub."""
+    github = _GitHub()
     async with asyncio.timeout(10):
         response = await _send(
-            _Store(),
+            store if store is not None else _Store(),
             github,
             "POST",
             "https://github.com/owner/repo.git/git-receive-pack",
             auth=_basic(_placeholder()),
-            content=stalled(),
+            content=content,
             headers={"Content-Type": "application/x-git-receive-pack-request"},
         )
     assert b"ng refs/tags/v1 " in response.content
     assert github.requests == []
+
+
+@pytest.mark.parametrize("bound", ["_REFUSED_PUSH_DEADLINE_S", "_REFUSED_PUSH_IDLE_S"])
+async def test_a_refused_push_that_stops_arriving_is_answered(monkeypatch, bound):
+    monkeypatch.setattr(github_relay, bound, 0.05)
+    await _send_refused(_stalled_push(asyncio.Event()))
+    assert github_relay._REFUSED_PUSHES.in_flight == 0
+
+
+async def test_a_refused_push_may_take_longer_than_it_may_send_nothing(monkeypatch):
+    monkeypatch.setattr(github_relay, "_REFUSED_PUSH_IDLE_S", 0.5)
+    read: list[int] = []
+
+    async def slow():
+        yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+        for number in range(8):
+            await asyncio.sleep(0.1)
+            read.append(number)
+            yield b"P"
+
+    await _send_refused(slow())
+    assert read == list(range(8))
+
+
+@pytest.mark.parametrize("bounds", [{"per_caller": 1}, {"total": 1}], ids=["one-chat", "in-all"])
+async def test_a_refused_push_past_the_bound_is_answered_at_once(monkeypatch, bounds):
+    held = RelayLimits(**bounds)
+    monkeypatch.setattr(github_relay, "_REFUSED_PUSHES", held)
+    more = asyncio.Event()
+    async with asyncio.TaskGroup() as tasks:
+        first = tasks.create_task(_send_refused(_stalled_push(more)))
+        while held.in_flight == 0:
+            assert not first.done()
+            await asyncio.sleep(0)
+        await _send_refused(_stalled_push(asyncio.Event()))
+        assert held.in_flight == 1 and not first.done()
+        more.set()
+    assert held.in_flight == 0
+
+
+async def test_a_refused_push_is_answered_when_the_process_is_told_to_stop():
+    async with asyncio.TaskGroup() as tasks:
+        push = tasks.create_task(_send_refused(_stalled_push(asyncio.Event())))
+        while github_relay._REFUSED_PUSHES.in_flight == 0:
+            assert not push.done()
+            await asyncio.sleep(0)
+        STOP_NOTICE.give()
+    await _send_refused(_stalled_push(asyncio.Event()))
 
 
 async def test_a_token_github_refuses_is_forgotten_so_the_owner_reconnects():

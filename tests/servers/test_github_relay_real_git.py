@@ -288,6 +288,28 @@ def test_an_atomic_push_is_refused_for_each_ref(session):
     assert pushes == []
 
 
+def test_a_push_of_more_refs_than_an_answer_names_shows_the_reason(session):
+    session.git("tag", "-d", "v1")
+    tip = session.git("rev-parse", "main").strip()
+    refs = "".join(f"create refs/tags/v{number:04} {tip}\n" for number in range(1_000))
+    (session.home / "refs").write_text(refs)
+    with (session.home / "refs").open() as stdin:
+        subprocess.run(
+            ["git", "update-ref", "--stdin"],
+            cwd=session.work,
+            env=session.environment,
+            stdin=stdin,
+            check=True,
+        )
+    push, pushes = session.push("--tags")
+    assert push.returncode == 1
+    reasons = list(_rejected(push).values())
+    assert len(reasons) > 300 and set(reasons[:-1]) == {_ONLY_BRANCHES}
+    assert reasons[-1] == f"{_ONLY_BRANCHES} (and {1_000 - len(reasons)} more)"
+    assert push.stderr.count("remote failed to report status") == 1_000 - len(reasons)
+    assert pushes == []
+
+
 def test_a_large_push_sent_in_chunks_is_refused_with_its_reason(session):
     """git sends the refs before it has packed what it pushes.
 

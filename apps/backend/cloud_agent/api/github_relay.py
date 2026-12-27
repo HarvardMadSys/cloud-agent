@@ -36,7 +36,9 @@ from starlette.requests import ClientDisconnect
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._github_relay_limits import (
+    CALLER_MAX_REFUSED_PUSHES,
     MAX_IN_FLIGHT,
+    MAX_REFUSED_PUSHES,
     RETRY_AFTER_S,
     RelayBusy,
     RelayLimits,
@@ -77,11 +79,12 @@ from cloud_agent.source_control.github_user_token import (
 )
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Hashable
 
     from starlette.types import Receive, Scope, Send
 
@@ -148,6 +151,10 @@ _PUSH_HEAD_DEADLINE_S = 60.0
 #: one may take to be sent there.
 _MAX_REFUSED_PUSH_BYTES = 2 << 30
 _REFUSED_PUSH_DEADLINE_S = 600.0
+#: How long it may send nothing meanwhile, as while git packs.
+_REFUSED_PUSH_IDLE_S = 60.0
+#: The refused pushes being read, which no longer count toward the requests at GitHub.
+_REFUSED_PUSHES = RelayLimits(per_caller=CALLER_MAX_REFUSED_PUSHES, total=MAX_REFUSED_PUSHES)
 #: How long GitHub's acceptance of a token stands, so an endpoint that answers 401 does not
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
@@ -235,31 +242,50 @@ class _PushRefusal(Response):
 
     git may still be packing what it pushes. Answered at once, its connection would be idle and
     closed before the pack came, and git would report that instead of the refusal. So ``rest``,
-    the body still to come, is read and discarded first, within bounds. The request's place at
-    GitHub has been given back by then.
+    the body still to come, is read and discarded first. It is answered at once when too many
+    pushes of ``chat`` or in all are being read, and when the process is told to stop. The
+    request's place at GitHub has been given back by then.
     """
 
     def __init__(
-        self, head: bytes, reason: str, *, rest: AsyncIterator[bytes] | None = None
+        self,
+        head: bytes,
+        reason: str,
+        *,
+        chat: Hashable = None,
+        rest: AsyncGenerator[bytes] | None = None,
     ) -> None:
         super().__init__(
             push_refusal_answer(head, reason),
             status_code=200,
             media_type="application/x-git-receive-pack-result",
         )
+        self._chat = chat
         self._rest = rest
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Read what is left of the push, then send the refusal."""
         if self._rest is not None:
-            with contextlib.suppress(TimeoutError, ClientDisconnect):
-                async with asyncio.timeout(_REFUSED_PUSH_DEADLINE_S):
-                    size = 0
-                    async for chunk in self._rest:
-                        size += len(chunk)
-                        if size > _MAX_REFUSED_PUSH_BYTES:
-                            break
+            with contextlib.suppress(RelayBusy):
+                place = _REFUSED_PUSHES.admit(self._chat)
+                try:
+                    await _discard(self._rest)
+                finally:
+                    place.release()
         await super().__call__(scope, receive, send)
+
+
+async def _discard(rest: AsyncGenerator[bytes]) -> None:
+    """Read what is left of a refused push, until it ends or a bound is reached."""
+    size = 0
+    with contextlib.suppress(TimeoutError, ClientDisconnect, ProcessStopping):
+        async with STOP_NOTICE.ends_wait(), asyncio.timeout(_REFUSED_PUSH_DEADLINE_S):
+            while size <= _MAX_REFUSED_PUSH_BYTES:
+                async with asyncio.timeout(_REFUSED_PUSH_IDLE_S):
+                    chunk = await anext(rest, b"")
+                if not chunk:
+                    break
+                size += len(chunk)
 
 
 def _lfs_refusal(status: int, message: str) -> Response:
@@ -416,7 +442,7 @@ def _authorization_for(host: str, token: str) -> str:
     return f"Bearer {token}"
 
 
-async def _checked_push_body(request: Request) -> AsyncIterator[bytes] | Response:
+async def _checked_push_body(request: Request, chat: Hashable) -> AsyncIterator[bytes] | Response:
     """Read a push's ref updates, check them, then forward the body as it came.
 
     Only a decompressed copy of its head is read. Returns the body to forward, or the refusal of
@@ -431,7 +457,7 @@ async def _checked_push_body(request: Request) -> AsyncIterator[bytes] | Respons
     except TimeoutError:
         return _PushRefusal(bytes(head), "the push's ref updates took too long to arrive")
     except RefsRefused as exc:
-        return _PushRefusal(bytes(head), str(exc), rest=stream)
+        return _PushRefusal(bytes(head), str(exc), chat=chat, rest=stream)
     except PushRefused as exc:
         return _PushRefusal(bytes(head), str(exc))
 
@@ -859,7 +885,7 @@ async def _checked_body(
 ) -> tuple[AsyncIterator[bytes] | bytes | None, Response | None]:
     """The checked body GitHub is sent, ``None`` for the request's own; or the refusal."""
     if decision.inspect_push:
-        checked = await _checked_push_body(request)
+        checked = await _checked_push_body(request, caller["thread_id"])
         if not isinstance(checked, Response):
             return checked, None
         logger.info(
