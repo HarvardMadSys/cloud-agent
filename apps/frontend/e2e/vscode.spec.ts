@@ -109,7 +109,8 @@ test('opens the workspace, saves to it, and asks before saving over the agent', 
   await page.keyboard.type('!');
   files.set('src/main.py', 'def main():\n    return 2\n# mine');
   await page.keyboard.press('Control+s');
-  await expect(page.getByText(/content of the file is newer/)).toBeVisible();
+  const refused = page.getByRole('dialog').getByText(/content of the file is newer/);
+  await expect(refused).toBeVisible();
   expect(files.get('src/main.py')).toBe('def main():\n    return 2\n# mine');
   await page.screenshot({ path: info.outputPath('conflict.png') });
 
