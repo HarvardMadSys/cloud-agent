@@ -314,6 +314,11 @@ class ClaudeCodeRuntime(AgentRuntime):
             # message. Anthropic's own API drops that line; another provider reads it, and
             # then has to read all that follows again.
             env["CLAUDE_CODE_ATTRIBUTION_HEADER"] = "0"
+            # A model may think for long while its provider only sends pings. The CLI would
+            # ask, and pay, again after ten minutes of them. This is the longest it allows, so
+            # the translator's limit comes first, with its reason. When nothing arrives at all,
+            # other limits of the CLI still end the wait after five to ten minutes.
+            env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"] = "1800000"
         # Its task list on every model, which the chat's activity overview reads.
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
         if isinstance(model_base_url, MessagesViaChatUrl):

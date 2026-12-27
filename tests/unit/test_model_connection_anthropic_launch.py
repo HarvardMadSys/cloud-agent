@@ -9,6 +9,7 @@ import pytest
 from cloud_agent.application.model_connection_anthropic import messages_url, models_url
 from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
 from cloud_agent_host.native_memories import NATIVE_MEMORY_DIRS
+from cloud_agent_host.protocol_translator import MAX_QUIET_TRY_S
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
@@ -83,6 +84,16 @@ def test_anthropics_own_api_keeps_the_clis_tool_search():
         assert env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] == "1"
     # Effort stays Auto on a connection.
     assert "--effort" not in argv
+
+
+def test_claude_code_waits_longer_than_the_helper_for_a_provider_that_is_still_at_work():
+    """Else it asks again, and the owner pays again, after ten minutes of pings."""
+    _argv, env = _prepare("https://api.example.com")
+    limit = int(env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"])
+    assert MAX_QUIET_TRY_S * 1000 < limit <= 1_800_000, "its maximum"
+    # Anthropic's own API is left to the CLI's defaults.
+    _argv, env = _prepare("https://api.anthropic.com")
+    assert "CLAUDE_STREAM_IDLE_TIMEOUT_MS" not in env
 
 
 def test_every_chat_opens_with_the_same_text_except_on_anthropics_own_api():
