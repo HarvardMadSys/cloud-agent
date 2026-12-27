@@ -887,10 +887,30 @@ RELEASE_ARCHIVED_MEMBERS_SQL = f"""
                       AND t.id = m.thread_id AND t.archived_at IS NOT NULL
                     """
 
+#: A mark (:mod:`cloud_agent.storage._sql.residency_ends`) counts only for the generation it was
+#: made for, so one left behind never ends the process that came after it.
+_MARKED = """(m.residency_ends_at IS NOT NULL
+                       AND m.residency_ends_generation IS NOT DISTINCT FROM m.residency_generation)"""
+
+
+def _marked_until(seconds: str) -> str:
+    """SQL: when a marked residency ends. An earlier mark keeps its time."""
+    return f"""CASE WHEN {_MARKED} THEN m.residency_ends_at
+                             ELSE clock_timestamp() + make_interval(secs => {seconds}) END"""
+
+
+#: An admitted turn whose owner's access ended is still extended, so that it can be stopped at its
+#: own boundary. The beat marks its residency itself: the change that ends it may not come.
 EXTEND_MEMBERS_SQL = f"""
                     UPDATE agent_thread_sandbox_memberships m
                     SET residency_lease_expires_at =
                             clock_timestamp() + make_interval(secs => $3),
+                        residency_ends_at = CASE
+                            WHEN {_OWNER_ACCESS_ENDED} THEN {_marked_until("$5")}
+                            ELSE m.residency_ends_at END,
+                        residency_ends_generation = CASE
+                            WHEN {_OWNER_ACCESS_ENDED} THEN m.residency_generation
+                            ELSE m.residency_ends_generation END,
                         residency_last_active_at = NOW()
                     FROM unnest($1::text[], $2::bigint[]) AS beat(thread_id, generation),
                          agent_sandboxes g
@@ -899,10 +919,7 @@ EXTEND_MEMBERS_SQL = f"""
                       AND m.residency_status = 'hot'
                       AND m.residency_lease_expires_at > clock_timestamp()
                       AND g.id = m.sandbox_id AND ($4::text IS NULL OR g.host = $4)
-                      AND (m.residency_ends_at IS NULL
-                           OR m.residency_ends_at > clock_timestamp())
-                      -- An admitted turn is stopped first, and its residency then ends by that
-                      -- mark.
+                      AND (NOT {_MARKED} OR m.residency_ends_at > clock_timestamp())
                       AND (NOT {_OWNER_ACCESS_ENDED}
                            OR (m.active_attempt_id IS NOT NULL AND m.admitted_job_id IS NOT NULL))
                     RETURNING m.thread_id, m.residency_generation
@@ -994,20 +1011,23 @@ _STALE = f"""({
     )
 })"""
 
-#: The chats whose residency ``$2`` left behind and nobody has ended yet, at most ``$1``.
+#: The chats whose residency ``$2`` left behind and nobody has ended yet: the next ``$1`` after
+#: ``$3``.
 STALE_THREADS_SQL = f"""
                 SELECT m.thread_id FROM agent_thread_sandbox_memberships m
-                WHERE m.residency_status = 'hot' AND m.residency_ends_at IS NULL AND {_STALE}
+                WHERE m.residency_status = 'hot' AND NOT {_MARKED} AND {_STALE}
+                  AND m.thread_id > $3
                 ORDER BY m.thread_id
                 LIMIT $1
                 """
 
-#: An earlier mark keeps its time: a second change does not give the turn longer.
-_MARK_MEMBERS_SQL = """
+
+def _mark_members(which: str) -> str:
+    """Mark the residencies of admitted turns; a second change gives none of them longer."""
+    return f"""
                 UPDATE agent_thread_sandbox_memberships m
-                SET residency_ends_at = COALESCE(
-                        m.residency_ends_at, clock_timestamp() + make_interval(secs => $3)
-                    )
+                SET residency_ends_at = {_marked_until("$3")},
+                    residency_ends_generation = m.residency_generation
                 FROM agent_jobs j, agent_sandboxes g
                 WHERE m.thread_id = ANY($1::text[]) AND m.residency_status = 'hot'
                   AND g.id = m.sandbox_id
@@ -1017,29 +1037,33 @@ _MARK_MEMBERS_SQL = """
                 RETURNING m.thread_id, j.id AS job_id, m.active_attempt_id AS attempt_id, g.host
                 """
 
-_RELEASE_MEMBERS_SQL = """
+
+def _release_unmarked(which: str) -> str:
+    """Release the residencies that are not marked: the ones that serve no admitted turn."""
+    return f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none', residency_last_active_at = NOW()
                 FROM agent_sandboxes g
                 WHERE m.thread_id = ANY($1::text[]) AND m.residency_status = 'hot'
-                  AND m.residency_ends_at IS NULL AND g.id = m.sandbox_id
+                  AND NOT {_MARKED} AND g.id = m.sandbox_id
                   AND {which}
                 RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
+
 #: ``$2`` is null: every residency of these chats, whatever it runs on.
 _ANY = "$2::text IS NULL"
-MARK_MEMBERS_SQL = _MARK_MEMBERS_SQL.format(which=_ANY)
-MARK_STALE_MEMBERS_SQL = _MARK_MEMBERS_SQL.format(which=_STALE)
-RELEASE_MEMBERS_SQL = _RELEASE_MEMBERS_SQL.format(which=_ANY)
-RELEASE_STALE_MEMBERS_SQL = _RELEASE_MEMBERS_SQL.format(which=_STALE)
+MARK_MEMBERS_SQL = _mark_members(_ANY)
+MARK_STALE_MEMBERS_SQL = _mark_members(_STALE)
+RELEASE_MEMBERS_SQL = _release_unmarked(_ANY)
+RELEASE_STALE_MEMBERS_SQL = _release_unmarked(_STALE)
 
 #: Releases marked residencies whose turn has ended or whose time is over. The generation moves
 #: on, so that the chat's next turn starts a new process and never borrows this one.
 RELEASE_DUE_MEMBERS_SQL = f"""
                 WITH due AS (
                     SELECT m.thread_id FROM agent_thread_sandbox_memberships m
-                    WHERE m.residency_ends_at IS NOT NULL AND m.residency_status = 'hot'
+                    WHERE {_MARKED} AND m.residency_status = 'hot'
                       AND ($1::text IS NULL OR m.thread_id = $1)
                       AND (m.active_attempt_id IS NULL
                            OR m.residency_ends_at <= clock_timestamp())
@@ -1059,27 +1083,32 @@ RELEASE_DUE_MEMBERS_SQL = f"""
                 FROM due WHERE m.thread_id = due.thread_id
                 """
 
-#: The processes of released, marked residencies, which their hosts still have to close.
-PROCESSES_TO_CLOSE_SQL = """
-                SELECT m.thread_id, m.residency_generation - 1 AS generation, g.host
+#: Whether the marked residency is over: released, or followed by another.
+_MARKED_ONE_ENDED = """(m.residency_status = 'none'
+                       OR m.residency_ends_generation <> m.residency_generation)"""
+
+#: The processes of marked residencies that are over, which their hosts still have to close.
+PROCESSES_TO_CLOSE_SQL = f"""
+                SELECT m.thread_id, m.residency_ends_generation AS generation, g.host
                 FROM agent_thread_sandbox_memberships m
                 JOIN agent_sandboxes g ON g.id = m.sandbox_id
-                WHERE m.residency_ends_at IS NOT NULL AND m.residency_status = 'none'
+                WHERE m.residency_ends_at IS NOT NULL AND {_MARKED_ONE_ENDED}
                   AND ($1::text IS NULL OR m.thread_id = $1)
                 """
 
-CLEAR_MARKS_MEMBERS_SQL = """
+CLEAR_MARKS_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
-                SET residency_ends_at = NULL
+                SET residency_ends_at = NULL, residency_ends_generation = NULL
                 FROM unnest($1::text[], $2::bigint[]) AS closed(thread_id, generation)
-                WHERE m.thread_id = closed.thread_id AND m.residency_status = 'none'
-                  AND m.residency_generation = closed.generation + 1
+                WHERE m.thread_id = closed.thread_id
+                  AND m.residency_ends_generation = closed.generation AND {_MARKED_ONE_ENDED}
                 """
 
-STOPPING_TURNS_SQL = """
+STOPPING_TURNS_SQL = f"""
                 SELECT m.thread_id, m.active_attempt_id AS attempt_id, g.host
                 FROM agent_thread_sandbox_memberships m
                 JOIN agent_sandboxes g ON g.id = m.sandbox_id
-                WHERE m.residency_ends_at > clock_timestamp() AND m.residency_status = 'hot'
+                WHERE {_MARKED} AND m.residency_ends_at > clock_timestamp()
+                  AND m.residency_status = 'hot'
                   AND m.active_attempt_id IS NOT NULL
                 """

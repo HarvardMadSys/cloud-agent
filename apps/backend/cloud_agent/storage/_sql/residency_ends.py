@@ -2,16 +2,18 @@
 
 A residency that serves no admitted turn is released at once. One that does is marked instead:
 its turn is stopped as by its owner's Stop, so that the agent can end it at its own boundary
-and the chat keeps its context. The mark, ``residency_ends_at``, says when the residency is
-released if the turn has not ended by then. ``release_due_residencies`` releases a marked one as
-soon as its turn has ended, or at that time. The mark stays until the host was asked to close
-the process, or the member's next process gets a residency of its own.
+and the chat keeps its context. The mark, ``residency_ends_at``, says when the residency
+``residency_ends_generation`` is released if the turn has not ended by then.
+``release_due_residencies`` releases a marked one as soon as its turn has ended, or at that time.
+The mark stays until the host was asked to close the process, or the member's next process gets a
+residency of its own.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.execution import CANCELLED, FAILED
 from cloud_agent.ports.residency import EndedResidencies
 from cloud_agent.storage._sql.sandbox_transitions import (
     MARK_MEMBERS_SQL,
@@ -33,6 +35,9 @@ CONNECTION_CHANGED = (
     "This response was stopped because its model connection was changed, turned off or deleted."
 )
 ACCESS_ENDED = "This response was stopped because Agent access ended for this account."
+
+#: What a stopped turn's reason goes on with when its chat was lost all the same.
+_CHAT_LOST = "The agent did not end its turn properly, so this chat cannot go on. Start a new task."
 
 #: The reason a stopped turn ends with, before the text of whoever ends it: its host knows only
 #: that it was stopped, and names the owner.
@@ -63,6 +68,17 @@ async def _end(
     stopping = await conn.fetch(mark, threads, connection_id, STOPPED_TURN_LIMIT_S)
     released = await conn.fetch(release, threads, connection_id)
     return EndedResidencies([dict(row) for row in released], [dict(row) for row in stopping])
+
+
+async def say_chat_lost(conn: Any, job_id: str) -> None:
+    """Tell the owner of a turn the platform stopped that its chat is lost too."""
+    await conn.execute(
+        "UPDATE agent_jobs SET detail = stop_reason || ' ' || $2, updated_at = NOW() "
+        "WHERE id = $1 AND stop_reason IS NOT NULL AND state = ANY($3::text[])",
+        job_id,
+        _CHAT_LOST,
+        [CANCELLED, FAILED],
+    )
 
 
 async def release_due_residencies(conn: Any, thread_id: str | None = None) -> None:

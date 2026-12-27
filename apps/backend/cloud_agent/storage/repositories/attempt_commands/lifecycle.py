@@ -26,6 +26,7 @@ from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import (
     STOP_REASON_FIRST,
     release_due_residencies,
+    say_chat_lost,
 )
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
@@ -162,6 +163,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                         "UPDATE agent_attempts SET context_status = 'lost' WHERE id = $1",
                         attempt_id,
                     )
+                    await say_chat_lost(conn, job_id)
                     await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
                 finished = await conn.fetchrow(
                     "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "

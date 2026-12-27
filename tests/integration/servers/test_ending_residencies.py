@@ -233,6 +233,73 @@ async def test_a_turn_that_does_not_end_in_time_loses_its_residency(api: Api, ho
     )
 
 
+@pytest.mark.parametrize("ended_by", ["runner", "reaper"])
+async def test_the_owner_reads_that_the_chat_is_lost_too(api: Api, host: _Host, turn, ended_by):
+    await _change(api)
+    if ended_by == "runner":
+        await api.store.attempt_commands.transition(
+            job_id=turn["job_id"],
+            attempt_id=turn["attempt_id"],
+            lease_generation=turn["lease_generation"],
+            from_states=("running",),
+            to_state="cancelled",
+            detail="cancelled by owner",
+        )
+    else:
+        await expire_attempt(api.pool, api.store, turn["attempt_id"])
+        await api.store.attempt_commands.reap_expired()
+
+    assert (await _member(api, turn))["context_status"] == "lost"
+    state, _, detail = await _job(api, turn)
+    assert (state, detail) == (
+        "cancelled",
+        f"{CONNECTION_CHANGED} The agent did not end its turn properly, so this chat cannot go on. "
+        "Start a new task.",
+    )
+
+
+async def test_a_mark_left_behind_does_not_end_the_next_process(api: Api, host: _Host, turn):
+    """A control plane of the release before gives a chat its next residency and keeps the mark."""
+    await _change(api)
+    left = await _member(api, turn)
+    assert left["residency_ends_generation"] == turn["residency_generation"]
+    await api.finish(turn, "cancelled")
+    host.closed.clear()
+    assert (await api.resume(turn["thread_id"])).status_code == 200
+    following = await api.start((await api.turns(turn["thread_id"]))[-1])
+    await api.pool.execute(
+        "UPDATE agent_thread_sandbox_memberships "
+        "SET residency_ends_at = $1::timestamptz - INTERVAL '1 hour', residency_ends_generation = $2",
+        left["residency_ends_at"],
+        left["residency_ends_generation"],
+    )
+
+    key = (turn["thread_id"], following["residency_generation"])
+    beat = await api.store.residency.heartbeat_residencies(residencies=[key], ttl_seconds=1800)
+    await finish_ended_residencies(api.store)
+
+    assert beat == {key}
+    member = await _member(api, turn)
+    assert (member["residency_status"], member["residency_generation"]) == ("hot", key[1])
+    # The process it was about is closed, and the mark gone.
+    assert host.closed == [(turn["thread_id"], turn["residency_generation"])]
+    assert member["residency_ends_at"] is None
+    await api.finish(following)
+
+
+async def test_a_change_ends_every_residency_on_the_connection(api: Api, host: _Host, turn):
+    """However many there are: a turn left for later would fail on the refused key instead."""
+    other = await api.start(await api.create("another chat"))
+    await _bind(api, other)
+    await _new_key(api)
+
+    ended = await api.store.residency.end_stale_residencies(
+        connection_id=api.connection["id"], batch_size=1
+    )
+
+    assert {row["thread_id"] for row in ended.stopping} == {turn["thread_id"], other["thread_id"]}
+
+
 async def test_the_pass_finishes_a_change_its_process_did_not(api: Api, host: _Host, turn):
     """The control plane may die after any step; each pass takes up what is left."""
     await _new_key(api)

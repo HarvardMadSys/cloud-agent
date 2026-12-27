@@ -12,6 +12,7 @@ from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import (
     CONNECTION_CHANGED,
+    STOPPED_TURN_LIMIT_S,
     end_stale_residencies,
     release_due_residencies,
 )
@@ -34,10 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import asyncpg
-
-
-#: Chats whose stale residencies one transaction ends.
-STALE_BATCH = 25
 
 
 class PostgresResidencyRepository(ResidencyRepository):
@@ -171,6 +168,7 @@ class PostgresResidencyRepository(ResidencyRepository):
                     generations,
                     ttl_seconds,
                     host,
+                    STOPPED_TURN_LIMIT_S,
                 )
             return {(row["thread_id"], int(row["residency_generation"])) for row in rows}
 
@@ -246,14 +244,18 @@ class PostgresResidencyRepository(ResidencyRepository):
 
     @override
     async def end_stale_residencies(
-        self, *, connection_id: str | None = None, limit: int = 500
+        self, *, connection_id: str | None = None, batch_size: int = 25
     ) -> EndedResidencies:
-        async with self._pool.acquire() as conn:
-            found = await conn.fetch(STALE_THREADS_SQL, limit, connection_id)
-        threads = [str(row["thread_id"]) for row in found]
         ended = EndedResidencies()
-        for start in range(0, len(threads), STALE_BATCH):
-            batch = threads[start : start + STALE_BATCH]
+        batch: list[str] = []
+        while True:
+            async with self._pool.acquire() as conn:
+                found = await conn.fetch(
+                    STALE_THREADS_SQL, batch_size, connection_id, batch[-1] if batch else ""
+                )
+            batch = [str(row["thread_id"]) for row in found]
+            if not batch:
+                return ended
 
             async def end(chats: list[str] = batch) -> EndedResidencies:
                 async with self._pool.acquire() as conn, conn.transaction():
@@ -262,7 +264,6 @@ class PostgresResidencyRepository(ResidencyRepository):
             part = await retry_deadlock_victim("end_stale_residencies", end)
             ended.released += part.released
             ended.stopping += part.stopping
-        return ended
 
     @override
     async def stopping_turns(self) -> list[dict[str, Any]]:

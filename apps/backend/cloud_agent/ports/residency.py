@@ -146,14 +146,14 @@ class ResidencyRepository(Protocol):
         ...
 
     async def end_stale_residencies(
-        self, *, connection_id: str | None = None, limit: int = 500
+        self, *, connection_id: str | None = None, batch_size: int = 25
     ) -> EndedResidencies:
         """End the residencies started on an older revision of a connection, or on a dead one.
 
         ``None`` means every connection, which finds what an interrupted change left. A
         residency that serves no admitted turn is released. An admitted turn is stopped as by
-        its owner's Stop, and its residency ends with it, or after a short time. At most
-        ``limit`` chats, a few in each transaction; the maintenance pass takes the rest.
+        its owner's Stop, and its residency ends with it, or after a short time. Each
+        transaction takes at most ``batch_size`` chats.
         """
         ...
 

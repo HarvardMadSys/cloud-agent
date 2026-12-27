@@ -243,16 +243,30 @@ async def test_an_idle_member_is_not_extended_once_access_ends(api):
     assert not await _beat(api, key)
 
 
-async def test_a_running_member_is_extended_only_until_its_turn_must_have_ended(api):
+async def _residency_ends(api, thread_id: str) -> Any:
+    return await api.pool.fetchval(
+        "SELECT residency_ends_at FROM agent_thread_sandbox_memberships WHERE thread_id = $1 "
+        "AND residency_ends_generation = residency_generation",
+        thread_id,
+    )
+
+
+@pytest.mark.parametrize("terminated", [True, False], ids=["pass-ran", "pass-failed"])
+async def test_a_running_member_is_extended_only_until_its_turn_must_have_ended(api, terminated):
     """Refused at once, its host would close the process, and the chat would be lost."""
     job = await api.create()
     turn = await api.start(job)
     key = (job["thread_id"], turn["residency_generation"])
     suspended = await act(api.store, OWNER, "suspend")
+    # The beat itself sets the time: whatever ends the account's work may not come.
     assert await _beat(api, key)
+    ends = await _residency_ends(api, job["thread_id"])
+    assert ends is not None
 
-    await terminate_owner_access(api.store, OWNER, suspended.account.version)
+    if terminated:
+        await terminate_owner_access(api.store, OWNER, suspended.account.version)
     assert await _beat(api, key)
+    assert await _residency_ends(api, job["thread_id"]) == ends
     await api.pool.execute(
         "UPDATE agent_thread_sandbox_memberships SET residency_ends_at = NOW() "
         "WHERE thread_id = $1 AND residency_ends_at > NOW()",

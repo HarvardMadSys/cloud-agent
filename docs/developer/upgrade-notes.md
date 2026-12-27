@@ -736,12 +736,12 @@ agent processes that run on it. A chat whose turn was running then was lost for
 good. The turn is now stopped first and its process closed when it has ended
 ([model connections](operations.md#owner-model-connections)).
 
-`0184_residency_ends` adds two nullable columns: when a residency ends, to
-`agent_thread_sandbox_memberships`, and why a turn was stopped, to `agent_jobs`. It
-also adds an index over the marked residencies, none of which exist yet. The control
-plane being replaced serves on the revision. The revision waits at most five seconds
-for each lock and fails without a change when it cannot get it; apply it again. The
-downgrade drops both columns.
+`0184_residency_ends` adds three nullable columns: when a residency ends, and which
+one that is, to `agent_thread_sandbox_memberships`, and why a turn was stopped, to
+`agent_jobs`. It also adds an index over the marked residencies, none of which exist
+yet. The control plane being replaced serves on the revision. The revision waits at
+most five seconds for each lock and fails without a change when it cannot get it;
+apply it again. The downgrade drops the columns.
 
 Hosts and the control plane can be updated in either order. Until a host runs this
 release, a turn that is only starting at such a change can still lose its chat.

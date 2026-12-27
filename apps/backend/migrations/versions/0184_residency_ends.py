@@ -3,10 +3,12 @@
 A change that takes a residency's right to run away, such as a new key of its model
 connection, stops the chat's running turn first and lets it settle.
 ``agent_thread_sandbox_memberships.residency_ends_at`` is set then: the residency is released
-when the turn has ended, or at that time. ``agent_jobs.stop_reason`` is what the turn then
+when the turn has ended, or at that time. ``residency_ends_generation`` names the residency
+that this is about: the control plane this release replaces gives a chat its next residency
+without clearing either column. ``agent_jobs.stop_reason`` is what the turn then
 says, since its host knows only that it was stopped.
 
-Both are empty for every row when this revision runs. Adding a nullable column changes only
+All are empty for every row when this revision runs. Adding a nullable column changes only
 the catalog. It takes the table's ``ACCESS EXCLUSIVE`` lock, for which the revision waits at
 most ``lock_timeout`` (five seconds) and otherwise fails with nothing changed. The index holds
 only the marked rows, so building it reads the memberships once and writes nothing. The
@@ -35,7 +37,8 @@ def upgrade() -> None:
     op.execute("ALTER TABLE agent_jobs ADD COLUMN IF NOT EXISTS stop_reason TEXT")
     op.execute(
         "ALTER TABLE agent_thread_sandbox_memberships "
-        "ADD COLUMN IF NOT EXISTS residency_ends_at TIMESTAMPTZ"
+        "ADD COLUMN IF NOT EXISTS residency_ends_at TIMESTAMPTZ, "
+        "ADD COLUMN IF NOT EXISTS residency_ends_generation BIGINT"
     )
     op.execute(
         "CREATE INDEX IF NOT EXISTS idx_agent_memberships_residency_ends "
@@ -44,9 +47,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop both columns, and the index with them."""
+    """Drop the columns, and the index with them."""
     op.execute(_LOCK_TIMEOUT_SQL)
     op.execute(
-        "ALTER TABLE agent_thread_sandbox_memberships DROP COLUMN IF EXISTS residency_ends_at"
+        "ALTER TABLE agent_thread_sandbox_memberships "
+        "DROP COLUMN IF EXISTS residency_ends_at, DROP COLUMN IF EXISTS residency_ends_generation"
     )
     op.execute("ALTER TABLE agent_jobs DROP COLUMN IF EXISTS stop_reason")

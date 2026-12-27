@@ -24,6 +24,7 @@ from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.residency_ends import (
     STOP_REASON_FIRST,
     release_due_residencies,
+    say_chat_lost,
 )
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
@@ -308,7 +309,9 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             await goal_after_terminal(
                 conn, job_id=job_id, thread_id=row["thread_id"], state=outcome.action
             )
-            if not lapsed.indeterminate:
+            if lapsed.indeterminate:
+                await say_chat_lost(conn, job_id)
+            else:
                 # Ending an indeterminate turn has already failed every unrunnable descendant.
                 await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
         # The slot last: claiming or finishing a sibling takes the group before the host row.
