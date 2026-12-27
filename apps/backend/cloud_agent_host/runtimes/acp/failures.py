@@ -28,7 +28,7 @@ _ANTIGRAVITY_REFUSED = re.compile(
 )
 #: The address in an error of Grok's HTTP client.
 _GROK_ADDRESS = re.compile(r" for url \([^)]*\)")
-_MARKUP = re.compile(r"<[^<>]*>")
+_PAGE_TITLE = re.compile(r"<title[^>]*>([^<]*)</title", re.IGNORECASE)
 
 
 def grok_error(error: Any) -> Any:
@@ -75,11 +75,13 @@ def antigravity_failure(text: str) -> dict[str, Any] | None:
 def _refusal(message: str, status: str, name: str) -> str:
     """One line for a refused request.
 
-    A server between Antigravity and the vendor answers with a page, and ``name`` is then the
-    HTTP status with its number, such as "502 Bad Gateway".
+    ``name`` is the HTTP status with its number, such as "502 Bad Gateway", when the answer is
+    not the vendor's own error. ``message`` is then the body: of a page only the title is for
+    a reader, and of JSON nothing.
     """
-    if message.lstrip().startswith("<"):
-        message = _MARKUP.sub("", message)
+    if message.lstrip().startswith(("<", "{")):
+        title = _PAGE_TITLE.search(message)
+        message = title[1] if title else ""
     named = name if name.startswith(status) else f"{status} {name}"
     line = next((line.strip() for line in message.splitlines() if line.strip()), named)
     return line if line == named else f"{line} ({named})"
