@@ -1,9 +1,11 @@
 """What a translated request may carry, and the Chat Completions request it becomes.
 
 The vendored kernels skip what they do not recognize, so every request passes
-this gate first, which refuses with a client-shaped 400 anything a Chat
-Completions upstream cannot carry. It admits the stateless subset: the whole
-conversation replayed, function tools, text and images.
+this gate first. It refuses with a client-shaped 400 a request that asks for
+what a Chat Completions upstream cannot do. It admits the stateless subset: the
+whole conversation replayed, function tools, text and images. Entries of the
+conversation with no Chat form are not refused, since the client would send them
+again with every message: ``history.py`` makes them text or leaves them out.
 
 Not forwarded, knowingly: prior reasoning, which has no Chat Completions form;
 generation hints with no Chat equivalent; and client bookkeeping, which
@@ -21,6 +23,7 @@ from typing import Any
 
 from . import ANTHROPIC_MESSAGES, RESPONSES
 from ._messages import merge_leading_system_messages
+from .history import carry_messages, carry_responses
 from .messages_chat import anthropic_request_to_openai
 from .namespaces import NameCollision, ToolNames, flatten_request
 from .responses_chat import (
@@ -30,16 +33,7 @@ from .responses_chat import (
 from .tool_images import move_tool_images
 
 _RESPONSES_STATEFUL = ("previous_response_id", "conversation", "prompt")
-_RESPONSES_ITEMS = frozenset(
-    {None, "message", "function_call", "function_call_output", "reasoning"}
-)
-_RESPONSES_PARTS = frozenset({"input_text", "output_text", "text", "summary_text", "input_image"})
 _TEXT_FORMATS = frozenset({"text", "json_object", "json_schema"})
-_MESSAGES_BLOCKS = frozenset(
-    {"text", "image", "tool_use", "tool_result", "thinking", "redacted_thinking"}
-)
-_TOOL_RESULT_BLOCKS = frozenset({"text", "image"})
-_IMAGE_SOURCES = frozenset({"base64", "url"})
 _MESSAGES_UNSUPPORTED_FIELDS = ("mcp_servers", "container")
 
 
@@ -93,39 +87,14 @@ def _check_responses_tools(body: dict[str, Any]) -> None:
     )
 
 
-def _check_responses_parts(content: Any) -> None:
-    if not isinstance(content, list):
-        return
-    for part in content:
-        if isinstance(part, str):
-            continue
-        kind = part.get("type") if isinstance(part, dict) else None
-        _require(
-            kind in _RESPONSES_PARTS,
-            f"Content part {_type_name(part)!r} cannot be sent to a Chat Completions upstream.",
-        )
-        _require(
-            kind != "input_image" or bool(part.get("image_url")),
-            "Only images given by URL or data URL can be translated.",
-        )
-
-
 def _check_responses_input(value: Any) -> None:
     if value is None or isinstance(value, str):
         return
     _require(isinstance(value, list), "input must be a string or a list of items.")
-    for item in value:
-        if isinstance(item, str):
-            continue
-        _require(isinstance(item, dict), "Every input item must be an object.")
-        _require(
-            item.get("type") in _RESPONSES_ITEMS,
-            f"Input item {_type_name(item)!r} cannot be sent to a Chat Completions upstream.",
-        )
-        if item.get("type") in (None, "message"):
-            _check_responses_parts(item.get("content"))
-        if item.get("type") == "function_call_output":
-            _check_responses_parts(item.get("output"))
+    _require(
+        all(isinstance(item, (str, dict)) for item in value),
+        "Every input item must be an object.",
+    )
 
 
 def check_responses(body: dict[str, Any], model: str) -> None:
@@ -158,7 +127,7 @@ def responses_chat_request(
 ) -> Prepared:
     """The Chat Completions request for a gated Responses request, and its tool names."""
     try:
-        body, names = flatten_request(body)
+        body, names = flatten_request(carry_responses(body))
     except NameCollision:
         raise CompatRejected(
             "Two tools would share one name on a Chat Completions upstream."
@@ -174,45 +143,6 @@ def responses_chat_request(
         params["parallel_tool_calls"] = body["parallel_tool_calls"]
     chat = _chat_body(model, move_tool_images(merge_leading_system_messages(messages)), params)
     return Prepared(chat=chat, names=names if names else None)
-
-
-def _check_image(block: dict[str, Any]) -> None:
-    source = block.get("source")
-    _require(
-        isinstance(source, dict) and source.get("type") in _IMAGE_SOURCES,
-        "Only base64 or URL images can be translated.",
-    )
-
-
-def _check_tool_result(block: dict[str, Any]) -> None:
-    content = block.get("content")
-    if not isinstance(content, list):
-        return
-    for inner in content:
-        _require(
-            isinstance(inner, dict) and inner.get("type") in _TOOL_RESULT_BLOCKS,
-            f"Tool result block {_type_name(inner)!r} cannot be sent to a Chat Completions "
-            "upstream.",
-        )
-        if inner.get("type") == "image":
-            _check_image(inner)
-
-
-def _check_message_blocks(content: Any) -> None:
-    if not isinstance(content, list):
-        return
-    for block in content:
-        if isinstance(block, str):
-            continue
-        kind = block.get("type") if isinstance(block, dict) else None
-        _require(
-            kind in _MESSAGES_BLOCKS,
-            f"Content block {_type_name(block)!r} cannot be sent to a Chat Completions upstream.",
-        )
-        if kind == "image":
-            _check_image(block)
-        elif kind == "tool_result":
-            _check_tool_result(block)
 
 
 def _check_messages_tools(body: dict[str, Any]) -> None:
@@ -256,12 +186,11 @@ def check_messages(body: dict[str, Any], model: str) -> None:
         _require(isinstance(message, dict), "Every message must be an object.")
         if message.get("role") == "system":
             _check_system(message.get("content"))
-        else:
-            _check_message_blocks(message.get("content"))
 
 
 def messages_chat_request(body: dict[str, Any], model: str, reasoning_effort: str = "") -> Prepared:
     """The Chat Completions request for a gated Anthropic Messages request."""
+    body = carry_messages(body)
     check_messages(body, model)
     messages, params = anthropic_request_to_openai(body)
     _apply_effort(params, reasoning_effort)

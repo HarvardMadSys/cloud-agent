@@ -80,23 +80,10 @@ def test_a_responses_request_becomes_one_stateless_chat_request():
             "custom",
         ),
         ({"tool_choice": {"type": "web_search"}}, "tool_choice"),
-        (
-            {
-                "input": [
-                    {
-                        "type": "message",
-                        "role": "user",
-                        "content": [{"type": "input_file", "file_id": "f"}],
-                    }
-                ]
-            },
-            "input_file",
-        ),
-        ({"input": [{"type": "custom_tool_call", "call_id": "c"}]}, "custom_tool_call"),
         ({"text": {"format": {"type": "grammar"}}}, "output formats"),
     ],
 )
-def test_a_responses_request_is_refused_rather_than_cut_down(changes, fragment):
+def test_a_responses_request_for_what_chat_cannot_do_is_refused(changes, fragment):
     with pytest.raises(CompatRejected) as refused:
         prepare("responses", _responses(**changes), "m")
     assert refused.value.status == 400
@@ -191,46 +178,9 @@ def test_a_messages_request_becomes_one_chat_request_without_client_metadata():
         ({"model": "claude-opus"}, "serves only the model"),
         ({"tools": [{"type": "web_search_20250305", "name": "web_search"}]}, "web_search_20250305"),
         ({"mcp_servers": [{"url": "https://x"}]}, "mcp_servers"),
-        (
-            {"messages": [{"role": "user", "content": [{"type": "document", "source": {}}]}]},
-            "document",
-        ),
-        (
-            {
-                "messages": [
-                    {"role": "assistant", "content": [{"type": "server_tool_use", "id": "s"}]}
-                ]
-            },
-            "server_tool_use",
-        ),
-        (
-            {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": "t",
-                                "content": [{"type": "search_result"}],
-                            }
-                        ],
-                    }
-                ]
-            },
-            "search_result",
-        ),
-        (
-            {
-                "messages": [
-                    {"role": "user", "content": [{"type": "image", "source": {"type": "file"}}]}
-                ]
-            },
-            "images",
-        ),
     ],
 )
-def test_a_messages_request_is_refused_rather_than_cut_down(changes, fragment):
+def test_a_messages_request_for_what_chat_cannot_do_is_refused(changes, fragment):
     with pytest.raises(CompatRejected) as refused:
         prepare("anthropic_messages", _messages(**changes), "m")
     assert fragment in refused.value.message
@@ -405,24 +355,3 @@ def test_responses_function_output_images_are_never_inside_a_tool_message():
         ("tool", "c2", "done"),
         ("user", "", ["Image output of tool call c1:", _PNG]),
     ]
-
-
-def test_a_tool_result_image_without_a_usable_source_is_refused_not_dropped():
-    body = {
-        "model": "m",
-        "max_tokens": 8,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": "t1",
-                        "content": [{"type": "image", "source": {"type": "file", "file_id": "f"}}],
-                    }
-                ],
-            }
-        ],
-    }
-    with pytest.raises(CompatRejected):
-        prepare("anthropic_messages", body, "m")

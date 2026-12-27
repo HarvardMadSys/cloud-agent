@@ -4224,9 +4224,15 @@ accepted risks.
   (installed digest-checked at `/usr/local/libexec/`), which forks a loopback
   translator as the same member UID and execs the CLI. The translator forwards
   only to the connection's `/chat/completions`, answers only the member's own
-  token, refuses what Chat Completions cannot carry (hosted tools such as web
-  search, files, `previous_response_id`) and dies with the CLI. Codex starts
-  without web search and Claude Code without WebSearch on this path.
+  token, refuses a request for what Chat Completions cannot do (hosted tools
+  such as web search, `previous_response_id`) and dies with the CLI. Codex
+  starts without web search and Claude Code without WebSearch on this path.
+- **What a translated history leaves out.** A CLI sends the whole conversation
+  with every request, so an entry that Chat Completions has no form for is never
+  refused. A PDF, a file or a sound recording becomes a note that says it was
+  left out, Codex's freeform `apply_patch` becomes a function call, and the
+  record of a hosted tool, such as a web search on an earlier connection, is
+  dropped.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.

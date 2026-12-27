@@ -39,7 +39,7 @@ from typing import Any
 import pytest
 from tests.support.compat_cli import (
     FINAL_TEXT,
-    NAMESPACED_TOOL,
+    NAMESPACED_CALL,
     PROOF_TEXT,
     FakeChatUpstream,
     write_wrapper,
@@ -81,6 +81,15 @@ def _token(thread_id: str) -> str:
 
 
 _TIMEOUT_S = 180.0
+
+#: Enough of a PDF for Claude Code to send it to the model as a document.
+_ONE_PAGE_PDF = (
+    b"%PDF-1.4\n"
+    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj\n"
+    b"trailer<</Root 1 0 R>>\n%%EOF\n"
+)
 
 
 def _pinned(name: str) -> str:
@@ -307,34 +316,34 @@ def test_pinned_codex_app_server_runs_a_tool_on_a_chat_upstream(tmp_path: Path) 
     _assert_service_gone(origin)
 
 
-def test_pinned_claude_code_runs_a_tool_on_a_chat_upstream(tmp_path: Path) -> None:
+def _launch_claude(tmp_path: Path, upstream: FakeChatUpstream) -> subprocess.Popen[str]:
     binary = _pinned("claude")
-    upstream = FakeChatUpstream(_KEY)
     home = tmp_path / "home"
     config = home / ".claude"
     config.mkdir(parents=True)
-    runtime = ClaudeCodeRuntime()
-    argv, env = runtime.prepare_live(
+    argv, env = ClaudeCodeRuntime().prepare_live(
         workdir=str(tmp_path / "work"),
-        model="",
+        model=_MODEL,
         model_base_url=MessagesViaChatUrl(_UPSTREAM),
         credential=_KEY,
         config_dir=str(config),
     )
-    # As the resident driver pins the model: by the ``--model`` slot, behind the launcher.
-    argv[argv.index("--model") + 1] = _MODEL
-    env.update(
-        ANTHROPIC_MODEL=_MODEL,
-        ANTHROPIC_SMALL_FAST_MODEL=_MODEL,
-        CLAUDE_CODE_SUBAGENT_MODEL=_MODEL,
-    )
     assert _KEY not in " ".join(argv)
-    process = _launch(argv, env, binary, tmp_path, upstream.port, home)
+    return _launch(argv, env, binary, tmp_path, upstream.port, home)
+
+
+def _claude_send(process: subprocess.Popen[str], text: str) -> None:
+    assert process.stdin is not None
+    process.stdin.write(ClaudeCodeRuntime().user_message_line(text) + "\n")
+    process.stdin.flush()
+
+
+def test_pinned_claude_code_runs_a_tool_on_a_chat_upstream(tmp_path: Path) -> None:
+    upstream = FakeChatUpstream(_KEY)
+    process = _launch_claude(tmp_path, upstream)
     try:
         lines = _Lines(process)
-        assert process.stdin is not None
-        process.stdin.write(runtime.user_message_line("Write the proof file.") + "\n")
-        process.stdin.flush()
+        _claude_send(process, "Write the proof file.")
         lines.until(lambda v: v.get("type") == "system" and v.get("subtype") == "init")
         origin = _assert_member_boundary(process.pid, "ANTHROPIC_BASE_URL", "/v1/messages")
         result = lines.until(lambda v: v.get("type") == "result")
@@ -349,6 +358,30 @@ def test_pinned_claude_code_runs_a_tool_on_a_chat_upstream(tmp_path: Path) -> No
     _assert_service_gone(origin)
 
 
+def test_a_claude_code_chat_goes_on_after_the_agent_opened_a_pdf(tmp_path: Path) -> None:
+    pdf = tmp_path / "work" / "paper.pdf"
+    pdf.parent.mkdir()
+    pdf.write_bytes(_ONE_PAGE_PDF)
+    upstream = FakeChatUpstream(_KEY, prefer_call=("Read", {"file_path": str(pdf)}))
+    process = _launch_claude(tmp_path, upstream)
+    try:
+        lines = _Lines(process)
+        for text in ("Read the paper.", "And now something else."):
+            _claude_send(process, text)
+            result = lines.until(lambda v: v.get("type") == "result")
+            assert result.get("subtype") == "success" and not result.get("is_error"), result
+    finally:
+        process.kill()
+        process.wait(timeout=30)
+        upstream.close()
+    answers = [
+        message["content"]
+        for message in upstream.chat_requests()[-1]["body"]["messages"]
+        if message["role"] == "tool"
+    ]
+    assert "A PDF was left out here" in answers[0], answers
+
+
 def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) -> None:
     """A flat ``multi_agent_v1__close_agent`` call reaches Codex as ``close_agent`` in its namespace.
 
@@ -357,7 +390,7 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
     the flat name the model called.
     """
     binary = _pinned("codex")
-    upstream = FakeChatUpstream(_KEY, prefer_tool=NAMESPACED_TOOL)
+    upstream = FakeChatUpstream(_KEY, prefer_call=NAMESPACED_CALL)
     home = tmp_path / "home"
     codex_home = home / ".codex"
     codex_home.mkdir(parents=True)
@@ -391,7 +424,7 @@ def test_pinned_codex_runs_a_namespaced_tool_under_its_own_name(tmp_path: Path) 
         call = next(m for m in second if m.get("tool_calls"))["tool_calls"][0]
         result = next(m for m in second if m["role"] == "tool")
         # History replays under the same flat name, paired with its result.
-        assert call["function"]["name"] == NAMESPACED_TOOL
+        assert call["function"]["name"] == NAMESPACED_CALL[0]
         assert result["tool_call_id"] == call["id"]
         assert "unsupported call" not in result["content"].lower(), result
         assert "agent-that-does-not-exist" in result["content"] or "not found" in (
