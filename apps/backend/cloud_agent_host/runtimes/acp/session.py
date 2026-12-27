@@ -36,6 +36,7 @@ from cloud_agent_host.runtimes import (
     sent_whole_chars,
 )
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
+from cloud_agent_host.runtimes.acp.failures import AUTH_REQUIRED_CODE
 from cloud_agent_host.runtimes.events import _payload_text, session_title_payload
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_OBJECT,
@@ -58,8 +59,6 @@ CLIENT_CAPABILITIES: dict[str, Any] = {
     "terminal": False,
 }
 METHOD_NOT_FOUND = -32601
-#: The JSON-RPC error ACP answers a session request with when nobody is signed in.
-AUTH_REQUIRED_CODE = -32000
 #: How much a reasoning block and a tool's output keep.
 _THINKING_CHARS = _TOOL_OUTPUT_CHARS = 4000
 #: How much a tool call's name keeps: a command's is the command itself.
@@ -115,6 +114,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     #: The platform's instructions, until the first prompt of a new session
     #: carries them (an agent that reads none from ``session/new``).
     _instructions_due = ""
+    #: The answer's last piece while it reads as the agent's notice that the turn failed: an
+    #: error if the prompt's answer comes next, else a piece like the others.
+    _notice = ""
 
     # -- the process ---------------------------------------------------------
 
@@ -164,7 +166,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 continue
             if value.get("id") == request_id:
                 break
-        error = value.get("error")
+        error = self.runtime.read_error(value.get("error"))
         if error is None:
             return _mapping(value.get("result"))
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
@@ -393,9 +395,11 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if value is None:
             return [HarnessEvent(LINE, raw_line=line)]
         if self._answers_prompt(value, turn):
+            failure = self._prompt_failure(value)
+            if failure is not None:
+                self._notice = ""
             events = self._end_block(turn, line)
             turn.preview.clear()
-            failure = self._prompt_failure(value)
             if failure is not None:
                 events.append(HarnessEvent(ERROR, failure, raw_line=line))
             return events or [HarnessEvent(LINE, raw_line=line)]
@@ -458,7 +462,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             events = self._end_block(turn, line)
             turn.block_kind = MESSAGE
             turn.block_id = message_id or f"acp-{secrets.token_hex(8)}"
-        text = _content_text(update.get("content"))
+        text, held = _content_text(update.get("content")), self._notice
+        self._notice = text if self.runtime.failure_notice(text) is not None else ""
+        text = held if self._notice else held + text
         self._gather(turn, text)
         assert turn.block_id is not None
         piece = turn.preview.add(turn.block_id, text)
@@ -477,7 +483,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _end_block(self, turn: AcpTurn, line: str) -> list[HarnessEvent]:
         """The block being gathered, whole, now that something else has begun."""
-        kind, text = turn.block_kind, "".join(turn.block_text)
+        kind, text = turn.block_kind, "".join(turn.block_text) + self._notice
+        self._notice = ""
         preview_id = turn.block_id if kind == MESSAGE else None
         events: list[HarnessEvent] = []
         if kind is not None and text.strip():
@@ -510,7 +517,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def _prompt_failure(self, value: dict[str, Any]) -> dict[str, Any] | None:
         """The error the owner reads when the prompt failed or stopped short, else ``None``."""
-        error = value.get("error")
+        error = self.runtime.read_error(value.get("error"))
+        if error is None and self._notice:
+            error = self.runtime.failure_notice(self._notice)
         if error is not None:
             if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
                 return {"text": str(SubscriptionSignInRequired(self.runtime.vendor))}
