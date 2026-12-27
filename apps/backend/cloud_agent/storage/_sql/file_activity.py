@@ -170,7 +170,8 @@ _EDITS_JSON = f"""CASE WHEN jsonb_typeof({_INPUT}->'edits') = 'array' THEN (
         SELECT jsonb_agg(jsonb_build_object(
             'old_string', left({_pair_side(_OLD_KEYS)}, $3::integer),
             'new_string', left({_pair_side(_NEW_KEYS)}, $3::integer),
-            'replace_all', COALESCE(pair.value->'replace_all', pair.value->'replaceAll'),
+            'replace_all', pair.value->'replace_all',
+            'replaceAll', pair.value->'replaceAll',
             'old_chars', length({_pair_side(_OLD_KEYS)}),
             'new_chars', length({_pair_side(_NEW_KEYS)})
         ))

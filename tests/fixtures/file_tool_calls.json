@@ -1,8 +1,9 @@
 {
   "about": [
     "File tool calls of the agents, as the host stores them, for File Activity's tests.",
-    "source 'recorded': made by that version of the CLI with only the model faked. Its folder",
-    "is replaced by /workspace, and its response ids and times are left out.",
+    "source 'recorded': what that version of the CLI reported in a run with a fake model. The",
+    "model's calls were written for the run, and the CLI accepted and carried out each of them.",
+    "Its folder is replaced by /workspace, and its response ids and times are left out.",
     "source 'acp-specification': ACP session updates written from the protocol's documents,",
     "not seen from an agent. Which rawInput keys each agent sends is not known here."
   ],

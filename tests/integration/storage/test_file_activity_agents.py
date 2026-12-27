@@ -109,7 +109,7 @@ async def test_a_file_an_acp_agent_names_only_with_the_result_is_listed(ledger_d
 
 async def test_a_pairs_replace_all_leaves_an_edits_lines_unknown(ledger_db, ledger_store):
     [job] = await conversation(ledger_db, ledger_store, "fa_pairs")
-    pair = {"oldString": "v", "newString": "w", "replaceAll": True}
+    pair = {"oldString": "v", "newString": "w", "replace_all": False, "replaceAll": True}
     edit = {"name": "edit", "id": "c1", "input": {"path": "/workspace/a.py", "edits": [pair]}}
     await events(ledger_db, job, [("tool_use", edit), result("c1")])
 

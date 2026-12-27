@@ -323,6 +323,11 @@ def parse_patch(text: str) -> list[PatchSection]:
     return sections
 
 
+def _replaces_all(arguments: Mapping[str, Any]) -> bool:
+    """Whether an edit replaces every match; how many there were is not recorded."""
+    return bool(arguments.get("replace_all") or arguments.get("replaceAll"))
+
+
 def _multi_edit(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
     """Sum a MultiEdit's pairs; a replace-all or a clipped side is unknown."""
     pairs = payload.get("edits")
@@ -330,7 +335,7 @@ def _multi_edit(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
         return None, None
     added = removed = 0
     for pair in pairs:
-        if not isinstance(pair, dict) or pair.get("replace_all"):
+        if not isinstance(pair, dict) or _replaces_all(pair):
             return None, None
         new = pair.get("new_string")
         old = pair.get("old_string")
@@ -358,8 +363,7 @@ def _write_edit_deltas(
         return int(payload["content_lines"]), None
     if payload.get("edits") is not None:
         return _multi_edit(payload)
-    if fields.get("replace_all") or fields.get("replaceAll"):
-        # How many occurrences were replaced is not recorded.
+    if _replaces_all(fields):
         return None, None
     if payload.get("edit_added_lines") is None:
         return None, None
