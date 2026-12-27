@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import socket
@@ -9,14 +10,10 @@ import ssl
 import threading
 import time
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from tests.support.tls_wire import Wire, tls_contexts
 
 from cloud_agent_host import model_passthrough, protocol_translator
 from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
@@ -114,34 +111,8 @@ def _accept(connection: socket.socket) -> None:
 
 @pytest.fixture(scope="module")
 def certificate(tmp_path_factory) -> tuple[ssl.SSLContext, ssl.SSLContext]:
-    """A server's TLS context for ``127.0.0.1``, and a client's that trusts it."""
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "provider.test")])
-    now = datetime.now(UTC)
-    signed = (
-        x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(days=1))
-        .not_valid_after(now + timedelta(days=1))
-        .sign(key, hashes.SHA256())
-    )
-    pem = signed.public_bytes(serialization.Encoding.PEM)
-    pem += key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    )
-    path = tmp_path_factory.mktemp("provider-tls") / "provider.pem"
-    path.write_bytes(pem)
-    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server.load_cert_chain(path)
-    client = ssl.create_default_context()
-    client.check_hostname = False
-    client.verify_mode = ssl.CERT_NONE
-    return server, client
+    """A provider's TLS context, and the meter's that accepts it."""
+    return tls_contexts(tmp_path_factory.mktemp("provider-tls"))
 
 
 @contextmanager
@@ -281,6 +252,65 @@ def test_a_cli_that_leaves_ends_a_request_still_being_sent(kept):
         assert ended.wait(10), provider.failures
         time.sleep(0.2)
         assert provider.connections == 1
+
+
+@pytest.mark.parametrize("part", ["head", "body"])
+def test_a_request_that_the_cli_leaves_is_ended_with_its_tls_layer_in_place(
+    part, certificate, monkeypatch
+):
+    ending = threading.Event()
+    end = socket.socket.shutdown
+
+    def slowly(sock: socket.socket, how: int) -> None:
+        if isinstance(sock, ssl.SSLSocket):
+            ending.set()
+            time.sleep(0.5)
+        end(sock, how)
+
+    monkeypatch.setattr(socket.socket, "shutdown", slowly)
+    sends = threading.Event()
+
+    class Connection(http.client.HTTPSConnection):
+        def endheaders(self, *args, **kwargs) -> None:
+            sends.set()
+            if part == "head":
+                assert ending.wait(10)
+            super().endheaders(*args, **kwargs)
+
+    monkeypatch.setattr(model_passthrough, "UPSTREAM_CONNECTION", Connection)
+    server_tls, client_tls = certificate
+    listener = socket.create_server(("127.0.0.1", 0))
+    read = 0
+
+    def provide() -> None:
+        nonlocal read
+        with contextlib.suppress(OSError):
+            connection = server_tls.wrap_socket(listener.accept()[0], server_side=True)
+            # Nothing is read before the end has begun, so that the send goes on during it.
+            assert ending.wait(10)
+            while got := connection.recv(1 << 16):
+                read += len(got)
+
+    threading.Thread(target=provide, daemon=True).start()
+    wire = Wire(listener.getsockname()[1])
+    binding = PassthroughBinding(host="127.0.0.1", port=wire.port)
+    server = _PassthroughServer(socket.create_server(("127.0.0.1", 0)), binding)
+    server.tls = client_tls
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    cli = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+    try:
+        cli.request("POST", f"/{binding.authority}/v1/messages", b"a" * _LARGE * 2)
+        assert sends.wait(10)
+        cli.close()
+        assert ending.wait(10)
+        assert wire.ended.wait(10)
+        wire.check_records()
+        assert read > 0, "the send went on while the connection was ended"
+    finally:
+        server.shutdown()
+        server.server_close()
+        wire.close()
+        listener.close()
 
 
 @contextmanager
