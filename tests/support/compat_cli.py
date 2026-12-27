@@ -63,16 +63,16 @@ def _usage() -> bytes:
     return f"data: {json.dumps(payload)}\n\n".encode()
 
 
-#: A namespaced Codex tool the fake can call instead, by its flat Chat name.
-NAMESPACED_TOOL = "multi_agent_v1__close_agent"
+#: A call to a namespaced Codex tool, by its flat Chat name.
+NAMESPACED_CALL = ("multi_agent_v1__close_agent", {"target": "agent-that-does-not-exist"})
 
 
 def _tool_call(
-    tools: list[dict[str, Any]], prefer: str | None = None
+    tools: list[dict[str, Any]], prefer: tuple[str, dict[str, Any]] | None = None
 ) -> tuple[str, dict[str, Any]] | None:
     names = {(tool.get("function") or {}).get("name") for tool in tools}
-    if prefer is not None and prefer in names:
-        return prefer, {"target": "agent-that-does-not-exist"}
+    if prefer is not None and prefer[0] in names:
+        return prefer
     command = f"printf {PROOF_TEXT} > proof.txt && cat proof.txt"
     if "exec_command" in names:
         return "exec_command", {"cmd": command}
@@ -88,17 +88,18 @@ class FakeChatUpstream:
         self,
         key: str,
         *,
-        prefer_tool: str | None = None,
+        prefer_call: tuple[str, dict[str, Any]] | None = None,
         thinking: tuple[str | None, ...] = (),
     ) -> None:
         """Serve on a loopback port; ``key`` is the bearer it expects.
 
+        ``prefer_call`` is the tool it calls, with its arguments, when the CLI offers it.
         Each streamed answer begins with ``thinking``, one piece of reasoning every half second;
         for a ``None`` only a comment is sent.
         """
         self.key = key
         self.thinking = thinking
-        self.prefer_tool = prefer_tool
+        self.prefer_call = prefer_call
         self.requests: list[dict[str, Any]] = []
         self.unauthorized = 0
         self._lock = threading.Lock()
@@ -140,7 +141,7 @@ class FakeChatUpstream:
     def _answer(self, handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
         messages = body.get("messages") or []
         frames: list[bytes]
-        call = _tool_call(body.get("tools") or [], self.prefer_tool)
+        call = _tool_call(body.get("tools") or [], self.prefer_call)
         if messages and messages[-1].get("role") == "tool":
             frames = [
                 _chunk({"role": "assistant", "content": ""}),
