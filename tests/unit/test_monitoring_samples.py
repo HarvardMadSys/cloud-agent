@@ -15,6 +15,8 @@ import pytest
 import yaml
 
 from cloud_agent.bootstrap.background_loops import LoopState
+from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS
+from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage
 from cloud_agent.metrics.http import CLIENT_DISCONNECT, HTTP_DURATION, HTTP_REQUESTS
 from cloud_agent.metrics.listener import build_registry
@@ -148,6 +150,17 @@ def test_the_database_pool_alert_covers_every_process_and_names_the_one_it_means
     assert all("job" not in _MATCHER.findall(matchers) for _series, matchers in selectors)
     for text in ("summary", "description"):
         assert "{{ $labels.job }}" in alert["annotations"][text], text
+
+
+def test_the_failing_loop_alert_leaves_out_only_real_loops_and_no_essential_one() -> None:
+    """A loop that is renamed must not come under a limit its passes are too far apart for."""
+    [alert] = [a for a in _alerts() if a["alert"] == "CloudAgentBackgroundLoopFailing"]
+    [left_out] = re.findall(r'loop!~"([^"]*)"', alert["expr"])
+    names = set(left_out.split("|"))
+    assert names < set(_SHUTDOWN_TASK_ATTRS)
+    assert not names & ESSENTIAL_LOOPS
+    [limit] = re.findall(r"> (\d+)$", alert["expr"].strip())
+    assert int(limit) > max(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S.values())
 
 
 def test_an_abandoned_request_is_in_no_share_of_failed_requests() -> None:

@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -27,11 +28,12 @@ class Pass:
     description: str
     event: str
 
-    async def __call__(self) -> None:
-        """Run the operation once inside its deadline."""
+    async def __call__(self) -> bool:
+        """Run the operation once inside its deadline; whether it succeeded."""
         try:
             async with asyncio.timeout(self.deadline_seconds):
                 await self.operation()
+            return True
         except TimeoutError:
             logger.warning(
                 "%s timed out",
@@ -45,6 +47,7 @@ class Pass:
                 exc_info=True,
                 extra={"event": f"{self.event}_failed"},
             )
+        return False
 
 
 async def run_now_and_every(
@@ -57,17 +60,25 @@ async def run_now_and_every(
     A failure goes to ``on_failure``, called inside the ``except`` so that it may
     log with ``exc_info``, and the next run still comes.
     """
+    succeeded = pass_recorder()
     while True:
         try:
             await operation()
+            succeeded()
         except Exception as exc:
             on_failure(exc)
         await asyncio.sleep(interval_seconds)
 
 
 async def run_every(interval_seconds: float, *passes: Pass) -> None:
-    """Wait ``interval_seconds``, run each pass in turn, and repeat until cancelled."""
+    """Wait ``interval_seconds``, run each pass in turn, and repeat until cancelled.
+
+    A pass that fails does not keep the ones after it from running. The round is recorded as
+    successful only when none did.
+    """
+    succeeded = pass_recorder()
     while True:
         await asyncio.sleep(interval_seconds)
-        for run in passes:
-            await run()
+        results = [await run() for run in passes]
+        if all(results):
+            succeeded()
