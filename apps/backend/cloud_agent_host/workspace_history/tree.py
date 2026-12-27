@@ -5,6 +5,7 @@ from __future__ import annotations
 import enum
 import errno
 import hashlib
+import math
 import os
 import queue
 import stat
@@ -132,6 +133,10 @@ class Workspace:
         """Close the folder."""
         os.close(self.root)
 
+    def take_time(self) -> None:
+        """Let the command run on, now that stopping would do harm."""
+        self._deadline = math.inf
+
     def require_time(self) -> None:
         """Raise ``timed_out`` once the command has used its time."""
         if time.monotonic() > self._deadline:
@@ -199,7 +204,11 @@ class Workspace:
         listing: dict[str, os.stat_result | LeftOut] = {}
         try:
             with os.scandir(folder) as entries:
-                for entry in entries:
+                for number, entry in enumerate(entries):
+                    if number % 4096 == 4095:
+                        self.require_time()
+                        if number > self.limits.entries:
+                            raise HistoryError("too_large", "the workspace has too many files")
                     try:
                         seen = entry.stat(follow_symlinks=False)
                     except FileNotFoundError:
@@ -335,7 +344,9 @@ class Reading:
         return changed
 
     def _remember(self, path: str, known: Known, mode: int) -> None:
-        self._known[path] = known
+        # No filesystem's own clock says such a time, but any agent can set it.
+        if abs(known.modified) < 1 << 63:
+            self._known[path] = known
         self._entries[path] = Entry(FILE, saved_mode(mode), known.hash)
 
     def _read_small(self, items: list[_Found], read_at: int) -> None:
@@ -378,7 +389,7 @@ class Reading:
             if not stat.S_ISREG(before.st_mode):
                 break
             if self.saving is Saving.CHECK:
-                content, size = hash_open(opened)
+                content, size = hash_open(opened, self.workspace.require_time)
             else:
                 link = f"/proc/self/fd/{self.workspace.root}/{path}"
                 content, size = self.store.put_large(

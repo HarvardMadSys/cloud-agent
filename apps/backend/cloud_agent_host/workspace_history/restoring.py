@@ -25,6 +25,7 @@ from cloud_agent_host.workspace_history.guest_files import (
 from cloud_agent_host.workspace_history.store import DIRECTORY, FILE
 from cloud_agent_host.workspace_history.tree import (
     Change,
+    LeftOut,
     Limits,
     Reading,
     Saving,
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
 _ROUNDS = 3
 _BATCH = 512
 _PENDING = "pending"
+#: The last restore that ended, so that a repeat of its request is answered and not done again.
+_LAST = "last"
 
 
 class Restored(NamedTuple):
@@ -53,6 +56,30 @@ class Restored(NamedTuple):
     changes: list[Change]
     #: Paths that could not be made equal, because something kept writing them.
     unequal: list[str]
+    #: Paths whose replaced contents ``before`` lacks, because something wrote to them meanwhile.
+    unkept: list[str]
+
+
+class Interrupted(NamedTuple):
+    """A restore that was cut short and not finished, since the workspace was used after it."""
+
+    before: str
+
+
+class _Goal(NamedTuple):
+    """A restore, as the store remembers it: what was asked for, and the point before it."""
+
+    target: bytes
+    before: str
+    request_id: str
+
+    def encode(self) -> bytes:
+        return self.target + f"{self.before} {self.request_id}".encode()
+
+    @classmethod
+    def decode(cls, data: bytes) -> _Goal:
+        before, _, request_id = data[32:].decode().partition(" ")
+        return cls(data[:32], before, request_id)
 
 
 class _Staged(NamedTuple):
@@ -60,85 +87,135 @@ class _Staged(NamedTuple):
     file: str
 
 
-def restore(store: Store, workspace: Workspace, point_id: str) -> Restored:
-    """Save the present state as a point, then make the workspace equal to ``point_id``."""
-    return _restore_tree(store, workspace, store.point(point_id).root)
+def restore(store: Store, workspace: Workspace, point_id: str, request_id: str = "") -> Restored:
+    """Save the present state as a point, then make the workspace equal to ``point_id``.
+
+    A ``request_id`` that names the last restore is answered with what that one did.
+    """
+    last = store.state(_LAST)
+    if request_id and last is not None:
+        now, _, data = last.partition(b" ")
+        goal = _Goal.decode(data)
+        if goal.request_id == request_id:
+            changes = compare(store, store.point(goal.before).root, goal.target)
+            return Restored(goal.before, now.decode() or None, changes, [], [])
+    target = store.point(point_id).root
+    store.free_reserve()
+    present = Reading(store, workspace, Saving.LINK).run()
+    before = store.add_point(present).id
+    try:
+        return _reach(store, workspace, present, _Goal(target, before, request_id))
+    except (HistoryError, OSError) as exc:
+        if store.state(_PENDING) is None:
+            # Nothing was replaced, and the point may share files with the workspace.
+            store.rollback()
+            raise
+        raise HistoryError(
+            "unfinished_restore", f"the restore stopped half way: {exc}", before=before
+        ) from exc
 
 
-def finish_pending(store: Store, workspace: Workspace) -> Restored | None:
+def finish_pending(store: Store, workspace: Workspace) -> Restored | Interrupted | None:
     """Finish the restore a killed program left half done, if there is one.
 
-    What it found then is saved as well: something may have written to the workspace since.
+    Only if nothing used the workspace since: a run may have gone ahead without its restore point,
+    and finishing would undo its work.
     """
     pending = store.state(_PENDING)
     if pending is None:
         return None
-    target, before = pending[:32], pending[32:].decode()
+    goal = _Goal.decode(pending)
     # With time of its own: what the command may take is not meant for this.
     unhurried = Workspace(workspace.path, threads=workspace.threads, limits=Limits())
+    store.require_time = unhurried.require_time
     try:
-        return _restore_tree(store, unhurried, target)._replace(before=before)
-    except HistoryError as exc:
+        present = Reading(store, unhurried, Saving.COPY).run()
+        if _used_since(store, present, goal):
+            store.rollback()
+            _give_up(store)
+            return Interrupted(goal.before)
+        return _reach(store, unhurried, present, goal)
+    except (HistoryError, OSError) as exc:
         # Trying again would fail every later command the same way.
-        store.set_state(_PENDING, None)
-        store.commit()
+        store.rollback()
+        _give_up(store)
         raise HistoryError(
             "unfinished_restore",
             f"an interrupted restore could not be finished: {exc}",
-            path=exc.path,
-            before=before,
+            path=exc.path if isinstance(exc, HistoryError) else None,
+            before=goal.before,
         ) from exc
     finally:
+        store.require_time = workspace.require_time
         unhurried.close()
 
 
-def _restore_tree(store: Store, workspace: Workspace, target: bytes) -> Restored:
-    store.free_reserve()
-    present = Reading(store, workspace, Saving.LINK).run()
-    before = store.add_point(present)
-    changes = compare(store, present, target)
-    try:
-        now, unequal = _reach(store, workspace, present, target, before.id)
-    except (HistoryError, OSError):
-        if store.state(_PENDING) is None:
-            # Nothing was replaced, and the point may share files with the workspace.
-            store.forget([before.id])
-            store.collect()
-        raise
-    return Restored(before.id, now, changes, unequal)
+def _give_up(store: Store) -> None:
+    store.unshare()
+    store.set_state(_PENDING, None)
+    store.commit()
 
 
-def _reach(
-    store: Store, workspace: Workspace, present: bytes, target: bytes, before: str
-) -> tuple[str | None, list[str]]:
-    """Apply what differs until nothing does. The point made of the result, and what still differs."""
-    lent = False
+def _used_since(store: Store, present: bytes, goal: _Goal) -> bool:
+    """Whether a path is neither as it was before the restore nor as the restore makes it.
+
+    One that is missing does not count: the restore deletes a file before it puts a folder there.
+    """
+    before = store.point(goal.before).root
+    changed = {
+        change.path: change.new
+        for change in compare(store, before, present)
+        if change.new is not None and not change.left_alone
+    }
+    return any(
+        change.path in changed and not change.left_alone
+        for change in compare(store, present, goal.target)
+    )
+
+
+def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> Restored:
+    """Apply what differs until nothing does."""
+    done = compare(store, store.point(goal.before).root, goal.target)
     unequal: list[str] = []
+    lent = False
     for _ in range(_ROUNDS):
-        changes = _to_apply(compare(store, present, target))
+        changes = applicable(compare(store, present, goal.target))
         if not changes:
             break
         with _writable_folders(workspace, changes):
             staged, some_lent = _stage(store, workspace, changes)
             lent = lent or some_lent
             if store.state(_PENDING) is None:
-                store.set_state(_PENDING, target + before.encode())
+                store.set_state(_PENDING, goal.encode())
             store.commit()
+            # Stopping here would leave a mix.
+            workspace.take_time()
             _apply(workspace, changes, staged)
         flush(workspace.root)
         present = Reading(store, workspace, Saving.CHECK if lent else Saving.COPY).run()
-        unequal = [change.path for change in _to_apply(compare(store, present, target))]
+        applied = {change.path for change in changes}
+        remaining = compare(store, present, goal.target)
+        unequal = [change.path for change in applicable(remaining)]
+        # One that something keeps writing cannot be read either.
+        unequal += [item.path for item in remaining if item.left_alone and item.path in applied]
         if not unequal:
             break
-    kept = store.unshare()
+    given, lost = store.unshare()
+    unkept = [change.path for change in done if change.old and change.old.value in lost]
+    if lost:
+        store.leave_out(goal.before, lost, LeftOut.CHANGING.entry)
+    now = None if lent or given or lost else store.add_point(present).id
     store.set_state(_PENDING, None)
-    now = store.add_point(present).id if kept and not lent else None
+    store.set_state(_LAST, f"{now or ''} ".encode() + goal.encode())
     store.commit()
-    return now, unequal
+    return Restored(goal.before, now, done, unequal, unkept)
 
 
-def _to_apply(changes: list[Change]) -> list[Change]:
-    """Without what is left alone, and without folders that have to stay because they hold it."""
+def applicable(changes: list[Change]) -> list[Change]:
+    """What a restore does of ``changes``.
+
+    Not what is left alone, and not what would replace a folder that holds something left alone.
+    """
     kept = set()
     for change in changes:
         if change.left_alone and change.old is not None:
@@ -200,16 +277,19 @@ def _stage(store: Store, workspace: Workspace, changes: list[Change]) -> tuple[l
     Also says whether some are the store's own files, for lack of room.
     """
     store.clear_staging()
-    lent = False
+    _check_moving(store, workspace)
     staged: list[_Staged] = []
     modes: list[tuple[str, int]] = []
+    lent: set[bytes] = set()
     for change in changes:
         entry = change.new
         if entry is None or entry.kind == DIRECTORY:
             continue
         file = f"{store.staging}/{len(staged)}"
         if entry.kind == FILE:
-            lent = store.write_out(entry.value, file) or lent
+            # Lent twice, two files of the workspace would be one.
+            if store.write_out(entry.value, file, may_lend=entry.value not in lent):
+                lent.add(entry.value)
             modes.append((file, entry.mode))
         else:
             os.symlink(entry.value, os.fsencode(file))
@@ -223,7 +303,22 @@ def _stage(store: Store, workspace: Workspace, changes: list[Change]) -> tuple[l
         flush(folder)
     finally:
         os.close(folder)
-    return staged, lent
+    return staged, bool(lent)
+
+
+def _check_moving(store: Store, workspace: Workspace) -> None:
+    """Check that a file can be renamed from the store into the workspace, before one has to be.
+
+    The kernel compares the two mounts before it looks for the file, so none is needed.
+    """
+    try:
+        os.rename(f"{store.staging}/none", "none", dst_dir_fd=workspace.root)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise HistoryError(
+            "unsupported", "the history is not on the workspace's filesystem"
+        ) from exc
 
 
 def _apply(workspace: Workspace, changes: list[Change], staged: list[_Staged]) -> None:

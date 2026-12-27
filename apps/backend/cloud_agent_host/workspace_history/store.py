@@ -33,6 +33,10 @@ _VERSION = 1
 _RESERVE_BYTES = 16 * 1024 * 1024
 _CHUNK = 1024 * 1024
 _NO_COPY = {errno.EXDEV, errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP, errno.EPERM}
+#: The contents that are files the workspace had, by their hash.
+_LINKED = "linked"
+#: The most one request to the filesystem copies, so that the time is looked at between them.
+_HOST_CHUNK = 64 * 1024 * 1024
 _FULL = {errno.ENOSPC, errno.EDQUOT}
 
 FILE, DIRECTORY, LINK, LEFT_OUT = b"f", b"d", b"l", b"x"
@@ -69,6 +73,15 @@ class Known(NamedTuple):
     changed: int
     read_at: int
     hash: bytes
+
+
+class Unshared(NamedTuple):
+    """The contents that :meth:`Store.unshare` had to forget."""
+
+    #: For want of room. A file of the workspace has them.
+    given: set[bytes]
+    #: Because something wrote to them after they were linked. Nothing has them any more.
+    lost: set[bytes]
 
 
 class Point(NamedTuple):
@@ -125,6 +138,9 @@ class Store:
         self.path = path
         self._folders: dict[bytes, Listing] = {}
         self._unflushed = False
+        self._damaged: set[bytes] = set()
+        #: Called while a large file is read; it raises once the command is out of time.
+        self.require_time: Callable[[], None] = lambda: None
         os.makedirs(path, mode=0o700, exist_ok=True)
         found = os.lstat(path)
         if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.geteuid() or found.st_mode & 0o077:
@@ -187,6 +203,17 @@ class Store:
             self._database.execute("commit")
             self._database.execute("begin immediate")
 
+    def rollback(self) -> None:
+        """Drop everything since the last commit, but for the contents found damaged."""
+        with _database_errors():
+            self._database.execute("rollback")
+            self._database.execute("begin immediate")
+        self._folders.clear()
+        if self._damaged:
+            self._drop(self._damaged)
+        self.commit()
+        self.sweep()
+
     def _one(self, query: str, *values: object) -> tuple | None:  # type: ignore[type-arg]
         with _database_errors():
             return self._database.execute(query, values).fetchone()
@@ -217,32 +244,36 @@ class Store:
         temporary = f"{self.staging}/incoming"
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
-        if link is None or not _linked(link, source, temporary):
-            _copy(source, temporary, os.fstat(source).st_size)
-        content, size = _hash_file(temporary)
+        linked = link is not None and _linked(link, source, temporary)
+        if not linked:
+            self._copy(source, temporary, os.fstat(source).st_size)
+        content, size = self._hash_file(temporary)
         if self.has(content):
             os.unlink(temporary)
         else:
             os.rename(temporary, self._large(content))
             self._unflushed = True
             self._run("insert into content values(?,?,null)", [(content, size)])
+            if linked:
+                self.set_state(_LINKED, (self.state(_LINKED) or b"") + content)
         return content, size
 
-    def write_out(self, content: bytes, target: str) -> bool:
+    def write_out(self, content: bytes, target: str, *, may_lend: bool) -> bool:
         """Make ``target`` a file of these contents; whether it is the store's own file.
 
-        That happens on a full disk; :meth:`unshare` has to follow. Raises ``damaged`` when the
+        That happens on a full disk, with ``may_lend``; :meth:`unshare` has to follow. Raises ``damaged`` when the
         contents are missing or not what they were, and forgets them, so that the next capture
         that meets them keeps them again.
         """
         try:
-            return self._write_out(content, target)
+            return self._write_out(content, target, may_lend)
         except HistoryError as exc:
             if exc.code == "damaged":
+                self._damaged.add(content)
                 self._drop({content})
             raise
 
-    def _write_out(self, content: bytes, target: str) -> bool:
+    def _write_out(self, content: bytes, target: str, may_lend: bool) -> bool:
         row = self._one("select data from content where hash=?", content)
         if row is None:
             raise HistoryError("damaged", "contents of a restore point are missing")
@@ -258,15 +289,15 @@ class Store:
         except FileNotFoundError:
             raise HistoryError("damaged", "contents of a restore point are missing") from None
         try:
-            _copy(source, target, os.fstat(source).st_size)
+            self._copy(source, target, os.fstat(source).st_size)
         except OSError as exc:
-            if exc.errno not in _FULL:
+            if exc.errno not in _FULL or not may_lend:
                 raise
             os.link(self._large(content), target)
             lent = True
         finally:
             os.close(source)
-        if _hash_file(target)[0] != content:
+        if self._hash_file(target)[0] != content:
             raise HistoryError("damaged", "contents of a restore point have changed")
         return lent
 
@@ -274,35 +305,103 @@ class Store:
         self._run("delete from content where hash=?", [(content,) for content in contents])
         self._keep_known(lambda content: content not in contents)
 
-    def unshare(self) -> bool:
-        """Stop sharing files with the workspace, where anyone could change them.
+    def unshare(self) -> Unshared:
+        """Stop sharing files with the workspace.
 
-        Each is copied, or on a full disk forgotten. Whether all were kept.
+        A linked file has to be copied even once it left the workspace: a program that has it open
+        writes to it still. On a full disk it stays as it is, unless the workspace has it too.
         """
-        forgotten: set[bytes] = set()
+        linked = self._linked_contents()
+        still_linked = b""
+        given: set[bytes] = set()
+        lost: set[bytes] = set()
         for name in os.listdir(f"{self.path}/large"):
             path, copy = f"{self.path}/large/{name}", f"{self.staging}/copy"
-            if os.lstat(path).st_nlink == 1:
+            content = bytes.fromhex(name)
+            shared = os.lstat(path).st_nlink > 1
+            if not shared and content not in linked:
                 continue
+            source = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
             try:
-                source = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
-                try:
-                    _copy(source, copy, os.fstat(source).st_size)
-                finally:
-                    os.close(source)
+                self._copy(source, copy, os.fstat(source).st_size)
             except OSError as exc:
                 if exc.errno not in _FULL:
                     raise
-                forgotten.add(bytes.fromhex(name))
-            else:
+                if shared:
+                    given.add(content)
+                else:
+                    still_linked += content
+                continue
+            finally:
+                os.close(source)
+            if self._hash_file(copy)[0] == content:
                 os.rename(copy, path)
                 self._unflushed = True
-        if forgotten:
-            self._drop(forgotten)
-            self.commit()
-            for content in forgotten:
-                os.unlink(self._large(content))
-        return not forgotten
+            else:
+                os.unlink(copy)
+                lost.add(content)
+        if given or lost:
+            self._drop(given | lost)
+        self.set_state(_LINKED, still_linked or None)
+        self.commit()
+        for content in given | lost:
+            os.unlink(self._large(content))
+        return Unshared(given, lost)
+
+    def _linked_contents(self) -> set[bytes]:
+        data = self.state(_LINKED) or b""
+        return {data[at : at + 32] for at in range(0, len(data), 32)}
+
+    def _copy(self, source: int, target: str, size: int) -> None:
+        """Copy the first ``size`` bytes of the open file ``source`` to the new file ``target``.
+
+        No more than that: whoever writes to it could otherwise keep the copy going for ever. A
+        copy that fails leaves no file.
+        """
+        out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+        try:
+            try:
+                self._copy_on_host(source, out, size)
+            except _NoHostCopy:
+                self._copy_through(source, out, size)
+        except BaseException:
+            os.unlink(target)
+            raise
+        finally:
+            os.close(out)
+
+    def _copy_on_host(self, source: int, out: int, size: int) -> None:
+        """Have the filesystem copy, which on Kata keeps the bytes on the host."""
+        if not hasattr(os, "copy_file_range"):
+            raise _NoHostCopy
+        at = 0
+        try:
+            while at < size and (
+                copied := os.copy_file_range(source, out, min(size - at, _HOST_CHUNK), at, at)
+            ):
+                self.require_time()
+                at += copied
+        except OSError as exc:
+            if exc.errno in _NO_COPY:
+                raise _NoHostCopy from exc
+            raise
+
+    def _copy_through(self, source: int, out: int, size: int) -> None:
+        at = 0
+        while at < size and (data := os.pread(source, min(_CHUNK, size - at), at)):
+            self.require_time()
+            view = memoryview(data)
+            while view:
+                written = os.pwrite(out, view, at)
+                view = view[written:]
+                at += written
+
+    def _hash_file(self, path: str) -> tuple[bytes, int]:
+        opened = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            return hash_open(opened, self.require_time)
+        finally:
+            os.close(opened)
 
     # --- folders ---
 
@@ -345,6 +444,23 @@ class Store:
         with _database_errors():
             rows = self._database.execute("select id, root from point order by seq").fetchall()
         return [Point(*row) for row in rows]
+
+    def leave_out(self, point_id: str, lost: set[bytes], reason: Entry) -> None:
+        """Have a point name ``reason`` where it had ``lost`` contents, so the rest is of use."""
+
+        def without(digest: bytes) -> bytes:
+            listing = {
+                name: Entry(DIRECTORY, 0, without(entry.value))
+                if entry.kind == DIRECTORY
+                else (reason if entry.kind == FILE and entry.value in lost else entry)
+                for name, entry in self.folder(digest).items()
+            }
+            new = hashlib.sha256(encode(listing)).digest()
+            self.add_folders({new: listing}, save=True)
+            return new
+
+        root = without(self.point(point_id).root)
+        self._run("update point set root=? where id=?", [(root, point_id)])
 
     def forget(self, point_ids: Iterable[str]) -> None:
         """Drop restore points, and at the next :meth:`collect` what only they used."""
@@ -421,29 +537,35 @@ class Store:
         row = self._one("select coalesce(sum(size),0) from content")
         return int(row[0]) if row else 0
 
-    def trim(self, *, most_points: int, most_bytes: int, fewest_points: int) -> bool:
-        """Drop the oldest points beyond the limits; whether what is left fits.
+    def trim(self, *, most_points: int, most_bytes: int) -> bool:
+        """Drop the oldest points beyond the limits; false if the newest is too large by itself.
 
         A quarter more points than the limit are let pass, so that not every capture has to look
         for contents nothing uses.
         """
         points = self.points()
         dropped = len(points) - most_points if len(points) > most_points * 5 // 4 else 0
+        if self.size() > most_bytes and self._size_of(points[-1]) > most_bytes:
+            return False
         while True:
             if dropped:
                 self.forget(point.id for point in points[:dropped])
                 self.collect()
             if self.size() <= most_bytes:
                 return True
-            if len(points) - dropped <= fewest_points:
-                return False
             dropped += 1
 
-    def collect(self) -> None:
-        """Delete contents and folders that no point uses, and give their room back."""
+    def _size_of(self, point: Point) -> int:
+        _, contents = self._used_by([point])
+        with _database_errors():
+            rows = self._database.execute("select hash, size from content").fetchall()
+        return sum(size for content, size in rows if content in contents)
+
+    def _used_by(self, points: Iterable[Point]) -> tuple[set[bytes], set[bytes]]:
+        """The folders and the contents that ``points`` need."""
         folders: set[bytes] = set()
         contents: set[bytes] = set()
-        waiting = [point.root for point in self.points()]
+        waiting = [point.root for point in points]
         while waiting:
             digest = waiting.pop()
             if digest in folders:
@@ -454,6 +576,11 @@ class Store:
                     waiting.append(entry.value)
                 elif entry.kind == FILE:
                     contents.add(entry.value)
+        return folders, contents
+
+    def collect(self) -> None:
+        """Delete contents and folders that no point uses, and give their room back."""
+        folders, contents = self._used_by(self.points())
         with _database_errors():
             run = self._database.execute
             unused = [row for row in run("select hash from folder") if row[0] not in folders]
@@ -463,14 +590,20 @@ class Store:
         self._keep_known(contents.__contains__)
         self.commit()
         # After the commit: a file without a row is only room to free, a row without one is damage.
-        kept = {content.hex() for content in contents}
-        for name in os.listdir(f"{self.path}/large"):
-            if name not in kept:
-                os.unlink(f"{self.path}/large/{name}")
+        self.sweep()
         with _database_errors():
             self._database.execute("commit")
             self._database.execute("pragma incremental_vacuum").fetchall()
             self._database.execute("begin immediate")
+
+    def sweep(self) -> None:
+        """Delete the files of contents that no row speaks of."""
+        with _database_errors():
+            rows = self._database.execute("select hash from content where data is null").fetchall()
+        kept = {row[0].hex() for row in rows}
+        for name in os.listdir(f"{self.path}/large"):
+            if name not in kept:
+                os.unlink(f"{self.path}/large/{name}")
 
     def clear_staging(self) -> None:
         """Remove what a killed program left half made."""
@@ -521,68 +654,16 @@ def _linked(path: str, source: int, target: str) -> bool:
     return False
 
 
-def _copy(source: int, target: str, size: int) -> None:
-    """Copy the first ``size`` bytes of the open file ``source`` to the new file ``target``.
-
-    No more than that: whoever writes to it could otherwise keep the copy going for ever. A copy
-    that fails leaves no file.
-    """
-    out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
-    try:
-        try:
-            _copy_on_host(source, out, size)
-        except _NoHostCopy:
-            _copy_through(source, out, size)
-    except BaseException:
-        os.unlink(target)
-        raise
-    finally:
-        os.close(out)
-
-
 class _NoHostCopy(Exception):
     """The filesystem cannot copy between two files by itself."""
 
 
-def _copy_on_host(source: int, out: int, size: int) -> None:
-    """Have the filesystem copy, which on Kata keeps the bytes on the host."""
-    if not hasattr(os, "copy_file_range"):
-        raise _NoHostCopy
-    at = 0
-    try:
-        while at < size and (
-            copied := os.copy_file_range(source, out, min(size - at, 1 << 30), at, at)
-        ):
-            at += copied
-    except OSError as exc:
-        if exc.errno in _NO_COPY:
-            raise _NoHostCopy from exc
-        raise
-
-
-def _copy_through(source: int, out: int, size: int) -> None:
-    at = 0
-    while at < size and (data := os.pread(source, min(_CHUNK, size - at), at)):
-        view = memoryview(data)
-        while view:
-            written = os.pwrite(out, view, at)
-            view = view[written:]
-            at += written
-
-
-def _hash_file(path: str) -> tuple[bytes, int]:
-    opened = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
-    try:
-        return hash_open(opened)
-    finally:
-        os.close(opened)
-
-
-def hash_open(opened: int) -> tuple[bytes, int]:
+def hash_open(opened: int, require_time: Callable[[], None]) -> tuple[bytes, int]:
     """The hash and length of an open file, reading no more than it holds now."""
     digest = hashlib.sha256()
     at, size = 0, os.fstat(opened).st_size
     while at < size and (data := os.pread(opened, min(_CHUNK, size - at), at)):
+        require_time()
         digest.update(data)
         at += len(data)
     return digest.digest(), at

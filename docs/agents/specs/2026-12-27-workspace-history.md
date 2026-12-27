@@ -51,7 +51,7 @@ Times, the permissions of folders and hard links are not saved. The program does
 
 Python's standard library only, for the image's Python 3.11. It runs as the sandbox user, as which no agent runs, one command at a time: `capture`, `compare` (the preview), `restore`, `forget`. One JSON argument, one JSON answer.
 
-Its folder is private to that user and outside `/workspace`:
+Its folder is private to that user, outside `/workspace` and on the same filesystem:
 
 ```
 db          points, folders, contents under 256 KiB, and what the last capture read
@@ -68,14 +68,18 @@ staging/    files on their way into the workspace or the store
 
 **Restore**
 
-1. Save the present state. Files about to be replaced are linked, not copied, so this needs next to no room.
+1. Save the present state. Large files are linked where the filesystem allows it, not copied, so this needs little room.
 2. Put every file that is needed into `staging/`, check its hash, and check that every folder can be written to. Until here a failure leaves the workspace as it was.
 3. Record which point the workspace is on its way to. Then delete, make folders and rename the files into place.
-4. Scan again and compare, up to three times. Then clear the record.
+4. Scan again and compare, up to three times. Copy what was linked in step 1, since a program that has such a file open still writes to it. Then clear the record.
 
-A restore killed in step 3 is finished by the next command, whatever that is. If it cannot be, the record is cleared and the error names the point that puts everything back.
+The limit on time ends with step 2: stopping later would leave a mix. A request may be sent again under the same id. The last one is then answered with what it did, not done twice.
 
-**A full disk.** The store lends its only copy of a file by linking it into the workspace, and takes a copy back afterwards if there is room by then. If there is none, it forgets those contents, since anyone could change the file from then on. 16 MiB are kept in reserve for the database.
+A restore killed after step 3 began is finished by the next command, whatever that is, unless a path is neither as it was nor as the restore makes it. Then a run went ahead meanwhile, and finishing would undo its work. The record is cleared instead, and the answer names the point that puts everything back. The same holds when finishing fails.
+
+The answer names what could not be done: paths that something kept writing (`unequal`), and paths written to while they were being saved, which the reversing point leaves out (`unkept`).
+
+**A full disk.** The store lends its only copy of a file by linking it into the workspace, and takes a copy back afterwards if there is room by then. If there is none, it forgets those contents, since anyone could change the file from then on. Each is lent once: two files of the same contents would become one. 16 MiB are kept in reserve for the database.
 
 **A hostile workspace.** Agents control the folder. Every path is opened with `openat2`, beneath the workspace and through no symbolic link, and never blocks on a FIFO. A copy ends at the size the file had, so a growing file cannot hold it. A setuid bit is dropped, because a restored file belongs to the sandbox user.
 
@@ -96,7 +100,7 @@ Four threads scan best on Kata, and eight readers halve the first capture. The f
 ## What follows
 
 - **When.** At the end of a run, in the background, if no other is active in the folder. At the start only if something other than a run used the folder since.
-- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points, the newest three always kept. After three misses in a row, history stops for that folder.
+- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, and a state that does not fit by itself is not saved. After three misses in a row, history stops for that folder.
 - **Restoring** waits for no run to be active, and holds the queue. Terminals and background commands are paused meanwhile.
 - **The agents** are told with their next prompt that the owner restored files, and which.
 - **Later**: *Edit & rewind* gets a choice to restore the files too, off at first.

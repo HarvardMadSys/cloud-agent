@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from cloud_agent_host.workspace_history import program, restoring, store as store_module, tree
+from cloud_agent_host.workspace_history import program, restoring, tree
 from cloud_agent_host.workspace_history.guest_files import HistoryError, open_beneath
 from cloud_agent_host.workspace_history.store import LARGE, Store
 
@@ -387,7 +387,7 @@ def test_a_point_survives_a_capture_killed_at_any_step(tmp_path: Path) -> None:
         sandbox.write("a", "2")
         sandbox.write("large", b"2" * LARGE)
         # Room for little, so that this capture also trims.
-        if not _killed_at(step, sandbox, "capture", most_bytes=LARGE + 1, fewest_points=1):
+        if not _killed_at(step, sandbox, "capture", most_bytes=LARGE + 1):
             assert step > 5
             return
         if point in _points(sandbox):
@@ -423,7 +423,7 @@ def test_a_run_that_filled_the_disk_can_be_undone_and_put_back(
     filled = sandbox.state()
 
     # Copying a large file fails as it does on a full disk.
-    monkeypatch.setattr(store_module, "_copy", _full)
+    monkeypatch.setattr(Store, "_copy", _full)
     done = sandbox.run("restore", point=point)
     assert sandbox.state() == before
     back = sandbox.run("restore", point=done["before"])
@@ -471,7 +471,7 @@ def test_a_lent_file_is_the_stores_own_again_after_a_kill(sandbox: Sandbox) -> N
     point = sandbox.capture()
     large.unlink()
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(store_module, "_copy", _full)
+        patch.setattr(Store, "_copy", _full)
         patch.setattr(Store, "unshare", _killed)
         with pytest.raises(KeyboardInterrupt):
             sandbox.run("restore", point=point)
@@ -529,6 +529,235 @@ def test_an_interrupted_restore_that_cannot_be_finished_blocks_nothing(
     sandbox.write("more", "1")
     sandbox.run("restore", point=failed.value.before)
     assert sandbox.state() == later
+
+
+def test_a_repeated_request_is_answered_and_not_done_again(sandbox: Sandbox) -> None:
+    """Its first answer was lost. Done again, its point would hold the restored files."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    first = sandbox.run("restore", point=point, id="once")
+    sandbox.write("a", "3")
+    again = sandbox.run("restore", point=point, id="once")
+    assert (sandbox.workspace / "a").read_text() == "3"
+    assert again == first
+    sandbox.run("restore", point=first["before"], id="back")
+    assert (sandbox.workspace / "a").read_text() == "2"
+
+
+def test_a_repeated_request_is_answered_after_a_kill(sandbox: Sandbox) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(restoring, "_apply", _killed)
+        with pytest.raises(KeyboardInterrupt):
+            sandbox.run("restore", point=point, id="once")
+    again = sandbox.run("restore", point=point, id="once")
+    assert (sandbox.workspace / "a").read_text() == "1"
+    assert again["changes"]["paths"] == ["a"]
+    sandbox.run("restore", point=again["before"], id="back")
+    assert (sandbox.workspace / "a").read_text() == "2"
+
+
+def test_an_answer_names_a_bounded_part_of_very_long_paths(sandbox: Sandbox) -> None:
+    point = sandbox.capture()
+    for number in range(150):
+        sandbox.write("/".join(["d" * 200] * 4 + [f"{number}"]))
+    goes = sandbox.run("compare", point=point)["goes"]
+    assert goes["count"] == 150
+    assert 50 < len(goes["paths"]) < 70
+
+
+def test_work_done_after_an_interrupted_restore_is_not_undone(sandbox: Sandbox) -> None:
+    """A run may go ahead without its restore point, on the mix that the restore left."""
+    sandbox.write("a", "1")
+    sandbox.write("b", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    sandbox.write("b", "2")
+    later = sandbox.state()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(restoring, "_apply", _killed)
+        with pytest.raises(KeyboardInterrupt):
+            sandbox.run("restore", point=point)
+    sandbox.write("a", "work of a run")
+    state = sandbox.state()
+
+    answer = sandbox.run("capture")
+
+    assert sandbox.state() == state
+    assert answer["finished_restore"] is None
+    sandbox.run("restore", point=answer["interrupted_restore"])
+    assert sandbox.state() == later
+
+
+def test_a_program_that_keeps_a_replaced_file_open_cannot_change_the_history(
+    sandbox: Sandbox,
+) -> None:
+    """A server's log, for example. The store has the file it writes to, for lack of a copy."""
+    point = sandbox.capture()
+    with sandbox.write("log", b"1" * LARGE).open("ab") as log:
+        done = sandbox.run("restore", point=point)
+        log.write(b"later")
+        log.flush()
+    sandbox.run("restore", point=done["before"])
+    assert (sandbox.workspace / "log").read_bytes() == b"1" * LARGE
+
+
+def test_a_file_written_to_while_it_is_saved_costs_only_itself(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    with sandbox.write("log", b"1" * LARGE).open("ab") as log:
+        real = restoring._apply
+
+        def apply(*args: Any) -> None:
+            log.write(b"later")
+            log.flush()
+            real(*args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(restoring, "_apply", apply)
+            done = sandbox.run("restore", point=point)
+    assert done["unkept"] == ["log"]
+    sandbox.run("restore", point=done["before"])
+    assert (sandbox.workspace / "a").read_text() == "2"
+
+
+def test_a_restore_given_up_shares_no_file_with_the_workspace(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("large", b"1" * LARGE)
+    point = sandbox.capture()
+    (sandbox.workspace / "large").unlink()
+    other = sandbox.write("other", b"2" * LARGE)
+    with monkeypatch.context() as patch:
+        patch.setattr(restoring, "_apply", _killed)
+        with pytest.raises(KeyboardInterrupt):
+            sandbox.run("restore", point=point)
+    for kept in (sandbox.store / "large").iterdir():
+        if kept.stat().st_nlink == 1:
+            kept.write_bytes(b"3" * LARGE)
+    with pytest.raises(HistoryError):
+        sandbox.capture()
+    assert other.stat().st_nlink == 1
+
+
+def test_a_time_no_clock_says_does_not_stop_the_history(sandbox: Sandbox) -> None:
+    file = sandbox.write("a", "1")
+    os.utime(file, ns=(0, 10**19))
+    if file.stat().st_mtime_ns < 1 << 63:
+        pytest.skip("this filesystem has no such times")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    sandbox.run("restore", point=point)
+    assert file.read_text() == "1"
+
+
+def test_a_file_that_a_kept_folder_replaced_is_not_said_to_return(sandbox: Sandbox) -> None:
+    sandbox.write("thing", "1")
+    point = sandbox.capture()
+    (sandbox.workspace / "thing").unlink()
+    sandbox.write("thing/node_modules/x", "1")
+    for command in ("compare", "restore"):
+        answer = sandbox.run(command, point=point)
+        assert answer["returns"]["count"] == 0
+        assert answer["left_alone"]["paths"] == ["thing", "thing/node_modules"]
+
+
+def test_a_file_something_keeps_writing_is_not_said_to_be_restored(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    real = restoring._apply
+
+    def apply(*args: Any) -> None:
+        real(*args)
+        monkeypatch.setattr(
+            tree.Workspace, "read_small", lambda _self, _path: tree.LeftOut.CHANGING
+        )
+
+    monkeypatch.setattr(restoring, "_apply", apply)
+    assert sandbox.run("restore", point=point)["unequal"] == ["a"]
+    assert file.read_text() == "1"
+
+
+def test_two_files_of_the_same_contents_never_become_one(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("one", b"1" * LARGE)
+    sandbox.write("two", b"1" * LARGE)
+    point = sandbox.capture()
+    for name in ("one", "two"):
+        (sandbox.workspace / name).unlink()
+    state = sandbox.state()
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, "_copy", _full)
+        with pytest.raises(OSError, match="No space"):
+            sandbox.run("restore", point=point)
+    assert sandbox.state() == state
+    sandbox.run("restore", point=point)
+    assert (sandbox.workspace / "one").stat().st_nlink == 1
+
+
+def test_a_store_on_another_filesystem_changes_nothing(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    sandbox.write("b", "2")
+    state = sandbox.state()
+    real = os.rename
+
+    def rename(source: str, target: str, **kwargs: Any) -> None:
+        if kwargs:
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        real(source, target)
+
+    monkeypatch.setattr(os, "rename", rename)
+    with pytest.raises(HistoryError) as refused:
+        sandbox.run("restore", point=point)
+    assert refused.value.code == "unsupported"
+    assert sandbox.state() == state
+
+
+def test_an_error_half_way_names_the_point_that_puts_everything_back(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    later = sandbox.state()
+    with monkeypatch.context() as patch:
+        patch.setattr(restoring, "_move", _full)
+        with pytest.raises(HistoryError) as stopped:
+            sandbox.run("restore", point=point)
+    assert (stopped.value.code, bool(stopped.value.before)) == ("unfinished_restore", True)
+    sandbox.run("restore", point=stopped.value.before)
+    assert sandbox.state() == later
+
+
+def test_a_restore_that_began_to_change_files_is_not_stopped_by_the_time(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point, before = sandbox.capture(), sandbox.state()
+    sandbox.write("a", "2")
+    real = restoring._apply
+
+    def slow(workspace: tree.Workspace, *args: Any) -> None:
+        time.sleep(0.6)
+        real(workspace, *args)
+
+    monkeypatch.setattr(restoring, "_apply", slow)
+    sandbox.run("restore", point=point, limits={"seconds": 0.5})
+    assert sandbox.state() == before
 
 
 def test_a_folder_that_cannot_be_changed_stops_a_restore_before_it_starts(
@@ -702,6 +931,23 @@ def test_old_points_go_and_their_room_comes_back(sandbox: Sandbox) -> None:
     (sandbox.workspace / "large").unlink()
     sandbox.run("restore", point=point)
     assert sandbox.state() == state
+
+
+def test_a_large_run_does_not_end_the_history_after_it(sandbox: Sandbox) -> None:
+    for number in range(3):
+        sandbox.write("large", bytes([number]) * LARGE * 2)
+        latest = sandbox.capture(most_bytes=LARGE * 5)
+    sandbox.write("too large", b"x" * LARGE * 4)
+    with pytest.raises(HistoryError) as stopped:
+        sandbox.capture(most_bytes=LARGE * 5)
+    assert stopped.value.code == "too_large"
+    # What was there before stays, and what did not fit takes no room.
+    assert latest in _points(sandbox)
+    assert len(os.listdir(sandbox.store / "large")) == 2
+    (sandbox.workspace / "too large").unlink()
+    (sandbox.workspace / "large").unlink()
+    sandbox.write("small", "1")
+    assert sandbox.capture(most_bytes=LARGE * 2) in _points(sandbox)
 
 
 def test_more_points_than_the_limit_are_trimmed(sandbox: Sandbox) -> None:
