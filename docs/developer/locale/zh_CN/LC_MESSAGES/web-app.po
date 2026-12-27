@@ -802,16 +802,6 @@ msgstr ""
 "毫秒内的第二次戳会让它转一圈；按住不动 550 "
 "毫秒会挠它痒痒，最长三秒。被挠痒、飞行和头晕之后，它各会说一句话（`sources/playLines.ts`）。选中模型提供的最高推理级别时，它会读一本书（`sources/deepThought.ts`）；主题切换时它会眨两下眼（`sources/themeChange.ts`）。启用减少动态效果时它不会飞。"
 
-#: ../developer/web-app.md:393
-msgid ""
-"The soft light behind the heading, which the signed-out page has too, "
-"follows the mouse (`lib/pageGlow.ts`). The near light trails the pointer "
-"and reaches further down as the pointer does. The far one keeps to the "
-"other side, and the two pass each other above the page's edge, so that "
-"muted text keeps its contrast wherever the pointer is. The light rests "
-"when the mouse leaves the window, for a touch and with reduced motion."
-msgstr "标题后方的柔和光晕会跟随鼠标，未登录页面也有同样的光晕（`lib/pageGlow.ts`）。近处的光跟在指针后面，指针越往下，它照得越远。远处的光始终在另一侧，两束光在页面上边缘之外交错而过，因此无论指针在哪里，浅色文字都保持足够的对比度。鼠标离开窗口、使用触摸或启用减少动态效果时，光晕停在原位。"
-
 #: ../developer/web-app.md:400
 msgid ""
 "The keys that run the task describe the box to a screen reader and are "
