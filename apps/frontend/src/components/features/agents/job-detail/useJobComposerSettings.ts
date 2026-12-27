@@ -3,7 +3,10 @@
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { isActiveJobState } from '../conversationJob';
+import { subscriptionState } from '../subscriptionState';
+import { isSubscriptionId, subscriptionSources } from '../composer/providedModels';
 import type { InheritedModel } from '../composer/ConversationComposer';
 import { effortFits, effortOffer } from '../composer/effort';
 import {
@@ -56,12 +59,17 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
   );
   const choice = chosenModel ?? inheritedChoice;
   // Every task's page mounts this, so an answer moments old is taken as it is.
-  const { refreshing } = useComposerConfig(
-    setConfig,
-    () => setConfig(null),
-    false,
-    useSignedInAccount(),
-  );
+  const account = useSignedInAccount();
+  const { refreshing } = useComposerConfig(setConfig, () => setConfig(null), false, account);
+
+  // Load the sidebar on a direct visit, then refresh it once a subscription turn finishes.
+  const settled =
+    isSubscriptionId(job.modelConnectionId) && !isActiveJobState(job.state) ? job.id : null;
+  useEffect(() => {
+    if (!account || !subscriptionSources(config).length) return;
+    const read = settled ? subscriptionState.reread(account) : subscriptionState.read(account);
+    void read.catch(() => {});
+  }, [account, config, settled]);
 
   // The parent's model leads even when this deployment has stopped offering it, so the control
   // never shows another model than the turn would run.

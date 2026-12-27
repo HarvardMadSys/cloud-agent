@@ -336,7 +336,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'gitPanel.noPullRequest': '还没有 Pull Request。可以让 Agent 创建一个。',
   'gitPanel.noCommits': '只有在线的工作区才有提交历史。',
   'subscription.startTitle': '登录 {account} 以启动 {agent}',
-  'subscription.startRuns': '请在“终端”标签页中完成登录：你一登录，消息就会运行。',
+  'subscription.startRuns': '登录后任务会自动开始，无需重新发送。',
   'subscription.failedTitle': '{agent} 尚未在此任务中登录 {account}',
   'subscription.failedResends': '登录后，你的消息会自动重新发送。',
   'subscription.failedSendAgain': '请登录，然后重新发送你的消息。',

@@ -1,4 +1,5 @@
 import type { AgentConfigApi, ProvidedModelNoteApi } from '@/lib/api/agents/config';
+import type { ComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';
@@ -89,22 +90,34 @@ function planSignInAction(
   };
 }
 
+export type QuotaNoticeFor = (runtime: string) => ComposerQuotaNotice | null | undefined;
+
+interface PlanSignInOptions {
+  kept: ReadonlySet<string> | null;
+  quotaNotice?: QuotaNoticeFor;
+  onPlanSignIn?: (target: PreTaskSignInTarget) => void;
+}
+
 function planNote(
   config: AgentConfigApi | null,
   choice: ModelChoice,
   t: Translator,
-  kept: ReadonlySet<string> | null,
-  onPlanSignIn?: (target: PreTaskSignInTarget) => void,
+  signIn: PlanSignInOptions,
 ): { tag: string; note: string; action?: PickerGroupAction } | undefined {
   const source = config?.subscription_sources.find((entry) => entry.id === choice.connectionId);
   const runtime = source?.model_runtimes[choice.model]?.[0];
   if (!source || !runtime) return undefined;
-  const state = planSignIn(config, runtime, kept);
+  const state = planSignIn(config, runtime, signIn.kept);
   const short = PLAN_SIGN_IN_SHORT[state];
-  const action = state === 'once' ? planSignInAction(source, runtime, t, onPlanSignIn) : undefined;
+  const action =
+    state === 'once' ? planSignInAction(source, runtime, t, signIn.onPlanSignIn) : undefined;
+  // A previous task's account is not necessarily the one the next task will use.
+  const notice = state === 'kept' ? signIn.quotaNotice?.(runtime) : null;
+  const baseNote = t(PLAN_SIGN_IN_NOTE[state], { agent: source.agent });
+  const note = notice ? `${baseNote} ${notice.note}` : baseNote;
   return {
-    tag: short ? t(short) : '',
-    note: t(PLAN_SIGN_IN_NOTE[state], { agent: source.agent }),
+    tag: notice?.tag ?? (short ? t(short) : ''),
+    note,
     action,
   };
 }
@@ -112,7 +125,7 @@ function planNote(
 /**
  * The sections of a model menu, for the options `byKey` lists. A kept choice that cannot run here
  * (`unavailable`) gets no label, note, facts or tag. `signIn` is for the new-task menu, whose plan
- * labels carry the sign-in's state.
+ * labels carry the sign-in's state and any active rate-limit cooldown.
  */
 export function modelMenuSections(
   config: AgentConfigApi | null,
@@ -123,10 +136,7 @@ export function modelMenuSections(
     signIn,
   }: {
     unavailable?: string;
-    signIn?: {
-      kept: ReadonlySet<string> | null;
-      onPlanSignIn?: (target: PreTaskSignInTarget) => void;
-    };
+    signIn?: PlanSignInOptions;
   },
 ): ModelMenuSections {
   const sections: MenuRecords = {
@@ -151,7 +161,7 @@ export function modelMenuSections(
       sections.optionFacts[key] = facts;
       sections.groupNotes[group] = t('modelSource.includedNote');
     }
-    const plan = signIn && planNote(config, choice, t, signIn.kept, signIn.onPlanSignIn);
+    const plan = signIn && planNote(config, choice, t, signIn);
     if (plan?.action) groupActions[group] = plan.action;
     else if (plan?.tag) sections.groupTags[group] = plan.tag;
     if (plan) sections.groupNotes[group] = plan.note;

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents/config';
-import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import type { SubscriptionSnapshot } from '@/lib/api/subscriptionLogins';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import type { formatComposerQuotaNotice } from '@/lib/subscriptionQuotaFormat';
 import { keepsSignIn, subscriptionSources } from './providedModels';
 import { subscribeKeptSignInsChanged } from './subscriptionSignInEvents';
+import { subscriptionState } from '../subscriptionState';
 
 /**
  * Whether an owner is signed in to an agent's vendor before a task on their own plan starts.
@@ -21,19 +23,6 @@ export const PLAN_SIGN_IN_NOTE: Readonly<Record<PlanSignIn, TranslationKey>> = {
   unknown: 'subscription.planUnknown',
 };
 
-/**
- * The line under the controls while the agent runs on a plan (`PlanHint`): what the owner does to
- * sign in, and behind its (i) whether later tasks ask again.
- */
-export const PLAN_SIGN_IN_HINT: Readonly<
-  Record<PlanSignIn, { line: TranslationKey; about?: TranslationKey }>
-> = {
-  kept: { line: 'subscription.modeSignedIn' },
-  once: { line: 'subscription.modeSignInOrAfterNamed', about: 'subscription.modeSignInOnce' },
-  each: { line: 'subscription.modeSignInFirstNamed', about: 'subscription.modeSignInEach' },
-  unknown: { line: 'subscription.modeSignInFirstNamed' },
-};
-
 /** The state's short form, beside an agent and a plan's label; none while it is unknown. */
 export const PLAN_SIGN_IN_SHORT: Readonly<Record<PlanSignIn, TranslationKey | null>> = {
   kept: 'subscription.signedIn',
@@ -41,6 +30,14 @@ export const PLAN_SIGN_IN_SHORT: Readonly<Record<PlanSignIn, TranslationKey | nu
   each: 'subscription.perTaskSignIn',
   unknown: null,
 };
+
+export interface SubscriptionPlanState {
+  kept: ReadonlySet<string> | null;
+  snapshots: ReadonlyMap<string, SubscriptionSnapshot>;
+  formatNotice?: typeof formatComposerQuotaNotice;
+}
+
+const EMPTY_SNAPSHOTS: ReadonlyMap<string, SubscriptionSnapshot> = new Map();
 
 /** The agents whose kept sign-in this config's plans would start with. */
 function keptRuntimes(config: AgentConfigApi | null): string[] {
@@ -50,25 +47,18 @@ function keptRuntimes(config: AgentConfigApi | null): string[] {
   return [...new Set(offered)].filter((runtime) => keepsSignIn(config, runtime));
 }
 
-// One read per config read: the composer's mode and model hooks both ask with the same config.
-const reads = new WeakMap<AgentConfigApi, Promise<ReadonlySet<string>>>();
-
-function keptRead(config: AgentConfigApi, force = false): Promise<ReadonlySet<string>> {
-  if (force) reads.delete(config);
-  let read = reads.get(config);
-  if (!read) {
-    read = listKeptSignIns().then((kept) => new Set(kept.map((entry) => entry.runtime)));
-    reads.set(config, read);
-  }
-  return read;
-}
-
 /**
- * The agents whose sign-in is kept for the owner, or null until that is read or where it could not
- * be. Refreshes live whenever a pre-task sign-in completes or a kept sign-in is forgotten.
+ * Kept sign-ins and passive quota snapshots for the config's offered subscription plans, read once
+ * per config and refreshed whenever sign-in state changes.
  */
-export function useKeptSignIns(config: AgentConfigApi | null): ReadonlySet<string> | null {
-  const [kept, setKept] = useState<ReadonlySet<string> | null>(null);
+export function useSubscriptionPlanState(
+  config: AgentConfigApi | null,
+  account?: string,
+): SubscriptionPlanState {
+  const [state, setState] = useState<SubscriptionPlanState>({
+    kept: null,
+    snapshots: EMPTY_SNAPSHOTS,
+  });
   const [revision, setRevision] = useState(0);
   const asks = config !== null && keptRuntimes(config).length > 0;
 
@@ -80,19 +70,35 @@ export function useKeptSignIns(config: AgentConfigApi | null): ReadonlySet<strin
   useEffect(() => {
     if (!config || !asks) return;
     let live = true;
-    keptRead(config, revision > 0).then(
-      (runtimes) => {
-        if (live) setKept(runtimes);
+    const read = revision ? subscriptionState.reread(account) : subscriptionState.read(account);
+    read.then(
+      (next) => {
+        if (!live) return;
+        const saved = {
+          kept: new Set(next.kept.map((entry) => entry.runtime)),
+          snapshots: new Map(next.snapshots.map((snapshot) => [snapshot.runtime, snapshot])),
+        };
+        setState(saved);
+        // Optional usage details must never hold up a saved sign-in.
+        if (next.snapshots.some((snapshot) => snapshot.windows.length)) {
+          void import('@/lib/subscriptionQuotaFormat').then(
+            ({ formatComposerQuotaNotice }) => {
+              if (live) setState({ ...saved, formatNotice: formatComposerQuotaNotice });
+            },
+            () => {}, // Keep the sign-in status if the extra chunk failed to load.
+          );
+        }
       },
       () => {
-        if (live) setKept(null);
+        if (live) setState({ kept: null, snapshots: EMPTY_SNAPSHOTS });
       },
     );
     return () => {
       live = false;
     };
-  }, [config, asks, revision]);
-  return asks ? kept : null;
+  }, [config, asks, revision, account]);
+
+  return asks ? state : { kept: null, snapshots: EMPTY_SNAPSHOTS };
 }
 
 /** Where `runtime`'s sign-in stands before a task on its owner's plan starts. */

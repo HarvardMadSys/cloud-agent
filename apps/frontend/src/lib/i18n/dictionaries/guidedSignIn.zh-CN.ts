@@ -2,9 +2,9 @@ import type { guidedSignInEn } from './guidedSignIn';
 
 export const guidedSignInZhCN: Record<keyof typeof guidedSignInEn, string> = {
   'subscription.signInHint':
-    '此任务用你自己的 {account} 套餐运行 {agent}。登录只保存在此任务的沙箱里，沙箱停止后需要重新登录；本服务不会收到它。',
+    '{agent} 使用你的 {account} 套餐。登录仅保留在任务沙箱里，沙箱停止后失效，服务端不会收到登录凭据。',
   'subscription.signInHintKept':
-    '登录由隔离沙箱内的原版 {agent} CLI 完成，并加密保存供你的后续任务复用。可随时在“设置 → 模型”中删除。',
+    '{agent} 官方客户端在隔离沙箱内完成登录。登录信息会加密保存，可在“设置 → 模型”中移除。',
   'subscription.signInKept': '登录会加密保存，供你的其他任务使用。',
   'subscription.signInOther': '请按终端显示的步骤登录。',
   'subscription.signInClaude':
@@ -15,8 +15,7 @@ export const guidedSignInZhCN: Record<keyof typeof guidedSignInEn, string> = {
   'subscription.signInMuse': '打开终端显示的链接，用你的 Meta 账号登录，然后批准其中的代码。',
   'subscription.signInAntigravity':
     '打开终端显示的链接，用你的 Google 账号登录，然后把 Google 给出的代码粘贴到终端中。',
-  'subscription.guidedDialogSubtitle':
-    '在一次性隔离沙箱中通过原版 {agent} CLI 登录，完成后后续任务将自动连接你的 {account} 套餐。',
+  'subscription.guidedDialogSubtitle': '之后的 {agent} 任务可以直接使用你的 {account} 套餐。',
   'subscription.guidedStarting': '正在启动 {agent} 登录…',
   'subscription.guidedSaving': '正在加密保存你的 {account} 登录…',
   'subscription.guidedDone': '已登录 {account}',

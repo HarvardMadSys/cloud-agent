@@ -2,9 +2,9 @@ import { english } from '../english';
 
 export const guidedSignInEn = english({
   'subscription.signInHint':
-    'This task runs {agent} on your own {account} plan. The sign-in stays in this task’s sandbox and lasts until the sandbox stops; this service never receives it.',
+    '{agent} uses your {account} plan. Your sign-in lasts until the sandbox stops and this service never receives it.',
   'subscription.signInHintKept':
-    'Your sign-in runs inside an isolated sandbox with the official {agent} CLI and is kept, encrypted, for your tasks. To have it deleted, forget it under Settings → Models.',
+    'The official {agent} CLI runs in an isolated sandbox. Your sign-in is encrypted. You can forget it under Settings → Models.',
   'subscription.signInKept': 'The sign-in is kept, encrypted, for your other tasks.',
   'subscription.signInOther': 'Follow the steps the terminal shows.',
   'subscription.signInClaude':
@@ -17,8 +17,7 @@ export const guidedSignInEn = english({
     'Open the link the terminal shows, sign in with your Meta account, and approve the code.',
   'subscription.signInAntigravity':
     'Open the link the terminal shows, sign in with your Google account, and paste the code Google gives you into the terminal.',
-  'subscription.guidedDialogSubtitle':
-    'Sign in with the official {agent} CLI inside a disposable sandbox so future tasks start connected to your {account} plan.',
+  'subscription.guidedDialogSubtitle': 'Connect {agent} to your {account} plan for future tasks.',
   'subscription.guidedStarting': 'Starting {agent} sign-in…',
   'subscription.guidedSaving': 'Saving your {account} sign-in…',
   'subscription.guidedDone': 'Signed in to {account}',

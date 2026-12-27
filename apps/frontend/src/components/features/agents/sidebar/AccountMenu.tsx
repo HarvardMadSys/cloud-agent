@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SubscriptionDock } from './SubscriptionDock';
 import toast from 'react-hot-toast';
 import { useOpenAbout } from '@/components/AboutDialog';
 import { useAuth } from '@/components/providers';
@@ -438,6 +439,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
 
   return (
     <>
+      <SubscriptionDock account={userId} variant={variant} />
       <button
         ref={trigger}
         type="button"
