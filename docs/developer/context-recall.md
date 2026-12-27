@@ -107,10 +107,11 @@ out before its lease ends.
 Every CLI keeps the native session after a failed turn, so a follow-up can
 continue it, but only when the native turn verifiably ended, activation
 cleanup completed, and the transport and native locator are still usable. A
-command rejection, dead transport or timeout is not settlement. A turn the
-owner stopped is settled the same way: when the CLI ends the interrupted turn
-with the evidence below, the job ends cancelled and the next message continues
-the native session. A stopped turn without that evidence loses its context.
+command rejection, dead transport or timeout is not settlement, except where
+the table below says so. A turn the owner stopped is settled the same way: when
+the CLI ends the interrupted turn with the evidence below, the job ends
+cancelled and the next message continues the native session. A stopped turn
+without that evidence loses its context.
 
 Claude Code runs `/clear`, `/new` or `/reset` at the start of a message by
 dropping its session and starting another, which no later turn could continue.
@@ -124,7 +125,13 @@ one reach the host, the CLI gets it behind a space and reads it as text.
 | Codex | `turn/completed` for the active native turn ID |
 | Pi | An idle state in answer to `get_state`, asked after `agent_end`; the last assistant's `stopReason` determines failure |
 | OpenCode / Kilo | Bridge `settled` for the active turn at native idle |
-| Grok Build / Muse Code / Antigravity | The result that answers the turn's `session/prompt`; its `stopReason` determines failure. An error answer is not evidence |
+| Grok Build / Muse Code / Antigravity | The answer to the turn's `session/prompt`: a result, whose `stopReason` determines failure, or an error, which is a failure. An error that says the session is gone is not evidence |
+
+Grok Build and Muse Code answer the prompt with an error when the vendor refuses
+a model request, for example over a usage limit or an expired sign-in. They keep
+the session with what the turn did before, so the next message continues it.
+Each agent's `session_lost` in `runtimes/acp/adapter.py` names the errors that
+say otherwise.
 
 Pi reports terminal API errors as failures, not as empty successful turns.
 After `agent_end`, Pi can wait and run a failed request again, or compact and
