@@ -60,6 +60,8 @@ if TYPE_CHECKING:
 #: the failure that stopped it, and the resumption gets its own result.
 _DELETION_REQUESTS = ("agent.sandbox.delete.requested", "agent.sandbox.delete.retry_resumed")
 _DELETION_WORKER = "sandbox-deletion-worker"
+#: What the chats' queued turns and goals say of it.
+_DELETED_CAUSE = "an administrator deleted this conversation's sandbox"
 _DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 _DELETION_RETRY_EXHAUSTION_BATCH = 50
 
@@ -944,7 +946,9 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sandbox_id,
             )
             for member in members:
-                await fail_unrunnable_follow_ups(conn, thread_id=member["thread_id"])
+                await fail_unrunnable_follow_ups(
+                    conn, thread_id=member["thread_id"], cause=_DELETED_CAUSE
+                )
             await self._report_deletion_result(
                 conn,
                 request_id=request_id,
@@ -1124,7 +1128,9 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             sandbox_id,
         )
         for member in members:
-            await fail_unrunnable_follow_ups(conn, thread_id=member["thread_id"])
+            await fail_unrunnable_follow_ups(
+                conn, thread_id=member["thread_id"], cause=_DELETED_CAUSE
+            )
         await self._report_deletion_result(
             conn,
             request_id=request_id,
