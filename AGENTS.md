@@ -651,6 +651,19 @@ decide whether a deployment may turn it on
   it, as data without system authority. The owner sees each imported memory,
   marked as imported, and can discard or later remove it.
 
+### VS Code extensions
+
+An administrator may let owners install VS Code extensions from Open VSX, which
+run in the owner's browser. None is allowed by default
+([operations](docs/developer/operations.md#extensions)).
+
+- An extension runs in a frame with an opaque origin (`extensionHostPolicy`), so
+  it never holds the owner's session or reads the page. VS Code's own modules
+  fetch addresses for an extension, so they are built with `editorNetwork.ts` in
+  place of the browser's `fetch`. An upgrade of VS Code must keep both.
+- Accepted: an installed extension can read and change the open chat's workspace
+  and open its terminals, as repository code can.
+
 ### Archive storage
 
 No host holds an S3 credential, and the access key an administrator saves never
