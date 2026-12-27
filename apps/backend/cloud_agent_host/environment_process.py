@@ -8,6 +8,7 @@ import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.logging_utils import get_logger
 
@@ -91,6 +92,12 @@ while True:
 _WAIT_S = 30
 #: The least time between the starts of two guest waits, which may keep ending at once.
 _RETRY_S = 1.0
+#: How many guest waits in a row may fail before the script is given up. Docker can be too busy to
+#: start one in its time while the script, whose exec runs already, goes on.
+_WAIT_FAILURES = 10
+#: For how long a failed read of an ended script's receipt is made again. The caller looks for a
+#: stop only after it.
+_END_READ_S = 5.0
 #: How often an abandoned phase is reaped, and how long its exec may take to end after each.
 _ABANDON_TRIES = 3
 _ABANDON_WAIT_S = 2.0
@@ -315,6 +322,7 @@ class EnvironmentProcess(SandboxProcess):
         self.script_bytes: int | None = None
         self._guest_wait: Future[subprocess.CompletedProcess[bytes]] | None = None
         self._next_wait = 0.0
+        self._failed_waits = 0
         self._lock = threading.Lock()
 
     def lines(self) -> Iterator[str]:
@@ -332,7 +340,8 @@ class EnvironmentProcess(SandboxProcess):
     def poll(self) -> int | None:
         """Read the foreground completion receipt without waiting for service EOF.
 
-        Never blocks: the guest wait runs on a thread of its own.
+        Never blocks: the guest wait runs on a thread of its own. One that fails says nothing about
+        the script, so the next follows, until several in a row failed or the container is gone.
         """
         with self._lock:
             if self._code is not None:
@@ -340,14 +349,39 @@ class EnvironmentProcess(SandboxProcess):
             wait = self._guest_wait
             if wait is not None and wait.done():
                 self._guest_wait = None
-                result = wait.result()
-                if result.returncode == 0:
+                result = self._ended_wait(wait)
+                if result is not None and result.returncode == 0:
                     self._take(result.stdout)
                     return self._code
             if self._guest_wait is None and time.monotonic() >= self._next_wait:
                 self._next_wait = time.monotonic() + _RETRY_S
                 self._guest_wait = self._start_wait()
             return None
+
+    def _ended_wait(
+        self, wait: Future[subprocess.CompletedProcess[bytes]]
+    ) -> subprocess.CompletedProcess[bytes] | None:
+        """What an ended guest wait answered, or ``None`` for a failure the next may make good."""
+        try:
+            result = wait.result()
+        except RetainedChatLost:
+            raise
+        except Exception as exc:
+            self._failed_waits += 1
+            if self._failed_waits >= _WAIT_FAILURES:
+                raise
+            logger.warning(
+                "environment_receipt_wait_failed",
+                extra={
+                    "event": "environment_receipt_wait_failed",
+                    "failures": self._failed_waits,
+                    "error_type": type(exc).__name__,
+                    "detail": str(exc)[:300],
+                },
+            )
+            return None
+        self._failed_waits = 0
+        return result
 
     def _take(self, stdout: bytes) -> None:
         """Record what a receipt says: the exit status and the script's byte count."""
@@ -379,11 +413,24 @@ class EnvironmentProcess(SandboxProcess):
             timeout_s=limit + 10,
         )
 
+    def _read_end(self) -> subprocess.CompletedProcess[bytes]:
+        """Read the receipt at once, and again for a while when the read itself fails."""
+        until = time.monotonic() + _END_READ_S
+        while True:
+            try:
+                return self._read(0)
+            except RetainedChatLost:
+                raise
+            except SandboxError:
+                if time.monotonic() >= until:
+                    raise
+            time.sleep(_RETRY_S)
+
     def _read_now(self) -> int | None:
         with self._lock:
             if self._code is not None:
                 return self._code
-            result = self._read(0)
+            result = self._read_end()
             if result.returncode == 0:
                 self._take(result.stdout)
             else:
