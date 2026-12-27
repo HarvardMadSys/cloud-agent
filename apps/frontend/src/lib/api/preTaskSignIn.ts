@@ -1,4 +1,5 @@
-import { APIError } from '@/lib/utils/errors';
+import { APIError, worded } from '@/lib/utils/errors';
+import '@/lib/i18n/dictionaries/guidedSignIn';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import { pause, reconnectDelay } from './reconnect';
 import { jsonRequest, requestJson, requestOk } from './request';
@@ -47,6 +48,9 @@ function decodeUtf8Base64(encoded: string): string {
   return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
 }
 
+/** A page whose sign-in gave way to another reads why, in its own language. */
+const REFUSALS = { sign_in_replaced: 'subscription.guidedReplaced' } as const;
+
 /** Send UTF-8 input to a running disposable pre-task sign-in PTY. */
 export async function sendPreTaskSignInInput(
   runtime: string,
@@ -60,25 +64,42 @@ export async function sendPreTaskSignInInput(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: encodeUtf8Base64(text) }),
     },
-  );
+  ).catch(worded(REFUSALS));
 }
 
-/** Harvest the completed disposable sign-in file and store it encrypted for future chats. */
+/** How often a finished sign-in is sent for storing before its owner is told that it failed. */
+const COMPLETE_ATTEMPTS = 4;
+
+/**
+ * Harvest the completed disposable sign-in file and store it encrypted for future chats.
+ *
+ * Its owner is done at the vendor, so a request that got no answer is sent again: the sandbox
+ * keeps the sign-in until it is stored.
+ */
 export async function completePreTaskSignIn(
   runtime: string,
   sessionId: string,
 ): Promise<{ kept: boolean }> {
-  return requestJson<{ kept: boolean }>(
-    `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}/complete`,
-    { method: 'POST' },
-  );
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await requestJson<{ kept: boolean }>(
+        `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}/complete`,
+        { method: 'POST' },
+      ).catch(worded(REFUSALS));
+    } catch (cause) {
+      if (attempt >= COMPLETE_ATTEMPTS || (cause instanceof APIError && !mayPass(cause))) {
+        throw cause;
+      }
+      await pause(reconnectDelay(500 * 2 ** attempt));
+    }
+  }
 }
 
-/** Cancel and remove a disposable pre-task sign-in container. */
+/** Cancel and remove a disposable pre-task sign-in container, also from a page being closed. */
 export async function cancelPreTaskSignIn(runtime: string, sessionId: string): Promise<void> {
   await requestOk(
     `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}`,
-    { method: 'DELETE' },
+    { method: 'DELETE', keepalive: true },
   );
 }
 
@@ -134,7 +155,7 @@ export async function streamPreTaskSignIn(
       headers: { Accept: 'text/event-stream' },
       signal: connection.signal,
     });
-    if (!response.ok) await jsonOrThrow<never>(response);
+    if (!response.ok) await jsonOrThrow<never>(response).catch(worded(REFUSALS));
     const reader = response.body?.getReader();
     if (!reader) return;
     const decoder = new TextDecoder();

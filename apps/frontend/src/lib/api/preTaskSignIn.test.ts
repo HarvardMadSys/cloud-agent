@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import * as client from './client';
-import { streamPreTaskSignIn } from './preTaskSignIn';
+import {
+  cancelPreTaskSignIn,
+  completePreTaskSignIn,
+  sendPreTaskSignInInput,
+  streamPreTaskSignIn,
+} from './preTaskSignIn';
 
 type Answer = string | number | Error;
 
@@ -19,7 +24,8 @@ beforeEach(() => {
     if (answer === undefined) throw new Error('Not asked for');
     if (answer instanceof Error) throw answer;
     if (typeof answer === 'string') return new Response(answer);
-    const error = { type: 'sign_in_not_found', message: 'Gone.' };
+    const type = answer === 410 ? 'sign_in_replaced' : 'sign_in_not_found';
+    const error = { type, message: 'Gone.' };
     return new Response(JSON.stringify({ detail: { error } }), { status: answer });
   });
 });
@@ -72,6 +78,17 @@ describe('streamPreTaskSignIn', () => {
     expect(paths).toHaveLength(2);
   });
 
+  it('says why when the sign-in gave way to another', async () => {
+    answers = [output(1, 'code'), 410];
+    const { onExit, done } = stream();
+    const failed = expect(done).rejects.toMatchObject({
+      wording: 'subscription.guidedReplaced',
+    });
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
   it('asks no more once its caller has left', async () => {
     const caller = new AbortController();
     answers = [output(1, 'code')];
@@ -82,4 +99,47 @@ describe('streamPreTaskSignIn', () => {
     await vi.runAllTimersAsync();
     expect(paths).toHaveLength(1);
   });
+});
+
+describe('completePreTaskSignIn', () => {
+  async function complete() {
+    const done = completePreTaskSignIn('codex', 'sgn_1').then(
+      (value) => ({ value }),
+      (cause: unknown) => ({ cause }),
+    );
+    await vi.runAllTimersAsync();
+    return done;
+  }
+
+  it('asks again when the answer is lost or the server is in trouble', async () => {
+    answers = [new TypeError('Failed to fetch'), 503, '{"kept":true}'];
+    expect(await complete()).toEqual({ value: { kept: true } });
+    expect(paths).toHaveLength(3);
+  });
+
+  it('gives up on a refusal at once, and on trouble after four requests', async () => {
+    answers = [404];
+    expect(await complete()).toMatchObject({ cause: { statusCode: 404 } });
+    expect(paths).toHaveLength(1);
+    answers = [503, 503, 503, 503];
+    expect(await complete()).toMatchObject({ cause: { statusCode: 503 } });
+    expect(paths).toHaveLength(5);
+  });
+});
+
+it('says why input and completion are refused when the sign-in gave way to another', async () => {
+  const wording = 'subscription.guidedReplaced';
+  answers = [410, 410];
+  await expect(sendPreTaskSignInInput('codex', 'sgn_1', 'x')).rejects.toMatchObject({ wording });
+  await expect(completePreTaskSignIn('codex', 'sgn_1')).rejects.toMatchObject({ wording });
+  expect(paths).toHaveLength(2);
+});
+
+it('sends a cancel that outlives the page', async () => {
+  answers = ['{}'];
+  await cancelPreTaskSignIn('codex', 'sgn_1');
+  expect(client.fetchWithAuth).toHaveBeenCalledWith(
+    expect.stringContaining('/codex/sign-in/sgn_1'),
+    expect.objectContaining({ method: 'DELETE', keepalive: true }),
+  );
 });

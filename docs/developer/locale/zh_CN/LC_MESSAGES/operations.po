@@ -9827,17 +9827,22 @@ msgstr ""
 "的会话把级别与模型分开设置，作为它自己的思考级别；如果已登录的会话没有为该模型提供所选级别，轮次会失败，而不会改用其他级别运行。这样的轮次只运行对应的"
 " agent，模型也不经过验证：所有者套餐不包含的模型会在轮次中失败，并显示厂商的答复。订阅不提供提示词改写。"
 
-#: ../developer/operations.md:4577
+#: ../developer/operations.md:4578
 msgid ""
 "The sandbox of a sign-in made before a task lives for at most 16 minutes,"
 " longer than any vendor's code is valid, and holds one slot of its host "
 "until it is removed. Only a host that takes new sandboxes and has a slot "
 "free is given one; with none, the owner is asked to try again in a few "
-"minutes. When its sandbox manager starts, the host removes any that a "
-"crash left behind, and it tries again every minute until each is gone."
-msgstr ""
-"任务开始前的登录所用的沙箱最多存在 16 "
-"分钟，比任何服务商的代码有效期都长；在被移除之前，它占用所在主机的一个槽位。只有接受新沙箱且有空闲槽位的主机才会分到它；没有这样的主机时，会提示所有者几分钟后再试。沙箱管理器启动时，主机会移除崩溃遗留的此类沙箱，并每分钟重试一次，直到全部移除。"
+"minutes. An owner has at most two such sign-ins at a time, and the "
+"deployment sixteen. At a limit, starting another ends one of the owner's "
+"own: the one whose page has been gone the longest, or, at the owner's "
+"limit, the older one when a page follows both, and that page says why. "
+"One whose sandbox could not be removed counts until it expires. A page "
+"that is closed cancels its sign-in. The sandbox keeps a finished sign-in "
+"until the control plane has stored it. When its sandbox manager starts, "
+"the host removes any that a crash left behind, and it tries again every "
+"minute until each is gone."
+msgstr "任务开始前的登录所用的沙箱最多存在 16 分钟，比任何服务商的代码有效期都长；在被移除之前，它占用所在主机的一个槽位。只有接受新沙箱且有空闲槽位的主机才会分到它；没有这样的主机时，会提示所有者几分钟后再试。每个所有者同时最多有两次这样的登录，整个部署最多十六次。达到上限时再开始一次，会结束该所有者自己的一次登录：先结束页面离开最久的那次；如果达到的是所有者的上限，且两次都有页面在跟进，则结束较早的那次，并在它的页面上说明原因。沙箱未能移除的登录会一直计入上限，直到过期。关闭页面会取消其登录。登录完成后，沙箱会一直保留它，直到控制平面存好为止。沙箱管理器启动时，主机会移除崩溃遗留的此类沙箱，并每分钟重试一次，直到全部移除。"
 
 #: ../developer/operations.md:4584
 msgid ""
