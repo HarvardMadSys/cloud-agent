@@ -41,10 +41,13 @@ from cloud_agent_host.runtimes import (
     raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
+    FULL_CONTEXT_TEXT,
     LAST_TOTAL_SCRIPT,
     CodexTurnUsage,
     codex_error_text,
     codex_tool_output,
+    is_full_context,
+    message_turns,
 )
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
@@ -118,17 +121,21 @@ def _error_answer_event(error: Any, line: str) -> HarnessEvent:
     )
 
 
-def _turn_error_event(note: _Notification) -> HarnessEvent | None:
-    """The error that fails the turn; a retried one, or a subagent's, stays raw."""
+def _turn_error_event(note: _Notification, *, shortening: bool) -> HarnessEvent | None:
+    """The error that fails the turn; a retried one, or a subagent's, stays raw.
+
+    ``shortening`` says that it came while Codex shortened the thread, which then did not help.
+    """
     if note.params.get("willRetry") is True or note.owner:
         return None
     error = _mapping(note.params.get("error"))
-    message = error.get("message")
-    if not message:
+    if not error.get("message"):
         return None
+    makes_room = is_full_context(error) and not shortening
+    text = FULL_CONTEXT_TEXT if makes_room else codex_error_text(error)
     return HarnessEvent(
         ERROR,
-        cut_by_runner({"text": codex_error_text(str(message)), "error": error}, text=2000),
+        cut_by_runner({"text": text, "error": error}, text=2000),
         raw_line=note.line,
     )
 
@@ -277,8 +284,14 @@ def _diff_event(note: _Notification) -> HarnessEvent:
     )
 
 
-def _turn_completed_event(note: _Notification) -> HarnessEvent:
-    """A turn's end, with its status; a subagent's stays marked as its own."""
+def _turn_completed_event(note: _Notification, *, shortened: bool) -> HarnessEvent:
+    """A turn's end, with its status; a subagent's stays marked as its own.
+
+    The end of a native turn that only ``shortened`` the thread is not stored: the turn it
+    belongs to has its own.
+    """
+    if shortened:
+        return HarnessEvent(LINE, raw_line=note.line)
     return HarnessEvent(
         LIFECYCLE,
         {
@@ -288,6 +301,16 @@ def _turn_completed_event(note: _Notification) -> HarnessEvent:
         },
         raw_line=note.line,
     )
+
+
+@dataclass(frozen=True)
+class _Shortening:
+    """Codex summarizing a thread, within the turn whose request no longer fitted the model."""
+
+    turn: JsonResidentTurn[CodexRuntime]
+    #: The native turn that failed; the one that shortens the thread has an id of its own.
+    failed_turn_id: str | None
+    request_id: str
 
 
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
@@ -316,6 +339,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._usage = CodexTurnUsage(self._agents_held)
         translated = isinstance(context.model_base_url, ResponsesViaChatUrl)
         self._reasoning = OpenReasoning() if translated else None
+        #: The latest thread shortened because a turn found it full.
+        self._shortening: _Shortening | None = None
 
     def turn_lines(self, turn: JsonResidentTurn[CodexRuntime]) -> Iterator[str]:
         """Yield the turn's lines, and the end of each reasoning item a translated answer left open."""
@@ -472,10 +497,15 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[CodexRuntime]
     ) -> tuple[bool, bool, bool]:
-        """Recognize the completion notification for this exact Codex turn."""
+        """Recognize the completion notification for this exact Codex turn.
+
+        A turn that failed because the thread is full settles once the thread is shortened.
+        """
         value = self.read_line(line)
         if value is None:
             return False, False, False
+        if self._shortens(turn) and self._shortening_failed(value, turn):
+            return True, True, True
         require(value, "method", str)
         if value.get("method") == "item/tool/requestUserInput":
             require(value, "id", str, int)  # Codex waits for an answer to it.
@@ -488,8 +518,66 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         require(completed, "id", str)
         if not completed or completed.get("id") != turn.protocol_turn_id:
             return False, False, False
+        if self._shortens(turn):
+            return True, True, True
         status = str(completed.get("status") or "").lower()
+        if (
+            status == "failed"
+            and is_full_context(completed.get("error"))
+            and self._shorten_thread(turn)
+        ):
+            return False, False, False
         return True, status not in {"completed", "interrupted"}, True
+
+    def _shortens(self, turn: JsonResidentTurn[CodexRuntime]) -> bool:
+        return self._shortening is not None and self._shortening.turn is turn
+
+    def _ends_shortening(self, note: _Notification, turn: JsonResidentTurn[CodexRuntime]) -> bool:
+        """Whether this is the end of shortening the thread, and not of the turn that failed."""
+        return (
+            self._shortening is not None
+            and self._shortening.turn is turn
+            and not note.owner
+            and _mapping(note.params.get("turn")).get("id") != self._shortening.failed_turn_id
+        )
+
+    def _shorten_thread(self, turn: JsonResidentTurn[CodexRuntime]) -> bool:
+        """Have Codex summarize a thread the model refused as too long; whether it was asked.
+
+        Codex does not do so itself: it counts the refused request as nothing, so each later
+        message would be refused as well. It works within the failed turn, whose credential the
+        model request needs and which a Stop can still reach.
+        """
+        request_id = self._request_id("compact")
+        try:
+            self._write_json(
+                {
+                    "id": request_id,
+                    "method": "thread/compact/start",
+                    "params": {"threadId": self.runtime.session_id},
+                },
+                activation=turn,
+            )
+        except DriverError:
+            return False  # The process is gone, or the turn was stopped.
+        self._shortening = _Shortening(turn, turn.protocol_turn_id, request_id)
+        return True
+
+    def _shortening_failed(
+        self, value: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]
+    ) -> bool:
+        """Follow the native turn that shortens the thread; whether Codex refused to start it."""
+        assert self._shortening is not None
+        if value.get("id") == self._shortening.request_id:
+            return value.get("error") is not None
+        params = _mapping(value.get("params"))
+        started = _mapping(params.get("turn")).get("id")
+        if value.get("method") == "turn/started" and started and not self._thread_owner(params):
+            turn.protocol_turn_id = str(started)
+            if turn.cancelled:
+                # The Stop named the turn before this one.
+                self.interrupt_turn(turn)
+        return False
 
     def unreadable_answer(
         self, value: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]
@@ -636,7 +724,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 usage = self._usage.counted(note.params, turn.protocol_turn_id, note.owner)
                 return HarnessEvent(USAGE, usage, raw_line=note.line) if usage else None
             case "error":
-                return _turn_error_event(note)
+                return _turn_error_event(note, shortening=self._shortens(turn))
             case "item/tool/requestUserInput":
                 self._receive_question(note, turn)
                 return None
@@ -654,7 +742,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             case "turn/diff/updated" | "turn/diffUpdated":
                 return _diff_event(note)
             case "turn/completed":
-                return _turn_completed_event(note)
+                return _turn_completed_event(note, shortened=self._ends_shortening(note, turn))
             case _:
                 return None
 
@@ -737,7 +825,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self, request_id: str, turn: JsonResidentTurn[CodexRuntime], pending: PendingInput
     ) -> InputOutcome:
         """Write one steer; accepted means only that it was written."""
-        if not turn.protocol_turn_id:
+        if not turn.protocol_turn_id or self._shortens(turn):
             return InputOutcome(False, INPUT_TURN_ENDED)
         turn.expect_steer(pending)
         try:
@@ -795,6 +883,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             {"threadId": source_session_id, "includeTurns": True},
         )
         turns = _mapping(read.get("thread")).get("turns")
+        if isinstance(turns, list):
+            turns = message_turns(turns)
         if not isinstance(turns, list) or source_native_turn_no > len(turns):
             raise DriverError(
                 "Codex native history does not contain the requested fork turn "

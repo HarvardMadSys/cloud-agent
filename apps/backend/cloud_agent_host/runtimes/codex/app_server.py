@@ -13,9 +13,39 @@ if TYPE_CHECKING:
     from cloud_agent_host.bounded_output import HeldOutput
 
 
-def codex_error_text(message: str) -> str:
-    """Codex's error message without the address and request ids it appends to HTTP errors."""
-    return message.split(", url: ", 1)[0]
+#: What the owner reads when a request no longer fits the model. Codex's own words send them
+#: to a new thread, and the session makes room in this one instead.
+FULL_CONTEXT_TEXT = (
+    "The chat no longer fits the model's context window. Codex is shortening it now: "
+    "send your message again."
+)
+
+
+def is_full_context(error: Any) -> bool:
+    """Whether a ``TurnError`` says that the thread no longer fits the model."""
+    return isinstance(error, dict) and error.get("codexErrorInfo") == "contextWindowExceeded"
+
+
+def codex_error_text(error: dict[str, Any]) -> str:
+    """A ``TurnError``'s message, less the address and request ids Codex appends to HTTP errors."""
+    return str(error.get("message") or "").split(", url: ", 1)[0]
+
+
+def message_turns(turns: list[Any]) -> list[Any]:
+    """The turns of ``thread/read`` that ran a message, without those that shortened the thread.
+
+    One that was stopped is kept with no item, after the turn that found the thread full.
+    """
+    kept = []
+    full = False
+    for turn in turns:
+        fields = turn if isinstance(turn, dict) else {}
+        types = [item.get("type") for item in fields.get("items") or [] if isinstance(item, dict)]
+        shortened = "contextCompaction" in types or (full and not types)
+        if "userMessage" in types or not shortened:
+            kept.append(turn)
+        full = is_full_context(fields.get("error"))
+    return kept
 
 
 def codex_tool_output(item: dict[str, Any]) -> str:
