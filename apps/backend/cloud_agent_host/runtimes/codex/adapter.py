@@ -198,12 +198,15 @@ class CodexRuntime(AgentRuntime):
     #: whose upstream is down would wait out the whole turn limit. Off, it gets the bounded
     #: retries every other failure gets.
     #: And without the second, off by default in 0.174.0, Codex offers the model a tool for
-    #: asking the owner a question, and refuses every call of it.
+    #: asking the owner a question, and refuses every call of it. The third keeps Codex from
+    #: writing in each new process that this feature is under development.
     LAUNCH_ARGS = (
         "-c",
         "features.unbounded_connection_retries=false",
         "-c",
         "features.default_mode_request_user_input=true",
+        "-c",
+        "suppress_unstable_features_warning=true",
     )
 
     #: No hosted ``web_search`` tool and no model that Codex knows by name, whose tools have

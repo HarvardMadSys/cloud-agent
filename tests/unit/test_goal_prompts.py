@@ -77,6 +77,13 @@ def test_a_work_round_names_its_number_and_what_the_last_turn_reported():
     assert prompt.endswith("</goal_round>")
 
 
+def test_only_an_automatic_round_is_told_to_ask_no_question():
+    """A question holds the turn, and only the owner's own message says that they are there."""
+    told = "do not ask the user a question"
+    assert told in render_round_prompt(objective="ship it", round_number=1, max_rounds=None)
+    assert told not in prompt_with_goal("fix it", ACTIVE)
+
+
 def test_a_round_of_an_unbounded_goal_names_no_total():
     """Round 90 of nothing is still a round: no `of=` attribute at all."""
     prompt = render_round_prompt(objective="ship it", round_number=90, max_rounds=None)
