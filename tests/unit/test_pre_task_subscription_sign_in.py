@@ -296,7 +296,7 @@ def test_docker_ephemeral_runner_uses_private_member_collections_and_cleans_star
                 return {"grok": ("1.0.92",)}
 
             @staticmethod
-            def version_stamp() -> dict[str, Any]:
+            def version_stamp(**_: object) -> dict[str, Any]:
                 return {}
 
         backend = _Backend()

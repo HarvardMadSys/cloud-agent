@@ -733,7 +733,7 @@ def _execute(
             **run_fields,
         },
         backend=SimpleNamespace(
-            uid=1000, gid=1000, version_stamp=lambda: {"sandbox_image_digest": IMAGE}
+            uid=1000, gid=1000, version_stamp=lambda **_: {"sandbox_image_digest": IMAGE}
         ),
         stop=threading.Event(),
         settings=settings or {},
