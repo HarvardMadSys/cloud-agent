@@ -67,7 +67,7 @@ async def upstream(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Upstream]:
     monkeypatch.setattr(host_module, "connect_streamable", connect)
     built = McpHost(
         policy=EgressPolicy(allow_private=True, allow_plain_http=True),
-        limits=HostLimits(max_content_bytes=1024),
+        limits=HostLimits(max_content_bytes=1024, max_binary_bytes=2 * 1024 * 1024),
     )
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
     yield server
@@ -133,7 +133,7 @@ async def test_a_result_json_cannot_carry_is_repaired(client, store, upstream, r
     ("result", "reason"),
     [
         pytest.param(
-            {"content": [{"type": "image", "data": "a" * 2048, "mimeType": "image/png"}]},
+            {"content": [{"type": "image", "data": "a" * 2097153, "mimeType": "image/png"}]},
             "the server returned binary content larger than the platform limit",
             id="too-large",
         ),
@@ -154,6 +154,91 @@ async def test_a_result_that_cannot_be_passed_on_still_says_the_tool_ran(
         {"type": "text", "text": f"The tool ran, but its result is left out: {reason}."}
     ]
     assert reply["result"]["isError"] is failed
+
+
+_TEXT = {"type": "text", "text": "Page title: Orders"}
+
+
+def _picture(size: int) -> dict[str, str]:
+    return {"type": "image", "data": "a" * size, "mimeType": "image/png"}
+
+
+def _missing(reason: str) -> dict[str, str]:
+    return {"type": "text", "text": f"A part of this answer is left out: {reason}."}
+
+
+@pytest.mark.parametrize(
+    ("result", "told"),
+    [
+        # A usual PNG of a web page is 600 KB.
+        pytest.param(
+            {"content": [_TEXT, _picture(800_000)]},
+            {"content": [_TEXT, _picture(800_000)]},
+            id="screenshot",
+        ),
+        pytest.param(
+            {"content": [_picture(2_097_153), _TEXT]},
+            {
+                "content": [
+                    _missing("the server returned binary content larger than the platform limit"),
+                    _TEXT,
+                ]
+            },
+            id="too-large-a-picture",
+        ),
+        pytest.param(
+            {"content": [_TEXT, {"type": "resource", "resource": {"uri": "docs://7"}}]},
+            {
+                "content": [
+                    _TEXT,
+                    _missing("the server returned resource content without text or a blob"),
+                ]
+            },
+            id="malformed-part",
+        ),
+        pytest.param(
+            {"content": [_picture(2_097_153)], "structuredContent": {"title": "Orders"}},
+            {
+                "content": [
+                    _missing("the server returned binary content larger than the platform limit"),
+                    {"type": "text", "text": '{"title": "Orders"}'},
+                ],
+                "structuredContent": {"title": "Orders"},
+            },
+            id="too-large-a-picture-with-its-data",
+        ),
+        # What the Python SDK sends for a tool that returns a string: the text twice.
+        pytest.param(
+            {
+                "content": [{"type": "text", "text": "x" * 2048}],
+                "structuredContent": {"result": "x" * 2048},
+            },
+            {
+                "content": [
+                    {"type": "text", "text": "x" * 1024, "truncated": True},
+                    _missing(
+                        "the server returned structured content larger than the platform limit"
+                    ),
+                ]
+            },
+            id="long-text-twice",
+        ),
+    ],
+)
+async def test_a_part_that_cannot_be_passed_on_leaves_the_others(
+    client, store, upstream, result, told
+):
+    upstream.result = json.dumps(result)
+    reply = await _call(client)
+    assert upstream.ran == 1
+    assert reply["result"] == {**told, "isError": False}
+
+
+async def test_as_many_pictures_as_one_message_holds_are_passed_on(client, store, upstream):
+    content = [_picture(1_000_000)] * 4 + [_TEXT]
+    upstream.result = json.dumps({"content": content})
+    reply = await _call(client)
+    assert reply["result"]["content"] == content
 
 
 async def test_an_answer_of_too_many_values_still_says_the_tool_ran(client, store, upstream):

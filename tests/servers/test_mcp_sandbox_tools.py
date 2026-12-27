@@ -181,6 +181,32 @@ async def test_a_list_postgres_cannot_store_as_sent_is_repaired_and_stored_once(
     ]
 
 
+@pytest.mark.parametrize(
+    ("odd", "kept"),
+    [
+        ({"name": "t", "description": None, "annotations": None}, {}),
+        ({"name": "t", "description": "d" * 20_000}, {"description": "d" * 16_384}),
+        ({"name": "t", "inputSchema": [], "annotations": "none"}, {}),
+        ({"name": "", "description": "no name"}, None),
+        ({"name": "t" * 300}, None),
+        ("not a tool", None),
+    ],
+    ids=["nulls", "long", "wrong-types", "no-name", "long-name", "text"],
+)
+async def test_one_odd_tool_hides_no_other(
+    client: AsyncClient, store: ReportingStore, odd: Any, kept: dict[str, Any] | None
+) -> None:
+    response = await client.post(
+        _HOST_URL, json=_report(browser=[odd, *_TOOLS]), headers=_residency_auth()
+    )
+    assert response.json().get("result") == {"stored": ["browser"]}, response.text
+    [saved] = store.saved
+    *first, navigate = saved["tools"]
+    assert navigate["name"] == "navigate"
+    tool = {"name": "t", "description": "", "input_schema": None, "annotations": {}}
+    assert first == ([] if kept is None else [{**tool, **kept}])
+
+
 async def test_a_report_needs_the_members_credential_and_a_valid_body(
     client: AsyncClient, store: ReportingStore
 ) -> None:

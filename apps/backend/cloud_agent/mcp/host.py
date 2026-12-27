@@ -35,9 +35,12 @@ from cloud_agent_shared.storable_text import encodable_json, storable_text
 
 logger = get_logger(__name__)
 
-#: A larger text block is truncated, and larger binary or structured content refused: a tool result
+#: A larger text block is truncated, and a larger structured value left out: a tool result
 #: goes into a model's context.
 MAX_CONTENT_BYTES = 512 * 1024
+#: For a picture, a recording or a file as it is sent, in base64: 2.6 MB of PNG. The message it is
+#: in may be 4 MiB (``jsonrpc.MAX_MESSAGE_BYTES``), so all parts of one answer stay within that too.
+MAX_BINARY_BYTES = 7 * MAX_CONTENT_BYTES
 MAX_CONTENT_BLOCKS = 64
 SESSION_CHECK_TIMEOUT_S = 5.0
 SESSION_REAP_DEADLINE_S = 5.0
@@ -127,6 +130,17 @@ def _left_out(items: Sequence[Any], what: str) -> tuple[ContentBlock, ...]:
         return ()
     text = f"{count} of {len(items)} {what} left out: at most {MAX_CONTENT_BLOCKS} are passed on."
     return (ContentBlock(type="text", text=text),)
+
+
+def _part_left_out(reason: HostError) -> ContentBlock:
+    """The text that stands where one part of an answer cannot be passed on."""
+    return ContentBlock(type="text", text=f"A part of this answer is left out: {reason}.")
+
+
+def _require_one(parts: Sequence[Any], refused: Sequence[HostError]) -> None:
+    """Raise the first refusal of an answer that has nothing else in it."""
+    if refused and len(refused) == len(parts):
+        raise refused[0]
 
 
 @dataclass(frozen=True)
@@ -264,6 +278,7 @@ class HostLimits:
     """Bounds applied to everything a server can send back."""
 
     max_content_bytes: int = MAX_CONTENT_BYTES
+    max_binary_bytes: int = MAX_BINARY_BYTES
 
 
 @dataclass(frozen=True)
@@ -552,11 +567,17 @@ class McpHost:
         contents = result.get("contents") if isinstance(result, Mapping) else None
         if not isinstance(contents, list):
             raise HostError("the server returned no content for that resource")
+        refused: list[HostError] = []
+        rendered: list[dict[str, Any]] = []
+        for item in contents[:MAX_CONTENT_BLOCKS]:
+            try:
+                rendered.append(self._render_resource(item, fallback_uri=uri))
+            except HostError as exc:
+                refused.append(exc)
+                rendered.append({"uri": uri, "text": _part_left_out(exc).text})
+        _require_one(rendered, refused)
         return {
-            "contents": [
-                self._render_resource(item, fallback_uri=uri)
-                for item in contents[:MAX_CONTENT_BLOCKS]
-            ]
+            "contents": rendered
             + [
                 {"uri": uri, "text": block.text}
                 for block in _left_out(contents, "resource contents")
@@ -577,14 +598,16 @@ class McpHost:
         messages = result.get("messages")
         if not isinstance(messages, list):
             raise HostError("the server's prompt reply does not contain messages")
+        refused: list[HostError] = []
         rendered: list[dict[str, Any]] = []
         for message in messages[:MAX_CONTENT_BLOCKS]:
             if not isinstance(message, Mapping) or message.get("role") not in {"user", "assistant"}:
                 raise HostError("the server returned an invalid prompt message")
-            content = self._render_content(message.get("content"))
+            content = self._render_part(message.get("content"), refused)
             if content is None:
                 raise HostError("the server returned unsupported prompt content")
             rendered.append({"role": message["role"], "content": content.as_dict()})
+        _require_one(rendered, refused)
         rendered.extend(
             {"role": "user", "content": block.as_dict()}
             for block in _left_out(messages, "prompt messages")
@@ -610,7 +633,11 @@ class McpHost:
             return _ran_without_result(reason, exc, is_error=is_error)
 
     def render_result(self, result: Any) -> ToolResult:
-        """Normalize a ``tools/call`` result into the bounded shape runtimes see."""
+        """Normalize a ``tools/call`` result into the bounded shape runtimes see.
+
+        A part that cannot be passed on is replaced by a text that says why. A result with
+        nothing else in it raises.
+        """
         result = _writable(result)
         if not isinstance(result, Mapping):
             return ToolResult(content=(ContentBlock(type="text", text=str(result or "")),))
@@ -618,8 +645,9 @@ class McpHost:
         items = raw_content if isinstance(raw_content, list) else []
         blocks: list[ContentBlock] = []
         unsupported: list[str] = []
+        refused: list[HostError] = []
         for item in items[:MAX_CONTENT_BLOCKS]:
-            block = self._render_content(item)
+            block = self._render_part(item, refused)
             if block is None:
                 if isinstance(item, Mapping):
                     unsupported.append(str(item.get("type") or "unknown"))
@@ -633,12 +661,17 @@ class McpHost:
             structured = dict(value) if isinstance(value, Mapping) else {"result": value}
             serialized = json.dumps(structured, ensure_ascii=False)
             if self._oversized(serialized):
-                raise HostError(
-                    "the server returned structured content larger than the platform limit"
+                structured = None
+                refused.append(
+                    HostError(
+                        "the server returned structured content larger than the platform limit"
+                    )
                 )
-            # Some CLIs render only content.
-            if not blocks:
+                blocks.append(_part_left_out(refused[-1]))
+            elif len(blocks) == len(refused):
+                # Some CLIs render only content.
                 blocks.append(ContentBlock(type="text", text=serialized))
+        _require_one(blocks, refused)
         blocks.extend(_left_out(items, "content blocks"))
         return ToolResult(
             content=tuple(blocks),
@@ -646,6 +679,14 @@ class McpHost:
             is_error=bool(result.get("isError")),
             unsupported=tuple(unsupported),
         )
+
+    def _render_part(self, item: Any, refused: list[HostError]) -> ContentBlock | None:
+        """One content block, or the text that says why it is missing, noted in ``refused``."""
+        try:
+            return self._render_content(item)
+        except HostError as exc:
+            refused.append(exc)
+            return _part_left_out(exc)
 
     def _render_content(self, item: Any) -> ContentBlock | None:
         if isinstance(item, str):
@@ -658,8 +699,7 @@ class McpHost:
             return replace(block, metadata=_only(item, "annotations", "_meta"))
         if block_type in ("image", "audio"):
             data = str(item.get("data") or "")
-            if self._oversized(data):
-                raise HostError("the server returned binary content larger than the platform limit")
+            self._require_binary_size(data)
             return ContentBlock(
                 type=block_type,
                 data=data,
@@ -694,8 +734,7 @@ class McpHost:
             if bounded.truncated:
                 resource["truncated"] = True
         elif isinstance(item.get("blob"), str):
-            if self._oversized(item["blob"]):
-                raise HostError("the server returned binary content larger than the platform limit")
+            self._require_binary_size(item["blob"])
         else:
             raise HostError("the server returned resource content without text or a blob")
         return resource
@@ -706,8 +745,18 @@ class McpHost:
         kept = text.encode()[: self._limits.max_content_bytes].decode("utf-8", errors="ignore")
         return ContentBlock(type="text", text=kept, truncated=True)
 
+    def _require_binary_size(self, data: str) -> None:
+        if len(data.encode()) > self._limits.max_binary_bytes:
+            raise HostError("the server returned binary content larger than the platform limit")
+
     def _oversized(self, value: str) -> bool:
         return len(value.encode()) > self._limits.max_content_bytes
+
+
+def ran_without_result(reason: str, *, is_error: bool = False) -> ToolResult:
+    """What a reader is told of a call that ran and whose result cannot be passed on."""
+    text = f"The tool ran, but its result is left out: {reason}."
+    return ToolResult(content=(ContentBlock(type="text", text=text),), is_error=is_error)
 
 
 def _ran_without_result(reason: str, cause: Exception, *, is_error: bool = False) -> ToolResult:
@@ -716,8 +765,7 @@ def _ran_without_result(reason: str, cause: Exception, *, is_error: bool = False
         extra={"event": "agent_mcp_result_left_out", "reason": reason},
         exc_info=cause,
     )
-    text = f"The tool ran, but its result is left out: {reason}."
-    return ToolResult(content=(ContentBlock(type="text", text=text),), is_error=is_error)
+    return ran_without_result(reason, is_error=is_error)
 
 
 def _writable(result: Any) -> Any:

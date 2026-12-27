@@ -181,6 +181,10 @@ class RelaySlot:
         self._limits.held += more
         self._held = size
 
+    def hold_more(self, size: int) -> None:
+        """Count ``size`` bytes more than are counted now, or refuse them."""
+        self.hold(self._held + size)
+
     async def read(self, body: bytes) -> ModelRequest:
         """What the relay needs of this request's ``body``."""
         if len(body) <= self._limits.inline_read_bytes:

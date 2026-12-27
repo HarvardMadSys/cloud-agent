@@ -42,7 +42,7 @@ from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol, sandbox_tools
 from cloud_agent.mcp.authorization import decide
-from cloud_agent.mcp.host import HostError, SessionKey
+from cloud_agent.mcp.host import HostError, SessionKey, ran_without_result
 from cloud_agent.mcp.jsonrpc import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -124,6 +124,9 @@ MAX_RELAY_BATCH_MESSAGES = 32
 #: largest result.
 MAX_BATCH_ANSWER_BYTES = MAX_MESSAGE_BYTES
 
+#: A larger answer counts in :data:`_LIMITS` until it has been read. A smaller one is always sent.
+_COUNTED_ANSWER_BYTES = 64 * 1024
+
 #: The requests answered with everything the connected servers offer.
 _LISTS = (
     protocol.TOOLS_LIST,
@@ -133,9 +136,9 @@ _LISTS = (
 )
 
 #: What this process holds at once. A request counts, with its body and what that takes once
-#: decoded, until its answer has been read, however long its tool runs. One residency may have
-#: 64: a dozen subagents calling several tools each at once. Its 64 MiB is fifteen bodies of the
-#: largest size, or one with the most values.
+#: decoded, until its answer has been read, however long its tool runs. A large answer to a call
+#: counts with it. One residency may have 64: a dozen subagents calling several tools each at once.
+#: Its 64 MiB is fifteen bodies or answers of the largest size, or one body with the most values.
 _LIMITS = RelayLimits(
     name="MCP",
     per_residency=64,
@@ -314,6 +317,7 @@ async def _host_post(
                 identity=identity,
                 store=store,
                 request=request,
+                slot=slot,
             ),
             status_code=200,
             headers=_SSE_HEADERS,
@@ -328,6 +332,7 @@ async def _host_post(
         identity=identity,
         store=store,
         request=request,
+        slot=slot,
     )
 
 
@@ -337,6 +342,7 @@ async def _host_call_stream(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
+    slot: RelaySlot,
 ) -> AsyncIterator[bytes]:
     """Keep one request alive without dispatching it again or retaining it after disconnect."""
     task = asyncio.create_task(
@@ -345,6 +351,7 @@ async def _host_call_stream(
             identity=identity,
             store=store,
             request=request,
+            slot=slot,
         )
     )
     try:
@@ -382,6 +389,7 @@ async def _host_document(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
+    slot: RelaySlot,
 ) -> Response:
     """Handle the already-bounded document for either JSON or SSE replies."""
     # Written out one by one: decoded, a result can take many times the size of its text.
@@ -398,12 +406,36 @@ async def _host_document(
         else:
             reply = await _host_reply(payload, identity=identity, store=store, request=request)
         if reply is not None:
-            answers.append(bytes(JSONResponse(reply).body))
+            answers.append(_counted_answer(reply, payload, slot))
     if not answers:
         # Notifications alone.
         return Response(status_code=202)
     body = b"[" + b",".join(answers) + b"]" if isinstance(document, list) else answers[0]
     return Response(body, media_type="application/json")
+
+
+def _counted_answer(reply: dict[str, Any], payload: Any, slot: RelaySlot) -> bytes:
+    """``reply`` as it is sent, or why it is left out when the residency holds as much as it may."""
+    answer = bytes(JSONResponse(reply).body)
+    # A list is not counted: a residency has one of them at a time.
+    if len(answer) <= _COUNTED_ANSWER_BYTES or payload.get("method") in _LISTS:
+        return answer
+    try:
+        slot.hold_more(len(answer))
+    except RelayBusy:
+        return bytes(JSONResponse(_without_result(reply)).body)
+    return answer
+
+
+def _without_result(reply: dict[str, Any]) -> dict[str, Any]:
+    """The reply that stands for one too large to keep beside the residency's others."""
+    reason = "the answers this task is waiting for are already as large as they may be together"
+    result = reply.get("result")
+    if not isinstance(result, dict) or "isError" not in result:
+        return error_reply(reply["id"], f"Try again: {reason}.", INTERNAL_ERROR)
+    told = ran_without_result(reason, is_error=result["isError"]).as_dict()
+    stateless = "resultType" in result
+    return result_reply(reply["id"], told, stateless=stateless)
 
 
 async def _host_reply(
