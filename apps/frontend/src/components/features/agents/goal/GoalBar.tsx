@@ -24,9 +24,13 @@ interface GoalBandState {
 
 function offeredActions(goal: AgentGoal, unsupported: boolean) {
   const complete = goal.state === 'complete';
+  const paused = goal.state === 'paused';
+  const spent = goal.maxRounds !== null && goal.roundsUsed >= goal.maxRounds;
   return {
     /** Pause or resume. */
-    switch: !complete && !(unsupported && goal.state === 'paused'),
+    switch: !complete && !(unsupported && paused),
+    /** Resume goes on without the round limit, which is spent. */
+    liftLimit: paused && spent && !unsupported,
     edit: !complete && !unsupported,
   };
 }
@@ -72,7 +76,6 @@ export function GoalBar({
   const can = offeredActions(goal, unsupported);
   const needsInput = paused && goal.pauseReason === 'needs_input';
   const waiting = goal.state === 'active' && !state.live;
-  const spent = goal.maxRounds !== null && goal.roundsUsed >= goal.maxRounds;
   const activeStatus = waiting ? 'goal.activeWaiting' : 'goal.active';
   const status = complete
     ? t('goal.complete')
@@ -84,7 +87,7 @@ export function GoalBar({
     : complete && goal.completionBasis === 'model_reported'
       ? t('goal.completeReported')
       : null;
-  const resumeHint = spent ? t('goal.limitResumeLiftsHint') : t('goal.resumeHint');
+  const resumeHint = can.liftLimit ? t('goal.limitResumeLiftsHint') : t('goal.resumeHint');
   const cancelClear = () => {
     setConfirmingClear(false);
     trigger.current?.focus();
@@ -140,7 +143,7 @@ export function GoalBar({
                 {reason}
               </p>
             ) : null}
-            {paused && spent ? (
+            {can.liftLimit ? (
               <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
                 {t('goal.limitResumeLifts', { max: goal.maxRounds ?? 0 })}
               </p>

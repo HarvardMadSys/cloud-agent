@@ -224,7 +224,7 @@ describe('GoalBar', () => {
     const bar = (state: AgentGoal['state']) => (
       <GoalBar
         threadId="thread_1"
-        goal={goal({ state })}
+        goal={goal({ state, roundsUsed: 10, maxRounds: 10 })}
         unsupported
         state={idle}
         onChanged={() => {}}
@@ -232,6 +232,7 @@ describe('GoalBar', () => {
     );
     const { rerender } = render(bar('paused'));
     expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Resuming/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
     expect(screen.getByRole('menuitem', { name: 'Clear goal' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Edit goal' })).not.toBeInTheDocument();
