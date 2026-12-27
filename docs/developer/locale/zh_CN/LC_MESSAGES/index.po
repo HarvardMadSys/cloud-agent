@@ -81,8 +81,8 @@ msgstr "任务从新建任务页面开始：一段提示词、它所针对的仓
 msgid ""
 "![The new-task page: the task list on the left, and in the middle a "
 "prompt box with the project, branch, agent and model under it and a Run "
-"button](images/new-task.png)"
-msgstr "![新建任务页面：左侧是任务列表，中间是提示词输入框，下方是项目、分支、Agent 和模型，以及运行按钮](images/new-task.png)"
+"button](../../.github/readme/new-task-light.png)"
+msgstr "![新建任务页面：左侧是任务列表，中间是提示词输入框，下方是项目、分支、Agent 和模型，以及运行按钮](../../.github/readme/new-task-light.png)"
 
 #: ../developer/index.md:24
 msgid ""
