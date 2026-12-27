@@ -26,6 +26,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
+from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
@@ -219,9 +220,9 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
 
 
 async def _job_entitled(store: Any, user_id: str, job: JobRow, credentials: Any) -> None:
-    """Recheck the owner's access to a job's repository, if it has one."""
-    if job["repo"] is not None:
-        await _entitled(store, user_id, job["repo"], credentials)
+    """Recheck the owner's access to the job's repository, or to each of its project's."""
+    for repo in conversation_repositories(job):
+        await _entitled(store, user_id, repo, credentials)
 
 
 @router.get("/environments", response_model=described(EnvironmentList))

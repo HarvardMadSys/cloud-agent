@@ -34,6 +34,7 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED, RUNNING
 from cloud_agent.domain.execution_profiles import ExecutionProfile
+from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentEncryptionError,
@@ -304,15 +305,8 @@ async def require_entitled_repository(
 
     The entitlement may have been withdrawn since the job was created.
     """
-    repos = (
-        [claim["repo"]]
-        if claim["repo"] is not None
-        else [str(item["repo"]) for item in (claim.get("thread_repositories") or [])]
-    )
-    if not repos:
-        return
     try:
-        for repo in repos:
+        for repo in conversation_repositories(claim):
             await require_entitled_repo(
                 repo,
                 claim["user_id"],
