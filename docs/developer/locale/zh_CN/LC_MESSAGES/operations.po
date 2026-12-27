@@ -3836,7 +3836,7 @@ msgstr ""
 " CLI 下次启动时，就能看到它的工具。在它响应过一次之前，之后每次重新启动只等待 10 秒。这种情况会记录为 "
 "`mcp_server_failed`（见[沙箱事件](#sandbox-incidents)），因此对话中会显示，智能体的下一次提示也会说明。"
 
-#: ../developer/operations.md:1647
+#: ../developer/operations.md:1663
 msgid ""
 "**Pictures.** A CLI sends every picture of its chat again with each model"
 " request, and the model relay takes 32 MB. So the gateway sends a tool's "
@@ -3844,12 +3844,13 @@ msgid ""
 "(`cloud_agent/smaller_picture`), which saves it again within that size, "
 "as it does for a remote server's. A picture that the relay does not make "
 "smaller is passed on as it is up to 1 MiB, and replaced by a text above "
-"that. The relay takes none over 4 MiB."
+"that. The relay takes none over 4 MiB. The pictures of one result may "
+"have 4 MiB together; a text takes the place of the others."
 msgstr ""
 "**图片。** CLI 在每次模型请求中都会重新发送对话里的所有图片，而模型中继单个请求最多接受 32 MB。因此，工具返回的图片在 base64"
 " 编码后超过 256 KiB 时，网关把它发送给 MCP "
 "中继（`cloud_agent/smaller_picture`），由中继重新保存到该大小以内，与远程服务器的图片相同。中继没有缩小的图片，不超过"
-" 1 MiB 时原样传递，超过时替换为一段文字。中继不接受超过 4 MiB 的图片。"
+" 1 MiB 时原样传递，超过时替换为一段文字。中继不接受超过 4 MiB 的图片。一次结果中的图片合计最多 4 MiB，其余的由一段文字代替。"
 
 #: ../developer/operations.md:1645
 msgid ""

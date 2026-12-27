@@ -18,6 +18,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol
 from cloud_agent.mcp.authorization import visible_capabilities
+from cloud_agent.mcp.host import ConnectionChanged
 from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.net_policy import policy_from_environment
 from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused, token_refused
@@ -30,6 +31,9 @@ from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 if TYPE_CHECKING:
     from cloud_agent.api.mcp_relay import McpRelayStorage
     from cloud_agent.mcp.host import HostError
+
+#: The states of a connection that no call may use.
+_UNUSABLE = frozenset({"disabled", "error"})
 
 # The relay's own logger, so its events share one name.
 logger = get_logger("cloud_agent.api.mcp_relay")
@@ -144,8 +148,12 @@ async def recheck_fence(captured: dict[str, Any], store: McpRelayStorage) -> dic
 
 
 async def recheck_authorized(authorized: Authorized, store: McpRelayStorage) -> None:
-    """Check a selected connection's captured caller after an asynchronous wait."""
-    await recheck_fence(
+    """Check a caller and its connection after an asynchronous wait.
+
+    Raises :class:`ConnectionChanged` when the owner has replaced, disabled or deleted what
+    ``authorized`` was read from, so its address and secret are not used again.
+    """
+    identity = await recheck_fence(
         {
             "job_id": authorized.job_id,
             "attempt_id": authorized.attempt_id,
@@ -154,6 +162,18 @@ async def recheck_authorized(authorized: Authorized, store: McpRelayStorage) -> 
         },
         store,
     )
+    connection = authorized.connection
+    if not any(
+        int(row["connection_id"]) == authorized.connection_id
+        and row["deleted_at"] is None
+        and row["connection_enabled"]
+        and row["connection_status"] not in _UNUSABLE
+        and row["connection_config_revision"] == connection.config_revision
+        and row["connection_authorization_epoch"] == connection.authorization_epoch
+        and row["connection_credential_version"] == connection.credential_version
+        for row in identity["mcp_bindings"]
+    ):
+        raise ConnectionChanged("this MCP connection was changed; try the call again")
 
 
 async def resolve_binding(
@@ -208,7 +228,7 @@ async def resolve_binding(
         raise typed_error(503, "server_error", f"The {alias!r} MCP connection no longer exists.")
     if (
         not connection_row.get("enabled", True)
-        or connection_row.get("status") in {"disabled", "error"}
+        or connection_row.get("status") in _UNUSABLE
         or connection_row.get("deleted_at") is not None
     ):
         raise typed_error(503, "server_error", f"The {alias!r} MCP connection is not usable.")
@@ -352,7 +372,9 @@ def _require_same_authority(previous: Authorized, current: Authorized) -> None:
         or current.connection.capability_revision != previous.connection.capability_revision
     ):
         raise typed_error(
-            403, "permission_error", "MCP authorization changed while refreshing credentials."
+            403,
+            "permission_error",
+            "This MCP connection or its settings changed during the request. Try it again.",
         )
 
 

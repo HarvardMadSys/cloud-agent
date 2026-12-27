@@ -295,7 +295,7 @@ class Session:
         except HostError:
             raise
         except TransportError as exc:
-            if exc.ends_session or (failed_before and not exc.leaves_session):
+            if exc.ends_session or (failed_before and self._failed and not exc.leaves_session):
                 self._retired = True
             self._failed = self._failed or not exc.leaves_session
             raise HostError(str(exc), kind=exc.kind) from exc
@@ -399,13 +399,25 @@ class McpHost:
         *,
         secret: str | None,
         key: SessionKey,
+        still_in_force: Callable[[], Awaitable[None]] | None = None,
     ) -> Session:
-        """Open one cached session, sharing a concurrent first connection attempt."""
+        """Open one cached session, sharing a concurrent first connection attempt.
+
+        ``still_in_force`` raises when ``connection`` and ``secret`` have been replaced or withdrawn.
+        It is asked just before they are used, because the caller may have waited for its turn.
+        """
         async with self._session_lock(key):
-            return await self._open(connection, secret=secret, key=key)
+            return await self._open(
+                connection, secret=secret, key=key, still_in_force=still_in_force
+            )
 
     async def _open(
-        self, connection: McpConnection, *, secret: str | None, key: SessionKey
+        self,
+        connection: McpConnection,
+        *,
+        secret: str | None,
+        key: SessionKey,
+        still_in_force: Callable[[], Awaitable[None]] | None,
     ) -> Session:
         """Return the key's session while it still fits what the caller passed, or replace it.
 
@@ -421,6 +433,8 @@ class McpHost:
         opened_with = self._opened_with.get(key.handle())
         if existing is not None and opened_with is not None and opened_with.newer_than(connection):
             raise ConnectionChanged("this MCP connection was changed; try the call again")
+        if still_in_force is not None:
+            await still_in_force()
         if existing is not None:
             # A refreshed token, a changed timeout and a repointed connection all arrive under the
             # same key.

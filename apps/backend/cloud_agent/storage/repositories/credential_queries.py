@@ -118,7 +118,11 @@ class PostgresCredentialQueries(CredentialQueries):
                        b.config_revision, b.authorization_epoch, b.capability_revision,
                        b.policy_revision, b.rules, b.resource_rules, b.prompt_rules,
                        c.user_id AS owner_id, c.status AS connection_status,
-                       c.deleted_at, c.label, c.transport, c.location
+                       c.deleted_at, c.label, c.transport, c.location,
+                       c.enabled AS connection_enabled,
+                       c.config_revision AS connection_config_revision,
+                       c.authorization_epoch AS connection_authorization_epoch,
+                       c.credential_version AS connection_credential_version
                 FROM agent_mcp_thread_bindings b
                 JOIN agent_mcp_connections c ON c.id = b.connection_id
                 -- A sandbox server runs behind the sandbox's own MCP gateway;
