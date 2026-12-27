@@ -70,8 +70,10 @@ import { namedProjectId, namedProjectKey, TEMPORARY_WORKSPACE } from '@/lib/temp
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useWasDrawn } from '../opening';
-import { DeferredProjectDialog } from '../projects/DeferredProjectDialog';
-import { ProjectEnvironmentBridge } from '../projects/ProjectEnvironmentBridge';
+import {
+  DeferredProjectDialog,
+  DeferredProjectEnvironment,
+} from '../projects/DeferredProjectDialog';
 import { useNamedProjects } from '../projects/useNamedProjects';
 
 function createProjectHandler(
@@ -120,7 +122,7 @@ function ComposerEnvironmentSlot({
   if (selectedProjectId) {
     const selectedProject = namedProjects.find((item) => item.id === selectedProjectId) ?? null;
     return (
-      <ProjectEnvironmentBridge
+      <DeferredProjectEnvironment
         key={repo}
         projectId={selectedProjectId}
         project={selectedProject}

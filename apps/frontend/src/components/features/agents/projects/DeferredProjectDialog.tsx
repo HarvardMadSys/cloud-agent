@@ -45,3 +45,13 @@ export const DeferredDeleteProjectDialog = onDemand<DeleteProps>(
     <WaitingProjectDialog title="projects.deleteAction" onClose={onClose} waiting={waiting} />
   ),
 );
+
+type EnvironmentProps = ComponentProps<
+  typeof import('./ProjectEnvironmentBridge').ProjectEnvironmentBridge
+>;
+
+/** Only a task targeting a named project needs its built-in environment. */
+export const DeferredProjectEnvironment = onDemand<EnvironmentProps>(
+  () => import('./ProjectEnvironmentBridge').then((module) => module.ProjectEnvironmentBridge),
+  (_, waiting) => (waiting.retry ? <PartWaiting {...waiting} /> : null),
+);
