@@ -527,18 +527,20 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
         return parent_held
 
     class Manager:
-        def import_base_bundle(self, spec, bundle, *, commit, env):
+        def import_base_bundle(self, spec, bundle, *, commit, base_ref, env):
             payload = bundle.read()
             bundle.seek(0)
-            imported.update(bundle=payload, commit=commit, env=env)
+            imported.update(bundle=payload, commit=commit, base_ref=base_ref, env=env)
 
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
     monkeypatch.setattr(source_preparation, "_sandbox_has_commit", has_commit)
-    request = SourceRequest(repo=repo, base_sha=head, thread_id="thread")
+    request = SourceRequest(repo=repo, base_sha=head, thread_id="thread", base_ref="release")
+    spec = SimpleNamespace(thread_id="athr_origin")
 
-    resolved = import_retained_base(request=request, manager=Manager(), spec=None, backend=None)
+    resolved = import_retained_base(request=request, manager=Manager(), spec=spec, backend=None)
 
     assert resolved == imported["commit"] == head
+    assert imported["base_ref"] == "release"
     assert probed == [first]
     # A workspace that lacks the parent gets the whole tree, as it always did.
     assert _prerequisites(imported["bundle"]) == ([first] if parent_held else [])

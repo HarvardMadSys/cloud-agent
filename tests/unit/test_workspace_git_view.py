@@ -556,6 +556,32 @@ def test_the_git_view_keeps_its_context_under_diff_context_zero(backend, tmp_pat
     assert run_git(backend, workspace)["patch"].endswith(hunk)
 
 
+def manager_of(workspace: Path, tmp_path: Path, monkeypatch):
+    """A sandbox manager whose container is ``workspace`` on this machine, and its spec."""
+    tmpfs = tmp_path / "tmpfs"
+    tmpfs.mkdir()
+    monkeypatch.setattr(chat_sandbox_workspace, "ACTIVATION_TMPFS", str(tmpfs))
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+
+    def exec_here(_spec, argv, *, env, workdir, timeout_s, input_bytes=None, stdin=None):
+        # The container's exec without Docker: the same argv, env and stdin.
+        assert input_bytes is None
+        return subprocess.run(
+            argv,
+            cwd=workspace,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **env},
+            stdin=stdin,
+            capture_output=True,
+            timeout=timeout_s,
+            check=False,
+        )
+
+    monkeypatch.setattr(manager, "exec_capture", exec_here)
+    return manager, ChatSandboxSpec(
+        thread_id="athr_01", sandbox_id="asbx_01", generation=1, runtime_id="codex"
+    )
+
+
 def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path, monkeypatch):
     source = _repo(tmp_path / "source")
     base = _git("rev-parse", "HEAD", cwd=source).strip()
@@ -577,28 +603,7 @@ def test_base_bundle_import_never_lazily_fetches_a_missing_prerequisite(tmp_path
         ("remote.planted.uploadpack", str(upload_pack)),
     ):
         _git("config", key, value, cwd=workspace)
-    tmpfs = tmp_path / "tmpfs"
-    tmpfs.mkdir()
-    monkeypatch.setattr(chat_sandbox_workspace, "ACTIVATION_TMPFS", str(tmpfs))
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-
-    def exec_here(_spec, argv, *, env, workdir, timeout_s, input_bytes=None, stdin=None):
-        # The container's exec without Docker: the same argv, env and stdin.
-        assert input_bytes is None
-        return subprocess.run(
-            argv,
-            cwd=workspace,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), **env},
-            stdin=stdin,
-            capture_output=True,
-            timeout=timeout_s,
-            check=False,
-        )
-
-    monkeypatch.setattr(manager, "exec_capture", exec_here)
-    spec = ChatSandboxSpec(
-        thread_id="athr_01", sandbox_id="asbx_01", generation=1, runtime_id="codex"
-    )
+    manager, spec = manager_of(workspace, tmp_path, monkeypatch)
 
     # The prerequisite is missing, so the import fails, and fetches nothing.
     with pytest.raises(SandboxError), bundle.open("rb") as bundle_file:
