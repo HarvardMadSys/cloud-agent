@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import pty
 import signal
 import subprocess
 import sys
@@ -26,6 +27,8 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 _INIT = 1
 #: What the kernel shows as the parent of an exec of the host's.
 _OUTSIDE = 0
+#: The device of a terminal, `/dev/pts/0`.
+_TERMINAL = 34816
 #: The cleanup itself, as one.
 _HOSTS_EXEC = Process(910, _OUTSIDE, 91)
 _WRAPPER, _CLI, _METER = 40, 41, 42
@@ -113,6 +116,58 @@ def test_what_an_ended_command_leaves_behind_goes_at_the_end_of_the_next_turn():
     before = {**orphan, **restarted_tool_server, **sign_in}
 
     assert _kept(before, baseline=before) == {70, *sign_in}
+
+
+def test_a_sign_in_opened_during_the_turn_is_told_by_the_hosts_terminal():
+    sign_in = {
+        30: Process(300, _OUTSIDE, 30, _TERMINAL),
+        31: Process(310, 30, 30, _TERMINAL),
+        32: Process(320, 31, 32),  # a helper of the login's, off the terminal
+    }
+    others = {
+        35: Process(350, _OUTSIDE, 35),  # a file the host reads for the turn
+        50: Process(500, _CLI, 50),
+        55: Process(550, _CLI, _CLI, _TERMINAL + 1),  # `script` in a tool call
+        56: Process(560, 55, 56, _TERMINAL + 1),
+        60: Process(600, _INIT, 60, _TERMINAL + 2),  # one that a tool call detached
+    }
+    resident = _identities(_RESIDENT)
+    # Not even a CLI that takes a terminal is a sign-in.
+    on_terminals = {
+        pid: process._replace(terminal=_TERMINAL + 3) for pid, process in _RESIDENT.items()
+    }
+    for own in (_RESIDENT, on_terminals):
+        processes = {**own, **sign_in, **others}
+        assert reaper.open_sign_ins(processes, resident=resident) == set(sign_in)
+    # A later process given the PID of the CLI's wrapper is not the wrapper.
+    later = {_WRAPPER: Process(990, _OUTSIDE, _WRAPPER, _TERMINAL)}
+    assert reaper.open_sign_ins(later, resident=resident) == set(later)
+
+
+def test_the_kernel_records_the_terminal_of_a_process():
+    """A terminal that a process of the sandbox opens has its parent inside, so it is no sign-in."""
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execv("/bin/sh", ["sh", "-c", "echo; exec sleep 60"])
+    try:
+        os.read(terminal, 1)  # It has its terminal by then.
+        on_terminal = reaper.read_process(pid, os.getuid())
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.close(terminal)
+        os.waitpid(pid, 0)
+    plain = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        without = reaper.read_process(plain.pid, os.getuid())
+    finally:
+        plain.kill()
+        plain.wait()
+
+    assert on_terminal is not None and without is not None
+    assert (on_terminal.parent, on_terminal.session) == (os.getpid(), pid)
+    assert on_terminal.terminal != 0
+    assert without.terminal == 0
+    assert reaper.open_sign_ins({pid: on_terminal}, resident=set()) == set()
 
 
 def test_a_closed_clis_commands_are_ended_and_what_the_host_runs_is_not():
@@ -310,7 +365,8 @@ def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):
     """One request names what the turn may leave; the other says that the CLI is gone."""
     command = {50: Process(500, _CLI, 50)}
     orphan = {60: Process(600, _INIT, 60)}
-    table = {**_RESIDENT, **command, **orphan}
+    sign_in = {30: Process(300, _OUTSIDE, 30, _TERMINAL)}
+    table = {**_RESIDENT, **command, **orphan, **sign_in}
     kept: list[set[int]] = []
     monkeypatch.setattr(
         reaper,
@@ -322,15 +378,26 @@ def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):
         "cli_closed": False,
         "resident": sorted(_identities(_RESIDENT)),
         "baseline": [],
+        "leaves_commands": True,
         "started_too": False,
     }
+    census = {
+        **turn,
+        "leaves_commands": False,
+        "baseline": sorted(_identities(_RESIDENT | orphan)),
+    }
 
-    for request in (turn, {**turn, "started_too": True}, {"cli_closed": True}):
+    for request in (turn, {**turn, "started_too": True}, census, {"cli_closed": True}):
         body = io.BytesIO(json.dumps(request).encode())
         monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
         assert reaper.main(["-c", "11001"]) == 0
 
-    assert kept == [set(_RESIDENT), {*_RESIDENT, *command}, {*_RESIDENT, *command}]
+    assert kept == [
+        {*_RESIDENT, *sign_in},
+        {*_RESIDENT, *command, *sign_in},
+        {*_RESIDENT, *orphan, *sign_in},
+        {*_RESIDENT, *command, *sign_in},
+    ]
 
 
 _RUNNER = 90
@@ -411,6 +478,15 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
         )
 
     reap()
+    for resident in (((41, 410),), None):
+        manager.reap_member_processes_except(
+            spec,
+            slot_id=1,
+            user_uid=MEMBER_UID_BASE + 1,
+            user_gid=manager.backend.gid,
+            baseline=((50, 500), (41, 410)),
+            resident=resident,
+        )
     manager.reap_after_member_cli(
         spec, slot_id=1, user_uid=MEMBER_UID_BASE + 1, user_gid=manager.backend.gid
     )
@@ -423,7 +499,20 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
             "cli_closed": False,
             "resident": [[41, 410]],
             "baseline": [[41, 410], [50, 500]],
+            "leaves_commands": True,
             "started_too": False,
+        },
+        {
+            "cli_closed": False,
+            "resident": [[41, 410]],
+            "baseline": [[41, 410], [50, 500]],
+            "leaves_commands": False,
+        },
+        {
+            "cli_closed": False,
+            "resident": [[41, 410], [50, 500]],  # This turn is the CLI's first.
+            "baseline": [[41, 410], [50, 500]],
+            "leaves_commands": False,
         },
         {"cli_closed": True},
     ]

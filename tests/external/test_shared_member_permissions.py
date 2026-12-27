@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
 import uuid
 from types import SimpleNamespace
@@ -211,7 +212,7 @@ time.sleep(600)
 #: Stands in for a sign-in in the owner's Terminal, which the host runs as the member.
 _SIGN_IN = "sleep 600 & echo $! $$; wait"
 
-#: Every live process of the caller's UID but the caller: its PID, start time and parent.
+#: Every live process of the caller's UID but the caller: its PID, start time, parent and terminal.
 _CENSUS = r"""
 import json, os
 from pathlib import Path
@@ -222,7 +223,7 @@ for entry in Path("/proc").iterdir():
         try:
             fields = (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
             if entry.stat().st_uid == os.getuid() and fields[0] not in (b"Z", b"X"):
-                found.append([int(entry.name), int(fields[19]), int(fields[1])])
+                found.append([int(entry.name), int(fields[19]), int(fields[1]), int(fields[4])])
         except (OSError, IndexError):
             pass
 print(json.dumps(found))
@@ -232,7 +233,10 @@ print(json.dumps(found))
 def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The reaper's rules rest on what the kernel records of an exec, a command and an orphan."""
+    """The reaper's rules rest on what the kernel records of an exec, a command and an orphan.
+
+    So does the end of a turn, which spares a sign-in opened while it ran by its terminal.
+    """
     image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
     if not image:
         pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux process regression")
@@ -251,7 +255,8 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         "user_gid": manager.backend.gid,
     }
     member = ["docker", "exec", "--interactive", f"--user={who['user_uid']}:{who['user_gid']}"]
-    execs: list[subprocess.Popen[str]] = []
+    execs: list[subprocess.Popen[Any]] = []
+    terminals: list[int] = []
 
     def start(*argv: str) -> str:
         """Run ``argv`` as the member for the rest of the test; its first line."""
@@ -271,10 +276,32 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
             check=False,
         )
 
-    def census() -> dict[int, tuple[int, int]]:
+    def sign_in_terminal() -> list[int]:
+        """Open a sign-in as the host does, on a terminal that stays outside the sandbox."""
+        ours, theirs = os.openpty()
+        terminals.append(ours)
+        try:
+            execs.append(
+                subprocess.Popen(
+                    [*member, "--tty", container, "sh", "-c", _SIGN_IN],
+                    stdin=theirs,
+                    stdout=theirs,
+                    stderr=theirs,
+                    start_new_session=True,
+                )
+            )
+        finally:
+            os.close(theirs)
+        line = b""
+        while not line.endswith(b"\n"):
+            assert select.select([ours], [], [], 60)[0], "the sign-in printed nothing"
+            line += os.read(ours, 1)
+        return [int(pid) for pid in line.split()]
+
+    def census() -> dict[int, tuple[int, int, int]]:
         answer = run(["python3", "-I", "-c", _CENSUS])
         assert answer.returncode == 0, answer.stderr
-        return {pid: (started, parent) for pid, started, parent in json.loads(answer.stdout)}
+        return {pid: (*of_it,) for pid, *of_it in json.loads(answer.stdout)}
 
     monkeypatch.setattr(
         manager,
@@ -292,16 +319,19 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         timeout=60,
     )
     try:
-        sign_in = [int(pid) for pid in start("sh", "-c", _SIGN_IN).split()]
+        sign_in = sign_in_terminal()
         before = census()
         # As the host starts a CLI: a session leader under the exec's own shell.
         started = json.loads(
             start("sh", "-c", 'setsid --fork --wait "$@"; :', "sh", "python3", "-c", _CLI)
         )
+        cli_exec = execs[-1]
+        during = sign_in_terminal()
         table = census()
         assert table[sign_in[1]][1] == 0, "an exec of the host's has a parent in the sandbox"
         (cli,) = {table[pid][1] for pid in started["commands"][::2]}
         assert table[started["detached"][0]][1] == 1
+        assert {pid for pid, process in table.items() if process[2]} == {*sign_in, *during}
         resident = {cli, table[cli][1], table[table[cli][1]][1]} - {0}
 
         def identities(pids: set[int]) -> tuple[tuple[int, int], ...]:
@@ -314,15 +344,25 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
             baseline=identities(resident | set(before)),
             started_too=True,
         )
-        assert set(census()) == {*resident, *started["commands"], *sign_in}
+        assert set(census()) == {*resident, *started["commands"], *sign_in, *during}
 
         run(["sh", "-c", f"kill -KILL -{cli}"])
-        execs[-1].wait(timeout=30)
+        cli_exec.wait(timeout=30)
         left = census()
-        assert set(left) == {*started["commands"], *sign_in}, "a killed CLI's commands go on"
+        assert set(left) == {*started["commands"], *sign_in, *during}, (
+            "a killed CLI's commands go on"
+        )
 
         manager.reap_after_member_cli(spec, **who)
-        assert set(census()) == set(sign_in)
+        assert set(census()) == {*sign_in, *during}
+
+        # The turn of a CLI that leaves no command in the background.
+        run(["sh", "-c", "setsid sleep 600 >/dev/null 2>&1 &"])
+        assert len(census()) == len(sign_in) + len(during) + 1
+        manager.reap_member_processes_except(
+            spec, **who, baseline=identities(set(sign_in)), resident=()
+        )
+        assert set(census()) == {*sign_in, *during}
     finally:
         subprocess.run(
             ["docker", "rm", "--force", "--volumes", container],
@@ -332,6 +372,8 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         )
         for process in execs:
             process.communicate(timeout=30)
+        for terminal in terminals:
+            os.close(terminal)
 
 
 #: Stands in for a CLI: it writes to the workspace, its home and its temporary directory, and says

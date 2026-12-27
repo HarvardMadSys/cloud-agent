@@ -37,6 +37,8 @@ class TurnFences:
 
     #: The member's processes alive before the prompt: what the turn's end keeps.
     activation_processes: tuple[tuple[int, int], ...] = ()
+    #: The census from before the CLI's first prompt: this turn's, or an earlier one's.
+    resident_processes: tuple[tuple[int, int], ...] | None = None
     tool_mark_reader: ToolMarkReader | None = None
     observer_cursor: GuestObserverCursor | None = None
     window: MemberWindowHandle | None = None

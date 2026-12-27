@@ -12,6 +12,9 @@ no child of the CLI, and ends with the turn. A program can still make itself loo
 ``clone(CLONE_PARENT)`` in a child of the CLI, then ``setsid``. That gives it what a command in the
 background has anyway: it runs as the same member, and ends with the CLI.
 
+A sign-in that the owner has open in the Terminal stays too, whenever it was opened. The host starts
+it on a terminal, and starts nothing else as a member that way (:func:`open_sign_ins`).
+
 A command outlives a CLI that is killed. Once the CLI has closed, the same program ends whatever it
 left: every process of the member that is not under an exec of the host's.
 """
@@ -42,6 +45,8 @@ class Process(NamedTuple):
     started: int
     parent: int
     session: int
+    #: The device of its controlling terminal; 0 without one.
+    terminal: int = 0
 
 
 def read_process(pid: int, uid: int) -> Process | None:
@@ -64,7 +69,12 @@ def read_process(pid: int, uid: int) -> Process | None:
         # The state is the main thread's, which other threads can outlive: field 20 counts them all.
         if fields[0] in {b"Z", b"X"} and int(fields[17]) <= 1:
             return None
-        return Process(started=int(fields[19]), parent=int(fields[1]), session=int(fields[3]))
+        return Process(
+            started=int(fields[19]),
+            parent=int(fields[1]),
+            session=int(fields[3]),
+            terminal=int(fields[4]),
+        )
     except (IndexError, ValueError) as exc:
         raise RuntimeError(f"cannot parse the state of member process {pid}") from exc
 
@@ -89,12 +99,42 @@ def under_the_host(processes: dict[int, Process]) -> set[int]:
     That is a sign-in in the Terminal, a file read, or a newer CLI. The parent of an exec of the
     host's is outside the sandbox, where the kernel shows it as 0.
     """
-    found = {pid for pid, process in processes.items() if process.parent == 0}
+    return _with_descendants(
+        processes, {pid for pid, process in processes.items() if process.parent == 0}
+    )
+
+
+def _with_descendants(processes: dict[int, Process], roots: set[int]) -> set[int]:
+    found = set(roots)
     while more := {
         pid for pid, process in processes.items() if pid not in found and process.parent in found
     }:
         found |= more
     return found
+
+
+def open_sign_ins(processes: dict[int, Process], *, resident: set[Identity]) -> set[int]:
+    """The PIDs of the sign-ins in the owner's Terminal, and of what runs in them.
+
+    The kernel tells them by a parent outside the sandbox and a controlling terminal. A terminal
+    that the agent opens has its parent inside, and the CLI is in ``resident``, so it is none even
+    if it takes a terminal.
+    """
+    return _with_descendants(
+        processes,
+        {
+            pid
+            for pid, process in processes.items()
+            if process.parent == 0
+            and process.terminal != 0
+            and (pid, process.started) not in resident
+        },
+    )
+
+
+def kept_by_census(processes: dict[int, Process], *, baseline: set[Identity]) -> set[int]:
+    """The PIDs a turn's end that leaves no command leaves running: what ran before the turn."""
+    return {pid for pid, process in processes.items() if (pid, process.started) in baseline}
 
 
 def require_under_the_host(uid: int) -> None:
@@ -208,12 +248,21 @@ def main(argv: list[str]) -> int:
             require_under_the_host(os.getuid())
             keep = under_the_host
         else:
-            keep = functools.partial(
-                kept,
-                resident={(int(pid), int(started)) for pid, started in request["resident"]},
-                baseline={(int(pid), int(started)) for pid, started in request["baseline"]},
-                started_too=request["started_too"] is True,
-            )
+            baseline = {(int(pid), int(started)) for pid, started in request["baseline"]}
+            resident = {(int(pid), int(started)) for pid, started in request["resident"]}
+            if request["leaves_commands"] is True:
+                left = functools.partial(
+                    kept,
+                    resident=resident,
+                    baseline=baseline,
+                    started_too=request["started_too"] is True,
+                )
+            else:
+                left = functools.partial(kept_by_census, baseline=baseline)
+
+            def keep(processes: dict[int, Process]) -> set[int]:
+                return left(processes) | open_sign_ins(processes, resident=resident)
+
         Reaper(os.getuid(), keep).reap()
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         print(f"member process reaper failed: {exc}", file=sys.stderr)

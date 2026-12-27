@@ -87,13 +87,13 @@ def _cleanup_failure(stderr: bytes) -> SandboxError:
     )
 
 
-def _reap_step(user_uid: int, baseline: bytes) -> member_preparation.MemberStep:
-    """Reap every process of ``user_uid`` that ``baseline`` does not name."""
+def _reap_step(user_uid: int) -> member_preparation.MemberStep:
+    """Reap every process of ``user_uid``."""
     return member_preparation.MemberStep(
         ("python3", "-I", MEMBER_REAPER_TARGET, "reap", str(user_uid)),
         timeout_s=30,
         failure=_cleanup_failure,
-        input_bytes=baseline,
+        input_bytes=b"",
         reaps=True,
     )
 
@@ -391,7 +391,7 @@ class MemberExecMixin(GuestRootExec):
         member_preparation.run_member_steps(
             self,
             spec,
-            _reap_step(user_uid, b""),
+            _reap_step(user_uid),
             stale,
             user_uid=user_uid,
             user_gid=user_gid,
@@ -460,14 +460,27 @@ class MemberExecMixin(GuestRootExec):
         user_uid: int,
         user_gid: int,
         baseline: tuple[tuple[int, int], ...],
+        resident: tuple[tuple[int, int], ...] | None,
     ) -> None:
         """Reap every member process not present in a fenced baseline.
+
+        A sign-in in one of the member's terminals stays whenever it was opened. ``resident`` is
+        the census from before the CLI's first prompt, ``None`` if this turn's is the first; what
+        it names is no sign-in (:mod:`.left_commands_reaper`).
 
         Runs as the member UID (the container has no CAP_KILL), validates start times against PID
         reuse, and repeats through SIGKILL so a process cannot escape by forking during cleanup.
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
-        step = _reap_step(user_uid, self._encode_member_processes(baseline))
+        request: dict[str, object] = {
+            "cli_closed": False,
+            "resident": self._canonical_member_processes(
+                baseline if resident is None else resident
+            ),
+            "baseline": self._canonical_member_processes(baseline),
+            "leaves_commands": False,
+        }
+        step = _left_commands_step(user_uid, request)
         member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
 
     def reap_member_processes_leaving_commands(
@@ -485,13 +498,15 @@ class MemberExecMixin(GuestRootExec):
 
         ``resident`` is the census from before the CLI's first prompt, so it names the CLI and no
         process of the agent's. Without ``started_too`` only commands that ``baseline``, the census
-        from before this turn, already names are left (:mod:`.left_commands_reaper`).
+        from before this turn, already names are left (:mod:`.left_commands_reaper`). A sign-in in
+        one of the member's terminals stays whenever it was opened.
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         request: dict[str, object] = {
             "cli_closed": False,
             "resident": self._canonical_member_processes(resident),
             "baseline": self._canonical_member_processes(baseline),
+            "leaves_commands": True,
             "started_too": started_too,
         }
         step = _left_commands_step(user_uid, request)
@@ -549,11 +564,6 @@ class MemberExecMixin(GuestRootExec):
         return MemberExecMixin._parse_member_processes(
             "".join(f"{pid} {started}\n" for pid, started in processes).encode("ascii")
         )
-
-    @staticmethod
-    def _encode_member_processes(processes: tuple[tuple[int, int], ...]) -> bytes:
-        canonical = MemberExecMixin._canonical_member_processes(processes)
-        return "".join(f"{pid} {started}\n" for pid, started in canonical).encode("ascii")
 
     def operation_writer_uids(self, spec: ChatSandboxSpec) -> builtins.list[int]:
         """Enumerate active operation identities (:func:`writers.operation_writer_uids`)."""
