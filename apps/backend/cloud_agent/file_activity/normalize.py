@@ -74,6 +74,16 @@ _CLASSES: dict[str, tuple[OperationKind, str]] = {
 }
 ACTION_TOOL_NAMES = frozenset(_CLASSES)
 
+#: The same for the kind an ACP agent records with a call, whose name is a title for people.
+_KIND_CLASSES: dict[str, tuple[OperationKind, str]] = {
+    "read": ("read", "read"),
+    "edit": ("edit", "edit"),
+    "delete": ("edit", "delete"),
+    "move": ("edit", "rename"),
+    "search": ("search", "search"),
+}
+ACTION_KIND_NAMES = frozenset(_KIND_CLASSES)
+
 #: The badge of each extension, never evidence of activity.
 _EXTENSIONS: dict[str, tuple[str, FileKind]] = {
     "ts": ("TS", "code"),
@@ -172,8 +182,13 @@ def tool_key(tool: Any) -> str:
     return name
 
 
-def classify(tool: Any) -> tuple[OperationKind | None, str]:
-    """The operation a tool name records, and the action it is shown as."""
+def classify(tool: Any, tool_kind: Any = None) -> tuple[OperationKind | None, str]:
+    """The operation a call records, and the action it is shown as.
+
+    The kind of an ACP agent's call decides, unless it is ``other``, which says nothing.
+    """
+    if isinstance(tool_kind, str) and tool_kind not in ("", "other"):
+        return _KIND_CLASSES.get(tool_kind, (None, "unknown"))
     return _CLASSES.get(tool_key(tool), (None, "unknown"))
 
 
@@ -333,6 +348,9 @@ def _write_edit_deltas(
     payload: Mapping[str, Any], fields: Mapping[str, Any], kind: OperationKind
 ) -> tuple[int | None, int | None]:
     """The line change a write or edit's own recorded content proves."""
+    if payload.get("tool_kind"):
+        # An ACP agent names an edit's text, and replacing every match, in its own way.
+        return None, None
     if kind == "write":
         if payload.get("content_lines") is None:
             return None, None
@@ -340,7 +358,7 @@ def _write_edit_deltas(
         return int(payload["content_lines"]), None
     if payload.get("edits") is not None:
         return _multi_edit(payload)
-    if fields.get("replace_all"):
+    if fields.get("replace_all") or fields.get("replaceAll"):
         # How many occurrences were replaced is not recorded.
         return None, None
     if payload.get("edit_added_lines") is None:
@@ -401,7 +419,7 @@ def _file_operation(
 ) -> FileOperation:
     """One read, write, edit or image operation on the file the call names."""
     fields = _fields(payload)
-    raw = _explicit_file(payload)
+    raw = _usable_path(payload.get("tool_path")) or _explicit_file(payload)
     path: str | None = None
     basis: PathBasis = "unknown"
     if raw is not None:
@@ -493,7 +511,7 @@ def _patch_clipped(payload: Mapping[str, Any]) -> bool:
 def tool_operations(payload: Mapping[str, Any], cwd: str | None) -> list[FileOperation]:
     """Every file operation one recorded tool call stands for."""
     tool = str(payload.get("tool") or "")
-    kind, action = classify(tool)
+    kind, action = classify(tool, payload.get("tool_kind"))
     if kind is None:
         return []
     if kind == "search":
@@ -629,8 +647,13 @@ class CodexNotification:
             if raw is None:
                 continue
             path, basis = normalize_path(raw, cwd)
-            kind, action = _CHANGE_KIND.get(_change_kind(change.get("kind")), ("edit", "edit"))
+            native = change.get("kind")
+            kind, action = _CHANGE_KIND.get(_change_kind(native), ("edit", "edit"))
             added, removed = _change_deltas(action, change.get("diff"))
+            # Codex reports a renamed file as an update that names where it went.
+            renamed = _usable_path(native.get("move_path")) if isinstance(native, dict) else None
+            if renamed is not None:
+                action = "rename"
             built.append(
                 FileOperation(
                     **base(action, kind),
@@ -640,16 +663,20 @@ class CodexNotification:
                     removed=removed if status == "succeeded" else None,
                     patch_index=index,
                     patch_files=len(changes),
+                    renamed_to=normalize_path(renamed, cwd)[0] if renamed is not None else None,
                 )
             )
         return built
 
 
 def _change_deltas(action: str, diff: Any) -> tuple[int | None, int | None]:
-    """A change's line counts: its diff's, or only what its kind proves without one."""
-    added, removed = _diff_deltas(diff) if isinstance(diff, str) else (None, None)
+    """A change's line counts, or only what its kind proves when Codex sent no ``diff``.
+
+    An update's is a unified diff. An added or deleted file's is the file's whole text.
+    """
+    text = diff if isinstance(diff, str) else None
     if action == "write":
-        return added, 0
+        return None if text is None else line_count(text), 0
     if action == "delete":
-        return 0, removed
-    return added, removed
+        return 0, None if text is None else line_count(text)
+    return (None, None) if text is None else _diff_deltas(text)

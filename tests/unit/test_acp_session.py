@@ -452,6 +452,36 @@ def test_a_permission_with_nothing_to_allow_is_cancelled(tmp_path) -> None:
     assert process.answers()["p1"]["result"] == {"outcome": {"outcome": "cancelled"}}
 
 
+def test_a_call_keeps_the_first_file_that_it_names(tmp_path) -> None:
+    diff = {"type": "diff", "path": "/workspace/new.py", "newText": "b"}
+    process = _AcpProcess(
+        *_opened(),
+        _update(
+            "tool_call",
+            toolCallId="t1",
+            title="Read two files",
+            kind="read",
+            status="pending",
+            locations=[{"line": 1}, {"path": "/workspace/a.py"}, {"path": "/workspace/b.py"}],
+        ),
+        _update("tool_call", toolCallId="t2", title="Write", kind="edit", status="pending"),
+        _update("tool_call_update", toolCallId="t2", status="completed", content=[diff]),
+        _update("tool_call", toolCallId="t3", title="Odd", locations=[{"path": "x" * 5000}, "a"]),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    shown = _shown(list(session.start_turn(TurnInput(prompt="go", model=_MODEL)).iter_events()))
+
+    calls = [event for event in shown if event.event_type in (TOOL_USE, TOOL_RESULT)]
+    assert [(event.event_type, event.payload.get("path")) for event in calls] == [
+        (TOOL_USE, "/workspace/a.py"),
+        (TOOL_USE, None),
+        (TOOL_RESULT, "/workspace/new.py"),
+        (TOOL_USE, None),
+    ]
+
+
 def test_a_failed_tool_and_a_changed_file_are_reported_as_such(tmp_path) -> None:
     process = _AcpProcess(
         *_opened(),
