@@ -399,7 +399,7 @@ def test_a_launch_carries_a_kept_sign_in_only_on_its_own_agents_subscription() -
 
 def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     launch = resident_launch(
-        _THREAD, SharedResidentLaunchConfig(**_subscription(kept_login=_kept()))
+        _THREAD, SharedResidentLaunchConfig(**_subscription(kept_login=_kept(), keeps_sign_in=True))
     )
     client = SandboxManagerClient.__new__(SandboxManagerClient)
     sent: dict[str, Any] = {}
@@ -412,6 +412,7 @@ def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     client.ensure_shared_resident(_THREAD, token="lease", launch=launch)
     wire = json.loads(json.dumps(sent["launch"]))
     assert wire["kept_login"] == _kept().model_dump(mode="json")
+    assert wire["keeps_sign_in"] is True
     assert resident_launch(_THREAD, SharedResidentLaunchConfig(**wire)).kept_login == _kept()
 
 

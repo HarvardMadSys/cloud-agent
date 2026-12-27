@@ -8,7 +8,7 @@ import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { siteMisconfiguredReason } from '../adapt/jobState';
+import { signInRefusal, siteMisconfiguredReason } from '../adapt/jobState';
 import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
 import {
   BackgroundCommandList,
@@ -278,18 +278,25 @@ const RESEND_NOTES = {
  */
 function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSignIn }) {
   const t = useT();
+  const refusal = signInRefusal(job.stateNote);
   // On a task's first turn signing in is its first step, not something that went wrong.
-  const starting = signIn.waiting || job.turnNo === 1;
+  const starting = signIn.waiting || (job.turnNo === 1 && refusal === null);
+  const failedTitle = refusal === null ? 'subscription.failedTitle' : 'subscription.refusedTitle';
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {t(starting ? 'subscription.startTitle' : 'subscription.failedTitle', {
+            {t(starting ? 'subscription.startTitle' : failedTitle, {
               agent: signIn.agent,
               account: signIn.account,
             })}
           </p>
+          {refusal !== null ? (
+            <p className="mt-0.5 break-words text-xs text-secondary">
+              {refusal} {t('subscription.refusedMayPass')}
+            </p>
+          ) : null}
           <p className="mt-0.5 text-xs text-secondary">
             {t(
               signIn.waiting || (starting && signIn.resend === 'auto')

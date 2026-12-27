@@ -54,6 +54,7 @@ from cloud_agent_host.runtimes.claude.background import (
 from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_host.shortened_record import SHORTENED
+from cloud_agent_host.subscription_sign_in import refused_sign_in
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -203,6 +204,21 @@ def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInpu
 CLAUDE_STATE_CONFIG_DIR = f"{STATE_MOUNT_TARGET}/claude"
 
 
+def _login_refused(record: dict[str, Any]) -> bool:
+    """Whether an answer of Claude's says that its own login was refused (2.1.337).
+
+    Claude reports every 401 and 403 of its vendor as ``authentication_failed``, and a login it
+    could not refresh, with no status. A 403 is about what the account may do, a region or a
+    proxy, unless Claude names the token. What a tool or an MCP server was refused is that tool's
+    result, never one of these.
+    """
+    if record.get("error") != "authentication_failed":
+        return False
+    return (
+        record.get("api_error_status") in {None, 401} or record.get("api_error") == "token_revoked"
+    )
+
+
 class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     """One turn on a resident process: borrows the shared stdout, ends as ``claude -p`` would."""
 
@@ -220,6 +236,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._stop_missed = False
         self._saw_result = False
         self._error_result = False
+        #: Whether Claude's last answer says that its own login was refused.
+        self._login_refused = False
         self._saw_api_retry = False
         #: How often in a row the provider refused the current request of an agent with a 401,
         #: by the agent's id, whether that ended the turn, and whether the owner was told.
@@ -294,8 +312,17 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 self._key_refusals.clear()
             if self._key_refused:
                 event = self._refused_key_event(record, event)
+            if record.get("type") == "assistant" and not record.get("parent_tool_use_id"):
+                self._login_refused = _login_refused(record)
             if record.get("type") == "result":
                 self._note_result(failed=event.event_type == ERROR)
+                if (
+                    event.event_type == ERROR
+                    and self._login_refused
+                    and self._session.on_subscription
+                ):
+                    kept = self._session._context.keeps_sign_in
+                    event = refused_sign_in(event, self._runtime.name, kept=kept)
                 if self._result_boundary_settles is False:
                     # The page would otherwise show the run as finishing while it goes on.
                     event = replace(event, payload={**event.payload, "settles_turn": False})

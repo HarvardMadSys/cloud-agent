@@ -931,6 +931,7 @@ class _SharedLiveAttempt:
             residency_generation=int(self.running.get("residency_generation") or 0),
             # A process that runs on an older one is not lent.
             kept_login=job.kept_login,
+            keeps_sign_in=job.kept_login is not None and job.kept_login.keeping,
             **model_connection_launch(job),
         )
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RUNNING_JOB as JOB } from '@/test/agentJobs';
 
 import { toDisplayJob } from './jobAdapter';
-import { failureCauseOf, ownerFailureMessage } from './jobState';
+import { failureCauseOf, ownerFailureMessage, signInRefusal } from './jobState';
 
 /** The runner's SubscriptionSignInRequired, verbatim, as each kind of chat reads it. */
 const DETAILS = [
@@ -14,6 +14,13 @@ const DETAILS = [
     'Sign in to Grok, finish signing in there, and send your message again. Your other ' +
     'chats then start signed in too. (subscription_sign_in_required)',
 ];
+/** The same for a login that its vendor did not accept. */
+const REFUSED =
+  'Claude did not accept the sign-in that Claude Code uses in this chat. Claude Code says: ' +
+  '“Failed to authenticate. API Error: 401 “expired” token” Send your message again. If this ' +
+  "goes on, open this chat's Terminal tab, choose Sign in to Claude, finish signing in there, " +
+  "and send it once more. A sign-in lasts while this chat's sandbox runs. " +
+  '(subscription_sign_in_required)';
 
 describe('a turn that failed for want of a sign-in', () => {
   it.each(DETAILS)('is marked so, in the runner’s own words: %s', (detail) => {
@@ -21,6 +28,15 @@ describe('a turn that failed for want of a sign-in', () => {
     const job = toDisplayJob({ ...JOB, state: 'failed', detail }, {});
     expect(job.failureCause).toBe('subscription_sign_in_required');
     expect(job.stateNote).toBe(detail);
+  });
+
+  it('is told apart from one whose sign-in was not accepted, which quotes the agent', () => {
+    expect(ownerFailureMessage(REFUSED)).toBe(REFUSED);
+    expect(failureCauseOf(REFUSED)).toBe('subscription_sign_in_required');
+    expect(signInRefusal(REFUSED)).toBe('Failed to authenticate. API Error: 401 “expired” token');
+    for (const detail of [...DETAILS, 'agent exited 1', null]) {
+      expect(signInRefusal(detail)).toBeNull();
+    }
   });
 
   it('is told apart from a failure that only mentions signing in', () => {

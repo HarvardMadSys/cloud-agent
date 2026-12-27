@@ -59,6 +59,7 @@ from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED, shortened_payload
 from cloud_agent_host.stream_deltas import StreamDelta
+from cloud_agent_host.subscription_sign_in import refused_sign_in
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -150,6 +151,15 @@ def _turn_error_event(note: _Notification, *, shortening: bool) -> HarnessEvent 
         cut_by_runner({"text": codex_error_text(error), "error": error}, text=2000),
         raw_line=note.line,
     )
+
+
+def _login_refused(params: dict[str, Any]) -> bool:
+    """Whether an ``error`` notification is about Codex's own login.
+
+    Codex names the kind of each failed model request (0.174.0). What an MCP server or a command
+    was refused is an item of the turn, never one of these.
+    """
+    return _mapping(params.get("error")).get("codexErrorInfo") == "unauthorized"
 
 
 def _reply_delta_event(
@@ -784,6 +794,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             owner=self._thread_owner(params),
         )
         event = self._notification_event(note, turn) or _raw_row(value, line, note.owner)
+        if event.event_type == ERROR and self.on_subscription and _login_refused(params):
+            event = refused_sign_in(event, self.runtime.name, kept=self._context.keeps_sign_in)
         if value.get(SHORTENED) and event.event_type != LINE:
             return replace(event, payload=shortened_payload(event.payload))
         return event

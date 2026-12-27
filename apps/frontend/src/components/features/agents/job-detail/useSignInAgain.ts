@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { APIError, failureText } from '@/lib/utils/errors';
+import { signInRefusal } from '../adapt/jobState';
 import { chatSignIn } from '../composer/providedModels';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import { hasLostContext, isActiveJobState } from '../conversationJob';
@@ -114,7 +115,9 @@ export function useSignInAgain({
       kind === 'auto' ? { threadId: job.threadId, jobId: job.id, prompt: job.prompt ?? '' } : null;
     panels.requestSignIn();
   };
-  useSignInFirst(job, offered && (waiting || kind === 'auto'), onSignIn);
+  // A refused sign-in may be good, and its vendor in trouble, so a new one is left to the button.
+  const missing = signInRefusal(job.stateNote) === null;
+  useSignInFirst(job, offered && (waiting || (missing && kind === 'auto')), onSignIn);
   if (!target || !offered) return { outcome: undefined, signedIn };
   const outcome: OutcomeSignIn = {
     agent: target.agent,

@@ -4717,8 +4717,14 @@ tries again every minute until each is gone.
    again. **Stop** ends the wait at once. Fifteen minutes after the turn began
    to wait, it fails, with a message that says how to sign in
    (`subscription_sign_in_required`), and the failed turn offers the same
-   button. After a sign-in started from there, the page sends the message again
-   as the chat's next turn, with the model, effort and skills the failed one
+   button. So does a turn that its agent ends because the vendor did not accept
+   the login. The agent itself names that kind of error: a tool, an MCP server or
+   a command that is refused never counts as one, and neither does a 403 about
+   the account, its plan or its region. The failed turn quotes what the agent
+   said, because the login may be good and the vendor in trouble, and the page
+   leaves this sign-in to its button. After a sign-in
+   started from there, the page sends the message again as the chat's next turn,
+   with the model, effort and skills the failed one
    had, and only while the failed turn is still the chat's latest with nothing
    waiting behind it. It leaves a goal round to its goal, and a message that
    carried files to its owner, since each upload goes with one message only.
