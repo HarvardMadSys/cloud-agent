@@ -28,6 +28,8 @@ _CODES = frozenset({CODE, "model_context_window_exceeded", "exceed_context_size_
 _PHRASES = (
     "maximum context length",  # OpenAI, Azure, vLLM, SGLang, DeepSeek, OpenRouter, Mistral
     "maximum context limit",
+    "the model's context length is only",  # vLLM 0.16 and 0.17
+    "exceed context limit",  # Anthropic
     "exceeds the context window",  # OpenAI
     "context window exceeds limit",  # MiniMax
     "contextwindowexceedederror",  # LiteLLM
@@ -65,12 +67,17 @@ _ANSWER_LIMIT = re.compile(r"\bmax_(?:completion_|output_|new_)?tokens\b|maxoutp
 _ECHO = re.compile(r"\s*(?:\[\s*\{|\d+ validation errors?\b)")
 _MAX_TEXT_CHARS = 1000
 
-_LIMIT = re.compile(r"(?:maximum context length (?:is|of)|`max_new_tokens` must be <=) (\d+)")
+_LIMIT = re.compile(
+    r"(?:context length (?:is only|is|of)|`max_new_tokens` must be <="
+    r"|exceed context limit: \d+ \+ \d+ >) (\d+)"
+)
 _INPUT = re.compile(
     r"(\d+) (?:in the messages|input tokens|tokens from the input messages|`inputs` tokens)"
-    r"|resulted in (\d+) tokens"
+    r"|(?:resulted in|exceed context limit:) (\d+) (?:tokens|\+)"
 )
 _OPENROUTER_INPUT = re.compile(r"(\d+) of (?:text|tool|image) input")
+#: vLLM stops counting where the request no longer fits, or counts only characters.
+_NOT_COUNTED = re.compile(r"at least \d+ input tokens|\d+ (?:input )?characters")
 #: What Claude Code needs beside the input to answer at all: it keeps 1,000 tokens free, and
 #: gives up under 3,000 for the answer.
 _MIN_ROOM = 4000
@@ -82,22 +89,34 @@ class FullContext:
 
     limit: int | None = None
     input: int | None = None
+    #: The input is longer than what the counts say, by an unknown length.
+    not_counted: bool = False
 
     def message(self, client: str, max_tokens: Any = None) -> str:
         """What ``client`` reads as this refusal; ``max_tokens`` is what it asked for."""
         if client != ANTHROPIC_MESSAGES:
             return _MESSAGE
-        if self.limit is None or self.input is None:
+        if self.limit is not None and isinstance(max_tokens, int):
+            # Counted no further than this, whether or not the refusal says so (vLLM 0.16).
+            uncounted = self.not_counted or self.input == self.limit - max_tokens + 1
+            if uncounted and max_tokens // 2 >= _MIN_ROOM:
+                # Claude Code then asks for half as much, and for a summary only in the end.
+                return _less_room(self.limit - max_tokens // 2, max_tokens, self.limit)
+            if uncounted:
+                return "prompt is too long"
+        if self.limit is None or self.input is None or self.not_counted:
             return "prompt is too long"
         if self.input > self.limit:
             return f"prompt is too long: {self.input} tokens > {self.limit} maximum"
         if isinstance(max_tokens, int) and self.limit - self.input >= _MIN_ROOM:
             # Only the room for the answer does not fit. Claude Code then asks for less.
-            return (
-                "input length and `max_tokens` exceed context limit: "
-                f"{self.input} + {max_tokens} > {self.limit}"
-            )
+            return _less_room(self.input, max_tokens, self.limit)
         return "prompt is too long"
+
+
+def _less_room(used: int, max_tokens: int, limit: int) -> str:
+    """Anthropic's words, at which Claude Code asks for the room that is left."""
+    return f"input length and `max_tokens` exceed context limit: {used} + {max_tokens} > {limit}"
 
 
 def _errors(answer: Any) -> list[dict[str, Any]]:
@@ -161,6 +180,8 @@ def full_context(answer: Any) -> FullContext | None:
         limit, sent = _LIMIT.search(text), _INPUT.search(text)
         parts = _OPENROUTER_INPUT.findall(text)
         used = sum(map(int, parts)) if parts else int(sent[1] or sent[2]) if sent else None
+        if limit and _NOT_COUNTED.search(text):
+            return FullContext(int(limit[1]), used, not_counted=True)
         if limit and used is not None:
             return FullContext(int(limit[1]), used)
     return FullContext()

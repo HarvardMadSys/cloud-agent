@@ -61,11 +61,12 @@ def _ask(bridge, **changes: Any) -> tuple[int, str]:
     return _call(port, _path(binding), token=_TOKEN, body=_body(binding, **changes))
 
 
-def _retry_after(bridge, status: int = 429) -> str | None:
+def _retry_after(bridge, status: int = 429, **changes: Any) -> str | None:
     binding, port = bridge
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     headers = {"content-type": "application/json", "authorization": f"Bearer {_TOKEN}"}
-    connection.request("POST", _path(binding), body=json.dumps(_body(binding)), headers=headers)
+    body = json.dumps(_body(binding, **changes))
+    connection.request("POST", _path(binding), body=body, headers=headers)
     response = connection.getresponse()
     response.read()
     assert response.status == status
@@ -83,6 +84,15 @@ def test_a_full_context_reaches_the_cli_in_its_own_words(upstream, bridge, statu
         assert error["code"] == "context_length_exceeded"
     else:
         assert error["message"] == "prompt is too long: 70211 tokens > 65536 maximum"
+    assert _KEY not in text
+
+
+def test_a_full_context_in_an_answer_that_is_not_streamed_is_refused(upstream, bridge):  # noqa: F811
+    """Claude Code asks so after a stream that broke off."""
+    upstream.respond = _refuse(200, _FULL)
+    status, text = _ask(bridge, stream=False)
+    assert status == 400
+    assert "prompt is too long: 70211" in text or "context_length_exceeded" in text
     assert _KEY not in text
 
 
@@ -255,6 +265,11 @@ def test_codex_keeps_its_own_waits_at_a_server_error(upstream, bridge, status): 
     assert _retry_after(bridge, status) == expected
 
 
+def _pass(server, seconds: float) -> None:
+    ends = server.codex_waits._ends
+    ends.update({key: until - seconds for key, until in ends.items()})
+
+
 def test_codex_waits_a_minute_in_all_for_one_answer(upstream):  # noqa: F811
     binding = _binding("responses")
     server, port = _serve(binding)
@@ -263,12 +278,18 @@ def test_codex_waits_a_minute_in_all_for_one_answer(upstream):  # noqa: F811
         upstream.respond = slow_down
         waits = [_retry_after((binding, port)) for _ in range(3)]
         assert waits == ["25", "25", "25"], "time has not passed yet"
-        server.codex_waits._ends -= 40
+        _pass(server, 40)
         assert _retry_after((binding, port)) is None
         # Codex failed the turn at that. The next message has a minute of its own.
         assert _retry_after((binding, port)) == "25"
-        # So has the request after one that was answered.
-        server.codex_waits._ends -= 40
+        # Another message has too, also when the owner stopped this one in its wait.
+        _pass(server, 40)
+        assert _retry_after((binding, port), input="and now this") == "25"
+        # So has the same request much later,
+        _pass(server, 100)
+        assert _retry_after((binding, port)) == "25"
+        # and one that was answered in between.
+        _pass(server, 40)
         answer = _sse(_chunk("hi"), _chunk(None, "stop"))
         upstream.respond = lambda handler, _body: upstream.stream(handler, answer)
         assert _ask((binding, port))[0] == 200

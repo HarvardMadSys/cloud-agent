@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import hashlib
 import hmac
 import http.client
 import json
@@ -107,7 +108,10 @@ MAX_REFUSAL_BYTES = 64 * 1024
 #: tries five more times, and fails a 429 without ``Retry-After`` at once. Claude Code tells
 #: the chat of each wait and takes no more than 60 seconds for one.
 MAX_CODEX_WAIT_S = 60.0
-#: Codex tries again at once when its wait is over; a 429 later than this is another matter.
+#: The requests this is known of at once, the oldest dropped first.
+MAX_CODEX_WAITS = 64
+#: Codex tries again at once when its wait is over. A 429 this long after the last allowed
+#: one is a new matter, though the request may read the same.
 CODEX_RETRY_GRACE_S = 15.0
 #: How long, and over how many payloads, a stream that says nothing yet is held back.
 OPENING_S = 10.0
@@ -361,31 +365,37 @@ def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
         return None
 
 
+def _request_key(body: dict[str, Any]) -> bytes:
+    """The same for each try of a request. The end of its conversation tells it apart."""
+    items = body.get("messages") or body.get("input") or ""
+    return hashlib.sha256(json.dumps([len(items), items[-2:]]).encode()).digest()
+
+
 class _CodexWaits:
-    """How long the refusals of one run may keep Codex waiting. Thread-safe."""
+    """Until when each request that got a 429 may be tried again. Thread-safe."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._ends = 0.0
-        self._run_until = 0.0
+        self._ends: dict[bytes, float] = {}
 
-    def allows(self, seconds: int) -> bool:
-        """Whether Codex may be told to wait ``seconds`` more."""
+    def allows(self, key: bytes, seconds: int) -> bool:
+        """Whether Codex may be told to wait ``seconds`` more with this request."""
         now = time.monotonic()
         with self._lock:
-            if now > self._run_until:
-                self._ends = now + MAX_CODEX_WAIT_S
-            if now + seconds > self._ends:
-                # Codex fails the turn now, so the next refusal starts another run.
-                self._run_until = 0.0
-                return False
-            self._run_until = max(self._run_until, now + seconds + CODEX_RETRY_GRACE_S)
-            return True
+            ends = self._ends.get(key)
+            if ends is None or now > ends + CODEX_RETRY_GRACE_S:
+                ends = self._ends[key] = now + MAX_CODEX_WAIT_S
+            if len(self._ends) > MAX_CODEX_WAITS:
+                del self._ends[next(iter(self._ends))]
+            if now + seconds <= ends:
+                return True
+            # Codex fails the turn now.
+            self._ends.pop(key, None)
+            return False
 
-    def answered(self) -> None:
-        """The provider took a request: the run is over."""
+    def answered(self, key: bytes) -> None:
         with self._lock:
-            self._run_until = 0.0
+            self._ends.pop(key, None)
 
 
 class _Once:
@@ -546,7 +556,7 @@ class _Handler(BaseHTTPRequestHandler):
         if response.status >= 300:
             self._refuse(response, body, exchange)
             return
-        self.server.codex_waits.answered()
+        self.server.codex_waits.answered(_request_key(body))
         if streaming:
             self._relay_stream(response, body, names, exchange)
         else:
@@ -568,7 +578,8 @@ class _Handler(BaseHTTPRequestHandler):
         wait = _seconds_to_wait(response)
         if client == RESPONSES and wait is not None:
             # At a 5xx Codex has waits of its own, and tries up to 42 times.
-            wait = wait if status == 429 and self.server.codex_waits.allows(wait) else None
+            granted = status == 429 and self.server.codex_waits.allows(_request_key(body), wait)
+            wait = wait if granted else None
         headers = {} if wait is None else {"retry-after": str(wait)}
         self._send_json(shown, client_error(client, shown, message), headers)
 
@@ -641,6 +652,10 @@ class _Handler(BaseHTTPRequestHandler):
             chat = json.loads(raw) if len(raw) <= MAX_RESPONSE_BYTES else None
         except (OSError, http.client.HTTPException, ValueError):
             chat = None
+        full = refusals.full_context_in(chat) if isinstance(chat, dict) else None
+        if full is not None:
+            self._refuse_full(full, body)
+            return
         answer = (
             client_response(
                 binding.client, chat, model=binding.model, request_body=body, names=names

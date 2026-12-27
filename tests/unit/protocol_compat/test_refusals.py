@@ -233,6 +233,65 @@ def test_a_request_that_only_leaves_too_little_room_for_the_answer_is_not_compac
     )
 
 
+#: vLLM, word for word: 0.18 and 0.19 count no further than where the request no longer
+#: fits, or only the characters; 0.16 and 0.17 do the same and do not say so.
+_COUNTED_NO_FURTHER = {
+    "0.18": "This model's maximum context length is 65536 tokens. However, you requested 32000 "
+    "output tokens and your prompt contains at least 33537 input tokens, for a total of at least "
+    "65537 tokens. Please reduce the length of the input prompt or the number of requested output "
+    "tokens.",
+    "0.18-characters": "This model's maximum context length is 65536 tokens. However, you "
+    "requested 32000 output tokens and your prompt contains 5000000 characters (more than 4292608 "
+    "characters, which is the upper bound for 33536 input tokens). Please reduce the length of "
+    "the input prompt or the number of requested output tokens.",
+    "0.16": "You passed 33537 input tokens and requested 32000 output tokens. However, the "
+    "model's context length is only 65536 tokens, resulting in a maximum input length of 33536 "
+    "tokens. Please reduce the length of the input prompt.",
+    "0.16-characters": "You passed 5000000 input characters and requested 32000 output tokens. "
+    "However, the model's context length is only 65536 tokens, resulting in a maximum input "
+    "length of 33536 tokens (at most 4292608 characters). Please reduce the length of the input "
+    "prompt.",
+}
+
+
+@pytest.mark.parametrize("version", _COUNTED_NO_FURTHER)
+def test_an_input_of_unknown_length_gets_half_the_answer_before_a_summary(version):
+    full = full_context(_openai(_COUNTED_NO_FURTHER[version], 400, "BadRequestError"))
+    assert full is not None
+    assert full.message(ANTHROPIC_MESSAGES, 32000) == (
+        "input length and `max_tokens` exceed context limit: 49536 + 32000 > 65536"
+    )
+
+
+def test_half_of_a_short_answer_is_no_help():
+    message = _COUNTED_NO_FURTHER["0.18"].replace("32000", "6000").replace("33537", "59537")
+    full = full_context(_openai(message))
+    assert full is not None and full.message(ANTHROPIC_MESSAGES, 6000) == "prompt is too long"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "This model's maximum context length is 65536 tokens. However, you requested 32000 output "
+        "tokens and your prompt contains 40000 input tokens, for a total of 72000 tokens (40000 + "
+        "32000 = 72000 > 65536). Please reduce the length of the input prompt or the number of "
+        "requested output tokens.",
+        "You passed 40000 input tokens and requested 32000 output tokens. However, the model's "
+        "context length is only 65536 tokens, resulting in a maximum input length of 33536 "
+        "tokens. Please reduce the length of the input prompt.",
+        "input length and `max_tokens` exceed context limit: 40000 + 32000 > 65536, decrease "
+        "input length or `max_tokens` and try again",
+    ],
+    ids=["vllm-0.18", "vllm-0.16", "anthropic"],
+)
+def test_a_counted_input_keeps_its_count(message):
+    full = full_context(_openai(message))
+    assert full is not None
+    assert full.message(ANTHROPIC_MESSAGES, 32000) == (
+        "input length and `max_tokens` exceed context limit: 40000 + 32000 > 65536"
+    )
+
+
 def test_a_context_with_no_room_for_an_answer_is_full():
     full = full_context(
         _openai("maximum context length is 40000 tokens (39000 in the messages, 9 in the output)")
