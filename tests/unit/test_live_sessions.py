@@ -847,7 +847,13 @@ def test_codex_forks_a_chat_whose_turns_do_not_fit_on_one_line(tmp_path):
     )
     turn.wait()
     cut = {SHORTENED: True, LISTS_CUT: True}
-    read = {"thread": {"id": "thread-a", "turns": [{"id": "turn-a"}, {"id": "turn-b"}]}}
+
+    def message(turn_id: str, **fields: object) -> dict[str, object]:
+        return {"id": turn_id, "items": [{"type": "userMessage"}], **fields}
+
+    full = {"codexErrorInfo": "contextWindowExceeded"}
+    turns = [message("turn-a", error=full), {"id": "shortening", "items": []}, message("turn-b")]
+    read = {"thread": {"id": "thread-a", "turns": [*turns, {"id": "turn-c", "items": []}]}}
     fork = turn._session.fork_native
 
     process.feed = _turn_lines(
@@ -856,30 +862,38 @@ def test_codex_forks_a_chat_whose_turns_do_not_fit_on_one_line(tmp_path):
     )
     child = fork(source_session_id="thread-a", operation_id="near", source_native_turn_no=2)
     assert child == "child"
+    assert json.loads(process.sent[-1])["params"]["lastTurnId"] == "turn-b"
 
+    # The turn that shortened the thread is on another page than the one before it. The second
+    # page is too large for a line as well.
     pages = [
-        {"data": [{"id": "turn-a"}, {"id": "turn-b"}], "nextCursor": "more"},
-        {"data": [{"id": "turn-c"}], "nextCursor": None},
+        {"id": "fork-list-far-7", "result": {"data": turns[:1], "nextCursor": "more"}},
+        {"id": "fork-list-far-8", "result": {"data": turns[1:2], "nextCursor": "lost"}, **cut},
+        {"id": "fork-list-far-9", "result": {"data": turns[1:], "nextCursor": "last"}},
+        {"id": "fork-list-far-10", "result": {"data": [message("turn-c")], "nextCursor": None}},
     ]
     process.feed = _turn_lines(
         {"id": "fork-read-far-6", "result": read, **cut},
-        {"id": "fork-list-far-7", "result": pages[0]},
-        {"id": "fork-list-far-8", "result": pages[1]},
-        {"id": "fork-far-9", "result": {"thread": {"id": "child"}}},
+        *pages,
+        {"id": "fork-far-11", "result": {"thread": {"id": "child"}}},
     )
     fork(source_session_id="thread-a", operation_id="far", source_native_turn_no=3)
-    first, second, forked = (json.loads(line)["params"] for line in process.sent[-3:])
-    assert (first["itemsView"], first["sortDirection"], "cursor" in first) == (
-        "notLoaded",
-        "asc",
-        False,
-    )
-    assert (second["cursor"], forked["lastTurnId"]) == ("more", "turn-c")
+    *listed, forked = (json.loads(line)["params"] for line in process.sent[-5:])
+    assert [(page.get("cursor"), page["limit"]) for page in listed] == [
+        (None, 100),
+        ("more", 100),
+        ("more", 50),
+        ("last", 50),
+    ]
+    assert {(page["itemsView"], page["sortDirection"]) for page in listed} == {("summary", "asc")}
+    assert forked["lastTurnId"] == "turn-c"
 
     process.feed = _turn_lines(
-        {"id": "fork-read-none-10", "result": read, **cut},
-        {"id": "fork-list-none-11", "result": pages[0]},
-        {"id": "fork-list-none-12", "result": pages[1]},
+        {"id": "fork-read-none-12", "result": read, **cut},
+        *(
+            {**page, "id": f"fork-list-none-{number}"}
+            for number, page in enumerate(pages, start=13)
+        ),
     )
     with pytest.raises(DriverError, match="4 of 3"):
         fork(source_session_id="thread-a", operation_id="none", source_native_turn_no=4)

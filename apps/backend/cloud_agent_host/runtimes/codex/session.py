@@ -322,6 +322,13 @@ class _Shortening:
     request_id: str
 
 
+def _turn_outline(turn: Any) -> dict[str, Any]:
+    """What :func:`message_turns` and a fork need of a turn, without its texts."""
+    turn = _mapping(turn)
+    items = [{"type": item.get("type")} for item in map(_mapping, turn.get("items") or [])]
+    return {"id": turn.get("id"), "error": turn.get("error"), "items": items}
+
+
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
     """Codex app-server, one persisted thread per live process."""
 
@@ -962,9 +969,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             {"threadId": source_session_id, "includeTurns": True},
         )
         turns = _mapping(read.get("thread")).get("turns")
+        cut = bool(read.get(LISTS_CUT))
         if isinstance(turns, list):
-            turns = message_turns(turns)
-        if read.get(LISTS_CUT) and source_native_turn_no > len(turns or []):
+            # The last turn of a list that was cut may have lost its items.
+            turns = message_turns(turns[:-1] if cut else turns)
+        if cut and source_native_turn_no > len(turns or []):
             turns = self._list_turns(source_session_id, operation_id, source_native_turn_no)
         if not isinstance(turns, list) or source_native_turn_no > len(turns):
             raise DriverError(
@@ -990,27 +999,34 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         return str(child_id)
 
     def _list_turns(self, thread_id: str, operation_id: str, count: int) -> list[Any]:
-        """The first ``count`` turns without their items, or all of a thread that has fewer.
+        """The first ``count`` turns that ran a message, or all of a thread that has fewer.
 
         For a thread whose turns with their items do not fit in one line. Codex reads the whole
         history again for each page, so this is slower.
         """
         turns: list[Any] = []
+        kept: list[Any] = []
         cursor: Any = None
-        while len(turns) < count:
+        limit = _TURNS_PAGE
+        while len(kept) < count:
             page = self._result(
                 f"fork-list-{operation_id}",
                 "thread/turns/list",
                 {
                     "threadId": thread_id,
-                    "limit": _TURNS_PAGE,
+                    "limit": limit,
                     "sortDirection": "asc",
-                    "itemsView": "notLoaded",
+                    # The owner's message and the answer, which tell a turn that ran a message.
+                    "itemsView": "summary",
                     **({} if cursor is None else {"cursor": cursor}),
                 },
             )
+            if page.get(LISTS_CUT) and limit > 1:
+                limit //= 2
+                continue
             listed, cursor = page.get("data"), page.get("nextCursor")
-            turns += listed if isinstance(listed, list) else []
+            turns += map(_turn_outline, listed if isinstance(listed, list) else [])
+            kept = message_turns(turns)
             if not listed or cursor is None:
                 break
-        return turns
+        return kept
