@@ -1109,12 +1109,13 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   command's output while it runs, at most about five a second for each command.
   Codex sends each piece (`item/commandExecution/outputDelta`), and the host
   joins the pieces between two events. OpenCode and Kilo send all of the output
-  again with each piece, so the host skips the pieces between two events, and it
-  keeps the first 4,000 characters of each. Once a command has printed more than
-  fits, the host stores no more events of its output, and the line says that the
-  output shows when the command ends (`bridgeToolOutput.ts`). For every other
-  agent the line has no place, since no stored event carries a call's output
-  before the call ends.
+  again with each piece, so the host skips all but the newest piece between two
+  events, and it keeps the first 4,000 characters of each. The host stores what
+  waited within about half a second, also when the command prints nothing more.
+  Once a command has printed more than fits, the host stores no more events of
+  its output, and the line says that the output shows when the command ends
+  (`bridgeToolOutput.ts`). For every other agent the line has no place, since no
+  stored event carries a call's output before the call ends.
 
 Between **Sandbox ready** and the agent's first output, the status line and
 the header's pill name each step from recorded events, never from a timer

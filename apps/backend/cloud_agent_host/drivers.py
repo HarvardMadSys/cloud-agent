@@ -74,6 +74,10 @@ class DialectRuntime(Protocol):
         """Map one output line to its normalized event, or ``None``."""
         ...
 
+    def overdue_previews(self) -> list[dict[str, Any]]:
+        """The gathered pieces of an answer whose time has come."""
+        ...
+
 
 class ResidentLiveRuntime(DialectRuntime, Protocol):
     """The live contract the JSON-resident runtimes share.
