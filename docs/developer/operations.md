@@ -2941,7 +2941,10 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds after its first failure, 5 minutes after its
 second and 30 minutes after each later one. While another enrolled host reports
 heartbeats, the host that just failed waits 5 minutes longer, so the others get
-the group first.
+the group first. A host that still holds the group's older container keeps it
+until it has read and checked the checkpoint, because the container can be the
+only good copy. It removes the container earlier only when the checkpoint has no
+room beside it.
 
 Restores go on until one works. Only a checkpoint that is itself invalid ends
 them. A host reports it invalid when S3 answers that the recorded object or

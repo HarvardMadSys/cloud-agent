@@ -34,6 +34,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 )
 from cloud_agent_host.archive.sandbox_archives import (
     SCRATCH_DISK_RESERVE_BYTES,
+    ArchiveNoSpace,
     SandboxArchiveService,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
@@ -858,15 +859,69 @@ def test_a_failed_restore_says_so_without_losing_the_chat(error, valid):
     assert failed.value.checkpoint_valid is valid
     assert manager.created == []
     # The group can restore on any host next; this one would keep the image for
-    # good: a failed restore keeps nothing, not even an older container's image of it.
+    # good: a failed restore keeps no image. An older container goes only for a checkpoint
+    # that was read and checked.
     assert manager.removed_images == [_CHECKPOINT]
-    assert manager.kept == [_CHECKPOINT, None]
+    assert manager.kept == ([None] if valid else [])
     # Nothing is left registered: the next attempt starts from the checkpoint again.
     assert "asbx_shared" not in supervisor.state.groups
     with pytest.raises(SandboxRestoreFailed, match="archives are disabled"):
         hooked_supervisor(_RestoringManager()).register_manifest(
             _moved_spec(), _members(), restore=_restore()
         )
+
+
+@pytest.mark.parametrize("error", [SandboxCheckpointError, CheckpointArchiveInvalid])
+def test_a_checkpoint_that_cannot_be_read_costs_no_older_container(error):
+    """A chat can come back to a host that still has its container, with every file."""
+    manager, spec = _RestoringManager(), _moved_spec()
+    older = manager._inspection(replace(spec, generation=1))
+    manager.items[spec.container_name] = older
+    held: list[bool] = []
+
+    def unreadable(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
+        raise error("checkpoint object is no longer stored")
+
+    with pytest.raises(SandboxRestoreFailed):
+        hooked_supervisor(manager, restore_checkpoint=unreadable).register_manifest(
+            spec, _members(), restore=_restore()
+        )
+    assert manager.items == {spec.container_name: older}
+
+    def readable(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
+        held.append(spec.container_name in manager.items)
+        return _REFERENCE
+
+    hooked_supervisor(manager, restore_checkpoint=readable).register_manifest(
+        spec, _members(), restore=_restore()
+    )
+    assert held == [True]
+    assert manager.items[spec.container_name].container_id == f"container-{spec.generation}"
+
+
+@pytest.mark.parametrize("holds_older", [True, False])
+def test_an_older_container_makes_room_for_the_checkpoint(holds_older: bool):
+    """A disk that cannot hold both must still be able to restore the chat."""
+    manager, spec = _RestoringManager(), _moved_spec()
+    if holds_older:
+        manager.items[spec.container_name] = manager._inspection(replace(spec, generation=1))
+    tries: list[bool] = []
+
+    def restore(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
+        tries.append(spec.container_name in manager.items)
+        if len(tries) == 1:
+            raise ArchiveNoSpace(2, free_bytes=1)
+        return _REFERENCE
+
+    supervisor = hooked_supervisor(manager, restore_checkpoint=restore)
+    if not holds_older:
+        with pytest.raises(SandboxRestoreFailed) as failed:
+            supervisor.register_manifest(spec, _members(), restore=_restore())
+        assert (failed.value.checkpoint_valid, tries) == (None, [False])
+        return
+    supervisor.register_manifest(spec, _members(), restore=_restore())
+    assert tries == [True, False]
+    assert manager.created == [{"image": _REFERENCE, "checkpoint_id": _CHECKPOINT}]
 
 
 def test_a_failed_restore_leaves_no_checkpoint_image_behind():

@@ -13,6 +13,7 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.action_receipts import ActionReceipts
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointArchiveInvalid,
     CheckpointNotLoaded,
@@ -207,13 +208,15 @@ class GroupRegistration:
         Any failure is a :class:`SandboxRestoreFailed`, which hands the turn back
         rather than marking the chat lost: the checkpoint is unchanged. The image
         this restore loaded is removed, since any host may claim the next try.
+
+        An older generation's container here may hold the only good copy of the
+        files, so it stays until the checkpoint has been read and checked.
         """
         valid: bool | None = None
         try:
-            self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
-            self._archive.forget(spec.sandbox_id, before=spec.generation)
-            image = self._archive.restore_checkpoint(spec.sandbox_id, restore)
+            image = self._load_checkpoint(spec, restore)
             valid = True
+            self._remove_superseded(spec, restore)
             with self._manager.network.prepared_beside(spec, observer=observer):
                 return self._manager.create(
                     spec,
@@ -237,14 +240,30 @@ class GroupRegistration:
             )
             if isinstance(exc, (CheckpointArchiveInvalid, CheckpointNotLoaded)):
                 valid = isinstance(exc, CheckpointNotLoaded)
-            with contextlib.suppress(Exception):
-                self._manager.remove_superseded(spec)
+            if valid:
+                with contextlib.suppress(Exception):
+                    self._manager.remove_superseded(spec)
             with contextlib.suppress(Exception):
                 self._manager.remove_checkpoint_image(spec, restore.checkpoint_id)
             raise SandboxRestoreFailed(
                 f"sandbox checkpoint could not be restored: {exc}",
                 checkpoint_valid=valid,
             ) from exc
+
+    def _load_checkpoint(self, spec: ChatSandboxSpec, restore: CheckpointRestore) -> str:
+        """Load a checkpoint beside an older container, or in its place if only that has room."""
+        try:
+            return self._archive.restore_checkpoint(spec.sandbox_id, restore)
+        except ArchiveNoSpace:
+            if not self._remove_superseded(spec, restore):
+                raise
+        return self._archive.restore_checkpoint(spec.sandbox_id, restore)
+
+    def _remove_superseded(self, spec: ChatSandboxSpec, restore: CheckpointRestore) -> bool:
+        """Remove an older generation's container and what this host kept to upload for it."""
+        removed = self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
+        self._archive.forget(spec.sandbox_id, before=spec.generation)
+        return removed
 
     def _create_from_snapshot(
         self,
