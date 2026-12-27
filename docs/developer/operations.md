@@ -4593,9 +4593,10 @@ with none, the owner is asked to try again in a few minutes. An owner has at mos
 two such sign-ins at a time, and the deployment sixteen. At a limit, starting
 another ends one of the owner's own: the one whose page has been gone the
 longest, or, at the owner's limit, the older one when a page follows both, and
-that page says why. A page that is closed cancels its sign-in. The sandbox keeps
-a finished sign-in until the control plane has stored it. When its sandbox
-manager starts, the host removes any that a crash left behind, and it
+that page says why. One whose sandbox could not be removed counts until it
+expires. A page that is closed cancels its sign-in. The sandbox keeps a finished
+sign-in until the control plane has stored it. When its sandbox manager starts,
+the host removes any that a crash left behind, and it
 tries again every minute until each is gone.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the

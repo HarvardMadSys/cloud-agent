@@ -48,6 +48,9 @@ function decodeUtf8Base64(encoded: string): string {
   return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
 }
 
+/** A page whose sign-in gave way to another reads why, in its own language. */
+const REFUSALS = { sign_in_replaced: 'subscription.guidedReplaced' } as const;
+
 /** Send UTF-8 input to a running disposable pre-task sign-in PTY. */
 export async function sendPreTaskSignInInput(
   runtime: string,
@@ -61,7 +64,7 @@ export async function sendPreTaskSignInInput(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: encodeUtf8Base64(text) }),
     },
-  );
+  ).catch(worded(REFUSALS));
 }
 
 /** How often a finished sign-in is sent for storing before its owner is told that it failed. */
@@ -82,7 +85,7 @@ export async function completePreTaskSignIn(
       return await requestJson<{ kept: boolean }>(
         `${PATH}/${encodeURIComponent(runtime)}/sign-in/${encodeURIComponent(sessionId)}/complete`,
         { method: 'POST' },
-      );
+      ).catch(worded(REFUSALS));
     } catch (cause) {
       if (attempt >= COMPLETE_ATTEMPTS || (cause instanceof APIError && !mayPass(cause))) {
         throw cause;
@@ -105,9 +108,6 @@ interface SignInHandlers {
   onOutput: (text: string) => void;
   onExit: (exitCode: number) => void;
 }
-
-/** A page whose sign-in gave way to another reads why, in its own language. */
-const REFUSALS = { sign_in_replaced: 'subscription.guidedReplaced' } as const;
 
 /** Refusals that may pass; any other, such as that of a session that is gone, is final. */
 function mayPass({ statusCode = 500 }: APIError): boolean {

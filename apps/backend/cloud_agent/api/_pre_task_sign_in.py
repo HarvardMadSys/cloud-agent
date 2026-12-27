@@ -69,8 +69,10 @@ class SignInBinding:
     followers: int = 0
     #: How many requests store its login now.
     completing: int = 0
-    #: Whether it gave way to another sign-in of its owner.
+    #: Whether it gives way to another sign-in of its owner, which counts in its place meanwhile.
     replaced: bool = False
+    #: Whether its page is done with it, and only its sandbox is left to remove.
+    over: bool = False
 
     @contextlib.contextmanager
     def followed(self) -> Iterator[None]:
@@ -122,14 +124,17 @@ class PreTaskSignInRegistry:
             self._ended.pop(sid, None)
 
     def _at_own_limit(self, user_id: str) -> bool:
-        mine = sum(1 for item in self._bindings.values() if item.user_id == user_id)
+        mine = sum(
+            1 for item in self._bindings.values() if item.user_id == user_id and not item.replaced
+        )
         return mine + self._pending_by_user.get(user_id, 0) >= self._max_per_user
 
     def _at_total_limit(self) -> bool:
-        return len(self._bindings) + self._pending_total >= self._max_total
+        running = sum(1 for item in self._bindings.values() if not item.replaced)
+        return running + self._pending_total >= self._max_total
 
     def make_room(self, user_id: str) -> SignInBinding | None:
-        """At a limit, end one of the owner's sign-ins for another: the caller removes its sandbox.
+        """At a limit, one of the owner's sign-ins for another to replace (:meth:`replacing`).
 
         A page that was reloaded or closed leaves a sign-in that nobody can finish or cancel. So
         the one that has gone unread the longest goes first, and one that a page still reads only
@@ -142,26 +147,44 @@ class PreTaskSignInRegistry:
         mine = [
             b
             for b in self._bindings.values()
-            if b.user_id == user_id and not b.completing and (at_own_limit or not b.followers)
+            if b.user_id == user_id
+            and not (b.completing or b.replaced)
+            and (at_own_limit or not b.followers)
         ]
-        if not mine:
-            return None
-        binding = min(
-            mine, key=lambda b: (True, b.created_at) if b.followers else (False, b.followed_at)
+
+        return min(
+            mine,
+            key=lambda b: (True, b.created_at) if b.followers else (False, b.followed_at),
+            default=None,
         )
+
+    @contextlib.contextmanager
+    def replacing(self, binding: SignInBinding) -> Iterator[None]:
+        """Let a new sign-in count in the place of ``binding``, while the block removes its sandbox.
+
+        One whose sandbox is still there afterwards counts again. The next new sign-in then
+        prefers another one.
+        """
         binding.replaced = True
-        self._end(binding, kept=False)
-        return binding
+        try:
+            yield
+        finally:
+            if binding.session_id in self._bindings:
+                binding.replaced = False
+                binding.followed_at = time.monotonic()
 
     def finish(self, binding: SignInBinding, *, kept: bool) -> None:
-        """Forget a completed sign-in, and remember one that is ``kept`` for a repeated request."""
+        """End a completed sign-in, and remember one that is ``kept`` for a repeated request."""
+        binding.over = True
         if kept:
-            self._end(binding, kept=True)
-        else:
-            self._bindings.pop(binding.session_id, None)
+            self._remember(binding, kept=True)
 
-    def _end(self, binding: SignInBinding, *, kept: bool) -> None:
-        self._bindings.pop(binding.session_id, None)
+    def removed(self, binding: SignInBinding) -> None:
+        """Forget a sign-in whose sandbox is gone. Until then it counts, or until it expires."""
+        if self._bindings.pop(binding.session_id, None) is not None and not binding.over:
+            self._remember(binding, kept=False)
+
+    def _remember(self, binding: SignInBinding, *, kept: bool) -> None:
         self._ended[binding.session_id] = _Ended(
             user_id=binding.user_id, runtime=binding.runtime, kept=kept, at=time.monotonic()
         )
@@ -224,27 +247,34 @@ class PreTaskSignInRegistry:
 
         One that gave way to another sign-in raises 410, which its page tells the owner.
         """
-        self._prune()
-        binding = self._bindings.get(session_id)
-        if binding is None or binding.user_id != user_id or binding.runtime != runtime:
-            ended = self._ended.get(session_id)
-            if ended and not ended.kept and (ended.user_id, ended.runtime) == (user_id, runtime):
-                raise typed_error(
-                    410,
-                    "sign_in_replaced",
-                    "This sign-in ended because you started another one. Finish that one, or "
-                    "try again here.",
-                )
-            raise typed_error(404, "sign_in_not_found", "Subscription sign-in session not found.")
+        binding = self._owned(session_id=session_id, user_id=user_id, runtime=runtime)
+        if binding is not None and not (binding.over or binding.replaced):
+            return binding
+        ended = self._ended.get(session_id)
+        if (binding is not None and binding.replaced and not binding.over) or (
+            ended and not ended.kept and (ended.user_id, ended.runtime) == (user_id, runtime)
+        ):
+            raise typed_error(
+                410,
+                "sign_in_replaced",
+                "This sign-in ended because you started another one. Finish that one, or "
+                "try again here.",
+            )
+        raise typed_error(404, "sign_in_not_found", "Subscription sign-in session not found.")
+
+    def cancel(self, *, session_id: str, user_id: str, runtime: str) -> SignInBinding | None:
+        """End the owner's sign-in, when there is one: the caller removes its sandbox."""
+        binding = self._owned(session_id=session_id, user_id=user_id, runtime=runtime)
+        if binding is not None:
+            binding.over = True
         return binding
 
-    def pop(self, *, session_id: str, user_id: str, runtime: str) -> SignInBinding | None:
-        """Remove and return the owner's binding when present."""
+    def _owned(self, *, session_id: str, user_id: str, runtime: str) -> SignInBinding | None:
         self._prune()
         binding = self._bindings.get(session_id)
-        if binding is None or binding.user_id != user_id or binding.runtime != runtime:
+        if binding is None or (binding.user_id, binding.runtime) != (user_id, runtime):
             return None
-        return self._bindings.pop(session_id, None)
+        return binding
 
     def clear(self) -> None:
         """Drop every binding and pending reservation (used by tests)."""

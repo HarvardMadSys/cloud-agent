@@ -51,6 +51,7 @@ class _Host:
         self.client = client
         self.lost_answers = 0
         self.hangs = False
+        self.removes = True
 
     def _call(self, method: str, path: str, **body: Any) -> dict[str, Any]:
         headers = {"X-Agent-Workspace-Token": "secret"}
@@ -73,6 +74,8 @@ class _Host:
     async def delete_ephemeral_sign_in(self, session_id: str) -> dict[str, Any]:
         if self.hangs:
             await asyncio.Event().wait()
+        if not self.removes:
+            raise SandboxManagerError(503, "The sandbox could not be removed.")
         return self._call("DELETE", f"/{session_id}")
 
 
@@ -215,13 +218,7 @@ def test_a_sign_in_that_is_being_stored_never_gives_way(deployment) -> None:
     ]
     with bindings[0].stores_login():
         assert PRE_TASK_SIGN_INS.make_room("user-alice") is bindings[1]
-    with bindings[0].stores_login():
-        PRE_TASK_SIGN_INS.put(
-            session_id="s", user_id="user-alice", runtime="grok", sandbox_manager=None, slot_id="x"
-        )
-        with PRE_TASK_SIGN_INS.require(
-            session_id="s", user_id="user-alice", runtime="grok"
-        ).stores_login():
+        with bindings[1].stores_login():
             assert deployment.client.post(_SIGN_IN, json={}).status_code == 429
 
 
@@ -241,15 +238,52 @@ def test_a_full_deployment_ends_no_sign_in_that_a_page_reads() -> None:
     assert registry.make_room("alice") is alice
 
 
-def test_a_host_that_does_not_answer_does_not_hold_the_next_sign_in(
-    deployment, monkeypatch
+@pytest.mark.parametrize("fault", ["fails", "hangs"])
+def test_a_sign_in_whose_sandbox_was_not_removed_still_counts(
+    deployment, monkeypatch, clock, fault
 ) -> None:
+    """Else an owner could start one after another, each with a sandbox and a place on a host."""
     monkeypatch.setattr(kept_logins, "_REMOVAL_WAIT_S", 0.05)
+    sessions = [_start(deployment), _start(deployment)]
+    deployment.host.removes, deployment.host.hangs = fault != "fails", fault == "hangs"
+    for _ in range(4):
+        clock.s += 1
+        assert deployment.client.post(_SIGN_IN, json={}).status_code == 429
+    assert _running(deployment) == sessions and len(deployment.logins.held) == 2
+    # Neither ended for nothing: its page goes on.
+    for session in sessions:
+        PRE_TASK_SIGN_INS.require(session_id=session, user_id="user-alice", runtime="grok")
+    # So does one that its page cancelled.
+    if fault == "fails":
+        assert deployment.client.delete(f"{_SIGN_IN}/{sessions[0]}").status_code == 503
+        assert deployment.client.post(_SIGN_IN, json={}).status_code == 429
+    deployment.host.removes, deployment.host.hangs = True, False
+    third = _start(deployment)
+    assert third in _running(deployment) and len(_running(deployment)) == 2
+    clock.s += _pre_task_sign_in._BINDING_TTL_S + 1
     _start(deployment), _start(deployment)
-    deployment.host.hangs = True
-    _start(deployment)
-    # Its sandbox may still run, so its place on the host stays taken until it expires.
-    assert len(deployment.logins.held) == 3
+
+
+def test_two_starts_at_once_never_pass_the_limit() -> None:
+    registry = _pre_task_sign_in.PreTaskSignInRegistry(max_per_user=2)
+    for name in ("first", "second"):
+        registry.put(
+            session_id=name, user_id="alice", runtime="grok", sandbox_manager=None, slot_id=name
+        )
+    first = registry.make_room("alice")
+    assert first is not None
+    with registry.replacing(first), registry.reserve("alice"):
+        second = registry.make_room("alice")
+        assert second is not None and second is not first
+        with registry.replacing(second), registry.reserve("alice"):
+            # Each start has the place of one, and a third finds none.
+            assert registry.make_room("alice") is None
+            with pytest.raises(Exception, match="already in progress"):
+                registry.reserve_check("alice")
+            registry.removed(second)
+    # The second made room, and the first could not be removed.
+    with registry.reserve("alice"), pytest.raises(Exception, match="already in progress"):
+        registry.reserve_check("alice")
 
 
 @pytest.mark.parametrize("stores", [True, False], ids=["answer-lost", "not-stored"])
@@ -276,3 +310,27 @@ def test_a_finished_sign_in_can_be_completed_again(deployment, monkeypatch, stor
         assert (answer.status_code, answer.json()) == (200, {"kept": True})
     assert len(deployment.logins.stored) == 1
     assert _running(deployment) == [] and deployment.logins.held == set()
+
+
+def test_of_two_requests_that_complete_a_sign_in_at_once_both_are_told_it_is_kept(
+    deployment, monkeypatch
+) -> None:
+    """The second reads the login after the first stored it and removed the sandbox."""
+    session = _start(deployment)
+    _finished(deployment, session)
+    path = f"{_SIGN_IN}/{session}/complete"
+    harvest = deployment.host.harvest_ephemeral_sign_in
+    first: list[Any] = []
+
+    async def overtaken(session_id: str) -> dict[str, Any]:
+        monkeypatch.setattr(deployment.host, "harvest_ephemeral_sign_in", harvest)
+        first.append(await asyncio.to_thread(_complete_elsewhere))
+        return await harvest(session_id)
+
+    def _complete_elsewhere() -> Any:
+        return TestClient(deployment.client.app).post(path)
+
+    monkeypatch.setattr(deployment.host, "harvest_ephemeral_sign_in", overtaken)
+    second = deployment.client.post(path)
+    assert [answer.json() for answer in (*first, second)] == [{"kept": True}] * 2
+    assert len(deployment.logins.stored) == 1 and deployment.logins.held == set()

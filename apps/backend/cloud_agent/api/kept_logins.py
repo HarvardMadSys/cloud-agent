@@ -264,6 +264,7 @@ async def _remove_sandbox(logins: SubscriptionLoginRepository, binding: SignInBi
     except SandboxManagerError as exc:
         if exc.status_code != 404:
             raise
+    PRE_TASK_SIGN_INS.removed(binding)
     await logins.release_sign_in_slot(slot_id=binding.slot_id)
 
 
@@ -272,7 +273,8 @@ async def _remove_ended_sandbox(
 ) -> None:
     """Remove the sandbox of a sign-in that is over, and wait for it only so long.
 
-    One that cannot be removed now goes at its own time limit, and its slot with it.
+    One that cannot be removed now goes at its own time limit, and its slot with it. It counts as
+    one of its owner's until then.
     """
 
     async def remove() -> None:
@@ -306,10 +308,12 @@ async def start_pre_task_sign_in(
         )
     user_id = str(user["user_id"])
     storage = require_store(store)
-    replaced = PRE_TASK_SIGN_INS.make_room(user_id)
-    with PRE_TASK_SIGN_INS.reserve(user_id):
-        if replaced is not None:
+    # It ends before the new one starts, also if that then fails: an account never has more sandboxes
+    # than its limit, and with every server full the slot it gives back is the only one free.
+    if (replaced := PRE_TASK_SIGN_INS.make_room(user_id)) is not None:
+        with PRE_TASK_SIGN_INS.replacing(replaced), PRE_TASK_SIGN_INS.reserve(user_id):
             await _remove_ended_sandbox(storage.subscription_logins, replaced)
+    with PRE_TASK_SIGN_INS.reserve(user_id):
         slot_id = "sslot_" + secrets.token_urlsafe(18)
         sandbox_manager, created = await _start_on_a_host(
             storage, runtime=runtime, slot_id=slot_id, rows=body.rows, cols=body.cols
@@ -407,8 +411,12 @@ async def complete_pre_task_sign_in(
         try:
             answer = await binding.sandbox_manager.harvest_ephemeral_sign_in(session_id)
         except SandboxManagerError as exc:
+            if PRE_TASK_SIGN_INS.was_kept(session_id=session_id, user_id=user_id, runtime=runtime):
+                # Another request stored it meanwhile, and removed the sandbox.
+                return PreTaskSignInCompleteResponse(kept=True)
             if exc.status_code == 404:
                 PRE_TASK_SIGN_INS.finish(binding, kept=False)
+                PRE_TASK_SIGN_INS.removed(binding)
                 await logins.release_sign_in_slot(slot_id=binding.slot_id)
             raise typed_error(
                 sandbox_manager_status(exc), "subscription_sign_in_failed", exc.message
@@ -439,7 +447,7 @@ async def cancel_pre_task_sign_in(
     store: _Storage | None = Depends(get_storage),
 ) -> Response:
     """Cancel and destroy a disposable pre-task sign-in session."""
-    binding = PRE_TASK_SIGN_INS.pop(
+    binding = PRE_TASK_SIGN_INS.cancel(
         session_id=session_id, user_id=str(user["user_id"]), runtime=runtime
     )
     if binding is None:

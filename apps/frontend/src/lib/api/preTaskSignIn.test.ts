@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import * as client from './client';
-import { cancelPreTaskSignIn, completePreTaskSignIn, streamPreTaskSignIn } from './preTaskSignIn';
+import {
+  cancelPreTaskSignIn,
+  completePreTaskSignIn,
+  sendPreTaskSignInInput,
+  streamPreTaskSignIn,
+} from './preTaskSignIn';
 
 type Answer = string | number | Error;
 
@@ -120,6 +125,14 @@ describe('completePreTaskSignIn', () => {
     expect(await complete()).toMatchObject({ cause: { statusCode: 503 } });
     expect(paths).toHaveLength(5);
   });
+});
+
+it('says why input and completion are refused when the sign-in gave way to another', async () => {
+  const wording = 'subscription.guidedReplaced';
+  answers = [410, 410];
+  await expect(sendPreTaskSignInInput('codex', 'sgn_1', 'x')).rejects.toMatchObject({ wording });
+  await expect(completePreTaskSignIn('codex', 'sgn_1')).rejects.toMatchObject({ wording });
+  expect(paths).toHaveLength(2);
 });
 
 it('sends a cancel that outlives the page', async () => {
