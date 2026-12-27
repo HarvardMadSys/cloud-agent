@@ -704,7 +704,9 @@ class SandboxManagerClient:
             timeout=10.0,
         )
 
-    def capture_kept_login(self, thread_id: str, *, token: str) -> dict[str, Any]:
+    def capture_kept_login(
+        self, thread_id: str, *, token: str, timeout_s: float = 30.0
+    ) -> dict[str, Any]:
         """The member's login, when it changed since its marker: the owner's credential.
 
         ``{"changed": False}``, or ``changed`` with the file in base64
@@ -715,16 +717,18 @@ class SandboxManagerClient:
             thread_id,
             "kept-login",
             _body(SharedKeptLoginRequest.model_construct(token=token, mark=None)),
-            timeout=30.0,
+            timeout=timeout_s,
         )
 
-    def mark_kept_login(self, thread_id: str, *, token: str, digest: str, over: str) -> None:
+    def mark_kept_login(
+        self, thread_id: str, *, token: str, digest: str, over: str, timeout_s: float = 30.0
+    ) -> None:
         """Record ``digest`` as the login the member last gave, in place of the marker ``over``."""
         self._shared_request(
             thread_id,
             "kept-login",
             _body(SharedKeptLoginRequest.model_construct(token=token, mark=digest, over=over)),
-            timeout=30.0,
+            timeout=timeout_s,
         )
 
     def capture_native_memories(self, thread_id: str, *, token: str) -> dict[str, Any]:

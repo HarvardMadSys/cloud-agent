@@ -239,7 +239,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 # one name before the job starts.
 
 
-async def _host_session(authorized: Authorized) -> Any:
+async def _host_session(authorized: Authorized, store: McpRelayStorage) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
     The owner lease generation is part of the session key, so a takeover gets a new session
@@ -250,7 +250,12 @@ async def _host_session(authorized: Authorized) -> Any:
         member=f"{authorized.job_id}:{authorized.attempt_id or 0}",
         owner_lease_generation=authorized.lease_generation,
     )
-    return await _host().open(authorized.connection, secret=authorized.secret, key=key)
+    return await _host().open(
+        authorized.connection,
+        secret=authorized.secret,
+        key=key,
+        still_in_force=partial(recheck_authorized, authorized, store),
+    )
 
 
 async def _send_upstream[T](
@@ -268,7 +273,7 @@ async def _send_upstream[T](
 
     async def sent(caller: Authorized) -> T:
         try:
-            session = await _host_session(caller)
+            session = await _host_session(caller, store)
             await recheck_authorized(caller, store)
         except ConnectionChanged:
             session = None
@@ -276,7 +281,7 @@ async def _send_upstream[T](
             # Another call's failure or a change of the connection ended it since, and nothing of
             # this one has been sent. The address and the secret may be old by now.
             caller = await read_again(caller, identity, store)
-            session = await _host_session(caller)
+            session = await _host_session(caller, store)
             await recheck_authorized(caller, store)
         return await send(session)
 

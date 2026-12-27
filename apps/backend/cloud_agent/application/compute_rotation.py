@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import SecretStr
 
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
+from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
 from cloud_agent.application.compute_release import (
     NEVER_CREATED,
     recorded_evidence,
@@ -576,6 +577,14 @@ class ComputeRotation:
             return "no_capacity", "capacity_unavailable"
         if _now() - (_moment(current["created_at"]) or _now()) > _CANDIDATE_TIMEOUT:
             return "setup_failed", "candidate_timeout"
+        # A ready server lists its nodes within moments, or perhaps never. It must not use up the
+        # time that another replacement needs before the old server's lease ends.
+        unlisted = _moment(((acquire or {}).get("result") or {}).get(UNLISTED_SINCE))
+        if unlisted is not None:
+            source = await self.steps.allocation(operation["allocation_id"])
+            expires = _moment(source.get("expires_at"))
+            if expires is not None and _now() - unlisted > expires - _now():
+                return "setup_failed", "candidate_timeout"
         return None
 
     @staticmethod

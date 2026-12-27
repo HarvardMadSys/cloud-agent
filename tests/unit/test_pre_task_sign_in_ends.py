@@ -264,6 +264,18 @@ def test_a_sign_in_whose_sandbox_was_not_removed_still_counts(
     _start(deployment), _start(deployment)
 
 
+def test_a_login_finished_while_its_sign_in_gives_way_is_kept_if_that_fails(deployment) -> None:
+    """Its page asks again after a 503, and gives up on a 410."""
+    session = _start(deployment)
+    _finished(deployment, session)
+    path = f"{_SIGN_IN}/{session}/complete"
+    binding = PRE_TASK_SIGN_INS.require(session_id=session, user_id="user-alice", runtime="grok")
+    with PRE_TASK_SIGN_INS.replacing(binding):
+        assert deployment.client.post(path).status_code == 503
+    # Its sandbox could not be removed.
+    assert deployment.client.post(path).json() == {"kept": True}
+
+
 def test_two_starts_at_once_never_pass_the_limit() -> None:
     registry = _pre_task_sign_in.PreTaskSignInRegistry(max_per_user=2)
     for name in ("first", "second"):

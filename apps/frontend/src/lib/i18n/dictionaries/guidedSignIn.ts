@@ -45,5 +45,7 @@ export const guidedSignInEn = english({
     '{agent} sign-in did not complete. Check the terminal output and try again.',
   'subscription.guidedReplaced':
     'This sign-in ended because you started another one. Finish that one, or try again here.',
+  'subscription.guidedBeingReplaced':
+    'This sign-in is ending because you started another one. Try again in a moment.',
   'subscription.guidedSaveFailed': 'Could not save your {account} sign-in. Try again.',
 });

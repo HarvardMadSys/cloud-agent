@@ -31,13 +31,18 @@ pytestmark = pytest.mark.asyncio
 
 
 class _Recorder(SessionServer):
-    """The server, recording the address and the credential of each call."""
+    """The server, recording the address and the credential of each request and each call."""
 
     def __init__(self) -> None:
         super().__init__()
+        self.requests: set[tuple[str, str]] = set()
         self.callers: list[tuple[str, str]] = []
+        self.silent_at: str | None = None
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.add((str(request.url), request.headers["authorization"]))
+        if str(request.url) == self.silent_at:
+            raise httpx.ConnectError("refused")
         if b"tools/call" in request.content:
             self.callers.append((str(request.url), request.headers["authorization"]))
         return await super().__call__(request)
@@ -80,9 +85,9 @@ async def test_a_call_whose_session_ended_before_it_was_sent_gets_a_new_one(
     async def recheck_while_another_fails(authorized: Any, storage: Any) -> None:
         nonlocal checks
         checks += 1
-        if checks == 1:
+        if checks == 2:
             await _another_call_fails(server, built)
-        elif not still_allowed:
+        elif checks > 2 and not still_allowed:
             raise HTTPException(409, "This turn has ended.")
         await recheck(authorized, storage)
 
@@ -90,8 +95,8 @@ async def test_a_call_whose_session_ended_before_it_was_sent_gets_a_new_one(
     call = _rpc("tools/call", name="docs__search", arguments={"q": "x"})
     reply = (await client.post(_HOST_URL, json=call, headers=_auth())).json()
 
-    assert checks == 2, "the caller's right is read again after the new session was opened"
     if still_allowed:
+        assert checks == 4, "the caller's right is read before and after a session is opened"
         assert reply["result"]["content"][0]["text"] == "ok"
         assert server.ran == ["s1", "s2"]
     else:
@@ -103,11 +108,23 @@ _CHANGES: dict[str, dict[str, Any]] = {
     "token": {"access_token_ciphertext": "renewed-secret", "credential_version": 2},
     "address": {"url": "http://127.0.0.1:10/mcp", "config_revision": 2, "authorization_epoch": 2},
     "authorization": {"authorization_epoch": 2, "credential_version": 2},
+    "disabled": {"enabled": False},
+    "stopped": {"status": "disabled"},
+    "deleted": {"deleted_at": "2026-01-01T00:00:00Z"},
 }
+_OLD = ("http://127.0.0.1:9/mcp", "Bearer Docs-secret")
+_RENEWED = ("http://127.0.0.1:9/mcp", "Bearer renewed-secret")
+
+
+def _change(row: dict[str, Any], change: str) -> None:
+    values = dict(_CHANGES[change])
+    if "access_token_ciphertext" in values:
+        values["access_token_ciphertext"] = mcp_cipher().encrypt("renewed-secret")
+    row.update(values)
 
 
 @pytest.mark.parametrize("before", ["session", "recheck"])
-@pytest.mark.parametrize("change", list(_CHANGES))
+@pytest.mark.parametrize("change", ["token", "address", "authorization"])
 async def test_a_call_read_before_a_change_never_goes_to_the_old_server(
     client, store, upstream, monkeypatch, change, before
 ) -> None:
@@ -124,12 +141,10 @@ async def test_a_call_read_before_a_change_never_goes_to_the_old_server(
 
     async def after_a_change(*args: Any) -> Any:
         nonlocal changed
-        if not changed:
+        # The first recheck is made while the session is opened, when no other call can open one.
+        if not changed and (before == "session" or built._sessions):
             changed = True
-            values = dict(_CHANGES[change])
-            if "access_token_ciphertext" in values:
-                values["access_token_ciphertext"] = mcp_cipher().encrypt("renewed-secret")
-            row.update(values)
+            _change(row, change)
             newer = (await client.post(_HOST_URL, json=call, headers=_auth())).json()
             assert newer["result"]["content"][0]["text"] == "ok"
         return await original(*args)
@@ -143,7 +158,60 @@ async def test_a_call_read_before_a_change_never_goes_to_the_old_server(
     if change == "token":
         assert reply["result"]["content"][0]["text"] == "ok"
         assert server.ran == [new_session] * 2
-        assert server.callers[-1] == ("http://127.0.0.1:9/mcp", "Bearer renewed-secret")
+        assert server.callers[-1] == _RENEWED
     else:
-        assert "authorization changed" in reply["error"]["message"]
+        assert "connection or its settings changed" in reply["error"]["message"]
         assert server.ran == [new_session]
+
+
+@pytest.mark.parametrize("before", ["session", "recheck"])
+@pytest.mark.parametrize("change", list(_CHANGES))
+async def test_a_change_that_no_other_call_has_seen_stops_a_waiting_call(
+    client, store, upstream, monkeypatch, change, before
+) -> None:
+    server, built = upstream
+    call = _rpc("tools/call", name="docs__search", arguments={"q": "x"})
+    name = {"session": "_host_session", "recheck": "recheck_authorized"}[before]
+    original = getattr(mcp_relay, name)
+    changed = False
+
+    async def after_a_change(*args: Any) -> Any:
+        nonlocal changed
+        if not changed and (before == "session" or built._sessions):
+            changed = True
+            _change(store.connections[8], change)
+        return await original(*args)
+
+    monkeypatch.setattr(mcp_relay, name, after_a_change)
+    reply = (await client.post(_HOST_URL, json=call, headers=_auth())).json()
+
+    assert changed
+    assert server.callers == ([_RENEWED] if change == "token" else [])
+    assert ("error" in reply) == (change != "token")
+    if before == "session":
+        assert _OLD not in server.requests, "the server is not asked for a session either"
+
+
+async def test_a_waiting_call_does_not_use_the_old_address_when_the_new_one_is_down(
+    client, store, upstream, monkeypatch
+) -> None:
+    server, _built = upstream
+    call = _rpc("tools/call", name="docs__search", arguments={"q": "x"})
+    server.silent_at = _CHANGES["address"]["url"]
+    original = mcp_relay._host_session
+    changed = False
+
+    async def after_a_change(*args: Any) -> Any:
+        nonlocal changed
+        if not changed:
+            changed = True
+            _change(store.connections[8], "address")
+            newer = (await client.post(_HOST_URL, json=call, headers=_auth())).json()
+            assert "could not be reached" in newer["error"]["message"]
+        return await original(*args)
+
+    monkeypatch.setattr(mcp_relay, "_host_session", after_a_change)
+    reply = (await client.post(_HOST_URL, json=call, headers=_auth())).json()
+
+    assert "connection or its settings changed" in reply["error"]["message"]
+    assert {url for url, _ in server.requests} == {server.silent_at}

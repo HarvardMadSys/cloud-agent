@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 #: How often a waiting capture may be overtaken before it goes next.
 MAX_OVERTAKEN = 2
@@ -22,10 +24,12 @@ class CaptureGate:
     starve a stop's final archive.
 
     One urgent capture may also spool beside the ``capacity`` others while the worst cases of all of
-    them (``spool_bytes`` each) fit ``spool_budget_bytes``, and what ``free_bytes`` says the disk
-    can take. It overtakes nobody waiting for the others.
+    them (``spool_bytes`` each) fit ``spool_budget_bytes``, and the worst cases on each disk fit it.
+    ``disk`` says which disk a capture's ``spool_dir`` is on, and how much that can take. It
+    overtakes nobody waiting for the others.
 
-    A capture nobody waits for may say how it ``gives_way``. It is told to when any other comes.
+    A capture nobody waits for may say how it ``gives_way``. It is told to when another has to wait
+    for a slot, and not when one is admitted beside it.
     """
 
     def __init__(
@@ -33,11 +37,11 @@ class CaptureGate:
         capacity: int = 1,
         *,
         spool_budget_bytes: int = 0,
-        free_bytes: Callable[[], int] | None = None,
+        disk: Callable[[Path | None], tuple[int, int]] | None = None,
     ) -> None:
         self._free = capacity
         self._spool_budget_bytes = spool_budget_bytes
-        self._free_bytes = free_bytes
+        self._disk = disk
         self._spooling: list[CaptureWaiter] = []
         self._waiting: list[CaptureWaiter] = []
         self._changed = threading.Condition()
@@ -48,22 +52,26 @@ class CaptureGate:
         timeout: float | None = None,
         urgent: bool = False,
         spool_bytes: int = 0,
+        spool_dir: Path | None = None,
         gives_way: Callable[[], None] | None = None,
     ) -> CaptureWaiter | None:
         """Take a slot once this capture is next, or return ``None`` at the timeout.
 
-        ``spool_bytes`` is the most this capture can spool at once. ``gives_way`` is called, at once
-        and with the gate held, when another capture comes while this one has a slot.
+        ``spool_bytes`` is the most this capture can spool at once, in ``spool_dir`` or, without
+        one, where temporary files go. ``gives_way`` is called, at once and with the gate held, when
+        another capture waits while this one has a slot.
         """
-        waiter = CaptureWaiter(urgent=urgent, spool_bytes=spool_bytes, gives_way=gives_way)
+        waiter = CaptureWaiter(
+            urgent=urgent, spool_bytes=spool_bytes, spool_dir=spool_dir, gives_way=gives_way
+        )
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._changed:
             self._waiting.append(waiter)
-            for held in self._spooling:
-                if held.gives_way is not None:
-                    held.gives_way()
             try:
                 while not self._admit(waiter):
+                    for held in self._spooling:
+                        if held.gives_way is not None:
+                            held.gives_way()
                     remaining = None if deadline is None else deadline - time.monotonic()
                     if remaining is not None and remaining <= 0:
                         return None
@@ -100,16 +108,24 @@ class CaptureGate:
             and waiter.urgent
             and waiter is next(each for each in self._waiting if each.urgent)
             and not any(held.beside for held in self._spooling)
-            and self._fits(sum(held.spool_bytes for held in self._spooling) + waiter.spool_bytes)
+            and self._fits([*self._spooling, waiter])
         ):
             waiter.beside = True
             return True
         return False
 
-    def _fits(self, spool_bytes: int) -> bool:
-        return spool_bytes <= self._spool_budget_bytes and (
-            self._free_bytes is None or spool_bytes <= self._free_bytes()
-        )
+    def _fits(self, captures: list[CaptureWaiter]) -> bool:
+        if sum(capture.spool_bytes for capture in captures) > self._spool_budget_bytes:
+            return False
+        if self._disk is None:
+            return True
+        room: dict[int, int] = {}
+        needed: Counter[int] = Counter()
+        for capture in captures:
+            disk, room_bytes = self._disk(capture.spool_dir)
+            room[disk] = room_bytes
+            needed[disk] += capture.spool_bytes
+        return all(needed[disk] <= room[disk] for disk in room)
 
     def _next(self) -> CaptureWaiter:
         for waiter in self._waiting:
@@ -124,6 +140,8 @@ class CaptureWaiter:
 
     urgent: bool
     spool_bytes: int = 0
+    #: Where it spools, or ``None`` for where temporary files go.
+    spool_dir: Path | None = None
     overtaken: int = 0
     #: Holds the urgent place beside the shared slots, not one of them.
     beside: bool = False

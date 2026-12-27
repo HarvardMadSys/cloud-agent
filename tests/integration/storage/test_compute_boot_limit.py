@@ -375,3 +375,66 @@ async def test_a_pool_without_a_cooldown_still_pauses_after_each_failure(
     assert (await _look(r, host_pool_db))["state"] == "failed"
     await autoscaler.reconcile()
     assert len(await r.repo.list_operations()) == 2
+
+
+def _without_nodes(r) -> None:
+    """The provider shows the server as ready and does not list its nodes."""
+    ((external_id, experiment),) = r.cloud.experiments.items()
+    r.cloud.experiments[external_id] = experiment.model_copy(
+        update={"state": "ready", "raw_state": "ready", "scope_complete": False, "nodes": ()}
+    )
+
+
+async def test_a_new_server_shown_ready_before_its_nodes_is_set_up_once_they_are_listed(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    ((external_id, experiment),) = r.cloud.experiments.items()
+    _without_nodes(r)
+
+    early = await _look(r, host_pool_db)
+
+    assert (early["state"], early["step"], _reasons(early)) == (
+        "waiting",
+        "waiting_for_resource",
+        [],
+    )
+    assert early["message"].endswith("has not listed all its nodes yet.")
+    r.cloud.experiments[external_id] = experiment
+    await r.cloud.finish_boot(external_id)
+    assert (await _look(r, host_pool_db))["state"] == "succeeded"
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+async def test_a_server_whose_nodes_are_never_listed_ends_like_one_that_never_boots(
+    host_pool_db, host_pool_store, hosts, monkeypatch, pooled
+):
+    told = []
+
+    async def deliver(event, details):
+        if event == "compute_server_boot_timeout":
+            told.append(details["reason"])
+
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    if pooled:
+        await _pool(r, host_pool_db)
+    _without_nodes(r)
+    late = await _look(r, host_pool_db, waited=BOOT_LIMIT - timedelta(minutes=1))
+    assert late["state"] == "waiting"
+
+    ended = await _look(r, host_pool_db, waited=BOOT_LIMIT)
+
+    assert (ended["state"], _reasons(ended)) == (
+        ("failed", ["resource_failed"]) if pooled else ("blocked", ["boot_timeout"])
+    )
+    assert bool(r.cloud.released) is pooled
+    # It is ready, so nobody is told that it does not boot.
+    assert ended["message"].startswith(
+        "CloudLab did not list this server's nodes within 2 hours; it was released"
+        if pooled
+        else "CloudLab shows this server as ready, but has not listed all its nodes within 2 hours."
+    )
+    assert told == ([] if pooled else ["nodes not listed after 2 hours"])

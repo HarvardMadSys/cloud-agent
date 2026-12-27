@@ -23,8 +23,11 @@ _TOO_LARGE_TO_SEND = "A" * (gateway.MAX_SENT_PICTURE + 4)
 _SMALLER = {"data": "c21hbGw=", "mimeType": "image/jpeg", "note": ""}
 
 
+_NO_HTTP, _CUT_OFF = 1, 2
+
+
 class _Relay(http.server.HTTPServer):
-    """Answers each request with ``answer``: a result, or an HTTP status."""
+    """Answers each request with ``answer``: a result, an HTTP status, or a broken reply."""
 
     def __init__(self) -> None:
         self.answer: dict[str, Any] | int = {"picture": _SMALLER}
@@ -41,6 +44,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         answer = self.server.answer
         status = answer if isinstance(answer, int) else 200
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": answer}).encode()
+        if answer == _NO_HTTP:
+            self.wfile.write(b"no HTTP\r\n\r\n")
+            return
+        if answer == _CUT_OFF:
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            return
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -107,7 +118,9 @@ def test_a_large_picture_is_made_smaller_by_the_relay(paths, relay, monkeypatch)
     assert (asked["method"], asked["params"]) == (gateway.PICTURE_METHOD, {"data": _LARGE})
 
 
-@pytest.mark.parametrize("answer", [{"picture": None}, {"picture": {"data": 1}}, {}, 429, 404])
+@pytest.mark.parametrize(
+    "answer", [{"picture": None}, {"picture": {"data": 1}}, {}, 429, 404, _NO_HTTP, _CUT_OFF]
+)
 def test_a_picture_the_relay_cannot_make_smaller_is_kept_only_up_to_a_size(
     paths, relay, monkeypatch, answer
 ) -> None:
@@ -121,6 +134,21 @@ def test_a_picture_the_relay_would_not_read_is_not_sent(paths, relay, monkeypatc
     (left_out,) = _call(paths, relay, monkeypatch, _image(_TOO_LARGE_TO_SEND))
     assert left_out == {"type": "text", "text": gateway.PICTURE_LEFT_OUT}
     assert not relay.asked
+
+
+@pytest.mark.parametrize("size", [100_000, gateway.MAX_PICTURE, gateway.MAX_PICTURE + 4])
+def test_the_pictures_of_one_result_have_a_limit_together(paths, relay, monkeypatch, size) -> None:
+    """Many small pictures end a chat as a few large ones do."""
+    relay.answer = {"picture": {**_SMALLER, "data": "B" * gateway.MAX_PICTURE}}
+    text = {"type": "text", "text": "done"}
+    pictures_sent = [_image("A" * size)] * 60
+    parts = _call(paths, relay, monkeypatch, *pictures_sent, text)
+    kept = [part for part in parts if part["type"] == "image"]
+    fit = gateway.MAX_PICTURES // min(size, gateway.MAX_PICTURE)
+    assert parts[: len(kept)] == kept and len(kept) == fit
+    left_out = {"type": "text", "text": gateway.TOO_MANY_PICTURES}
+    assert parts[len(kept) :] == [left_out] * (60 - fit) + [text]
+    assert len(relay.asked) == (fit if size > gateway.MAX_PICTURE else 0)
 
 
 def test_without_a_relay_only_the_size_decides(paths, monkeypatch) -> None:

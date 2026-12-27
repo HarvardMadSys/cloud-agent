@@ -1712,7 +1712,8 @@ Chrome DevTools presets drive that browser.
   of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),
   which saves it again within that size, as it does for a remote server's. A
   picture that the relay does not make smaller is passed on as it is up to 1 MiB,
-  and replaced by a text above that. The relay takes none over 4 MiB.
+  and replaced by a text above that. The relay takes none over 4 MiB. The pictures
+  of one result may have 4 MiB together; a text takes the place of the others.
 - **How long the CLIs wait.** Every CLI waits up to 180 seconds for the gateway
   (`SANDBOX_TOOLS_LIMIT_S`), Pi longer. Claude Code has one limit for all its MCP
   servers, so in a chat with sandbox servers it waits that long for the relay too,
@@ -2944,11 +2945,11 @@ permissions, and each object is written once.
   given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
   next stop then takes a new checkpoint. A try that was given up counts as none.
   An archive or a deletion of the sandbox also ends the try, and waits up to 5
-  seconds for it. Another sandbox's stop ends it too, as does anything else that
-  captures or restores a sandbox, because a host does one of these at a time. No
-  try begins while final archives are queued. One that cannot even begin, because
-  its container cannot be read for example, is given up after 10 tries, about 40
-  minutes.
+  seconds for it. Another sandbox's stop ends it too, as does any other capture
+  or restore that would have to wait for it. After each try that was given up the
+  next one waits twice as long, from one minute up to an hour. No try begins while
+  final archives are queued. One that cannot even begin, because its container
+  cannot be read for example, is given up after 10 tries, about 40 minutes.
 - The first try is part of the stop. Until it ends, the chat waits for the stop.
 - A Sandbox Manager also finishes the final archives that a killed one left of
   stopped sandboxes, one at a time. The chats of each such sandbox wait for its
@@ -4895,9 +4896,12 @@ it, and Meta's written permission comes first.
    in.
 3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
    file, and the control plane takes it in place of the copy the chat started
-   from. Where another chat's refresh or sign-in came first, the other chat's
-   copy stands. A sign-in made in any chat's **Terminal** tab replaces the copy,
-   whatever the other chats hold.
+   from. A turn that was stopped, timed out or failed sends it too, unless its
+   sandbox no longer answers or the agent did not end. Sending it has 2 seconds
+   after a Stop, 5 when the agent did not end the turn itself, and up to a
+   minute otherwise. Where another chat's refresh or sign-in came first, the
+   other chat's copy stands. A sign-in made in any chat's **Terminal** tab
+   replaces the copy, whatever the other chats hold.
 4. A chat whose agent is still running takes a newer copy with its next message:
    the host closes the agent's process and resumes the session in a new one. It
    does the same after a sign-in in the chat's own **Terminal** tab. The chat's

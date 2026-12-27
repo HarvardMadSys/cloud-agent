@@ -267,8 +267,9 @@ class _Chat:
         self.world.tick()
         if not self.world.fails(0.15):
             job = SimpleNamespace(kept_login=kept, thread_id=self.name, job_id="ajob")
+            heart = SimpleNamespace(cancel_requested=False)
             _SharedLiveAttempt._give_kept_login(
-                SimpleNamespace(job=job, control=self),  # type: ignore[arg-type]
+                SimpleNamespace(job=job, control=self, heart=heart),  # type: ignore[arg-type]
                 self,  # type: ignore[arg-type]
                 "lease",
             )
@@ -320,7 +321,7 @@ class _Chat:
 
     # ── the runner's two clients ──
 
-    def capture_kept_login(self, _thread: str, *, token: str) -> dict[str, Any]:
+    def capture_kept_login(self, _thread: str, *, token: str, timeout_s: float) -> dict[str, Any]:
         copy = host_kept.take_kept_login(self, self, runtime_id="codex", **self._who())  # type: ignore[arg-type]
         if copy is None:
             return {"changed": False}
@@ -333,7 +334,9 @@ class _Chat:
             "marker": copy.marker,
         }
 
-    def mark_kept_login(self, _thread: str, *, token: str, digest: str, over: str) -> None:
+    def mark_kept_login(
+        self, _thread: str, *, token: str, digest: str, over: str, timeout_s: float
+    ) -> None:
         host_kept.mark_kept_login(self, self, digest=digest, over=over, **self._who())  # type: ignore[arg-type]
 
     def keep_subscription_login(
@@ -343,6 +346,7 @@ class _Chat:
         content: str,
         base_digest: str | None,
         signed_in_at: int | None,
+        timeout_s: float,
     ) -> bool:
         if self.world.fails(0.1):
             self.sign_in()  # Between the copy and the answer to it.

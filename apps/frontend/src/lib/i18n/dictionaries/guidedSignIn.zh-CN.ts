@@ -42,5 +42,6 @@ export const guidedSignInZhCN: Record<keyof typeof guidedSignInEn, string> = {
   'subscription.guidedExitedError': '{agent} 登录未完成，请展开终端输出查看原因并重试。',
   'subscription.guidedReplaced':
     '你开始了另一次登录，因此这次登录已结束。请完成那一次，或在此重试。',
+  'subscription.guidedBeingReplaced': '你开始了另一次登录，因此这次登录正在结束。请稍后重试。',
   'subscription.guidedSaveFailed': '无法保存你的 {account} 登录，请重试。',
 };

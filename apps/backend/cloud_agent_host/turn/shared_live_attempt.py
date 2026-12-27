@@ -121,6 +121,12 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent_host.runner")
 
+#: How long the end of a turn may take to give the chat's login, a failed turn's, and one that its
+#: owner stopped and waits for.
+_LOGIN_S = 60.0
+_FAILED_LOGIN_S = 5.0
+_STOPPED_LOGIN_S = 2.0
+
 
 def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str | None:
     """Why this host cannot run the version the attempt is stamped with, if so.
@@ -872,7 +878,9 @@ class _SharedLiveAttempt:
         self._record_resident(resident_descriptor, resident_call)
         return None
 
-    def _give_kept_login(self, supervisor: SandboxManagerClient, token: str) -> None:
+    def _give_kept_login(
+        self, supervisor: SandboxManagerClient, token: str, *, within_s: float = _LOGIN_S
+    ) -> None:
         """Give the control plane the chat's login when it changed in this chat.
 
         Copied out while this turn still holds the member. Any error but a lost
@@ -881,13 +889,20 @@ class _SharedLiveAttempt:
 
         A new sign-in is marked as sent before it is sent (``take_kept_login``) and keeps that
         mark until the control plane says that it has it, so one whose upload failed is given
-        again as new.
+        again as new. ``within_s`` bounds the whole of it, and a Stop's own limit is lower.
         """
         job = self.job
+        if self.heart.cancel_requested:
+            within_s = min(within_s, _STOPPED_LOGIN_S)
+        deadline = time.monotonic() + within_s
+
+        def left(most: float) -> float:
+            return max(0.1, min(most, deadline - time.monotonic()))
+
         if job.kept_login is None or not job.kept_login.keeping:
             return
         try:
-            copy = supervisor.capture_kept_login(job.thread_id, token=token)
+            copy = supervisor.capture_kept_login(job.thread_id, token=token, timeout_s=left(30.0))
             if not copy.get("changed"):
                 return
             kept = self.control.keep_subscription_login(
@@ -895,6 +910,7 @@ class _SharedLiveAttempt:
                 content=str(copy["content"]),
                 base_digest=copy.get("base"),
                 signed_in_at=copy.get("signed_in_at"),
+                timeout_s=left(10.0),
             )
             if kept:
                 supervisor.mark_kept_login(
@@ -902,6 +918,7 @@ class _SharedLiveAttempt:
                     token=token,
                     digest=str(copy["digest"]),
                     over=str(copy["marker"]),
+                    timeout_s=left(30.0),
                 )
             logger.info(
                 "chat sign-in given to the control plane",
@@ -1358,6 +1375,13 @@ class _SharedLiveAttempt:
             and self.lease_token is not None
             and not self.locally_settled
         ):
+            if self.turn_admitted and lost and not self.heart.lease_lost:
+                # The CLI ran, and the chat runs no other turn: a login it refreshed is given now
+                # or never. The sandbox manager refuses while the turn still runs there.
+                with contextlib.suppress(LeaseLost):  # what follows meets it too
+                    self._give_kept_login(
+                        self.supervisor, self.lease_token, within_s=_FAILED_LOGIN_S
+                    )
             try:
                 self.supervisor.abandon_shared(
                     self.job.thread_id, token=self.lease_token, lost=lost

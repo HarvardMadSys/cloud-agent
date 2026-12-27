@@ -51,6 +51,7 @@ import contextlib
 import fcntl
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -92,10 +93,12 @@ PICTURE_METHOD = "cloud_agent/smaller_picture"
 #: Pictures by their size in base64. A CLI sends every picture of its chat with each model request,
 #: and a chat ends when a request is too large. Up to the first size one is passed on as it is
 #: (the relay's own ``MAX_PICTURE_BYTES``); up to the second the relay can be asked for a smaller
-#: one, its largest body being 4 MiB; over the third it is left out if the relay made none.
+#: one, its largest body being 4 MiB; over the third it is left out if the relay made none. The
+#: last is for all those of one result, about what the relay takes of a remote server's.
 MAX_PICTURE = 256 * 1024
 MAX_SENT_PICTURE = 4 * 1024 * 1024 - 1024
 MAX_LARGE_PICTURE = 1024 * 1024
+MAX_PICTURES = 4 * 1024 * 1024
 #: For one picture (the relay takes 30 seconds at most), and for all those of one result, which
 #: come on top of CALL_TIMEOUT_S.
 PICTURE_TIMEOUT_S = 35.0
@@ -103,6 +106,10 @@ PICTURES_TIMEOUT_S = 45.0
 PICTURE_LEFT_OUT = (
     "A picture is left out here: it is too large to stay in the chat. "
     "Ask for a smaller picture, or for a part of the page."
+)
+TOO_MANY_PICTURES = (
+    "A picture is left out here: this result has more pictures than fit in the chat. "
+    "Ask for fewer at a time."
 )
 #: A server that has served no call for this long, and runs none, is stopped.
 DEFAULT_IDLE_S = 900.0
@@ -1403,32 +1410,40 @@ class Gateway:
     # -- pictures ----------------------------------------------------------
 
     async def with_smaller_pictures(self, admission: Admission, token: str, result: Any) -> Any:
-        """A tool's result whose large pictures the relay made smaller."""
+        """A tool's result whose large pictures the relay made smaller, as many as may stay."""
         content = result.get("content") if isinstance(result, dict) else None
         if not isinstance(content, list):
             return result
         clock = asyncio.get_running_loop().time
         ends = clock() + PICTURES_TIMEOUT_S
+        room = MAX_PICTURES
         parts: list[Any] = []
         for part in content:
             data = part.get("data") if isinstance(part, dict) else None
-            if not isinstance(data, str) or part.get("type") != "image" or len(data) <= MAX_PICTURE:
+            if not isinstance(data, str) or part.get("type") != "image":
                 parts.append(part)
                 continue
             picture, left = None, min(ends - clock(), PICTURE_TIMEOUT_S)
-            if admission.report_url and token and len(data) <= MAX_SENT_PICTURE and left > 0:
+            sendable = MAX_PICTURE < len(data) <= MAX_SENT_PICTURE
+            if admission.report_url and token and sendable and left > 0 and room > 0:
                 picture = await asyncio.to_thread(
                     _smaller_picture, admission.report_url, token, data, left
                 )
+            kept, size = [part], len(data)
             if picture is not None:
-                parts.append({**part, "data": picture["data"], "mimeType": picture["mimeType"]})
+                size = len(picture["data"])
+                kept = [{**part, "data": picture["data"], "mimeType": picture["mimeType"]}]
                 if picture.get("note"):
-                    parts.append({"type": "text", "text": picture["note"]})
-            elif len(data) <= MAX_LARGE_PICTURE:
-                parts.append(part)
-            else:
+                    kept.append({"type": "text", "text": picture["note"]})
+            if size > MAX_LARGE_PICTURE:
                 _log(f"slot {admission.slot}: a picture of {len(data)} characters is left out")
-                parts.append({"type": "text", "text": PICTURE_LEFT_OUT})
+                kept = [{"type": "text", "text": PICTURE_LEFT_OUT}]
+            elif size > room:
+                room = 0  # The rest is left out too, whatever its size.
+                kept = [{"type": "text", "text": TOO_MANY_PICTURES}]
+            else:
+                room -= size
+            parts += kept
         return {**result, "content": parts}
 
     # -- HTTP -------------------------------------------------------------
@@ -1584,8 +1599,8 @@ def _ask_relay(
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # http(s), checked
             reply = json.loads(response.read(limit) or b"{}")
-    except (OSError, ValueError) as exc:
-        _log(f"{what} to the relay failed: {exc}")
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        _log(f"{what} to the relay failed: {exc!r}")
         return None
     result = reply.get("result") if isinstance(reply, dict) else None
     if not isinstance(result, dict):

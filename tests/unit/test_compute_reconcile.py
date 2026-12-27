@@ -1801,9 +1801,11 @@ async def test_incomplete_ready_cloudlab_scope_is_not_reported_as_usable(monkeyp
 
     await h.reconciler.execute(h.operation)
 
-    assert h.operation["state"] == "blocked"
-    assert h.operation["step"] == "resource_identified"
-    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_scope_incomplete"
+    assert h.operation["state"] == "waiting"
+    assert h.operation["step"] == "waiting_for_resource"
+    assert h.repository.finish_operation.await_args.kwargs["message"] == (
+        "CloudLab shows this server as ready, and has not listed all its nodes yet."
+    )
     diagnostic = h.operation["result"]["provider_diagnostic"]
     assert diagnostic["provider_operation"] == "experiments.read"
     assert diagnostic["provider_reason_code"] == "incomplete_resource_scope"
