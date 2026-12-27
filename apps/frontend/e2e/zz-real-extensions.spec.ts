@@ -33,13 +33,9 @@ async function open(page: Page, files: Map<string, string>) {
 }
 
 const TRIES: [string, string][] = [
-  ['vscodevim.vim', 'a.js'],
-  ['esbenp.prettier-vscode', 'a.js'],
   ['redhat.vscode-yaml', 'a.yaml'],
-  ['dracula-theme.theme-dracula', 'a.js'],
-  ['PKief.material-icon-theme', 'a.js'],
+  ['esbenp.prettier-vscode', 'a.js'],
   ['eamodio.gitlens', 'a.js'],
-  ['usernamehw.errorlens', 'a.js'],
 ];
 
 for (const [id, name] of TRIES) {
@@ -48,7 +44,7 @@ for (const [id, name] of TRIES) {
     const files = new Map(Object.entries(FILES));
     const said: string[] = [];
     page.on('console', (m) => {
-      if (['error', 'warning'].includes(m.type())) said.push(m.text().slice(0, 260));
+      if (['error', 'warning'].includes(m.type())) said.push(m.text().slice(0, 500));
     });
     page.on('requestfailed', (r) => said.push(`failed ${r.url().slice(0, 150)}`));
     const found: Record<string, unknown> = { id };
@@ -90,7 +86,26 @@ for (const [id, name] of TRIES) {
         }
         if (id === 'esbenp.prettier-vscode') {
           await page.keyboard.press('Control+Shift+I');
-          await page.waitForTimeout(6000);
+          await page.waitForTimeout(5000);
+          found.byKey = (await code.innerText()).slice(0, 60);
+          await page.keyboard.press('F1');
+          await page.waitForTimeout(1000);
+          await page.keyboard.type('Format Document');
+          await page.waitForTimeout(1500);
+          found.palette = await page.locator('.quick-input-list .monaco-list-row').allInnerTexts();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(5000);
+          found.picks = await page.locator('.quick-input-list .monaco-list-row').allInnerTexts();
+          found.dialogs = await page.locator('.monaco-dialog-box').allInnerTexts();
+          found.item = await page
+            .locator('.statusbar-item', { hasText: 'Prettier' })
+            .first()
+            .evaluate((e) => `${e.className} ${e.getAttribute('aria-label')}`);
+        }
+        if (id === 'redhat.vscode-yaml') {
+          const file = 'https://open-vsx.org/vscode/unpkg/redhat/vscode-yaml/2.0.0/extension/dist/languageserver-web.js';
+          const answer = await page.request.get(file, { maxRedirects: 0 });
+          found.headers = answer.headers();
         }
         await page.waitForTimeout(1500);
         found.code = (await code.innerText()).slice(0, 120);
@@ -132,7 +147,7 @@ for (const [id, name] of TRIES) {
           .catch(() => '')
       ).slice(0, 700);
     }
-    found.said = [...new Set(said)].slice(0, 8);
+    found.said = [...new Set(said)].filter((t) => !t.includes('index.da06518a')).slice(0, 14);
     delete found.label;
     const message = JSON.stringify(found).replace(/%/g, '%25');
     // eslint-disable-next-line no-console

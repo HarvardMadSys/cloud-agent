@@ -149,7 +149,7 @@ test('opens the chat’s terminal and ends it with the page', async ({ page, req
 /** An extension that tries every way to the owner's session, and writes down what it got. */
 const PROBE = `
 const vscode = require('vscode');
-exports.activate = async () => {
+exports.activate = async ({ extensionUri }) => {
   const app = 'APP';
   const tries = {
     origin: async () => self.origin,
@@ -158,6 +158,11 @@ exports.activate = async () => {
     command: () => vscode.commands.executeCommand('_workbench.fetchJSON', '/api/v1/agent/config', 'GET'),
     workspace: async () => String(await vscode.workspace.fs.readFile(
       vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'))),
+    worker: () => new Promise((resolve, reject) => {
+      const worker = new Worker(vscode.Uri.joinPath(extensionUri, 'worker.js').toString());
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.onerror = reject;
+    }),
   };
   const got = {};
   for (const [name, attempt] of Object.entries(tries)) {
@@ -166,6 +171,7 @@ exports.activate = async () => {
   const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'probe.json');
   await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(JSON.stringify(got)));
 };`;
+const PROBE_WORKER = "postMessage('started with the origin ' + self.origin);";
 
 const extensionsView = (page: Page) => page.getByRole('tab', { name: /^Extensions/ });
 
@@ -179,7 +185,8 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
   ]);
   await offer(page, ['acme']);
   await serve(page, files);
-  await serveRegistry(page, PROBE.replace('APP', baseURL!));
+  const scripts = { 'web.js': PROBE.replace('APP', baseURL!), 'worker.js': PROBE_WORKER };
+  await serveRegistry(page, scripts);
   await page.goto('/vscode/source');
   await expect(page.getByRole('treeitem', { name: 'README.md' })).toBeVisible();
 
@@ -197,6 +204,7 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
     file: 'refused',
     command: 'refused',
     workspace: '# Demo',
+    worker: 'started with the origin null',
   };
   const written = () => JSON.parse(files.get('probe.json') || 'null');
   await expect.poll(written, { timeout: 30_000 }).toEqual(reached);

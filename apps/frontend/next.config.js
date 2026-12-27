@@ -132,6 +132,11 @@ const VSCODE_NETWORK_RULE = {
   loader: require.resolve('./scripts/vscode-network-loader.js'),
 };
 
+const VSCODE_WORKER_RULE = {
+  test: /[\\/]@codingame[\\/].*[\\/]workbench[\\/]api[\\/]worker[\\/]extensionHostWorker\.js$/,
+  loader: require.resolve('./scripts/vscode-worker-loader.js'),
+};
+
 /** The page of the frame that extensions run in, as the route that serves it reads it. */
 const EXTENSION_HOST_PAGE = require
   .resolve('@codingame/monaco-vscode-extensions-service-override')
@@ -176,6 +181,7 @@ const nextConfig = {
     config.module.rules.push(PDF_DATA_RULE);
     config.module.rules.push(VSCODE_LEFT_OUT_RULE);
     config.module.rules.push(VSCODE_NETWORK_RULE);
+    config.module.rules.push(VSCODE_WORKER_RULE);
     serveExtensionHost(config);
     // Only the server writes the links.
     if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
