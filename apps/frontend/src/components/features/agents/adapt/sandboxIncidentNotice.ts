@@ -1,3 +1,6 @@
+const TOO_LARGE =
+  'The environment is too large for a copy to be kept. If its server shuts down, its files are lost.';
+
 const LINES: Record<string, (alias: string, crashed: boolean) => string> = {
   out_of_memory: () => 'The environment ran out of memory, and some processes were stopped.',
   container_exited: () =>
@@ -6,6 +9,10 @@ const LINES: Record<string, (alias: string, crashed: boolean) => string> = {
     crashed
       ? `${alias} stopped unexpectedly. It starts again when it is next used.`
       : `${alias} could not start, so its tools were not available.`,
+  archive_too_large: () => TOO_LARGE,
+  checkpoint_too_large: () => TOO_LARGE,
+  checkpoint_no_space: () =>
+    'Its server had no room to keep a copy of the environment. If the server shuts down, its files are lost.',
 };
 
 /**

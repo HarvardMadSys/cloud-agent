@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember, SandboxCheckpointReceipt
 
@@ -27,6 +28,13 @@ logger = logging.getLogger("cloud_agent_host.sandbox_checkpoints")
 
 class SandboxCheckpointError(SandboxError):
     """A checkpoint could not be captured or its archive was malformed."""
+
+
+class CheckpointTooLarge(SandboxCheckpointError, ArchiveExportTooLarge):
+    """What a sandbox holds besides its image is over the checkpoint's limits."""
+
+    def __init__(self) -> None:
+        super().__init__("sandbox checkpoint exceeds the archive size limit")
 
 
 class CheckpointArchiveInvalid(SandboxCheckpointError):

@@ -76,6 +76,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
+        SandboxCheckpointReceipt,
         SandboxCheckpointStore,
     )
     from cloud_agent_host.archive.sandbox_initial_uploads import SpooledInitialUpload
@@ -296,7 +297,7 @@ class SandboxArchiveController:
     ) -> None:
         """Archive through ``s3_client``, shared by every policy's service and closed last.
 
-        ``on_unarchived`` hears why a workspace was not archived, with the sandbox id, the
+        ``on_unarchived`` hears why an archive or checkpoint was not stored, with the sandbox id, the
         container id and the bytes that were allowed or that the disk had room for.
         """
         self._manager = manager
@@ -991,6 +992,28 @@ class SandboxArchiveController:
         if incident and self._on_unarchived is not None:
             self._on_unarchived("archive_no_space", spec.sandbox_id, container_id, exc.room_bytes)
 
+    def _stored_checkpoint(
+        self,
+        slot: _ServiceSlot,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        run: _CheckpointedRun,
+    ) -> SandboxCheckpointReceipt:
+        """Take and store a checkpoint; its size or a full disk that prevents it is an incident."""
+        report = self._on_unarchived or (lambda *_: None)
+        try:
+            return slot.service.capture_checkpoint(
+                spec, inspection, run.members, start_seq=run.start_seq
+            )
+        except ArchiveExportTooLarge:
+            limit = slot.policy.max_archive_bytes
+            report("checkpoint_too_large", spec.sandbox_id, inspection.container_id, limit)
+            raise
+        except ArchiveNoSpace as exc:
+            room = exc.room_bytes
+            report("checkpoint_no_space", spec.sandbox_id, inspection.container_id, room)
+            raise
+
     def _report_too_large(
         self, spec: ChatSandboxSpec, container_id: str, policy: SandboxArchivePolicy
     ) -> None:
@@ -1097,9 +1120,7 @@ class SandboxArchiveController:
         Only an optimisation for moving the chat later: a failure is logged and the stop completes.
         """
         try:
-            receipt = slot.service.capture_checkpoint(
-                spec, inspection, run.members, start_seq=run.start_seq
-            )
+            receipt = self._stored_checkpoint(slot, spec, inspection, run)
         except Exception as exc:
             _log_checkpoint_failed(spec, safe_archive_error_type(exc))
         else:

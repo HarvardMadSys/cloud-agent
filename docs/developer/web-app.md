@@ -1452,8 +1452,8 @@ minus 2 seconds and `finishedAt` plus 5 seconds. The listing is cached per
 conversation for 20 seconds, but one read less than 5 seconds after a turn's
 `finishedAt` is read again for that turn. A cold or deleted sandbox shows
 nothing. A `lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
-`container_exited`, `mcp_server_failed`) shows as a one-line notice without
-limits or exit codes.
+`container_exited`, `mcp_server_failed`, or a stop that left no copy of the
+sandbox) shows as a one-line notice without limits or exit codes.
 
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).

@@ -40,6 +40,17 @@ describe('sandbox incident lines', () => {
     ).toBe('docs stopped unexpectedly. It starts again when it is next used.');
   });
 
+  it('say that a stop left no copy of the environment', () => {
+    for (const kind of ['archive_too_large', 'checkpoint_too_large']) {
+      expect(sandboxIncidentMessage({ incident: kind })).toBe(
+        'The environment is too large for a copy to be kept. If its server shuts down, its files are lost.',
+      );
+    }
+    expect(sandboxIncidentMessage({ incident: 'checkpoint_no_space' })).toContain(
+      'had no room to keep a copy',
+    );
+  });
+
   it('read generically for a kind this release does not know', () => {
     expect(sandboxIncidentMessage({ incident: 'something_new' })).toBe(
       'Something went wrong in the environment.',

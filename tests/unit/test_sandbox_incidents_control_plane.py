@@ -38,9 +38,14 @@ def _incident(kind: str, n: int = 1, **fields: Any) -> dict[str, Any]:
 
 
 class Store:
-    def __init__(self, *, fail: bool = False, untold: dict | None = None) -> None:
+    def __init__(
+        self, *, fail: bool = False, untold: dict | None = None, unsaved: str | None = None
+    ) -> None:
         self.fail = fail
         self.untold = untold
+        #: The kind that says the sandbox's last stop left no copy of it.
+        self.unsaved = unsaved
+        self.shown: list[dict] = []
         self.recorded: list[dict] = []
         self.marked: list[dict] = []
 
@@ -50,8 +55,15 @@ class Store:
         self.recorded.append(kwargs)
         return [{"id": n + 1, **row} for n, row in enumerate(kwargs["incidents"])]
 
-    async def untold_incidents(self, **kwargs: Any) -> dict | None:
-        return self.untold
+    async def untold_incidents(self, *, kinds: list[str], **_kwargs: Any) -> dict | None:
+        if self.untold is None or "browser_crashed" in kinds:
+            return self.untold
+        assert "out_of_memory" not in kinds
+        rows = [{"id": 1, "event_type": f"incident.{self.unsaved}", "details": {}}]
+        return {**self.untold, "rows": rows if self.unsaved else [], "total": len(rows)}
+
+    async def show_in_attempt(self, **kwargs: Any) -> None:
+        self.shown.append(kwargs)
 
     async def mark_attempt_incidents(self, **kwargs: Any) -> None:
         self.marked.append(kwargs)
@@ -215,7 +227,13 @@ async def test_a_sandbox_left_out_of_every_beat_does_not_hold_back_the_others_in
 
 
 def _claim(turn_no: int = 1) -> dict[str, Any]:
-    return {"thread_id": "th-1", "attempt_id": 7, "turn_no": turn_no}
+    return {
+        "id": "ajob-1",
+        "thread_id": "th-1",
+        "attempt_id": 7,
+        "lease_generation": 3,
+        "turn_no": turn_no,
+    }
 
 
 async def test_a_chats_first_turn_is_told_about_the_browser() -> None:
@@ -242,6 +260,28 @@ async def test_untold_incidents_are_told_newest_first_and_marked_on_the_attempt(
     text = notes.incidents_text()
     assert text.startswith("[Platform note] Since you were last told")
     assert text.rstrip().endswith("- And 4 more.")
+
+
+async def test_a_stop_that_left_no_copy_is_shown_in_the_next_turn_and_not_told_the_agent() -> None:
+    untold = {"through_id": 42, "rows": [], "total": 0}
+    store = Store(untold=untold, unsaved="checkpoint_too_large")
+
+    notes = await sandbox_notes(store, _claim(3))
+
+    assert store.shown == [
+        {
+            "attempt_id": 7,
+            "lease_generation": 3,
+            "job_id": "ajob-1",
+            "payload": {"phase": "sandbox_incident", "incident": "checkpoint_too_large"},
+        }
+    ]
+    assert notes.incidents_text() == ""
+    assert [mark["through_id"] for mark in store.marked] == [42]
+
+    saved = Store(untold=untold)
+    await sandbox_notes(saved, _claim(3))
+    assert saved.shown == []
 
 
 async def test_a_sandbox_with_no_incident_marks_nothing() -> None:

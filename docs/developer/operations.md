@@ -1661,13 +1661,19 @@ the sandbox's name.
   sandbox MCP program could not start or exited on its own; it names the chat and
   the server), `archive_too_large` and `archive_no_space` (the workspace was
   [not archived](#sandbox-archives), for its size or because the host's disk was
-  full). A stop or deletion the platform made is not an incident.
+  full), `checkpoint_too_large` and `checkpoint_no_space` (the same for a stop's
+  [checkpoint](#restorable-checkpoints)). A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
 - **What people see.** A running chat shows a line for `out_of_memory`,
   `container_exited` and its own `mcp_server_failed`, and the agent's next prompt
-  lists what happened since it was last told.
+  lists what happened since it was last told. A chat whose last stop left no copy
+  of its sandbox (`archive_too_large`, `checkpoint_too_large` or
+  `checkpoint_no_space`) shows a line for it in its next turn.
+- **When it is over.** An archive or checkpoint that was not stored counts until
+  the sandbox has a later checkpoint. After that neither the sandbox list nor the
+  chat's next turn mentions it; the event list keeps it.
 - **Contents.** Kinds, times, exit codes, limits and MCP aliases only: no stderr,
   URL, command line or environment.
 - **Where to look.** The browser service journals to
@@ -2607,6 +2613,11 @@ shows the saved revision beside the revision each sandbox manager has confirmed,
 archives are enabled, a host or runner replica that has not applied the current
 revision claims nothing.
 
+A retention rule must not expire objects under `cloud-agent/sandbox/v2/`. They
+are the [checkpoints](#restorable-checkpoints), and the last one of a stopped chat
+is the only copy that another server can restore. Without it the chat is lost when
+its server ends or is removed. The control plane deletes no object there.
+
 **What is archived.** The initial object captures `/workspace` once, after source
 and setup and before the first prompt, and is immutable. Each clean stop managed
 by the sandbox manager flushes native Agent state and stores a final object with
@@ -2824,8 +2835,9 @@ permissions, and each object is written once.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
   default), or when storing it would leave less than 1 GiB of the disk free. The
-  `error_type` of `sandbox_checkpoint_failed` is then `ArchiveExportTooLarge` or
-  `ArchiveNoSpace`. The chat continues, but it cannot move to another server until
+  `error_type` of `sandbox_checkpoint_failed` is then `CheckpointTooLarge` or
+  `ArchiveNoSpace`, and the sandbox gets a `checkpoint_too_large` or
+  `checkpoint_no_space` [incident](#sandbox-incidents). The chat continues, but it cannot move to another server until
   a later stop stores a checkpoint. An environment snapshot has the same limits,
   and a build over them fails.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a

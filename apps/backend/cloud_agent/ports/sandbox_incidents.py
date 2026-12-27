@@ -51,8 +51,15 @@ class SandboxIncidentRepository(Protocol):
         to; ``rows`` the newest ``limit`` of those to tell, each
         ``{id, event_type, details}``. A chat never told anything is told
         nothing and starts at ``through_id``. ``None`` when its sandbox has no
-        incident.
+        incident. An archive or checkpoint that was not stored is left out once
+        the sandbox has a later checkpoint.
         """
+        ...
+
+    async def show_in_attempt(
+        self, *, attempt_id: int, lease_generation: int, job_id: str, payload: Mapping[str, Any]
+    ) -> None:
+        """Append a notice to one running turn and wake its streams; nothing without its lease."""
         ...
 
     async def mark_attempt_incidents(

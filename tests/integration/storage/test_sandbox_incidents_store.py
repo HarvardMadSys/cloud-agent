@@ -307,3 +307,72 @@ async def test_a_membership_without_a_cursor_starts_one_explicitly(ledger_db, le
     assert await incidents.untold_incidents(thread_id=thread, kinds=KINDS, limit=10) is None
     await _record(incidents, _row("new", "browser_crashed"))
     assert await _untold(incidents, thread) == ["new"]
+
+
+async def _checkpoint(db, checkpoint_id: str, captured_at: str) -> None:
+    async with db.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO agent_sandbox_checkpoints (
+                id, sandbox_id, generation, host, container_id, base_image, runtime_id,
+                object_key, sha256, size_bytes, new_layer_bytes, layer_count, format_version,
+                captured_at
+            ) VALUES ($1, $2, 1, 'runner-one', 'container', 'image', 'claude-code',
+                      'key', repeat('a', 64), 1, 1, 1, 1, $3::text::timestamptz)
+            """,
+            checkpoint_id * 32,
+            SANDBOX,
+            captured_at,
+        )
+
+
+@pytest.mark.parametrize(
+    "kind", ["archive_too_large", "checkpoint_too_large", "checkpoint_no_space.repeated"]
+)
+async def test_only_a_later_checkpoint_ends_an_incident_of_a_stop_that_was_not_saved(
+    ledger_db, ledger_store, kind: str
+):
+    origin, _ = await _group(ledger_db, ledger_store)
+    incidents = PostgresSandboxIncidentRepository(ledger_db, RecordedWakes())
+    await _record(incidents, _row("oom", "out_of_memory"), _row("unsaved", kind, limit=10))
+
+    async def standing() -> tuple[list[str], str | None]:
+        untold = await incidents.untold_incidents(
+            thread_id=origin["thread_id"], kinds=[kind, "out_of_memory"], limit=10
+        )
+        assert untold is not None and untold["total"] == len(untold["rows"])
+        listed = await ledger_store.admin_sandboxes.list_sandboxes(
+            cursor=None, limit=10, state="all"
+        )
+        return [row["details"]["incident_id"] for row in untold["rows"]], listed.sandboxes[
+            0
+        ].last_incident
+
+    # Of the run before, which the stop at 10:00 ended.
+    await _checkpoint(ledger_db, "a", "2026-11-05T09:59:00+00:00")
+    assert await standing() == (["unsaved", "oom"], kind)
+
+    await _checkpoint(ledger_db, "b", "2026-11-05T10:01:00+00:00")
+    assert await standing() == (["oom"], "out_of_memory")
+
+
+async def test_a_claims_notice_lands_in_its_own_turn_while_it_holds_the_lease(
+    ledger_db, ledger_store
+):
+    origin, attempt_id = await _group(ledger_db, ledger_store)
+    _, sibling_attempt = await _join(ledger_db, ledger_store, 1)
+    wakes = RecordedWakes()
+    incidents = PostgresSandboxIncidentRepository(ledger_db, wakes)
+    notice = {"phase": "sandbox_incident", "incident": "checkpoint_too_large"}
+
+    for lease_generation in (1, 2):  # the second is not its lease
+        await incidents.show_in_attempt(
+            attempt_id=attempt_id,
+            lease_generation=lease_generation,
+            job_id=origin["id"],
+            payload=notice,
+        )
+
+    assert await _notices(ledger_db, attempt_id) == [notice]
+    assert await _notices(ledger_db, sibling_attempt) == []
+    assert wakes.job_events == [origin["id"]]
