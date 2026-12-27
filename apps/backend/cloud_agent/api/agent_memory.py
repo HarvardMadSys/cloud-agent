@@ -13,7 +13,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail, typed_error
-from cloud_agent.domain.projects import PROJECT_ID_PATTERN
+from cloud_agent.domain.projects import PROJECT_ID_PATTERN, ProjectNotFound
 from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryConflict,
@@ -108,8 +108,10 @@ def _content(content: str) -> str:
         raise _failure(exc) from None
 
 
-def _failure(exc: ValueError) -> HTTPException:
+def _failure(exc: ValueError | ProjectNotFound) -> HTTPException:
     """Answer with a typed reason and fixed text; never echo memory or submitted content."""
+    if isinstance(exc, ProjectNotFound):
+        return typed_error(404, "project_not_found", "Project not found.")
     if isinstance(exc, AgentMemoryNotFound):
         return typed_error(404, "memory_not_found", "Memory not found.")
     if isinstance(exc, AgentMemoryConflict):
@@ -211,9 +213,12 @@ async def set_memory_enabled(
 ) -> AgentMemoryScopeView:
     """Turn a scope off to stop showing its memories to tasks and refuse agent writes."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
-    values = await require_store(store).agent_memory.set_memory_enabled(
-        user["user_id"], body.repo, body.enabled, **kwargs
-    )
+    try:
+        values = await require_store(store).agent_memory.set_memory_enabled(
+            user["user_id"], body.repo, body.enabled, **kwargs
+        )
+    except ProjectNotFound as exc:
+        raise _failure(exc) from None
     return AgentMemoryScopeView.model_validate(values)
 
 
@@ -225,9 +230,12 @@ async def set_native_import(
 ) -> AgentMemoryScopeView:
     """Import the notes Claude Code keeps in this repository's or project's chats, or stop."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
-    values = await require_store(store).agent_memory.set_native_import(
-        user["user_id"], body.repo, body.enabled, **kwargs
-    )
+    try:
+        values = await require_store(store).agent_memory.set_native_import(
+            user["user_id"], body.repo, body.enabled, **kwargs
+        )
+    except ProjectNotFound as exc:
+        raise _failure(exc) from None
     return AgentMemoryScopeView.model_validate(values)
 
 
@@ -243,7 +251,7 @@ async def add_memory(
         values = await require_store(store).agent_memory.add_memory(
             user["user_id"], body.repo, _content(body.content), **kwargs
         )
-    except ValueError as exc:
+    except (ValueError, ProjectNotFound) as exc:
         raise _failure(exc) from None
     return AgentMemoryView.model_validate(values)
 
@@ -266,7 +274,7 @@ async def update_memory(
             expected_version=body.expected_version,
             **kwargs,
         )
-    except ValueError as exc:
+    except (ValueError, ProjectNotFound) as exc:
         raise _failure(exc) from None
     return AgentMemoryView.model_validate(values)
 

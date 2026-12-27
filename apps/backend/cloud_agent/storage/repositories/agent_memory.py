@@ -7,6 +7,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, override
 from uuid import uuid4
 
+from cloud_agent.domain.projects import ProjectNotFound
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.memory.agent_memory import (
     ACTIVE_LIMIT,
@@ -103,6 +104,20 @@ async def _lock(conn: Any, user_id: str) -> None:
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended('agent-memory:' || $1, 0))", user_id
     )
+
+
+async def _require_project(conn: Any, user_id: str, project_id: str | None) -> None:
+    """Refuse a project scope that is not one of the owner's own, or that they deleted.
+
+    The project stays locked until the write commits, so it cannot be deleted in between.
+    """
+    if project_id and not await conn.fetchval(
+        "SELECT TRUE FROM agent_projects "
+        "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR SHARE",
+        project_id,
+        user_id,
+    ):
+        raise ProjectNotFound("Project not found.")
 
 
 async def _enabled(
@@ -648,6 +663,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         content = normalize_memory(content, by_owner=True)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
+            await _require_project(conn, user_id, project_id)
             active = await _active(conn, user_id, repo, project_id)
             for row in active:
                 if memory_key(row["content"]) == memory_key(content):
@@ -720,9 +736,12 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 version=expected_version,
                 action="saving",
             )
+            moved = (repo, project_id) != (row["repo"], row["project_id"])
+            if moved:
+                await _require_project(conn, user_id, project_id)
             active = await _active(conn, user_id, repo, project_id)
             _refuse_repeat(active, content, memory_id)
-            if (repo, project_id) != (row["repo"], row["project_id"]):
+            if moved:
                 await _make_room(conn, user_id, repo, active, project_id=project_id)
             row = await conn.fetchrow(
                 f"""
@@ -828,6 +847,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         r_key, p_key = _scope_keys(repo, project_id)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
+            await _require_project(conn, user_id, project_id)
             await conn.execute(
                 """
                 INSERT INTO agent_memory_settings (user_id, repo, project_id, enabled)
@@ -856,6 +876,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             raise ValueError("native_import requires a repository or project scope")
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
+            await _require_project(conn, user_id, project_id)
             if await _has_project_column(conn):
                 await conn.execute(
                     """
