@@ -25,6 +25,18 @@ class NativeSessionGone(DriverError):
     """
 
 
+class ForkPointTooFar(DriverError):
+    """The agent's history is too long to find the turn a Fork starts from in time.
+
+    The Fork's owner reads the message.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This chat is too long to fork at this message. Fork it at an earlier message instead."
+        )
+
+
 class UnreadableLine(DriverError):
     """A line that may have ended the turn, or awaits an answer, could not be read."""
 

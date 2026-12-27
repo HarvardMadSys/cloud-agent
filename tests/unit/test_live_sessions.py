@@ -7,12 +7,14 @@ import queue
 import threading
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess, pi_answer
 
+from cloud_agent_host.driver_errors import ForkPointTooFar
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     TURN_FAILED,
@@ -897,6 +899,31 @@ def test_codex_forks_a_chat_whose_turns_do_not_fit_on_one_line(tmp_path):
     )
     with pytest.raises(DriverError, match="4 of 3"):
         fork(source_session_id="thread-a", operation_id="none", source_native_turn_no=4)
+
+
+def test_codex_gives_a_fork_up_whose_turn_is_not_found_in_time(tmp_path, monkeypatch):
+    """The control plane stops waiting after 180 s, and the listing holds the chat until its end."""
+    process, turn = _codex_turn(tmp_path)
+    ended = {"turn": {"id": "turn-a", "status": "completed"}}
+    process.feed.extend(_turn_lines({"method": "turn/completed", "params": ended}))
+    turn.wait()
+    clock = iter(range(0, 1000, 40))
+    time = SimpleNamespace(monotonic=lambda: float(next(clock)))
+    monkeypatch.setattr("cloud_agent_host.runtimes.codex.session.time", time)
+    read = {"thread": {"id": "thread-a", "turns": []}}
+    page = {"data": [{"id": "turn-a", "items": [{"type": "userMessage"}]}]}
+    process.feed = _turn_lines(
+        {"id": "fork-read-far-4", "result": read, SHORTENED: True, LISTS_CUT: True},
+        *(
+            {"id": f"fork-list-far-{number}", "result": {**page, "nextCursor": f"{number}"}}
+            for number in range(5, 30)
+        ),
+    )
+    with pytest.raises(ForkPointTooFar, match="too long to fork"):
+        turn._session.fork_native(
+            source_session_id="thread-a", operation_id="far", source_native_turn_no=99
+        )
+    assert sum("thread/turns/list" in line for line in process.sent) == 2
 
 
 def test_codex_starts_a_thread_with_the_owners_model_and_no_sandbox_of_its_own(tmp_path):

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.driver_errors import ForkPointTooFar
 from cloud_agent_host.drivers import (
     INTERRUPT_REQUEST_PREFIX,
     STEER_REQUEST_PREFIX,
@@ -75,6 +77,9 @@ STEER_REPLY_TIMEOUT_S = 10.0
 LAST_TOTAL_TIMEOUT_MS = 5000
 #: The most turns Codex 0.174.0 lists at once.
 _TURNS_PAGE = 100
+#: How long listing them page by page may take, which holds the chat's other requests. The
+#: control plane waits 180 seconds for a Fork.
+_TURNS_LIST_S = 90.0
 
 #: The item types that are a tool the agent used.
 _TOOL_ITEMS = frozenset({"commandExecution", "mcpToolCall"})
@@ -1002,13 +1007,16 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         """The first ``count`` turns that ran a message, or all of a thread that has fewer.
 
         For a thread whose turns with their items do not fit in one line. Codex reads the whole
-        history again for each page, so this is slower.
+        history again for each page: 3,000 turns take about 20 seconds, 10,000 three minutes.
         """
         turns: list[Any] = []
         kept: list[Any] = []
         cursor: Any = None
         limit = _TURNS_PAGE
+        until = time.monotonic() + _TURNS_LIST_S
         while len(kept) < count:
+            if time.monotonic() >= until:
+                raise ForkPointTooFar
             page = self._result(
                 f"fork-list-{operation_id}",
                 "thread/turns/list",
@@ -1024,9 +1032,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             if page.get(LISTS_CUT) and limit > 1:
                 limit //= 2
                 continue
-            listed, cursor = page.get("data"), page.get("nextCursor")
+            listed, before, cursor = page.get("data"), cursor, page.get("nextCursor")
             turns += map(_turn_outline, listed if isinstance(listed, list) else [])
             kept = message_turns(turns)
-            if not listed or cursor is None:
+            if not listed or cursor in (None, before):
                 break
         return kept

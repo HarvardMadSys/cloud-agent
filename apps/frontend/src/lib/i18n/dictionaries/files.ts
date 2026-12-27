@@ -12,7 +12,7 @@ export const filesEn = english({
     'Recorded operations whose path was not in the record: counted, not named.',
   'files.incomplete': 'some files not listed',
   'files.incompleteTip':
-    'A change of very many files can be too large to record in full. Files left out of its record are not in this list.',
+    'A change of very many files, or with very large diffs, can be too large to record in full. Files left out of its record are not in this list.',
   'files.filter': 'File filters',
   'files.filter.all': 'All',
   'files.filter.read': 'Read',
