@@ -177,8 +177,11 @@ const extensionsView = (page: Page) => page.getByRole('tab', { name: /^Extension
 
 test('installs an allowed extension, keeps it, and gives it the workspace but not the session', async ({
   page,
+  request,
   baseURL,
 }, info) => {
+  // What a page asks for as it reloads goes past `serve`, to the service.
+  await configure(request, { files: {} });
   const files = new Map([
     ['README.md', '# Demo'],
     ['probe.json', ''],

@@ -82,6 +82,8 @@ export function contentSecurityPolicy({
     ],
     ['style-src', ["'self'", "'unsafe-inline'"]],
     ['img-src', [...api, 'data:', 'blob:', 'https:']],
+    // An extension's icons may be a font.
+    ['font-src', ["'self'", ...(vsCode ? EXTENSION_REGISTRY_ORIGINS : [])]],
     ['connect-src', [...api, ...(vsCode ? EXTENSION_REGISTRY_ORIGINS : [])]],
     // The Turnstile challenge on the sign-up and phone-code forms.
     ['frame-src', ["'self'", 'https://challenges.cloudflare.com']],

@@ -76,6 +76,13 @@ describe('contentSecurityPolicy', () => {
     expect(scripts).not.toContain("'unsafe-eval'");
   });
 
+  it('lets the VS Code page read the extension registry and the icon fonts there', () => {
+    const policy = directives(contentSecurityPolicy({ ...BASE, apiBase: '/api', vsCode: true }));
+    for (const name of ['connect-src', 'font-src']) {
+      expect(policy.get(name)).toEqual(["'self'", ...EXTENSION_REGISTRY_ORIGINS]);
+    }
+  });
+
   it('gives the frame that extensions run in no origin, and the registry alone', () => {
     const policy = directives(extensionHostPolicy());
     expect(policy.get('sandbox')).toEqual(['allow-scripts']);
