@@ -356,6 +356,7 @@ export const taskPageEn = english({
   'subscription.failedTitle': '{agent} is not signed in to {account} in this task',
   'subscription.refusedTitle': '{account} did not accept the sign-in {agent} uses in this task',
   'subscription.refusedMayPass': 'This may pass: try sending your message again first.',
+  'subscription.sendAgain': 'Send again',
   'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
   'subscription.failedSendAgain': 'Sign in, then send your message again.',
   'subscription.failedSendAgainFiles':

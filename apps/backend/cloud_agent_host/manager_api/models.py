@@ -315,9 +315,10 @@ class SharedTurnRequest(SharedLeaseRequest):
 
 
 class SharedKeptLoginRequest(SharedLeaseRequest):
-    """Copy a member's changed login out, or make ``mark`` its marker."""
+    """Copy a member's changed login out, or make ``mark`` its marker in place of ``over``."""
 
     mark: str | None = Field(None, pattern=DIGEST_PATTERN)
+    over: str = Field("", pattern=r"^((new)?[0-9a-f]{64})?$")
 
 
 class SharedNewSignInRequest(BaseModel):

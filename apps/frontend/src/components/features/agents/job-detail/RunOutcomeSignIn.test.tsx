@@ -113,6 +113,27 @@ describe('the card of a turn that failed for want of a sign-in', () => {
     },
   );
 
+  it('sends the message again from the card when the refusal may pass', () => {
+    const run = vi.fn();
+    const recovery = { retry: { run, blocked: null, busy: false } };
+    const card = (next: string) => {
+      const detail =
+        'Claude did not accept the sign-in that Claude Code uses in this chat. Claude Code says: ' +
+        `“Refused.” ${next} (subscription_sign_in_required)`;
+      const job = toDisplayJob({ ...RUNNING_JOB, state: 'failed', detail }, {});
+      return (
+        <OutcomeCard job={job} onOpenDiff={vi.fn()} signIn={signIn('auto')} recovery={recovery} />
+      );
+    };
+    const { rerender } = render(card('Send your message again.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
+    expect(run).toHaveBeenCalledOnce();
+    // Only a new sign-in helps one that is over.
+    rerender(card("Open this chat's Terminal tab."));
+    expect(screen.getByText('Refused.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument();
+  });
+
   it('leaves a message it cannot send again to its owner', () => {
     render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={signIn('manual')} />);
     expect(screen.getByText('Sign in, then send your message again.')).toBeInTheDocument();

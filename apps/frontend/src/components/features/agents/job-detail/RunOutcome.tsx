@@ -25,8 +25,8 @@ import {
   workspaceStarted,
 } from '../conversationJob';
 import type { AgentEvent, AgentJob } from '../types';
-import type { RunRecovery } from './runRecovery';
-import { RunRecoveryActions } from './RunRecoveryActions';
+import type { RecoveryAction, RunRecovery } from './runRecovery';
+import { RetryButton, RunRecoveryActions } from './RunRecoveryActions';
 import { savedEdits, type SavedEdits } from './savedEdits';
 import { SavedEditsNote } from './SavedEditsNote';
 import { TurnDownloadAction } from './TurnDownloadAction';
@@ -276,7 +276,15 @@ const RESEND_NOTES = {
  * one that ended for want of it. The button opens the
  * task's Terminal tab with the agent's own login running.
  */
-function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSignIn }) {
+function SignInRequiredCard({
+  job,
+  signIn,
+  retry,
+}: {
+  job: AgentJob;
+  signIn: OutcomeSignIn;
+  retry?: RecoveryAction;
+}) {
   const t = useT();
   const refusal = signInRefusal(job.stateNote);
   // On a task's first turn signing in is its first step, not something that went wrong.
@@ -294,7 +302,8 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
           </p>
           {refusal !== null ? (
             <p className="mt-0.5 break-words text-xs text-secondary">
-              {refusal} {t('subscription.refusedMayPass')}
+              {refusal.said}
+              {refusal.mayPass ? ` ${t('subscription.refusedMayPass')}` : null}
             </p>
           ) : null}
           <p className="mt-0.5 text-xs text-secondary">
@@ -305,6 +314,9 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
             )}
           </p>
         </div>
+        {retry && refusal?.mayPass ? (
+          <RetryButton action={retry} label="subscription.sendAgain" />
+        ) : null}
         <button
           type="button"
           onClick={signIn.onSignIn}
@@ -432,7 +444,9 @@ function OutcomeNotice({
     if (card === 'site') {
       return <SiteMisconfiguredAlert note={ownerRunNote(job, t('runDetails.failureMissing'))} />;
     }
-    if (card === 'signIn' && signIn) return <SignInRequiredCard job={job} signIn={signIn} />;
+    if (card === 'signIn' && signIn) {
+      return <SignInRequiredCard job={job} signIn={signIn} retry={stopped.recovery?.retry} />;
+    }
     return <StoppedCard {...stopped} />;
   }
   if (firstRun && job.prUrl) return <FirstRunOutcome />;

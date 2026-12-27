@@ -75,6 +75,11 @@ _MARK = (
     'new=$(mktemp "$login/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '
     'printf "%s" "$digest" > "$new"; mv -fT -- "$new" "$marker"; trap - EXIT'
 )
+# The same, only over the marker the caller last read: the owner may have signed in since.
+_MARK_OVER = (
+    'set -eu; marker="$1/$2"; mark=; if test -f "$marker" && test ! -L "$marker"; '
+    'then mark=$(head -c 96 -- "$marker" | tr -cd 0-9a-z); fi; test "$mark" = "$4" || exit 0; '
+) + _MARK.removeprefix("set -eu; ")
 _FORGET = 'set -eu; login="$1"; rm -f -- "$login/$2" "$login/$3"'
 # The marker and its time on the first line, then the login file itself. Exit 4, before the file is
 # opened, when the marker shows the chat's own login (or, with "new" as the fifth argument, anything
@@ -120,6 +125,13 @@ class KeptLoginCopy:
     base: str | None
     #: When its owner signed in, in whole seconds since 1970; ``None`` for a refresh.
     signed_in_at: int | None = None
+
+    @property
+    def marker(self) -> str:
+        """The chat's marker once this copy was taken."""
+        if self.signed_in_at is None:
+            return self.base or ""
+        return KEPT_LOGIN_NEW + (self.base or self.digest)
 
 
 def _digest(value: bytes) -> str | None:
@@ -210,6 +222,7 @@ def replaces_login(
             slot_id=slot_id,
             thread_id=thread_id,
             digest=kept.digest,
+            over=state.stdout.split()[1].decode("ascii").removeprefix("-"),
             user_uid=user_uid,
             user_gid=user_gid,
         )
@@ -323,17 +336,22 @@ def mark_kept_login(
     slot_id: int,
     thread_id: str,
     digest: str,
+    over: str,
     user_uid: int,
     user_gid: int,
 ) -> None:
-    """Record ``digest`` as the login the control plane last took from the chat."""
+    """Record ``digest`` as the login the control plane last took from the chat.
+
+    ``over`` is the marker it takes the place of. Another one stays: the owner has signed in, in
+    the chat's Terminal, since that was read.
+    """
     if _DIGEST.fullmatch(digest.encode("ascii")) is None:
         raise ValueError("a kept sign-in's marker is its SHA-256")
     result = _step(
         manager,
         spec,
-        _MARK,
-        [member_login_dir(slot_id, thread_id), KEPT_LOGIN_MARKER, digest],
+        _MARK_OVER,
+        [member_login_dir(slot_id, thread_id), KEPT_LOGIN_MARKER, digest, over],
         user_uid=user_uid,
         user_gid=user_gid,
     )

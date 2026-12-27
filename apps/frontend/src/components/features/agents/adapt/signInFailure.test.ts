@@ -33,7 +33,13 @@ describe('a turn that failed for want of a sign-in', () => {
   it('is told apart from one whose sign-in was not accepted, which quotes the agent', () => {
     expect(ownerFailureMessage(REFUSED)).toBe(REFUSED);
     expect(failureCauseOf(REFUSED)).toBe('subscription_sign_in_required');
-    expect(signInRefusal(REFUSED)).toBe('Failed to authenticate. API Error: 401 “expired” token');
+    const said = 'Failed to authenticate. API Error: 401 “expired” token';
+    expect(signInRefusal(REFUSED)).toEqual({ said, mayPass: true });
+    const over = REFUSED.replace(
+      ' Send your message again. If this goes on, open',
+      ' Open',
+    ).replace('and send it once more.', 'and send your message again.');
+    expect(signInRefusal(over)).toEqual({ said, mayPass: false });
     for (const detail of [...DETAILS, 'agent exited 1', null]) {
       expect(signInRefusal(detail)).toBeNull();
     }

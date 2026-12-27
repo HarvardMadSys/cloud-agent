@@ -301,7 +301,7 @@ class SharedSessionRoutes:
         The answer carries the owner's credential, for the turn that holds the lease.
         """
         copy = await self._context.supervisor_call(
-            lambda owner: owner.kept_login(thread_id, body.token, mark=body.mark),
+            lambda owner: owner.kept_login(thread_id, body.token, mark=body.mark, over=body.over),
             SandboxError,
             ValueError,
             executor=self._context.preparation_pool,
@@ -314,6 +314,7 @@ class SharedSessionRoutes:
             "digest": copy.digest,
             "base": copy.base,
             "signed_in_at": copy.signed_in_at,
+            "marker": copy.marker,
         }
 
     @route("POST", "/shared-sandboxes/{thread_id}/new-sign-in")

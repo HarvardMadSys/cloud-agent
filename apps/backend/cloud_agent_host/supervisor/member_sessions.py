@@ -1008,9 +1008,9 @@ class MemberSessions:
         return receipt[1]
 
     def kept_login(
-        self, thread_id: str, token: str, *, mark: str | None = None
+        self, thread_id: str, token: str, *, mark: str | None = None, over: str = ""
     ) -> KeptLoginCopy | None:
-        """A leased member's login when it changed since its marker; or mark ``mark``.
+        """A leased member's login when it changed since its marker; or put ``mark`` over ``over``.
 
         The file is read and the marker written outside the lock: the lease keeps every other
         turn off the member meanwhile.
@@ -1033,6 +1033,7 @@ class MemberSessions:
                 slot_id=slot_id,
                 thread_id=thread_id,
                 digest=mark,
+                over=over,
                 user_uid=uid,
                 user_gid=gid,
             )

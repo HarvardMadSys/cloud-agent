@@ -146,12 +146,15 @@ def _claude_result(text: str, *, failed: bool, status: int | None = None) -> dic
 
 
 @pytest.mark.parametrize(
-    ("said", "fields"),
+    ("said", "fields", "over"),
     [
-        (_CLAUDE_SAID, {}),
+        # What it says when its vendor answers that the login cannot be renewed.
+        (_CLAUDE_SAID, {}, True),
         (
             "Failed to authenticate. API Error: 401 OAuth token has expired.",
+            # The same when the vendor's service that renews it is away.
             {"api_error_status": 401, "api_error_type": "authentication_error"},
+            False,
         ),
         (
             "Failed to authenticate: OAuth token revoked. Please log in again.",
@@ -160,11 +163,12 @@ def _claude_result(text: str, *, failed: bool, status: int | None = None) -> dic
                 "api_error": "token_revoked",
                 "api_error_type": "permission_error",
             },
+            True,
         ),
     ],
     ids=["not-renewed", "401", "revoked"],
 )
-def test_claude_whose_login_is_refused_offers_the_sign_in(tmp_path, said, fields) -> None:
+def test_claude_whose_login_is_refused_offers_the_sign_in(tmp_path, said, fields, over) -> None:
     text = _claude_error(
         tmp_path,
         _claude_says(said, error="authentication_failed", **fields),
@@ -172,6 +176,9 @@ def test_claude_whose_login_is_refused_offers_the_sign_in(tmp_path, said, fields
     )
     assert text.startswith("Claude did not accept the sign-in that Claude Code uses")
     assert said in text and text.endswith(f"({SIGN_IN_REQUIRED})")
+    # Sending the message again does not help a login that is over.
+    assert ("If this goes on" in text) is not over
+    assert ("Open this chat's Terminal tab" in text) is over
 
 
 @pytest.mark.parametrize(

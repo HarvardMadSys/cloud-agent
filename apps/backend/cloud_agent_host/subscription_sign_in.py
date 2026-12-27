@@ -99,12 +99,18 @@ class SubscriptionSignInRequired(DriverError):
     """
 
     def __init__(
-        self, vendor: SubscriptionVendor, *, kept: bool = False, refused: str = ""
+        self,
+        vendor: SubscriptionVendor,
+        *,
+        kept: bool = False,
+        refused: str = "",
+        over: bool = False,
     ) -> None:
         """``kept``: the deployment keeps the owner's sign-in across their chats.
 
         ``refused``: what a CLI that holds a login says of its refusal. The login may be good, and
-        the vendor's service that renews it away, so the owner is not told that it is over.
+        the vendor's service that renews it away, so the owner is not told that it is over, unless
+        ``over``: only a new sign-in helps.
         """
         terminal = (
             f"this chat's Terminal tab, choose Sign in to {vendor.account}, finish signing in"
@@ -113,9 +119,15 @@ class SubscriptionSignInRequired(DriverError):
             says = f"\N{LEFT DOUBLE QUOTATION MARK}{refused}\N{RIGHT DOUBLE QUOTATION MARK}"
             what_to_do = (
                 f"{vendor.account} did not accept the sign-in that {vendor.agent} uses in this "
-                f"chat. {vendor.agent} says: {says} Send your message again. If this goes on, open "
-                f"{terminal} there, and send it once more."
+                f"chat. {vendor.agent} says: {says} "
             )
+            if over:
+                what_to_do += f"Open {terminal} there, and send your message again."
+            else:
+                what_to_do += (
+                    f"Send your message again. If this goes on, open {terminal} there, and send it "
+                    "once more."
+                )
         else:
             what_to_do = (
                 f"{vendor.agent} is not signed in to {vendor.account} in this chat. Open "
@@ -140,10 +152,14 @@ def required_vendor(runtime_id: str) -> SubscriptionVendor:
     return vendor
 
 
-def refused_sign_in(event: HarnessEvent, runtime_id: str, *, kept: bool) -> HarnessEvent:
+def refused_sign_in(
+    event: HarnessEvent, runtime_id: str, *, kept: bool, over: bool = False
+) -> HarnessEvent:
     """The ``error`` a turn ended with, worded for an owner whose login was not accepted."""
     said = str(event.payload.get("text") or "").strip()[:_REFUSAL_CHARS]
-    refusal = SubscriptionSignInRequired(required_vendor(runtime_id), kept=kept, refused=said)
+    refusal = SubscriptionSignInRequired(
+        required_vendor(runtime_id), kept=kept, refused=said, over=over
+    )
     return replace(event, payload={**event.payload, "text": str(refusal)})
 
 

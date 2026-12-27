@@ -330,14 +330,22 @@ class _Chat:
             "digest": copy.digest,
             "base": copy.base,
             "signed_in_at": copy.signed_in_at,
+            "marker": copy.marker,
         }
 
-    def mark_kept_login(self, _thread: str, *, token: str, digest: str) -> None:
-        host_kept.mark_kept_login(self, self, digest=digest, **self._who())  # type: ignore[arg-type]
+    def mark_kept_login(self, _thread: str, *, token: str, digest: str, over: str) -> None:
+        host_kept.mark_kept_login(self, self, digest=digest, over=over, **self._who())  # type: ignore[arg-type]
 
     def keep_subscription_login(
-        self, *, runtime: str, content: str, base_digest: str | None, signed_in_at: int | None
+        self,
+        *,
+        runtime: str,
+        content: str,
+        base_digest: str | None,
+        signed_in_at: int | None,
     ) -> bool:
+        if self.world.fails(0.1):
+            self.sign_in()  # Between the copy and the answer to it.
         if self.world.fails(0.2):
             raise httpx.ConnectError("never arrived")
         kept = self.world.row.keep(decode_login(content), base_digest, signed_in_at)

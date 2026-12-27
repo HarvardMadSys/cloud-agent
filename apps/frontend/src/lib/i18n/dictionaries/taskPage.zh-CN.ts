@@ -340,6 +340,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'subscription.failedTitle': '{agent} 尚未在此任务中登录 {account}',
   'subscription.refusedTitle': '{account} 没有接受 {agent} 在此任务中使用的登录',
   'subscription.refusedMayPass': '这可能只是暂时的：请先试着重新发送消息。',
+  'subscription.sendAgain': '重新发送',
   'subscription.failedResends': '登录后，你的消息会自动重新发送。',
   'subscription.failedSendAgain': '请登录，然后重新发送你的消息。',
   'subscription.failedSendAgainFiles': '请登录，然后重新发送你的消息，并重新附上它的文件。',

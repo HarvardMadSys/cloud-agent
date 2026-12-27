@@ -890,7 +890,12 @@ class _SharedLiveAttempt:
                 signed_in_at=copy.get("signed_in_at"),
             )
             if kept:
-                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+                supervisor.mark_kept_login(
+                    job.thread_id,
+                    token=token,
+                    digest=str(copy["digest"]),
+                    over=str(copy["marker"]),
+                )
             logger.info(
                 "chat sign-in given to the control plane",
                 extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},
