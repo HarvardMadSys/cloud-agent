@@ -30,7 +30,12 @@ class AgentMemoryRepository(Protocol):
         *,
         project_id: str | None = None,
     ) -> dict[str, Any]:
-        """Save a memory the owner wrote; it takes effect immediately."""
+        """Save a memory the owner wrote; it takes effect immediately.
+
+        Raises:
+            ProjectNotFound: ``project_id`` names no active project of the owner's. The other
+                writes that take one refuse it alike, but an edit may stay in a deleted project.
+        """
         ...
 
     async def update_memory(
