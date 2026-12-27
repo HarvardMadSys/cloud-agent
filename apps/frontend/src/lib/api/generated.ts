@@ -899,8 +899,8 @@ export interface ApiSchemas {
     mount_path?: string | null;
     /** A directory's ends with a slash. */
     path: string;
-    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. */
-    reason: 'unreadable' | 'no_commit';
+    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. */
+    reason: 'unreadable' | 'no_commit' | 'no_repository' | 'too_slow';
     repo?: string | null;
   };
   /** Per-repository metadata summary in a multi-repository Named Project workspace. */

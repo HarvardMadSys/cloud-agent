@@ -344,6 +344,8 @@ export const taskPageEn = english({
   'gitPanel.leftOut': 'Not shown',
   'gitPanel.leftOut.unreadable': 'Its permissions do not allow reading it',
   'gitPanel.leftOut.no_commit': 'A Git repository without a commit',
+  'gitPanel.leftOut.no_repository': 'Git cannot compare this repository, or its folder is gone',
+  'gitPanel.leftOut.too_slow': 'Reading the repositories took too long',
   'gitPanel.leftOut.more': 'And {count} more',
   'gitPanel.showDiff': 'Show the diff',
   'gitPanel.noPreview': 'This path has no preview. The diff view shows its change.',

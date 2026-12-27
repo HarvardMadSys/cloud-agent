@@ -25,6 +25,11 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
+from cloud_agent_host.project_repositories import (
+    missing_commits_script,
+    starting_commits,
+    starting_commits_script,
+)
 from cloud_agent_host.turn.source_prefetch import SourcePrefetch
 from cloud_agent_shared.environment_snapshots import (
     MAX_LOCKFILES,
@@ -50,7 +55,7 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent_host.claimed_job import (
         ClaimedJob,
@@ -101,6 +106,8 @@ SANDBOX_GIT_ENV = {
     "GIT_ALLOW_PROTOCOL": "",
     "GIT_NO_LAZY_FETCH": "1",
 }
+#: For a repository of a project: ``/workspace`` around it may be a repository of the agent's own.
+_PROJECT_GIT_ENV = {**SANDBOX_GIT_ENV, "GIT_CEILING_DIRECTORIES": CHAT_WORKDIR}
 
 
 class WorktreeError(Exception):
@@ -638,20 +645,78 @@ def _resident_base_ready(workdir: str, job: ClaimedJob, backend: SandboxBackend)
     """Whether the turn's pinned base is resolvable in the retained workspace."""
     repositories = getattr(job, "repositories", ()) or ()
     if repositories:
-        for entry in repositories:
-            if entry.base_sha and not _sandbox_has_commit(
-                f"{workdir}/{_validate_mount_path(entry.mount_path)}",
-                entry.base_sha,
-                backend,
-            ):
-                return False
-        return True
+        return not _mounts_without_base(workdir, repositories, backend)
     if not job.base_sha:
         return True
     return _sandbox_has_commit(workdir, job.base_sha, backend)
 
 
-def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> bool:
+def _ask_repositories(workdir: str, script: str, what: str, backend: SandboxBackend) -> str:
+    """Run one of :mod:`cloud_agent_host.project_repositories`' scripts in the folder that holds a project."""
+    process = backend.spawn(
+        SandboxSpec(
+            argv=["/bin/sh", "-c", script],
+            workdir=workdir,
+            env=dict(SANDBOX_GIT_ENV),
+            offline=True,
+        )
+    )
+    return _read_bounded(process, what=what, deadline_s=_GIT_TIMEOUT_S, max_bytes=65536)
+
+
+def _mounts_without_base(
+    workdir: str, repositories: Sequence[ClaimedRepository], backend: SandboxBackend
+) -> frozenset[str]:
+    """The folders whose repository lost the commit its changes are measured from.
+
+    One the agent deleted or moved away is none of them: nothing there needs the commit, and the
+    chat goes on without that repository.
+    """
+    bases = [
+        (_validate_mount_path(entry.mount_path), entry.base_sha)
+        for entry in repositories
+        if entry.base_sha
+    ]
+    if not bases:
+        return frozenset()
+    what = "checking the project's base commits"
+    return frozenset(
+        _ask_repositories(workdir, missing_commits_script(bases), what, backend).splitlines()
+    )
+
+
+def missing_repository_bases(
+    repositories: Sequence[ClaimedRepository], backend: SandboxBackend
+) -> dict[str, str]:
+    """The starting commit of each repository of a project that has none recorded.
+
+    A first turn that ended early leaves them unknown to the control plane, which records what a
+    turn reports for them.
+    """
+    unknown = {
+        _validate_mount_path(entry.mount_path): entry.repo
+        for entry in repositories
+        if not entry.base_sha
+    }
+    if not unknown:
+        return {}
+    found = starting_commits(
+        _ask_repositories(
+            CHAT_WORKDIR,
+            starting_commits_script(list(unknown)),
+            "reading the project's starting commits",
+            backend,
+        )
+    )
+    return {repo: found[mount] for mount, repo in unknown.items() if mount in found}
+
+
+def _sandbox_has_commit(
+    workdir: str,
+    commit: str,
+    backend: SandboxBackend,
+    env: Mapping[str, str] = SANDBOX_GIT_ENV,
+) -> bool:
     """Does the retained workspace resolve ``commit``? Asked inside the sandbox.
 
     Trusted-runner git would execute what the agent left in ``.git/config``. Only
@@ -665,7 +730,7 @@ def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> b
         SandboxSpec(
             argv=["git", "cat-file", "-e", f"{commit}^{{commit}}"],
             workdir=workdir,
-            env=dict(SANDBOX_GIT_ENV),
+            env=dict(env),
             offline=True,
         )
     )
@@ -838,13 +903,11 @@ def import_retained_base(
     parent: the whole tree of a large repository does not fit one.
     """
     if request.repositories:
-        pairs: list[tuple[str, str]] = []
+        lacking = _mounts_without_base(CHAT_WORKDIR, request.repositories, backend)
         for entry in request.repositories:
-            mount = _validate_mount_path(entry.mount_path)
-            sub_workdir = f"{CHAT_WORKDIR}/{mount}"
-            if entry.base_sha and _sandbox_has_commit(sub_workdir, entry.base_sha, backend):
-                pairs.append((entry.repo, entry.base_sha))
+            if entry.mount_path not in lacking:
                 continue
+            sub_workdir = f"{CHAT_WORKDIR}/{entry.mount_path}"
             sub_request = SourceRequest(
                 repo=entry.repo,
                 base_sha=entry.base_sha,
@@ -855,18 +918,21 @@ def import_retained_base(
                 resolved = materialize(sub_request, source)
                 parent = _run_git(["rev-parse", "--verify", "--quiet", "HEAD^1"], cwd=source)
                 sub_held = (parent.stdout.strip() or None) if parent.returncode == 0 else None
-                if sub_held and not _sandbox_has_commit(sub_workdir, sub_held, backend):
+                if sub_held and not _sandbox_has_commit(
+                    sub_workdir, sub_held, backend, _PROJECT_GIT_ENV
+                ):
                     sub_held = None
                 with build_base_bundle(source, commit=resolved, prerequisite=sub_held) as bundle:
                     manager.import_base_bundle(
                         spec,
                         bundle,
                         commit=resolved,
-                        env=dict(SANDBOX_GIT_ENV),
+                        env=dict(_PROJECT_GIT_ENV),
                         workdir=sub_workdir,
                     )
-            pairs.append((entry.repo, resolved))
-        return _multi_repo_manifest_digest(pairs)
+        return _multi_repo_manifest_digest(
+            [(entry.repo, entry.base_sha) for entry in request.repositories if entry.base_sha]
+        )
     with tempfile.TemporaryDirectory(prefix="cloud-agent-base-") as source:
         resolved = materialize(request, source)
         held: str | None = None
@@ -897,28 +963,9 @@ def _retained_head(
     repositories: Sequence[ClaimedRepository] = (),
 ) -> str:
     if repositories:
-        pairs: list[tuple[str, str]] = []
-        for entry in repositories:
-            if entry.base_sha:
-                pairs.append((entry.repo, entry.base_sha))
-                continue
-            mount = _validate_mount_path(entry.mount_path)
-            process = backend.spawn(
-                SandboxSpec(
-                    argv=["git", "rev-parse", "HEAD"],
-                    workdir=f"{CHAT_WORKDIR}/{mount}",
-                    env=dict(SANDBOX_GIT_ENV),
-                    offline=True,
-                )
-            )
-            head = _read_bounded(
-                process,
-                what=f"reading {mount}'s HEAD",
-                deadline_s=_GIT_TIMEOUT_S,
-                max_bytes=65536,
-            ).strip()
-            pairs.append((entry.repo, head))
-        return _multi_repo_manifest_digest(pairs)
+        found = missing_repository_bases(repositories, backend)
+        bases = ((entry.repo, entry.base_sha or found.get(entry.repo)) for entry in repositories)
+        return _multi_repo_manifest_digest([(repo, base) for repo, base in bases if base])
     process = backend.spawn(
         SandboxSpec(
             argv=["git", "rev-parse", "HEAD"],
