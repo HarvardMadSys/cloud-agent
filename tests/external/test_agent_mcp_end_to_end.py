@@ -268,6 +268,13 @@ def _reply_json(handler: BaseHTTPRequestHandler, status: int, payload: Any) -> N
     handler.wfile.write(body)
 
 
+def _tool_params(call: dict[str, Any]) -> dict[str, Any]:
+    """What a call asked of the tool; the relay adds only the token to report progress with."""
+    params = dict(call["params"])
+    assert set(params.pop("_meta")) == {"progressToken"}
+    return params
+
+
 def _decode(raw: bytes) -> dict[str, Any]:
     """Parse a JSON-RPC body, treating anything unreadable as an empty request."""
     try:
@@ -368,7 +375,7 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path, fre
     assert "server/discover" in methods, (upstream.mcp_calls, result, upstream.tool_results)
     assert methods.index("initialize") < methods.index("tools/call"), upstream.mcp_calls
     call = next(entry for entry in upstream.mcp_calls if entry["method"] == "tools/call")
-    assert call["params"] == {"name": _TOOL, "arguments": {"number": 7}}
+    assert _tool_params(call) == {"name": _TOOL, "arguments": {"number": 7}}
     # And the answer came back to the model as the tool result.
     assert _TOOL_TEXT in " ".join(upstream.tool_results), upstream.tool_results
 

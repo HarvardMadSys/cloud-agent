@@ -27,6 +27,7 @@ from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url, protected_po
 from cloud_agent.mcp.pictures import Picture, picture_lane, smaller_pictures
 from cloud_agent.mcp.transports import (
     SESSION_CLOSE_TIMEOUT_S,
+    Allowance,
     RemoteTransportConfig,
     TransportError,
     connect_streamable,
@@ -221,7 +222,7 @@ class SessionKey:
         )
 
 
-@dataclass
+@dataclass(eq=False)
 class Session:
     """One open protocol session, with the transport that carries it."""
 
@@ -236,6 +237,16 @@ class Session:
     _failed: bool = field(default=False, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _close_task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
+
+    @property
+    def ended(self) -> bool:
+        """Whether its transport is closed, or closing."""
+        return self._closed
+
+    @property
+    def busy(self) -> bool:
+        """Whether a call still runs in it."""
+        return self._active_operations > 0
 
     @property
     def reusable(self) -> bool:
@@ -337,6 +348,13 @@ class SessionFingerprint:
             or self.credential_version > connection.credential_version
         )
 
+    def same_right(self, connection: McpConnection) -> bool:
+        """Whether only the token can have changed, not the address or the authorization."""
+        return (
+            self.config_revision == connection.config_revision
+            and self.authorization_epoch == connection.authorization_epoch
+        )
+
 
 class McpHost:
     """Opens sessions and drives the protocol for one connection at a time."""
@@ -351,6 +369,8 @@ class McpHost:
         self._limits = limits or HostLimits()
         self._pictures = picture_lane()
         self._sessions: dict[str, Session] = {}
+        #: Replaced while calls ran in them, which they may finish, and what each was opened with.
+        self._draining: dict[Session, SessionFingerprint | None] = {}
         self._closed = False
         self._opened_with: dict[str, SessionFingerprint] = {}
         self._session_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
@@ -369,7 +389,7 @@ class McpHost:
 
     def session_keys(self) -> list[SessionKey]:
         """The key of every session open now."""
-        return [session.key for session in self._sessions.values()]
+        return [session.key for session in (*self._sessions.values(), *self._draining)]
 
     async def open(
         self,
@@ -391,7 +411,7 @@ class McpHost:
         """
         if self._closed:
             raise HostError("the MCP host is shutting down")
-        if any(session.key.supersedes(key) for session in self._sessions.values()):
+        if any(other.supersedes(key) for other in self.session_keys()):
             raise HostError("this MCP attempt has already been superseded")
         existing = self._sessions.get(key.handle())
         if existing is not None and self._still_describes(existing, connection, secret):
@@ -403,17 +423,9 @@ class McpHost:
             # A refreshed token, a changed timeout and a repointed connection all arrive under the
             # same key.
             del self._sessions[key.handle()]
-            previous = self._opened_with.pop(key.handle(), None)
-            if (
-                previous is not None
-                and previous.config_revision == connection.config_revision
-                and previous.authorization_epoch == connection.authorization_epoch
-            ):
-                await existing.retire()
-            else:
-                # Only a routine credential refresh drains in-flight calls; a new target or revoked
-                # authorization closes the session.
-                await existing.aclose()
+            self._draining[existing] = self._opened_with.pop(key.handle(), None)
+            await existing.retire()
+        await self._end_draining(key, unless=connection)
         await self._reap_superseded(key)
         transport, handshake = await self._connect(connection, secret=secret)
         session = Session(key=key, transport=transport, handshake=handshake)
@@ -433,7 +445,7 @@ class McpHost:
 
     async def _reap_superseded(self, key: SessionKey) -> None:
         """Close what this member's older attempts and leases held."""
-        for session in list(self._sessions.values()):
+        for session in (*self._sessions.values(), *self._draining):
             if key.supersedes(session.key):
                 await self._close(session.key)
 
@@ -449,20 +461,26 @@ class McpHost:
             try:
                 async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
                     live = await is_live(session.key)
-                if live and session.reusable:
+                if live and (session.reusable or session.busy):
                     return 0
                 async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
                     async with self._session_lock(session.key):
-                        if self.session(session.key) is not session:
+                        if session in self._draining:
+                            del self._draining[session]
+                        elif self.session(session.key) is session:
+                            del self._sessions[session.key.handle()]
+                            self._opened_with.pop(session.key.handle(), None)
+                        else:
                             return 0
-                        await self._close(session.key)
+                        await session.aclose()
                 return 1
             except Exception:
                 # A failed authority lookup is not evidence of revocation.
                 logger.warning("agent_mcp_session_reap_failed", exc_info=True)
                 return 0
 
-        sessions = list(self._sessions.values())
+        self._draining = {item: opened for item, opened in self._draining.items() if not item.ended}
+        sessions = [*self._draining, *self._sessions.values()]
         closed = 0
         checked = 0
         started = asyncio.get_running_loop().time()
@@ -494,8 +512,9 @@ class McpHost:
     async def aclose(self) -> None:
         """Finish bounded cleanup even when the disconnecting caller is cancelled."""
         self._closed = True
-        sessions = list(self._sessions.values())
+        sessions = [*self._sessions.values(), *self._draining]
         self._sessions.clear()
+        self._draining.clear()
         self._opened_with.clear()
         self._pictures.close()
         for offset in range(0, len(sessions), _CLEANUP_CONCURRENCY):
@@ -507,6 +526,24 @@ class McpHost:
         session = self._sessions.pop(key.handle(), None)
         self._opened_with.pop(key.handle(), None)
         if session is not None:
+            await session.aclose()
+        await self._end_draining(key)
+
+    async def _end_draining(self, key: SessionKey, *, unless: McpConnection | None = None) -> None:
+        """Close the replaced sessions of this key, with the calls that still run in them.
+
+        Only a routine credential refresh lets them finish: one opened with the address and the
+        authorization of ``unless`` stays until its calls have ended.
+        """
+        ending = [
+            session
+            for session, opened in self._draining.items()
+            if session.key == key
+            and (session.ended or not (unless and opened and opened.same_right(unless)))
+        ]
+        for session in ending:
+            del self._draining[session]
+        for session in ending:
             await session.aclose()
 
     async def _connect(
@@ -575,15 +612,23 @@ class McpHost:
         name: str,
         arguments: Mapping[str, Any] | None = None,
         input_schema: Mapping[str, Any] | None = None,
+        secret_in_force: Callable[[], Awaitable[str | None]] | None = None,
     ) -> ToolResult:
-        """Call one tool, answering a bounded number of requests for input."""
+        """Call one tool, answering a bounded number of requests for input within one allowance.
+
+        ``secret_in_force`` is what :class:`Allowance` asks before the call goes on after a wait.
+        """
+        allowance = Allowance(secret_in_force)
         base = {"name": name, "arguments": dict(arguments or {})}
         params: dict[str, Any] = base
         async with session.using():
             for _ in range(_MAX_CONTINUATIONS + 1):
                 try:
                     result = await session.transport.request(
-                        protocol.TOOLS_CALL, params, input_schema=input_schema
+                        protocol.TOOLS_CALL,
+                        params,
+                        input_schema=input_schema,
+                        allowance=allowance,
                     )
                 except MessageTooLarge as exc:
                     return _ran_without_result(str(exc), exc)

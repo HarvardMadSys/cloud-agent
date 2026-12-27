@@ -28,6 +28,7 @@ from cloud_agent.api._mcp_relay_callers import (
     require_relay_store,
     residency_fence,
     resolve_live_binding,
+    secret_in_force,
     with_renewed_token,
 )
 from cloud_agent.api._model_relay_limits import (
@@ -136,13 +137,15 @@ _LISTS = (
     protocol.PROMPTS_LIST,
 )
 
-#: What this process holds at once. A request counts, with its body and what that takes once
+#: What this process holds at once. A slow tool keeps its place for up to 24 minutes, so one person's
+#: chats together have a quarter of the places. A request counts, with its body and what that takes once
 #: decoded, until its answer has been read, however long its tool runs. A large answer to a call
 #: counts with it. One residency may have 64: a dozen subagents calling several tools each at once.
 #: Its 64 MiB is fifteen bodies or answers of the largest size, or one body with the most values.
 _LIMITS = RelayLimits(
     name="MCP",
     per_residency=64,
+    per_person=250,
     total=1000,
     residency_body_bytes=16 * MAX_RELAY_BODY_BYTES,
     body_bytes=128 * MAX_RELAY_BODY_BYTES,
@@ -903,6 +906,7 @@ async def _host_call(
         name=capability.name,
         arguments=arguments if isinstance(arguments, dict) else {},
         input_schema=schema if isinstance(schema, dict) else None,
+        secret_in_force=partial(secret_in_force, authorized, identity, store),
     )
     try:
         outcome = await _send_upstream(authorized, call, identity=identity, store=store)
@@ -937,7 +941,9 @@ async def mcp_host_post(
     store = require_relay_store(store)
     identity = await authorize_fence(authorization, store)
     try:
-        slot = _LIMITS.admit((identity["thread_id"], identity["residency_generation"]))
+        slot = _LIMITS.admit(
+            (identity["thread_id"], identity["residency_generation"]), person=identity["user_id"]
+        )
     except RelayBusy as busy:
         return _busy(busy).response
     try:

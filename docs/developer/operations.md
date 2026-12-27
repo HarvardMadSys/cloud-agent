@@ -1343,9 +1343,8 @@ the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body
-is read, a request takes one of 64 places per residency and 1,000 in all, and
-keeps it until the sandbox has read the answer. How long a tool runs is not
-bounded here. A body is at most 4 MiB and 250,000 JSON values, or it is answered
+is read, a request takes one of 64 places per residency, 250 per person and 1,000
+in all, and keeps it until the sandbox has read the answer. A body is at most 4 MiB and 250,000 JSON values, or it is answered
 `413`; 4 MiB of ordinary JSON, such as a list of tools, hold up to 144,000. Its
 characters, as four bytes each when one of them is not ASCII, and 200 bytes more
 for each of its values (the most that one takes beside its text once decoded)
@@ -1450,6 +1449,13 @@ message that says so.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
   with an error that asks for its Streamable HTTP address.
+- **A slow tool may go on while its server reports progress.** A call ends when
+  the server has sent nothing but pings for the request timeout (120 seconds, the
+  setting `mcp_request_timeout_s`), and after 24 minutes in any case. The server
+  is then told to stop, as it is when the agent leaves, and the agent is told that
+  the tool may have run. A server that numbers the events of an answer may close
+  the stream early: the relay asks for the rest, after it has checked the
+  caller's right to the connection again.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
