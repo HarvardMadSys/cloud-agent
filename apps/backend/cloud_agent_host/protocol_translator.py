@@ -21,7 +21,8 @@ upstream request is closed at once.
 Upstream calls use the system trust store, no proxy and no redirect. Of an upstream's error
 the CLI gets the status, when to try again, and whether the model's context is full, but no
 text: it may echo the key. Only what kind of thing happened is logged. A model request is
-never sent twice: the CLI's own retry decides.
+sent once, and the CLI's own retry decides. The one exception is a request that the provider
+refused because its model reads no images: it is sent again without them.
 
 This module runs only in the sandbox, from the zipapp ``compat_helper`` builds, so it
 imports the standard library, ``cloud_agent_shared`` and, of the host, only the
@@ -77,6 +78,7 @@ from cloud_agent_shared.protocol_compat import (
 from cloud_agent_shared.protocol_compat.codex_models import CATALOG
 from cloud_agent_shared.protocol_compat.gate import CompatRejected, prepare
 from cloud_agent_shared.protocol_compat.stream import ClientStream, client_error, client_response
+from cloud_agent_shared.protocol_compat.tool_images import without_images
 from cloud_agent_shared.request_prefix import RECORD_VERSION, measure, record_line
 
 if TYPE_CHECKING:
@@ -489,6 +491,10 @@ class _Once:
             return not before
 
 
+class _ImagesRefused(Exception):
+    """The provider refused a request because its model reads no images."""
+
+
 class _Handler(BaseHTTPRequestHandler):
     """One request from the CLI: authenticate, gate, translate, relay."""
 
@@ -591,6 +597,30 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
     def _relay(self, chat: dict[str, Any], body: dict[str, Any], names: ToolNames | None) -> None:
+        plain = without_images(chat)
+        if plain is None or self.server.reads_no_images:
+            self._ask(plain or chat, body, names)
+            return
+        try:
+            self._ask(chat, body, names, has_images=True)
+        except _ImagesRefused:
+            _log("the model reads no images: asking again without them")
+            # Only an answer proves it: another reason would refuse this request too.
+            if self._ask(plain, body, names):
+                self.server.reads_no_images = True
+
+    def _ask(
+        self,
+        chat: dict[str, Any],
+        body: dict[str, Any],
+        names: ToolNames | None,
+        *,
+        has_images: bool = False,
+    ) -> bool:
+        """Send one request and relay its answer; whether there was a whole one.
+
+        With ``has_images``, a refusal for them raises ``_ImagesRefused`` and is not relayed.
+        """
         binding = self.server.binding
         streaming = bool(chat.get("stream"))
         patience = self.server.patience
@@ -601,7 +631,7 @@ class _Handler(BaseHTTPRequestHandler):
             # 400, at which Codex stops.
             waited = f"{MAX_QUIET_S / 60:.0f} minutes"
             self._error(400, f"The model provider sent no answer for {waited}.")
-            return
+            return False
         exchange = _Exchange(self.server.upstream, self.connection, wait)
         try:
             try:
@@ -618,41 +648,38 @@ class _Handler(BaseHTTPRequestHandler):
             except (OSError, http.client.HTTPException):
                 _log("the provider could not be reached")
                 self._error(502, "The model provider could not be reached.")
-                return
-            self._answer(response, body, names, exchange, streaming=streaming)
+                return False
+            if response.status >= 300:
+                self._refuse(response, body, exchange, has_images=has_images)
+                return False
+            self.server.codex_waits.answered(key)
+            if streaming:
+                return self._relay_stream(response, body, names, exchange)
+            return self._relay_json(response, body, names, exchange)
         finally:
             exchange.close()
             wait.end(answered=False)
 
-    def _answer(
+    def _refuse(
         self,
         response: http.client.HTTPResponse,
         body: dict[str, Any],
-        names: ToolNames | None,
         exchange: _Exchange,
         *,
-        streaming: bool,
-    ) -> None:
-        if response.status >= 300:
-            self._refuse(response, body, exchange)
-            return
-        self.server.codex_waits.answered(_request_key(body))
-        if streaming:
-            self._relay_stream(response, body, names, exchange)
-        else:
-            self._relay_json(response, body, names, exchange)
-
-    def _refuse(
-        self, response: http.client.HTTPResponse, body: dict[str, Any], exchange: _Exchange
+        has_images: bool,
     ) -> None:
         client = self.server.binding.client
         status = response.status
         _log(f"the provider answered HTTP {status}")
-        if status in refusals.STATUSES:
-            full = refusals.full_context(exchange.read_refusal())
+        for_images = has_images and status in refusals.NO_IMAGE_STATUSES
+        if for_images or status in refusals.STATUSES:
+            said = exchange.read_refusal()
+            full = refusals.full_context(said) if status in refusals.STATUSES else None
             if full is not None:
                 self._refuse_full(full, body)
                 return
+            if for_images and refusals.takes_no_images(said):
+                raise _ImagesRefused
         shown = _upstream_status(status)
         message = f"The model provider answered HTTP {status}."
         wait = _seconds_to_wait(response)
@@ -675,7 +702,7 @@ class _Handler(BaseHTTPRequestHandler):
         body: dict[str, Any],
         names: ToolNames | None,
         exchange: _Exchange,
-    ) -> None:
+    ) -> bool:
         binding = self.server.binding
         payloads = _sse_payloads(response, exchange.wait)
         begin = _Once(self._begin_stream)
@@ -691,7 +718,7 @@ class _Handler(BaseHTTPRequestHandler):
             full = refusals.full_context_in(opening[-1]) if opening else None
             if full is not None and begin.prevent():
                 self._refuse_full(full, body)
-                return
+                return False
         begin()
         stream = ClientStream(binding.client, model=binding.model, request_body=body, names=names)
         try:
@@ -709,6 +736,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._write(stream.finish())
         if not stream.succeeded:
             _log("the provider's stream did not finish")
+        return stream.succeeded
 
     def _begin_stream(self) -> None:
         self.close_connection = True
@@ -726,7 +754,7 @@ class _Handler(BaseHTTPRequestHandler):
         body: dict[str, Any],
         names: ToolNames | None,
         exchange: _Exchange,
-    ) -> None:
+    ) -> bool:
         binding = self.server.binding
         try:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
@@ -736,7 +764,7 @@ class _Handler(BaseHTTPRequestHandler):
         full = refusals.full_context_in(chat) if isinstance(chat, dict) else None
         if full is not None:
             self._refuse_full(full, body)
-            return
+            return False
         answer = (
             client_response(
                 binding.client, chat, model=binding.model, request_body=body, names=names
@@ -747,9 +775,10 @@ class _Handler(BaseHTTPRequestHandler):
         if answer is None:
             _log("the provider's answer was unreadable or unfinished")
             self._error(502, "The model provider's answer could not be read.")
-            return
+            return False
         exchange.keep()
         self._send_json(200, answer)
+        return True
 
 
 def shutdown_socket(sock: socket.socket | None) -> None:
@@ -1090,6 +1119,8 @@ class _Server(LoopbackServer):
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
         self.codex_waits = _CodexWaits()
         self.patience = _Patience()
+        #: Set once an answer came after the images were left out. A new process asks again.
+        self.reads_no_images = False
         self._noted: set[str] = set()
 
     def note_left_out(self, kinds: frozenset[str]) -> None:
