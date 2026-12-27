@@ -332,7 +332,10 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def line_settles_turn(
         self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> tuple[bool, bool, bool]:
-        """The prompt's answer ends the turn: an error before it ran, or why it stopped."""
+        """The prompt's answer ends the turn: with why it stopped, or with an error.
+
+        The agent keeps its session after either, unless the error says the session is gone.
+        """
         value = self.read_line(line)
         if value is None:
             return False, False, False
@@ -346,8 +349,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             require(value, "id", str)  # An answer, and every id sent is text.
         if not self._answers_prompt(value, turn):
             return False, False, False
-        if value.get("error") is not None:
-            return True, True, False
+        error = value.get("error")
+        if error is not None:
+            return True, True, not self.runtime.session_lost(_mapping(error))
         return True, self._prompt_failure(value) is not None, True
 
     def unreadable_answer(

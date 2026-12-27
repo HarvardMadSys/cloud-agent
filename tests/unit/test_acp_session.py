@@ -89,6 +89,7 @@ def _session(
     resume: str | None = None,
     rules: str = _RULES,
     secrets: dict[str, str] | None = None,
+    agent: str = "grok",
 ) -> tuple[AcpSession, list[tuple[list[str], dict[str, str]]]]:
     spawned: list[tuple[list[str], dict[str, str]]] = []
 
@@ -103,10 +104,11 @@ def _session(
         state_dir=str(tmp_path),
         spawn_live=spawn_live,
         member_config_dir=_HOME,
+        member_login_dir=_HOME,
         platform_instructions=rules,
         secrets=secrets or {},
     )
-    driver = get_driver("grok")
+    driver = get_driver(agent)
     session = (
         driver.launch_resident_live(context, session_id=resume)
         if resume
@@ -334,6 +336,104 @@ def test_another_refusal_names_its_message_and_nothing_it_carries(tmp_path) -> N
 
     assert not isinstance(refused.value, SubscriptionSignInRequired)
     assert str(refused.value) == "Grok Build refused session/new: Internal error"
+
+
+#: How the pinned binaries answer a prompt whose model request the vendor refused.
+VENDOR_ERRORS = {
+    "grok-forbidden": (
+        "grok",
+        {
+            "code": -32603,
+            "message": "Internal error",
+            "data": {
+                "message": "API error (status 403 Forbidden): x: Your plan lacks grok-4.6",
+                "http_status": 403,
+            },
+        },
+    ),
+    "grok-bad-request": (
+        "grok",
+        {"code": -32602, "message": "Invalid params", "data": "the request is too long"},
+    ),
+    "muse-forbidden": (
+        "muse",
+        {
+            "code": -32603,
+            "message": "API error 403: usage limit reached (x)",
+            "data": {"error": {"kind": "modelError", "message": "API error 403"}},
+        },
+    ),
+    "muse-signed-out": (
+        "muse",
+        {"code": -32000, "message": "log in to Muse before sending a prompt"},
+    ),
+    "antigravity-internal": ("antigravity", {"code": -32603, "message": "internal error"}),
+}
+
+#: How they answer one whose session is gone.
+_LOST_SESSIONS = [
+    (
+        "grok",
+        {
+            "code": -32602,
+            "message": "Invalid params",
+            "data": "unknown session id: session sess-1 is not loaded in this process; "
+            "call session/load or session/resume first",
+        },
+    ),
+    (
+        "grok",
+        {"code": -32603, "message": "Internal error", "data": "session failed to respond"},
+    ),
+    (
+        "muse",
+        {
+            "code": -32020,
+            "message": "session sess-1 not found",
+            "data": {"kind": "sessionNotFound", "retryable": False, "sessionId": "sess-1"},
+        },
+    ),
+    (
+        "muse",
+        {
+            "code": -32603,
+            "message": "Resuming the session needs the session log, which was deleted",
+            "data": {"kind": "internal", "reason": "session_log_lost"},
+        },
+    ),
+    ("antigravity", {"code": -32002, "message": "Session not found: sess-1"}),
+]
+
+
+@pytest.mark.parametrize(("agent", "error"), VENDOR_ERRORS.values(), ids=VENDOR_ERRORS)
+def test_a_refused_model_request_fails_the_turn_and_keeps_the_session(
+    tmp_path, agent, error
+) -> None:
+    process = _AcpProcess(
+        *_opened(),
+        _answer("prompt-3", error=error),
+        _update("agent_message_chunk", content=_text("Hello.")),
+        _answer("prompt-4", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path, agent=agent)
+
+    failed = session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    assert (failed.status, failed.native_turn_settled) == ("failed", True)
+    again = session.start_turn(TurnInput(prompt="try again", model=_MODEL)).wait()
+    assert (again.status, again.final_output) == ("completed", "Hello.")
+
+
+@pytest.mark.parametrize(("agent", "error"), _LOST_SESSIONS)
+def test_an_error_that_says_the_session_is_gone_does_not_settle_the_turn(
+    tmp_path, agent, error
+) -> None:
+    process = _AcpProcess(*_opened(), _answer("prompt-3", error=error))
+    session, _ = _session(process, tmp_path, agent=agent)
+
+    result = session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    assert (result.status, result.native_turn_settled) == ("failed", False)
 
 
 def test_a_sign_in_that_ends_mid_chat_fails_the_turn_with_the_way_back(tmp_path) -> None:

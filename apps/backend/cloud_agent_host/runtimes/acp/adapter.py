@@ -6,7 +6,7 @@ URL and no MCP relay. :mod:`cloud_agent_host.runtimes.acp.session` speaks the pr
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from cloud_agent_shared.runtime_catalog import ANTIGRAVITY, GROK, MUSE
 from cloud_agent_shared.subscriptions import (
@@ -25,6 +25,9 @@ from ..base import (
     RuntimeMCPUnavailableError,
     SubscriptionBaseUrl,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 class AcpRuntime(AgentRuntime):
@@ -108,6 +111,14 @@ class AcpRuntime(AgentRuntime):
         """
         return None
 
+    def session_lost(self, error: Mapping[str, Any]) -> bool:
+        """Whether an error answering a prompt says that the session itself is gone.
+
+        Every other error, such as the vendor refusing the model request, leaves the session
+        with what the failed turn did, and the next prompt goes on from there.
+        """
+        raise NotImplementedError
+
 
 class GrokRuntime(AcpRuntime):
     """Grok Build (``grok agent stdio``).
@@ -123,6 +134,12 @@ class GrokRuntime(AcpRuntime):
     vendor = GROK_SUBSCRIPTION
     home_env = "GROK_HOME"
     extra_env: ClassVar[dict[str, str]] = {"GROK_ASK_USER_QUESTION": "0"}
+    #: How the ``data`` of an error that lost the session begins.
+    _SESSION_LOST = (
+        "unknown session id",
+        "session failed to respond",
+        "failed to dispatch prompt to session",
+    )
 
     def live_argv(self, model: str) -> list[str]:
         """The stdio agent with every tool allowed."""
@@ -131,6 +148,13 @@ class GrokRuntime(AcpRuntime):
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``_meta.rules``, which Grok folds into the session's system prompt."""
         return {"rules": instructions}
+
+    def session_lost(self, error: Mapping[str, Any]) -> bool:
+        """The process holds no such session, or the session's own task has ended (1.0.92).
+
+        Only the error's text says so: a refused model request has the same codes.
+        """
+        return str(error.get("data") or "").startswith(self._SESSION_LOST)
 
 
 class MuseRuntime(AcpRuntime):
@@ -159,6 +183,12 @@ class MuseRuntime(AcpRuntime):
             "--disable-request-user-input",
         ]
 
+    def session_lost(self, error: Mapping[str, Any]) -> bool:
+        """``sessionNotFound``, or the session's log was deleted (1.4.25)."""
+        data = error.get("data")
+        reason = data.get("reason") if isinstance(data, dict) else None
+        return error.get("code") == -32020 or reason == "session_log_lost"
+
 
 class AntigravityRuntime(AcpRuntime):
     """Antigravity (``agy acp``).
@@ -182,3 +212,7 @@ class AntigravityRuntime(AcpRuntime):
     def session_meta(self, instructions: str) -> dict[str, Any] | None:
         """``_meta.antigravity.systemPrompt.append``."""
         return {"antigravity": {"systemPrompt": {"append": instructions}}}
+
+    def session_lost(self, error: Mapping[str, Any]) -> bool:
+        """``Session not found`` (1.5.25)."""
+        return error.get("code") == -32002
