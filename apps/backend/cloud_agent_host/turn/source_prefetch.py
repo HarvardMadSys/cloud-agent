@@ -22,6 +22,12 @@ SOURCE_PREFETCH_JOIN_TIMEOUT_S = 2.0
 _STOP_POLL_S = 0.2
 
 
+def _wait_for(event: threading.Event, stopped: Callable[[], bool]) -> None:
+    while not event.wait(_STOP_POLL_S):
+        if stopped():
+            raise SourcePreparationCancelled("the turn ended while its source was prepared")
+
+
 def _spool() -> BinaryIO:
     # On disk, not in memory; it outlives the thread that writes it.
     return tempfile.TemporaryFile(prefix="cloud-agent-source-", suffix=".tar")
@@ -93,9 +99,12 @@ class SourcePrefetch(abc.ABC):
             self._listed.set()
             self._done.set()
 
-    def lockfiles(self) -> dict[str, str] | None:
-        """The checkout's dependency manifests once Git has listed them; ``None`` if it failed."""
-        self._listed.wait()
+    def lockfiles(self, *, stopped: Callable[[], bool] = lambda: False) -> dict[str, str] | None:
+        """The checkout's dependency manifests once Git has listed them; ``None`` if it failed.
+
+        Raises :class:`SourcePreparationCancelled` as :meth:`import_into` does.
+        """
+        _wait_for(self._listed, stopped)
         return None if self._error is not None else self._lockfiles
 
     def base_sha(self) -> str | None:
@@ -116,9 +125,7 @@ class SourcePrefetch(abc.ABC):
         Raises :class:`SourcePreparationCancelled` once ``stopped`` says nobody needs it any more.
         """
         with operation_profiling.substage(observer, "source_wait"):
-            while not self._done.wait(_STOP_POLL_S):
-                if stopped():
-                    raise SourcePreparationCancelled("the turn ended while its source was prepared")
+            _wait_for(self._done, stopped)
         if self._error is not None:
             raise self._error
         with self._lock:

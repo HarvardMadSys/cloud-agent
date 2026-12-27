@@ -325,7 +325,7 @@ def test_a_marker_that_cannot_be_used_costs_no_turn(tmp_path, caplog):
 
 
 def _source(lockfiles):
-    return SimpleNamespace(lockfiles=lambda: lockfiles)
+    return SimpleNamespace(lockfiles=lambda **_kwargs: lockfiles)
 
 
 def _job(snapshot=None):
@@ -353,6 +353,7 @@ def test_a_new_workspace_starts_from_a_snapshot_only_when_everything_matches(
         replace(_spec(), sandbox_image_digest=image),
         _source(lockfiles),
         new_group=new_group,
+        stopped=lambda: False,
     )
     assert (("use" if chosen is snapshot and chosen else None), outcome) == expected
 

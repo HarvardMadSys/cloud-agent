@@ -50,7 +50,7 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from cloud_agent_host.claimed_job import (
         ClaimedJob,
@@ -281,6 +281,7 @@ def _choose_environment_snapshot(
     source: GitSourcePrefetch | None,
     *,
     new_group: bool,
+    stopped: Callable[[], bool],
 ) -> tuple[EnvironmentSnapshotRef | None, str | None]:
     """Whether a new workspace starts from the snapshot it was handed, and what to report.
 
@@ -302,7 +303,7 @@ def _choose_environment_snapshot(
         return None, "absent"
     if offered.base_image != spec.sandbox_image_digest:
         return None, "image_changed"
-    lockfiles = source.lockfiles()
+    lockfiles = source.lockfiles(stopped=stopped)
     if lockfiles is None:
         return None, None
     if lockfiles != offered.lockfiles:
