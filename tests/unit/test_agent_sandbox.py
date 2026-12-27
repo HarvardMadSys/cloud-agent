@@ -694,6 +694,51 @@ def test_version_stamp_degrades_without_failing_the_heartbeat(monkeypatch, failu
     assert stamp["runtime_versions"] == {}
 
 
+@pytest.mark.parametrize("failure", ["timeout", "refusal"])
+def test_a_failed_image_inspect_is_made_again_after_some_seconds(monkeypatch, failure):
+    clock, inspects, working = [1000.0], [], [False]
+
+    def run(argv, **_kwargs):
+        if argv[1:3] != ["image", "inspect"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        inspects.append(clock[0])
+        if working[0]:
+            return SimpleNamespace(returncode=0, stdout=_inspect_json(), stderr="")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(argv, 30)
+        return SimpleNamespace(returncode=1, stdout="", stderr="daemon is busy")
+
+    monkeypatch.setattr(sandbox_mod.subprocess, "run", run)
+    monkeypatch.setattr(sandbox_mod.time, "monotonic", lambda: clock[0])
+    backend = ContainerBackend(image="img:1")
+
+    assert backend.version_stamp(downloads="skip")["sandbox_image_digest"] == ""
+    working[0] = True
+    # Beats and claims that ask meanwhile do not each wait for Docker.
+    assert backend.image_menu() == {}
+    assert len(inspects) == 1
+    clock[0] += sandbox_mod.IMAGE_INSPECT_RETRY_S
+    assert backend.image_menu()["claude-code"] == ["1.2.3"]
+    stamp = backend.version_stamp(downloads="skip")
+    assert stamp["sandbox_image_digest"] == "registry.example/sandbox@sha256:pinned"
+    clock[0] += 3600
+    backend.version_stamp(downloads="skip")
+    assert len(inspects) == 2
+
+
+def test_a_failed_inspect_does_not_replace_what_another_thread_read(monkeypatch):
+    backend = ContainerBackend(image="img:1")
+    read = {"sandbox_image_digest": "sha256:read"}
+
+    def fail(argv, **_kwargs):
+        backend._version_stamp = read
+        raise subprocess.TimeoutExpired(argv, 30)
+
+    monkeypatch.setattr(sandbox_mod.subprocess, "run", fail)
+
+    assert backend.version_stamp(downloads="skip")["sandbox_image_digest"] == "sha256:read"
+
+
 # ── Downloaded versions: answered at once, read again in the background ──
 
 
