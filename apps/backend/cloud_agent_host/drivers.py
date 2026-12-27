@@ -38,6 +38,7 @@ from cloud_agent_host.runtimes import (
     ERROR,
     LIFECYCLE,
     MESSAGE,
+    RAW,
     ExactBaseUrl,
     NormalizedEvent,
     ReplyPreview,
@@ -372,6 +373,9 @@ class HarnessTurn(Generic[_RuntimeT]):
         self._questions_held = HeldOutput("questions")
         self._questions_closed = False
         self._questions_changed = False
+        #: Held from when a line is read until all its events have gone to whoever reads
+        #: :meth:`lines`.
+        self._line_lock = threading.Lock()
 
     def remember_question(
         self,
@@ -523,12 +527,37 @@ class HarnessTurn(Generic[_RuntimeT]):
         yield from self.opening_events()
         try:
             for line in self.raw_lines():
-                yield from prefixes.events(self.request_prefixes())
-                yield from self.events_for_line(line)
+                with self._line_lock:
+                    yield from prefixes.events(self.request_prefixes())
+                    yield from self.events_for_line(line)
+                    yield from self._events_due()
         except Exception:
-            yield from self.flush_events()
+            with self._line_lock:
+                yield from self.flush_events()
             raise
         yield from prefixes.events(self.request_prefixes())
+
+    def overdue_events(self, caught_up: Callable[[], bool]) -> list[HarnessEvent]:
+        """The updates that a limit on their number held back and whose time has come.
+
+        For the thread that takes the events of :meth:`lines` from the one reading them, while
+        the CLI is silent: its next line may be minutes away. None while a line is being read,
+        or while ``caught_up`` says that an event of an earlier line is still to be taken.
+        """
+        if not self._line_lock.acquire(blocking=False):
+            return []
+        try:
+            return self._events_due() if caught_up() else []
+        finally:
+            self._line_lock.release()
+
+    def _events_due(self) -> list[HarnessEvent]:
+        """The same, unless the turn was stopped or its last line has come."""
+        # The last line closes the turn's questions.
+        return [] if self._cancelled or self._questions_closed else self._held_back_events()
+
+    def _held_back_events(self) -> list[HarnessEvent]:
+        return [HarnessEvent(RAW, piece) for piece in self._runtime.overdue_previews()]
 
     def iter_events(self) -> Iterator[HarnessEvent]:
         """Yield the turn's events between its floor events."""
@@ -907,6 +936,10 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         if ended is not None:
             events = self.deltas.end(ended, events)
         return [*flushed, *events]
+
+    def _held_back_events(self) -> list[HarnessEvent]:
+        previews = [HarnessEvent(RAW, piece) for piece in self.preview.overdue()]
+        return [*super()._held_back_events(), *self.deltas.overdue(), *previews]
 
     def flush_events(self) -> list[HarnessEvent]:
         """Report the deltas still gathered, as a stream that broke must."""
