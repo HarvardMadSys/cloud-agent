@@ -53,13 +53,21 @@ class FinalArchiveWorkerUnavailable(RuntimeError):
 class FinalArchiveWorker:
     """Finish each handed final on a daemon thread of its own, one at a time."""
 
-    def __init__(self, finish: Callable[[StoppedFinal], object]) -> None:
+    def __init__(
+        self,
+        finish: Callable[[StoppedFinal], object],
+        *,
+        on_work: Callable[[], None] = lambda: None,
+    ) -> None:
+        """``on_work`` is called when a stop comes for its turn, and with each final."""
         self._finish = finish
+        self._on_work = on_work
         self._lock = threading.Lock()
         self._changed = threading.Condition(self._lock)
         #: Finals taken and not finished, and until when each stop in its turn holds others back.
         self._unfinished = 0
         self._turns: dict[object, float] = {}
+        self._waiting_turns = 0
         #: Created with the first final; ``None`` in the queue ends the thread.
         #: A dead thread's queue, or one a caller's drain gave back, stays here
         #: for the next thread.
@@ -102,6 +110,22 @@ class FinalArchiveWorker:
         until = time.monotonic() + _TURN_WAIT_S
         held = object()
         with self._changed:
+            self._waiting_turns += 1
+        try:
+            self._on_work()
+            self._take_turn(held, until)
+        finally:
+            with self._changed:
+                self._waiting_turns -= 1
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._turns.pop(held, None)
+                self._changed.notify_all()
+
+    def _take_turn(self, held: object, until: float) -> None:
+        with self._changed:
             while True:
                 now = time.monotonic()
                 free_at = self._free_at_locked(now)
@@ -111,12 +135,11 @@ class FinalArchiveWorker:
                     break
                 self._changed.wait(min(free_at, until) - now)
             self._turns[held] = now + _TURN_HOLD_S
-        try:
-            yield
-        finally:
-            with self._changed:
-                self._turns.pop(held, None)
-                self._changed.notify_all()
+
+    def busy(self) -> bool:
+        """Whether a final is to be uploaded, or a stop that hands one over has or wants its turn."""
+        with self._lock:
+            return self._waiting_turns > 0 or self._free_at_locked(time.monotonic()) is not None
 
     def _free_at_locked(self, now: float) -> float | None:
         """When a turn may be free if nothing changes before, or ``None`` when it is free now."""
@@ -132,6 +155,7 @@ class FinalArchiveWorker:
         :class:`FinalArchiveWorkerUnavailable` leaves ``final`` to the caller.
         With any other error the worker has taken it.
         """
+        self._on_work()
         start_error: Exception | None = None
         left: queue.SimpleQueue[StoppedFinal | None] | None = None
         with self._lock:

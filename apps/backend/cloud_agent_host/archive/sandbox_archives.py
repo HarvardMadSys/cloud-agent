@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import itertools
 import json
 import logging
 import re
@@ -24,6 +25,7 @@ from cloud_agent_host.archive.sandbox_archive_bundle import (
     BoundedDigestWriter,
     spool_sandbox_archive,
 )
+from cloud_agent_host.archive.sandbox_archive_presigned import archive_fault_passes
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveAlreadyExists,
     SandboxArchiveDeadlineExceeded,
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
 
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.archive.sandbox_archive_bundle import ArchivePhase, SpooledSandboxArchive
     from cloud_agent_host.archive.sandbox_archive_runtime import _FinalArchiveMarker
     from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
@@ -77,6 +80,8 @@ DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 20 * GIB
 SCRATCH_DISK_RESERVE_BYTES: Final = GIB
 # The share of an operation's time that building its bundle may take. The upload has the rest.
 ARCHIVE_BUILD_TIME_SHARE: Final = 2 / 3
+#: How long after a checkpoint's first upload failed another one may still begin.
+CHECKPOINT_UPLOAD_RETRY_WINDOW_S: Final = 60.0
 INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
 # A new chat's first prompt waits for this archive: level 1 is about 2.4 times as fast as 6 for
 # 10-14% more bytes. The marker names its bundle's exact bytes, so a probe's rebuild must use the
@@ -124,6 +129,10 @@ class ArchiveBuildTooSlow(SandboxError):
 
     The next build may be faster, but nothing says that one ever is.
     """
+
+
+class CaptureSlotTimeout(SandboxError):
+    """The host's other captures took all the time this one had."""
 
 
 class ArchiveNoSpace(SandboxError):
@@ -420,13 +429,18 @@ class SandboxArchiveService:
 
     @contextmanager
     def _capture(
-        self, phase: str | None, *, urgent: bool = False, spool_bytes: int | None = None
+        self,
+        phase: str | None,
+        *,
+        urgent: bool = False,
+        spool_bytes: int | None = None,
+        retry: RunningRetry | None = None,
     ) -> Iterator[_Capture]:
         """Admit one operation, hold a capture slot while it runs, then count it.
 
         Restores and loads pass no phase and are not counted. ``urgent`` is an operation someone is
         waiting on: it goes ahead of background work. ``spool_bytes`` is the most it can spool,
-        by default a capture's worst case.
+        by default a capture's worst case. A ``retry`` that gives way does not count as failed.
         """
         if spool_bytes is None:
             # Its input, up to ``raw_ratio`` times the object limit, and its output, up to it.
@@ -440,12 +454,17 @@ class SandboxArchiveService:
                 operation.deadline,
                 urgent=urgent,
                 spool_bytes=spool_bytes,
+                retry=retry,
             )
             if phase == "final":
                 # Its container is stopped and its chat waits, so what ran before it, such as a
                 # checkpoint, takes nothing from its own time.
                 operation.deadline = self._new_deadline()
             yield operation
+        except BaseException:
+            if retry is not None and (retry.abandoned or operation.slot is None):
+                operation.outcome = None
+            raise
         finally:
             if operation.slot is not None:
                 self._capture_slots.release(operation.slot)
@@ -866,13 +885,15 @@ class SandboxArchiveService:
         members: Iterable[SharedMemberManifest | SandboxCheckpointMember],
         *,
         start_seq: int | None = None,
+        retry: RunningRetry | None = None,
     ) -> SandboxCheckpointReceipt:
         """Upload a restorable checkpoint of an exact cleanly stopped container.
 
-        ``start_seq`` labels the run the stop ended.
+        ``start_seq`` labels the run the stop ended. A ``retry`` ends early, with some error, once
+        it is told to stop.
         """
         capture = self._require_checkpoints()
-        with self._capture("checkpoint") as operation:
+        with self._capture("checkpoint", retry=retry) as operation:
             exact = self._exact_inspection(
                 spec,
                 expected_container_id=inspection.container_id,
@@ -883,13 +904,47 @@ class SandboxArchiveService:
                 spec,
                 exact,
                 members,
-                upload=self._uploader.upload_checkpoint,
+                upload=partial(self._store_checkpoint, retry=retry),
                 max_bytes=self._policy.max_archive_bytes,
                 deadline=operation.deadline,
                 start_seq=start_seq,
+                retry=retry,
             )
             operation.outcome = True
             return receipt
+
+    def _store_checkpoint(
+        self,
+        *,
+        body: BinaryIO,
+        deadline: float,
+        retry: RunningRetry | None = None,
+        **checkpoint: Any,
+    ) -> SandboxArchiveReceipt:
+        """Upload one checkpoint, and again after a fault that may pass.
+
+        The host's other captures wait for this one, so no further upload begins later than
+        ``CHECKPOINT_UPLOAD_RETRY_WINDOW_S`` after the first one failed.
+        """
+        uploader = self._uploader if retry is None else self._uploader.giving_way(retry)
+        retries_end: float | None = None
+        for attempt in itertools.count(1):
+            body.seek(0)
+            try:
+                return uploader.upload_checkpoint(body=body, deadline=deadline, **checkpoint)
+            except Exception as exc:
+                now = self._clock()
+                if retries_end is None:
+                    retries_end = min(deadline, now + CHECKPOINT_UPLOAD_RETRY_WINDOW_S)
+                delay = self._retry_delay_s * attempt
+                if (
+                    attempt >= self._max_upload_attempts
+                    or now + delay >= retries_end
+                    or not archive_fault_passes(exc)
+                ):
+                    raise
+            (self._sleep if retry is None else retry.wait)(delay)
+        raise AssertionError("unreachable checkpoint upload retry state")
 
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load the image a moved group is recreated from, under the capture budget.
@@ -979,17 +1034,21 @@ class SandboxArchiveService:
         self._remaining(deadline)
 
     def _acquire_capture_slot(
-        self, deadline: float, *, urgent: bool, spool_bytes: int
+        self, deadline: float, *, urgent: bool, spool_bytes: int, retry: RunningRetry | None
     ) -> CaptureWaiter:
-        """Backpressure before Docker copy, then fence a concurrent close."""
+        """Backpressure before Docker copy, then fence a concurrent close.
+
+        A ``retry`` takes only a free slot, and leaves it to any other capture that comes.
+        """
         self._require_accepting()
         slot = self._capture_slots.acquire(
-            timeout=self._remaining(deadline),
+            timeout=self._remaining(deadline) if retry is None else 0,
             urgent=urgent,
             spool_bytes=spool_bytes,
+            gives_way=None if retry is None else retry.abandon,
         )
         if slot is None:
-            raise SandboxError("sandbox archive operation timed out waiting for capture capacity")
+            raise CaptureSlotTimeout("sandbox archive timed out waiting for capture capacity")
         try:
             self._check_deadline(deadline)
             self._require_accepting()

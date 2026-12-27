@@ -143,12 +143,13 @@ class SandboxCheckpointStore:
                 members=checkpoint_members(members),
                 recoveries=recoveries,
             )
-            self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            atomic_replace_bytes(
-                self._owed_path(spec.sandbox_id),
-                owed.model_dump_json().encode(),
-                directory_sync="strict",
-            )
+            with self._lock:
+                self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                atomic_replace_bytes(
+                    self._owed_path(spec.sandbox_id),
+                    owed.model_dump_json().encode(),
+                    directory_sync="strict",
+                )
         except (OSError, ValueError) as exc:
             logger.warning(
                 "sandbox checkpoint could not be recorded as owed",
@@ -184,7 +185,35 @@ class SandboxCheckpointStore:
             return None
         return owed
 
+    def not_begun(self, begun: OwedCheckpoint, before: OwedCheckpoint) -> None:
+        """Put back the record a retry changed when it began, unless the debt has changed since."""
+        with self._lock:
+            if self._records(begun):
+                with contextlib.suppress(OSError):
+                    atomic_replace_bytes(
+                        self._owed_path(begun.sandbox_id),
+                        before.model_dump_json().encode(),
+                        directory_sync="strict",
+                    )
+
+    def settle_begun(self, begun: OwedCheckpoint) -> bool:
+        """As :meth:`settle`, for a retry: a later stop's debt stays. Whether it was the retry's."""
+        with self._lock:
+            if not self._records(begun):
+                return False
+            with contextlib.suppress(OSError):
+                self._owed_path(begun.sandbox_id).unlink()
+            return True
+
+    def _records(self, owed: OwedCheckpoint) -> bool:
+        """Whether the sandbox's record is exactly ``owed``; the caller holds the lock."""
+        try:
+            raw = self._owed_path(owed.sandbox_id).read_bytes()
+            return OwedCheckpoint.model_validate_json(raw) == owed
+        except (OSError, ValueError):
+            return False
+
     def settle(self, sandbox_id: str) -> None:
         """Forget what a sandbox owes: it was stored, it failed, or its container is gone."""
-        with contextlib.suppress(OSError):
+        with self._lock, contextlib.suppress(OSError):
             self._owed_path(sandbox_id).unlink()

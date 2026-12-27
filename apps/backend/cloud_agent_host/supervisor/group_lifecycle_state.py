@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     import threading
     from collections.abc import Callable
 
+    from cloud_agent_host.archive.running_retry import RunningRetry
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedMemberManifest,
         _LifecycleCheck,
@@ -172,6 +173,9 @@ class GroupLifecycleState:
     stop: Hold | None = None
     exclusive: Hold | None = None
     check: _LifecycleCheck | None = field(default=None, repr=False)
+    #: A retry of the last stop's checkpoint that runs now. It refuses no operation: a start
+    #: abandons it and goes on.
+    checkpoint_retry: RunningRetry | None = field(default=None, repr=False)
     #: A failed initial archive could not rule out its durable preparation marker, and the
     #: container is not yet stopped. Only an accepted STOPPED inspection releases it.
     initial_preservation: bool = False
@@ -298,6 +302,7 @@ class GroupLifecycleState:
         """Mark a start in progress; the caller waited out ``START_WAIT`` and admitted ``START``."""
         self._expect(self.start is None, "a start began while another was in progress")
         self._expect(self.stop is None, "a start began while the group was stopping")
+        self.abandon_checkpoint_retry_locked()
         hold = Hold(START)
         self.start = hold
         return hold
@@ -309,6 +314,29 @@ class GroupLifecycleState:
         if outcome is not StartOutcome.REFUSED:
             self.last_start_failed = outcome is StartOutcome.FAILED
         self.start = None
+        self.condition.notify_all()
+
+    @_transition
+    def begin_checkpoint_retry_locked(self, retry: RunningRetry) -> None:
+        """Name the ``retry`` that takes the last stop's checkpoint while nothing uses the group."""
+        self._expect(self.checkpoint_retry is None, "a checkpoint retry began during another")
+        self._expect(
+            not self._holding_any() and self.exclusive is None,
+            "a checkpoint retry began during a lifecycle operation",
+        )
+        self.checkpoint_retry = retry
+
+    @_transition
+    def abandon_checkpoint_retry_locked(self) -> None:
+        """Tell a running checkpoint retry to stop; the caller need not wait for it."""
+        if self.checkpoint_retry is not None:
+            self.checkpoint_retry.abandon()
+
+    @_transition
+    def end_checkpoint_retry_locked(self, retry: RunningRetry) -> None:
+        """Record that ``retry`` has ended, whether it stored the checkpoint or not."""
+        self._expect(self.checkpoint_retry is retry, "a checkpoint retry ended that did not run")
+        self.checkpoint_retry = None
         self.condition.notify_all()
 
     @_transition
