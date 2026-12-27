@@ -239,6 +239,7 @@ def _host(
         popen=image_docker.popen,
     )
     manager = cast("ChatSandboxManager", docker)
+    now = [1_000.0]
 
     def service(config: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
@@ -252,10 +253,13 @@ def _host(
         )
 
     controller = SandboxArchiveController(
-        manager, namespace=_NAMESPACE, service_factory=service, checkpoint_capture=capture
+        manager,
+        namespace=_NAMESPACE,
+        service_factory=service,
+        checkpoint_capture=capture,
+        clock=lambda: now[0],
     )
     controller.start()
-    now = [1_000.0]
     supervisor = SharedChatSessionSupervisor(
         manager,
         transport_factory=transport_factory,

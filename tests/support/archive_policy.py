@@ -76,6 +76,9 @@ class _Hooks:
     def owes_checkpoint(self, spec, inspection) -> bool:
         return False
 
+    def checkpoint_due(self, sandbox_id, container_id) -> bool:
+        return False
+
     def finals_waiting_for_space(self, container_ids) -> frozenset[str]:
         return frozenset()
 

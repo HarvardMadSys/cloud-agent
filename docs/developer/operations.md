@@ -2821,6 +2821,13 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- An upload that S3 or the control plane did not answer, or could not serve just
+  then, is tried up to three times, the last of them begun within a minute of the
+  first failure. If the fault lasts, or the disk is too full, the checkpoint is
+  taken again 60 seconds later and once more 5 minutes after that
+  (`sandbox_checkpoint_delayed`). The chat can be used meanwhile; once it is, its
+  next stop takes the checkpoint instead. Any other failure, such as a refused
+  permission, is not tried again.
 - A sandbox gets no checkpoint when what it holds besides its image, every file
   at its full length, is more than four times the maximum archive size (8 GiB by
   default), or when storing it would leave less than 1 GiB of the disk free. The
@@ -2831,7 +2838,8 @@ permissions, and each object is written once.
 - A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
-  gives up after two more managers were killed during it. One killed in the
+  gives up once two more tries did not store it, those after a passing fault
+  included. One killed in the
   instant before it writes the record leaves a stop whose checkpoint covers
   nothing.
 - It takes such checkpoints in the background, one at a time, together with the

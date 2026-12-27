@@ -77,6 +77,10 @@ class GroupArchivePolicy(Protocol):
         """Whether an earlier manager ended before it took this container's checkpoint."""
         ...
 
+    def checkpoint_due(self, sandbox_id: str, container_id: str) -> bool:
+        """Whether a stopped container's checkpoint, which a passing fault delayed, is due now."""
+        ...
+
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
         """Which of the host's containers a reconciliation leaves alone until the disk has room.
 
@@ -154,6 +158,10 @@ class ControllerArchivePolicy:
     def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """Read the controller's record of what is still owed."""
         return self.controller.owes_checkpoint(spec, inspection)
+
+    def checkpoint_due(self, sandbox_id: str, container_id: str) -> bool:
+        """Read it from the checkpoints the controller tries again."""
+        return self.controller.checkpoint_due(sandbox_id, container_id)
 
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
         """Read, and give the next turn to one of, the finals the controller found no room for."""

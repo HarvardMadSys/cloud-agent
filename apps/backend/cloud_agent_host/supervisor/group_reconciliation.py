@@ -161,17 +161,7 @@ class GroupReconciler:
                     continue
                 discovered = group is None
                 if group is None:
-                    group = _Group(
-                        spec=spec,
-                        inspection=inspection,
-                        life=self._state.new_lifecycle(
-                            sealed_seq=self._archive.checkpoint_seq(spec, inspection)
-                        ),
-                    )
-                    origin = _Member(thread_id=spec.thread_id, resident_slot_id=0)
-                    group.members[origin.thread_id] = origin
-                    self._state.groups[spec.sandbox_id] = group
-                    self._state.members[origin.thread_id] = group
+                    group = self._adopt_locked(spec, inspection)
                 else:
                     try:
                         if group.spec != spec:
@@ -190,13 +180,17 @@ class GroupReconciler:
                         )
                         found.extend(self._state.descriptors(group))
                         continue
+                checkpoint_due = not discovered and self._checkpoint_due(spec, inspection)
                 read_marker = (
                     discovered
                     or group.life.orphan_marker_unreadable
                     or (
                         not inspection.running
                         and inspection.status is not ChatSandboxStatus.CREATED
-                        and self._manager.network.network_for(spec) in inspection.networks
+                        and (
+                            checkpoint_due
+                            or self._manager.network.network_for(spec) in inspection.networks
+                        )
                         and group.lifecycle.is_quiescent()
                         and not group.life.final_archive_blocked
                         and group.life.orphan is None
@@ -221,6 +215,7 @@ class GroupReconciler:
                 # Startup reconciles before the manager serves anything, and an owed archive or
                 # checkpoint takes as long as the container is large.
                 background=background_recovery
+                or checkpoint_due
                 or (
                     discovered
                     and (
@@ -241,6 +236,27 @@ class GroupReconciler:
         self._note_unreadable(listed)
         self._manager.network.prune_orphan_networks(specs, listed)
         return found
+
+    def _adopt_locked(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> _Group:
+        """Hold a listed container this manager did not know as a group with its first chat."""
+        group = _Group(
+            spec=spec,
+            inspection=inspection,
+            life=self._state.new_lifecycle(
+                sealed_seq=self._archive.checkpoint_seq(spec, inspection)
+            ),
+        )
+        origin = _Member(thread_id=spec.thread_id, resident_slot_id=0)
+        group.members[origin.thread_id] = origin
+        self._state.groups[spec.sandbox_id] = group
+        self._state.members[origin.thread_id] = group
+        return group
+
+    def _checkpoint_due(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """Whether a completed stop's checkpoint, which a fault delayed, is to be begun again."""
+        return not inspection.running and self._archive.checkpoint_due(
+            spec.sandbox_id, inspection.container_id
+        )
 
     def _note_unreadable(self, listed: SandboxListing) -> None:
         """Keep what a listing could not read, once each container it could read is a group.
@@ -403,7 +419,7 @@ class GroupReconciler:
         elif (
             not inspection.running
             and inspection.status is not ChatSandboxStatus.CREATED
-            and bridge in inspection.networks
+            and (bridge in inspection.networks or self._checkpoint_due(spec, inspection))
             and group.lifecycle.is_quiescent(allow_lifecycle_check=True)
         ):
             return self._plan_stopped_with_bridge_locked(check, inspection, marker, bridge)

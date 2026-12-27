@@ -6302,6 +6302,19 @@ msgstr "检查点从不会让停止失败：它在最终归档之后、同一时
 
 #: ../developer/operations.md:2824
 msgid ""
+"An upload that S3 or the control plane did not answer, or could not serve "
+"just then, is tried up to three times, the last of them begun within a "
+"minute of the first failure. If the fault lasts, or the disk is too full, "
+"the checkpoint is taken again 60 seconds later and once more 5 minutes "
+"after that (`sandbox_checkpoint_delayed`). The chat can be used meanwhile; "
+"once it is, its next stop takes the checkpoint instead. Any other failure, "
+"such as a refused permission, is not tried again."
+msgstr ""
+"如果 S3 或控制面没有响应某次上传，或当时无法处理，最多上传三次，最后一次在首次失败后的一分钟内开始。如果故障持续，或磁盘空间不足，60 "
+"秒后会重新创建检查点，仍未成功则再过 5 分钟再试一次（`sandbox_checkpoint_delayed`）。在此期间对话可以照常使用；一旦使用，检查点就改由它的下一次停止来创建。其他失败（例如权限被拒绝）不会重试。"
+
+#: ../developer/operations.md:2824
+msgid ""
 "A sandbox gets no checkpoint when what it holds besides its image, every "
 "file at its full length, is more than four times the maximum archive size"
 " (8 GiB by default), or when storing it would leave less than 1 GiB of "
@@ -6320,13 +6333,13 @@ msgid ""
 "A Sandbox Manager that ends or is killed before it has taken the "
 "checkpoint of a clean stop leaves a record of it. The next one takes it "
 "(`sandbox_checkpoint_resumed`), unless the container has started again, "
-"and gives up after two more managers were killed during it. One killed in"
-" the instant before it writes the record leaves a stop whose checkpoint "
-"covers nothing."
+"and gives up once two more tries did not store it, those after a passing "
+"fault included. One killed in the instant before it writes the record "
+"leaves a stop whose checkpoint covers nothing."
 msgstr ""
 "Sandbox Manager 如果在保存某次干净停止的检查点之前结束或被强制终止，会留下一条记录。下一个 Sandbox Manager "
-"会补存这个检查点（`sandbox_checkpoint_resumed`），除非容器已经再次启动；如果又有两个 Sandbox Manager "
-"在补存期间被强制终止，就不再尝试。如果 Sandbox Manager 恰好在写入这条记录之前的瞬间被强制终止，这次停止的检查点就不覆盖任何内容。"
+"会补存这个检查点（`sandbox_checkpoint_resumed`），除非容器已经再次启动；如果再试两次仍未保存（包括暂时性故障之后的重试），"
+"就不再尝试。如果 Sandbox Manager 恰好在写入这条记录之前的瞬间被强制终止，这次停止的检查点就不覆盖任何内容。"
 
 #: ../developer/operations.md:2837
 msgid ""

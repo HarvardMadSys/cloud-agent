@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import itertools
 import json
 import logging
 import re
@@ -24,6 +25,7 @@ from cloud_agent_host.archive.sandbox_archive_bundle import (
     BoundedDigestWriter,
     spool_sandbox_archive,
 )
+from cloud_agent_host.archive.sandbox_archive_presigned import archive_fault_passes
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveAlreadyExists,
     SandboxArchiveDeadlineExceeded,
@@ -77,6 +79,8 @@ DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 20 * GIB
 SCRATCH_DISK_RESERVE_BYTES: Final = GIB
 # The share of an operation's time that building its bundle may take. The upload has the rest.
 ARCHIVE_BUILD_TIME_SHARE: Final = 2 / 3
+#: How long after a checkpoint's first upload failed another one may still begin.
+CHECKPOINT_UPLOAD_RETRY_WINDOW_S: Final = 60.0
 INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
 # A new chat's first prompt waits for this archive: level 1 is about 2.4 times as fast as 6 for
 # 10-14% more bytes. The marker names its bundle's exact bytes, so a probe's rebuild must use the
@@ -124,6 +128,10 @@ class ArchiveBuildTooSlow(SandboxError):
 
     The next build may be faster, but nothing says that one ever is.
     """
+
+
+class CaptureSlotTimeout(SandboxError):
+    """The host's other captures took all the time this one had."""
 
 
 class ArchiveNoSpace(SandboxError):
@@ -879,13 +887,40 @@ class SandboxArchiveService:
                 spec,
                 exact,
                 members,
-                upload=self._uploader.upload_checkpoint,
+                upload=self._store_checkpoint,
                 max_bytes=self._policy.max_archive_bytes,
                 deadline=operation.deadline,
                 start_seq=start_seq,
             )
             operation.outcome = True
             return receipt
+
+    def _store_checkpoint(
+        self, *, body: BinaryIO, deadline: float, **checkpoint: Any
+    ) -> SandboxArchiveReceipt:
+        """Upload one checkpoint, and again after a fault that may pass.
+
+        The host's other captures wait for this one, so no further upload begins later than
+        ``CHECKPOINT_UPLOAD_RETRY_WINDOW_S`` after the first one failed.
+        """
+        retries_end: float | None = None
+        for attempt in itertools.count(1):
+            body.seek(0)
+            try:
+                return self._uploader.upload_checkpoint(body=body, deadline=deadline, **checkpoint)
+            except Exception as exc:
+                now = self._clock()
+                if retries_end is None:
+                    retries_end = min(deadline, now + CHECKPOINT_UPLOAD_RETRY_WINDOW_S)
+                delay = self._retry_delay_s * attempt
+                if (
+                    attempt >= self._max_upload_attempts
+                    or now + delay >= retries_end
+                    or not archive_fault_passes(exc)
+                ):
+                    raise
+            self._sleep(delay)
+        raise AssertionError("unreachable checkpoint upload retry state")
 
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load the image a moved group is recreated from, under the capture budget.
@@ -985,7 +1020,7 @@ class SandboxArchiveService:
             spool_bytes=spool_bytes,
         )
         if slot is None:
-            raise SandboxError("sandbox archive operation timed out waiting for capture capacity")
+            raise CaptureSlotTimeout("sandbox archive timed out waiting for capture capacity")
         try:
             self._check_deadline(deadline)
             self._require_accepting()

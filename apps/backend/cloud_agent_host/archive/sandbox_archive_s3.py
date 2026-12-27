@@ -856,11 +856,21 @@ class SandboxArchiveS3Uploader:
         digest: str,
         deadline: float | None,
     ) -> None:
-        """Turn a 412 into idempotent success only for a byte-identical object."""
-        if phase not in IMMUTABLE_PHASES or not _is_precondition_failure(exc):
+        """Turn a refusal of an earlier write's repeat into success, for a byte-identical object.
+
+        Either S3 found the object (412), or it no longer has the upload that a completion names.
+        That upload may have become the object, when S3's answer to an earlier completion was lost.
+        """
+        unknown_upload = _is_unknown_upload(exc)
+        if phase not in IMMUTABLE_PHASES or not (unknown_upload or _is_precondition_failure(exc)):
             return
         self._check_deadline(deadline)
-        existing = self._get_client().head_object(**self._object_arguments(key))
+        try:
+            existing = self._get_client().head_object(**self._object_arguments(key))
+        except Exception as missing:
+            if unknown_upload and _is_not_found(missing):
+                return
+            raise
         self._check_deadline(deadline)
         if not self._matching_initial_head(existing, size=size, digest=digest, phase=phase):
             raise SandboxArchiveUploadError(
@@ -977,6 +987,10 @@ def lifecycle_object_key(
 
 def _is_precondition_failure(exc: Exception) -> bool:
     return "PreconditionFailed" in _refusal(exc) or 412 in _refusal(exc)
+
+
+def _is_unknown_upload(exc: Exception) -> bool:
+    return "NoSuchUpload" in _refusal(exc)
 
 
 def is_sandbox_archive_conditional_conflict(exc: Exception) -> bool:

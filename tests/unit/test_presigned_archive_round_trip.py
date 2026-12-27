@@ -40,6 +40,7 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     ArchiveSigningError,
     PresignedS3ArchiveClient,
     S3ArchiveError,
+    archive_fault_passes,
 )
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     S3_CONNECT_TIMEOUT_S,
@@ -52,6 +53,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     archive_destination,
 )
 from cloud_agent_shared.environment_snapshots import owner_hash
+from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import MIB, MIN_MULTIPART_PART_BYTES
 
 if TYPE_CHECKING:
@@ -189,6 +191,60 @@ def test_a_large_archive_goes_in_parts_signed_a_window_at_a_time(
         ["complete_multipart_upload", "upload_part"],
         ["upload_part", "upload_part"],
     ]
+
+
+@pytest.mark.parametrize("stored", ["this checkpoint", "another object", "nothing"])
+def test_a_checkpoint_whose_completion_went_unanswered_is_compared_with_the_object(
+    archive: Archive, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    """S3 no longer has the upload the repeated completion names; the object tells what became."""
+    body = bytes(range(256)) * (MIN_MULTIPART_PART_BYTES // 256 + 1)
+    key = checkpoint_object_key(sandbox_id=SANDBOX, generation=1, checkpoint_id=SNAPSHOT_ID)
+    handle = archive.s3.handle
+    unanswered: list[str] = []
+
+    def lose_the_answer(request: httpx.Request) -> httpx.Response:
+        if request.method != "POST" or b"uploadId" not in request.url.query or unanswered:
+            return handle(request)
+        unanswered.append(key)
+        if stored == "nothing":
+            archive.s3.uploads.clear()
+        else:
+            handle(request)
+            if stored == "another object":
+                archive.s3.versions[key][-1].metadata["archive-sha256"] = "0" * 64
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    monkeypatch.setattr(archive.s3, "handle", lose_the_answer)
+
+    def upload() -> SandboxArchiveReceipt:
+        return archive.uploader.upload_checkpoint(
+            sandbox_id=SANDBOX,
+            generation=1,
+            checkpoint_id=SNAPSHOT_ID,
+            body=io.BytesIO(body),
+            size=len(body),
+            sha256=hashlib.sha256(body).hexdigest(),
+            deadline=None,
+        )
+
+    if stored == "this checkpoint":
+        receipt = upload()
+        (version,) = archive.s3.versions[key]
+        assert (receipt.key, receipt.size, receipt.version_id) == (
+            key,
+            len(body),
+            version.version_id,
+        )
+    elif stored == "another object":
+        with pytest.raises(SandboxArchiveUploadError, match="does not match"):
+            upload()
+    else:
+        with pytest.raises(S3ArchiveError) as refused:
+            upload()
+        assert refused.value.code == "NoSuchUpload"
+        assert archive_fault_passes(refused.value)
+    assert unanswered == [key]
 
 
 def test_a_checkpoint_is_read_back_from_its_own_version_in_ranges(

@@ -76,6 +76,9 @@ _RETRY_STATUSES: Final = frozenset({500, 502, 503, 504})
 _RETRY_CODES: Final = frozenset(
     {"InternalError", "RequestTimeout", "ServiceUnavailable", "SlowDown"}
 )
+#: The control plane's refusals that name no fault of the request.
+_PASSING_REFUSALS: Final = frozenset({HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS})
+_PASSING_S3_CODES: Final = frozenset({"ConditionalRequestConflict", "NoSuchUpload"})
 _S3_NAMESPACE: Final = "http://s3.amazonaws.com/doc/2006-03-01/"
 
 #: The HTTP method each call is signed for.
@@ -186,6 +189,24 @@ class S3ArchiveUnreachable(RuntimeError):
 
     It names no URL: a signed URL in a log could be used until it expires.
     """
+
+
+def archive_fault_passes(error: Exception) -> bool:
+    """Whether a new upload may well succeed soon after one that failed with ``error``.
+
+    The control plane or S3 did not answer, or said that it could not just then; or S3 no longer has
+    the multipart upload, which a new one replaces, or still ends an earlier write of the same
+    object. Any other refusal is not such a fault.
+    """
+    if isinstance(error, ArchiveSigningError):
+        return (
+            error.status is None
+            or error.status >= HTTPStatus.INTERNAL_SERVER_ERROR
+            or error.status in _PASSING_REFUSALS
+        )
+    if isinstance(error, S3ArchiveError):
+        return error.retryable or error.code in _PASSING_S3_CODES
+    return isinstance(error, S3ArchiveUnreachable)
 
 
 @dataclass(frozen=True)
