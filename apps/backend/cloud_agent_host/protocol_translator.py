@@ -18,9 +18,10 @@ interface, so the address alone protects nothing. It exits with the CLI, so no l
 holding the key outlives the member's process, and when the CLI closes a request the
 upstream request is closed at once.
 
-Upstream calls use the system trust store, no proxy and no redirect. Nothing the upstream
-sends in an error is passed on, and only what kind of thing happened is logged. A model
-request is never sent twice: the CLI's own retry decides.
+Upstream calls use the system trust store, no proxy and no redirect. Of an upstream's error
+the CLI gets the status, when to try again, and whether the model's context is full, but no
+text: it may echo the key. Only what kind of thing happened is logged. A model request is
+never sent twice: the CLI's own retry decides.
 
 This module runs only in the sandbox, from the zipapp ``compat_helper`` builds, so it
 imports the standard library, ``cloud_agent_shared`` and, of the host, only the
@@ -35,6 +36,7 @@ import ctypes
 import hmac
 import http.client
 import json
+import math
 import os
 import queue
 import select
@@ -45,7 +47,9 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import chain
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlsplit
 
@@ -65,6 +69,7 @@ from cloud_agent_shared.protocol_compat import (
     PASSTHROUGH,
     RESPONSES,
     TOKEN_PLACEHOLDER,
+    refusals,
     upstream_port,
     upstream_scheme,
 )
@@ -95,6 +100,19 @@ SEND_PIECE_BYTES = 64 * 1024
 EARLY_ANSWER_TIMEOUT_S = 1.0
 #: Silence allowed mid-answer (a long thinking pause).
 IDLE_TIMEOUT_S = 900.0
+#: How long the text of a refusal may take, and how much of it is read.
+REFUSAL_TIMEOUT_S = 5.0
+MAX_REFUSAL_BYTES = 64 * 1024
+#: How long Codex is told to wait in all, from the first 429 on. It waits without a word,
+#: tries five more times, and fails a 429 without ``Retry-After`` at once. Claude Code tells
+#: the chat of each wait and takes no more than 60 seconds for one.
+MAX_CODEX_WAIT_S = 60.0
+#: Codex tries again at once when its wait is over; a 429 later than this is another matter.
+CODEX_RETRY_GRACE_S = 15.0
+#: How long, and over how many payloads, a stream that says nothing yet is held back.
+OPENING_S = 10.0
+MAX_OPENING_PAYLOADS = 256
+_STREAM_ERRORS = (OSError, http.client.HTTPException, ValueError)
 MAX_IDLE_CONNECTIONS = 4
 #: Under the five seconds uvicorn (the model relay, and many self-hosted Chat servers)
 #: keeps an idle connection: a request sent as the server closes it is lost.
@@ -289,6 +307,108 @@ def _upstream_status(status: int) -> int:
     return 502 if 300 <= status < 400 else status
 
 
+def _says_nothing(payload: dict[str, Any] | None) -> bool:
+    """Whether a payload is a comment or a chunk without a piece of the answer."""
+    if payload is None:
+        return True
+    choices = payload.get("choices")
+    if payload.get("error") is not None or not isinstance(choices, list):
+        return False
+    for choice in choices:
+        delta = choice.get("delta") if isinstance(choice, dict) else None
+        if not isinstance(delta, dict) or choice.get("finish_reason") is not None:
+            return False
+        if any(value for name, value in delta.items() if name != "role"):
+            return False
+    return True
+
+
+def _opening(payloads: Iterator[dict[str, Any] | None]) -> list[dict[str, Any] | None]:
+    """The payloads up to the first that says something, which is where an error can be.
+
+    OpenRouter and DeepSeek send comments first. A provider that goes on with them is not
+    waited for: the CLI must hear of it.
+    """
+    started = time.monotonic()
+    opening: list[dict[str, Any] | None] = []
+    with contextlib.suppress(*_STREAM_ERRORS):
+        for payload in payloads:
+            opening.append(payload)
+            if (
+                not _says_nothing(payload)
+                or len(opening) >= MAX_OPENING_PAYLOADS
+                or time.monotonic() - started > OPENING_S
+            ):
+                break
+    return opening
+
+
+def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
+    """When the provider says to try again: ``Retry-After`` in both its forms, or in ms.
+
+    At least a second, since Codex tries again at once at zero until its tries are used up.
+    """
+    after = (response.getheader("retry-after") or "").strip()
+    try:
+        if after[:1].isalpha():
+            seconds = parsedate_to_datetime(after).timestamp() - time.time()
+        elif after:
+            seconds = float(after)
+        else:
+            seconds = float(response.getheader("retry-after-ms") or "nan") / 1000
+        return max(1, math.ceil(seconds))
+    except (ValueError, OverflowError):
+        return None
+
+
+class _CodexWaits:
+    """How long the refusals of one run may keep Codex waiting. Thread-safe."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._ends = 0.0
+        self._run_until = 0.0
+
+    def allows(self, seconds: int) -> bool:
+        """Whether Codex may be told to wait ``seconds`` more."""
+        now = time.monotonic()
+        with self._lock:
+            if now > self._run_until:
+                self._ends = now + MAX_CODEX_WAIT_S
+            if now + seconds > self._ends:
+                # Codex fails the turn now, so the next refusal starts another run.
+                self._run_until = 0.0
+                return False
+            self._run_until = max(self._run_until, now + seconds + CODEX_RETRY_GRACE_S)
+            return True
+
+    def answered(self) -> None:
+        """The provider took a request: the run is over."""
+        with self._lock:
+            self._run_until = 0.0
+
+
+class _Once:
+    """An action for whichever of two threads comes first."""
+
+    def __init__(self, action: Callable[[], None]) -> None:
+        self._action = action
+        self._lock = threading.Lock()
+        self._done = False
+
+    def __call__(self) -> None:
+        with self._lock:
+            if not self._done:
+                self._done = True
+                self._action()
+
+    def prevent(self) -> bool:
+        """Keep the action from happening; whether it had not happened yet."""
+        with self._lock:
+            before, self._done = self._done, True
+            return not before
+
+
 class _Handler(BaseHTTPRequestHandler):
     """One request from the CLI: authenticate, gate, translate, relay."""
 
@@ -299,9 +419,13 @@ class _Handler(BaseHTTPRequestHandler):
         """Silence the default access log: request lines may carry query strings."""
         del args
 
-    def _send_json(self, status: int, body: dict[str, Any]) -> None:
+    def _send_json(
+        self, status: int, body: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(data)))
         self.send_header("connection", "close")
@@ -420,13 +544,39 @@ class _Handler(BaseHTTPRequestHandler):
         streaming: bool,
     ) -> None:
         if response.status >= 300:
-            _log(f"the provider answered HTTP {response.status}")
-            status = _upstream_status(response.status)
-            self._error(status, f"The model provider answered HTTP {response.status}.")
-        elif streaming:
+            self._refuse(response, body, exchange)
+            return
+        self.server.codex_waits.answered()
+        if streaming:
             self._relay_stream(response, body, names, exchange)
         else:
             self._relay_json(response, body, names, exchange)
+
+    def _refuse(
+        self, response: http.client.HTTPResponse, body: dict[str, Any], exchange: _Exchange
+    ) -> None:
+        client = self.server.binding.client
+        status = response.status
+        _log(f"the provider answered HTTP {status}")
+        if status in refusals.STATUSES:
+            full = refusals.full_context(exchange.read_refusal())
+            if full is not None:
+                self._refuse_full(full, body)
+                return
+        shown = _upstream_status(status)
+        message = f"The model provider answered HTTP {status}."
+        wait = _seconds_to_wait(response)
+        if client == RESPONSES and wait is not None:
+            # At a 5xx Codex has waits of its own, and tries up to 42 times.
+            wait = wait if status == 429 and self.server.codex_waits.allows(wait) else None
+        headers = {} if wait is None else {"retry-after": str(wait)}
+        self._send_json(shown, client_error(client, shown, message), headers)
+
+    def _refuse_full(self, full: refusals.FullContext, body: dict[str, Any]) -> None:
+        client = self.server.binding.client
+        _log("the model's context is full")
+        message = full.message(client, body.get("max_tokens"))
+        self._send_json(400, client_error(client, 400, message, refusals.CODE))
 
     def _relay_stream(
         self,
@@ -436,19 +586,29 @@ class _Handler(BaseHTTPRequestHandler):
         exchange: _Exchange,
     ) -> None:
         binding = self.server.binding
+        payloads = _sse_payloads(response)
+        begin = _Once(self._begin_stream)
+        opening: list[dict[str, Any] | None] = []
+        if binding.client == ANTHROPIC_MESSAGES:
+            # Claude Code summarizes the conversation at a refusal, not at an error in an
+            # answer. The timer begins the answer when the provider falls silent here.
+            timer = threading.Timer(OPENING_S, begin)
+            timer.daemon = True
+            timer.start()
+            opening = _opening(payloads)
+            timer.cancel()
+            full = refusals.full_context_in(opening[-1]) if opening else None
+            if full is not None and begin.prevent():
+                self._refuse_full(full, body)
+                return
+        begin()
         stream = ClientStream(binding.client, model=binding.model, request_body=body, names=names)
-        self.send_response(200)
-        self.send_header("content-type", "text/event-stream")
-        self.send_header("cache-control", "no-cache")
-        self.send_header("connection", "close")
-        self.end_headers()
-        self.close_connection = True
         try:
-            for payload in _sse_payloads(response):
+            for payload in chain(opening, payloads):
                 # Without an event for five minutes Codex takes the answer for lost and asks
                 # again, so whatever the provider sends must reach it as one.
                 self._write((payload and stream.feed(payload)) or stream.keepalive())
-        except (OSError, http.client.HTTPException, ValueError, UnicodeDecodeError):
+        except _STREAM_ERRORS:
             stream.fail()
             _log("the provider's stream broke off or could not be read")
         if stream.succeeded:
@@ -457,6 +617,16 @@ class _Handler(BaseHTTPRequestHandler):
         self._write(stream.finish())
         if not stream.succeeded:
             _log("the provider's stream did not finish")
+
+    def _begin_stream(self) -> None:
+        self.close_connection = True
+        # A CLI that has gone is noticed at the first event.
+        with contextlib.suppress(OSError):
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("cache-control", "no-cache")
+            self.send_header("connection", "close")
+            self.end_headers()
 
     def _relay_json(
         self,
@@ -726,6 +896,23 @@ class _Exchange:
         self._response = self._connection.getresponse()
         return self._response
 
+    def read_refusal(self) -> bytes:
+        """The start of a refused answer's body, as far as it comes in time."""
+        data = b""
+        deadline = time.monotonic() + REFUSAL_TIMEOUT_S
+        with contextlib.suppress(*_STREAM_ERRORS):
+            while self._response is not None and len(data) < MAX_REFUSAL_BYTES:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                if self._socket is not None:
+                    self._socket.settimeout(left)
+                piece = self._response.read1(MAX_REFUSAL_BYTES - len(data))
+                if not piece:
+                    break
+                data += piece
+        return data
+
     def keep(self) -> None:
         """The answer was relayed: keep the connection if it was read to the end first."""
         if not self._read_to_end():
@@ -803,6 +990,7 @@ class _Server(LoopbackServer):
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
+        self.codex_waits = _CodexWaits()
         self._noted: set[str] = set()
 
     def note_left_out(self, kinds: frozenset[str]) -> None:

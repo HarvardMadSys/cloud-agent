@@ -34,7 +34,8 @@ what a Chat upstream cannot do), `history.py` (makes text of the entries of a
 conversation that have no Chat form, or leaves them out), `codex_models.py`
 (the model catalog Codex starts with here), `stream.py` (never reports
 success for an upstream stream that did not finish, and numbers the tool calls
-of one that leaves out or repeats their `index`), `namespaces.py` and
+of one that leaves out or repeats their `index`), `refusals.py` (recognizes a
+refusal for a full context), `namespaces.py` and
 `tool_images.py` (a tool's images, carried in the user message after its tool
 messages, since a tool message holds text only). The
 member-private launcher and loopback service, which do the I/O, are the host's

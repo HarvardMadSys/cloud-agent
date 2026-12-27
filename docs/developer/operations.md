@@ -1506,9 +1506,10 @@ refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
 
 Codex is started with `request_max_retries=6`: it sends a request that got a
-connection failure or a 5xx again, up to 42 times in about 70 seconds, and then
-fails the turn. An HTTP 400 or 429 fails it at once, and a 401 after a few
-seconds. In a control-plane release the model relay is away until every replaced
+connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
+fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
+429 fails it at once too unless it has a `Retry-After`, which Codex waits out
+whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -4250,6 +4251,13 @@ accepted risks.
   record of a hosted tool, such as a web search on an earlier connection, is
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
+- **What a translated turn says of a refusal.** The CLI gets the provider's
+  status and `Retry-After`, never its text, which may echo the key. One reason
+  is recognized: a full context (`protocol_compat/refusals.py` lists the
+  phrases). The CLI is told so in the words it knows, so Claude Code summarizes
+  the conversation and goes on. Codex shows no wait, so it is told of one only
+  at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
+  chat of each.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state, stopping its turn; renaming or
   removing models closes nothing.

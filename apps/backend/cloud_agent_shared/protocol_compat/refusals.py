@@ -1,0 +1,171 @@
+"""Which refusals of a Chat Completions provider say that the model's context is full.
+
+Claude Code and Codex know a full context only by the words of their own provider's API.
+Claude Code then summarizes the conversation and goes on. A provider's text is not passed
+on, since it may echo the request or the key, so this module recognizes the refusal and
+says it in the client's own words. Of the provider's text only token counts are used.
+
+The phrases are those of the providers' documentation, of the open-source servers, and of
+the lists that Claude Code 2.1.337, pi and LiteLLM keep for the same purpose.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from . import ANTHROPIC_MESSAGES
+
+#: The statuses a provider refuses a request's size with.
+STATUSES = frozenset({400, 413, 422})
+CODE = "context_length_exceeded"
+#: Codex shows a text of its own for the code.
+_MESSAGE = "The conversation no longer fits the model's context window."
+
+_CODES = frozenset({CODE, "model_context_window_exceeded", "exceed_context_size_error"})
+_PHRASES = (
+    "maximum context length",  # OpenAI, Azure, vLLM, SGLang, DeepSeek, OpenRouter, Mistral
+    "maximum context limit",
+    "exceeds the context window",  # OpenAI
+    "context window exceeds limit",  # MiniMax
+    "contextwindowexceedederror",  # LiteLLM
+    "prompt is too long",  # Anthropic, Fireworks
+    "prompt too long",  # Z.ai, Ollama
+    "prompt exceeds max length",  # Z.ai
+    "input is too long for requested model",  # Amazon Bedrock
+    "exceeds the maximum number of tokens allowed",  # Gemini
+    "maximum prompt length",  # xAI
+    "reduce the length of the messages",  # Groq, Cerebras
+    "maximum allowed input length",  # OpenRouter
+    "longer than the model's context length",  # Together
+    "longer than the maximum model length",  # vLLM
+    "exceeds the available context size",  # llama.cpp
+    "greater than the context length",  # LM Studio
+    "exceeded model token limit",  # Kimi
+    "range of input length should be",  # DashScope
+    "input tokens exceed the configured limit",  # OpenAI
+    "`inputs` tokens + `max_new_tokens` must be",  # Text Generation Inference
+    "tokens in the prompt cannot exceed",  # Cohere
+    "prompt token count of",  # GitHub Copilot
+)
+#: Said beside one of the phrases by a refusal that has another reason.
+_OTHER_REASONS = (
+    "rate limit",
+    "too many requests",
+    "per minute",
+    "string too long",
+    "policy_blocked",
+    "dlp_request_denied",
+)
+#: What the client asked for as the longest answer. A refusal of that alone is no full context.
+_ANSWER_LIMIT = re.compile(r"\bmax_(?:completion_|output_|new_)?tokens\b|maxoutputtokens")
+#: A validation error repeats the request, and so what the conversation says.
+_ECHO = re.compile(r"\s*(?:\[\s*\{|\d+ validation errors?\b)")
+_MAX_TEXT_CHARS = 1000
+
+_LIMIT = re.compile(r"(?:maximum context length (?:is|of)|`max_new_tokens` must be <=) (\d+)")
+_INPUT = re.compile(
+    r"(\d+) (?:in the messages|input tokens|tokens from the input messages|`inputs` tokens)"
+    r"|resulted in (\d+) tokens"
+)
+_OPENROUTER_INPUT = re.compile(r"(\d+) of (?:text|tool|image) input")
+#: What Claude Code needs beside the input to answer at all: it keeps 1,000 tokens free, and
+#: gives up under 3,000 for the answer.
+_MIN_ROOM = 4000
+
+
+@dataclass(frozen=True)
+class FullContext:
+    """A refusal for the request's size, with the counts it named."""
+
+    limit: int | None = None
+    input: int | None = None
+
+    def message(self, client: str, max_tokens: Any = None) -> str:
+        """What ``client`` reads as this refusal; ``max_tokens`` is what it asked for."""
+        if client != ANTHROPIC_MESSAGES:
+            return _MESSAGE
+        if self.limit is None or self.input is None:
+            return "prompt is too long"
+        if self.input > self.limit:
+            return f"prompt is too long: {self.input} tokens > {self.limit} maximum"
+        if isinstance(max_tokens, int) and self.limit - self.input >= _MIN_ROOM:
+            # Only the room for the answer does not fit. Claude Code then asks for less.
+            return (
+                "input length and `max_tokens` exceed context limit: "
+                f"{self.input} + {max_tokens} > {self.limit}"
+            )
+        return "prompt is too long"
+
+
+def _errors(answer: Any) -> list[dict[str, Any]]:
+    """The objects an error answer keeps its reason in, a gateway's nested one included."""
+    if isinstance(answer, list):  # Gemini
+        answer = answer[0] if answer else None
+    if not isinstance(answer, dict):
+        return []
+    found = [answer]
+    error = answer.get("error")
+    if isinstance(error, dict):
+        found.append(error)
+        metadata = error.get("metadata")
+        raw = metadata.get("raw") if isinstance(metadata, dict) else None  # OpenRouter
+        if isinstance(raw, str):
+            nested = _parsed(raw)
+            found += _errors(nested) if isinstance(nested, dict) else [{"message": raw}]
+    return found
+
+
+def _parsed(raw: str | bytes) -> Any:
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _said(answer: Any) -> tuple[set[str], list[str]]:
+    """The error codes and the texts of an answer."""
+    codes: set[str] = set()
+    texts: list[str] = []
+    for error in _errors(answer):
+        codes.update(str(error[key]) for key in ("code", "type") if error.get(key))
+        for key in ("message", "error", "detail"):
+            text = error.get(key)
+            if isinstance(text, str) and not _ECHO.match(text):
+                texts.append(text[:_MAX_TEXT_CHARS].lower())
+    return codes, texts
+
+
+def full_context(answer: Any) -> FullContext | None:
+    """What an error answer says about a full context; ``None`` when it has another reason.
+
+    ``answer`` is the body as it came, or an error object out of a stream.
+    """
+    parsed = _parsed(answer) if isinstance(answer, bytes) else answer
+    codes, texts = _said(parsed)
+    if any(reason in text for text in texts for reason in _OTHER_REASONS):
+        return None
+    named = [
+        text
+        for text in texts
+        if any(phrase in text for phrase in _PHRASES)
+        and (
+            not _ANSWER_LIMIT.search(text) or _INPUT.search(text) or _OPENROUTER_INPUT.search(text)
+        )
+    ]
+    if not named and not codes & _CODES:
+        return None
+    for text in named:
+        limit, sent = _LIMIT.search(text), _INPUT.search(text)
+        parts = _OPENROUTER_INPUT.findall(text)
+        used = sum(map(int, parts)) if parts else int(sent[1] or sent[2]) if sent else None
+        if limit and used is not None:
+            return FullContext(int(limit[1]), used)
+    return FullContext()
+
+
+def full_context_in(payload: dict[str, Any] | None) -> FullContext | None:
+    """The same of one payload of a stream."""
+    return full_context(payload) if payload and payload.get("error") is not None else None
