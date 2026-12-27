@@ -1,7 +1,7 @@
 """Whether this control plane can do its work now.
 
-Its database answers, its essential loops run, and what it needs to hand a
-turn to a host is configured.
+Its database answers, its essential loops do their work, and what it needs to
+hand a turn to a host is configured.
 
 Anybody may ask as often as they like, at the cost of one database statement a
 second. The answer names a check and nothing more; the log says which loops.
@@ -32,7 +32,16 @@ DATABASE_ANSWER_TTL_S = 1.0
 #: still answers: lost hosts' turns stay "running"; saved settings, a replaced
 #: credential or a closed sign-up included, do not reach this process; ended
 #: access is not enforced on every host.
-ESSENTIAL_LOOPS = frozenset({"reaper_task", "settings_task", "account_access_task"})
+#:
+#: Each with the seconds it may run without a successful pass: many times its interval, and longer
+#: than a round in which every pass takes all the time it is given, so that a slow database alone
+#: fails nothing here.
+LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S = {
+    "reaper_task": 600.0,
+    "settings_task": 300.0,
+    "account_access_task": 600.0,
+}
+ESSENTIAL_LOOPS = frozenset(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S)
 
 DATABASE = "database"
 BACKGROUND_LOOPS = "background_loops"
@@ -88,13 +97,19 @@ class Readiness:
     async def failed_checks(self) -> tuple[str, ...]:
         """The checks that fail now; empty when the control plane is ready."""
         answers = await self._database_answers()
-        # Not merely alive: a loop that crashes on every pass is, between passes.
-        running = {state.name for state in self._loops.states() if state.working}
-        stopped = sorted(ESSENTIAL_LOOPS - running)
+        # Not merely alive: a loop that crashes on every pass is, between passes, and so is one
+        # that logs its failure and goes on.
+        running = {state.name: state for state in self._loops.states() if state.working}
+        stopped = sorted(ESSENTIAL_LOOPS - running.keys())
+        failing = sorted(
+            name
+            for name, longest in LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S.items()
+            if name in running and running[name].since_success_s > longest
+        )
         unconfigured = sorted(self._unconfigured())
         failed = (
             *(() if answers else (DATABASE,)),
-            *((BACKGROUND_LOOPS,) if stopped else ()),
+            *((BACKGROUND_LOOPS,) if stopped or failing else ()),
             *((EXECUTION,) if unconfigured else ()),
         )
         if failed != self._reported:
@@ -106,6 +121,7 @@ class Readiness:
                         "event": "agent_not_ready",
                         "failed": list(failed),
                         "stopped_loops": stopped,
+                        "failing_loops": failing,
                         "unconfigured": unconfigured,
                     },
                 )

@@ -28,6 +28,7 @@ from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.source_control import SourceControlCipher
 from cloud_agent.tokens import mint_residency_github_token
+from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent_shared.shared_protocol import RESIDENCY_GITHUB_CREDENTIAL_PREFIX
 
 if TYPE_CHECKING:
@@ -502,8 +503,10 @@ async def _create_pull_request(
     store: _Store,
     html_url: str = "https://github.com/owner/repo/pull/42",
     records: PullRequestRecords | None = None,
+    github_class: type[_GitHub] = _GitHub,
+    headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    github = _GitHub(201, {"number": 42, "html_url": html_url, "head": {"ref": "fix"}})
+    github = github_class(201, {"number": 42, "html_url": html_url, "head": {"ref": "fix"}})
     return await _send(
         store,
         github,
@@ -512,7 +515,29 @@ async def _create_pull_request(
         auth=f"token {_placeholder()}",
         json={"title": "Fix", "head": "fix", "base": "dev"},
         records=records,
+        headers=headers or {},
     )
+
+
+class _BrotliGitHub(_GitHub):
+    """A GitHub that answers a request that offers Brotli in Brotli."""
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        answer = await super().handle(request)
+        if "br" in request.headers.get("accept-encoding", ""):
+            answer.headers["content-encoding"] = "br"
+        return answer
+
+
+@pytest.mark.parametrize("offered", ["gzip, deflate, br", "br", "identity"])
+async def test_a_created_pull_request_is_read_whatever_encoding_its_client_offers(offered):
+    """The relay reads this answer, and decodes no Brotli."""
+    store = _Store()
+    response = await _create_pull_request(
+        store, github_class=_BrotliGitHub, headers={"Accept-Encoding": offered}
+    )
+    assert response.status_code == 201 and response.json()["number"] == 42
+    assert [row["number"] for row in store.recorded] == [42]
 
 
 @pytest.mark.parametrize(
@@ -1063,11 +1088,22 @@ async def test_a_branch_push_is_forwarded_byte_for_byte_as_the_owner():
 
 
 @pytest.mark.parametrize(
-    ("command", "encoding"),
-    [(f"{_OID} {_ZERO} refs/heads/dev", "identity"), (f"{_ZERO} {_OID} refs/tags/v1", "gzip")],
+    ("command", "encoding", "status"),
+    [
+        (
+            f"{_OID} {_ZERO} refs/heads/dev",
+            "identity",
+            "ng refs/heads/dev deleting a branch or tag is not allowed from this session\n",
+        ),
+        (
+            f"{_ZERO} {_OID} refs/tags/v1",
+            "gzip",
+            "ng refs/tags/v1 only branches may be pushed from this session\n",
+        ),
+    ],
     ids=["delete", "tag-gzip"],
 )
-async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command, encoding):
+async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command, encoding, status):
     github = _GitHub()
     body = _pkt(f"{command}\0report-status\n") + b"0000PACK"
     headers = {"Content-Type": "application/x-git-receive-pack-request"}
@@ -1084,8 +1120,113 @@ async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command,
         headers=headers,
     )
     assert response.status_code == 200
-    assert response.content.startswith(b"00") and b"ERR " in response.content
+    assert response.content == _pkt("unpack ok\n") + _pkt(status) + b"0000"
     assert github.requests == []
+
+
+async def _refused_push(sent: list[int], limits: RelayLimits, pieces: int):
+    """A tag's push, whose pack comes in ``pieces``; what the relay holds is noted at each."""
+    yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+    for _ in range(pieces):
+        await asyncio.sleep(0)
+        sent.append(limits.in_flight)
+        yield b"P" * 1000
+
+
+@pytest.mark.parametrize(
+    ("bound", "read"), [(2 << 30, 20), (5_000, 6)], ids=["whole", "past-the-bound"]
+)
+async def test_the_rest_of_a_refused_push_is_read_without_a_place_at_github(
+    monkeypatch, bound, read
+):
+    """git shows the refusal only if its connection lasts until it has sent the pack."""
+    monkeypatch.setattr(github_relay, "_MAX_REFUSED_PUSH_BYTES", bound)
+    github, limits = _GitHub(), RelayLimits()
+    sent: list[int] = []
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_refused_push(sent, limits, 20),
+        headers={"Content-Type": "application/x-git-receive-pack-request"},
+        limits=limits,
+    )
+    assert b"ng refs/tags/v1 " in response.content
+    assert sent == [0] * read
+    assert github.requests == []
+
+
+async def _stalled_push(more: asyncio.Event):
+    yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+    await more.wait()
+    yield b"PACK"
+
+
+async def _send_refused(content: Any, store: _Store | None = None) -> None:
+    """Push a tag as ``content`` and expect its refusal, with nothing sent to GitHub."""
+    github = _GitHub()
+    async with asyncio.timeout(10):
+        response = await _send(
+            store if store is not None else _Store(),
+            github,
+            "POST",
+            "https://github.com/owner/repo.git/git-receive-pack",
+            auth=_basic(_placeholder()),
+            content=content,
+            headers={"Content-Type": "application/x-git-receive-pack-request"},
+        )
+    assert b"ng refs/tags/v1 " in response.content
+    assert github.requests == []
+
+
+@pytest.mark.parametrize("bound", ["_REFUSED_PUSH_DEADLINE_S", "_REFUSED_PUSH_IDLE_S"])
+async def test_a_refused_push_that_stops_arriving_is_answered(monkeypatch, bound):
+    monkeypatch.setattr(github_relay, bound, 0.05)
+    await _send_refused(_stalled_push(asyncio.Event()))
+    assert github_relay._REFUSED_PUSHES.in_flight == 0
+
+
+async def test_a_refused_push_may_take_longer_than_it_may_send_nothing(monkeypatch):
+    monkeypatch.setattr(github_relay, "_REFUSED_PUSH_IDLE_S", 0.5)
+    read: list[int] = []
+
+    async def slow():
+        yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
+        for number in range(8):
+            await asyncio.sleep(0.1)
+            read.append(number)
+            yield b"P"
+
+    await _send_refused(slow())
+    assert read == list(range(8))
+
+
+@pytest.mark.parametrize("bounds", [{"per_caller": 1}, {"total": 1}], ids=["one-chat", "in-all"])
+async def test_a_refused_push_past_the_bound_is_answered_at_once(monkeypatch, bounds):
+    held = RelayLimits(**bounds)
+    monkeypatch.setattr(github_relay, "_REFUSED_PUSHES", held)
+    more = asyncio.Event()
+    async with asyncio.TaskGroup() as tasks:
+        first = tasks.create_task(_send_refused(_stalled_push(more)))
+        while held.in_flight == 0:
+            assert not first.done()
+            await asyncio.sleep(0)
+        await _send_refused(_stalled_push(asyncio.Event()))
+        assert held.in_flight == 1 and not first.done()
+        more.set()
+    assert held.in_flight == 0
+
+
+async def test_a_refused_push_is_answered_when_the_process_is_told_to_stop():
+    async with asyncio.TaskGroup() as tasks:
+        push = tasks.create_task(_send_refused(_stalled_push(asyncio.Event())))
+        while github_relay._REFUSED_PUSHES.in_flight == 0:
+            assert not push.done()
+            await asyncio.sleep(0)
+        STOP_NOTICE.give()
+    await _send_refused(_stalled_push(asyncio.Event()))
 
 
 async def test_a_token_github_refuses_is_forgotten_so_the_owner_reconnects():

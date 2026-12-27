@@ -68,8 +68,11 @@ class WorkerKeepLoginRequest(BaseModel):
     runtime: str = Field(..., pattern=r"^[a-z][a-z0-9-]{0,31}$")
     #: The login file in base64: the owner's credential.
     content: str = Field(..., min_length=1, max_length=KEPT_LOGIN_MAX_CHARS, repr=False)
-    #: The SHA-256 of the file this chat last took or gave; ``None`` when it holds none.
+    #: The SHA-256 of the file this chat last took or gave, or first sent this sign-in as; ``None``
+    #: for a sign-in sent for the first time.
     base_digest: str | None = Field(None, pattern=DIGEST_PATTERN)
+    #: When its owner signed in, in whole seconds since 1970; ``None`` for a refresh.
+    signed_in_at: int | None = Field(None, ge=0, le=253_402_300_799)
 
 
 class WorkerKeepLoginResponse(BaseModel):
@@ -135,7 +138,7 @@ async def worker_keep_login(
     authorization: str | None = Header(None),
     store: _Storage | None = Depends(get_storage),
 ) -> WorkerKeepLoginResponse:
-    """Keep a chat's changed login for its owner, unless another chat's change came first.
+    """Keep a chat's changed login for its owner, unless a newer one is kept.
 
     A copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.
     """
@@ -149,6 +152,7 @@ async def worker_keep_login(
             runtime=body.runtime,
             content=body.content,
             base_digest=body.base_digest,
+            signed_in_at=body.signed_in_at,
         )
     except ValueError as exc:
         raise typed_error(422, "kept_login_invalid", str(exc)) from None

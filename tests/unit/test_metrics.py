@@ -61,6 +61,7 @@ DEPLOYMENT_METRICS = {
     "cloud_agent_db_pool_connections_max": set(),
     "cloud_agent_background_loop_up": {"loop"},
     "cloud_agent_background_loop_restarts": {"loop"},
+    "cloud_agent_background_loop_last_success_timestamp_seconds": {"loop"},
 }
 PROCESS_METRICS = {
     "cloud_agent_http_requests": {"route", "method", "status_class"},
@@ -183,7 +184,7 @@ def _application(source: _Source, port: int) -> FastAPI:
     async def lifespan(app):
         app.state.storage = SimpleNamespace(metrics=source)
         app.state.background_loops = _loops(
-            LoopState("reaper_task", alive=True, restarts=0),
+            LoopState("reaper_task", alive=True, restarts=0, succeeded_at=1_790_000_000.0),
             LoopState("settings_task", alive=False, restarts=1),
             LoopState("capacity_task", alive=True, restarts=7, crash_looping=True),
         )
@@ -246,6 +247,10 @@ async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user
     for metric, expected in (
         ("up", {"reaper_task": 1, "settings_task": 0, "capacity_task": 0}),
         ("restarts_total", {"reaper_task": 0, "settings_task": 1, "capacity_task": 7}),
+        (
+            "last_success_timestamp_seconds",
+            {"reaper_task": 1_790_000_000, "settings_task": 0, "capacity_task": 0},
+        ),
     ):
         name = f"cloud_agent_background_loop_{metric}"
         assert {

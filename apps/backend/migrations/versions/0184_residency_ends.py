@@ -16,7 +16,7 @@ control plane this release replaces neither writes nor reads the columns. The do
 them: a turn being stopped then keeps its residency until it is released otherwise.
 
 Revision ID: 0184_residency_ends
-Revises: 0182_sign_in_slots
+Revises: 0183_kept_login_signed_in_at
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0184_residency_ends"
-down_revision = "0182_sign_in_slots"
+down_revision = "0183_kept_login_signed_in_at"
 branch_labels = None
 depends_on = None
 

@@ -128,6 +128,100 @@ async def test_a_call_in_a_session_the_server_ended_runs_in_a_new_one(monkeypatc
     await built.aclose()
 
 
+async def _call_answered(built: McpHost, server: SessionServer, status: int | None) -> None:
+    """One call in the session kept now, answered with ``status``, or as usual without one."""
+    session = await built.open(_CONNECTION, secret=None, key=_KEY)
+    if status is None:
+        server.on_call = None
+        assert (await built.call_tool(session, name="t")).content
+        return
+    server.on_call = lambda _body: httpx.Response(status, content=b"no")
+    with pytest.raises(HostError):
+        await built.call_tool(session, name="t")
+
+
+@pytest.mark.parametrize(
+    ("answers", "sessions"),
+    [
+        pytest.param([429, 429, 403, 413, None], ["s1"] * 5, id="refused-request"),
+        pytest.param([500, None, 502, None], ["s1"] * 4, id="failed-now-and-then"),
+        pytest.param([503, 503, None], ["s1", "s1", "s2"], id="failed-twice"),
+        pytest.param([500, 429, 500, None], ["s1", "s1", "s1", "s2"], id="refused-between"),
+        # What servers of the older SDKs say of a session they do not know.
+        pytest.param([400, None], ["s1", "s2"], id="unknown-session"),
+    ],
+)
+async def test_an_http_error_to_a_call_ends_the_session_only_if_it_may_be_lost(
+    monkeypatch, answers, sessions
+):
+    """A session can hold a browser's page: a rate limit must not cost the agent that."""
+    server = SessionServer()
+    built, _ = await _open(monkeypatch, server)
+    for status in answers:
+        await _call_answered(built, server, status)
+    assert server.ran == sessions
+    await built.aclose()
+
+
+async def test_an_answered_error_between_two_failures_keeps_the_session(monkeypatch):
+    server = SessionServer()
+    built, session = await _open(monkeypatch, server)
+    await _call_answered(built, server, 503)
+    server.on_call = lambda body: _reply(body, error={"code": -32602, "message": "bad argument"})
+    with pytest.raises(HostError, match="bad argument"):
+        await built.call_tool(session, name="t")
+    await _call_answered(built, server, 503)
+    await _call_answered(built, server, None)
+    assert server.ran == ["s1"] * 4
+    await built.aclose()
+
+
+async def test_calls_that_fail_together_leave_the_session(monkeypatch):
+    server = SessionServer()
+    built, session = await _open(monkeypatch, server)
+    server.on_call = lambda _body: httpx.Response(503)
+    calls = [built.call_tool(session, name="t") for _ in range(4)]
+    failed = await asyncio.gather(*calls, return_exceptions=True)
+    assert all(isinstance(outcome, HostError) for outcome in failed)
+    await _call_answered(built, server, None)
+    assert server.ran == ["s1"] * 5
+    await built.aclose()
+
+
+async def test_a_call_after_a_restart_that_answered_503_runs_in_a_new_session(monkeypatch):
+    server = SessionServer()
+    built, _ = await _open(monkeypatch, server)
+    await _call_answered(built, server, 503)
+    server.live.clear()
+    await _call_answered(built, server, None)
+    assert (server.ran, server.refused) == (["s1", "s2"], 1)
+    await built.aclose()
+
+
+@pytest.mark.parametrize("broken", ["no answer", "cut short"])
+async def test_a_broken_exchange_ends_the_session_and_is_not_sent_again(monkeypatch, broken):
+    server = SessionServer()
+
+    async def cut() -> Any:
+        yield b'{"jsonrpc":'
+        raise httpx.ReadError("connection reset")
+
+    def answer(_body: dict[str, Any]) -> httpx.Response:
+        if broken == "no answer":
+            raise httpx.RemoteProtocolError("server disconnected")
+        return httpx.Response(200, headers={"content-type": "application/json"}, content=cut())
+
+    built, session = await _open(monkeypatch, server)
+    server.on_call = answer
+    with pytest.raises(HostError):
+        await built.call_tool(session, name="t")
+    assert server.ran == ["s1"]
+    assert not session.reusable
+    await _call_answered(built, server, None)
+    assert server.ran == ["s1", "s2"]
+    await built.aclose()
+
+
 async def test_calls_refused_together_share_one_new_session(monkeypatch):
     server = SessionServer()
     built, session = await _open(monkeypatch, server)

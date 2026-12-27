@@ -571,10 +571,8 @@ class SandboxManagerClient:
             places=workspace_id,
         )
 
-    async def new_sign_in(
-        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
-    ) -> dict[str, Any]:
-        """Take the sign-in the owner just made in a chat's Terminal, or give it back.
+    async def new_sign_in(self, thread_id: str, *, runtime_id: str, slot_id: int) -> dict[str, Any]:
+        """Take the sign-in the owner just made in a chat's Terminal.
 
         The answer is the owner's credential: never log it.
         """
@@ -582,7 +580,7 @@ class SandboxManagerClient:
             "POST",
             thread_id,
             "new-sign-in",
-            json={"runtime_id": runtime_id, "slot_id": slot_id, "give_back": give_back},
+            json={"runtime_id": runtime_id, "slot_id": slot_id},
             timeout=60,
             places=thread_id,
         )

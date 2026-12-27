@@ -183,6 +183,14 @@ class _Member:
     login_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     #: How many sign-ins the member's terminals finished (``member_sign_ins``).
     sign_ins: int = 0
+    #: How many of those its current CLI process started after.
+    cli_sign_ins: int = 0
+    #: The kept sign-in its current CLI process was last compared with, by SHA-256.
+    cli_compared: str = ""
+    #: When, on the monotonic clock, a comparison that failed may be tried again.
+    cli_compare_after: float = 0.0
+    #: How many sign-ins are open in the member's terminals.
+    open_sign_ins: int = 0
     #: The lease owner whose attempt its owner stopped before it ran a turn here.
     stopped_owner: str | None = None
 

@@ -78,6 +78,7 @@ async def create_database_pool(dsn: str) -> asyncpg.Pool:
     """Open the control plane's connection pool, which times each wait for a connection."""
     import asyncpg
 
+    from cloud_agent.bootstrap.lost_connections import PooledConnection
     from cloud_agent.metrics.database_pool import time_acquires
 
     pool: asyncpg.Pool = await asyncpg.create_pool(
@@ -86,6 +87,8 @@ async def create_database_pool(dsn: str) -> asyncpg.Pool:
         max_size=DATABASE_POOL_SIZE,
         server_settings=DATABASE_SESSION_SETTINGS,
         reset=_release_as_is,
+        connection_class=PooledConnection,
+        init=PooledConnection.watch,
     )
     time_acquires(pool)
     return pool

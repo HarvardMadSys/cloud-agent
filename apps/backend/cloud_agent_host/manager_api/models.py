@@ -16,7 +16,7 @@ from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  
 from cloud_agent_shared.environment import BoundEnvironment  # noqa: TC001
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef  # noqa: TC001
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
-from cloud_agent_shared.kept_logins import DIGEST_PATTERN, MARKER_PATTERN
+from cloud_agent_shared.kept_logins import DIGEST_PATTERN
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_DELETION_ARCHIVE_BYTES,
     MAX_MULTIPART_PARTS,
@@ -317,19 +317,15 @@ class SharedTurnRequest(SharedLeaseRequest):
 class SharedKeptLoginRequest(SharedLeaseRequest):
     """Copy a member's changed login out, or make ``mark`` its marker."""
 
-    mark: str | None = Field(None, pattern=MARKER_PATTERN)
+    mark: str | None = Field(None, pattern=DIGEST_PATTERN)
 
 
 class SharedNewSignInRequest(BaseModel):
-    """Take the sign-in the owner just made in a chat's Terminal, or give it back.
-
-    ``give_back`` is a taken copy the control plane certainly did not store, marked new again.
-    """
+    """Take the sign-in the owner just made in a chat's Terminal."""
 
     model_config = ConfigDict(extra="forbid")
     runtime_id: str = Field(..., min_length=1, max_length=64)
     slot_id: int = Field(..., ge=0, le=127)
-    give_back: str | None = Field(None, pattern=DIGEST_PATTERN)
 
 
 class SharedNativeMemoriesRequest(SharedLeaseRequest):

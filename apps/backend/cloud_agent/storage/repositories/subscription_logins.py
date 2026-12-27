@@ -1,19 +1,22 @@
 """PostgreSQL storage for owners' own vendor sign-ins kept across their chats.
 
 One row per owner and agent: the login file encrypted by the caller and its SHA-256, neither for a
-sign-in its owner forgot, and the SHA-256s of the copies it held before.
+sign-in its owner forgot, the SHA-256s of the copies it held before, and when its owner last signed
+in or forgot.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.domain.kept_logins import decide_copy
 from cloud_agent.ports.change_wakes import WORK_CHANNEL
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.host_slots import hold_sign_in_slot
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
-from cloud_agent.storage._sql.subscription_logins import REMEMBERED_COPIES, forget_sql
+from cloud_agent.storage._sql.subscription_logins import forget_sql
+from cloud_agent_shared.kept_logins import REMEMBERED_COPIES
 from cloud_agent_shared.subscriptions import subscription_source_id
 
 if TYPE_CHECKING:
@@ -22,7 +25,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.subscription_logins import KeepOutcome
 
 _LOCKED_ROW = (
-    "SELECT login_digest, previous_digests FROM agent_subscription_logins "
+    "SELECT login_digest, previous_digests, signed_in_at FROM agent_subscription_logins "
     "WHERE user_id = $1 AND runtime = $2 FOR UPDATE"
 )
 
@@ -35,18 +38,21 @@ async def _keep_copy(
     ciphertext: str,
     digest: str,
     base_digest: str | None,
+    signed_in_at: int | None,
 ) -> KeepOutcome:
     """Decide a chat's copy against the owner's row, locked, as ``keep_login`` says."""
     row = await conn.fetchrow(_LOCKED_ROW, user_id, runtime)
     if row is None:
         inserted = await conn.fetchval(
             "INSERT INTO agent_subscription_logins "
-            "(user_id, runtime, login_ciphertext, login_digest) VALUES ($1, $2, $3, $4) "
+            "(user_id, runtime, login_ciphertext, login_digest, signed_in_at) "
+            "VALUES ($1, $2, $3, $4, LEAST(to_timestamp($5::bigint), NOW())) "
             "ON CONFLICT (user_id, runtime) DO NOTHING RETURNING TRUE",
             user_id,
             runtime,
             ciphertext,
             digest,
+            signed_in_at,
         )
         if inserted:
             return "kept"
@@ -54,14 +60,31 @@ async def _keep_copy(
         row = await conn.fetchrow(_LOCKED_ROW, user_id, runtime)
         if row is None:
             return "conflict"
-    current = row["login_digest"]
-    if digest != current:
-        if digest in row["previous_digests"]:
-            # Held before, and since replaced or forgotten: a chat gives it again. It changes
-            # nothing; the chat marks it, and its next start restores or drops it.
-            return "kept"
-        if base_digest is not None and base_digest != current:
-            return "conflict"
+    decision = decide_copy(
+        current=row["login_digest"],
+        previous=row["previous_digests"],
+        last_signed_in_at=int(row["signed_in_at"].timestamp()),
+        digest=digest,
+        base=base_digest,
+        signed_in_at=signed_in_at,
+    )
+    if decision == "conflict":
+        return "conflict"
+    if decision == "unchanged":
+        # A chat gives it again. It marks the copy, and its next start restores or drops it.
+        return "kept"
+    if decision == "superseded":
+        # Remembered, so the chat that holds it takes the newer one, or drops it.
+        await conn.execute(
+            "UPDATE agent_subscription_logins "
+            "SET previous_digests = (ARRAY[$3::text] || previous_digests)[1:$4::int] "
+            "WHERE user_id = $1 AND runtime = $2",
+            user_id,
+            runtime,
+            base_digest or digest,
+            REMEMBERED_COPIES,
+        )
+        return "conflict"
     # A new sign-in, a refresh, or the kept one again under a key that may have changed.
     await conn.execute(
         """
@@ -72,6 +95,7 @@ async def _keep_copy(
                 WHEN login_digest IS NULL OR login_digest = $4 THEN previous_digests
                 ELSE (ARRAY[login_digest] || previous_digests)[1:$5::int]
             END,
+            signed_in_at = LEAST(COALESCE(to_timestamp($6::bigint), signed_in_at), NOW()),
             updated_at = NOW()
         WHERE user_id = $1 AND runtime = $2
         """,
@@ -80,6 +104,7 @@ async def _keep_copy(
         ciphertext,
         digest,
         REMEMBERED_COPIES,
+        signed_in_at if decision == "signed_in" else None,
     )
     return "kept"
 
@@ -94,7 +119,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
     async def kept_login(self, *, user_id: str, runtime: str) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT login_ciphertext, login_digest, updated_at "
+                "SELECT login_ciphertext, login_digest, previous_digests, signed_in_at, updated_at "
                 "FROM agent_subscription_logins WHERE user_id = $1 AND runtime = $2",
                 user_id,
                 runtime,
@@ -112,6 +137,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
         ciphertext: str,
         digest: str,
         base_digest: str | None,
+        signed_in_at: int | None,
     ) -> KeepOutcome:
         async with self._pool.acquire() as conn, conn.transaction():
             # Share-locked: a supersession or finish waits for the write below or is seen here.
@@ -134,8 +160,6 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
                 return "lease_lost"
             if job["model_connection_id"] != subscription_source_id(runtime):
                 return "not_subscription"
-            # A chat with no base sends its own new sign-in; any other replaces only the one it
-            # is based on. A forgotten row's digest is NULL, which no base equals.
             return await _keep_copy(
                 conn,
                 user_id=job["user_id"],
@@ -143,6 +167,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
                 ciphertext=ciphertext,
                 digest=digest,
                 base_digest=base_digest,
+                signed_in_at=signed_in_at,
             )
 
     @override
@@ -154,6 +179,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
         runtime: str,
         ciphertext: str,
         digest: str,
+        signed_in_at: int,
     ) -> KeepOutcome:
         async with self._pool.acquire() as conn, conn.transaction():
             if job_id is not None:
@@ -178,6 +204,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
                 ciphertext=ciphertext,
                 digest=digest,
                 base_digest=None,
+                signed_in_at=signed_in_at,
             )
 
     @override

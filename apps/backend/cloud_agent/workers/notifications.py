@@ -11,11 +11,12 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any, Protocol
 
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.change_wakes import NOTIFY_SQL
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     import asyncpg
 
@@ -107,6 +108,7 @@ async def listen(
     """
     import asyncpg
 
+    answered = pass_recorder()
     healthy = True
     while True:
         connection: asyncpg.Connection | None = None
@@ -126,7 +128,7 @@ async def listen(
                     "agent_notification_listener_recovered",
                     extra={"event": "agent_notification_listener_recovered"},
                 )
-            await _serve(connection, lost, outbox)
+            await _serve(connection, lost, outbox, answered)
             raise ConnectionError("the listening connection closed")
         except asyncio.CancelledError:
             raise
@@ -152,11 +154,14 @@ async def listen(
 
 
 async def _serve(
-    connection: asyncpg.Connection, lost: asyncio.Event, outbox: NotifyOutbox | None
+    connection: asyncpg.Connection,
+    lost: asyncio.Event,
+    outbox: NotifyOutbox | None,
+    on_answer: Callable[[], None],
 ) -> None:
     """Until the connection is lost, send what the outbox holds, and ping it when idle.
 
-    A failed send puts its notifications back and ends the connection.
+    ``on_answer`` is called whenever the server answered. A failed send puts its notifications back and ends the connection.
     """
     clock = asyncio.get_running_loop().time
     answered = clock()
@@ -178,6 +183,7 @@ async def _serve(
         else:
             await asyncio.wait_for(connection.fetchval("SELECT 1"), _PING_TIMEOUT_S)
         answered = clock()
+        on_answer()
 
 
 async def _first_set(events: Sequence[asyncio.Event | None], *, timeout: float) -> None:

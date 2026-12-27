@@ -117,6 +117,8 @@ _DELETE_CHILD_SQL = """
 
 #: How long a Fork may go without a request, or stay given up, before it is failed.
 _STALL_S = 900.0
+#: Stalled Forks one pass of the reaper takes, all in one transaction.
+_STALLED_BATCH = 50
 
 #: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
 #: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
@@ -1127,15 +1129,17 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 SELECT id FROM agent_session_forks
                 WHERE (state = 'materialized' AND updated_at < NOW() - make_interval(secs => $1))
                    OR (state = 'preparing' AND {_STALLED_PREPARING_SQL.format(stall="$1")})
-                ORDER BY id
+                -- Any, so that ones that fail every time do not keep the rest waiting.
+                ORDER BY random() LIMIT $2
                 """,
                 stall_seconds,
+                _STALLED_BATCH,
             )
             operations = []
-            for candidate in candidates:
+            for candidate_id in sorted(candidate["id"] for candidate in candidates):
                 operation = await conn.fetchrow(
                     "SELECT * FROM agent_session_forks WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED",
-                    candidate["id"],
+                    candidate_id,
                 )
                 if operation is not None:
                     operations.append(operation)

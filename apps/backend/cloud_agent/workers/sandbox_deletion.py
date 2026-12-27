@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import httpx
 
 from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
+from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.domain.sandbox_deletion import is_last_deletion_attempt
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_archive.sandbox_archive import (
@@ -368,13 +369,16 @@ class _Attempt:
             logger.warning(failure, extra={"correlation_id": self.correlation_id})
 
 
-async def delete_one_archived_sandbox(store: Storage, *, packing: bool | None = None) -> bool:
+async def delete_one_archived_sandbox(
+    store: Storage, *, packing: bool | None = None, claimed: Callable[[], object] | None = None
+) -> bool:
     """Process one fenced request, retaining archives across interrupted deletion.
 
     The archive's receipt commits before the host may remove the container. From
     then on an error keeps admission blocked and retries the same deletion.
     ``packing`` picks only a request whose sandbox has yet to be packed and sent,
-    or only one that needs neither.
+    or only one that needs neither. ``claimed`` is called once a request was found:
+    what follows can take hours.
     """
     if not packing and await store.sandbox.recover_reclaimed_admin_sandbox_discard(
         reclaimed_quiet_seconds=RECLAIMED_QUIET_SECONDS
@@ -386,6 +390,8 @@ async def delete_one_archived_sandbox(store: Storage, *, packing: bool | None = 
     )
     if claim is None:
         return False
+    if claimed is not None:
+        claimed()
     attempt = _Attempt.claimed(store, claim, claimed_at=claimed_at)
     await attempt.reach(attempt.stage)
     try:
@@ -965,13 +971,19 @@ async def coordinate_sandbox_deletions(
     every other request goes ahead meanwhile. The sweep waits for neither: requests that keep
     failing can keep the queue from emptying.
     """
+    succeeded = pass_recorder()
+    #: The deletion loops whose last look at the queue failed, by ``packing``.
+    failing: set[bool] = set()
 
     async def delete_due(*, packing: bool) -> None:
+        looked = partial(failing.discard, packing)
         while True:
             try:
-                while await delete_one_archived_sandbox(store, packing=packing):
-                    pass
+                while await delete_one_archived_sandbox(store, packing=packing, claimed=looked):
+                    looked()
+                looked()
             except Exception:
+                failing.add(packing)
                 logger.warning("Sandbox deletion coordinator pass failed")
             await asyncio.sleep(interval_seconds)
 
@@ -979,6 +991,9 @@ async def coordinate_sandbox_deletions(
         while True:
             try:
                 await retire_deleted_session_sandboxes(store)
+                # Here because this loop's passes are short: one deletion can take hours.
+                if not failing:
+                    succeeded()
             except Exception:
                 logger.warning("Deleted-session sandbox sweep failed")
             await asyncio.sleep(deleted_sessions_interval_seconds)

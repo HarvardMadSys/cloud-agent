@@ -1089,6 +1089,7 @@ def test_pi_wrapper_writes_the_provider_config_and_execs_pi(tmp_path):
     assert provider["apiKey"] == "ajt.attempt.key"
     assert provider["api"] == "openai-completions"
     assert provider["models"] == [{"id": "glm-5.1"}]
+    assert provider["compat"] == {"supportsDeveloperRole": False}
     assert not (home / ".pi/agent/models.json").exists()
     # argv passed through byte-for-byte: the shell-hostile prompt survived.
     assert json.loads(record.read_text()) == [

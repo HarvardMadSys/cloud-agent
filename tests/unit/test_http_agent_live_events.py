@@ -20,6 +20,8 @@ from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_shared.sandbox_mcp import SANDBOX_TOOLS_LIMIT_S
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
+KILO_TOOLS = {"suggest": False, "interactive_terminal": False, "plan_exit": False}
+
 
 def test_bridge_preserves_nested_message_metadata_only_for_its_session():
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
@@ -186,16 +188,14 @@ def test_bridge_resets_reconnect_backoff_after_sse_heartbeat(monkeypatch, capsys
 
 @pytest.mark.parametrize(
     ("runtime", "snapshot_policy"),
-    [("opencode", {}), ("kilo", {"snapshotInitialization": "wait"})],
+    [("opencode", {}), ("kilo", {"snapshotInitialization": "wait", "tools": KILO_TOOLS})],
 )
 def test_bridge_waits_for_fresh_sse_after_idle_disconnect(runtime, snapshot_policy):
     """A later turn cannot enter while the live-only stream reconnects.
 
-    Kilo's prompt asks it to wait out a slow first snapshot, not to stop the turn
-    with a question.
+    Kilo's prompt has it wait for a slow first snapshot, and offer no tool that waits.
     """
-    script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
-    bridge_type = runpy.run_path(str(script))["Bridge"]
+    bridge_type = runpy.run_path(str(BRIDGE_SCRIPT))["Bridge"]
     bridge = object.__new__(bridge_type)
     bridge.runtime = runtime
     bridge.session_id = "session-a"

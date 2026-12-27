@@ -1017,13 +1017,8 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             )
             if restored_state == "lost":
                 # Its checkpoint is invalid: this turn and those behind it can never run.
-                await fail_unrunnable_follow_ups(
-                    conn,
-                    thread_id=released_row["thread_id"],
-                    detail="not run because the sandbox could not be restored",
-                )
                 if released_state == QUEUED:
-                    # Left active with nothing to run, the goal would only stall.
+                    # First, so that a goal whose own round this was says which round it is.
                     await goal_after_terminal(
                         conn,
                         job_id=released,
@@ -1032,6 +1027,11 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                         detail="the automatic round could not run: "
                         "its sandbox could not be restored",
                     )
+                await fail_unrunnable_follow_ups(
+                    conn,
+                    thread_id=released_row["thread_id"],
+                    cause="the sandbox could not be restored",
+                )
             if released_state == CANCELLED:
                 # As a cancel in the queue: an automatic round stops its goal with it, or the
                 # scheduling sweep would arm the goal again.

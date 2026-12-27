@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import re
@@ -31,10 +32,13 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.datastructures import Headers
+from starlette.requests import ClientDisconnect
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._github_relay_limits import (
+    CALLER_MAX_REFUSED_PUSHES,
     MAX_IN_FLIGHT,
+    MAX_REFUSED_PUSHES,
     RETRY_AFTER_S,
     RelayBusy,
     RelayLimits,
@@ -57,6 +61,7 @@ from cloud_agent.source_control.github_relay_policy import (
     Decision,
     Outcome,
     PushRefused,
+    RefsRefused,
     check_lfs_request,
     check_pull_request_head,
     check_push_commands,
@@ -64,6 +69,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
     is_lfs_request,
     lfs_download_answer,
+    push_refusal_answer,
     split_push_commands,
 )
 from cloud_agent.source_control.github_user_token import (
@@ -73,13 +79,14 @@ from cloud_agent.source_control.github_user_token import (
 )
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
+from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Hashable
 
-    from starlette.types import Scope
+    from starlette.types import Receive, Scope, Send
 
     from cloud_agent.ports import GitHubRelayRepository, SourceControlRepository
     from cloud_agent.source_control.github_user_token import LiveUserToken
@@ -140,6 +147,14 @@ _PULL_REQUEST_URL = re.compile(
 _MAX_PUSH_HEAD_BYTES = 2 * MAX_PUSH_COMMAND_BYTES
 #: How long a push's ref updates may take to arrive; git writes them first, before the pack.
 _PUSH_HEAD_DEADLINE_S = 60.0
+#: The most of a refused push read and discarded: what GitHub takes in one push, and as long as
+#: one may take to be sent there.
+_MAX_REFUSED_PUSH_BYTES = 2 << 30
+_REFUSED_PUSH_DEADLINE_S = 600.0
+#: How long it may send nothing meanwhile, as while git packs.
+_REFUSED_PUSH_IDLE_S = 60.0
+#: The refused pushes being read, which no longer count toward the requests at GitHub.
+_REFUSED_PUSHES = RelayLimits(per_caller=CALLER_MAX_REFUSED_PUSHES, total=MAX_REFUSED_PUSHES)
 #: How long GitHub's acceptance of a token stands, so an endpoint that answers 401 does not
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
@@ -222,18 +237,55 @@ def _try_again(host: str, message: str) -> Response:
     return response
 
 
-def _pkt(text: str) -> bytes:
-    data = text.encode()
-    return f"{len(data) + 4:04x}".encode() + data
+class _PushRefusal(Response):
+    """Refuse a push in the form its client asked for in ``head``, what arrived of the push.
+
+    git may still be packing what it pushes. Answered at once, its connection would be idle and
+    closed before the pack came, and git would report that instead of the refusal. So ``rest``,
+    the body still to come, is read and discarded first. It is answered at once when too many
+    pushes of ``chat`` or in all are being read, and when the process is told to stop. The
+    request's place at GitHub has been given back by then.
+    """
+
+    def __init__(
+        self,
+        head: bytes,
+        reason: str,
+        *,
+        chat: Hashable = None,
+        rest: AsyncGenerator[bytes] | None = None,
+    ) -> None:
+        super().__init__(
+            push_refusal_answer(head, reason),
+            status_code=200,
+            media_type="application/x-git-receive-pack-result",
+        )
+        self._chat = chat
+        self._rest = rest
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Read what is left of the push, then send the refusal."""
+        if self._rest is not None:
+            with contextlib.suppress(RelayBusy):
+                place = _REFUSED_PUSHES.admit(self._chat)
+                try:
+                    await _discard(self._rest)
+                finally:
+                    place.release()
+        await super().__call__(scope, receive, send)
 
 
-def _push_refusal(message: str) -> Response:
-    """Refuse a push the way git reports a remote's refusal: ``remote error: ...``."""
-    return Response(
-        _pkt(f"ERR {message}"),
-        status_code=200,
-        media_type="application/x-git-receive-pack-result",
-    )
+async def _discard(rest: AsyncGenerator[bytes]) -> None:
+    """Read what is left of a refused push, until it ends or a bound is reached."""
+    size = 0
+    with contextlib.suppress(TimeoutError, ClientDisconnect, ProcessStopping):
+        async with STOP_NOTICE.ends_wait(), asyncio.timeout(_REFUSED_PUSH_DEADLINE_S):
+            while size <= _MAX_REFUSED_PUSH_BYTES:
+                async with asyncio.timeout(_REFUSED_PUSH_IDLE_S):
+                    chunk = await anext(rest, b"")
+                if not chunk:
+                    break
+                size += len(chunk)
 
 
 def _lfs_refusal(status: int, message: str) -> Response:
@@ -243,8 +295,6 @@ def _lfs_refusal(status: int, message: str) -> Response:
 
 def _refused(host: str, decision: Decision) -> Response:
     """The policy's refusal, as the client that sent the request shows one."""
-    if decision.inspect_push:
-        return _push_refusal(decision.reason)
     if decision.lfs:
         return _lfs_refusal(403, decision.reason)
     return _refusal(host, 403, decision.reason)
@@ -337,12 +387,13 @@ def _busy(host: str, busy: RelayBusy) -> Response:
 
 
 def _upstream_headers(
-    request: Request, *, authorization: str | None, content_type: str | None = None
+    request: Request, *, authorization: str | None, content_type: str | None, answer_read: bool
 ) -> dict[str, str]:
     """The request's headers as GitHub is sent them.
 
     Never this hop's, a method override or the caller's credential. With ``content_type``, the
-    body is the relay's own.
+    body is the relay's own. With ``answer_read``, the relay reads the answer, so GitHub may
+    encode it only as the relay can decode it.
     """
     dropped = _METHOD_OVERRIDE_HEADERS | (
         _BODY_HEADERS if content_type is not None else frozenset()
@@ -357,6 +408,8 @@ def _upstream_headers(
     # The answer goes back encoded as GitHub sent it. httpx offers gzip for a request that names
     # no encoding, and plain curl, which names none, could not read the answer.
     headers.setdefault("accept-encoding", "identity")
+    if answer_read:
+        headers["accept-encoding"] = "gzip"
     if authorization is not None:
         headers["authorization"] = authorization
     if content_type is not None:
@@ -389,21 +442,24 @@ def _authorization_for(host: str, token: str) -> str:
     return f"Bearer {token}"
 
 
-async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | None, str | None]:
+async def _checked_push_body(request: Request, chat: Hashable) -> AsyncIterator[bytes] | Response:
     """Read a push's ref updates, check them, then forward the body as it came.
 
-    Only a decompressed copy of its head is read. Returns the body to forward, or the reason the
-    push is refused.
+    Only a decompressed copy of its head is read. Returns the body to forward, or the refusal of
+    the push.
     """
     stream = request.stream()
     gzip = request.headers.get("content-encoding", "").lower() == "gzip"
+    head = bytearray()
     try:
         async with asyncio.timeout(_PUSH_HEAD_DEADLINE_S):
-            received = await _push_head(stream, gzip=gzip)
+            received = await _push_head(stream, head, gzip=gzip)
     except TimeoutError:
-        return None, "the push's ref updates took too long to arrive"
+        return _PushRefusal(bytes(head), "the push's ref updates took too long to arrive")
+    except RefsRefused as exc:
+        return _PushRefusal(bytes(head), str(exc), chat=chat, rest=stream)
     except PushRefused as exc:
-        return None, str(exc)
+        return _PushRefusal(bytes(head), str(exc))
 
     async def body() -> AsyncIterator[bytes]:
         for chunk in received:
@@ -411,15 +467,17 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
         async for chunk in stream:
             yield chunk
 
-    return body(), None
+    return body()
 
 
-async def _push_head(stream: AsyncIterator[bytes], *, gzip: bool) -> list[bytes]:
-    """The chunks of a push as received, through the end of its ref updates."""
+async def _push_head(stream: AsyncIterator[bytes], plain: bytearray, *, gzip: bool) -> list[bytes]:
+    """The chunks of a push as received, through the end of its ref updates.
+
+    ``plain`` gets what arrived, decompressed, also of a push that is refused.
+    """
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
     received: list[bytes] = []
     size = 0
-    plain = bytearray()
     # The size at which the head is next worth reading again. It doubles, because each read
     # starts from the first byte, on the loop every chat shares.
     read_at = 0
@@ -827,9 +885,9 @@ async def _checked_body(
 ) -> tuple[AsyncIterator[bytes] | bytes | None, Response | None]:
     """The checked body GitHub is sent, ``None`` for the request's own; or the refusal."""
     if decision.inspect_push:
-        content, refusal = await _checked_push_body(request)
-        if refusal is None:
-            return content, None
+        checked = await _checked_push_body(request, caller["thread_id"])
+        if not isinstance(checked, Response):
+            return checked, None
         logger.info(
             "agent_github_relay_push_refused",
             extra={
@@ -838,7 +896,7 @@ async def _checked_body(
                 "job_id": caller["job_id"],
             },
         )
-        return None, _push_refusal(refusal)
+        return None, checked
     if not decision.inspect_json:
         return None, None
     status = 403 if decision.inspect_ref_creation else 400
@@ -942,7 +1000,10 @@ async def _forward(
             request.method,
             url,
             headers=_upstream_headers(
-                request, authorization=authorization, content_type=content_type
+                request,
+                authorization=authorization,
+                content_type=content_type,
+                answer_read=buffer or read is not None,
             ),
             content=content,
             timeout=_UPSTREAM_TIMEOUT,

@@ -29,7 +29,7 @@ from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.operation_call import open_call
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.terminal_session import _TerminalEvent
@@ -95,6 +95,7 @@ class TerminalRoutes:
         call = open_call(profiling, operations=("terminal.open",))
         owner = await endpoint_calls.run(context.retained_owner, workspace_id)
         terminal_token: str | None = None
+        sign_in_ended: Callable[[dict[str, Any]], None] | None = None
         try:
             if body.sign_in is not None and (
                 body.environment is not None or body.action_id or body.run_id
@@ -127,6 +128,8 @@ class TerminalRoutes:
                     last_activity_monotonic=last_activity,
                 )
 
+            if body.sign_in is not None:
+                sign_in_ended = owner.on_sign_in_end(body.sign_in.thread_id)
             with call.stage("pty_spawn"):
                 body_out = await context.owner_request(
                     workspace_id,
@@ -141,14 +144,14 @@ class TerminalRoutes:
                     action_id=body.action_id,
                     run_id=body.run_id,
                     sign_in=body.sign_in,
-                    on_sign_in_end=(
-                        owner.on_sign_in_end(body.sign_in.thread_id) if body.sign_in else None
-                    ),
+                    on_sign_in_end=sign_in_ended,
                 )
             return call.answer(body_out)
         except Exception as exc:
-            # Whatever failed, no terminal is left to give the token back: kept, it would hold
-            # the group awake until this process ends.
+            # Whatever failed, no terminal is left to end the sign-in or to give the token back:
+            # kept, it would hold the group awake until this process ends.
+            if sign_in_ended is not None:
+                sign_in_ended({})
             if terminal_token is not None:
                 with contextlib.suppress(HTTPException, SandboxError):
                     await endpoint_calls.run(owner.terminal_closed, workspace_id, terminal_token)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.jsonrpc import INVALID_PARAMS
@@ -26,17 +26,38 @@ logger = get_logger(__name__)
 #: Namespaced, so no MCP method can ever mean it.
 METHOD = "cloud_agent/sandbox_tools"
 MAX_TOOLS = 500
+#: A longer description is cut.
+MAX_DESCRIPTION = 16384
 
 
 class SandboxTool(BaseModel):
-    """One tool as an MCP server lists it; anything else it carries is ignored."""
+    """One tool as an MCP server lists it; anything else it carries is ignored.
+
+    Read as leniently as a remote server's (``protocol._tool``): only a tool without a usable name
+    is refused.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     name: str = Field(min_length=1, max_length=256)
-    description: str = Field("", max_length=16384)
+    description: str = ""
     inputSchema: dict[str, Any] | None = None
     annotations: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _text(cls, value: Any) -> str:
+        return str(value or "")[:MAX_DESCRIPTION]
+
+    @field_validator("inputSchema", mode="before")
+    @classmethod
+    def _object_or_none(cls, value: Any) -> Any:
+        return value if isinstance(value, dict) else None
+
+    @field_validator("annotations", mode="before")
+    @classmethod
+    def _object(cls, value: Any) -> Any:
+        return value if isinstance(value, dict) else {}
 
 
 class SandboxToolReport(BaseModel):
@@ -44,7 +65,21 @@ class SandboxToolReport(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    servers: dict[str, list[SandboxTool]] = Field(max_length=MAX_SANDBOX_MCP_SERVERS)
+    servers: dict[str, list[Any]] = Field(max_length=MAX_SANDBOX_MCP_SERVERS)
+
+
+def _readable(reported: list[Any]) -> list[SandboxTool]:
+    """The tools of one server that can be offered; an odd one does not hide the others."""
+    tools: list[SandboxTool] = []
+    for item in reported[:MAX_TOOLS]:
+        try:
+            tools.append(SandboxTool.model_validate(item))
+        except ValidationError:
+            logger.warning(
+                "agent_mcp_sandbox_tool_left_out",
+                extra={"event": "agent_mcp_sandbox_tool_left_out"},
+            )
+    return tools
 
 
 def _payload(tool: SandboxTool) -> dict[str, Any]:
@@ -82,7 +117,7 @@ async def store_report(
             or connection.config.location is not ExecutionLocation.SANDBOX
         ):
             continue
-        tools = [_payload(tool) for tool in reported[:MAX_TOOLS]]
+        tools = [_payload(tool) for tool in _readable(reported)]
         current = [_stored(item) for item in resolved.snapshot.tools] if resolved.snapshot else None
         if current == tools:
             continue

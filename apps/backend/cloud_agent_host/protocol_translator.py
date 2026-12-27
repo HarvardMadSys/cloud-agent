@@ -87,6 +87,12 @@ MAX_REQUEST_BYTES = 64 * 1024 * 1024
 MAX_LINE_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 CONNECT_TIMEOUT_S = 30.0
+#: A request's body is sent in pieces of this size, each with the connection's timeout, so
+#: that a slow link has time for a large one and an upstream that stops reading is given up.
+SEND_PIECE_BYTES = 64 * 1024
+#: How long an answer may take that the upstream gave before it stopped taking the request:
+#: it has arrived by then, if there is one.
+EARLY_ANSWER_TIMEOUT_S = 1.0
 #: Silence allowed mid-answer (a long thinking pause).
 IDLE_TIMEOUT_S = 900.0
 MAX_IDLE_CONNECTIONS = 4
@@ -488,6 +494,34 @@ def shutdown_socket(sock: socket.socket | None) -> None:
             socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
 
+def body_pieces(body: bytes) -> Iterator[memoryview]:
+    """``body`` for ``http.client`` to send piece by piece.
+
+    A plain socket's ``sendall`` counts its timeout over all it is given.
+    """
+    view = memoryview(body)
+    for start in range(0, len(view), SEND_PIECE_BYTES):
+        yield view[start : start + SEND_PIECE_BYTES]
+
+
+def early_answer(connection: http.client.HTTPConnection) -> http.client.HTTPResponse | None:
+    """What the upstream answered to a request that could not be sent whole, if anything.
+
+    A server may refuse a request from its headers (413, 429) and close without reading the
+    rest, which fails the send. The connection cannot be used again.
+    """
+    sock = connection.sock
+    if sock is None:
+        return None
+    try:
+        sock.settimeout(EARLY_ANSWER_TIMEOUT_S)
+        response = connection.getresponse()
+        sock.settimeout(IDLE_TIMEOUT_S)
+    except (OSError, http.client.HTTPException):
+        return None
+    return response
+
+
 def closed_while_idle(sock: socket.socket | None) -> bool:
     """Whether an idle upstream connection was closed (or spoke out of turn).
 
@@ -521,7 +555,7 @@ def closed_while_idle(sock: socket.socket | None) -> bool:
 def watch_client(
     client: socket.socket, upstream: socket.socket | None, done: threading.Event
 ) -> None:
-    """From the moment the request is sent until ``done``: the CLI's close cancels it."""
+    """Until ``done``, the CLI's close cancels the request: ``upstream`` is shut down."""
 
     def cancel() -> None:
         if not done.is_set():
@@ -664,14 +698,29 @@ class _Exchange:
         self._settled = threading.Event()
         self._lock = threading.Lock()
         self._cancelled = False
+        self._sent = False
         self._kept = False
 
     def send(self, path: str, body: bytes, headers: dict[str, str]) -> http.client.HTTPResponse:
         """Send the request, once, and wait for the head of its answer."""
-        self._connection.request("POST", path, body=body, headers=headers)
+        if self._connection.sock is None:
+            self._connection.connect()
         # ``http.client`` hands a close-delimited answer's socket to the response.
         self._socket = self._connection.sock
         _watch(self._client, self._settled, self._cancel)
+        try:
+            self._connection.request(
+                "POST",
+                path,
+                body=body_pieces(body),
+                headers={**headers, "content-length": str(len(body))},
+            )
+        except (OSError, http.client.HTTPException):
+            self._response = early_answer(self._connection)
+            if self._response is None:
+                raise
+            return self._response
+        self._sent = True
         if self._socket is not None:
             self._socket.settimeout(IDLE_TIMEOUT_S)
         self._response = self._connection.getresponse()
@@ -711,7 +760,7 @@ class _Exchange:
     def _read_to_end(self) -> bool:
         """Read the rest of the answer (after ``[DONE]``, its closing chunk); whether it ended."""
         response = self._response
-        if response is None or response.will_close or self._socket is None:
+        if response is None or not self._sent or response.will_close or self._socket is None:
             return False
         if not response.isclosed():
             self._pool.bound_drain(self._cancel)
