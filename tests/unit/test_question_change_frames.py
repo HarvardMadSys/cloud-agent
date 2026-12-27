@@ -7,6 +7,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
+
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.manager_api.turns import _TurnStream
@@ -71,7 +73,7 @@ def test_shared_turn_emits_a_question_change_frame_while_native_output_is_silent
     gate = threading.Event()
     started = threading.Event()
 
-    class Turn:
+    class Turn(QuestionlessTurn):
         pending = True
 
         def take_question_change(self) -> bool:

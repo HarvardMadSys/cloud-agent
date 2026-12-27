@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
 
     from cloud_agent_host.drivers import HarnessTurn
+    from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -106,6 +107,10 @@ def _take_reported_checkpoint(
 
 def _frame(value: dict[str, Any]) -> str:
     return json.dumps(value, separators=(",", ":")) + "\n"
+
+
+def _event_frame(event: HarnessEvent) -> str:
+    return _frame({"kind": "event", "event_type": event.event_type, "payload": event.payload})
 
 
 class _TurnStream:
@@ -183,6 +188,9 @@ class _TurnStream:
                 try:
                     event = events.get(timeout=0.25)
                 except queue.Empty:
+                    # Their lines are in the tail already.
+                    for late in turn.overdue_events(events.queue.empty):
+                        yield _event_frame(late)
                     # Not a frame: here the thread pulling the frames learns that its stream
                     # ended.
                     yield ""
@@ -195,13 +203,7 @@ class _TurnStream:
                     # the line that asked a question, which the next round reports.
                     yield ""
                     continue
-                yield _frame(
-                    {
-                        "kind": "event",
-                        "event_type": event.event_type,
-                        "payload": event.payload,
-                    }
-                )
+                yield _event_frame(event)
             result = turn.wait()
             # The activation boundary is part of success: it reaps escaped background processes
             # and normalizes shared writes, and if either fails the runner must see an error
