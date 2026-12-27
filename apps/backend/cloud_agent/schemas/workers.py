@@ -383,6 +383,10 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     sandbox_generation: DbBigint = Field(..., ge=1)
     activation_generation: DbBigint = Field(..., ge=1)
     residency_generation: DbBigint = Field(..., ge=1)
+    #: The restore point of the files before this turn, or why there is none. Neither is sent
+    #: where an admin has restore points off.
+    files_point: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
+    files_point_reason: str | None = Field(None, pattern=r"^[a-z_]{1,64}$")
 
 
 class WorkerSandboxSettleRequest(BaseModel):

@@ -16,7 +16,7 @@ RETRY_S = 600.0
 class GroupHistory:
     """What this host knows of one group's history. Losing it costs one more capture."""
 
-    #: How many points its runs ask to keep; none while no run asked for one.
+    #: How many points to keep, as the last run asked; none once that run's end is saved.
     most_points: int = 0
     #: Raised whenever something may have changed the workspace.
     uses: int = 0

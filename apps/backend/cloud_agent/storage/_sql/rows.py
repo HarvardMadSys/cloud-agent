@@ -115,6 +115,8 @@ def job_row_to_dict(row: Any) -> JobRow:
         "goal_report_outcome": row.get("goal_report_outcome"),
         "goal_report_reason": row.get("goal_report_reason"),
         "goal_report_detail": row.get("goal_report_detail"),
+        "files_point": row.get("files_point"),
+        "files_point_reason": row.get("files_point_reason"),
         "input_seq_at_create": row.get("input_seq_at_create") or 0,
         "thread_user_input_seq": row.get("thread_user_input_seq") or 0,
         "goal": thread_goal(row),

@@ -107,7 +107,7 @@ class WorkspaceHistory:
             if time.monotonic() < history.retry_at:
                 return self._answer_locked(group, member, reason=STOPPED)
             history.running = True
-        reason = self._capture(group, container_id)
+        reason = self._capture(group, container_id, most_points)
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             # A terminal or a service may have written meanwhile: the point is still the best there
@@ -127,7 +127,7 @@ class WorkspaceHistory:
         group.history.use()
         return {"point": point, "reason": reason}
 
-    def _capture(self, group: _Group, container_id: str) -> str | None:
+    def _capture(self, group: _Group, container_id: str, most_points: int) -> str | None:
         """Make a point, with ``running`` set by the caller; why there is none."""
         history = group.history
         with self._state.lock:
@@ -143,7 +143,7 @@ class WorkspaceHistory:
                 seconds=CAPTURE_S if history.begun else FIRST_CAPTURE_S,
                 expected_container_id=container_id,
                 most_bytes=_most_bytes(group.spec.disk_limit_mib),
-                most_points=history.most_points,
+                most_points=most_points,
             )
         except HistoryError as exc:
             reason = exc.code
@@ -181,7 +181,10 @@ class WorkspaceHistory:
         return reason
 
     def after_run(self, thread_id: str) -> None:
-        """Save the workspace for the next run, in the background, now that a run has ended."""
+        """Save the workspace for the next run, in the background, now that a run has ended.
+
+        Once for each time a run asked for a point: after an admin turned them off, none asks.
+        """
         with self._state.lock:
             group = self._state.members.get(thread_id)
             if group is None:
@@ -200,9 +203,13 @@ class WorkspaceHistory:
                 or _in_use_locked(group) is not None
             ):
                 return
+            most_points, history.most_points = history.most_points, 0
             history.running = True
         worker = threading.Thread(
-            target=self._capture, args=(group, container_id), daemon=True, name="workspace-history"
+            target=self._capture,
+            args=(group, container_id, most_points),
+            daemon=True,
+            name="workspace-history",
         )
         try:
             worker.start()

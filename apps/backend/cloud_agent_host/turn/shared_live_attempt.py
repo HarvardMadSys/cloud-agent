@@ -63,6 +63,7 @@ from cloud_agent_host.turn.group_reservation import (
     reserve_group,
     shared_group_manifest,
 )
+from cloud_agent_host.turn.restore_point import RestorePointRequest
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
     SANDBOX_DISK_FULL,
@@ -857,6 +858,7 @@ class _SharedLiveAttempt:
         """Borrow the member's live CLI process, or open a residency and start one."""
         supervisor, token = self._acquired()
         launch = self._resident_launch()
+        self.restore_point = RestorePointRequest(self)
         self.stage = _stage(self.measurement, "resident_start")
         resident_descriptor, resident_call = probe_live_resident(
             self.measurement,
@@ -1079,6 +1081,7 @@ class _SharedLiveAttempt:
 
     def _admit_prompt(self) -> int | None:
         """Admit the turn with the control plane: the last point at which a Stop costs nothing."""
+        restore_point = self.restore_point.wait()
         self.stage = _stage(self.measurement, "prompt_admission")
         if self._stopped_before_admission(self.base_sha):
             return 0
@@ -1093,6 +1096,7 @@ class _SharedLiveAttempt:
                     sandbox_generation=self.spec.generation,
                     activation_generation=self.activation_generation,
                     residency_generation=self.launch.residency_generation,
+                    restore_point=restore_point,
                 ),
                 heart=self.heart,
             )

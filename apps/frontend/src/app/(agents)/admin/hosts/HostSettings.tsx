@@ -61,6 +61,7 @@ function settingGroup(key: string): string {
       'source_import_max_mib',
       'chat_idle_timeout_s',
       'shared_resident_capacity',
+      'restore_points_per_sandbox',
     ].includes(key)
   ) {
     return 'Session limits';

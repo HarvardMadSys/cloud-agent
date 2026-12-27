@@ -1093,6 +1093,10 @@ export interface ApiSchemas {
     detail?: string | null;
     duration_ms?: number | null;
     execution_profile?: ApiSchemas['ExecutionProfile'];
+    /** Why they were not, exactly when files_saved is false. */
+    files_not_saved?: 'other_run' | 'stopped' | 'too_large' | 'timed_out' | 'failed' | null;
+    /** Whether the files as they were before this turn were saved. Null before it starts, and where restore points are off. */
+    files_saved?: boolean | null;
     finished_at?: string | null;
     fork_anchor_job_id?: string | null;
     forked_from_job_id?: string | null;
@@ -6113,6 +6117,8 @@ export interface ApiSchemas {
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */
   WorkerSandboxAdmissionRequest: {
     activation_generation: number;
+    files_point?: string | null;
+    files_point_reason?: string | null;
     residency_generation: number;
     sandbox_generation: number;
   };

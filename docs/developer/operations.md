@@ -2641,6 +2641,26 @@ project quotas. It is not enforced, but the control plane and runner log
 `agent_untrusted_sandbox_without_disk_quota` when an unlimited server gets an
 untrusted group, and the Servers page shows **No container disk quota**.
 
+#### Restore points
+
+**Restore points per sandbox** on the same page is how many earlier states of a
+sandbox's files a server keeps, one from before each run. 0, the default, turns
+it off: nothing is saved then. 20 is a good value to turn it on with. A server's
+own value lets you try it on one server first.
+
+The states are kept in the sandbox itself, outside `/workspace`, and are deleted
+and archived with it. They count toward its disk limit, and take at most
+512 MiB or a quarter of that limit. Saving one may take 5 seconds, or 30 for a
+sandbox's first, and a run goes ahead without one after that. Most runs do not
+wait, because the end of the run before already saved it. `node_modules`,
+`.venv` and Python's and the test tools' caches are not saved.
+
+The sandbox manager logs `workspace_history_saved` with the files,
+bytes and seconds of each state, and `workspace_history_missed` with the reason
+there is none. After three misses in a row the server waits ten minutes before
+it tries that sandbox again. A secret that is deleted from the workspace stays
+in the saved states until they are dropped.
+
 #### Sandbox archives
 
 The **Sandbox archives** card under **Admin → Settings → Sandbox** stores the

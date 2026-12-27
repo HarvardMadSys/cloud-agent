@@ -66,7 +66,8 @@ def fork_title(title: str, *, turn_no: int, rewind: bool) -> str:
 #: conversation's row once per statement. The copies keep their order, a microsecond apart from when
 #: the first batch is made; that batch returns the time, and later ones are given it as ``$4``.
 #: What a goal's round was and reported is read from its source: without it, the page takes the
-#: platform's prompt for its owner's message. No copy counts for the Fork's own goal, whose id is new.
+#: platform's prompt for its owner's message. A Fork shares its source's files, and so their restore
+#: points. No copy counts for the Fork's own goal, whose id is new.
 _COPY_TURNS_SQL = """
     WITH made AS MATERIALIZED (
         SELECT coalesce($4::timestamptz, clock_timestamp()) AS at
@@ -77,7 +78,8 @@ _COPY_TURNS_SQL = """
             published_pr_url, detail, metadata,
             fork_source_job_id, skills, model_connection_id,
             turn_source, goal_round, goal_id, goal_report_parse, goal_report_outcome,
-            goal_report_reason, goal_report_detail, created_at, updated_at
+            goal_report_reason, goal_report_detail, files_point, files_point_reason,
+            created_at, updated_at
         )
         SELECT copy.id, $2, copy.parent_job_id, copy.turn_no, copy.native_turn_no, $3,
                copy.base_sha, copy.task_prompt, copy.runtime, copy.model,
@@ -86,6 +88,7 @@ _COPY_TURNS_SQL = """
                copy.model_connection_id,
                source.turn_source, source.goal_round, source.goal_id, source.goal_report_parse,
                source.goal_report_outcome, source.goal_report_reason, source.goal_report_detail,
+               source.files_point, source.files_point_reason,
                made.at + copy.ordinal * INTERVAL '1 microsecond',
                made.at + copy.ordinal * INTERVAL '1 microsecond'
         FROM jsonb_to_recordset($1::jsonb) AS copy(
