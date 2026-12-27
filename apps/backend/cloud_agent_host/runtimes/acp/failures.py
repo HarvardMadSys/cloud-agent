@@ -14,10 +14,21 @@ from typing import Any
 AUTH_REQUIRED_CODE = -32000
 
 #: How the one piece of text begins that ends a turn of Antigravity's which failed (1.5.25).
-_ANTIGRAVITY_FAILED = "\n\N{WARNING SIGN} agent executor error: "
+_ANTIGRAVITY_WARNS = "\n\N{WARNING SIGN} "
+_ANTIGRAVITY_FAILED = f"{_ANTIGRAVITY_WARNS}agent executor error: "
 _ANTIGRAVITY_STAGE = "generating and executing: "
+#: The other failures it warns of. A model may end its answer with a line of that form too, so only
+#: these whole texts count.
+_ANTIGRAVITY_NOTICES = frozenset(
+    {"There was a network issue connecting to the server, please try again."}
+)
 #: What follows when the vendor answered the model request with an error.
-_ANTIGRAVITY_REFUSED = re.compile(r"Error (\d+), Message: (.*), Status: (\w+), Details:", re.DOTALL)
+_ANTIGRAVITY_REFUSED = re.compile(
+    r"Error (\d+), Message: (.*), Status: ([^,]+), Details:", re.DOTALL
+)
+#: The address in an error of Grok's HTTP client.
+_GROK_ADDRESS = re.compile(r" for url \([^)]*\)")
+_MARKUP = re.compile(r"<[^<>]*>")
 
 
 def grok_error(error: Any) -> Any:
@@ -35,7 +46,7 @@ def grok_error(error: Any) -> Any:
         return {**error, "code": AUTH_REQUIRED_CODE}
     # Later lines name the request's model and address.
     lines = reason.strip().splitlines() if isinstance(reason, str) else []
-    return {**error, "message": lines[0]} if lines else error
+    return {**error, "message": _GROK_ADDRESS.sub("", lines[0])} if lines else error
 
 
 def antigravity_failure(text: str) -> dict[str, Any] | None:
@@ -44,6 +55,11 @@ def antigravity_failure(text: str) -> dict[str, Any] | None:
     Antigravity answers a failed prompt with ``end_turn`` like any other: only the last text of
     the turn says that it failed.
     """
+    if not text.startswith(_ANTIGRAVITY_WARNS):
+        return None
+    notice = text.removeprefix(_ANTIGRAVITY_WARNS).strip()
+    if notice in _ANTIGRAVITY_NOTICES:
+        return {"message": notice}
     if not text.startswith(_ANTIGRAVITY_FAILED):
         return None
     reason = text.removeprefix(_ANTIGRAVITY_FAILED).removeprefix(_ANTIGRAVITY_STAGE).strip()
@@ -53,4 +69,17 @@ def antigravity_failure(text: str) -> dict[str, Any] | None:
     status, message, name = refused.groups()
     if status == "401":
         return {"code": AUTH_REQUIRED_CODE}
-    return {"message": f"{message} ({status} {name})"}
+    return {"message": _refusal(message, status, name)}
+
+
+def _refusal(message: str, status: str, name: str) -> str:
+    """One line for a refused request.
+
+    A server between Antigravity and the vendor answers with a page, and ``name`` is then the
+    HTTP status with its number, such as "502 Bad Gateway".
+    """
+    if message.lstrip().startswith("<"):
+        message = _MARKUP.sub("", message)
+    named = name if name.startswith(status) else f"{status} {name}"
+    line = next((line.strip() for line in message.splitlines() if line.strip()), named)
+    return line if line == named else f"{line} ({named})"

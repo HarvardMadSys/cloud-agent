@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 _DONE = _answer("prompt-3", {"stopReason": "end_turn"})
 _FAILED = "\n\N{WARNING SIGN} agent executor error: generating and executing: "
+_NETWORK = "There was a network issue connecting to the server, please try again."
 
 
 def _run(session, model: str) -> tuple[TurnResult, list[HarnessEvent]]:
@@ -72,6 +73,10 @@ def _chunk(text: str) -> dict:
             "API error (status 403 Forbidden): x: Your plan lacks grok-4.6",
         ),
         ("the prompt is too long", "the prompt is too long"),
+        (
+            {"message": "error sending request for url (https://cli-chat-proxy.grok.com/v1/x)"},
+            "error sending request",
+        ),
         # Nothing readable: the error's own message stands.
         ({"token": "xai-secret"}, "Internal error"),
         ({"message": "  "}, "Internal error"),
@@ -117,6 +122,17 @@ def test_a_refused_grok_session_names_the_reason(tmp_path) -> None:
             "Error 403, Message: Quota exceeded, Status: PERMISSION_DENIED, Details: []\n",
             "Quota exceeded (403 PERMISSION_DENIED)",
         ),
+        # A page from a server before the vendor's own.
+        (
+            "Error 502, Message: <html><head><title>Try later</title></head>\n<body>\n"
+            "<h1>Bad Gateway</h1></body></html>, Status: 502 Bad Gateway, Details: []\n",
+            "Try later (502 Bad Gateway)",
+        ),
+        (
+            "Error 502, Message: <html>\r\n<h1>502 Bad Gateway</h1></html>, "
+            "Status: 502 Bad Gateway, Details: []\n",
+            "502 Bad Gateway",
+        ),
         (
             "A response attempt was blocked by content safety filters\n"
             "Output retries exhausted after 4 attempts\n",
@@ -136,13 +152,37 @@ def test_a_failed_antigravity_turn_is_failed_and_names_the_reason(tmp_path, noti
     ]
 
 
-def test_a_login_antigravity_can_no_longer_use_asks_for_a_sign_in(tmp_path) -> None:
-    refused = "Error 401, Message: expired, Status: UNAUTHENTICATED, Details: []\n"
+def test_an_antigravity_turn_that_lost_the_network_is_failed(tmp_path) -> None:
+    notice = _chunk(f"\n\N{WARNING SIGN} {_NETWORK}\n")
+
+    result, shown = _antigravity(tmp_path, notice, _DONE)
+
+    assert (result.status, result.final_output) == ("failed", "")
+    assert shown == [(ERROR, f"Antigravity could not run the turn: {_NETWORK}")]
+
+
+@pytest.mark.parametrize("status", ["UNAUTHENTICATED", "401 Unauthorized"])
+def test_a_login_antigravity_can_no_longer_use_asks_for_a_sign_in(tmp_path, status) -> None:
+    refused = f"Error 401, Message: expired, Status: {status}, Details: []\n"
 
     result, ((kind, text),) = _antigravity(tmp_path, _chunk(_FAILED + refused), _DONE)
 
     assert (result.status, kind) == ("failed", ERROR)
     assert text.endswith(f"({SIGN_IN_REQUIRED})")
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        f"The log ends with:\n\N{WARNING SIGN} {_NETWORK}\n",
+        f"\n\N{WARNING SIGN} {_NETWORK} That line is from the log.\n",
+        "\n\N{WARNING SIGN} Restart the server.\n",
+    ],
+)
+def test_an_answer_that_ends_with_a_warning_is_an_answer(tmp_path, last) -> None:
+    result, shown = _antigravity(tmp_path, _chunk(last), _DONE)
+
+    assert (result.status, shown) == ("completed", [(MESSAGE, last)])
 
 
 @pytest.mark.parametrize(
