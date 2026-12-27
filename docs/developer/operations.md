@@ -3486,7 +3486,8 @@ host-root mount, so the `RequiresMountsFor=` drop-ins are the mount check.
 - Do not run `docker system prune`, container TTL cleanup, `docker rm` or image
   garbage collection against `org.freeinference.chat-sandbox=true` objects;
   operate on them through Docker (`docker inspect`, `docker exec`, `docker cp`)
-  and the sandbox manager, not by walking overlay directories.
+  and the sandbox manager, not by walking overlay directories. To free space,
+  [remove the images of earlier releases](#removing-the-images-of-earlier-releases).
 - Back up or move the stores only with both daemons stopped, preserving
   ownership, hard links, extended attributes and sparse files.
 
@@ -3575,6 +3576,44 @@ write (inodes, quotas and read-only remounts still fail), it includes every othe
 writer on the filesystem, and it does not predict how many more sandboxes fit.
 Rootless, remote-Docker, btrfs, ZFS and devicemapper hosts report `unsupported`,
 and Docker Desktop shows `unverified`.
+
+### Removing the images of earlier releases
+
+Nothing removes the images of earlier releases, so each release leaves the disk
+of both machines a little fuller. This command lists the images of Cloud Agent
+on a machine and whether a container uses them. It removes nothing.
+
+```bash
+containers="$(docker ps --all --quiet)" &&
+used="$(xargs -r docker inspect --type container --format '{{.Image}}' <<< "$containers")" &&
+images="$(docker image ls --all --no-trunc \
+  --filter label=io.hybridinference.artifact.role \
+  --format '{{.ID}}|{{.CreatedAt}}|{{.Size}}|{{.Repository}}|{{.Tag}}|{{.Digest}}')" &&
+USED="$used" awk -F '|' '
+  BEGIN { printf "%-6s  %-12s  %-29s  %8s  %s\n", "IN USE", "ID", "CREATED", "SIZE", "IMAGE" }
+  NF {
+    id = $1; sub(/^sha256:/, "", id)
+    printf "%-6s  %-12s  %-29s  %8s  %s\n", index(ENVIRON["USED"], $1) ? "yes" : "no",
+      substr(id, 1, 12), $2, $3, $4 ($5 == "<none>" && $6 != "<none>" ? "@" $6 : ":" $5)
+  }' <<< "$images"
+```
+
+Stopped containers and ones that were only created count as use. Do not go by the
+creation time alone: images with the same time may be of different releases.
+
+- **Keep** the images in use and, for each deployment on the machine, those of the
+  release it runs and of the release you would go back to. Compare the tags or digests
+  to tell which those are. On a host they include the image `AGENT_SANDBOX_IMAGE`
+  names: new sandboxes start from it, even when no container uses it at the moment.
+- **Leave** an image with `-agent-runtime-` in its repository's name. It is an agent
+  version that the runner downloaded, and new chats need it although no container
+  uses it. Leave those with `-checkpoint/` or `-environment/` in the name too. The
+  host removes all of these itself.
+- **Remove** others by ID with `docker image rm <ID>...`, and not while a deployment
+  runs. Never add `--force`: without it, Docker refuses an image that a container
+  uses.
+- A cold sandbox's base image is pulled again when the sandbox is restored. Remove an
+  old sandbox image only if it is still in the registry.
 
 ### Which machine runs the jobs
 

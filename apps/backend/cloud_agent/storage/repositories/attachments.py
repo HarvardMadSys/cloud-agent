@@ -26,11 +26,11 @@ _META = (
     "octet_length(content) AS size_bytes, created_at"
 )
 
-# With a LEFT JOIN to the uploads, a live attempt always yields a row, so authorization and
-# bytes come from one statement and a stale worker cannot race between two.
 #: Uploads one statement purges, each with its content, so that many of them do not make it long.
 _PURGE_BATCH = 100
 
+# With a LEFT JOIN to the uploads, a live attempt always yields a row, so authorization and
+# bytes come from one statement and a stale worker cannot race between two.
 _WORKER_FENCE = """
     FROM agent_jobs j
     JOIN agent_attempts a ON a.id = j.current_attempt_id AND a.job_id = j.id

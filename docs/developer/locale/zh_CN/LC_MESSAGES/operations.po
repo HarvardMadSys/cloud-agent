@@ -7555,17 +7555,19 @@ msgstr ""
 "不要把 `<disk>`、`/var/lib/docker`、`/var/lib/containerd`、`/workspace` 或 "
 "`/agent-state` 绑定进 Sandbox Manager 或沙箱。"
 
-#: ../developer/operations.md:3467
+#: ../developer/operations.md:3486
 msgid ""
 "Do not run `docker system prune`, container TTL cleanup, `docker rm` or "
 "image garbage collection against `org.freeinference.chat-sandbox=true` "
 "objects; operate on them through Docker (`docker inspect`, `docker exec`,"
 " `docker cp`) and the sandbox manager, not by walking overlay "
-"directories."
+"directories. To free space, [remove the images of earlier releases"
+"](#removing-the-images-of-earlier-releases)."
 msgstr ""
 "不要对 `org.freeinference.chat-sandbox=true` 对象执行 `docker system prune`、容器 "
 "TTL 清理、`docker rm` 或镜像垃圾回收；通过 Docker（`docker inspect`、`docker "
-"exec`、`docker cp`）和 Sandbox Manager 操作它们，而不是直接遍历 overlay 目录。"
+"exec`、`docker cp`）和 Sandbox Manager 操作它们，而不是直接遍历 overlay "
+"目录。要释放空间，请[删除早期版本的镜像](#removing-the-images-of-earlier-releases)。"
 
 #: ../developer/operations.md:3471
 msgid ""
@@ -7729,6 +7731,64 @@ msgstr ""
 "并不保证某个容器还能写入（inode、配额和只读重新挂载仍会导致失败），它包含该文件系统上的所有其他写入者，也无法预测还能再放多少个沙箱。rootless、远程"
 " Docker、btrfs、ZFS 和 devicemapper 主机会报告 `unsupported`，Docker Desktop 显示 "
 "`unverified`。"
+
+#: ../developer/operations.md:3580
+msgid "Removing the images of earlier releases"
+msgstr "删除早期版本的镜像"
+
+#: ../developer/operations.md:3582
+msgid ""
+"Nothing removes the images of earlier releases, so each release leaves "
+"the disk of both machines a little fuller. This command lists the images "
+"of Cloud Agent on a machine and whether a container uses them. It removes"
+" nothing."
+msgstr ""
+"系统不会自动删除早期版本的镜像，所以每次发布都会让两台机器的磁盘再满一些。下面的命令列出一台机器上 Cloud Agent "
+"的镜像，以及是否有容器在使用它们。它不会删除任何东西。"
+
+#: ../developer/operations.md:3601
+msgid ""
+"Stopped containers and ones that were only created count as use. Do not "
+"go by the creation time alone: images with the same time may be of "
+"different releases."
+msgstr "已停止的容器和只是刚创建的容器也算在使用。不要只看创建时间：创建时间相同的镜像可能属于不同的版本。"
+
+#: ../developer/operations.md:3604
+msgid ""
+"**Keep** the images in use and, for each deployment on the machine, those"
+" of the release it runs and of the release you would go back to. Compare "
+"the tags or digests to tell which those are. On a host they include the "
+"image `AGENT_SANDBOX_IMAGE` names: new sandboxes start from it, even when"
+" no container uses it at the moment."
+msgstr ""
+"**保留**正在使用的镜像；对这台机器上的每个部署，还要保留它正在运行的版本和你可能退回的版本的镜像。请对照标签或摘要来判断是哪些镜像。在主机上，其中包括"
+" `AGENT_SANDBOX_IMAGE` 指定的镜像：即使目前没有容器使用它，新沙箱也要从它启动。"
+
+#: ../developer/operations.md:3608
+msgid ""
+"**Leave** an image with `-agent-runtime-` in its repository's name. It is"
+" an agent version that the runner downloaded, and new chats need it "
+"although no container uses it. Leave those with `-checkpoint/` or "
+"`-environment/` in the name too. The host removes all of these itself."
+msgstr ""
+"**不要动**仓库名称中带有 `-agent-runtime-` 的镜像。它是 runner 下载的 Agent "
+"版本，即使没有容器使用它，新对话也需要它。名称中带有 `-checkpoint/` 或 `-environment/` "
+"的镜像也不要动。这些镜像都由主机自己删除。"
+
+#: ../developer/operations.md:3612
+msgid ""
+"**Remove** others by ID with `docker image rm <ID>...`, and not while a "
+"deployment runs. Never add `--force`: without it, Docker refuses an image"
+" that a container uses."
+msgstr ""
+"**删除**其他镜像时，用 `docker image rm <ID>...` 按 ID 删除，并且不要在部署期间进行。绝不要加 "
+"`--force`：不加时，Docker 会拒绝删除有容器在使用的镜像。"
+
+#: ../developer/operations.md:3615
+msgid ""
+"A cold sandbox's base image is pulled again when the sandbox is restored."
+" Remove an old sandbox image only if it is still in the registry."
+msgstr "cold 沙箱恢复时会重新拉取它的基础镜像。只有当旧的沙箱镜像仍在镜像仓库中时，才可以删除它。"
 
 #: ../developer/operations.md:3560
 msgid "Which machine runs the jobs"
