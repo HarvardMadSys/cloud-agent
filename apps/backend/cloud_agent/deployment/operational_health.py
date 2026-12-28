@@ -24,6 +24,7 @@ from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.mcp.net_policy import protected_policy
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
+from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
 from cloud_agent.settings import integer_setting, number_setting, setting_env
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
@@ -90,8 +91,11 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
     if snapshot["unavailable"]:
         return "queued_without_host"
     storage_low = snapshot.get("storage_low", 0)
-    if snapshot["queued"] > storage_low and not snapshot["running"]:
+    update_outstanding = snapshot.get("update_outstanding", 0)
+    if snapshot["queued"] > storage_low + update_outstanding and not snapshot["running"]:
         return "queue_not_starting"
+    if update_outstanding:
+        return "queued_for_server_update"
     if storage_low:
         return "queued_without_storage"
     if snapshot.get("restore_failing"):
@@ -121,12 +125,15 @@ class QueueStatus:
     #: Empty when it could not be read.
     queue: dict[str, int]
     checked_at: datetime
+    #: Those that turns wait for and that take none until their update.
+    servers_to_update: tuple[str, ...] = ()
 
 
 class QueueStatusReader:
     """The queue's status as the monitor decides it, read at most once per TTL.
 
-    One look decides: a reader asks because a turn is waiting now.
+    One look decides: a reader asks because a turn is waiting now. No reader waits for a server:
+    which of them take no turn is asked meanwhile, and a look has the last answer.
     """
 
     def __init__(self, *, ttl_seconds: float = QUEUE_STATUS_TTL_S) -> None:
@@ -134,30 +141,58 @@ class QueueStatusReader:
         self._lock = asyncio.Lock()
         self._status: QueueStatus | None = None
         self._read_at = 0.0
+        self._refusing: tuple[str, ...] = ()
+        self._refusing_seen: tuple[str, ...] = ()
+        self._asking: asyncio.Task[None] | None = None
 
     async def status(self, store: HostPoolRepository | None) -> QueueStatus:
         """The last look if it is younger than the TTL, otherwise a new one."""
         async with self._lock:
-            if self._status is None or time.monotonic() - self._read_at >= self._ttl:
-                self._status = await _look(store)
+            due = self._status is None or time.monotonic() - self._read_at >= self._ttl
+            if self._status is None or due or self._refusing != self._refusing_seen:
+                if due and store is not None and (self._asking is None or self._asking.done()):
+                    self._asking = asyncio.create_task(self._ask(store))
+                self._refusing_seen = self._refusing
+                self._status = await _look(store, self._refusing_seen)
                 self._read_at = time.monotonic()
             return self._status
 
+    async def _ask(self, store: HostPoolRepository) -> None:
+        self._refusing = await _refusing_hosts(store)
 
-async def _queue_health(store: HostPoolRepository) -> dict[str, int]:
+
+async def _queue_health(
+    store: HostPoolRepository, refusing_hosts: tuple[str, ...]
+) -> dict[str, int]:
     async with asyncio.timeout(15):
         return await store.queue_health(
             expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
             queue_alert_after_s=number_setting("queue_alert_after_s"),
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
             running_turn_exceptions=running_turn_exceptions_may_exist(),
+            refusing_hosts=refusing_hosts,
         )
 
 
-async def _look(store: HostPoolRepository | None) -> QueueStatus:
+async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
+    """The servers turns wait for that refuse our credential; none when that cannot be read.
+
+    Such a server is online and takes no turn until it is updated, however many run elsewhere.
+    """
+    try:
+        async with asyncio.timeout(15):
+            hosts = await store.hosts_waited_for()
+            refused = await asyncio.gather(*(refuses_our_credential(host) for host in hosts))
+    except Exception:
+        logger.warning("queue_servers_read_failed", exc_info=True)
+        return ()
+    return tuple(str(h["host"]) for h, refuses in zip(hosts, refused, strict=True) if refuses)
+
+
+async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
     configuration = execution_configuration()
     try:
-        counts = await _queue_health(store) if store is not None else {}
+        counts = await _queue_health(store, refusing_hosts) if store is not None else {}
         snapshot = {**counts, **configuration}
         alarm = queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **snapshot})
     except Exception:
@@ -165,7 +200,12 @@ async def _look(store: HostPoolRepository | None) -> QueueStatus:
         # The configuration needs no database: an empty secret still stops every turn.
         snapshot = dict(configuration)
         alarm = EXECUTION_UNCONFIGURED if configuration else "queue_health_unavailable"
-    return QueueStatus(alarm=alarm, queue=snapshot, checked_at=datetime.now(UTC))
+    return QueueStatus(
+        alarm=alarm,
+        queue=snapshot,
+        checked_at=datetime.now(UTC),
+        servers_to_update=refusing_hosts if snapshot.get("update_outstanding") else (),
+    )
 
 
 async def deliver_alert(event: str, snapshot: dict[str, int]) -> None:
@@ -228,8 +268,9 @@ async def monitor_queue(
             else number_setting("queue_monitor_interval_s")
         )
         snapshot: dict[str, int] = {}
+        refusing = await _refusing_hosts(store)
         try:
-            snapshot = {**await _queue_health(store), **execution_configuration()}
+            snapshot = {**await _queue_health(store, refusing), **execution_configuration()}
             event = queue_alarm(snapshot)
             succeeded()
         except Exception:
@@ -247,7 +288,11 @@ async def monitor_queue(
             f"{notification}: {_UNCONFIGURED_FIX}"
             if event == EXECUTION_UNCONFIGURED
             else notification,
-            extra={"event": notification, "queue": snapshot},
+            extra={
+                "event": notification,
+                "queue": snapshot,
+                "servers_to_update": list(refusing) if snapshot.get("update_outstanding") else [],
+            },
         )
         try:
             await deliver_alert(notification, snapshot)

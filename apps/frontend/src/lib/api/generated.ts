@@ -348,11 +348,13 @@ export interface ApiSchemas {
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
-    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queued_without_storage`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
+    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
+    /** The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0. */
+    servers_to_update: string[];
   };
   /** One user turn, without its prompt, result, raw error or caller metadata. */
   AdminRun: {

@@ -92,9 +92,12 @@ function editName(value: string) {
 beforeEach(() => {
   auth.user = { id: 'admin-a', agent_access: ADMIN };
   readSettings.mockReset().mockResolvedValue(settings('Sign-in'));
-  readQueue
-    .mockReset()
-    .mockResolvedValue({ alarm: 'queue_not_starting', queue: { queued: 1 }, checked_at: CHECKED });
+  readQueue.mockReset().mockResolvedValue({
+    alarm: 'queue_not_starting',
+    queue: { queued: 1 },
+    servers_to_update: [],
+    checked_at: CHECKED,
+  });
   saveSettings.mockReset();
 });
 
@@ -134,7 +137,12 @@ describe('the reads every admin page shares', () => {
     render(admin(overview));
     await settle();
     readSettings.mockResolvedValue(settings(null, { revision: 2 }));
-    readQueue.mockResolvedValue({ alarm: '', queue: {}, checked_at: CHECKED });
+    readQueue.mockResolvedValue({
+      alarm: '',
+      queue: {},
+      servers_to_update: [],
+      checked_at: CHECKED,
+    });
 
     await pass(ADMIN_QUEUE_REFRESH_MS);
     expect(screen.queryByText(/turn waiting/)).not.toBeInTheDocument();

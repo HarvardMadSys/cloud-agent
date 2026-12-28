@@ -12,15 +12,19 @@ function turns(count: number): string {
 const SERVERS = { href: '/admin/hosts', action: 'Open Servers' };
 
 /** What an alarm that the Servers page explains says of the turns that wait. */
-function waitingTurnsText({ alarm, queue }: AdminQueueStatus): string {
+function waitingTurnsText({ alarm, queue, servers_to_update }: AdminQueueStatus): string {
   const queued = turns(queue.queued ?? 0);
   if (alarm === 'queued_without_host')
     return `${queued} waiting past the alert age; ${turns(queue.unavailable ?? 0)} of them have no online server that may run them.`;
+  if (alarm === 'queued_for_server_update')
+    return `${turns(queue.update_outstanding ?? 0)} waiting past the alert age for ${servers_to_update.join(', ')}. No turn starts there until the server is updated.`;
   if (alarm === 'queued_without_storage')
     return `${turns(queue.storage_low ?? 0)} waiting for a new sandbox, and every server that could run them is below its storage reserve. Chats whose sandbox is on a server go on.`;
   if (alarm === 'queue_not_starting')
     return `${queued} waiting past the alert age and none is running.`;
-  return 'The queue could not be read, so whether turns are starting is unknown.';
+  if (alarm === 'queue_health_unavailable')
+    return 'The queue could not be read, so whether turns are starting is unknown.';
+  return `${queued} waiting past the alert age.`;
 }
 
 export function queueNoticeText(
@@ -57,6 +61,11 @@ export function queueNoticeText(
 export function AdminQueueNotice() {
   const status = useAdminQueueStatus();
   const notice = status ? queueNoticeText(status) : null;
-  if (!notice) return null;
-  return <ConsoleNotice tone="alarm" lead="Turns are not starting." {...notice} />;
+  if (!status || !notice) return null;
+  // Other servers go on there.
+  const lead =
+    status.alarm === 'queued_for_server_update'
+      ? 'Some turns are not starting.'
+      : 'Turns are not starting.';
+  return <ConsoleNotice tone="alarm" lead={lead} {...notice} />;
 }

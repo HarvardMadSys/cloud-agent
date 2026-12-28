@@ -88,6 +88,14 @@ class HostPoolRepository(Protocol):
         """
         ...
 
+    async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
+        """The hosts that queued turns can only run on, by name; with ``job_id``, that turn's.
+
+        That is the host of the chat's sandbox, or the one that new chats are pinned to. A
+        ``cold`` or ``restoring`` sandbox names none, as another host may restore it.
+        """
+        ...
+
     async def queue_health(
         self,
         *,
@@ -95,6 +103,7 @@ class HostPoolRepository(Protocol):
         queue_alert_after_s: float,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        refusing_hosts: Sequence[str] = (),
     ) -> dict[str, int]:
         """Observe configured queue stalls without claiming or changing jobs.
 
@@ -111,6 +120,11 @@ class HostPoolRepository(Protocol):
         free place would not start them. Of the others, ``queued`` leaves out
         those whose owner is at their cap, or was within
         ``queue_alert_after_s``: they have not waited that long for a host.
+
+        ``update_outstanding`` are the turns of ``queued`` that can only run on
+        one of ``refusing_hosts``, which take none until they are updated,
+        without those that ``storage_low`` or ``unavailable`` counts. It is
+        absent without such hosts.
 
         ``queue_alert_after_s`` is how long a turn waits before it counts; the
         caller reads it from the ``queue_alert_after_s`` setting. The two

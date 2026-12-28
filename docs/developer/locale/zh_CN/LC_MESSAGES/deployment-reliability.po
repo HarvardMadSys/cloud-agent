@@ -362,6 +362,20 @@ msgid ""
 msgstr "队首已经等了很久（不计 `storage_low` 中的轮次），而且没有任何任务在运行，哪怕主机心跳看起来都正常。"
 
 #: ../developer/deployment-reliability.md
+msgid "`queued_for_server_update`"
+msgstr "`queued_for_server_update`"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Some of the waiting turns can only run on a host that is online and takes"
+" no turn until it is updated, because it refuses its new sandbox manager "
+"credential. `update_outstanding` counts them. The log and the notice in "
+"Admin name the hosts. Other hosts go on."
+msgstr ""
+"等待的轮次中有一些只能在某台在线的主机上运行，而这台主机拒绝新的沙箱管理器凭据，更新之前不接受任何轮次。`update_outstanding` "
+"是这些轮次的数量。日志和管理后台的提示会列出这些主机。其他主机照常运行。"
+
+#: ../developer/deployment-reliability.md
 msgid "`queued_without_storage`"
 msgstr "`queued_without_storage`"
 
