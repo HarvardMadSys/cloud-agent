@@ -181,7 +181,8 @@ async def load_kept_copies(conn: Any) -> list[dict[str, Any]]:
             WHERE a.release_committed_at IS NULL AND NOT EXISTS (
                 SELECT 1 FROM agent_compute_operations open
                 WHERE open.state NOT IN ('succeeded','failed','cancelled')
-                  AND ((open.allocation_id=copy.id AND open.kind IN ('rotate','discard'))
+                  AND ((open.allocation_id=copy.id AND (open.kind='rotate'
+                            OR open.kind='discard' AND open.state<>'blocked'))
                        OR open.id IN (
                            SELECT acquired.parameters->>'rotation_operation_id'
                            FROM agent_compute_operations acquired

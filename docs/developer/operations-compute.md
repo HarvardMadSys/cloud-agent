@@ -1273,7 +1273,10 @@ the account's files were deleted before the move began. The alert
 An old server can be released once you have emptied it, as described for `replacement_ended`
 below. **Release** does not end a replacement that is kept: the move stopped Docker there, and
 the copied containers hold a release back. It may have the only files, so save what you need
-from it over SSH first. Then end it in one of two ways:
+from it over SSH first. Check as well that no Host runs there: a server where one runs, or
+ran until it was removed from the pool, is no copy, and stays
+([upgrade notes](upgrade-notes.md#replacements-record-that-their-host-moved-in)). Then end it
+in one of two ways:
 
 - Turn off its renewal and let its lease end.
 - Delete the machine at its provider. Then use **Remove server**, and confirm that the machine

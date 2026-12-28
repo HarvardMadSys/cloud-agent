@@ -808,6 +808,43 @@ work](local-accounts.md#stopping-an-accounts-work)).
 `agent_local_access_terminations`. The control plane being replaced serves on the
 revision. The downgrade drops the column.
 
+### Replacements record that their Host moved in
+
+Erasures now wait for a server that a move left with a copy of a Host's files, and
+`compute_rotation_copy_kept` names it once a day
+([node replacement](operations-compute.md#automatic-cloudlab-node-replacement)).
+The replacement of a finished move is no such copy: the acquisition of that server
+records `host_moved_in`.
+
+`0191_host_moved_in` sets that record for earlier moves: for a replacement on which
+a Host of the pool runs, and for one that its move's record names as the Host's new
+server. It changes one row for each finished move and waits at most five seconds for
+each row's lock. The control plane being replaced serves on the revision. The
+downgrade removes the record.
+
+One case cannot be told from a copy, and stays without the record: a finished move
+whose Host was removed from the pool and whose old server's records are gone too. The
+same holds for a move that the control plane being replaced finishes after the
+migration, once its Host is removed. The erasure and the alert then name a server
+that may be healthy. **Do not delete it before you have looked at it.** Sign in to it
+over SSH and look for a file `.deployed-sha` in its deployment directory, and for
+running Docker:
+
+- With the file, and with Docker running since before you looked, a Host ran there and
+  the server is no copy. Set the record, with the server's id. Erasures and alerts then
+  leave the server out:
+
+  ```sql
+  UPDATE agent_compute_operations
+     SET result = result || '{"host_moved_in": true}'
+   WHERE kind = 'acquire' AND allocation_id = '<server id>';
+  ```
+
+- Without the file, no Host ever ran there, and the server has a copy. Go on as
+  described for a replacement that is kept.
+- With the file but with Docker stopped, a move may have gone back from this server.
+  Treat it as a copy, unless you know that you stopped Docker yourself.
+
 ### An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start
 
 The control plane and its relays do not start when `AGENT_EGRESS_PROTECTED_CIDRS`

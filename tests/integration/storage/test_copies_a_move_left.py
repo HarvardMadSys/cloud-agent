@@ -212,6 +212,18 @@ async def test_a_kept_replacement_deleted_at_its_provider_ends_on_an_administrat
     assert await _copies(move) == []
 
 
+@pytest.mark.parametrize(("state", "told"), [("waiting", False), ("blocked", True)])
+async def test_a_server_whose_release_is_stuck_is_brought_up(move, effects, state, told):
+    server = await _kept_as_a_server(move, effects)
+    await move.sql(
+        "INSERT INTO agent_compute_operations(id,request_id,fingerprint,kind,allocation_id,state) "
+        "VALUES ('discard','discard','f','discard',$1,$2)",
+        server["id"],
+        state,
+    )
+    assert bool(await _remind(move, effects, 2)) is told
+
+
 async def _finish(move) -> None:
     assert (await move.settle())["state"] == "succeeded"
     await run_all(move.r, move.db)

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 10:38+0000\n"
+"POT-Creation-Date: 2026-12-28 10:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3084,7 +3084,9 @@ msgid ""
 msgstr ""
 "迁移还可能在 Host 原来所在的机器结束之后，在一台服务器上留下 Host "
 "文件的副本：被保留的替换节点、迁移取消后作为独立服务器留下的替换节点，或替换节点已经结束的旧服务器。对 Host "
-"上对话的删除会等到那台服务器结束。擦除账号也会等待它，Host 仍在运行时也一样，除非账号的文件在迁移开始之前就已删除。迁移结束后，`compute_rotation_copy_kept` 告警每天一次指出这样的服务器。"
+"上对话的删除会等到那台服务器结束。擦除账号也会等待它，Host "
+"仍在运行时也一样，除非账号的文件在迁移开始之前就已删除。迁移结束后，`compute_rotation_copy_kept` "
+"告警每天一次指出这样的服务器。"
 
 #: ../developer/operations-compute.md:1273
 msgid ""
@@ -3092,21 +3094,24 @@ msgid ""
 "`replacement_ended` below. **Release** does not end a replacement that is"
 " kept: the move stopped Docker there, and the copied containers hold a "
 "release back. It may have the only files, so save what you need from it "
-"over SSH first. Then end it in one of two ways:"
-msgstr "旧服务器清空后就可以释放，步骤见下文的 `replacement_ended`。**Release** 不能结束被保留的替换节点：迁移停止了那里的 Docker，复制过去的容器也会阻止释放。它可能保存着唯一的一份文件，所以请先通过 SSH 保存所需内容，然后用以下两种方式之一结束它："
+"over SSH first. Check as well that no Host runs there: a server where one"
+" runs, or ran until it was removed from the pool, is no copy, and stays "
+"([upgrade notes](upgrade-notes.md#replacements-record-that-their-host-"
+"moved-in)). Then end it in one of two ways:"
+msgstr "旧服务器清空后就可以释放，步骤见下文的 `replacement_ended`。**Release** 不能结束被保留的替换节点：迁移停止了那里的 Docker，复制过去的容器也会阻止释放。它可能保存着唯一的一份文件，所以请先通过 SSH 保存所需内容。还要确认那里没有 Host 在运行：如果有 Host 正在运行，或者一直运行到从资源池中移除，这台服务器就不是副本，应当保留（[升级说明](upgrade-notes.md#replacements-record-that-their-host-moved-in)）。然后用以下两种方式之一结束它："
 
-#: ../developer/operations-compute.md:1278
+#: ../developer/operations-compute.md:1281
 msgid "Turn off its renewal and let its lease end."
 msgstr "关闭它的续期，让租约到期。"
 
-#: ../developer/operations-compute.md:1279
+#: ../developer/operations-compute.md:1282
 msgid ""
 "Delete the machine at its provider. Then use **Remove server**, and "
 "confirm that the machine is gone when the removal is refused because the "
 "provider cannot confirm it."
 msgstr "在提供方删除这台机器，然后使用 **Remove server**；如果因提供方无法确认而被拒绝，请确认这台机器已经不存在。"
 
-#: ../developer/operations-compute.md:1282
+#: ../developer/operations-compute.md:1285
 msgid ""
 "Before the source stops, and before each copy after the first, the "
 "control plane asks it for the same containers. One that the source has "
@@ -3139,7 +3144,7 @@ msgstr ""
 "存储驱动，就无法保留容器，告警会说明这一点。对话已被删除的容器不会保留，在源节点停止期间删除的对话也一样。Host "
 "更换服务器期间，旧服务器的结束不会让删除完成：Host 会在新服务器上完成删除。"
 
-#: ../developer/operations-compute.md:1299
+#: ../developer/operations-compute.md:1302
 msgid ""
 "When the source gives no answer, the replacement sets all recorded "
 "containers aside for the last copy, while the Host is stopped, and "
@@ -3150,7 +3155,7 @@ msgstr ""
 "如果源节点没有回答，替换节点会在最后一次复制前把所有记录在案的容器先存放到一边，此时 Host "
 "是停止的。之后会删除不需要的部分。在一台四核、文件放在内存中的虚拟机上，200 个各有 4,000 个文件的容器用了 17 秒。放在磁盘上则更久。"
 
-#: ../developer/operations-compute.md:1304
+#: ../developer/operations-compute.md:1307
 msgid ""
 "For both codes the operation carries the reason as "
 "`cancel_acknowledgement`, and the API accepts a cancel only with that "
@@ -3175,7 +3180,7 @@ msgstr ""
 "`source_silent_copy_kept`。放弃该替换节点后，或者迁移再次运行且源节点的 Host 恢复应答后，这个原因才会消失。由 "
 "**Cancel** 自己发现的原因，只有在源服务器重新列出它的全部沙箱后才会消失。"
 
-#: ../developer/operations-compute.md:1317
+#: ../developer/operations-compute.md:1320
 msgid ""
 "A replacement that its provider ends after the takeover, before the old "
 "copy is deleted, leaves the old server with the last copy of the Host's "
@@ -3196,7 +3201,7 @@ msgstr ""
 "启动它，再删除沙箱容器及其网络和卷，以及 `/var/lib/cloud-agent` 下该 Host "
 "的文件，然后释放这台服务器。只有在这次释放开始之后，才能移除已结束的替换节点的记录。"
 
-#: ../developer/operations-compute.md:1329
+#: ../developer/operations-compute.md:1332
 msgid ""
 "A server whose Host is moving is not released, and a server that is being"
 " released is not moved. Cancel the one before you ask for the other, or "
@@ -3213,13 +3218,13 @@ msgstr ""
 " **Cancel** 时，由管理员请求的释放。遇到这种迁移，请先重试。如果一直失败，再释放旧服务器。Host "
 "仍属于旧服务器时，它的对话会像在任何服务器上一样阻止释放。Host 已经迁走时："
 
-#: ../developer/operations-compute.md:1338
+#: ../developer/operations-compute.md:1341
 msgid ""
 "Start the release. The move stopped Docker on the old node, so the "
 "release waits (`host_quiesce_failed`)."
 msgstr "开始释放。迁移已停止旧节点上的 Docker，因此释放会等待（`host_quiesce_failed`）。"
 
-#: ../developer/operations-compute.md:1340
+#: ../developer/operations-compute.md:1343
 msgid ""
 "Save what you need from that node: it has the original files, and the "
 "copy on the replacement may not start. Start Docker and empty the node as"
@@ -3229,7 +3234,7 @@ msgstr ""
 "先从该节点保存需要的内容：那里是原始文件，而替换节点上的副本可能无法启动。按上文 `replacement_ended` 的说明启动 Docker"
 " 并清空该节点。被迁移停止的容器会保持停止。如果 `docker ps` 仍列出某个容器，先停止它。"
 
-#: ../developer/operations-compute.md:1344
+#: ../developer/operations-compute.md:1347
 msgid ""
 "A release that found something on the node blocks "
 "(`inventory_not_empty`). Retry it once the node is empty. A release that "
@@ -3238,11 +3243,11 @@ msgid ""
 "that directory, before you retry."
 msgstr "如果释放在节点上发现了内容，它会受阻（`inventory_not_empty`）。节点清空后重试释放操作。如果释放无法读取节点上的某个目录，它同样会受阻（`host_state_unreadable`），并给出该路径。请先修复磁盘，或保存所需内容并删除该目录，然后再重试。"
 
-#: ../developer/operations-compute.md:1349
+#: ../developer/operations-compute.md:1352
 msgid "When the release is finished, cancel the move."
 msgstr "释放完成后，取消迁移。"
 
-#: ../developer/operations-compute.md:1351
+#: ../developer/operations-compute.md:1354
 msgid ""
 "A move that is still open when its old server has been released cannot go"
 " on, unless only its cleanup is left. Once that release is finished, "
@@ -3259,24 +3264,24 @@ msgstr ""
 "Agent 登录所用账号的 `~/.ssh/authorized_keys` 中删除 `ca-transfer` "
 "那一行。不再需要时，像释放其他服务器一样释放它。"
 
-#: ../developer/operations-compute.md:1360
+#: ../developer/operations-compute.md:1363
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 
-#: ../developer/operations-compute.md:1362
+#: ../developer/operations-compute.md:1365
 msgid ""
 "Use disposable staging conversations and dedicated profiles. Record "
 "operation IDs, node identities, the release revision and the observed "
 "pause, without credentials."
 msgstr "使用一次性的预发布对话和专用的部署配置。记录操作 ID、节点身份、版本号和观察到的暂停时长，不要记录凭据。"
 
-#: ../developer/operations-compute.md:1366
+#: ../developer/operations-compute.md:1369
 msgid ""
 "Create a node through the deployed registration endpoint and check that "
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:1368
+#: ../developer/operations-compute.md:1371
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
 "markers, use **Replace node now**, and check native continuation, Fork "
@@ -3285,13 +3290,13 @@ msgstr ""
 "用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
 "now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
-#: ../developer/operations-compute.md:1371
+#: ../developer/operations-compute.md:1374
 msgid ""
 "Send a message while claims are paused; it must queue and run once after "
 "takeover, and the source must no longer authenticate."
 msgstr "在认领暂停期间发送一条消息；它必须排队，并在接管后只运行一次，源节点也必须无法再通过认证。"
 
-#: ../developer/operations-compute.md:1373
+#: ../developer/operations-compute.md:1376
 msgid ""
 "Exercise refused renewal, an unavailable first hardware type, a failed "
 "final copy, a failed target start and a control-plane restart. Check "
@@ -3299,13 +3304,13 @@ msgid ""
 "and that no allocation or serving copy is duplicated."
 msgstr "演练续期被拒绝、首选硬件类型不可用、最终复制失败、目标启动失败和控制平面重启。检查已保存的步骤能回滚或继续、失败的候选节点会被释放，并且没有重复的分配或同时服务的副本。"
 
-#: ../developer/operations-compute.md:1377
+#: ../developer/operations-compute.md:1380
 msgid ""
 "Run the policy for **two weeks with at least two automatic moves**, "
 "checking alerts, cleanup and retained chats."
 msgstr "让这个策略运行**两周，期间至少自动迁移两次**，检查告警、清理和保留的对话。"
 
-#: ../developer/operations-compute.md:1380
+#: ../developer/operations-compute.md:1383
 msgid ""
 "Losing the only source disk, or having no replacement capacity before "
 "expiry, can still lose sessions; keep off-node backups where required. "
