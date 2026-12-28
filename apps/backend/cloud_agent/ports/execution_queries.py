@@ -113,12 +113,15 @@ class ExecutionQueries(Protocol):
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
-        """One wake-up of a job's event stream: its next events and its state.
+    ) -> tuple[list[dict[str, Any]], JobStreamState, bool] | None:
+        """One wake-up of a job's event stream: its next events, its state, whether more may follow.
+
+        The page ends at ``limit`` events or with the event that makes it large.
 
         Each event carries its payload undecoded, as ``payload_json``: the
         stored ``jsonb`` text (``None`` for no payload), which the stream writes
-        into its frame as it is. The state is the owned job's, read together so
-        they come from one snapshot. ``None`` when the job is not this owner's.
+        into its frame as it is. The state is the owned job's, from the same
+        snapshot as the page's last events. ``None`` when the job is not this
+        owner's.
         """
         ...

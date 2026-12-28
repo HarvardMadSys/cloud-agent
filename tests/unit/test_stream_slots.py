@@ -177,8 +177,8 @@ class _Jobs:
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[Any], JobStreamState]:
-        return [], JobStreamState("running", None)
+    ) -> tuple[list[Any], JobStreamState, bool]:
+        return [], JobStreamState("running", None), False
 
     async def list_events_after(self, *, job_id: str, after_id: int, limit: int) -> list[Any]:
         return []

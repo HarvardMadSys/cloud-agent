@@ -1416,12 +1416,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
+    ) -> tuple[list[dict[str, Any]], JobStreamState, bool] | None:
         job = self.jobs.get(job_id)
         if job is None or job["user_id"] != user_id:
             return None
-        events, _ = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
-        return events, JobStreamState(job["state"], job.get("published_pr_url"))
+        events, more = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
+        return events, JobStreamState(job["state"], job.get("published_pr_url")), more
 
     async def list_thread_events_after(
         self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500

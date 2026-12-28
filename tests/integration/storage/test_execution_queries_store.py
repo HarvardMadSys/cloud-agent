@@ -68,7 +68,8 @@ async def test_a_stream_page_is_current_and_scoped_to_the_owner(
 
     page = await queries.job_stream_page(job_id=job["id"], user_id=_OWNER, after_id=0, limit=500)
     assert page is not None
-    events, state = page
+    events, state, more = page
+    assert not more
     assert [event["payload_json"] for event in events] == [
         '{"seq": 1, "text": "first"}',
         '{"seq": 2, "text": "second"}',
@@ -78,16 +79,16 @@ async def test_a_stream_page_is_current_and_scoped_to_the_owner(
     page_of_one = await queries.job_stream_page(
         job_id=job["id"], user_id=_OWNER, after_id=0, limit=1
     )
-    assert page_of_one == ([first], state)
+    assert page_of_one == ([first], state, True)
     after_first = await queries.job_stream_page(
         job_id=job["id"], user_id=_OWNER, after_id=first["id"], limit=500
     )
-    assert after_first == ([second], state)
+    assert after_first == ([second], state, False)
     # Nothing new still says how the job stands; a stranger, or no job, gets nothing.
     caught_up = await queries.job_stream_page(
         job_id=job["id"], user_id=_OWNER, after_id=second["id"], limit=500
     )
-    assert caught_up == ([], state)
+    assert caught_up == ([], state, False)
     assert (
         await queries.job_stream_page(job_id=job["id"], user_id=_OTHER, after_id=0, limit=500)
         is None
@@ -107,7 +108,7 @@ async def test_a_stream_page_is_current_and_scoped_to_the_owner(
         )
     assert await queries.job_stream_page(
         job_id=finished["id"], user_id=_OWNER, after_id=0, limit=500
-    ) == ([], JobStreamState("succeeded", "https://example.test/pr/42"))
+    ) == ([], JobStreamState("succeeded", "https://example.test/pr/42"), False)
 
 
 async def test_the_thread_read_answers_nothing_for_a_stranger(

@@ -110,7 +110,7 @@ class _Request:
 class _Pages:
     """One owned job whose stream reads return a script of pages, then nothing."""
 
-    def __init__(self, *pages: tuple[list[dict[str, Any]], JobStreamState]) -> None:
+    def __init__(self, *pages: tuple[list[dict[str, Any]], JobStreamState, bool]) -> None:
         self.pages = list(pages)
 
     async def owns_job(self, *, job_id: str, user_id: str) -> bool:
@@ -118,9 +118,9 @@ class _Pages:
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[dict[str, Any]], JobStreamState]:
+    ) -> tuple[list[dict[str, Any]], JobStreamState, bool]:
         assert user_id == OWNER
-        return self.pages.pop(0) if self.pages else ([], RUNNING)
+        return self.pages.pop(0) if self.pages else ([], RUNNING, False)
 
 
 async def _open(store: _Pages) -> Any:
@@ -146,7 +146,9 @@ async def test_other_tasks_run_while_a_long_page_is_sent(
     text = json.dumps({"output": "x" * size})
     page = [_event(event_id=n, payload_json=text) for n in range(1, count + 1)]
     # A finished job's first read finds nothing new; its drain reads the page.
-    pages = [([], FINISHED), (page, FINISHED)] if finished else [(page, RUNNING)]
+    pages = (
+        [([], FINISHED, False), (page, FINISHED, False)] if finished else [(page, RUNNING, False)]
+    )
     stream = await _open(_Pages(*pages))
     sent = 0
     seen: list[int] = []

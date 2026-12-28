@@ -363,7 +363,7 @@ async def stream_agent_job_events(
                 )
                 if page is None:
                     return
-                events, stream_state = page
+                events, stream_state, more = page
                 if events:
                     pace = _Pace()
                     for event in events:
@@ -372,8 +372,7 @@ async def stream_agent_job_events(
                         yield frame
                         await pace.sent(frame)
                     last_frame = clock()
-                    if len(events) >= _STREAM_PAGE_SIZE:
-                        # A full page: more may already be stored.
+                    if more:
                         continue
                 elif clock() - last_frame >= _KEEPALIVE_S:
                     yield ": keepalive\n\n"

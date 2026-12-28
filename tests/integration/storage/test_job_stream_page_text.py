@@ -43,6 +43,7 @@ async def _read(db: Any, queries: PostgresExecutionQueries, job_id: str) -> list
     page = await queries.job_stream_page(job_id=job_id, user_id=_OWNER, after_id=0, limit=500)
     assert page is not None
     assert await queries.list_events_after(job_id=job_id) == (page[0], False)
+    assert not page[2]
     async with db.acquire() as conn:
         printed = await conn.fetch(
             "SELECT id, payload::text FROM agent_job_events WHERE job_id = $1 ORDER BY id",

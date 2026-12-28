@@ -44,6 +44,9 @@ from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
 #: A semantic change bumps this so every stored profile is rebuilt from the ledger.
 CONTEXT_PROFILE_VERSION = 9
+#: No runtime counts this far. A larger number is stored with its event, but the sums of such
+#: counts fit no column.
+_MAX_COUNT = 2**53
 #: Request points one attempt keeps: past it, the first and last halves. Peaks and
 #: counts still see every request.
 MAX_ATTEMPT_POINTS = 2_000
@@ -111,7 +114,7 @@ def _count(value: Any) -> int | None:
     """A non-negative whole count, or None for anything else (never a guess)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if value != value or value < 0 or value != int(value):
+    if not 0 <= value <= _MAX_COUNT or value != int(value):
         return None
     return int(value)
 
@@ -300,7 +303,7 @@ class ContextProfileAccumulator:
             self._follow_answer(event_type, payload.get("usage_id"))
             self._block(event_type, payload.get("block_ms"))
         if event_type == "lifecycle":
-            if not (subagent and payload.get("phase") in {"context_injection", "context_prune"}):
+            if not (subagent and payload.get("phase") in ("context_injection", "context_prune")):
                 # A delegated agent's own context is not the conversation's.
                 self._lifecycle(payload, meta)
             carried = _CARRIED_PHASES.get(str(payload.get("phase") or ""))

@@ -664,3 +664,19 @@ def test_view_of_a_conversation_without_observations_is_honestly_empty():
     assert view.latest is None and view.peak is None
     assert view.requests == [] and view.compactions == []
     assert view.coverage.attempts_observed == 0
+
+
+def test_a_lifecycle_event_whose_phase_is_no_text_is_passed_over():
+    odd = ("lifecycle", {"phase": {"name": "init"}})
+    usage = ("message", {**_claude_usage("msg_1", 5, 1300, 50, 12), "chars": 400})
+
+    assert _profile(_events(odd, usage)) == _profile(_events(("lifecycle", {}), usage))
+
+
+def test_a_number_too_large_for_a_count_is_none():
+    def profile(tokens: float) -> dict[str, Any]:
+        usage = _claude_usage("msg_1", 5, 1300, 50, 12)
+        usage["usage"]["input_tokens"] = tokens
+        return _profile(_events(("message", {**usage, "chars": 400})))
+
+    assert profile(2**63) == profile(float("inf")) == profile(-1)
