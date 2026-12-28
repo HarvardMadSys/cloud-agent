@@ -16,18 +16,17 @@ const CHANGES = {
 /** The files' restores, which the page asks for and lists, as the service would keep them. */
 async function serveRestores(page: Page) {
   const restores: Record<string, unknown>[] = [];
-  await page.route(/\/v1\/agent\/jobs\/[^/]+\/files\/restore(s|\?.*)?$/, async (route) => {
+  await page.route(/\/v1\/agent\/jobs\/source\/files\/restore(s|\?.*)?$/, async (route) => {
     const request = route.request();
     if (request.url().endsWith('/restores')) return route.fulfill({ json: { restores } });
     if (request.method() === 'GET') return route.fulfill({ json: CHANGES });
     const body = request.postDataJSON() as { request_id: string; reverses?: string };
     const now = new Date().toISOString();
-    const second = request.url().includes('/jobs/second/');
     restores.unshift({
       id: body.request_id,
-      job_id: second ? 'second' : 'source',
+      job_id: 'source',
       thread_id: 'source',
-      turn_no: second ? 2 : 1,
+      turn_no: 1,
       reverses: body.reverses ?? null,
       requested_at: now,
       finished_at: now,
@@ -72,49 +71,4 @@ test('files go back to before a run, and are put back', async ({ page }) => {
   await expect(page.getByText('Files restored to before run 1.')).toHaveCount(2);
   // The button that was pressed is gone; the new line's takes its focus.
   await expect(page.getByRole('button', { name: 'Put back', exact: true })).toBeFocused();
-});
-
-test('Edit & rewind restores the files first when asked, and the new task can put them back', async ({
-  page,
-  request,
-}) => {
-  await configure(request, {
-    jobs: {
-      second: {
-        files_saved: true,
-        created_at: ago(30),
-        thread_id: 'source',
-        turn_no: 2,
-        parent_job_id: 'source',
-        task_prompt: 'Rewrite the parser',
-      },
-    },
-  });
-  const calls: string[] = [];
-  page.on('request', (sent) => {
-    if (sent.method() === 'POST' && /\/(restore|fork)$/.test(sent.url()))
-      calls.push(new URL(sent.url()).pathname.replace(/^.*\/jobs\//, ''));
-  });
-  await page.goto('/second');
-  await page.getByRole('button', { name: 'Edit & rewind', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit and rewind?' });
-  await expect(dialog.getByRole('button', { name: 'Fork and edit', exact: true })).toBeFocused();
-  const choice = dialog.getByRole('checkbox', {
-    name: 'Also restore the files to before run 2',
-    exact: true,
-  });
-  await expect(choice).not.toBeChecked();
-  await choice.check();
-  await expect(dialog).toContainText('2 files will be deleted');
-  const yes = dialog.getByRole('button', { name: 'Restore and edit', exact: true });
-  await expect(yes).toBeInViewport();
-  await yes.click();
-
-  await expect(page).toHaveURL(/\/fork-1$/);
-  expect(calls).toEqual(['second/files/restore', 'source/fork']);
-  await expect(page.getByRole('textbox', { name: 'Add a follow-up' })).toHaveValue(
-    'Rewrite the parser',
-  );
-  await expect(page.getByText('Files restored to before run 2 of another task.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Put back', exact: true })).toBeVisible();
 });

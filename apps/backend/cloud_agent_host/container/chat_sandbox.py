@@ -503,6 +503,30 @@ class ChatSandboxManager(
                 "leftover sign-in container could not be removed: " + result.stderr.strip()[:300]
             )
 
+    def remove_unfinished(self, thread_id: str, sandbox_id: str) -> None:
+        """Force away a sandbox that was never handed to its chat, if there is one.
+
+        Its bridge is left without a container, and orphan-network pruning removes that.
+        """
+        name = ChatSandboxSpec.container_name_for(thread_id, sandbox_id)
+        current = self.inspect(name, verify_mounts=False)
+        if current is None:
+            return
+        if (
+            current.labels.get(CHAT_SANDBOX_ID_LABEL) != sandbox_id
+            or current.labels.get(CHAT_NAMESPACE_LABEL) != self.backend.sandbox_namespace
+        ):
+            raise SandboxError("Docker name is occupied by a container outside this chat")
+        container_id = current.container_id
+        result = self.exact.run(
+            [self.backend.docker_binary, "container", "rm", "--force", "--volumes", container_id],
+            timeout=120,
+        )
+        if result.returncode and not says_missing(result.stderr, "container", container_id):
+            raise SandboxError(
+                "unfinished chat sandbox could not be removed: " + result.stderr.strip()[:300]
+            )
+
     def remove_stopped_archived(self, spec: ChatSandboxSpec, *, container_id: str) -> None:
         """Remove only a verified archive's exact stopped container, without force."""
         current = self.require_stopped_archive(spec, container_id=container_id)

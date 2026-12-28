@@ -73,9 +73,11 @@ export async function cancelAgentJob(jobId: string): Promise<ApiSchemas['AgentJo
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
 }
 
+export type AgentForkApi = AgentJobApi & Pick<ApiSchemas['AgentForkResponse'], 'fork_files'>;
+
 /**
- * Fork the settled turn `jobId` into a second live session in the same sandbox and workspace,
- * without a prompt. Returns the copied anchor turn.
+ * Fork the settled turn `jobId` into a second live session, without a prompt. Returns the copied
+ * anchor turn.
  *
  * With `requestId` the caller owns the key. Otherwise only `native_fork_failed`, a failure recorded
  * for good, retires it, so that the next click starts a new fork.
@@ -88,11 +90,15 @@ export async function forkAgentJob(
     sideChat?: boolean;
     /** An Edit & rewind: the copy is titled as one, apart from a Fork of the same turn. */
     rewind?: boolean;
+    /** A copy of the files, or the same ones, which a side chat always gets. */
+    workspace?: 'own' | 'shared';
   } = {},
-): Promise<AgentJobApi> {
+): Promise<AgentForkApi> {
+  const own = options.workspace === 'own';
   const body = {
     ...(options.sideChat ? { side_chat: true } : {}),
     ...(options.rewind ? { rewind: true } : {}),
+    ...(own ? { workspace: 'own' } : {}),
   };
   const hasBody = Object.keys(body).length > 0;
   const send = (requestId: string) =>
@@ -104,7 +110,8 @@ export async function forkAgentJob(
       },
     });
   if (options.requestId) return jsonOrThrow(await send(options.requestId));
-  // A rewind keeps its own key, so a Fork's lost response is not replayed as the rewind.
-  const key = `agent-native-fork-request-${jobId}${options.rewind ? '-rewind' : ''}`;
+  // Each kind keeps its own key, so the lost response of one is not replayed as another.
+  const kind = `${options.rewind ? '-rewind' : ''}${own ? '-own' : ''}`;
+  const key = `agent-native-fork-request-${jobId}${kind}`;
   return submitOnce(key, send, { retires: 'native_fork_failed' });
 }

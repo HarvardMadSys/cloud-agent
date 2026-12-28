@@ -35,7 +35,7 @@ function renderMenu() {
       <ThreadActions
         job={JOB}
         forkBlocked={null}
-        forking={false}
+        making={null}
         onFork={vi.fn()}
         onRename={vi.fn()}
       />

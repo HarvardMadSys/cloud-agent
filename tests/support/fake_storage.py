@@ -1092,8 +1092,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         idempotency_key: str,
         side_chat: bool = False,
         rewind: bool = False,
+        own_workspace: bool = False,
     ) -> dict[str, Any] | None:
-        """Model the new same-container native-fork saga for route tests."""
+        """Model the native-fork saga for route tests."""
         source = self.jobs.get(source_job_id)
         if source is None or source["user_id"] != user_id:
             return None
@@ -1156,6 +1157,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "resident_slot_id": sandbox.get("resident_slot_id", 0),
             "target_thread_id": f"athr_fork_{self._next_job:04d}",
             "target_resident_slot_id": 1,
+            "own_sandbox_id": "asbx_own" if own_workspace else None,
+            **self._files_after(source),
             "group_members": sandbox.get("group_members")
             or [
                 {
@@ -1174,6 +1177,18 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         }
         self.session_forks[operation_id] = operation
         return operation
+
+    def _files_after(self, source: dict[str, Any]) -> dict[str, Any]:
+        """The point of the files as ``source`` left them, from the turn after it."""
+        later = sorted(
+            (
+                turn
+                for turn in self.jobs.values()
+                if turn["thread_id"] == source["thread_id"] and turn["turn_no"] > source["turn_no"]
+            ),
+            key=lambda turn: turn["turn_no"],
+        )
+        return {"files_point": later[0].get("files_point") if later else None}
 
     async def claim_session_fork_materialization(
         self,

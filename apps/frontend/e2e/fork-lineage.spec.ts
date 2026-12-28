@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { configure, noUnknownCalls, taskHeader } from './fixture';
 import { expect, test } from './network-change';
 
@@ -33,7 +34,9 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
   await page.getByRole('menuitem', { name: 'Fork', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Fork this task?' });
-  await expect(dialog).toContainText('Both tasks share one workspace');
+  await expect(dialog).toContainText(
+    'It gets its own copy of the files. This task stays as it is.',
+  );
   const confirm = dialog.getByRole('button', { name: 'Fork', exact: true });
   await expect(confirm).toBeFocused();
   await confirm.click();
@@ -50,11 +53,7 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
     }),
   ).toBeVisible();
 
-  const badge = page.getByRole('note', { name: 'Shared workspace', exact: true });
-  await badge.hover();
-  await expect(page.getByRole('tooltip')).toHaveText(
-    'This task is a fork of “Source conversation”. Both use the same files and Git repository, so a change in one shows in the other.',
-  );
+  await expect(page.getByRole('note', { name: 'Shared workspace', exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: /^trajectory$/i }).click();
   const divider = page.locator('[data-fork-divider]');
@@ -74,6 +73,29 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
 
   await divider.getByRole('link', { name: 'Open the original task' }).click();
   await expect(page).toHaveURL(/\/source$/);
+});
+
+test('a new chat in the same workspace says that both use its files', async ({ page }) => {
+  await page.goto('/source');
+  await page.getByRole('button', { name: 'Task actions', exact: true }).click();
+  const item = page.getByRole('menuitem', { name: 'New chat in this workspace', exact: true });
+  // On one line, as the other rows are.
+  const fork = page.getByRole('menuitem', { name: 'Fork', exact: true });
+  const height = (row: Locator) => row.evaluate((node) => (node as HTMLElement).offsetHeight);
+  expect(await height(item)).toBe(await height(fork));
+  await item.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Start a new chat in this workspace?' });
+  await expect(dialog).toContainText('Both tasks share one workspace');
+  await dialog.getByRole('button', { name: 'Start chat', exact: true }).click();
+
+  await expect(page).toHaveURL(/\/fork-1$/);
+  await expect(page.getByRole('link', { name: 'Open chat', exact: true })).toBeVisible();
+  const badge = page.getByRole('note', { name: 'Shared workspace', exact: true });
+  await badge.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(
+    'This task is a fork of “Source conversation”. Both use the same files and Git repository, so a change in one shows in the other.',
+  );
 });
 
 test('a Fork that cannot fork stays in the menu and says why', async ({ page, request }) => {

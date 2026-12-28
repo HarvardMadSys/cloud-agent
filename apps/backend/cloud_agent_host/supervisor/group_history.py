@@ -34,6 +34,9 @@ class GroupHistory:
     retry_at: float = 0.0
     #: The last restore's request and answer, for a repeat of it.
     last_restore: tuple[str, dict[str, Any]] | None = None
+    #: Until when, on the host's clock in nanoseconds, this container's files are an exact copy of
+    #: ones the history knows, while it has not looked at the copy itself.
+    copied_at: int | None = None
     #: Whether a point was ever made in this container, as far as this host knows.
     begun: bool = False
 
@@ -72,4 +75,4 @@ class GroupHistory:
     def saved(self, point: str | None, uses: int, container_id: str) -> None:
         """Note the point of the workspace as it was at ``uses``."""
         self.point, self.point_uses, self.container_id = point, uses, container_id
-        self.begun, self.misses = True, 0
+        self.begun, self.misses, self.copied_at = True, 0, None

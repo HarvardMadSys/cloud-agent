@@ -113,7 +113,7 @@ test('a stopped run offers Resume, Retry and a fork from the run before it', asy
   const fork = actions.getByRole('button', { name: 'Fork from run 1', exact: true });
   await fork.click();
   const dialog = page.getByRole('dialog', { name: 'Fork this task?' });
-  await expect(dialog).toContainText('Both tasks share one workspace');
+  await expect(dialog).toContainText('It gets its own copy of the files.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(fork).toBeFocused();

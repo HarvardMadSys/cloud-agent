@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
 
 from cloud_agent.application.model_connections import (
     access_for_job,
@@ -96,6 +97,18 @@ def _recorded_group(operation: dict[str, Any]) -> dict[str, Any]:
     if not operation.get("container_id"):
         raise KeyError("container_id")
     return {**operation, "generation": operation["sandbox_generation"]}
+
+
+def _copy_to(operation: dict[str, Any]) -> dict[str, Any] | None:
+    """The sandbox the host makes for the child, unless it shares its source's."""
+    if operation["own_sandbox_id"] is None:
+        return None
+    return {
+        "sandbox_id": operation["own_sandbox_id"],
+        # The one start that preparation counted.
+        "start_seq": 1,
+        "point": operation["files_point"],
+    }
 
 
 class ForkHostFailed(Exception):
@@ -365,8 +378,8 @@ async def materialize_session_fork(
     *,
     job_id: str,
     job_store: _ForkMaterializationStorage,
-) -> None:
-    """Drive a PREPARING fork operation to MATERIALIZED, or refuse it.
+) -> dict[str, Any]:
+    """Drive a PREPARING fork operation to MATERIALIZED and return it so, or refuse it.
 
     Raises:
         Refused: an incomplete manifest, a fork already being materialized, a
@@ -492,6 +505,7 @@ async def materialize_session_fork(
                 "slot_id": int(operation["target_resident_slot_id"]),
                 "residency_generation": int(residencies["target"]["generation"]),
             },
+            copy_to=_copy_to(operation),
         )
     except SandboxManagerError as exc:
         if not exc.answered:
@@ -515,6 +529,7 @@ async def materialize_session_fork(
             "invalid_native_fork_receipt",
             "The sandbox host returned a mismatched native Fork receipt.",
         )
+    return materialized
 
 
 #: The store's refusals of ``prepare_session_fork``, in the owner's words: its
@@ -551,6 +566,16 @@ _PREPARE_REFUSALS: dict[ForkRefusalCode, tuple[str, str]] = {
     "source_busy": (
         "sandbox_busy",
         "This chat is currently running a turn; retry after it settles.",
+    ),
+    "workspace_busy": (
+        "workspace_busy",
+        "Another chat is working in this sandbox, so its files cannot be copied now. "
+        "Try again when it has finished.",
+    ),
+    "workspace_copy_unavailable": (
+        "workspace_copy_unavailable",
+        "This chat's server cannot take a copy of its files now. Try again later, or start a "
+        "new chat in the same workspace.",
     ),
     "fork_in_progress": (
         "fork_in_progress",
@@ -615,6 +640,7 @@ async def _prepared_operation(
     idempotency_key: str | None,
     side_chat: bool,
     rewind: bool,
+    own_workspace: bool,
 ) -> dict[str, Any]:
     """The store's operation for this Fork, or its refusal in the owner's words."""
     try:
@@ -624,6 +650,7 @@ async def _prepared_operation(
             idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
             side_chat=side_chat,
             rewind=rewind,
+            own_workspace=own_workspace,
         )
     except ForkRefused as refused:
         error_type, message = _PREPARE_REFUSALS[refused.code]
@@ -644,14 +671,14 @@ def _recorded_failure(message: str) -> Refused:
 
 async def _materialize_or_fail(
     job_store: _ForkMaterializationStorage, operation: dict[str, Any], *, job_id: str
-) -> None:
+) -> dict[str, Any]:
     """Materialize the operation; one refused before the host could fork is failed at once.
 
     A Fork in progress holds back its source chat's next turn and its deletion, so it must not
     stay in progress when nothing works on it and its host has nothing to recover.
     """
     try:
-        await materialize_session_fork(operation, job_id=job_id, job_store=job_store)
+        return await materialize_session_fork(operation, job_id=job_id, job_store=job_store)
     except _HeldByAnotherRequest:
         raise
     except (Refused, Unavailable, ForkHostFailed, EnvironmentAccessRevoked) as failure:
@@ -663,6 +690,16 @@ async def _materialize_or_fail(
         raise
 
 
+@dataclass(frozen=True)
+class ForkedTurn:
+    """The new chat's last turn, and which files it has."""
+
+    job: JobRow
+    #: A copy of the files as the forked turn left them (``then``), or as they were at the Fork
+    #: (``now``). None if the chat shares its source's files.
+    files: Literal["then", "now"] | None
+
+
 async def fork_settled_turn(
     job_store: _ForkMaterializationStorage,
     job: JobRow,
@@ -672,11 +709,13 @@ async def fork_settled_turn(
     idempotency_key: str | None,
     side_chat: bool,
     rewind: bool = False,
-) -> JobRow:
-    """Fork the owner's settled turn ``job`` (``job_id``) into the same shared workspace.
+    own_workspace: bool = False,
+) -> ForkedTurn:
+    """Fork the owner's settled turn ``job`` (``job_id``) into a new chat.
 
-    A retry with the same idempotency key returns the same child. ``rewind`` titles the child as
-    an Edit & rewind rather than a Fork.
+    With ``own_workspace`` the chat gets a sandbox of its own, with a copy of the files as they
+    were after the turn; otherwise it shares its source's. A retry with the same idempotency key
+    returns the same child. ``rewind`` titles the child as an Edit & rewind rather than a Fork.
 
     Raises:
         Refused: an ineligible anchor, a store refusal, a failed operation,
@@ -693,12 +732,13 @@ async def fork_settled_turn(
         idempotency_key=idempotency_key,
         side_chat=side_chat,
         rewind=rewind,
+        own_workspace=own_workspace,
     )
     operation_id = str(operation["id"])
     if operation["state"] == "preparing":
         # Later states need no host: a retry must finalize the same child even when the
         # retaining host has since become unreachable.
-        await _materialize_or_fail(job_store, operation, job_id=job_id)
+        operation = await _materialize_or_fail(job_store, operation, job_id=job_id)
 
     forked = await job_store.session_fork.finalize_session_fork(operation_id=operation_id)
     if forked is None:
@@ -707,6 +747,7 @@ async def fork_settled_turn(
             "native_fork_fence_changed",
             "The source chat changed before native Fork finalization.",
         )
+    files = _copied_files(operation)
     logger.info(
         "agent_job_forked",
         extra={
@@ -714,10 +755,19 @@ async def fork_settled_turn(
             "job_id": forked["id"],
             "thread_id": forked.get("thread_id"),
             "source_job_id": job_id,
-            "sandbox_clone": False,
+            "sandbox_clone": files is not None,
             "side_chat": operation.get("target_side_chat_of") is not None,
-            "workspace_shared": True,
+            "workspace_shared": files is None,
+            "fork_files": files,
             "fork_operation_id": operation_id,
         },
     )
-    return forked
+    return ForkedTurn(forked, files)
+
+
+def _copied_files(operation: dict[str, Any]) -> Literal["then", "now"] | None:
+    """Which files a materialized Fork's chat has a copy of, by the host's receipt."""
+    copy = operation["host_receipt"].get("copy")
+    if copy is None:
+        return None
+    return "then" if copy["files"] == "point" else "now"

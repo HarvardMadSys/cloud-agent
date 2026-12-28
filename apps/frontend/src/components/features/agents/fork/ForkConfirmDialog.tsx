@@ -1,48 +1,73 @@
 'use client';
 
-import type { ReactNode } from 'react';
-
 import { useT } from '@/components/providers';
-import { ConfirmDialog, type ConfirmDialogProps } from '@/components/ui/ConfirmDialog';
-import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
+import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import '@/lib/i18n/dictionaries/forkDialog';
+import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
+import { FORK_TITLES, type CopiedFiles, type ForkKind } from './forkKinds';
 
-export type ForkKind = 'fork' | 'rewind';
+const WORDS = {
+  fork: {
+    body: 'fork.dialog.forkBody',
+    yes: 'fork.dialog.confirmFork',
+  },
+  rewind: {
+    body: 'fork.dialog.rewindBody',
+    yes: 'fork.dialog.confirmRewind',
+  },
+  join: {
+    body: 'fork.dialog.joinBody',
+    yes: 'fork.dialog.confirmJoin',
+  },
+} as const;
 
-/**
- * A fork has its own agent session but shares this task's files, so rewinding undoes no file
- * change, unless `files` offers to.
- */
+/** Asks before a new task is made of this one, and says which files it gets. */
 export function ForkConfirmDialog({
   kind,
   files,
-  confirmLabel,
-  ...dialog
+  onCancel,
+  onConfirm,
 }: {
   kind: ForkKind;
-  /** The choice to restore the files too, where there is one. */
-  files?: ReactNode;
-  confirmLabel?: string;
-} & Pick<ConfirmDialogProps, 'waiting' | 'busy' | 'error' | 'onCancel' | 'onConfirm'>) {
+  files: CopiedFiles;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
   const t = useT();
-  const rewind = kind === 'rewind';
+  const words = WORDS[kind];
   return (
     <ConfirmDialog
-      title={t(rewind ? 'fork.dialog.rewindTitle' : 'fork.dialog.forkTitle')}
-      icon={rewind ? <RewindIcon /> : <ForkIcon />}
+      title={t(FORK_TITLES[kind])}
+      icon={kind === 'rewind' ? <RewindIcon /> : <ForkIcon />}
       cancelLabel={t('fork.dialog.cancel')}
-      confirmLabel={
-        confirmLabel ?? t(rewind ? 'fork.dialog.confirmRewind' : 'fork.dialog.confirmFork')
-      }
+      confirmLabel={t(words.yes)}
       initialFocus="confirm"
-      {...dialog}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
     >
-      <p>{t(rewind ? 'fork.dialog.rewindBody' : 'fork.dialog.forkBody')}</p>
-      <Callout className="space-y-2">
-        <p>{t('fork.dialog.shared')}</p>
-        {rewind && !files ? <p>{t('fork.dialog.rewindFiles')}</p> : null}
-      </Callout>
-      {files}
+      <p>{t(words.body)}</p>
+      {kind === 'join' ? (
+        <Callout>
+          <p>{t('fork.dialog.shared')}</p>
+        </Callout>
+      ) : (
+        <>
+          <p>
+            {t(files === 'then' ? 'fork.dialog.ownFilesThen' : 'fork.dialog.ownFiles')}{' '}
+            <About name={t('fork.dialog.aboutName')}>
+              <p>{t('fork.dialog.aboutCopied')}</p>
+              <p>{t('fork.dialog.aboutLeft')}</p>
+            </About>
+          </p>
+          {files === 'unsaved' ? (
+            <Callout>
+              <p>{t('fork.dialog.filesUnsaved')}</p>
+            </Callout>
+          ) : null}
+        </>
+      )}
     </ConfirmDialog>
   );
 }

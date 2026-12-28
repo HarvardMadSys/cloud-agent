@@ -37,7 +37,7 @@ _MOST_PATH = 200
 _TOLD_KINDS = sorted(KINDS_TOLD_TO_AGENT | {kind + REPEATED_SUFFIX for kind in KINDS_TOLD_TO_AGENT})
 
 BROWSER_NOTE = (
-    "[Platform note] This sandbox has a Chromium browser, shared with this chat's forks. "
+    "[Platform note] This sandbox has a Chromium browser, shared with the other chats in this workspace. "
     "`cloud-agent-browser start` prints its CDP WebSocket URL; any CDP client can drive it. "
     "Save screenshots and downloads under /workspace/.cloud-agent-artifacts, where the user "
     "sees them.\n\n"

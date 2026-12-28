@@ -47,8 +47,7 @@ from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
-from cloud_agent.schemas.conversations import AgentForkRequest  # noqa: TC001
-from cloud_agent.schemas.jobs import AgentJobResponse
+from cloud_agent.schemas.conversations import AgentForkRequest, AgentForkResponse
 from cloud_agent.schemas.messages import (
     AgentPendingMessageSendNow,
     AgentPendingMessageUpdate,
@@ -854,21 +853,23 @@ async def resume_thread_queue(
     return await _queue_result(job_store, thread_id=thread_id, user=user, outcome=outcome)
 
 
-@router.post("/jobs/{job_id}/fork", response_model=AgentJobResponse, status_code=201)
+@router.post("/jobs/{job_id}/fork", response_model=AgentForkResponse, status_code=201)
 async def fork_agent_job(
     job_id: str,
     body: AgentForkRequest | None = None,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
-) -> AgentJobResponse:
-    """Fork one settled native session into the same shared Docker workspace.
+) -> AgentForkResponse:
+    """Fork one settled turn into a new chat, with a copy of the files unless they are shared.
 
-    The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child is titled as an
-    Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.
+    Copying takes seconds, longer for a large workspace, and is refused while another chat works
+    in the same sandbox. The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child
+    is titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
+    request = body or AgentForkRequest.model_validate({})
     try:
         forked = await fork_settled_turn(
             job_store,
@@ -876,9 +877,10 @@ async def fork_agent_job(
             job_id=job_id,
             user_id=user["user_id"],
             idempotency_key=idempotency_key,
-            side_chat=body is not None and body.side_chat,
-            rewind=body is not None and body.rewind,
+            side_chat=request.side_chat,
+            rewind=request.rewind,
+            own_workspace=request.workspace == "own" and not request.side_chat,
         )
     except ForkHostFailed as exc:
         raise _sandbox_manager_http_error(exc.failure) from exc.failure
-    return _job_response(forked)
+    return AgentForkResponse(**dict(_job_response(forked.job)), fork_files=forked.files)

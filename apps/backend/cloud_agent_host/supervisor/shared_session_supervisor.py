@@ -46,6 +46,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionState,
 )
+from cloud_agent_host.supervisor.workspace_copy import WorkspaceCopies
 from cloud_agent_host.supervisor.workspace_history import WorkspaceHistory
 from cloud_agent_host.supervisor.workspace_references import WorkspaceReferences
 
@@ -113,6 +114,9 @@ class SharedChatSessionSupervisor:
             sessions=self._sessions,
             transport_factory=transport_factory,
             native_forker=native_forker or transport_factory.fork_native,
+            copies=WorkspaceCopies(
+                self._state, lifecycle=self._lifecycle, registration=self._registration
+            ),
         )
         self._environment = GroupEnvironmentPreparation(self._state, lifecycle=self._lifecycle)
         self._initial_archive = InitialArchiveCapture(self._state, lifecycle=self._lifecycle)

@@ -50,8 +50,8 @@ describe('fork completion and page lifetime', () => {
     );
     act(() => result.current.forkFrom(job.id));
     expect(forkAgentJob).not.toHaveBeenCalled();
-    act(() => result.current.forkDialog?.confirm());
-    expect(forkAgentJob).toHaveBeenCalledWith(job.id);
+    act(() => result.current.forkDialog?.confirm('then'));
+    expect(forkAgentJob).toHaveBeenCalledWith(job.id, { workspace: 'own', rewind: false });
     if (leave) unmount();
     await act(async () => {
       held.resolve({ id: 'fork-result', thread_id: 'fork-chat' } as Awaited<
@@ -87,7 +87,7 @@ describe('fork completion and page lifetime', () => {
         { initialProps: { job, userId: 'owner' } },
       );
       act(() => result.current.forkFrom(job.id));
-      act(() => result.current.forkDialog?.confirm());
+      act(() => result.current.forkDialog?.confirm('then'));
       if (action === 'leave') unmount();
       else if (action === 'switch chat') {
         rerender({ job: { ...job, id: 'other-turn', threadId: 'other-chat' }, userId: 'owner' });

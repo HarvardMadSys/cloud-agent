@@ -5,15 +5,22 @@ import { jobRow } from '@/test/agentJobs';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Toaster } from 'react-hot-toast';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { forkAgentJob, getAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
+import {
+  forkAgentJob,
+  getAgentJob,
+  listAllAgentThreadEvents,
+  type AgentJobApi,
+} from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { composerDraftStorageKey } from './composer/useComposerDraft';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
+import { ForkConfirmDialog } from './fork/DeferredForkDialog';
 
 answerQueue('ajob_1', 'succeeded');
 
@@ -40,7 +47,13 @@ const HISTORY = [
 
 const dialog = () => screen.getByRole('dialog');
 const SHARED = /Both tasks share one workspace/;
-const NO_UNDO = /Rewinding does not undo file changes/;
+const OWN_COPY = 'It gets its own copy of the files. This task stays as it is.';
+const OWN_THEN = /its own copy of the files, as they were at that point/;
+const NOW = /they are copied as they are now/;
+const OWN = { workspace: 'own', rewind: false };
+
+// The page has loaded it by the time that a reader can ask for it.
+beforeAll(() => ForkConfirmDialog.load());
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -50,10 +63,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('confirming a fork', () => {
-  it('asks in the page’s own dialog, says the workspace is shared, and creates nothing until confirmed', async () => {
+  it('asks in the page’s own dialog, says which files it copies, and creates nothing until confirmed', async () => {
     const confirm = vi.spyOn(globalThis, 'confirm');
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork' } as never);
     render(<JobDetail job={makeJob()} />);
@@ -61,14 +75,15 @@ describe('confirming a fork', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Fork' }));
     expect(dialog()).toHaveAccessibleName('Fork this task?');
-    expect(dialog()).toHaveTextContent(SHARED);
-    expect(dialog()).not.toHaveTextContent(NO_UNDO);
+    expect(dialog()).toHaveTextContent(OWN_COPY);
+    expect(dialog()).not.toHaveTextContent(SHARED);
+    expect(dialog()).not.toHaveTextContent(NOW);
     expect(within(dialog()).getByRole('button', { name: 'Fork' })).toHaveFocus();
     expect(forkAgentJob).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
+    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1', OWN));
     expect(navigation.push).toHaveBeenCalledWith('/ajob_fork');
     expect(confirm).not.toHaveBeenCalled();
   });
@@ -104,7 +119,7 @@ describe('confirming a fork', () => {
     expect(screen.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork' }));
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
+    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1', OWN));
 
     const working = screen.getByRole('button', { name: 'Creating fork…' });
     expect(working).toHaveAttribute('aria-busy', 'true');
@@ -195,7 +210,81 @@ describe('confirming a fork', () => {
     fireEvent.click(historicalTurn.getByRole('button', { name: 'Fork from here' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork' }));
 
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0'));
+    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0', OWN));
+  });
+});
+
+describe('the files a copy gets', () => {
+  const rows = (later: Partial<AgentJobApi>) => [
+    jobRow({ id: 'ajob_0', thread_id: 'thread-1', turn_no: 1, state: 'succeeded' }),
+    jobRow({ id: 'ajob_1', thread_id: 'thread-1', turn_no: 2, state: 'succeeded', ...later }),
+  ];
+  const twoTurns = makeJob({
+    turnNo: 2,
+    threadMessages: HISTORY,
+    historyTurns: [
+      {
+        jobId: 'ajob_0',
+        turnNo: 1,
+        state: 'done',
+        forkable: true,
+        messages: HISTORY,
+        events: [{ kind: 'message', text: 'Earlier answer', attemptNo: 1 }],
+      },
+    ],
+  });
+
+  it('are those of now where the point was not saved, and the dialog says so', () => {
+    render(<JobDetail job={twoTurns} threadJobs={rows({ files_saved: false })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
+    expect(dialog()).toHaveTextContent(NOW);
+    expect(dialog()).not.toHaveTextContent(OWN_THEN);
+  });
+
+  it('are said to be those of now when the point is gone by then', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork', fork_files: 'now' } as never);
+    render(
+      <>
+        <JobDetail job={twoTurns} threadJobs={rows({ files_saved: true })} />
+        <Toaster />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
+    expect(dialog()).toHaveTextContent(OWN_THEN);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
+    await waitFor(() =>
+      expect(document.body).toHaveTextContent('The files of that point are no longer saved'),
+    );
+  });
+});
+
+describe('a new chat in the same workspace', () => {
+  it('goes on from the shown turn, on the same files, once the owner confirms it', async () => {
+    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_chat' } as never);
+    render(<JobDetail job={makeJob()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New chat in this workspace' }));
+    expect(dialog()).toHaveAccessibleName('Start a new chat in this workspace?');
+    expect(dialog()).toHaveTextContent(SHARED);
+    expect(dialog()).not.toHaveTextContent(/copy/);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Start chat' }));
+    await waitFor(() =>
+      expect(forkAgentJob).toHaveBeenCalledWith('ajob_1', { workspace: 'shared', rewind: false }),
+    );
+    expect(navigation.push).toHaveBeenCalledWith('/ajob_chat');
+  });
+
+  it('is unavailable where a Fork is, for the same reason', () => {
+    render(<JobDetail job={makeJob({ archivedAt: '2026-09-10T00:00:00Z' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
+    expect(
+      screen.getByRole('menuitem', { name: 'New chat in this workspace' }),
+    ).toHaveAccessibleDescription('Unarchive this task to fork it.');
   });
 });
 
@@ -254,13 +343,12 @@ describe('Edit & rewind', () => {
       within(screen.getByLabelText(label)).getByRole('button', { name: 'Edit & rewind' }),
     );
     expect(dialog()).toHaveAccessibleName('Edit and rewind?');
-    expect(dialog()).toHaveTextContent(SHARED);
-    expect(dialog()).toHaveTextContent(NO_UNDO);
+    expect(dialog()).toHaveTextContent(OWN_COPY);
     expect(forkAgentJob).not.toHaveBeenCalled();
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
 
     await waitFor(() =>
-      expect(forkAgentJob).toHaveBeenCalledWith('ajob_success', { rewind: true }),
+      expect(forkAgentJob).toHaveBeenCalledWith('ajob_success', { ...OWN, rewind: true }),
     );
     expect(
       JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'thread-rewind'))!).value,
@@ -289,7 +377,7 @@ describe('Edit & rewind', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/ajob_rewind'));
-    expect(forkAgentJob).toHaveBeenCalledWith('ajob_0', { rewind: true });
+    expect(forkAgentJob).toHaveBeenCalledWith('ajob_0', { ...OWN, rewind: true });
 
     cleanup();
     render(
@@ -421,7 +509,7 @@ describe('a fork', () => {
 
   it('says in its header that it shares the workspace of the task it came from', async () => {
     vi.mocked(getAgentJob).mockResolvedValue(
-      jobRow({ id: 'ajob_parent', title: 'Fix the parser', turn_no: 1 }),
+      jobRow({ id: 'ajob_parent', title: 'Fix the parser', turn_no: 1, sandbox_id: 'asbx_1' }),
     );
     render(<JobDetail job={fork()} threadJobs={[copied]} />);
     const badge = await screen.findByRole('note', { name: 'Shared workspace' });
@@ -435,11 +523,14 @@ describe('a fork', () => {
     expect(listAllAgentThreadEvents).not.toHaveBeenCalled();
   });
 
-  it('still says so when the task it came from was deleted', async () => {
-    vi.mocked(getAgentJob).mockRejectedValue(new APIError('NOT_FOUND', 'Not found', 404));
+  it('says nothing of sharing when it has a copy of the files', async () => {
+    vi.mocked(getAgentJob).mockResolvedValue(
+      jobRow({ id: 'ajob_parent', title: 'Fix the parser', sandbox_id: 'asbx_other' }),
+    );
     render(<JobDetail job={fork()} threadJobs={[copied]} />);
-    const badge = await screen.findByRole('note', { name: 'Shared workspace' });
-    expect(badge).toHaveAccessibleDescription(/This task is a fork\./);
+    await waitFor(() => expect(getAgentJob).toHaveBeenCalledWith('ajob_parent'));
+    await act(async () => undefined);
+    expect(screen.queryByRole('note', { name: 'Shared workspace' })).not.toBeInTheDocument();
   });
 
   it('is not a fork without a parent', () => {

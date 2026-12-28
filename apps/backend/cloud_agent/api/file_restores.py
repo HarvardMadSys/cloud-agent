@@ -158,7 +158,7 @@ async def restore_files(
 ) -> FileRestore:
     """Put the files back to before this turn, once no agent works on them.
 
-    It covers every change since, those of the chat's forks and of its owner included.
+    It covers every change since, those of other chats in the workspace and of its owner included.
     """
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -222,7 +222,7 @@ async def list_file_restores(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _RestoreStorage | None = Depends(get_storage),
 ) -> FileRestoreList:
-    """The restores of the files this chat shares with its forks."""
+    """The restores of the files in this chat's workspace."""
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     sandbox_id = _sandbox_id(job)

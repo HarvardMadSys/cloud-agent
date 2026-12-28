@@ -1550,12 +1550,22 @@ reply forks at that reply's turn, and **Edit & rewind** on a prompt forks at
 the settled turn before it and carries the prompt
 ([Sandbox groups and Fork](context-recall.md#sandbox-groups-and-fork)). Each
 asks first, in the page's own dialog, and nothing is sent before the owner
-confirms. The dialog says that the new task shares this task's workspace, and
-for a rewind that rewinding undoes no file change, or offers to
-[restore the files too](#restoring-files).
+confirms. The new task gets
+[a copy of the files](context-recall.md#files-of-its-own), and this one stays as
+it is. The dialog says that the files are those of that point only where a run
+followed and has `files_saved`. Where a run followed without it, a note says that
+they are copied as they are now. If the answer says `now` although the dialog
+said otherwise, the toast says so.
+
+**New chat in this workspace** in the task menu also goes on from the turn on
+screen, but on the same files. Its dialog warns that the two tasks can overwrite
+each other's edits. It is for a second conversation about the same live work,
+such as a question on the side or an agent that reviews while another writes. It
+is unavailable when Fork is, for the same reason.
 
 While the fork is created, the control that asked shows a spinner and is named
-**Creating fork…**, the other Fork controls wait, and a toast says so. When the
+**Creating fork…**, or **Starting chat…** for a new chat in the same workspace.
+The other Fork controls wait, and a toast says so. When the
 fork is ready, the toast links to it and the page opens it. A page the owner
 left meanwhile does not move, and the toast's link is the way there. The page
 tells the task list about the new conversation, so it is listed without a
@@ -1580,8 +1590,8 @@ its agent, subscription or host cannot fork, or its session is not ready), and
 a task with no workspace offers neither on any message. For the turn on
 screen, the task menu's Fork says why.
 
-A fork's header has a **Shared workspace** badge, whose tooltip names the task
-it came from; in a header of one row, or one of 26rem to 56rem, the badge shows
+A task that works in the same sandbox as the task it came from has a **Shared
+workspace** badge in its header, whose tooltip names that task; in a header of one row, or one of 26rem to 56rem, the badge shows
 only its icon. A fork copies its source's turns but not their events, so its Trajectory reads
 them from the tasks that ran them:
 `GET /v1/agent/jobs/{job_id}/thread/events` for the turn it was forked from
@@ -1624,23 +1634,11 @@ another run or restore came after it, **Retry** compares the files and sends the
 same request again, which the server does not do twice. One that changed nothing
 has no line.
 
-**Edit & rewind** asks with a checkbox, off at first, whether to restore the
-files as well. They go back to before the run that follows the last one the new
-task keeps, so the changes of a failed run in between are undone too. Checked,
-the dialog compares the files as above. The restore comes first, and the task
-is forked only when every file is back; a restore that fails leaves the dialog
-open. Where the files before that run were not saved, the checkbox is disabled
-and says why; for a run that has neither files nor a reason, such as one from
-before the service saved any, there is no checkbox. The new task shows the
-restore under the last run it copied, so **Put back** is there too. Leaving the
-page while the files are restored forks nothing.
-
 After a restore, the page reads its count of changes, Changes and Files again.
 
 Sources: [`useFileRestores.ts`](../../apps/frontend/src/components/features/agents/restore/useFileRestores.ts),
 [`RunFiles.tsx`](../../apps/frontend/src/components/features/agents/restore/RunFiles.tsx),
-[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx),
-[`RewindDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RewindDialog.tsx)
+[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx)
 and [`restore-files.spec.ts`](../../apps/frontend/e2e/restore-files.spec.ts).
 
 ### Idle sandboxes and tasks that can't continue

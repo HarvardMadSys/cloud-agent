@@ -25,6 +25,7 @@ from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
+    WORKSPACE_COPY_CAPABILITY,
     mid_turn_input_capability,
     shared_deployment_capability,
 )
@@ -89,6 +90,7 @@ def _shared_live_host_capabilities(
         # the one that reports it whole, before anything bounds it.
         SHARED_SANDBOX_CAPABILITY,
         FORK_HELPER_CAPABILITY,
+        WORKSPACE_COPY_CAPABILITY,
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,

@@ -7,11 +7,11 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.execution import CANCELLED, SUCCEEDED, TERMINAL_STATES
-from cloud_agent.domain.ids import new_job_id, new_session_fork_id, new_thread_id
+from cloud_agent.domain.ids import new_job_id, new_sandbox_id, new_session_fork_id, new_thread_id
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused, SessionForkRepository
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_entry
-from cloud_agent.storage._sql.hosts import refuse_start_on_revoked_host
+from cloud_agent.storage._sql.hosts import TAKES_NEW_SANDBOXES_SQL, refuse_start_on_revoked_host
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json, sandbox_row_to_dict
 from cloud_agent.storage._sql.sandbox import (
@@ -20,6 +20,7 @@ from cloud_agent.storage._sql.sandbox import (
     lock_memberships,
 )
 from cloud_agent.storage._sql.sandbox_transitions import (
+    END_SESSION_FORK_OWN_GROUP_SQL,
     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_2_SQL,
     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL,
     FAIL_UNSTARTED_SESSION_FORK_SOURCE_SQL,
@@ -30,14 +31,17 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     PREPARE_SESSION_FORK_MEMBERS_2_SQL,
     PREPARE_SESSION_FORK_MEMBERS_3_SQL,
     PREPARE_SESSION_FORK_MEMBERS_SQL,
+    PREPARE_SESSION_FORK_OWN_GROUP_SQL,
     REAP_STALLED_SESSION_FORKS_GROUP_SQL,
     REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
     REAP_STALLED_SESSION_FORKS_TARGET_SQL,
     RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL,
     RECORD_SESSION_FORK_MATERIALIZED_MEMBERS_SQL,
+    RECORD_SESSION_FORK_OWN_GROUP_SQL,
     RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.goals import new_goal_id
+from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -66,8 +70,8 @@ def fork_title(title: str, *, turn_no: int, rewind: bool) -> str:
 #: conversation's row once per statement. The copies keep their order, a microsecond apart from when
 #: the first batch is made; that batch returns the time, and later ones are given it as ``$4``.
 #: What a goal's round was and reported is read from its source: without it, the page takes the
-#: platform's prompt for its owner's message. A Fork shares its source's files, and so their restore
-#: points. No copy counts for the Fork's own goal, whose id is new.
+#: platform's prompt for its owner's message. A Fork has its source's files or a copy of them, and so
+#: their restore points. No copy counts for the Fork's own goal, whose id is new.
 _COPY_TURNS_SQL = """
     WITH made AS MATERIALIZED (
         SELECT coalesce($4::timestamptz, clock_timestamp()) AS at
@@ -122,6 +126,19 @@ _DELETE_CHILD_SQL = """
 _STALL_S = 900.0
 #: Stalled Forks one pass of the reaper takes, all in one transaction.
 _STALLED_BATCH = 50
+
+#: The files as turn ``$2`` of chat ``$1`` left them: the point of the turn after it, among those
+#: there were at ``$3``. A turn that was over before it began changed no file. A copied turn has no
+#: attempt of its own, and began in the chat it was copied from.
+_FILES_AFTER_SQL = """
+    SELECT j.files_point FROM agent_jobs j
+    WHERE j.thread_id = $1 AND j.turn_no > $2 AND j.created_at < $3
+      AND (
+          j.fork_source_job_id IS NOT NULL
+          OR EXISTS (SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id)
+      )
+    ORDER BY j.turn_no LIMIT 1
+"""
 
 #: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
 #: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
@@ -236,6 +253,49 @@ def _settled_group_refusal(row: Any, source: Any, latest_settled: Any) -> ForkRe
     return None
 
 
+async def _copy_refusal(conn: Any, row: Any) -> ForkRefusalCode | None:
+    """Why the files of the locked source group cannot be copied now, or None."""
+    # A copy holds every chat of the sandbox still, and never waits for a turn to end.
+    if await conn.fetchval(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM agent_thread_sandbox_memberships
+            WHERE sandbox_id = $1 AND (active_attempt_id IS NOT NULL OR fork_operation_id IS NOT NULL)
+        )
+        """,
+        row["sandbox_id"],
+    ):
+        return "workspace_busy"
+    if not await conn.fetchval(
+        f"""
+        SELECT EXISTS (
+            SELECT 1 FROM agent_runner_hosts h
+            WHERE h.host = $1 AND h.capabilities ? '{WORKSPACE_COPY_CAPABILITY}'
+              AND {TAKES_NEW_SANDBOXES_SQL}
+        )
+        """,
+        row["host"],
+    ):
+        return "workspace_copy_unavailable"
+    return None
+
+
+async def _own_sandbox(conn: Any, operation: Any) -> str | None:
+    """The sandbox a Fork gives its child; None if the child shares the source's."""
+    sandbox_id = await conn.fetchval(
+        "SELECT sandbox_id FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
+        operation["target_thread_id"],
+    )
+    return None if sandbox_id in {None, operation["sandbox_id"]} else str(sandbox_id)
+
+
+async def _release_groups(conn: Any, operation: Any) -> None:
+    """End a failed Fork's use of its sandboxes, whose rows its caller may lock in id order."""
+    own_sandbox_id = await _own_sandbox(conn, operation)
+    for sandbox_id in sorted(filter(None, {operation["sandbox_id"], own_sandbox_id})):
+        await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, sandbox_id)
+
+
 class PostgresSessionForkRepository(SessionForkRepository):
     """Forking a retained chat: prepare, materialize, finalize, reap."""
 
@@ -261,6 +321,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         idempotency_key: str,
         side_chat: bool = False,
         rewind: bool = False,
+        own_workspace: bool = False,
     ) -> dict[str, Any] | None:
         if not idempotency_key or len(idempotency_key) > 256 or "\x00" in idempotency_key:
             raise ValueError("session fork idempotency key is invalid")
@@ -371,6 +432,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 source["thread_id"],
             )
             _refuse_if(_settled_group_refusal(row, source, latest_settled))
+            if own_workspace:
+                _refuse_if(await _copy_refusal(conn, row))
 
             # A deleted chat keeps its membership, and its slot, a fixed member UID, may serve a
             # new child once the old member can no longer act. SKIP LOCKED: this transaction
@@ -508,11 +571,21 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 target_thread_id,
                 target_slot,
             )
+            target_sandbox_id = str(row["sandbox_id"])
+            if own_workspace:
+                target_sandbox_id = new_sandbox_id()
+                await conn.execute(
+                    PREPARE_SESSION_FORK_OWN_GROUP_SQL,
+                    row["sandbox_id"],
+                    target_sandbox_id,
+                    target_thread_id,
+                    chat_container_name(target_thread_id, target_sandbox_id),
+                )
             await conn.execute(
                 PREPARE_SESSION_FORK_MEMBERS_2_SQL,
                 target_thread_id,
                 user_id,
-                row["sandbox_id"],
+                target_sandbox_id,
                 target_slot,
                 source["thread_id"],
                 source_job_id,
@@ -588,25 +661,25 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # Both members before either, in thread order, as a heartbeat extending both takes them.
             await lock_memberships(conn, list(thread_ids.values()))
             for role, thread_id in thread_ids.items():
-                current = await conn.fetchval(
+                sandbox_id = await conn.fetchval(
                     """
-                    SELECT thread_id FROM agent_thread_sandbox_memberships
-                    WHERE thread_id = $1 AND sandbox_id = $2
-                    FOR UPDATE
+                    SELECT sandbox_id FROM agent_thread_sandbox_memberships
+                    WHERE thread_id = $1 FOR UPDATE
                     """,
                     thread_id,
-                    operation["sandbox_id"],
                 )
-                if current is None:
+                shared = sandbox_id == operation["sandbox_id"]
+                # Only the child can have a sandbox of its own.
+                if sandbox_id is None or (role == "source" and not shared):
                     return None
                 # An earlier attempt's credential may already be inside an unacknowledged host process,
                 # so every PREPARING attempt rotates the generation, which retires it.
                 created = await conn.fetchrow(
                     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL,
                     thread_id,
-                    operation["sandbox_id"],
+                    sandbox_id,
                     ttl_seconds,
-                    operation["sandbox_generation"],
+                    operation["sandbox_generation"] if shared else 1,
                 )
                 if created is None:
                     return None
@@ -772,6 +845,10 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 or target_process <= 0
             ):
                 return None
+            own_sandbox_id = await _own_sandbox(conn, operation)
+            copy = receipt.get("copy") or {}
+            if copy.get("sandbox_id") != own_sandbox_id:
+                return None
             if operation["state"] == "materialized":
                 prior = load_json(operation["host_receipt"])
                 return (
@@ -788,6 +865,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 target_native_id,
             )
             if collision is not None:
+                return None
+            if own_sandbox_id is not None and (
+                not copy.get("container_id")
+                or not await conn.fetchval(
+                    RECORD_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, copy["container_id"]
+                )
+            ):
                 return None
             await conn.execute(
                 """
@@ -957,11 +1041,12 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     ],
                 )
                 anchor_id = copied[str(source["id"])]
+                own_sandbox_id = await _own_sandbox(conn, operation)
                 # Preparation made the member; finalization makes it live.
                 await conn.execute(
                     FINALIZE_SESSION_FORK_MEMBERS_SQL,
                     operation["target_thread_id"],
-                    operation["sandbox_id"],
+                    own_sandbox_id or operation["sandbox_id"],
                     operation["target_native_session_id"],
                     operation["target_process_generation"],
                     operation["target_residency_generation"],
@@ -986,10 +1071,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     operation_id,
                     anchor_id,
                 )
-                await conn.execute(
-                    FINALIZE_SESSION_FORK_GROUP_SQL,
-                    operation["sandbox_id"],
-                )
+                for sandbox_id in sorted(filter(None, {operation["sandbox_id"], own_sandbox_id})):
+                    await conn.execute(FINALIZE_SESSION_FORK_GROUP_SQL, sandbox_id)
             else:
                 return None
         if anchor_id is None:
@@ -1009,7 +1092,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 WHERE id = $1 AND state = 'preparing' AND source_residency_generation IS NULL
                   AND (coordinator_lease_expires_at IS NULL
                        OR coordinator_lease_expires_at <= clock_timestamp())
-                RETURNING sandbox_id, source_thread_id, target_thread_id
+                RETURNING *
                 """,
                 operation_id,
                 error,
@@ -1023,7 +1106,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             await lock_memberships(conn, [source, target])
             await conn.execute(FAIL_UNSTARTED_SESSION_FORK_SOURCE_SQL, source, operation_id, error)
-            await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, failed["sandbox_id"])
+            await _release_groups(conn, failed)
             await conn.execute(REAP_STALLED_SESSION_FORKS_TARGET_SQL, target, operation_id, error)
             await conn.execute(_DELETE_CHILD_SQL, target)
         return True
@@ -1054,7 +1137,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", target
             )
             await lock_memberships(conn, [source, target])
-            await self._undo_failed_fork(conn, failed)
+            await self._undo_failed_fork(conn, failed, removed=True)
         return True
 
     @override
@@ -1101,9 +1184,12 @@ class PostgresSessionForkRepository(SessionForkRepository):
         return [dict(row) for row in rows]
 
     @staticmethod
-    async def _undo_failed_fork(conn: Any, operation: Any) -> list[dict[str, Any]]:
+    async def _undo_failed_fork(
+        conn: Any, operation: Any, *, removed: bool
+    ) -> list[dict[str, Any]]:
         """Free the source chat of a Fork just failed, and delete the hidden child.
 
+        ``removed`` says that the host confirmed that nothing is left of the child's own sandbox.
         Returns the residencies this took back: a process may still hold one.
         """
         operation_id, error = operation["id"], operation["last_error"]
@@ -1113,7 +1199,10 @@ class PostgresSessionForkRepository(SessionForkRepository):
             operation_id,
             error,
         )
-        await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, operation["sandbox_id"])
+        await _release_groups(conn, operation)
+        own_sandbox_id = await _own_sandbox(conn, operation)
+        if own_sandbox_id is not None:
+            await conn.execute(END_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, removed)
         host = await conn.fetchval(
             "SELECT host FROM agent_sandboxes WHERE id = $1", operation["sandbox_id"]
         )
@@ -1215,7 +1304,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     continue
                 item = dict(changed)
                 item["recovery_action"] = "cleanup"
-                item["cleanup_residencies"] = await self._undo_failed_fork(conn, changed)
+                item["cleanup_residencies"] = await self._undo_failed_fork(
+                    conn, changed, removed=False
+                )
                 actions.append(item)
         return actions
 
@@ -1237,6 +1328,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         )
         result = dict(operation)
         result["host_receipt"] = load_json(result.get("host_receipt"))
+        result["own_sandbox_id"] = await _own_sandbox(conn, operation)
         # As the child was made: a replay keeps it whatever its own request asked for.
         result["target_side_chat_of"] = await conn.fetchval(
             "SELECT side_chat_of FROM agent_threads WHERE id = $1",
@@ -1256,5 +1348,11 @@ class PostgresSessionForkRepository(SessionForkRepository):
             result["latest_native_turn_no"] = await conn.fetchval(
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
                 operation["source_thread_id"],
+            )
+            result["files_point"] = await conn.fetchval(
+                _FILES_AFTER_SQL,
+                operation["source_thread_id"],
+                source["turn_no"],
+                operation["created_at"],
             )
         return result

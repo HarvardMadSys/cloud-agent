@@ -598,6 +598,13 @@ as before. The control plane being replaced serves on the revision. The revision
 waits at most five seconds for its lock and fails without a change when it cannot
 get it; apply it again. The downgrade drops the column.
 
+### A Fork with a copy of the files needs an updated host
+
+**Fork** and **Edit & rewind** now give the new chat a copy of the files. A host
+that has not been updated cannot make one, and they are refused there with
+`workspace_copy_unavailable`. Side chats and **New chat in this workspace** work
+on it as before. Forks made earlier go on sharing their source's files.
+
 ### Repeated sends of a message that is gone
 
 `0177_spent_message_keys` adds a table with the `Idempotency-Key` of each message

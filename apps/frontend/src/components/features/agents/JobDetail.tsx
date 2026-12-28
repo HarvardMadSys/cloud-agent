@@ -241,8 +241,8 @@ export function JobDetail({
         job={job}
         title={title}
         forkBlocked={runActions.forkBlocked}
-        forking={forking}
-        onFork={() => void forkFrom(job.id)}
+        making={runActions.making}
+        onFork={(kind) => (kind === 'join' ? runActions.joinWorkspace() : forkFrom(job.id))}
         onRename={setTitle}
         presentation={presentation}
         onPresentationChange={(change) => {

@@ -1,4 +1,4 @@
-"""Port: forking a native session into a sibling sandbox member.
+"""Port: forking a native session into a new chat, beside its source or in a sandbox of its own.
 
 A fork is a multi-step operation with its own claim, materialization record,
 and failure cleanup; each step is exposed so the caller can be resumed at any
@@ -32,6 +32,8 @@ ForkRefusalCode = Literal[
     "sandbox_not_ready",
     "session_archived",
     "source_busy",
+    "workspace_busy",
+    "workspace_copy_unavailable",
 ]
 
 
@@ -46,7 +48,7 @@ class ForkRefused(ValueError):
 
 
 class SessionForkRepository(Protocol):
-    """Port: forking a native session into a sibling sandbox member."""
+    """Port: forking a native session into a new chat."""
 
     async def prepare_session_fork(
         self,
@@ -56,6 +58,7 @@ class SessionForkRepository(Protocol):
         idempotency_key: str,
         side_chat: bool = False,
         rewind: bool = False,
+        own_workspace: bool = False,
     ) -> dict[str, Any] | None:
         """Fence a settled native boundary and reserve an invisible child.
 
@@ -63,6 +66,9 @@ class SessionForkRepository(Protocol):
         conversation (``agent_threads.side_chat_of``), which the owner's lists
         leave out. A side chat of a side chat belongs to the same conversation.
         ``rewind`` titles the child as an Edit & rewind rather than a Fork.
+        With ``own_workspace`` the child gets a sandbox of its own, for a copy of the files;
+        without it the child joins the source's. The sandbox of a Fork that fails goes the way of
+        any whose chats were all deleted.
         A replay keeps the child its key made, marked and titled as it was.
         Returns None when the owner has no such turn.
 

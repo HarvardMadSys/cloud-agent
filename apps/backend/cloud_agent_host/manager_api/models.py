@@ -10,6 +10,7 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     MAX_SIGNED_EXPIRES_S,
     MAX_SIGNED_OPERATIONS,
 )
+from cloud_agent_host.member_setup.history_program import RESTORE_POINT
 
 # Pydantic resolves the field types at runtime.
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  # noqa: TC001
@@ -354,8 +355,16 @@ class SharedSettleRequest(SharedLeaseRequest):
     context_status: Literal["new", "live", "restored"]
 
 
+class SharedForkCopy(BaseModel):
+    """The sandbox of its own that a Fork gives the new chat (``workspace_copy.CopyRequest``)."""
+
+    sandbox_id: str = Field(..., min_length=1, max_length=256)
+    start_seq: int = Field(..., ge=0)
+    point: str | None = Field(None, pattern=RESTORE_POINT)
+
+
 class SharedForkRequest(SharedSandboxIdentityRequest):
-    """Prompt-free fork-only request inside one shared sandbox."""
+    """Prompt-free fork-only request for one member of a shared sandbox."""
 
     operation_id: str = Field(..., min_length=1, max_length=256)
     source_native_session_id: str = Field(..., min_length=1, max_length=512)
@@ -366,6 +375,8 @@ class SharedForkRequest(SharedSandboxIdentityRequest):
     target_slot_id: int = Field(..., ge=0, le=127)
     source_launch: SharedResidentLaunchConfig
     target_launch: SharedResidentLaunchConfig
+    #: Absent for a new chat in the source's own sandbox.
+    copy_to: SharedForkCopy | None = None
 
 
 class SharedForkEndRequest(BaseModel):

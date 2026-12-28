@@ -168,7 +168,7 @@ class GroupReconciler:
                             sealed_seq=self._archive.checkpoint_seq(spec, inspection)
                         ),
                     )
-                    origin = _Member(thread_id=spec.thread_id, resident_slot_id=0)
+                    origin = _Member(thread_id=spec.thread_id, resident_slot_id=spec.origin_slot_id)
                     group.members[origin.thread_id] = origin
                     self._state.groups[spec.sandbox_id] = group
                     self._state.members[origin.thread_id] = group

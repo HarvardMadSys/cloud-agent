@@ -154,6 +154,8 @@ _FORK = {
     "source_native_session_id": "native-source",
     "source_native_turn_no": 1,
     "latest_native_turn_no": 1,
+    "own_sandbox_id": None,
+    "files_point": None,
     "group_members": [{"thread_id": "athr_source"}],
     "source_job": {
         "user_id": "owner",

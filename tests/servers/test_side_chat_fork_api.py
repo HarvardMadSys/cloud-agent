@@ -101,7 +101,12 @@ async def test_the_fork_log_names_the_mark_the_child_was_made_with(
     class _SessionFork:
         async def prepare_session_fork(self, **_: Any) -> dict[str, Any]:
             # The key's earlier request made a side chat; this one is a replay.
-            return {"id": "asfork_1", "state": "ready", "target_side_chat_of": "athr_main"}
+            return {
+                "id": "asfork_1",
+                "state": "ready",
+                "target_side_chat_of": "athr_main",
+                "host_receipt": {"copy": None},
+            }
 
         async def finalize_session_fork(self, *, operation_id: str) -> dict[str, Any]:
             return {"id": "ajob_child", "thread_id": "athr_side"}
@@ -123,6 +128,6 @@ async def test_the_fork_log_names_the_mark_the_child_was_made_with(
             side_chat=requested,
         )
 
-    assert forked["id"] == "ajob_child"
+    assert forked.job["id"] == "ajob_child"
     [record] = [r for r in caplog.records if getattr(r, "event", None) == "agent_job_forked"]
     assert getattr(record, "side_chat", None) is True

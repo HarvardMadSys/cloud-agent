@@ -283,6 +283,22 @@ describe('agents api', () => {
     expect(keys[1]).not.toBe(keys[0]);
   });
 
+  it('asks for a copy of the files, under a key of its own', async () => {
+    fetchWithAuth
+      .mockRejectedValueOnce(new Error('Response lost'))
+      .mockImplementation(async () => jsonResponse({ id: 'child' }));
+    await expect(forkAgentJob('own-anchor', { workspace: 'shared' })).rejects.toThrow();
+    await forkAgentJob('own-anchor', { workspace: 'own' });
+    const [shared, own] = fetchWithAuth.mock.calls.map(
+      (call: Parameters<typeof client.fetchWithAuth>) => call[1],
+    );
+    expect(JSON.parse(own?.body as string)).toEqual({ workspace: 'own' });
+    const keys = [shared, own].map(
+      (init) => (init?.headers as Record<string, string>)['Idempotency-Key'],
+    );
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
   it.each([
     ['github', connectGitHub],
     ['gitlab', connectGitLab],

@@ -450,9 +450,9 @@ def test_a_group_whose_runs_ask_for_no_point_is_never_saved(chat: _Chat) -> None
 
 def test_the_room_of_a_history_follows_the_sandboxs_own_limit() -> None:
     mib = 1024 * 1024
-    assert workspace_history._most_bytes(0) == 512 * mib
-    assert workspace_history._most_bytes(1000) == 250 * mib
-    assert workspace_history._most_bytes(100_000) == 512 * mib
+    assert workspace_history.most_bytes(0) == 512 * mib
+    assert workspace_history.most_bytes(1000) == 250 * mib
+    assert workspace_history.most_bytes(100_000) == 512 * mib
 
 
 def _settled(chat: _Chat) -> str:

@@ -18,14 +18,22 @@ and its own CLI process, which stays alive between turns. A follow-up goes to
 that process. If the process is gone but the native session is intact, a
 replacement process resumes the same session first.
 
-Fork adds a member to the same group. It runs the CLI's own fork at a settled
-turn of the source chat before the API returns the new chat, which then has
-its own native session, process and credentials in the same container. Fork
-copies no container, workspace or transcript, and makes no model request.
-**Edit & rewind** is the same operation started from a user message: it forks
-at the nearest earlier settled turn and puts the edited text in the composer.
-The web app asks before either, and says that the workspace is shared and
-that a rewind undoes no file change
+Fork runs the CLI's own fork at a settled turn of the source chat before the
+API returns the new chat, which then has its own native session, process and
+credentials. It makes no model request. **Edit & rewind** is the same operation
+started from a user message: it forks at the nearest earlier settled turn and
+puts the edited text in the composer.
+
+`workspace` in the request decides which files the new chat works on:
+
+- `own` makes the new chat a sandbox group of its own, with a copy of the
+  files. **Fork** and **Edit & rewind** in the web app do this
+  ([Files of its own](#files-of-its-own)).
+- `shared` adds the new chat to the same group. **New chat in this workspace**
+  and side chats do this. It is also what a request without `workspace` gets,
+  since that is what pages from before there were copies say.
+
+The web app asks before each and says which of the two it is
 ([Forking a task](web-app.md#forking-a-task)).
 
 A command of a pi plugin can end a turn without leaving anything in pi's
@@ -37,14 +45,44 @@ whose pi 0.73.1 restarted before its first answer, since that version saves
 nothing until then. Counting messages can pick the wrong turn if a plugin
 takes prompts itself.
 
-After a Fork the histories diverge but the files do not. Parent and child can
-run turns at the same time on the one workspace, with no lock between them:
+In a shared workspace the histories diverge but the files do not. Parent and
+child can run turns at the same time, with no lock between them:
 each sees the other's changes at once, partial edits included; Git commands
 can contend for `.git/index.lock` and move the shared HEAD and index; and
 cancelling a turn stops only that member's turn and rolls no files back.
 Members cannot read each other's credentials, but code one of them writes into
 the workspace runs as whichever member executes it next
 ([AGENTS.md §7](../../AGENTS.md#credentials-in-the-sandbox)).
+
+### Files of its own
+
+The host forks the session inside the source's container, creates a second
+container from the same image, and copies `/workspace`, `/agent-state`,
+`/home/agent`, `/uploads` and the new chat's own home into it with `docker cp`.
+Meanwhile it holds the source still: no run starts, and terminals and services
+stop and go on afterwards. For 9,000 files the source waits about 5 seconds and
+the Fork takes about 10; for 30,000 files it is 10 and 17. The copy stays on the
+source's host.
+
+The new chat gets the files as they were before the run that followed the
+forked turn, if there is one and a
+[restore point](operations.md#restore-points) of them is kept. Otherwise it gets
+them as they are now. `fork_files` in the answer says which: `then` or `now`.
+Installed packages and caches are always those of now, as in a restore.
+A repository that is on the source chat's branch moves to the new chat's.
+
+Other chats' homes, logins, `/tmp`, the browser's profile and running programs
+are not copied. A Fork is refused with `workspace_busy` while another chat runs
+in the source's group, since a copy could catch a file half written, and with
+`workspace_copy_unavailable` where the host takes no new sandboxes or is older
+than this ([Fork compatibility](operations.md#fork-compatibility-and-turn-ordering)).
+
+If any step fails, the host removes the new container and the source goes on.
+The new group's row is then `lost`, and the pass over the groups of deleted
+chats takes it, together with a container that a host which stopped answering
+had left.
+
+### When a Fork fails
 
 A Fork that fails on the host gives the source chat back once the host has
 ended the Fork: its next message runs, and it can be forked again. The host

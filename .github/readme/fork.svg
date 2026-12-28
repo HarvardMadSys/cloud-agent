@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="246" viewBox="0 0 880 246" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="332" viewBox="0 0 880 332" role="img" aria-labelledby="title desc">
   <title id="title">Fork</title>
-  <desc id="desc">A chat forks at a settled turn into a second chat in the same retained container. Both run turns in parallel, each with its own CLI process, native session and credentials, on one shared /workspace. Nothing is copied and no model request is made.</desc>
+  <desc id="desc">A chat forks at a settled turn into a second chat in a container of its own, with a copy of /workspace. Both run turns in parallel, each with its own CLI process, native session and credentials. No model request is made, and the original is not changed.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }
     .title { font-size: 13px; font-weight: 600; }
@@ -22,14 +22,12 @@
     }
   </style>
 
-  <rect x="0.5" y="0.5" width="879" height="245" rx="12" class="f-card s-bd"/>
+  <rect x="0.5" y="0.5" width="879" height="331" rx="12" class="f-card s-bd"/>
 
-  <!-- the retained container -->
-  <rect x="24.75" y="20.75" width="830.5" height="204.5" rx="10" class="f-gs s-g" fill-opacity="0.45" stroke-width="1.5"/>
-  <text x="44" y="46" class="title f-g">One retained container</text>
-  <text x="836" y="46" text-anchor="end" class="small f-mu">Fork copies nothing and makes no model request</text>
-
-  <!-- the chat's turns -->
+  <!-- the chat's container -->
+  <rect x="20.5" y="16.5" width="839" height="142" rx="10" class="f-box s-bd" fill-opacity="0.5"/>
+  <text x="44" y="46" class="title f-fg">The chat’s container</text>
+  <text x="836" y="46" text-anchor="end" class="small f-mu">a fork changes nothing here</text>
   <text x="44" y="96" class="strong f-fg">Chat</text>
   <path d="M151 92 H185 M207 92 H241 M263 92 H297" class="s-mu" stroke-width="1.5"/>
   <circle cx="140" cy="92" r="11" class="f-box s-mu" stroke-width="1.5"/>
@@ -40,19 +38,7 @@
   <text x="252" y="96" text-anchor="middle" class="num f-fg">3</text>
   <circle cx="308" cy="92" r="11" class="f-box s-mu" stroke-width="1.5"/>
   <text x="308" y="96" text-anchor="middle" class="num f-fg">4</text>
-
-  <!-- the fork, from settled turn 2 -->
-  <text x="44" y="156" class="strong f-g">Fork</text>
-  <path d="M196 103 C196 134 212 152 241 152" class="s-g" stroke-width="1.8" fill="none"/>
-  <path d="M263 152 H297" class="s-g" stroke-width="1.5"/>
-  <circle cx="252" cy="152" r="11" class="f-g"/>
-  <text x="252" y="156" text-anchor="middle" class="num f-on">3</text>
-  <circle cx="308" cy="152" r="11" class="f-g"/>
-  <text x="308" y="156" text-anchor="middle" class="num f-on">4</text>
-
-  <!-- each chat is a member with its own process, session and credentials -->
   <path d="M322 92 H498" class="s-wire" stroke-width="1.3" stroke-dasharray="3 4"/>
-  <path d="M322 152 H498" class="s-wire" stroke-width="1.3" stroke-dasharray="3 4"/>
   <rect x="500.5" y="70.5" width="339" height="44" rx="8" class="f-box s-bd"/>
   <rect x="522.5" y="80.5" width="86" height="24" rx="6" class="f-card s-bd"/>
   <text x="565.5" y="96.5" text-anchor="middle" class="small f-fg">CLI process</text>
@@ -60,17 +46,32 @@
   <text x="669.5" y="96.5" text-anchor="middle" class="small f-fg">native session</text>
   <rect x="730.5" y="80.5" width="86" height="24" rx="6" class="f-card s-bd"/>
   <text x="773.5" y="96.5" text-anchor="middle" class="small f-fg">credentials</text>
-  <rect x="500.5" y="130.5" width="339" height="44" rx="8" class="f-box s-gm"/>
-  <rect x="522.5" y="140.5" width="86" height="24" rx="6" class="f-gs s-gm"/>
-  <text x="565.5" y="156.5" text-anchor="middle" class="small f-fg">CLI process</text>
-  <rect x="616.5" y="140.5" width="106" height="24" rx="6" class="f-gs s-gm"/>
-  <text x="669.5" y="156.5" text-anchor="middle" class="small f-fg">native session</text>
-  <rect x="730.5" y="140.5" width="86" height="24" rx="6" class="f-gs s-gm"/>
-  <text x="773.5" y="156.5" text-anchor="middle" class="small f-fg">credentials</text>
+  <rect x="500.5" y="122.5" width="339" height="26" rx="6" class="f-box s-bd"/>
+  <path d="M514 129 H521 L524 132 H534 V142 H514 Z" class="f-g" opacity="0.9"/>
+  <text x="542" y="140" class="mono f-fg">/workspace</text>
+  <text x="634" y="139.5" class="small f-mu">as the chat’s last turn left it</text>
 
-  <!-- one shared workspace -->
-  <rect x="44.5" y="188.5" width="795" height="26" rx="6" class="f-box s-bd"/>
-  <path d="M58 195 H65 L68 198 H78 V208 H58 Z" class="f-g" opacity="0.9"/>
-  <text x="86" y="206" class="mono f-fg">/workspace</text>
-  <text x="178" y="205.5" class="small f-mu">shared: histories diverge, files do not</text>
+  <!-- the fork's container, made at settled turn 2 -->
+  <rect x="20.75" y="172.75" width="838.5" height="141.5" rx="10" class="f-gs s-g" fill-opacity="0.45" stroke-width="1.5"/>
+  <text x="44" y="198" class="title f-g">The fork’s container</text>
+  <text x="836" y="198" text-anchor="end" class="small f-mu">made without a model request</text>
+  <text x="44" y="248" class="strong f-g">Fork</text>
+  <path d="M196 103 V224 C196 238 212 244 241 244" class="s-g" stroke-width="1.8" fill="none"/>
+  <path d="M263 244 H297" class="s-g" stroke-width="1.5"/>
+  <circle cx="252" cy="244" r="11" class="f-g"/>
+  <text x="252" y="248" text-anchor="middle" class="num f-on">3</text>
+  <circle cx="308" cy="244" r="11" class="f-g"/>
+  <text x="308" y="248" text-anchor="middle" class="num f-on">4</text>
+  <path d="M322 244 H498" class="s-wire" stroke-width="1.3" stroke-dasharray="3 4"/>
+  <rect x="500.5" y="222.5" width="339" height="44" rx="8" class="f-box s-gm"/>
+  <rect x="522.5" y="232.5" width="86" height="24" rx="6" class="f-gs s-gm"/>
+  <text x="565.5" y="248.5" text-anchor="middle" class="small f-fg">CLI process</text>
+  <rect x="616.5" y="232.5" width="106" height="24" rx="6" class="f-gs s-gm"/>
+  <text x="669.5" y="248.5" text-anchor="middle" class="small f-fg">native session</text>
+  <rect x="730.5" y="232.5" width="86" height="24" rx="6" class="f-gs s-gm"/>
+  <text x="773.5" y="248.5" text-anchor="middle" class="small f-fg">credentials</text>
+  <rect x="500.5" y="274.5" width="339" height="26" rx="6" class="f-box s-gm"/>
+  <path d="M514 281 H521 L524 284 H534 V294 H514 Z" class="f-g" opacity="0.9"/>
+  <text x="542" y="292" class="mono f-fg">/workspace</text>
+  <text x="634" y="291.5" class="small f-mu">a copy of the chat’s files</text>
 </svg>

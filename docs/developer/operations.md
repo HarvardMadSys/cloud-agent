@@ -1641,8 +1641,8 @@ CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 `--cdp-endpoint`), Puppeteer (`browserWSEndpoint`) or Chrome DevTools MCP
 (`--wsEndpoint`).
 
-- **Shared by the sandbox.** A chat and its Forks share one browser, tabs and
-  sign-ins included. It runs as `agent-browser` (uid 10002), so a member's
+- **Shared by the sandbox.** The chats of one workspace share one browser, tabs
+  and sign-ins included. It runs as `agent-browser` (uid 10002), so a member's
   turn-end reap never stops it. The host runs `cloud-agent-browser service start`
   before each member launch, and a failure never blocks the chat.
 - **Isolation.** Chromium speaks CDP only over a pipe to the launcher, which
@@ -2491,15 +2491,16 @@ retained chat's image digest is fixed in its container labels.
 
 ### How many runners
 
-Each chat runs in a group that shares one retained container and workspace; Fork
-adds a member with its own native session and CLI process, and members run turns
-concurrently.
+Each chat runs in a group that shares one retained container and workspace. A
+Fork makes a group of its own on the same host, with a copy of the files. A side
+chat or a new chat in the same workspace adds a member with its own native
+session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
 Set a host's concurrency on the admin Servers page (**Execution slots**), or with
 `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
-it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a fork's sibling
+it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
 once; the rest wait in the queue. A sandbox gets 2 vCPU and 4 GiB by default, so
 budget roughly that per slot. Environment runs and [sign-ins made before a
@@ -2544,6 +2545,10 @@ puts its own `claude-session-fork` helper into the container, so a chat in an
 older image uses the current one. A host that does this advertises
 `fork-helper-v1`. On another host, a group whose image is not the host's needs
 the reviewed helper version (`agent_sandboxes.fork_helper_version`).
+A Fork with [files of its own](context-recall.md#files-of-its-own) needs a host
+that advertises `workspace-copy-v1` and takes new sandboxes. Until the host is
+upgraded, it is refused with `workspace_copy_unavailable`, and side chats and
+new chats in the same workspace go on working.
 Sending a message into a running turn follows the same CLI-version rule.
 
 The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only
@@ -3371,8 +3376,8 @@ separately. See [sandbox settings](configuration.md#sandbox-settings-from-the-ad
 Every agent is claimable only after image, runtime and helper attestation.
 A follow-up sends only the new prompt to the resident process, and recovery
 resumes the pinned native session in a new process. Fork, which
-Grok Build, Muse Code and Antigravity do not have, is immediate inside the same
-container, from any settled turn with a persisted native ordinal, and Edit &
+Grok Build, Muse Code and Antigravity do not have, starts from any settled turn
+with a persisted native ordinal and gets a copy of the files, and Edit &
 rewind forks from the nearest earlier such boundary with the replacement text in
 the composer. The UI shows context as `NEW`, `LIVE`, `RESTORED` or `LOST`.
 

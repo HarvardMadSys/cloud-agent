@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.schemas.jobs import (
-    AgentJobResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    AgentJobResponse,
 )
 from cloud_agent.schemas.messages import (
     AgentThreadMessageResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -31,6 +31,24 @@ class AgentForkRequest(BaseModel):
     #: An Edit & rewind: the copy is titled "(rewind to run N)", not
     #: "(fork of run N)", so the two do not look alike in the task list.
     rewind: bool = False
+    workspace: Literal["own", "shared"] = Field(
+        # What a page that was open before there were copies says of its Fork.
+        "shared",
+        description="``own`` gives the new chat a copy of the files, as they were after the forked "
+        "turn if they were saved then. ``shared`` lets it work on the same files as its source, "
+        "as a side chat always does.",
+    )
+
+
+class AgentForkResponse(AgentJobResponse):
+    """The new chat's last turn, and which files the chat has."""
+
+    fork_files: Literal["then", "now"] | None = Field(
+        None,
+        description="A copy of the files as they were saved before the turn after the forked one "
+        "(``then``), or as they were when the Fork was made (``now``). Null when the chat shares "
+        "its source's files.",
+    )
 
 
 class AgentSessionResponse(BaseModel):

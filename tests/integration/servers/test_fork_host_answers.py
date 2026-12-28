@@ -80,10 +80,10 @@ class _ProcessDied(Exception):
 class _Host(httpx.AsyncBaseTransport):
     """The chat's host, and the network to it."""
 
-    def __init__(self) -> None:
+    def __init__(self, docker: StandInManager | None = None) -> None:
         self.processes = _Processes()
         self.supervisor = hooked_supervisor(
-            _Docker(),  # type: ignore[arg-type]
+            docker or _Docker(),  # type: ignore[arg-type]
             transport_factory=self.processes,  # type: ignore[arg-type]
             native_forker=self._native_fork,
         )

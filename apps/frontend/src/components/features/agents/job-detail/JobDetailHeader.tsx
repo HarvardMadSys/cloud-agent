@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { RefObject } from 'react';
 import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
+import type { ForkKind } from '../fork/forkKinds';
 import { SharedWorkspaceBadge } from '../fork/ForkParent';
 import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { projectLabel, projectTitle } from '../sidebar/conversations';
@@ -62,7 +63,7 @@ export function JobDetailHeader({
   job,
   title,
   forkBlocked,
-  forking,
+  making,
   onFork,
   onRename,
   presentation,
@@ -80,8 +81,8 @@ export function JobDetailHeader({
   title: string;
   /** Why Fork cannot fork the shown turn, or null when it can. */
   forkBlocked: TranslationKey | null;
-  forking: boolean;
-  onFork: () => void;
+  making: ForkKind | null;
+  onFork: (kind: 'fork' | 'join') => void;
   onRename: (title: string) => void;
   presentation: TranscriptPresentationState;
   onPresentationChange: (change: TranscriptPresentationChange) => void;
@@ -153,7 +154,7 @@ export function JobDetailHeader({
                 </span>
               )}
               <ForkedFrom source={job.forkedFrom} />
-              <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
+              <SharedWorkspaceBadge sandboxId={job.sandboxId} />
             </span>
           </div>
           <ContextMeter onOpen={() => setTab('context')} />
@@ -162,7 +163,7 @@ export function JobDetailHeader({
             key={job.threadId}
             job={{ ...job, title }}
             forkBlocked={forkBlocked}
-            forking={forking}
+            making={making}
             onFork={onFork}
             onRename={onRename}
             onEnvironment={() => openWorkspace('environment')}

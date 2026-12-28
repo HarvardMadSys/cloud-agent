@@ -12,18 +12,16 @@ export const conversationPageEn = {
   'conversationPage.forkFailed': 'Could not fork the task',
   'fork.dialog.forkTitle': 'Fork this task?',
   'fork.dialog.rewindTitle': 'Edit and rewind?',
-  'fork.dialog.forkBody': 'A new task continues this conversation from that point.',
-  'fork.dialog.rewindBody':
-    'A new task continues from before this message, with the message in its box to edit and send.',
-  'fork.dialog.shared':
-    'Both tasks share one workspace, so a change in either shows in both, and runs in both at once can overwrite each other’s edits.',
-  'fork.dialog.rewindFiles': 'Rewinding does not undo file changes.',
+  'fork.dialog.joinTitle': 'Start a new chat in this workspace?',
   'fork.dialog.cancel': 'Cancel',
-  'fork.dialog.confirmFork': 'Fork',
-  'fork.dialog.confirmRewind': 'Fork and edit',
   'fork.creating': 'Creating fork…',
+  'fork.creatingChat': 'Starting chat…',
   'fork.ready': 'Fork created',
+  'fork.readyOtherFiles':
+    'Fork created. The files of that point are no longer saved, so it has them as they are now.',
   'fork.open': 'Open fork',
+  'fork.readyChat': 'Chat started',
+  'fork.openChat': 'Open chat',
   'fork.wait': 'A fork is being created. Wait for it to finish.',
   'fork.sharedWorkspace': 'Shared workspace',
   'fork.sharedWorkspaceTitle':

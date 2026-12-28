@@ -1,45 +1,32 @@
 'use client';
 
-import type { ComponentProps, ReactNode } from 'react';
-
-import { PartWaiting } from '@/components/ui/PartWaiting';
+import type { ReactNode } from 'react';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { onDemand, useLoadWhen } from '@/lib/onDemand';
+import { useLoadWhen } from '@/lib/onDemand';
 import { useRestores } from '../restore/FileRestoresProvider';
+import { ForkConfirmDialog } from './DeferredForkDialog';
 import { ForkBlockedProvider, ForkPhaseProvider, type ForkPhase } from './ForkActionButton';
-import { ForkConfirmDialog, type ForkKind } from './ForkConfirmDialog';
+import { copiedFiles, type CopiedFiles, type ForkKind } from './forkKinds';
 import { ForkParentProvider } from './ForkParent';
 import type { ForkLineage } from './useForkLineage';
-
-type RewindProps = ComponentProps<typeof import('../restore/RewindDialog').RewindDialog>;
-
-const RewindDialog = onDemand<RewindProps>(
-  () => import('../restore/RewindDialog').then((module) => module.RewindDialog),
-  ({ onCancel, onConfirm }, waiting) => (
-    <ForkConfirmDialog
-      kind="rewind"
-      files={<PartWaiting {...waiting} />}
-      {...{ onCancel, onConfirm }}
-    />
-  ),
-);
 
 interface ForkDialog {
   kind: ForkKind;
   anchorJobId: string;
-  confirm: () => void;
+  /** With the files that the owner was told the copy gets. */
+  confirm: (files: CopiedFiles) => void;
   cancel: () => void;
 }
 
 function ConfirmFork({ kind, anchorJobId, confirm, cancel }: ForkDialog) {
-  const restores = useRestores();
-  const answers = { onCancel: cancel, onConfirm: confirm };
-  // The files go back to where the fork's conversation ends, which may be before several runs.
-  const run = restores?.rows.find((_, index, rows) => rows[index - 1]?.id === anchorJobId);
-  if (kind !== 'rewind' || !run || !restores?.runs.has(run.id))
-    return <ForkConfirmDialog kind={kind} {...answers} />;
+  const files = copiedFiles(useRestores()?.rows ?? [], anchorJobId);
   return (
-    <RewindDialog run={run} blocked={restores.blocked} onSettled={restores.settled} {...answers} />
+    <ForkConfirmDialog
+      kind={kind}
+      files={files}
+      onCancel={cancel}
+      onConfirm={() => confirm(files)}
+    />
   );
 }
 
@@ -56,7 +43,7 @@ export function ForkProviders({
   dialog: ForkDialog | null;
   children: ReactNode;
 }) {
-  useLoadWhen((useRestores()?.runs.size ?? 0) > 0, RewindDialog);
+  useLoadWhen(true, ForkConfirmDialog);
   return (
     <ForkParentProvider value={lineage ? lineage.parent : null}>
       <ForkPhaseProvider value={phase}>

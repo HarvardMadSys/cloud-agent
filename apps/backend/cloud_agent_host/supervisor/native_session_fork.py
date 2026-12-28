@@ -1,7 +1,10 @@
-"""Fork a settled member's native session into a new member that is live before it returns.
+"""Fork a settled member's native session into a new chat that is live before it returns.
+
+The new chat joins the source's sandbox, or gets one of its own with a copy of the files.
 
 Only the source member's turn lock is held while its process is prepared and
-forked: sibling turns and terminals continue meanwhile.
+forked: sibling turns and terminals continue meanwhile. A copy of the files does
+hold the whole sandbox still (:mod:`.workspace_copy`).
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_session_state import (
+    FORK_TOKEN,
+    SharedMemberManifest,
     SharedSessionState,
     _Group,
     _Member,
@@ -35,6 +40,11 @@ from cloud_agent_host.supervisor.shared_session_state import (
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.member_sessions import MemberSessions
+    from cloud_agent_host.supervisor.workspace_copy import (
+        CopyReceipt,
+        CopyRequest,
+        WorkspaceCopies,
+    )
 
 
 @dataclass(frozen=True)
@@ -57,6 +67,8 @@ class NativeSessionForkResult:
     target_process_generation: int
     target_residency_generation: int
     resident_state: Literal["live"] = "live"
+    #: The new chat's own sandbox; it shares the source's without one.
+    copy: CopyReceipt | None = None
 
 
 NativeForker = Callable[
@@ -76,12 +88,14 @@ class ForkService:
         sessions: MemberSessions,
         transport_factory: ResidentTransportFactory,
         native_forker: NativeForker,
+        copies: WorkspaceCopies,
     ) -> None:
         self._state = state
         self._lifecycle = lifecycle
         self._sessions = sessions
         self._transport_factory = transport_factory
         self._native_forker = native_forker
+        self._copies = copies
         #: Forks the control plane has ended: a request of one that arrives late starts nothing.
         self._ended: set[str] = set()
 
@@ -98,11 +112,13 @@ class ForkService:
         target_launch: ResidentLaunch,
         start_seq: int | None = None,
         latest_native_turn_no: int | None = None,
+        copy: CopyRequest | None = None,
     ) -> NativeSessionForkResult:
         """Fork immediately, then prove the child live before returning.
 
         ``start_seq`` is the fence the control plane took for the Fork, and
-        ``latest_native_turn_no`` the source's highest number, if it sent it.
+        ``latest_native_turn_no`` the source's highest number, if it sent it. With ``copy`` the
+        child gets a sandbox of its own.
         """
         with self._state.lock:
             group, source = self._state.member(source_thread_id)
@@ -135,6 +151,7 @@ class ForkService:
                         target_slot_id=target_slot_id,
                         source_launch=source_launch,
                         target_launch=target_launch,
+                        copy=copy,
                     )
                 finally:
                     source.turn_lock.release()
@@ -147,8 +164,8 @@ class ForkService:
         """End a Fork that has failed: from now on no request of it runs here.
 
         Its child, which an earlier request may have made without its answer arriving, is closed
-        and gives its slot back. Returns False, and changes nothing, while a request of the Fork
-        still runs, or a turn of the child.
+        and gives its slot back, or goes with the sandbox made for it. Returns False, and changes
+        nothing, while a request of the Fork still runs, or a turn of the child.
         """
         activity_token = self._activity_token(operation_id)
         with self._state.lock:
@@ -161,18 +178,70 @@ class ForkService:
             if child is not None and (child.lease_token or child.current_turn is not None):
                 return False
             self._ended.add(operation_id)
-            if group is not None:
+            own = group if group is not None and group.spec.thread_id == target_thread_id else None
+            if group is not None and own is None:
                 group.members.pop(target_thread_id, None)
                 self._state.members.pop(target_thread_id, None)
-        if child is not None and child.transport is not None:
+        if own is not None:
+            self._copies.remove(target_thread_id, own.spec.sandbox_id)
+        elif child is not None and child.transport is not None:
             with contextlib.suppress(Exception):
                 child.transport.close()
         return True
 
+    def _open_child(self, group: _Group, child: _Member, launch: ResidentLaunch) -> None:
+        """Prove an existing child live."""
+        if not child.turn_lock.acquire(blocking=False):
+            raise SessionBusy("existing fork target is busy")
+        try:
+            launch = replace(launch, native_session_id=child.native_session_id)
+            self._sessions.ensure_transport(group, child, launch)
+        finally:
+            child.turn_lock.release()
+
+    def _in_own_sandbox(
+        self,
+        group: _Group,
+        source: _Member,
+        child_launch: ResidentLaunch,
+        copy: CopyRequest,
+        *,
+        operation_id: str,
+        start_seq: int | None,
+    ) -> NativeSessionForkResult:
+        """Give the session just forked a sandbox of its own, and prove it live there."""
+        chat = SharedMemberManifest(
+            thread_id=child_launch.thread_id,
+            native_session_id=child_launch.native_session_id,
+            context_status="restored",
+            residency_generation=child_launch.residency_generation,
+            resident_slot_id=child_launch.slot_id,
+        )
+        receipt = self._copies.make(
+            group,
+            source.thread_id,
+            chat,
+            copy,
+            start_seq=start_seq,
+        )
+        try:
+            with self._state.lock:
+                own, child = self._state.member(chat.thread_id)
+            self._open_child(own, child, child_launch)
+            with self._state.lock:
+                self._require_source_locked(group, source, "during fork")
+                child.context_status = "live"
+                own.copy = receipt
+                self._state.arm_idle_if_quiescent(own)
+                return self._result(operation_id, group, source, child, receipt)
+        except BaseException:
+            self._copies.remove(chat.thread_id, copy.sandbox_id)
+            raise
+
     @staticmethod
     def _activity_token(operation_id: str) -> str:
         """What a group's operation tokens hold while a request of the Fork runs."""
-        return f"fork:{operation_id}"
+        return f"{FORK_TOKEN}{operation_id}"
 
     def _require_source_locked(self, group: _Group, source: _Member, when: str) -> None:
         if not self._state.holds_locked(group, source):
@@ -180,7 +249,11 @@ class ForkService:
 
     @staticmethod
     def _result(
-        operation_id: str, group: _Group, source: _Member, target: _Member
+        operation_id: str,
+        group: _Group,
+        source: _Member,
+        target: _Member,
+        copy: CopyReceipt | None = None,
     ) -> NativeSessionForkResult:
         return NativeSessionForkResult(
             operation_id=operation_id,
@@ -198,6 +271,7 @@ class ForkService:
             source_residency_generation=source.residency_generation,
             target_process_generation=target.process_generation,
             target_residency_generation=target.residency_generation,
+            copy=copy,
         )
 
     def _fork_native_locked_source(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
@@ -214,6 +288,7 @@ class ForkService:
         target_slot_id: int,
         source_launch: ResidentLaunch,
         target_launch: ResidentLaunch,
+        copy: CopyRequest | None,
     ) -> NativeSessionForkResult:
         """Run one fork while only the source member's turn lock is held."""
         if source_launch.plugins != target_launch.plugins:
@@ -257,7 +332,7 @@ class ForkService:
             if source.transport is None or not source.transport.alive:
                 raise SandboxError("source native transport is not live")
             existing_target: _Member | None = None
-            if target_thread_id in self._state.members:
+            if copy is None and target_thread_id in self._state.members:
                 target_group, target = self._state.member(target_thread_id)
                 if target_group is not group or target.native_session_id is None:
                     raise SandboxError("fork target identity is already occupied")
@@ -271,16 +346,19 @@ class ForkService:
                 raise SessionBusy("target resident slot is already occupied")
             source_transport = source.transport
         target_launch = replace(target_launch, thread_id=target_thread_id, slot_id=target_slot_id)
+        if copy is not None:
+            made = self._copies.made(target_thread_id, copy.sandbox_id)
+            if made is not None:
+                # An earlier request of this Fork made it, and its answer was lost.
+                child = made.members[target_thread_id]
+                self._open_child(made, child, target_launch)
+                with self._state.lock:
+                    return self._result(operation_id, group, source, child, made.copy)
         if existing_target is not None:
             child_launch = replace(
                 target_launch, native_session_id=existing_target.native_session_id
             )
-            if not existing_target.turn_lock.acquire(blocking=False):
-                raise SessionBusy("existing fork target is busy")
-            try:
-                self._sessions.ensure_transport(group, existing_target, child_launch)
-            finally:
-                existing_target.turn_lock.release()
+            self._open_child(group, existing_target, child_launch)
             with self._state.lock:
                 return self._result(operation_id, group, source, existing_target)
 
@@ -305,6 +383,10 @@ class ForkService:
                 source_transport.close()
             self._sessions.ensure_transport(group, source, source_launch)
         child_launch = replace(target_launch, native_session_id=target_native_id)
+        if copy is not None:
+            return self._in_own_sandbox(
+                group, source, child_launch, copy, operation_id=operation_id, start_seq=start_seq
+            )
         child = _Member(
             thread_id=target_thread_id,
             native_session_id=target_native_id,

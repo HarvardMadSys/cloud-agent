@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 #: Advertised by a replica that proved the shared-live contract from its own
 #: facts: its container backend, sandbox manager, image labels and pins, slots
 #: and drivers.
@@ -11,6 +13,8 @@ MID_TURN_INPUT_CAPABILITY_PREFIX = "mid-turn-input-v1:"
 #: Advertised by a host that puts its own ``claude-session-fork`` into a chat's container
 #: before a fork, so the one of the container's image does not matter.
 FORK_HELPER_CAPABILITY = "fork-helper-v1"
+#: Advertised by a host that can give a forked chat a sandbox of its own, with a copy of the files.
+WORKSPACE_COPY_CAPABILITY = "workspace-copy-v1"
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
@@ -19,6 +23,12 @@ DISK_FULL_RELEASE_REASON = "sandbox_disk_full"
 #: An MCP credential of a chat's resident process, which the relay resolves to
 #: whichever of the chat's turns is running. The relay opens for no other.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."
+
+
+def chat_container_name(thread_id: str, sandbox_id: str) -> str:
+    """The name of a sandbox's container, from the sandbox and the chat it was made for."""
+    digest = hashlib.sha256(f"{thread_id}\0{sandbox_id}".encode()).hexdigest()[:32]
+    return f"freeinference-chat-{digest}"
 
 
 def is_residency_mcp_credential(credential: str) -> bool:

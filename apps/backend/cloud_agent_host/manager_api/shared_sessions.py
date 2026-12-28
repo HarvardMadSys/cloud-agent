@@ -47,6 +47,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
     conflict_kind,
 )
+from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
@@ -417,7 +418,7 @@ class SharedSessionRoutes:
     async def fork_shared_chat_session(
         self, thread_id: str, body: SharedForkRequest
     ) -> dict[str, Any]:
-        """Fork one member's native session into a new member of the same group."""
+        """Fork one member's native session into a new chat, in this sandbox or one of its own."""
 
         def hidden_detail(exc: Exception) -> str | None:
             secrets = merged_secrets(body.source_launch.secrets(), body.target_launch.secrets())
@@ -451,6 +452,7 @@ class SharedSessionRoutes:
                 target_slot_id=body.target_slot_id,
                 source_launch=resident_launch(thread_id, body.source_launch),
                 target_launch=resident_launch(body.target_thread_id, body.target_launch),
+                copy=None if body.copy_to is None else CopyRequest(**body.copy_to.model_dump()),
             ),
             *translated,
             safe_detail=hidden_detail,
@@ -465,6 +467,7 @@ class SharedSessionRoutes:
         """End one failed Fork of this member, unless a request of it still runs."""
         ended = await self._context.supervisor_call(
             lambda owner: owner.end_fork(body.operation_id, target_thread_id=body.target_thread_id),
+            SandboxError,
             executor=self._context.container_pool,
         )
         return {"ended": ended}

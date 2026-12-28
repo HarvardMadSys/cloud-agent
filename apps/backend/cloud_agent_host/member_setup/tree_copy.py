@@ -12,6 +12,11 @@ from typing import TYPE_CHECKING, BinaryIO, cast
 from cloud_agent_host.runtime_images import SOURCE_LABEL
 from cloud_agent_shared.errors import SandboxError
 
+#: What Docker says of a copy that found the disk or the sandbox's quota full.
+_DISK_FULL = (b"no space left on device", b"disk quota exceeded")
+#: What Docker says of a source that is not in the container.
+_NO_SUCH_SOURCE = b"could not find the file"
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -38,6 +43,61 @@ def has_root_marker(
         user_gid=0,
     )
     return probe.returncode == 0
+
+
+def copy_tree(
+    manager: ChatSandboxManager,
+    *,
+    source_id: str,
+    source: str,
+    target_id: str,
+    target: str,
+    what: str,
+    timeout_s: float,
+    may_be_missing: bool = False,
+) -> None:
+    """Copy ``source`` of one container into the folder ``target`` of another.
+
+    Docker reads and writes both on the host, whether or not they run, and locks each meanwhile. It
+    keeps owners, and the whole seconds of files' times; its option ``-a`` would give all files to
+    the container's own user. Streamed, not buffered: a CLI is a few hundred megabytes, and a
+    workspace can be far larger. With ``may_be_missing``, a ``source`` that does not exist is no
+    failure.
+    """
+    docker = manager.backend.docker_binary
+    failure = f"could not copy {what} into this chat"
+    try:
+        reader = subprocess.Popen(
+            [docker, "cp", f"{source_id}:{source}", "-"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise SandboxError(failure) from exc
+    said = b""
+    try:
+        copied = manager.exact.run_bytes(
+            [docker, "cp", "-", f"{target_id}:{target}"],
+            timeout=timeout_s,
+            stdin=cast("BinaryIO", reader.stdout),
+        )
+    finally:
+        if reader.stdout is not None:
+            reader.stdout.close()
+            reader.stdout = None
+        try:
+            # Docker says one line, which its pipe holds until it is read here.
+            _, said = reader.communicate(timeout=30)
+            read = reader.returncode
+        except subprocess.TimeoutExpired:
+            reader.kill()
+            reader.communicate()
+            read = -1
+    if may_be_missing and read != 0 and _NO_SUCH_SOURCE in said.lower():
+        return
+    if read != 0 or copied.returncode != 0:
+        full = any(words in copied.stderr.lower() for words in _DISK_FULL)
+        raise SandboxError(f"{failure}: the disk is full" if full else failure)
 
 
 @contextmanager
@@ -88,33 +148,15 @@ def staged_tree(
         )
         if made.returncode != 0:
             raise SandboxError(f"could not prepare {what} in this chat")
-        # Streamed, not buffered: a CLI is a few hundred megabytes. Docker's
-        # archive keeps root ownership.
-        try:
-            reader = subprocess.Popen(
-                [docker, "cp", f"{source_id}:{source}", "-"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError as exc:
-            raise SandboxError(f"could not copy {what} into this chat") from exc
-        try:
-            copied = manager.exact.run_bytes(
-                [docker, "cp", "-", f"{current.container_id}:{stage}"],
-                timeout=copy_timeout_s,
-                stdin=cast("BinaryIO", reader.stdout),
-            )
-        finally:
-            if reader.stdout is not None:
-                reader.stdout.close()
-            try:
-                read = reader.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                reader.kill()
-                reader.wait()
-                read = -1
-        if read != 0 or copied.returncode != 0:
-            raise SandboxError(f"could not copy {what} into this chat")
+        copy_tree(
+            manager,
+            source_id=source_id,
+            source=source,
+            target_id=current.container_id,
+            target=stage,
+            what=what,
+            timeout_s=copy_timeout_s,
+        )
         yield
     except BaseException:
         with suppress(Exception):

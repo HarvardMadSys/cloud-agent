@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.action_receipts import ActionReceipts
@@ -90,6 +91,10 @@ class GroupRegistration:
         lifecycle check in progress is waited for until ``wait_until``.
         """
         slots = self._validated_slots(spec, members)
+        for member, slot_id in zip(members, slots, strict=True):
+            if member.thread_id == spec.thread_id:
+                # A container made here, a restored one too, tells a restarted host.
+                spec = replace(spec, origin_slot_id=slot_id)
         with self._state.lock:
             deadline = conflict_deadline(wait_until)
             group = self._current_group_locked(spec, deadline)
