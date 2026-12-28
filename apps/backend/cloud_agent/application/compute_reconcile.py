@@ -1047,8 +1047,9 @@ class ComputeReconciler:
             raise ProviderError(
                 "resource_identity_changed", "The allocation's complete node scope has changed"
             )
-        # Nodes disappear from the list while a committed release is carried out.
-        if not (allocation.get("release_committed_at") and observation.state == "pending"):
+        # Nodes disappear from the list while a committed release is carried out, and a broken
+        # server may list none. The DELETE names the resource, so it needs no list.
+        if not allocation.get("release_committed_at") or observation.state == "ready":
             raise ProviderError(
                 RESOURCE_SCOPE_INCOMPLETE,
                 "The provider does not list every node of this server now, as during a "

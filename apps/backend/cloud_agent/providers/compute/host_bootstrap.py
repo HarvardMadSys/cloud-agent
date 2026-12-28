@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
     BootstrapResult,
@@ -58,6 +59,8 @@ if TYPE_CHECKING:
         SshTransport,
     )
 
+
+logger = get_logger(__name__)
 
 # The two remote entrypoints use the same read-only daemon configuration guard.
 # Never ask a daemon for this evidence: a socket request can start workloads.
@@ -435,7 +438,7 @@ print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest
 _DEPLOY = (
     _DAEMON_STORAGE_GUARD
     + r"""
-import errno, fcntl, io, json, os, subprocess, sys, tarfile, uuid
+import errno, fcntl, io, json, os, subprocess, sys, tarfile, time, uuid
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
@@ -629,8 +632,21 @@ with open(lock_path, 'a') as lock:
             (dropin / 'cloud-agent-storage.conf').write_text(f'[Unit]\nRequiresMountsFor={base} {target}\n')
         run('data_mount_failed', ['systemctl', 'daemon-reload'])
     if params['install']:
-        run('prerequisites_update_failed', ['apt-get', 'update'])
-        run('prerequisites_install_failed', ['apt-get', 'install', '-y', 'docker.io', 'docker-compose-v2', 'docker-buildx', 'curl', 'ca-certificates', 'xz-utils', 'zstd', 'rsync', 'nftables', 'python3-yaml'])
+        # A new machine often updates itself when it first starts, and holds these locks meanwhile.
+        # Installing waits for its lock by itself, reading the package lists does not.
+        wait = ['-o', 'DPkg::Lock::Timeout=300']
+        until = time.monotonic() + 300
+        while True:
+            read = subprocess.run(['apt-get', 'update'], cwd=root, env=dict(environment, LC_ALL='C'), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            if not read.returncode:
+                break
+            if 'Unable to lock' not in read.stderr or time.monotonic() > until:
+                blocked('prerequisites_update_failed')
+            time.sleep(5)
+        # Finish an installation that a restart cut short: until then every other one is refused.
+        # What it cannot finish, the installation below reports.
+        subprocess.run(['dpkg', '--configure', '-a'], cwd=root, env=environment, stdin=subprocess.DEVNULL, **quiet)
+        run('prerequisites_install_failed', ['apt-get', 'install', *wait, '-y', 'docker.io', 'docker-compose-v2', 'docker-buildx', 'curl', 'ca-certificates', 'xz-utils', 'zstd', 'rsync', 'nftables', 'python3-yaml'])
         run('docker_start_failed', ['systemctl', 'enable', '--now', 'docker'])
         # The bundled script validates its pinned download checksum and KVM.
         run('kata_install_failed', ['bash', 'deploy/host/setup_kata_runtime.sh'])
@@ -1254,6 +1270,12 @@ class SshHostBootstrap:
                 reason or "host_stop_failed",
                 "The Host could not be stopped",
                 retryable=reason == "host_stop_failed",
+            )
+        if result.get("clean") is False:
+            # Its sandboxes ended with Docker, not through the sandbox manager.
+            logger.warning(
+                "compute_host_stopped_without_docker",
+                extra={"host": intent.host, "allocation_id": intent.allocation_id},
             )
 
     async def transfer(

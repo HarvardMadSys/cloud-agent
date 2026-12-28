@@ -983,7 +983,7 @@ log has the type of an internal error under `compute_operation_failed`.
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |
 | Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. With less than twenty minutes left, a request whose answer was lost is sent again with the same target after half the time left, once a read shows the expiry unchanged. |
 | Retained state remains | Keep the resource available or manage its chat lifecycle; stopped containers and archived chats count. |
-| Release committed, response unknown | Keep admission closed and confirm the exact resource ID; cancellation cannot undo a release. |
+| Release committed, response unknown | Keep admission closed and confirm the exact resource ID; cancellation cannot undo a release. The deletion of the same resource ID is requested again if the provider shows the server as ready, failed or in an unknown state: at once the first time for a ready server, otherwise five minutes after the last request. After 30 minutes without a confirmation `compute_operation_failing` alerts once with the server's name and ID at the provider: look for it there, and delete it if it is still there. |
 
 A CloudLab DELETE answering `204` confirms deletion of that experiment UUID, and
 so does a terminal experiment object with the same UUID and project. A `404`
@@ -1198,7 +1198,7 @@ Before the takeover, a failure restores the source. If the connection was lost w
 source stopped, its restart waits until the grace period that is running there ends,
 and the rest of that stop is dropped. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source
-restart that loses SSH or times out is retried for ten minutes; one that still
+restart that loses SSH or times out is retried for 25 minutes; one that still
 fails, or any unexpected error after the source began stopping, blocks with the
 urgent `compute_rotation_failed` alert and keeps claims paused. An unexpected
 error before the stop blocks and resumes claims. Cancellation works until the
