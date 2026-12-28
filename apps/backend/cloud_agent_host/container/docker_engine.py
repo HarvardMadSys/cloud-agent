@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import math
 import os
 import socket
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from _typeshed import WriteableBuffer
+
+logger = logging.getLogger(__name__)
 
 #: The API version every read names: the oldest a supported daemon serves
 #: (``sandbox.DOCKER_MIN_API``), so a newer one still answers in the shape the readers expect.
@@ -175,6 +178,14 @@ def run_docker(
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, subprocess.TimeoutExpired) and "rm" in argv[1:3]:
+            # A container whose shim no longer answers also keeps Docker from removing images.
+            logger.error(
+                "Docker did not finish a removal in %s seconds: %s",
+                f"{timeout:g}",
+                argv[-1],
+                extra={"event": "docker_removal_hung", "removed": argv[-1]},
+            )
         raise SandboxError(f"Docker lifecycle command failed: {exc}") from exc
 
 
