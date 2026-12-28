@@ -27,6 +27,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 from cloud_agent.sandbox_manager.sandbox_manager_pool import SandboxManagerPoolLease
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token, signing_key_configured
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -440,7 +441,12 @@ async def probe_sandbox_manager(
         await client.health()
     except SandboxManagerError as exc:
         _PROBE_CACHE.pop(host, None)
-        refused = exc.answered and exc.status_code == 401
+        # Another service or a proxy at that address may answer 401 too, in other words.
+        refused = (
+            exc.answered
+            and exc.status_code == 401
+            and SANDBOX_MANAGER_REFUSAL in (exc.log_reason or exc.message)
+        )
         return f"{PROBE_CREDENTIAL_REFUSED if refused else exc.message} ({url})"
     except Exception as exc:
         _PROBE_CACHE.pop(host, None)

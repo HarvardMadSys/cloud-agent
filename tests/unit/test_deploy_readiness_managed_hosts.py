@@ -22,7 +22,10 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
 from cloud_agent.tokens import sandbox_manager_token
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    SHARED_SANDBOX_CAPABILITY,
+    shared_deployment_capability,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -152,7 +155,13 @@ async def test_a_pool_of_only_managed_hosts_passes_once_each_answers(answer: str
             [
                 _managed("m1"),
                 _managed("m2"),
+                _managed("old", capabilities=[]),
                 _host(STARTED - timedelta(days=9), host="retired", status="offline"),
+                # Removed: its credential is gone, so it cannot come back.
+                _host(STARTED, host="removed", status="disabled", enrolled=False),
+                # A server on its way out, and one that is gone.
+                _host(STARTED, host="leaving", status="draining", is_being_released=True),
+                _host(STARTED, host="gone", status="offline", is_being_released=True),
             ],
             retained_hosts={"m1"},
         ),
@@ -163,6 +172,41 @@ async def test_a_pool_of_only_managed_hosts_passes_once_each_answers(answer: str
     assert "no host proves the target before activation" in verdict.detail
     assert "rolls its managed hosts forward after activation: m1, m2" in verdict.detail
     assert ("let through" in verdict.detail) is (answer is not None)
+    assert verdict.detail.endswith(
+        "not checked: old (no shared-sandbox-v1), retired (offline), removed (disabled)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_managed_host_on_the_target_may_not_refuse_the_credential() -> None:
+    """No update follows for it, so nothing would give it another credential."""
+    target = shared_deployment_capability(DEPLOYMENT_SHA)
+    rows = [_managed("m1"), _managed("m2", capabilities=[SHARED_SANDBOX_CAPABILITY, target])]
+    refusal = f"{PROBE_CREDENTIAL_REFUSED} (http://m:8092)"
+
+    verdict = await _check(_Store(rows), {"m1": refusal, "m2": refusal})
+
+    assert not verdict.ready
+    assert "m2: control plane cannot use its sandbox manager" in verdict.detail
+    assert "m1:" not in verdict.detail
+
+
+@pytest.mark.asyncio
+async def test_a_host_that_appears_during_the_probes_has_to_prove_the_target() -> None:
+    store = _Store([_managed()])
+
+    async def probe(host: str, url: str, *, force: bool = False) -> None:
+        store.rows.append(_host(datetime.now(UTC), host="own", capabilities=[]))
+
+    verdict = await shared_live_readiness(
+        store,
+        not_before=STARTED,
+        expected_deployment_sha=DEPLOYMENT_SHA,
+        sandbox_manager_probe=probe,
+    )
+
+    assert not verdict.ready
+    assert "own: host has not advertised" in verdict.detail
 
 
 @pytest.mark.asyncio
@@ -206,6 +250,26 @@ async def test_a_pool_of_only_managed_hosts_passes_once_each_answers(answer: str
             [_managed(), _host(STARTED + timedelta(seconds=1), host="own", status="draining")],
             {},
             "own: status is draining",
+        ),
+        (
+            # Its own activation of the target failed.
+            [_managed(), _host(STARTED - timedelta(hours=2), host="own", status="offline")],
+            {},
+            "own: status is offline",
+        ),
+        (
+            [
+                _managed(),
+                _host(
+                    STARTED,
+                    host="own",
+                    status="enrolling",
+                    last_heartbeat_at=None,
+                    first_seen_at=STARTED - timedelta(hours=2),
+                ),
+            ],
+            {},
+            "own: status is enrolling",
         ),
     ],
 )

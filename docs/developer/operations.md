@@ -3430,14 +3430,21 @@ server) is not waited for, because only the new control plane rolls it forward
 must send a fresh compatible heartbeat and answer its sandbox manager, and it
 starts no new chats until it reports the target commit.
 
-The sandbox manager of such a host may refuse the control plane's credential,
-because the update gives the host the new one. When the control plane installed
-every online host, none can prove the target commit first. The check then passes
-once each of them has sent that heartbeat and its sandbox manager has answered.
-The deployment log names the hosts it let through. A host you update yourself
-must always prove the target commit, and a pool without an online host does not
-pass. Neither does placement pinned to a host the control plane installed, unless
-a drained host proves the commit.
+The sandbox manager of such a host may refuse the control plane's credential
+while the host does not run the target commit, because the update gives it the new
+one. On the target commit no update follows, so it has to accept the credential.
+
+When the control plane installed every online host, none can prove the target
+commit first. The check then passes once each of them that advertises
+`shared-sandbox-v1` has sent that heartbeat and its sandbox manager has answered.
+In such a pool, a host you update yourself fails the check if it is draining, does
+not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last 24
+hours: its own activation may have failed. Bring it back, or [remove
+it](#removing-a-server) if it is gone. The deployment log names the hosts that were
+let through and those that were not checked: hosts that have been silent for longer,
+removed hosts, and hosts without `shared-sandbox-v1` that the control plane updates.
+A pool without an online host does not pass. Neither does placement pinned to a host
+the control plane installed, unless a drained host proves the commit.
 
 The deploy user writes `.shared-live-ready` in the deployment checkout; runners
 mount only that file, read-only, at `/run/cloud-agent/shared-live-ready`. The

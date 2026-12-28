@@ -8,7 +8,8 @@ can answer, since it needs its host rows and its own dial with the pool credenti
 A Host this control plane installed is not a placement host here: only the new control
 plane rolls it forward, so waiting for it would never end. Until then it is checked like
 any other retained owner, except that its sandbox manager may refuse the credential: the new
-control plane gives it another. A pool of only such Hosts passes once each online one answers.
+control plane gives it another. A pool of only such Hosts passes once each online one answers,
+unless a Host that someone else updates was online lately: its own update may have just failed.
 """
 
 from __future__ import annotations
@@ -19,12 +20,12 @@ import os
 import sys
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
+from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_DRAINING, HOST_ONLINE
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     probe_sandbox_manager,
     refuses_credential,
@@ -42,6 +43,10 @@ if TYPE_CHECKING:
     SandboxManagerProbe = Callable[..., Awaitable[str | None]]
 
 ENV_DATABASE_URL = "AGENT_DATABASE_URL"
+#: How long a silent Host that someone else updates still has to prove the target. A Host whose
+#: update failed is shown as offline after a few missed heartbeats, and the deployment may be
+#: repeated later that day. One that is silent for longer is taken to be retired.
+_LATELY_ONLINE = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -143,16 +148,8 @@ def _placement_rows(
 def _hosts_to_follow(
     rows: list[dict[str, Any]], placement_rows: list[dict[str, Any]], *, active_host: str | None
 ) -> set[str]:
-    """The online Hosts that stand in for placement hosts in a pool of only managed Hosts.
-
-    None while a Host someone else updates is online or draining: it may be in the middle of its
-    own activation, when it does not advertise shared-live, and has to prove the target first.
-    """
-    others = any(
-        row.get("status") in {HOST_ONLINE, HOST_DRAINING} and not _follows_control_plane(row)
-        for row in rows
-    )
-    if placement_rows or active_host is not None or others:
+    """The online Hosts that stand in for placement hosts in a pool of only managed Hosts."""
+    if placement_rows or active_host is not None:
         return set()
     return {
         str(row["host"])
@@ -163,6 +160,55 @@ def _hosts_to_follow(
         and SHARED_SANDBOX_CAPABILITY in row["capabilities"]
         and _follows_control_plane(row)
     }
+
+
+def _must_prove_target(row: dict[str, Any], *, not_before: datetime) -> bool:
+    """Whether a Host that is in no placement set still keeps managed Hosts from standing in.
+
+    A Host in the middle of its own activation does not advertise shared-live, and one whose
+    activation failed is offline soon after. A disabled Host lost its credential for good, and
+    a server that is being released takes no more chats.
+    """
+    if _follows_control_plane(row) or row.get("is_being_released"):
+        return False
+    if row.get("status") in {HOST_ONLINE, HOST_DRAINING}:
+        return True
+    seen = _heartbeat_at(row) or row.get("first_seen_at")
+    return (
+        row.get("status") != HOST_DISABLED
+        and seen is not None
+        and seen >= not_before - _LATELY_ONLINE
+    )
+
+
+def _unproved_hosts(
+    rows: list[dict[str, Any]], *, not_before: datetime, expected_deployment_sha: str
+) -> SharedLiveReadiness | None:
+    """Refuse to let managed Hosts stand in while another Host has to prove the target."""
+    reasons = [
+        f"{row.get('host') or 'unknown'!s}: "
+        f"{_host_rejection(row, not_before=not_before, expected_deployment_sha=expected_deployment_sha)}"
+        for row in rows
+        if _must_prove_target(row, not_before=not_before)
+    ]
+    if not reasons:
+        return None
+    return SharedLiveReadiness(
+        False,
+        "host pool is not shared-live ready: the control plane does not update these hosts, and "
+        f"they were online in the last 24 hours: {'; '.join(reasons)}",
+    )
+
+
+def _not_checked(rows: list[dict[str, Any]], checked: set[str]) -> list[str]:
+    """Every other Host of a pool of only managed Hosts, with why it was not checked."""
+    return [
+        f"{row['host']} (no {SHARED_SANDBOX_CAPABILITY})"
+        if row.get("status") == HOST_ONLINE
+        else f"{row['host']} ({row.get('status')})"
+        for row in rows
+        if row.get("host") and str(row["host"]) not in checked and not row.get("is_being_released")
+    ]
 
 
 def _empty_placement_readiness(
@@ -250,11 +296,15 @@ async def _probe_sandbox_managers(
     placement_host_names: list[str],
     rejected: list[str],
     sandbox_manager_probe: SandboxManagerProbe,
+    *,
+    expected_deployment_sha: str,
 ) -> tuple[list[str], list[str]]:
     """Dial each host's sandbox manager in order.
 
     Returns the hosts that answered, and those let through although they refused the credential.
+    A managed host that already runs the target gets no update, so its refusal would last.
     """
+    target = shared_deployment_capability(expected_deployment_sha)
     ready_hosts: list[str] = []
     let_through: list[str] = []
     for row in probe_rows:
@@ -265,6 +315,7 @@ async def _probe_sandbox_managers(
             sandbox_manager_error is not None
             and _follows_control_plane(row)
             and host not in placement_host_names
+            and target not in row["capabilities"]
             and refuses_credential(sandbox_manager_error)
         ):
             let_through.append(host)
@@ -362,6 +413,12 @@ async def _recheck_after_probes(
             ),
             current_rows,
         )
+    if not current_placement_names:
+        unproved = _unproved_hosts(
+            current_rows, not_before=not_before, expected_deployment_sha=expected_deployment_sha
+        )
+        if unproved is not None:
+            return unproved, current_rows
     changed = _probed_host_change(
         probe_rows,
         current_by_host,
@@ -415,6 +472,11 @@ def _ready_verdict(
             "the control plane rolls its managed hosts forward after activation: "
             + ", ".join(following_hosts)
         )
+    not_checked = (
+        [] if placement_host_names else _not_checked(current_rows, {*ready_hosts, *let_through})
+    )
+    if not_checked:
+        parts.append(f"not checked: {', '.join(not_checked)}")
     return SharedLiveReadiness(
         True, "; ".join(parts), host=ready_hosts[0] if ready_hosts else let_through[0]
     )
@@ -459,6 +521,12 @@ async def shared_live_readiness(
             not_before=not_before,
             expected_deployment_sha=expected_deployment_sha,
         )
+    if following:
+        unproved = _unproved_hosts(
+            rows, not_before=not_before, expected_deployment_sha=expected_deployment_sha
+        )
+        if unproved is not None:
+            return unproved
 
     rejected = _placement_rejections(
         placement_rows,
@@ -492,7 +560,11 @@ async def shared_live_readiness(
 
     placement_host_names = [str(row["host"]) for row in placement_rows]
     ready_hosts, let_through = await _probe_sandbox_managers(
-        probe_rows, placement_host_names, rejected, sandbox_manager_probe
+        probe_rows,
+        placement_host_names,
+        rejected,
+        sandbox_manager_probe,
+        expected_deployment_sha=expected_deployment_sha,
     )
 
     scope = (
