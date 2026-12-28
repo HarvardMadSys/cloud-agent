@@ -7,6 +7,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSettledValue } from '@/lib/useSettledValue';
 
 import type { AgentJob } from '../types';
+import { useRestoredVersion } from '../restore/FileRestoresProvider';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
 import { FileView, NotCopied, PaneMessage, type FileViewMode } from './WorkspaceFileView';
@@ -81,6 +82,7 @@ export function WorkspaceFiles({
   const { locale, t } = useLocale();
   const changeCount = changedFileCount(job);
   const settledDiffCount = useSettledValue(changeCount, DIFF_SETTLE_MS);
+  const restored = useRestoredVersion();
   const {
     directories,
     expanded,
@@ -98,7 +100,7 @@ export function WorkspaceFiles({
     showRootDirectory,
     closeFile,
     reload,
-  } = useWorkspaceFiles(job.id, active, `${job.state}:${settledDiffCount}`);
+  } = useWorkspaceFiles(job.id, active, `${job.state}:${settledDiffCount}:${restored}`);
   const [mode, setMode] = useState<SidebarMode>('files');
   const changes = useWorkspaceChanges(job, {
     active,

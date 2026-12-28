@@ -19,6 +19,8 @@ export interface ConfirmDialogProps {
    * step that takes nothing away.
    */
   initialFocus?: 'cancel' | 'confirm';
+  /** What a yes would do is still being read, so it cannot be given yet. */
+  waiting?: boolean;
   /** A yes is on its way. The buttons keep focus, and neither does anything. */
   busy?: boolean;
   /** Why the last yes failed. */
@@ -40,6 +42,7 @@ export function ConfirmDialog({
   cancelLabel,
   danger = false,
   initialFocus = 'cancel',
+  waiting = false,
   busy = false,
   error,
   lang,
@@ -76,10 +79,10 @@ export function ConfirmDialog({
             <button
               type="button"
               data-confirm=""
-              aria-disabled={busy}
+              aria-disabled={busy || waiting}
               aria-busy={busy}
               onClick={() => {
-                if (!busy) onConfirm();
+                if (!busy && !waiting) onConfirm();
               }}
               className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
             >

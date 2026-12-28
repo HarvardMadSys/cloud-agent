@@ -1376,7 +1376,8 @@ subagents** pane lists the subagents instead
 
 Every turn ends with the same row, whether it is stored or the newest and
 whatever its state. Once the turn settles, the row has its reply's **Copy** and
-**Fork from here**, as icons with their names in a tooltip, then **View
+**Fork from here**, as icons with their names in a tooltip, then
+**Restore files** ([Restoring files](#restoring-files)) and **View
 execution**. The last turn's row starts with the actions on the workspace,
 always in this order: **View changes**, **Download**, **Open PR**, **Review**
 and **Watch PR and merge**. A card that says why
@@ -1586,6 +1587,37 @@ Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/age
 [`forkAvailability.ts`](../../apps/frontend/src/components/features/agents/fork/forkAvailability.ts),
 [`useForkLineage.ts`](../../apps/frontend/src/components/features/agents/fork/useForkLineage.ts)
 and [`fork-lineage.spec.ts`](../../apps/frontend/e2e/fork-lineage.spec.ts).
+
+### Restoring files
+
+Where an admin keeps restore points
+([Restore points](operations.md#restore-points)), every run that has ended has
+**Restore files** in its footer. It asks in a dialog that first compares the
+files with those before the run, and lists what is deleted, what goes back to
+earlier contents, what comes back and what stays as it is. Nothing can be
+confirmed before that list is there. It is made anew after a refusal, and after
+a run that started meanwhile. The dialog also says that the restore
+covers other tasks' changes to these files and the owner's own.
+
+Restore files is `aria-disabled` with the reason in its tooltip while a run goes
+on, while the task is archived, and where the files before that run were not
+saved (`files_not_saved`). A conversation whose runs have no `files_saved` shows
+nothing of this and asks the server nothing.
+
+Under the footer of the run it followed stands a line for each restore, those
+that another task on the same files made included. The last one has **Put back**,
+which undoes it through the same dialog, and an undone one **Restore again**. A
+restore whose answer never came says that its outcome is not known. Until
+another run or restore came after it, **Retry** compares the files and sends the
+same request again, which the server does not do twice. One that changed nothing
+has no line.
+
+After a restore, the page reads its count of changes, Changes and Files again.
+
+Sources: [`useFileRestores.ts`](../../apps/frontend/src/components/features/agents/restore/useFileRestores.ts),
+[`RunFiles.tsx`](../../apps/frontend/src/components/features/agents/restore/RunFiles.tsx),
+[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx)
+and [`restore-files.spec.ts`](../../apps/frontend/e2e/restore-files.spec.ts).
 
 ### Idle sandboxes and tasks that can't continue
 

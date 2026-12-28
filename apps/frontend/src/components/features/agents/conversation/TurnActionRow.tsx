@@ -3,15 +3,15 @@
 import type { ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { RestoredLines, RestoreFilesAction } from '../restore/RunFiles';
 import { ReplyActionsPlace, useHasReplyActionsRoom } from './replyActions';
-
-/** A turn action's look: no border or fill of its own, one ink and one height. */
-export const TURN_ACTION = 'ui-button ui-button-ghost ui-button-quiet';
+import { TURN_ACTION } from './turnAction';
 
 /**
  * The row every turn ends with, whether stored or newest: its actions, its reply's Copy and Fork
- * from here, View execution, and Measurements in Detailed. Its row key is the turn's, so a reader
- * holding on the footer stays there while the rows above change.
+ * from here, Restore files, View execution, and Measurements in Detailed. Under it stands what was
+ * done to the files since. Its row key is the turn's, so a reader holding on the footer stays there
+ * while the rows above change.
  */
 export function TurnActionRow({
   jobId,
@@ -39,6 +39,7 @@ export function TurnActionRow({
       <div className="ui-quiet-row">
         {actions}
         <ReplyActionsPlace />
+        <RestoreFilesAction jobId={jobId} />
         {onOpenRun ? (
           <button type="button" onClick={onOpenRun} className={TURN_ACTION}>
             {t('transcript.viewExecution')}
@@ -50,6 +51,7 @@ export function TurnActionRow({
           </button>
         ) : null}
       </div>
+      <RestoredLines jobId={jobId} />
     </div>
   );
 }

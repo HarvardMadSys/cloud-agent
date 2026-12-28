@@ -1,7 +1,7 @@
 # Workspace history: undoing file changes
 
 - **Date**: 2026-12-27.
-- **Status**: The program in the sandbox (`cloud_agent_host/workspace_history`) and the host's part (`supervisor/workspace_history.py`) are implemented, and so are the runner's request for a point after each run and the routes that restore files. It is off until an admin sets how many points a sandbox keeps. The page follows.
+- **Status**: Implemented, and off until an admin sets how many points a sandbox keeps. The program is `cloud_agent_host/workspace_history`, the host's part `supervisor/workspace_history.py`. Restoring from *Edit & rewind* follows.
 - **Not covered here**: a fork with files of its own. It needs a second sandbox, so it is a design of its own.
 
 ## Decision
