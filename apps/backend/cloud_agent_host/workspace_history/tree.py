@@ -394,16 +394,16 @@ class Reading:
     def _read_large(self, items: list[_Found], read_at: int) -> None:
         for path, seen in items:
             self.workspace.require_time()
-            if self.saving is Saving.LOOK:
-                self._entries[path] = Entry(FILE, saved_mode(seen.st_mode), os.urandom(32))
-                continue
             try:
                 opened = open_beneath(self.workspace.root, path, os.O_RDONLY)
             except OSError as exc:
                 self._entries[path] = _why_unopened(exc).entry
                 continue
             try:
-                self._read_large_file(path, opened, read_at)
+                if self.saving is Saving.LOOK:
+                    self._entries[path] = Entry(FILE, saved_mode(seen.st_mode), os.urandom(32))
+                else:
+                    self._read_large_file(path, opened, read_at)
             finally:
                 os.close(opened)
 
