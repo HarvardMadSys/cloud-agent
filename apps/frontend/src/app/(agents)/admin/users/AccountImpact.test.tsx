@@ -44,6 +44,7 @@ const NOTHING: admin.AccountImpact = {
   unsettled_environment_runs: 0,
   retained_archives: 0,
   retained_snapshots: 0,
+  hosts_to_clear: [],
   left_on_removed_hosts: [],
   team_environments: 0,
   termination_open: false,
@@ -251,6 +252,7 @@ describe('the erasure of a closed account', () => {
       team_environments: 1,
       retained_archives: 3,
       retained_snapshots: 1,
+      hosts_to_clear: ['gpu-1', 'gpu-2'],
       left_on_removed_hosts: [
         {
           host: 'gpu-3',
@@ -279,6 +281,11 @@ describe('the erasure of a closed account', () => {
     expect(marked('1 environment snapshot stays in object storage')).toBe(false);
     expect(
       marked(
+        'Asks these servers to delete any copies moved sandboxes left there; they must be online: gpu-1, gpu-2',
+      ),
+    ).toBe(false);
+    expect(
+      marked(
         'The removed server gpu-3 may still hold files, which cannot be deleted from here. Sandboxes: asbx_1 (chat-1), asbx_2 (chat-2). Environment runs: erun_1 (chat-3).',
       ),
     ).toBe(false);
@@ -302,6 +309,7 @@ describe('the erasure of a closed account', () => {
       'No team environments it made',
       'No sandbox archives',
       'No environment snapshots',
+      'No servers to ask about copies of moved sandboxes',
       'No files left on removed servers',
     ]);
   });

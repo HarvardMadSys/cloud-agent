@@ -74,12 +74,25 @@ class AccountTransitionRefused(Exception):
         self.code = code
 
 
+#: How many names a refusal gives before it only counts the rest.
+_LISTED_MAX = 5
+
+
+def listed(values: list[str]) -> str:
+    """The first few of ``values`` in words, and how many more there are."""
+    shown = ", ".join(values[:_LISTED_MAX])
+    more = len(values) - _LISTED_MAX
+    return shown + (f" and {more} more" if more > 0 else "")
+
+
 class SandboxCopiesHeld(AccountTransitionRefused):
     """Servers in the pool may still hold containers of the account's sandboxes."""
 
-    def __init__(self, copies: dict[str, list[str]]) -> None:
+    def __init__(self, copies: dict[str, list[str]], closed_at: datetime) -> None:
         #: The sandboxes each server is to be asked about.
         self.copies = copies
+        #: When the account was closed. No sandbox moves while it stays closed.
+        self.closed_at = closed_at
         super().__init__(
             f"Servers may still hold files of the account: {', '.join(sorted(copies))}.",
             code="host_cleanup_pending",
