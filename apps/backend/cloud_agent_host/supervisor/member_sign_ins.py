@@ -52,7 +52,7 @@ def starting_cli(
 ) -> Iterator[None]:
     """Start a member's CLI; its refusal for want of a sign-in says how many were finished before.
 
-    A start ends every other process of the member, so it waits for one that copies a new sign-in
+    A start ends the member's other processes but an open sign-in, so it waits for one that copies a new sign-in
     out (:func:`~cloud_agent_host.kept_logins.take_new_sign_in`). With ``borrow_only``, refuses a
     live CLI that runs on an older sign-in (:func:`_refuse_outdated_sign_in`).
     """
@@ -89,8 +89,8 @@ def _refuse_outdated_sign_in(
     that would replace the chat's. The second is read in the sandbox, once for each kept sign-in a
     claim brings, and again after a while when it could not be read.
 
-    A start ends the member's other processes, a sign-in open in the chat's Terminal among them. The
-    live CLI is lent until that has ended.
+    While a sign-in is open in the chat's Terminal the live CLI is lent all the same: its end is what
+    decides whether the CLI has to start again.
     """
     if required_vendor(launch.runtime_id).rereads_login:
         return

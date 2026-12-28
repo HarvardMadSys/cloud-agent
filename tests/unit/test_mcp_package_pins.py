@@ -168,7 +168,7 @@ async def test_a_range_is_kept_with_what_to_write_instead(
 
     assert draft.launch is not None and draft.launch.args == (reference,)
     assert asked == []
-    assert f"name one release of server, for example {example}" in draft.warnings
+    assert draft.unpinned == f"name one release of server, for example {example}"
 
 
 async def _longer_than_is_read() -> AsyncIterator[bytes]:
@@ -195,7 +195,7 @@ async def test_a_failed_lookup_keeps_the_paste_and_says_why(
     draft = await _pinned("npx", "-y", "@scope/server")
 
     assert draft.launch is not None and draft.launch.args == ("-y", "@scope/server")
-    assert any("could not be looked up" in warning for warning in draft.warnings)
+    assert "could not be looked up" in (draft.unpinned or "")
 
 
 @pytest.mark.parametrize(
@@ -321,7 +321,9 @@ async def test_each_package_is_looked_up_once_however_many_servers_name_it(
         "name one, for example @scope/server@1.2.3"
     )
     npm_note = "pinned to @scope/server 1.4.0, its current release"
-    shown = {d.label: (d.launch and d.launch.args, d.warnings[-1]) for d in result.drafts}
+    shown = {
+        d.label: (d.launch and d.launch.args, d.unpinned or d.warnings[-1]) for d in result.drafts
+    }
     assert shown == {
         "bare": (("-y", "@scope/server@1.4.0"), npm_note),
         "latest": (("@scope/server@1.4.0", "--flag"), npm_note),
@@ -360,10 +362,7 @@ async def test_each_lookup_waits_at_most_the_time_left(monkeypatch: pytest.Monke
 
     assert len(timeouts) == package_pins.CONCURRENT_LOOKUPS
     assert all(0 < timeout <= 0.5 for timeout in timeouts)
-    assert all(
-        any("could not be looked up" in warning for warning in draft.warnings)
-        for draft in result.drafts
-    )
+    assert all("could not be looked up" in (draft.unpinned or "") for draft in result.drafts)
 
 
 async def test_a_release_found_recently_is_answered_before_any_bound(
@@ -387,7 +386,7 @@ async def test_a_release_found_recently_is_answered_before_any_bound(
                 found.add(draft.label)
             else:
                 assert draft.launch.args == (package,)
-                assert any("could not be looked up" in warning for warning in draft.warnings)
+                assert "could not be looked up" in (draft.unpinned or "")
         return found
 
     result = await package_pins.pin_import(parse_import(json.dumps(paste)))
@@ -422,4 +421,4 @@ async def test_lookups_end_at_the_deadline_and_keep_what_was_pasted(
     for draft in result.drafts:
         assert draft.launch is not None
         assert draft.launch.args == ("-y", draft.label.replace("server", "package"))
-        assert any("could not be looked up" in warning for warning in draft.warnings)
+        assert "could not be looked up" in (draft.unpinned or "")
