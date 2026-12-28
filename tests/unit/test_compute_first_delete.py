@@ -262,6 +262,30 @@ async def test_a_retry_after_a_refused_first_delete_counts_from_its_own_request(
 
 
 @pytest.mark.asyncio
+async def test_a_retry_for_a_server_never_seen_counts_from_its_own_request(monkeypatch):
+    """Its DELETE goes out by the identity that only the acquisition recorded."""
+    lost = _LostDelete(monkeypatch, state="failed")
+    h = lost.h
+    h.allocation.update(external_id=None, nodes=[], hosts=[], observed_state="unknown")
+    h.repository.list_operations.return_value = [
+        {"kind": "acquire", "result": {"resource_ref": REF.model_dump(mode="json")}}
+    ]
+    lost.answer(ProviderError("credential_invalid", "Not allowed"))
+    await lost.look_for(1)
+    assert h.operation["state"] == "blocked"
+    assert [ref for _, ref in lost.sent] == [REF]
+    lost.alerts.clear()
+
+    lost.now += timedelta(hours=3)
+    h.operation["state"] = "running"
+    lost.answer(ProviderError("result_unknown", "Response lost"))
+    await lost.look_for(29)
+    assert not lost.alerts
+    await lost.look_for(5)
+    assert len(lost.alerts) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_release_begun_before_the_update_counts_from_its_commit(monkeypatch):
     lost = _LostDelete(monkeypatch, state="pending")
     lost.h.operation["result"].update(release_requested=True, external_pending=True)

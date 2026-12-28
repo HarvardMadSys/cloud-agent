@@ -359,7 +359,7 @@ class ComputeRelease:
         observation = await self._read(provider, operation, allocation, ref)
         if observation is not None and observation.state == "terminated":
             return observation
-        if (operation.get("result") or {}).get("release_requested"):
+        if (operation.get("result") or {}).get("release_first_requested_at"):
             await self._report_unconfirmed(operation, allocation, ref)
         marks = _asked_now(operation)
         if observation is not None:
