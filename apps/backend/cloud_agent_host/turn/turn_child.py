@@ -33,7 +33,11 @@ from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_s
 from cloud_agent_host.service.turn_launch import handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.host_settings import RUNNER_SETTING_KEYS, reported_values
+from cloud_agent_shared.host_settings import (
+    HOST_SETTINGS_BY_KEY,
+    RUNNER_SETTING_KEYS,
+    reported_values,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -112,12 +116,13 @@ def _turn_host_settings(raw: Any) -> dict[str, float]:
     """The runner's share of the settings a turn was handed.
 
     A key the runner does not apply, or an unusable value, is read from the
-    environment instead. Zero is valid for the optional disk quota.
+    environment instead. Zero is a value where the setting allows it: it turns the
+    disk quota and restore points off.
     """
     return {
         key: float(value)
         for key, value in (reported_values(raw) or {}).items()
-        if key in RUNNER_SETTING_KEYS and (value > 0 or key == "sandbox_disk_mib")
+        if key in RUNNER_SETTING_KEYS and (value > 0 or HOST_SETTINGS_BY_KEY[key].minimum == 0)
     }
 
 

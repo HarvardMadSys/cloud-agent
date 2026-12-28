@@ -164,10 +164,3 @@ export function number(value: number | null | undefined): string {
 export function countOf(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
-
-/** The repository's own name; the owner is the same for nearly every row. */
-export function repoName(repo: string | null): string {
-  // A temporary workspace has no repository.
-  if (repo === null) return 'Scratch';
-  return repo.split('/').pop() || repo;
-}

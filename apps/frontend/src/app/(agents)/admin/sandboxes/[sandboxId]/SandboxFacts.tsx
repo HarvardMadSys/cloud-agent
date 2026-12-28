@@ -5,6 +5,7 @@ import { AccountName } from '../../accountNames';
 import { EMPTY_VALUE } from '../../console';
 import { HostName, type useServerNames } from '../../serverNames';
 import { TimeWithUtc } from '../../shared';
+import { WorkplaceFact } from '../../workplace';
 import { formatBytes } from '../present';
 
 /** What the sandbox is: its owner, where it runs, what it runs and when it was last used. */
@@ -25,7 +26,7 @@ export function SandboxFacts({
         <AccountName id={sandbox.user_id} />
       </Fact>
       <Fact label="Repository">
-        {sandbox.repo ?? <span className={EMPTY_VALUE}>None (Scratch)</span>}
+        <WorkplaceFact of={sandbox} />
       </Fact>
       <Fact label="Host">
         <HostName host={sandbox.host} server={servers.get(sandbox.host)} />
