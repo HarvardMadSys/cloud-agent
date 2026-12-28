@@ -296,6 +296,7 @@ class ForkService:
         # Docker start and CLI initialization can block for seconds, so neither
         # holds the supervisor-wide metadata lock.
         self._lifecycle.ensure_running(group, start_seq=start_seq)
+        source_launch = replace(source_launch, only_forks=True)
         stale_transport: ResidentTransport[DialectRuntime] | None = None
         with self._state.lock:
             group.lifecycle.admit(Operation.MUTATION)

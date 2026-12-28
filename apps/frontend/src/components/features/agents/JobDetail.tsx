@@ -33,6 +33,7 @@ import {
   showsTurnRail,
   TurnRailOverlay,
 } from './job-detail/TranscriptOverlays';
+import { useCodeReview } from './job-detail/useCodeReview';
 import { useFollowUpSend } from './job-detail/useFollowUpSend';
 import { useFollowUpState } from './job-detail/useFollowUpState';
 import { useOpenSubagent } from './job-detail/useOpenSubagent';
@@ -44,7 +45,6 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { turnActivityOverview } from './conversation/activityOverview';
-import { codeReviewPrompt } from './conversation/codeReview';
 import { hasLostContext } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { mcpBlockedReason } from './mcp/useComposerMcp';
@@ -141,12 +141,17 @@ export function JobDetail({
 
   useEffect(() => setActionAcceptedJobId(null), [job.id, setActionAcceptedJobId]);
 
-  function openReview() {
-    if (!canReview) return;
-    workspaceTabs.review(codeReviewPrompt(job, threadJobs));
-    setWorkspaceOpen(true);
-    setInspector(null);
-  }
+  const openReview = useCodeReview({
+    job,
+    threadJobs,
+    open: (prompt) => {
+      if (!workspaceTabs.review(prompt)) return false;
+      setWorkspaceOpen(true);
+      setInspector(null);
+      return true;
+    },
+    onError: setActionError,
+  });
   const selectedAttemptIsCurrent = attemptNo === 0 || attemptNo === liveAttempt;
 
   const conversation = useJobConversation({ job, panels, attemptNo, liveAttempt, setAttemptNo });

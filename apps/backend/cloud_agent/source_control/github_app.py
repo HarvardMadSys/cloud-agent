@@ -54,6 +54,9 @@ _INSTALLATION_TOKEN_CACHE_MAX = 4096
 _STALE_INSTALLATION_STATUSES = frozenset({401, 404, 422})
 # Targeted checks accept a repository name from each job request.
 _USER_REPOSITORY_PERMISSIONS_MAX = 4096
+# How long a repository that passed every check is not asked about again. The panels of one page read
+# a workspace several times within seconds; access that GitHub took away ends this much later.
+_VERIFIED_REPOSITORY_S = 15.0
 # A branch list holds at most 1,000 names, as a user's repository list does: eleven requests of an
 # installation's hourly 5,000 at the most.
 _BRANCH_PAGE_SIZE = 100
@@ -341,6 +344,9 @@ class GitHubAppCredentials:
         #: they may push to. Never a refusal.
         self._moved_repositories = RepositoryCache[tuple[str, tuple[int, ...], str], str](
             "moved_repositories", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
+        )
+        self._verified_repositories = RepositoryCache[tuple[str, tuple[int, ...], str], bool](
+            "verified_repositories", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
         )
         self._cipher: SourceControlCipher | None = None
         self._client = client
@@ -803,6 +809,20 @@ class GitHubAppCredentials:
             ttl=number_setting("github_repository_cache_s"),
         )
 
+    def recently_verified_repository(
+        self, user_id: str, installation_ids: tuple[int, ...], repo: str
+    ) -> bool:
+        """Whether this repository passed every check for this user a moment ago."""
+        key = (user_id, installation_ids, repo.casefold())
+        return self._verified_repositories.get(key, ttl=_VERIFIED_REPOSITORY_S) is True
+
+    def remember_verified_repository(
+        self, user_id: str, installation_ids: tuple[int, ...], repo: str
+    ) -> None:
+        """Remember for a moment that ``repo`` passed every check. A refusal is never kept here."""
+        key = (user_id, installation_ids, repo.casefold())
+        self._verified_repositories.remember(key, True, ttl=_VERIFIED_REPOSITORY_S)
+
     def forget_user(self, user_id: str) -> None:
         """Drop a user's remembered answer, when their connection changed.
 
@@ -814,6 +834,7 @@ class GitHubAppCredentials:
             self._user_installation_repositories,
             self._user_repository_permissions,
             self._moved_repositories,
+            self._verified_repositories,
         )
         for cache in caches:
             for key in [key for key in cache if key[0] == user_id]:

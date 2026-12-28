@@ -181,6 +181,8 @@ class _Member:
     settlement_receipt: tuple[str, SharedSessionDescriptor] | None = field(default=None, repr=False)
     transport: ResidentTransport[DialectRuntime] | None = None
     current_turn: HarnessTurn[DialectRuntime] | None = None
+    #: The container the running turn began in, as it was then.
+    turn_container: ChatSandboxInspection | None = None
     activation_processes: tuple[tuple[int, int], ...] | None = None
     observer_cursor: GuestObserverCursor | None = None
     tool_mark_reader: ToolMarkReader | None = None
@@ -205,6 +207,7 @@ class _Member:
     def clear_turn(self) -> None:
         """Forget the turn, its fences and its measurement window."""
         self.current_turn = None
+        self.turn_container = None
         self.activation_processes = None
         self.observer_cursor = None
         self.tool_mark_reader = None
