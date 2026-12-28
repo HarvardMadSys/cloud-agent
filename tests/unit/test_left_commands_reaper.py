@@ -387,7 +387,7 @@ def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):
         "baseline": sorted(_identities(_RESIDENT | orphan)),
     }
 
-    cli_ended = {**census, "baseline": []}
+    cli_ended = {**census, "resident": [], "baseline": []}
 
     for request in (
         turn,

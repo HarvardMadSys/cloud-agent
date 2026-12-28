@@ -28,6 +28,7 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
+from cloud_agent_host.container.left_commands_reaper import Process, open_sign_ins
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
@@ -1226,7 +1227,10 @@ def test_nothing_from_before_a_turn_is_spared_once_the_cli_has_ended(left: Comma
     supervisor.complete_turn("athr_source", lease.token, turn)
 
     assert manager.events[-2:] == [("reap-except", 0, ()), ("normalize", 0)]
-    assert manager.reaped_beside == [((41, 400),)], "a sign-in is still told from the CLI"
+    assert manager.reaped_beside == [()]
+    # The first census, from before the first prompt, names a sign-in the owner opened earlier.
+    sign_in = {41: Process(started=400, parent=0, session=41, terminal=34816)}
+    assert open_sign_ins(sign_in, resident=set(manager.reaped_beside[0])) == {41}
 
 
 def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():

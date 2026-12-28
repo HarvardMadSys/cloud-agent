@@ -847,8 +847,9 @@ class MemberSessions:
                     user_uid=MEMBER_UID_BASE + slot_id,
                     user_gid=self._manager.backend.gid,
                     baseline=(),
-                    # Told apart from a sign-in in the Terminal, which stays.
-                    resident=resident_processes or activation_processes,
+                    # A sign-in in the Terminal stays, also one from before the first prompt, which
+                    # the census names beside the CLI. The CLI itself has ended.
+                    resident=(),
                 )
             elif commands_left is CommandsLeft.NONE or resident_processes is None:
                 self._manager.reap_member_processes_except(
