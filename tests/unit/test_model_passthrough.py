@@ -61,7 +61,7 @@ class _Provider:
                 )
                 provider.respond(self)
 
-            do_GET = do_POST = _record
+            do_GET = do_HEAD = do_POST = _record
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
@@ -423,6 +423,54 @@ def test_an_answer_that_breaks_off_ends_the_clis_answer_at_once(meter, provider)
     # Short at once, as from the provider itself -- not a wait until the timeout.
     with pytest.raises(http.client.IncompleteRead):
         response.read()
+
+
+def _read1_of_python_3_11_2(self, n=-1):
+    """``HTTPResponse.read1`` as the sandbox image has it: it closes nothing at the end."""
+    if self.fp is None or self._method == "HEAD":
+        return b""
+    if self.chunked:
+        return self._read1_chunked(n)
+    if self.length is not None and (n < 0 or n > self.length):
+        n = self.length
+    result = self.fp.read1(n)
+    if not result and n:
+        self._close_conn()
+    elif self.length is not None:
+        self.length -= len(result)
+    return result
+
+
+@pytest.mark.parametrize(
+    ("method", "status", "body"),
+    [
+        ("POST", 200, b"{}"),
+        ("POST", 429, b"{}"),
+        ("POST", 204, b""),
+        ("GET", 304, b""),
+        ("HEAD", 200, b""),
+        ("POST", "chunked", _SSE),
+    ],
+)
+def test_a_kept_connection_serves_the_request_after_any_whole_answer(
+    meter, provider, monkeypatch, method, status, body
+):
+    monkeypatch.setattr(http.client.HTTPResponse, "read1", _read1_of_python_3_11_2)
+
+    def plain(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(status)
+        if status not in (204, 304):
+            handler.send_header("content-length", "2")
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    provider.respond = provider.stream if status == "chunked" else plain
+    connection = http.client.HTTPConnection("127.0.0.1", meter, timeout=10)
+    for _ in range(3):
+        connection.request(method, "/provider.example/v1/messages")
+        response = connection.getresponse()
+        assert (response.status, response.read()) == (200 if body == _SSE else status, body)
+    assert len(provider.requests) == 3 and provider.connections == 1
 
 
 def test_a_redirect_on_the_origins_path_leads_back_through_the_meter(meter, provider):

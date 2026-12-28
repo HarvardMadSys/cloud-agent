@@ -404,6 +404,11 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         # The rest of a request answered early was never sent, so nothing can follow it.
         if not self._relay(response) or response.will_close or early is not None:
             self._drop_upstream()
+        else:
+            # Until then its connection takes no further request. ``http.client`` closes an
+            # answer by itself only where it has a body, and one of a declared length only
+            # since a later Python than the sandbox image has (3.11.2).
+            response.close()
 
     def _relay(self, response: http.client.HTTPResponse) -> bool:
         """Relay ``response`` whole; whether its upstream connection can be used again."""
