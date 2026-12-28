@@ -369,6 +369,14 @@
             "title": "Environment Runs",
             "type": "integer"
           },
+          "hosts_to_clear": {
+            "description": "Servers erasure asks to delete any containers moved sandboxes left there.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts To Clear",
+            "type": "array"
+          },
           "left_on_removed_hosts": {
             "description": "What removed servers may still hold, which erasure does not wait for.",
             "items": {
@@ -464,6 +472,7 @@
           "unsettled_environment_runs",
           "retained_archives",
           "retained_snapshots",
+          "hosts_to_clear",
           "left_on_removed_hosts",
           "team_environments",
           "termination_open"
@@ -35213,6 +35222,18 @@
             "title": "Turn No",
             "type": "integer"
           },
+          "unserved_attempts": {
+            "default": 0,
+            "description": "Earlier attempts handed back because their sandbox manager was away.",
+            "title": "Unserved Attempts",
+            "type": "integer"
+          },
+          "unserved_seconds": {
+            "default": 0.0,
+            "description": "How long ago the first of them was.",
+            "title": "Unserved Seconds",
+            "type": "number"
+          },
           "waits_for_sign_in": {
             "default": false,
             "title": "Waits For Sign In",
@@ -35875,6 +35896,20 @@
             "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Reason",
             "type": "string"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 30.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "title": "Retry After Seconds"
           }
         },
         "required": [
@@ -49493,6 +49528,18 @@
               "maxLength": 4096,
               "title": "Path",
               "type": "string"
+            }
+          },
+          {
+            "description": "Open a file up to the size a save accepts, not a preview's.",
+            "in": "query",
+            "name": "editing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Open a file up to the size a save accepts, not a preview's.",
+              "title": "Editing",
+              "type": "boolean"
             }
           },
           {

@@ -133,7 +133,7 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
 
 
 def _closed_folders(closed: Sequence[str]) -> dict[str, str]:
-    """The query parameter that names the closed repositories' folders, if there are any."""
+    """The query parameter that names the chat's repositories, if any is closed."""
     return {"closed": json.dumps(list(closed), separators=(",", ":"))} if closed else {}
 
 
@@ -499,19 +499,25 @@ class SandboxManagerClient:
         workspace_id: str,
         path: str,
         *,
+        editing: bool = False,
         profiling: Mapping[str, Any] | None = None,
         closed: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Read one file or directory from a live workspace.
 
-        ``closed`` here and below names the folders of repositories closed to the owner now. The
-        host refuses a path that leads into one.
+        ``editing`` reads any file that a save would accept. ``closed`` here and below names the
+        folders of repositories closed to the owner now. The host refuses a path that leads into
+        one.
         """
         return await self._request(
             "GET",
             workspace_id,
             "files",
-            params={"path": path, **_closed_folders(closed)},
+            params={
+                "path": path,
+                **({"editing": "true"} if editing else {}),
+                **_closed_folders(closed),
+            },
             headers=self._profiling_headers(profiling),
             places=workspace_id,
         )

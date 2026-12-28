@@ -3,13 +3,27 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 #: Why a repository of a project is closed to its owner now: GitHub no longer lets them work on it, or
 #: could not say.
 ClosedReason = Literal["no_access", "access_unconfirmed"]
 #: The sandbox manager's answer for a path that leads into a closed repository.
 CLOSED_REPOSITORY_STATUS = 423
+
+
+def repository_folders(repositories: Iterable[tuple[str, str, bool]]) -> list[str]:
+    """How a file request names the chat's repositories, of ``(folder, owner/name, closed)``.
+
+    ``folder=owner/name`` is a closed one, and ``+folder=owner/name`` an open one. The names are in
+    lower case, as GitHub tells no two apart by it.
+    """
+    return [
+        f"{'' if closed else '+'}{folder}={repo.lower()}" for folder, repo, closed in repositories
+    ]
 
 
 class WorkspacePathError(ValueError):

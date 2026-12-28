@@ -34,6 +34,7 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
+    MANAGER_NOT_READY,
     OWNER_READABLE_HEADER,
     SIGN_IN_REQUIRED_HEADER,
     SessionBusy,
@@ -372,7 +373,7 @@ class ManagerContext:
         if self.archive_controller is not None and not self.supervisor_start.ready:
             raise HTTPException(
                 status_code=503,
-                detail="sandbox archive policy has not been confirmed",
+                detail=MANAGER_NOT_READY,
             )
         return self.supervisor
 
