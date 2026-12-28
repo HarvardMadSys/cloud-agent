@@ -148,23 +148,40 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
 
     @override
     async def finish(
-        self, *, restore_id: str, before_point: str | None, result: Mapping[str, Any], told: bool
+        self,
+        *,
+        restore_id: str,
+        thread_id: str,
+        before_point: str | None,
+        result: Mapping[str, Any],
+        told: bool,
     ) -> FileRestoreRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             sandbox_id = await conn.fetchval(
                 """
-                UPDATE agent_file_restores
-                SET before_point = $2, result = $3::jsonb, finished_at = clock_timestamp()
-                WHERE id = $1 AND finished_at IS NULL
-                RETURNING sandbox_id
+                UPDATE agent_file_restores r
+                SET before_point = $3, result = $4::jsonb, finished_at = clock_timestamp()
+                FROM agent_thread_sandbox_memberships m
+                WHERE r.id = $1 AND r.finished_at IS NULL
+                  AND m.thread_id = $2 AND m.sandbox_id = r.sandbox_id
+                RETURNING r.sandbox_id
                 """,
                 restore_id,
+                thread_id,
                 before_point,
                 json.dumps(result),
             )
             if sandbox_id is not None and told:
                 await _tell(conn, sandbox_id, restore_id, _changed(result))
-            row = await conn.fetchrow(f"{_READ_SQL} WHERE r.id = $1", restore_id)
+            row = await conn.fetchrow(
+                f"""
+                {_READ_SQL}
+                JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = r.sandbox_id
+                WHERE r.id = $1 AND m.thread_id = $2
+                """,
+                restore_id,
+                thread_id,
+            )
         return None if row is None else _row(row)
 
     @override

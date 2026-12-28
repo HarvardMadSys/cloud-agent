@@ -575,6 +575,11 @@ class ControlPlane:
                     {
                         "files_point": restore_point.point,
                         "files_point_reason": restore_point.reason,
+                        **(
+                            {"files_restore": restore_point.restore}
+                            if restore_point.restore is not None
+                            else {}
+                        ),
                     }
                     if restore_point is not None
                     else {}

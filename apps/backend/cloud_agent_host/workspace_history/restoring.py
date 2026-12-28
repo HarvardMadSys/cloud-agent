@@ -44,6 +44,8 @@ _BATCH = 512
 _PENDING = "pending"
 #: The last restore that ended, so that a repeat of its request is answered and not done again.
 _LAST = "last"
+#: The last restore that was given up half way, unless another one ended since.
+_HALTED = "halted"
 
 
 class Restored(NamedTuple):
@@ -95,12 +97,8 @@ def restore(store: Store, workspace: Workspace, point_id: str, request_id: str =
     A ``request_id`` that names the last restore is answered with what that one did.
     """
     last = store.state(_LAST)
-    if request_id and last is not None:
-        now, _, data = last.partition(b" ")
-        goal = _Goal.decode(data)
-        if goal.request_id == request_id:
-            changes = compare(store, store.point(goal.before).root, goal.target)
-            return Restored(goal.before, now.decode() or None, changes, [], [], True)
+    if request_id and last is not None and _ended(last)[0].request_id == request_id:
+        return _again(store, last)
     target = store.point(point_id).root
     present = Reading(store, workspace, Saving.LINK).run()
     before = store.add_point(present).id
@@ -118,19 +116,52 @@ def restore(store: Store, workspace: Workspace, point_id: str, request_id: str =
         ) from exc
 
 
+def _ended(last: bytes) -> tuple[_Goal, str | None]:
+    """The restore that ``last`` remembers, and the point of the workspace after it."""
+    now, _, data = last.partition(b" ")
+    return _Goal.decode(data), now.decode() or None
+
+
+def _again(store: Store, last: bytes) -> Restored:
+    """What the restore that ``last`` remembers did."""
+    goal, now = _ended(last)
+    changes = compare(store, store.point(goal.before).root, goal.target)
+    return Restored(goal.before, now, changes, [], [], True)
+
+
+def earlier_restore(store: Store, known: set[str]) -> tuple[str, Restored | Interrupted] | None:
+    """The last restore that ended or was given up, with its request, unless that is ``known``.
+
+    Whoever asked for it may never have heard of its end.
+    """
+    halted, last = store.state(_HALTED), store.state(_LAST)
+    goal = _Goal.decode(halted) if halted else _ended(last)[0] if last else None
+    if goal is None or not goal.request_id or goal.request_id in known:
+        return None
+    if halted or last is None:
+        return goal.request_id, Interrupted(goal.before)
+    try:
+        return goal.request_id, _again(store, last)
+    except HistoryError:
+        # The point before it was dropped since.
+        return None
+
+
 def finish_pending(
     store: Store, workspace: Workspace, request_id: str = ""
 ) -> Restored | Interrupted | None:
     """Finish the restore a killed program left half done, if there is one.
 
     Only if nothing used the workspace since: a run may have gone ahead without its restore point,
-    and finishing would undo its work. One that cannot be finished fails this command:
-    ``request_id`` says whether that is the restore it was asked for.
+    and finishing would undo its work. One that cannot be finished fails this command, and so does
+    one that is the very restore this command was asked for by ``request_id``: done anew, its point
+    before would be of the mix.
     """
     pending = store.state(_PENDING)
     if pending is None:
         return None
     goal = _Goal.decode(pending)
+    own = bool(request_id) and goal.request_id == request_id
     # Some files are replaced already, so whatever room there is goes into the rest.
     store.replacing = True
     store.free_reserve()
@@ -140,15 +171,16 @@ def finish_pending(
     try:
         present = Reading(store, unhurried, Saving.COPY).run()
         if _used_since(store, present, goal):
+            if own:
+                raise HistoryError("used", "the workspace was used since")
             store.rollback()
-            _give_up(store)
+            _give_up(store, goal)
             return Interrupted(goal.before)
         return _reach(store, unhurried, present, goal)
     except (HistoryError, OSError) as exc:
         # Trying again would fail every later command the same way.
         store.rollback()
-        _give_up(store)
-        own = bool(request_id) and goal.request_id == request_id
+        _give_up(store, goal)
         raise HistoryError(
             "unfinished_restore" if own else "earlier_restore",
             f"an interrupted restore could not be finished: {exc}",
@@ -161,9 +193,10 @@ def finish_pending(
         unhurried.close()
 
 
-def _give_up(store: Store) -> None:
+def _give_up(store: Store, goal: _Goal) -> None:
     store.unshare()
     store.set_state(_PENDING, None)
+    store.set_state(_HALTED, goal.encode())
     store.commit()
 
 
@@ -220,6 +253,7 @@ def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> R
     now = None if lent or given or lost else store.add_point(present).id
     store.set_state(_PENDING, None)
     store.set_state(_LAST, f"{now or ''} ".encode() + goal.encode())
+    store.set_state(_HALTED, None)
     store.commit()
     return Restored(goal.before, now, done, unequal, unkept)
 

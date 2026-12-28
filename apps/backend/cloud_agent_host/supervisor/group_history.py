@@ -32,7 +32,8 @@ class GroupHistory:
     #: Captures in a row that made no point, and when the next one may be tried after too many.
     misses: int = 0
     retry_at: float = 0.0
-    #: The last restore's request and answer, for a repeat of it.
+    #: The last restore's request and answer, for a repeat of it, and for the control plane, which
+    #: may not have got it.
     last_restore: tuple[str, dict[str, Any]] | None = None
     #: Until when, on the host's clock in nanoseconds, this container's files are an exact copy of
     #: ones the history knows, while it has not looked at the copy itself.

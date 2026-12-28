@@ -32,6 +32,19 @@ class FileChanges(BaseModel):
     )
 
 
+class EndedFileRestore(FileChanges):
+    """A restore as the host that did it reports it."""
+
+    id: str = Field(..., max_length=64)
+    before: str = Field(..., pattern=r"^[0-9a-f]{16}$", description="The state it replaced.")
+    error: str | None = Field(
+        None, pattern=r"^[a-z_]{1,64}$", description="Why it stopped half way."
+    )
+    unequal: list[str] = Field(
+        default_factory=list, description="Files that something kept writing to."
+    )
+
+
 class FileRestoreRequest(BaseModel):
     """Put the files back. A request sent again under the same id is not done again."""
 

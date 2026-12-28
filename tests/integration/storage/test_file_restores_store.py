@@ -7,6 +7,7 @@ import asyncio
 import pytest
 from tests.integration.storage.test_unadmitted_turn_sandbox import _first_turn
 
+from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.sandbox_incidents import sandbox_notes
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -45,8 +46,12 @@ async def test_a_request_is_recorded_once_and_finished_once(job_store):
     assert (begun.restore["turn_no"], begun.restore["finished_at"]) == (1, None)
     assert not (await _begin(job_store, job, sandbox_id, point=BEFORE)).outdated
 
-    finished = await restores.finish(restore_id="r1", before_point=BEFORE, result=_DONE, told=True)
-    again = await restores.finish(restore_id="r1", before_point=None, result={}, told=True)
+    finished = await restores.finish(
+        restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=True
+    )
+    again = await restores.finish(
+        restore_id="r1", thread_id=job["thread_id"], before_point=None, result={}, told=True
+    )
     assert again == finished
     assert (finished["point"], finished["before_point"], finished["result"]) == (
         POINT,
@@ -58,6 +63,39 @@ async def test_a_request_is_recorded_once_and_finished_once(job_store):
     assert await restores.get(restore_id="r1", sandbox_id="asbx_other") is None
 
 
+async def test_only_a_chat_of_the_files_finishes_their_restore(job_store):
+    """A copy of the files, in a sandbox of its own, still remembers the original's restore."""
+    job, _claim, sandbox_id = await _chat(job_store)
+    await _begin(job_store, job, sandbox_id)
+    done = {"restore_id": "r1", "before_point": BEFORE, "result": _DONE, "told": True}
+    assert await job_store.file_restores.finish(thread_id="athr_copy", **done) is None
+    row = await job_store.file_restores.get(restore_id="r1", sandbox_id=sandbox_id)
+    assert (row["before_point"], row["finished_at"]) == (None, None)
+    assert await job_store.file_restores.finish(thread_id=job["thread_id"], **done)
+
+
+async def test_a_run_after_an_unanswered_restore_brings_its_end(job_store):
+    """The host reports it with the run's point: too late to repeat, but not to undo."""
+    job, claim, sandbox_id = await _chat(job_store)
+    await _begin(job_store, job, sandbox_id)
+    await _begin(job_store, job, sandbox_id, "r2")
+    assert (await _begin(job_store, job, sandbox_id)).outdated
+    for _ in range(2):
+        row = await record_ended_restore(
+            job_store.file_restores,
+            "r1",
+            {"error": "unfinished_restore", "before": BEFORE},
+            thread_id=job["thread_id"],
+        )
+        assert (row["before_point"], row["result"]["error"]) == (BEFORE, "unfinished_restore")
+    text = await _told(job_store, job, claim)
+    assert text.count("stopped half way") == 1
+    # The other one's end is not known yet.
+    assert text.count("not known whether that was done") == 1
+    undo = await _begin(job_store, job, sandbox_id, "r3", reverses="r1", point=BEFORE)
+    assert undo.restore["reverses"] == "r1"
+
+
 async def test_a_request_that_did_nothing_is_forgotten(job_store):
     job, _claim, sandbox_id = await _chat(job_store)
     await _begin(job_store, job, sandbox_id)
@@ -65,7 +103,7 @@ async def test_a_request_that_did_nothing_is_forgotten(job_store):
     assert await job_store.file_restores.newest(sandbox_id=sandbox_id, limit=5) == []
     assert (
         await job_store.file_restores.finish(
-            restore_id="r1", before_point=None, result={}, told=True
+            restore_id="r1", thread_id=job["thread_id"], before_point=None, result={}, told=True
         )
         is None
     )
@@ -91,7 +129,7 @@ async def test_an_unfinished_request_comes_too_late_after_a_later_one(job_store)
     await _begin(job_store, job, sandbox_id, "r2")
     assert (await _begin(job_store, job, sandbox_id)).outdated
     await job_store.file_restores.finish(
-        restore_id="r1", before_point=BEFORE, result=_DONE, told=True
+        restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=True
     )
     assert not (await _begin(job_store, job, sandbox_id)).outdated
 
@@ -119,7 +157,7 @@ async def test_the_newest_restores_come_first(job_store):
     job, _claim, sandbox_id = await _chat(job_store)
     await _begin(job_store, job, sandbox_id)
     await job_store.file_restores.finish(
-        restore_id="r1", before_point=BEFORE, result=_DONE, told=True
+        restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=True
     )
     await _begin(job_store, job, sandbox_id, "r2", reverses="r1", point=BEFORE)
     rows = await job_store.file_restores.newest(sandbox_id=sandbox_id, limit=5)
@@ -131,7 +169,7 @@ async def test_the_agents_are_told_what_changed(job_store, told):
     job, claim, sandbox_id = await _chat(job_store)
     await _begin(job_store, job, sandbox_id)
     await job_store.file_restores.finish(
-        restore_id="r1", before_point=BEFORE, result=_DONE, told=told
+        restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=told
     )
     notes = await sandbox_notes(
         job_store.sandbox_incidents, {**job, **claim, "thread_id": job["thread_id"]}
@@ -159,7 +197,11 @@ async def test_the_agents_are_told_of_a_restore_until_its_end_is_known(job_store
     await _begin(job_store, job, sandbox_id)
     assert (await _told(job_store, job, claim)).count("not known whether that was done") == 1
     await job_store.file_restores.finish(
-        restore_id="r1", before_point=BEFORE, result={"error": "unfinished_restore"}, told=True
+        restore_id="r1",
+        thread_id=job["thread_id"],
+        before_point=BEFORE,
+        result={"error": "unfinished_restore"},
+        told=True,
     )
     text = await _told(job_store, job, claim)
     assert "not known" not in text
@@ -180,7 +222,7 @@ async def test_a_restore_is_no_incident_to_an_admin(job_store):
     job, _claim, sandbox_id = await _chat(job_store)
     await _begin(job_store, job, sandbox_id)
     await job_store.file_restores.finish(
-        restore_id="r1", before_point=BEFORE, result=_DONE, told=True
+        restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=True
     )
     page = await job_store.admin_sandboxes.list_sandboxes(
         cursor=None, state="all", include_archived=True, limit=10

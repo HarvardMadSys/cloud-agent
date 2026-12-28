@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.local_settings import host_setting
@@ -23,6 +23,8 @@ class RestorePoint(NamedTuple):
 
     point: str | None
     reason: str | None
+    #: The last restore of these files, whose answer may never have reached the control plane.
+    restore: dict[str, Any] | None = None
 
 
 class RestorePointRequest:
@@ -57,7 +59,9 @@ class RestorePointRequest:
                 changed=not attempt.reused_workspace or attempt.imported_base is not None,
                 most_points=self._most_points,
             )
-            self._answer = RestorePoint(answer.get("point"), answer.get("reason"))
+            self._answer = RestorePoint(
+                answer.get("point"), answer.get("reason"), answer.get("restore")
+            )
         except SandboxManagerError as exc:
             # What a lost lease or a missing sandbox means for the turn, its next request says.
             logger.warning("restore_point_missed: %s", exc)

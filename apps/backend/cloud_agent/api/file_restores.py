@@ -21,6 +21,7 @@ from cloud_agent.api.workspace import (
     _whole_workspace_sandbox_manager,
     _workspace_read_error,
 )
+from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.file_restores import (
@@ -204,13 +205,11 @@ async def restore_files(
     if code == _EARLIER or (code and answer.get("before") is None):
         await restores.drop(restore_id=body.request_id)
         raise _refusal(answer)
-    finished = await restores.finish(
-        restore_id=body.request_id,
-        before_point=answer.get("before"),
-        result=answer,
-        told=bool(code)
-        or any((answer.get(what) or {}).get("count") for what in ("returns", "changes", "goes")),
-    )
+    thread_id = str(job["thread_id"])
+    # The one before it may have ended without an answer.
+    if earlier := answer.get("earlier_restore"):
+        await record_ended_restore(restores, earlier["id"], earlier, thread_id=thread_id)
+    finished = await record_ended_restore(restores, body.request_id, answer, thread_id=thread_id)
     logger.info(
         "files_restored",
         extra={"event": "files_restored", "job_id": job_id, "restore_id": body.request_id},

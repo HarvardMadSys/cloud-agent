@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import subprocess
@@ -10,11 +11,12 @@ import time
 import zipfile
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.unit.test_shared_session_supervisor import _launch, _members, _question_activation, _spec
 
+from cloud_agent.schemas.file_restores import EndedFileRestore
 from cloud_agent_host.container.chat_sandbox_writers import WritersStillStopped
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.drivers import CommandsLeft
@@ -23,7 +25,11 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition,
 from cloud_agent_host.supervisor import group_history, workspace_history
 from cloud_agent_host.supervisor.group_stop import detach_members_locked
 from cloud_agent_host.supervisor.unresumed_writers import freeze_writers
+from cloud_agent_host.workspace_history import program, restoring
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _SOURCE, _PEER = "athr_source", "athr_peer"
 _WAIT_S = 5
@@ -126,14 +132,14 @@ def chat() -> _Chat:
 def test_the_first_run_is_saved_before_its_prompt_and_the_next_one_when_it_ends(
     chat: _Chat,
 ) -> None:
-    assert chat.point() == {"point": "point-1", "reason": None}
+    assert chat.point() == {"point": "point-1", "reason": None, "restore": None}
     assert chat.program.calls[0][1]["seconds"] == workspace_history.FIRST_CAPTURE_S
     chat.settle()
     chat.until_saved()
     assert chat.program.commands == ["capture", "capture"]
 
     # Nothing used the workspace since, so the next run waits for nothing.
-    assert chat.point(token=chat.acquire()) == {"point": "point-2", "reason": None}
+    assert chat.point(token=chat.acquire()) == {"point": "point-2", "reason": None, "restore": None}
     assert len(chat.program.calls) == 2
     assert chat.program.calls[1][1]["seconds"] == workspace_history.CAPTURE_S
 
@@ -153,7 +159,7 @@ def test_a_run_that_starts_at_once_waits_for_the_point_being_made(chat: _Chat) -
     assert asking.is_alive()
     chat.program.gate.set()
     asking.join(_WAIT_S)
-    assert answers == [{"point": "point-2", "reason": None}]
+    assert answers == [{"point": "point-2", "reason": None, "restore": None}]
 
 
 @pytest.mark.parametrize("use", ["terminal", "write", "run"])
@@ -226,7 +232,7 @@ def test_commands_a_run_left_may_write_until_their_cli_ends(chat: _Chat) -> None
 def test_a_run_beside_another_has_no_point_and_the_last_to_end_makes_one(chat: _Chat) -> None:
     chat.point()
     peer = chat.acquire(_PEER)
-    assert chat.point(_PEER, peer) == {"point": None, "reason": "other_run"}
+    assert chat.point(_PEER, peer) == {"point": None, "reason": "other_run", "restore": None}
     chat.settle()
     chat.until_saved()
     # The peer's run goes on, and may be in the middle of a commit.
@@ -252,8 +258,8 @@ def test_of_two_runs_that_start_together_the_first_to_ask_gets_the_point(chat: _
     first.join(_WAIT_S)
     second.join(_WAIT_S)
     assert answers == {
-        "source": {"point": "point-1", "reason": None},
-        "peer": {"point": None, "reason": "other_run"},
+        "source": {"point": "point-1", "reason": None, "restore": None},
+        "peer": {"point": None, "reason": "other_run", "restore": None},
     }
 
 
@@ -261,7 +267,7 @@ def test_captures_that_fail_never_fail_the_run_and_pause_after_three(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chat.program.fails = HistoryError("timed_out", "")
-    assert chat.point() == {"point": None, "reason": "timed_out"}
+    assert chat.point() == {"point": None, "reason": "timed_out", "restore": None}
     chat.program.fails = SandboxError("docker is away")
     for _ in range(2):
         assert chat.point()["reason"] == "failed"
@@ -304,7 +310,7 @@ def test_a_preview_and_a_run_wait_for_each_other(chat: _Chat) -> None:
     chat.program.gate.set()
     preview.join(_WAIT_S)
     asking.join(_WAIT_S)
-    assert answers == [{"point": "point-2", "reason": None}]
+    assert answers == [{"point": "point-2", "reason": None, "restore": None}]
 
 
 def test_a_freeze_of_the_writers_waits_for_a_capture(chat: _Chat) -> None:
@@ -382,10 +388,10 @@ def test_a_run_that_began_during_a_capture_leaves_it_without_a_point(
     asking = threading.Thread(target=lambda: answers.append(chat.point()))
     asking.start()
     assert chat.program.entered.wait(_WAIT_S)
-    assert chat.point(_PEER, peer) == {"point": None, "reason": "busy"}
+    assert chat.point(_PEER, peer) == {"point": None, "reason": "busy", "restore": None}
     chat.program.gate.set()
     asking.join(_WAIT_S)
-    assert answers == [{"point": None, "reason": "other_run"}]
+    assert answers == [{"point": None, "reason": "other_run", "restore": None}]
 
 
 def test_a_preview_that_waits_gives_way_to_a_restore(chat: _Chat) -> None:
@@ -565,6 +571,57 @@ def test_a_restore_that_fails_lets_the_workspace_go(
     chat.point(token=chat.acquire())
     # After a thaw that failed the restore itself is done, and its result is known.
     assert len(chat.program.calls) == calls + (step != "thaw")
+
+
+@pytest.mark.parametrize("ends", ["killed", "unheard", "used since"])
+@pytest.mark.parametrize("restarted", [True, False])
+def test_the_next_run_brings_the_end_of_a_restore_without_an_answer(
+    chat: _Chat, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends: str, restarted: bool
+) -> None:
+    """With the real program. The control plane learns how to undo the restore from the run."""
+    file = tmp_path / "workspace" / "a"
+    file.parent.mkdir()
+
+    def real(_manager: Any, _spec: Any, command: str, **request: Any) -> dict[str, Any]:
+        limits = {"seconds": request.pop("seconds")}
+        folders = {"workspace": str(file.parent), "store": str(tmp_path / "store")}
+        return program.run({"command": command, "limits": limits, **folders, **request})
+
+    def breaks(*args: Any, **request: Any) -> dict[str, Any]:
+        with monkeypatch.context() as patch, contextlib.suppress(KeyboardInterrupt):
+            if ends != "unheard":
+                patch.setattr(restoring, "_apply", _killed)
+            real(*args, **request)
+        raise HistoryError("failed", "the workspace history gave no answer")
+
+    chat.history._program = real
+    file.write_text("old")
+    point = _settled(chat)
+    file.write_text("an hour of work")
+    chat.group.history.use()
+    chat.history._program = breaks
+    with pytest.raises(HistoryError):
+        chat.history.restore_point(_SOURCE, point, request_id="r1")
+    if ends == "used since":
+        file.write_text("more work")
+    if restarted:
+        chat.group.history.last_restore = None
+
+    chat.history._program = real
+    answer = chat.point(token=chat.acquire())
+
+    restore = EndedFileRestore.model_validate(answer["restore"])
+    assert (restore.id, restore.changes.paths) == ("r1", [] if ends == "used since" else ["a"])
+    assert restore.error == ("unfinished_restore" if ends == "used since" else None)
+    assert file.read_text() == ("more work" if ends == "used since" else "old")
+    chat.settle(token=chat.group.members[_SOURCE].lease_token)
+    chat.until_saved()
+    chat.history.restore_point(_SOURCE, restore.before, request_id="r2")
+    assert file.read_text() == "an hour of work"
+
+
+def _killed(*_args: Any) -> None:
+    raise KeyboardInterrupt
 
 
 # --- the program itself ---

@@ -24,6 +24,7 @@ from cloud_agent_host.workspace_history.restoring import (
     Interrupted,
     Restored,
     applicable,
+    earlier_restore,
     finish_pending,
     open_folders,
     restore,
@@ -157,6 +158,7 @@ def _run_once(request: dict[str, Any]) -> dict[str, Any]:
             # A restore that was cut short comes first: until then the workspace is a mix.
             store.require_time = workspace.require_time
             finished = finish_pending(store, workspace, request.get("id", ""))
+            earlier = _earlier(store, request, finished)
             answer = _COMMANDS[request["command"]](store, workspace, request)
         finally:
             workspace.close()
@@ -164,9 +166,26 @@ def _run_once(request: dict[str, Any]) -> dict[str, Any]:
         store.close()
     return {
         **answer,
+        "earlier_restore": earlier,
         "finished_restore": _done(finished) if isinstance(finished, Restored) else None,
         "interrupted_restore": finished.before if isinstance(finished, Interrupted) else None,
     }
+
+
+def _earlier(
+    store: Store, request: dict[str, Any], finished: Restored | Interrupted | None
+) -> dict[str, Any] | None:
+    """The last restore before this command, which the host may know nothing of, and its ``id``."""
+    if request["command"] not in ("capture", "restore"):
+        return None
+    found = earlier_restore(store, {request.get("id", ""), request.get("known_restore", "")})
+    if found is None:
+        return None
+    request_id, done = found
+    if isinstance(done, Interrupted):
+        return {"id": request_id, "error": "unfinished_restore", "before": done.before}
+    # The one this command has just finished knows more than what is remembered of it.
+    return {"id": request_id, **_done(finished if isinstance(finished, Restored) else done)}
 
 
 def _done(done: Restored) -> dict[str, Any]:

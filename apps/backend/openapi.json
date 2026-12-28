@@ -17945,6 +17945,65 @@
         "title": "EnableConnectionRequest",
         "type": "object"
       },
+      "EndedFileRestore": {
+        "description": "A restore as the host that did it reports it.",
+        "properties": {
+          "before": {
+            "description": "The state it replaced.",
+            "pattern": "^[0-9a-f]{16}$",
+            "title": "Before",
+            "type": "string"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that go back to their earlier contents."
+          },
+          "error": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z_]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped half way.",
+            "title": "Error"
+          },
+          "goes": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that were made since, and are deleted."
+          },
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          },
+          "left_alone": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that stay as they are, because they could not be saved or replaced."
+          },
+          "returns": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that were deleted since, and come back."
+          },
+          "unequal": {
+            "description": "Files that something kept writing to.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unequal",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "before"
+        ],
+        "title": "EndedFileRestore",
+        "type": "object"
+      },
       "EnvironmentAction": {
         "additionalProperties": false,
         "description": "A stable named command executed through the owner terminal surface.",
@@ -35801,6 +35860,16 @@
               }
             ],
             "title": "Files Point Reason"
+          },
+          "files_restore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndedFileRestore"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,

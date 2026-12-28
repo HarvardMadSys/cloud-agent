@@ -10,6 +10,8 @@ import pytest
 from tests.unit.test_agent_runner import _LEASE_TTL_S, _run_shared_boundary_case
 
 from cloud_agent.api import _job_views
+from cloud_agent.schemas.workers import WorkerSandboxAdmissionRequest
+from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn.restore_point import RestorePoint
 
@@ -48,6 +50,29 @@ def test_the_point_is_recorded_with_the_prompts_admission(run) -> None:
         most_points=20,
     )
     assert _admitted_with(turn) == RestorePoint("0123456789abcdef", None)
+
+
+def test_the_last_restore_goes_with_it(run) -> None:
+    restore = {"id": "r1", "before": "fedcba9876543210"}
+    assert _admitted_with(run([{**_ANSWER, "restore": restore}])).restore == restore
+
+
+@pytest.mark.parametrize("restore", [{"id": "r1", "before": "fedcba9876543210"}, None])
+def test_the_control_plane_gets_what_it_knows_by_these_names(
+    monkeypatch: pytest.MonkeyPatch, restore: Any
+) -> None:
+    sent: list[dict[str, Any]] = []
+    control = ControlPlane("http://control", "credential")
+    monkeypatch.setattr(control, "_post", lambda _path, body, **_: sent.append(body))
+    control.admit_chat_turn(
+        sandbox_generation=1,
+        activation_generation=1,
+        residency_generation=1,
+        restore_point=RestorePoint(None, "other_run", restore),
+    )
+    admission = WorkerSandboxAdmissionRequest.model_validate(sent[0])
+    assert admission.files_point_reason == "other_run"
+    assert (admission.files_restore and admission.files_restore.id) == (restore and "r1")
 
 
 def test_nothing_is_asked_where_an_admin_has_points_off(run) -> None:
