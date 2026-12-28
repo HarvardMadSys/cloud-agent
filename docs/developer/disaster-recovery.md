@@ -56,7 +56,7 @@ privately:
   On a replacement machine, that file used as the deployment's `.env` restores
   them at the first start. Also keep each deployment root's `.env`, where one
   exists, and mounted credential files: source-control and compute encryption
-  keys, signing secrets, sandbox manager credentials and GitHub App keys. Keys
+  keys, signing secrets and GitHub App keys. Keys
   held in saved settings still need the settings root key to decrypt, and
   generating new keys recovers nothing.
 - **Each host's state**: the enrollment credential directory and deployment

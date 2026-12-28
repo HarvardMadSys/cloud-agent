@@ -28,7 +28,6 @@ def _enrolled(store: ClaimRecorder, host: str) -> dict[str, str]:
 @pytest.fixture()
 def claims(wait_client, monkeypatch) -> dict[str, dict[str, Any]]:
     """The turn each host's claim takes; a host not listed finds nothing."""
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
     _async_client, store, _app = wait_client
     taken: dict[str, dict[str, Any]] = {}
     recorded = store.claim_job

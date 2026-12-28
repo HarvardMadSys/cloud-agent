@@ -578,8 +578,8 @@ def _warn_sandbox_manager_error(answer: dict[str, Any], host: str) -> None:
         f"agent runner: the control plane cannot use this host's sandbox manager address: {error}\n"
         "  Files, terminals and git for every job on this host will fail until this is fixed.\n"
         "  On a remote runner host, check AGENT_SANDBOX_MANAGER_ADVERTISE_URL, the reverse\n"
-        "  forward on the control-plane tunnel, and that AGENT_SANDBOX_MANAGER_TOKEN matches\n"
-        "  the control plane's.",
+        "  forward on the control-plane tunnel, and that AGENT_SANDBOX_MANAGER_TOKEN is\n"
+        "  the one the control plane derives for this host's name.",
         file=sys.stderr,
         flush=True,
     )

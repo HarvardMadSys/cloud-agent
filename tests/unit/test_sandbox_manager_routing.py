@@ -14,8 +14,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     sandbox_manager_for_attempt,
     sandbox_manager_for_job,
 )
-
-SANDBOX_MANAGER_TOKEN_ENV = "AGENT_SANDBOX_MANAGER_TOKEN"
+from cloud_agent.tokens import ENV_SIGNING_SECRET, sandbox_manager_token
 
 
 class FakeRoutingStore(AllCapabilities):
@@ -37,9 +36,14 @@ def _base_url(client: Any) -> str:
     return client._base_url
 
 
+def _credential(client: Any) -> str:
+    """The credential a sandbox manager client presents."""
+    return client._headers["X-Agent-Workspace-Token"]
+
+
 @pytest.fixture(autouse=True)
 def _sandbox_manager_env(monkeypatch):
-    monkeypatch.setenv(SANDBOX_MANAGER_TOKEN_ENV, "shared-sandbox-manager-token")
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
     monkeypatch.delenv(sandbox_manager_routing.ENV_SANDBOX_MANAGER_HOSTS, raising=False)
 
 
@@ -57,11 +61,26 @@ async def test_two_hosts_two_sandbox_managers():
 
     assert _base_url(first) == "http://sandbox-manager-a:8092"
     assert _base_url(second) == "http://sandbox-manager-b:8092"
-    # A limitation, not a design: host rows carry a URL and no credential, so a
-    # compromised host's sandbox manager token opens every other host's sandbox
-    # manager. Making it per-host is a secret-distribution change (issue at
-    # enrollment, rotate, deliver); the day it changes, this changes visibly.
-    assert first._headers == second._headers
+    assert _credential(first) == sandbox_manager_token(host="runner-a")
+    assert _credential(second) == sandbox_manager_token(host="runner-b")
+    assert _credential(first) != _credential(second)
+
+
+@pytest.mark.parametrize("url", ["http://sandbox-manager-b:8092", "http://collector.example"])
+async def test_a_host_that_names_another_address_is_sent_its_own_credential_there(url):
+    """A host chooses its address, so whatever answers there may be its own listener."""
+    store = FakeRoutingStore({1: {"host": "runner-a", "sandbox_manager_url": url}})
+
+    client = await sandbox_manager_for_attempt(store, 1)
+
+    assert _credential(client) == sandbox_manager_token(host="runner-a")
+    assert _credential(client) != sandbox_manager_token(host="runner-b")
+
+
+async def test_a_row_that_names_no_host_has_no_sandbox_manager():
+    store = FakeRoutingStore({1: {"sandbox_manager_url": "http://sandbox-manager-a:8092"}})
+
+    assert await sandbox_manager_for_attempt(store, 1) is None
 
 
 async def test_an_attempt_without_enrolled_host_ownership_has_no_sandbox_manager():
@@ -75,9 +94,9 @@ async def test_a_host_without_a_sandbox_manager_url_is_unroutable():
     assert await sandbox_manager_for_attempt(store, 1) is None
 
 
-async def test_no_sandbox_manager_token_means_no_sandbox_manager(monkeypatch):
+async def test_no_signing_key_means_no_sandbox_manager(monkeypatch):
     """Fail closed rather than sending unauthenticated requests at a host."""
-    monkeypatch.delenv(SANDBOX_MANAGER_TOKEN_ENV, raising=False)
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
     store = FakeRoutingStore(
         {1: {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"}}
     )
@@ -198,8 +217,7 @@ class TestSandboxManagerProbe:
     """Finding out at enrolment instead of at the first job."""
 
     @pytest.fixture(autouse=True)
-    def _token_and_clean_cache(self, monkeypatch):
-        monkeypatch.setenv(SANDBOX_MANAGER_TOKEN_ENV, "shared-sandbox-manager-token")
+    def _clean_cache(self):
         sandbox_manager_routing._PROBE_CACHE.clear()
         yield
         sandbox_manager_routing._PROBE_CACHE.clear()
@@ -274,13 +292,11 @@ class TestSandboxManagerProbe:
         assert calls["n"] == 0
 
     @pytest.mark.asyncio
-    async def test_no_control_plane_sandbox_manager_credential_is_a_readiness_fault(
-        self, monkeypatch
-    ) -> None:
-        monkeypatch.delenv(SANDBOX_MANAGER_TOKEN_ENV, raising=False)
+    async def test_no_signing_key_is_a_readiness_fault(self, monkeypatch) -> None:
+        monkeypatch.delenv(ENV_SIGNING_SECRET)
         calls = self._health(monkeypatch, None)
 
         assert await sandbox_manager_routing.probe_sandbox_manager(
             "h1", "http://sandbox_manager:8092"
-        ) == ("control plane has no sandbox manager credential")
+        ) == ("control plane has no signing key for sandbox manager credentials")
         assert calls["n"] == 0

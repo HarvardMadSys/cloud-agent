@@ -148,7 +148,6 @@ def _app(store: _ClaimStore, owners: _Owners | None = None) -> FastAPI:
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "claim-test-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "claim-test-sandbox-manager-secret")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name")
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _KEY_SECRET)
     yield

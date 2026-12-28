@@ -20,8 +20,8 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
     SandboxArchiveMissing,
     SandboxArchiveVerificationError,
 )
-from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent.workers import sandbox_deletion as worker
 
 SHA256 = "a" * 64
@@ -292,7 +292,7 @@ async def test_unconfirmed_discard_retries_without_aborting_or_uploading(monkeyp
 @pytest.mark.parametrize(
     ("status", "reason"),
     [
-        (401, "same credential"),
+        (401, "its update has finished"),
         (404, "container inventory and sandbox manager version"),
         (409, "exact container is stopped and idle"),
         (410, "reviewed container on that host"),
@@ -443,7 +443,7 @@ async def test_discard_says_which_host_it_waits_for_and_what_ends_the_wait(
         (
             {"host": "host-one", "sandbox_manager_url": "https://private.invalid"},
             "",
-            "control plane has no sandbox manager credential",
+            "control plane has no host and worker signing key",
         ),
     ],
 )
@@ -454,13 +454,7 @@ async def test_discard_reports_safe_sandbox_manager_configuration_errors(
     store.sandbox.claim_due_admin_sandbox_deletion.return_value["deletion_discard"] = True
     store.host_pool.get_host.return_value = host
     monkeypatch.setattr(worker, "sandbox_manager_for_host", lambda _: None)
-    monkeypatch.setattr(
-        sandbox_manager_routing,
-        "setting_env",
-        lambda name: (
-            credential if name == sandbox_manager_routing.ENV_SANDBOX_MANAGER_TOKEN else None
-        ),
-    )
+    monkeypatch.setenv(ENV_SIGNING_SECRET, credential)
     assert await run(store, archives)
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert reason in failure["error"]

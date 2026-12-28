@@ -23,7 +23,7 @@ const PHONE = { width: 400, height: 760 };
 
 const ALARM = {
   alarm: 'execution_unconfigured',
-  queue: { sandbox_manager_credential_missing: 1, sandbox_manager_credential_in_environment: 1 },
+  queue: { control_signing_key_missing: 1, control_signing_key_in_environment: 1 },
 };
 
 /**

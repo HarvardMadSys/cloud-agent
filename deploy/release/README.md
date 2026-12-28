@@ -256,7 +256,10 @@ order, with the environment above set on each machine:
    ```
 
 3. Activate the execution host. It drains and replaces runners, checks the
-   replacement, records the deployment and publishes its generation.
+   replacement, records the deployment and publishes its generation. Its `.env`
+   needs the `AGENT_SANDBOX_MANAGER_TOKEN` of this host, which
+   `python -m cloud_agent.deployment.host_manager_token <host>` prints in the
+   control-plane container; with another value the fence of step 4 never passes.
 
    ```bash
    bash /opt/cloud-agent/release/recipe/deploy/host/deploy.sh --phase activate

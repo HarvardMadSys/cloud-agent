@@ -307,7 +307,6 @@ class Api:
 @pytest_asyncio.fixture
 async def api(pool, monkeypatch):
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "queue-test-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "queue-sandbox-manager-secret")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", _REPO)
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
     use_test_cipher(monkeypatch)

@@ -83,7 +83,7 @@ def test_secrets_are_encrypted_imported_write_only_and_bound_to_their_key(monkey
 def test_secret_configuration_requires_a_stable_key(monkeypatch):
     monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
     with pytest.raises(SettingsEncryptionError):
-        settings.encode_changes({"sandbox_manager_token": "secret-that-must-never-be-persisted"})
+        settings.encode_changes({"serper_api_key": "secret-that-must-never-be-persisted"})
     assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
 
 
@@ -613,7 +613,6 @@ def test_complete_required_setup_and_unused_optional_features_do_not_prompt():
             {
                 "web_base_url": "https://agents.example",
                 "control_signing_secret": "test-control-key-longer-than-thirty-two-bytes",
-                "sandbox_manager_token": "test-sandbox-manager-key",
                 "source_control_encryption_key": "test-user-credential-key-of-32-bytes",
             }
         )

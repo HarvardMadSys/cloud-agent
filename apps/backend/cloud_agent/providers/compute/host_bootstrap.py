@@ -39,6 +39,7 @@ from cloud_agent.providers.compute.transfer_scripts import (
     _REVOKE_TRANSFER_TARGET,
     _TRANSFER_KEY,
 )
+from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -659,7 +660,6 @@ print(json.dumps({'ready': ready, 'blocked_reasons': [] if ready else ['host_rea
 
 _REQUIRED_ENV = {
     "AGENT_SANDBOX_IMAGE",
-    "AGENT_SANDBOX_MANAGER_TOKEN",
     "AGENT_MCP_TUNNEL_SSH_DESTINATION",
     "AGENT_MCP_TUNNEL_SSH_KEY",
     "AGENT_MCP_TUNNEL_SSH_KNOWN_HOSTS",
@@ -694,6 +694,17 @@ _FORBIDDEN_ENV = {
 
 
 _DOCKERIGNORE = b"\n.compute-secrets\n.compute-identity.json\n"
+
+
+def _sandbox_manager_token(host: str) -> str:
+    """The credential this host's sandbox manager checks its callers against."""
+    try:
+        return sandbox_manager_token(host=host)
+    except SigningKeyMissing:
+        raise ProviderError(
+            "invalid_configuration",
+            "The control plane has no host and worker signing key. Save it in Admin Settings.",
+        ) from None
 
 
 def _invalid_profile(message: str) -> ProviderError:
@@ -1018,6 +1029,8 @@ class SshHostBootstrap:
                 "AGENT_HOST_STATE_ROOT": "/var/lib/cloud-agent/" + intent.host,
                 "AGENT_DEPLOYMENT_SHA": profile.deployment_sha,
                 "AGENT_SANDBOX_BACKEND": "kata",
+                # This host's own, whatever the template says: templates outlive releases.
+                "AGENT_SANDBOX_MANAGER_TOKEN": _sandbox_manager_token(intent.host),
             }
         )
         if profile.sandbox_storage_path is not None:
