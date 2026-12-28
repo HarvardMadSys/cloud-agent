@@ -6,6 +6,7 @@ their results are revalidated under it.
 
 from __future__ import annotations
 
+import secrets
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import (
+    ActivationUnknown,
     SessionBusy,
     SessionInTransition,
     SessionLeaseLost,
@@ -329,6 +331,12 @@ class SharedSessionState:
         self.held_inputs: dict[str, list[_HeldInput]] = {}
         self.lock = threading.RLock()
         self.condition = threading.Condition(self.lock)
+        #: How the activation leases given out by this process begin.
+        self._lease_prefix = f"{secrets.token_hex(8)}."
+
+    def new_lease_token(self) -> str:
+        """The token of a new activation lease."""
+        return self._lease_prefix + secrets.token_urlsafe(32)
 
     def new_lifecycle(self, *, sealed_seq: int | None) -> GroupLifecycleState:
         """The lifecycle of a group this supervisor starts tracking, sealed at ``sealed_seq``."""
@@ -547,10 +555,13 @@ class SharedSessionState:
 
     def leased_member(self, thread_id: str, token: str) -> tuple[_Group, _Member]:
         """As :meth:`member`, only while ``token`` is the member's activation lease."""
-        group, member = self.member(thread_id)
-        if not token or member.lease_token != token:
-            raise SessionLeaseLost("shared member activation lease is stale")
-        return group, member
+        group = self.members.get(thread_id)
+        if group is None or not token or group.members[thread_id].lease_token != token:
+            if token.startswith(self._lease_prefix):
+                raise SessionLeaseLost("shared member activation lease is stale")
+            # A chat whose container was not found after a restart is no member any more either.
+            raise ActivationUnknown
+        return group, group.members[thread_id]
 
     def descriptors(self, group: _Group) -> builtins.list[SharedSessionDescriptor]:
         """Describe every member of ``group``; the caller holds the lock."""

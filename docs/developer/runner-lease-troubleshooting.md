@@ -136,8 +136,9 @@ conversation LOST if its activation was reserved.
 A message whose **sandbox manager is away** before its prompt goes back to the
 queue as well, with the reason `sandbox_manager_unavailable`: the connection was
 refused or broke, the manager answered that it is stopping or still waits for
-the archive policy, or a step failed or timed out and the manager's health check
-gives no answer. Any other failure is the turn's own and is recorded. No host
+the archive policy, it restarted and no longer knows the turn's activation
+(conflict `activation_unknown`), or a step failed or timed out and the manager's
+health check gives no answer. Any other failure is the turn's own and is recorded. No host
 claims the turn for 30 seconds, a wait that doubles with each of these
 hand-backs up to four minutes. They count toward no other limit; 15 minutes
 after the first one the turn fails. A pause of more than ten minutes between two

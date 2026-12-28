@@ -18,7 +18,6 @@ from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.kept_logins import replaces_login
-from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
 
 if TYPE_CHECKING:
@@ -198,8 +197,6 @@ def remember_stop(state: SharedSessionState, thread_id: str, owner: str) -> None
 def sign_in_wait(state: SharedSessionState, thread_id: str, token: str) -> dict[str, Any]:
     """How many sign-ins a leased member's terminals finished, and whether its owner said Stop."""
     with state.lock:
-        if thread_id not in state.members:
-            raise SessionLeaseLost("shared member activation lease is stale")
         _group, member = state.leased_member(thread_id, token)
         return {
             "sign_ins": member.sign_ins,

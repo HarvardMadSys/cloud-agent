@@ -310,7 +310,7 @@ class MemberSessions:
             self._state.join_run_locked(group, start_seq)
             member.activation_generation = activation_generation
             member.settlement_receipt = None
-            member.lease_token = secrets.token_urlsafe(32)
+            member.lease_token = self._state.new_lease_token()
             member.lease_owner = owner
             hot_transport = member.transport is not None and member.transport.alive
             member.context_status = (
