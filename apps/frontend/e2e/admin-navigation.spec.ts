@@ -62,6 +62,8 @@ const sessions = {
     title: 'Fix the flaky scheduler test that times out under load',
     user_id: USERS[index],
     repo: 'example/cloud-agent',
+    project_name: null,
+    project_repositories: [],
     created_at: iso(now - 7_200_000),
     last_activity_at: iso(now - 3_600_000),
     last_matching_turn_at: iso(now - 3_600_000),

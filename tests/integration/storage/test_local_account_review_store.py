@@ -436,6 +436,9 @@ async def test_erasing_waits_until_the_host_has_cleaned_up_the_environment_runs(
     owner = await make_account(storage, "envs@lab.edu")
     async with pool.acquire() as conn:
         await conn.execute(
+            "INSERT INTO agent_runner_hosts (host, status) VALUES ('host-a', 'online')"
+        )
+        await conn.execute(
             "INSERT INTO agent_environment_bindings (id, user_id) VALUES ('bind-1', $1)", owner
         )
         await conn.execute(

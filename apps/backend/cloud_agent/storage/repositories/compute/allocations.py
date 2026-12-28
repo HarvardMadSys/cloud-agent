@@ -638,9 +638,10 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     and not existing_nodes.keys() <= observed_nodes.keys()
                 )
                 retiring = allocation["desired_state"] != "present"
-                committed_pending = (
+                # A server that is ending or broken may list only some of its nodes, or none.
+                committed_partial = (
                     allocation["release_committed_at"] is not None
-                    and observation.get("observed_state") == "pending"
+                    and observation.get("observed_state") != "ready"
                     and not observation.get("scope_complete")
                 )
                 if (
@@ -649,7 +650,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     or (
                         retiring
                         and not (
-                            committed_pending and observed_nodes.items() <= existing_nodes.items()
+                            committed_partial and observed_nodes.items() <= existing_nodes.items()
                         )
                         and (
                             not observation.get("scope_complete")

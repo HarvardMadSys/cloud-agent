@@ -289,6 +289,8 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   workspace_preparing: 'Preparing workspace',
   workspace_ready: 'Workspace ready',
   compact_boundary: 'Context compacted to keep going',
+  summary_replaced:
+    'This connection cannot read the chat\u2019s summary. The agent got shortened messages instead.',
   result: 'Agent finished',
   cancelled_by_owner: 'Stopped by you',
 };
