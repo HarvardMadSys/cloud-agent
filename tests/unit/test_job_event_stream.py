@@ -62,6 +62,8 @@ class Queries:
         self.full_job_reads = 0
         self.state_reads = 0
         self.during_read: Any = None
+        #: How many events fill a page: fewer than the stream asks for when they are large.
+        self.page_limit = MAX_EVENT_BATCH_EVENTS
 
     def store(self, text: str) -> None:
         self.events.append(
@@ -84,13 +86,15 @@ class Queries:
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[Any], JobStreamState] | None:
+    ) -> tuple[list[Any], JobStreamState, bool] | None:
         """One wake-up's read: the next events and the job's state, together."""
         self.state_reads += 1
         if job_id != JOB or self.job["user_id"] != user_id:
             return None
+        limit = min(limit, self.page_limit)
         events = await self.list_events_after(job_id=job_id, after_id=after_id, limit=limit)
-        return events, JobStreamState(self.job["state"], self.job["published_pr_url"])
+        state = JobStreamState(self.job["state"], self.job["published_pr_url"])
+        return events, state, len(events) == limit
 
     async def list_events_after(self, *, job_id: str, after_id: int, limit: int) -> list[Any]:
         self.reads += 1
@@ -299,6 +303,21 @@ async def test_a_backlog_longer_than_a_page_is_caught_up_without_waiting(
     frames = [await asyncio.wait_for(anext(stream), AT_ONCE_S) for _ in range(7)]
 
     assert [frame.split("\n")[0] for frame in frames] == [f"id: {n}" for n in range(1, 8)]
+    await stream.aclose()
+
+
+async def test_a_page_that_ended_early_is_followed_by_the_next_at_once(idle_read_never):
+    """Large events fill a page before it has the number of events the stream asked for."""
+    queries = Queries()
+    queries.page_limit = 2
+    for index in range(5):
+        queries.store(f"event {index}")
+    stream = await _open(queries, _listening())
+
+    async with asyncio.timeout(AT_ONCE_S):
+        frames = [await anext(stream) for _ in range(5)]
+
+    assert [frame.split("\n")[0] for frame in frames] == [f"id: {n}" for n in range(1, 6)]
     await stream.aclose()
 
 

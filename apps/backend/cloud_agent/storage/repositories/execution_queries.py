@@ -27,6 +27,11 @@ if TYPE_CHECKING:
 EVENT_PAGE_BYTES = 4 * 1024 * 1024
 #: How many events such a page reads at a time. Each may be ``MAX_EVENT_PAYLOAD_BYTES``.
 _EVENTS_PER_READ = 50
+#: The same limit for a live stream's page, which a slow reader keeps for longer. An account may
+#: have many streams open, and Python keeps text with an emoji at four bytes a character.
+_STREAM_PAGE_BYTES = 1024 * 1024
+#: How many events a stream's page reads at a time. A stream that keeps up needs one read.
+_STREAM_EVENTS_PER_READ = 16
 
 
 class PostgresExecutionQueries(ExecutionQueries):
@@ -429,31 +434,54 @@ class PostgresExecutionQueries(ExecutionQueries):
     @override
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
-    ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
+    ) -> tuple[list[dict[str, Any]], JobStreamState, bool] | None:
         # A stream reads on every event its job stores, and reading the page and
         # the state apart cost two pool checkouts and two statements a wake-up.
-        # One statement also gives both from the same snapshot.
+        # One statement also gives both from the same snapshot. A longer page takes
+        # several, and its state is the last one's.
+        events: list[dict[str, Any]] = []
+        size = 0
         async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT j.state, j.published_pr_url,
-                       e.id, e.job_id, e.attempt_id, e.seq, e.event_type, e.payload, e.created_at
-                FROM agent_jobs j
-                LEFT JOIN LATERAL (
-                    SELECT id, job_id, attempt_id, seq, event_type, payload, created_at
-                    FROM agent_job_events
-                    WHERE job_id = j.id AND id > $3
-                    ORDER BY id
-                    LIMIT $4
-                ) e ON TRUE
-                WHERE j.id = $1 AND j.user_id = $2
-                ORDER BY e.id
-                """,
-                job_id,
-                user_id,
-                after_id,
-                limit,
-            )
+            while True:
+                wanted = min(_STREAM_EVENTS_PER_READ, limit - len(events))
+                read = await self._read_stream(conn, job_id, user_id, after_id, wanted)
+                if read is None:
+                    return None
+                found, state = read
+                for event in found:
+                    events.append(event)
+                    size += len((event["payload_json"] or "").encode())
+                    if size >= _STREAM_PAGE_BYTES or len(events) >= limit:
+                        return events, state, True
+                if len(found) < wanted:
+                    return events, state, False
+                after_id = events[-1]["id"]
+
+    @staticmethod
+    async def _read_stream(
+        conn: Any, job_id: str, user_id: str, after_id: int, limit: int
+    ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
+        """The owned job's next events, at most ``limit``, and its state in the same snapshot."""
+        rows = await conn.fetch(
+            """
+            SELECT j.state, j.published_pr_url,
+                   e.id, e.job_id, e.attempt_id, e.seq, e.event_type, e.payload, e.created_at
+            FROM agent_jobs j
+            LEFT JOIN LATERAL (
+                SELECT id, job_id, attempt_id, seq, event_type, payload, created_at
+                FROM agent_job_events
+                WHERE job_id = j.id AND id > $3
+                ORDER BY id
+                LIMIT $4
+            ) e ON TRUE
+            WHERE j.id = $1 AND j.user_id = $2
+            ORDER BY e.id
+            """,
+            job_id,
+            user_id,
+            after_id,
+            limit,
+        )
         if not rows:
             return None
         state = JobStreamState(rows[0]["state"], rows[0]["published_pr_url"])

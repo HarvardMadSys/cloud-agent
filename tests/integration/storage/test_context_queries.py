@@ -40,6 +40,24 @@ from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
+async def test_a_thread_with_malformed_events_can_still_be_read(ledger_db, ledger_store):
+    [turn] = await _thread(ledger_db, ledger_store, "athr_odd")
+    await _events(
+        ledger_db,
+        turn,
+        [
+            ("lifecycle", {"phase": {"name": "init"}}),
+            _claude("msg_a", 2**70),
+            _claude("msg_b", 1000),
+        ],
+    )
+
+    result = await ledger_store.context_queries.thread_context(job_id=turn, user_id=OWNER)
+
+    assert result is not None
+    assert result["attempts"][0]["profile"]["requests"][-1][3] == 1010
+
+
 async def test_thread_context_is_the_owners_and_reads_real_payloads(
     ledger_db, ledger_store, monkeypatch
 ):

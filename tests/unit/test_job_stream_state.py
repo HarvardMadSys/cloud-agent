@@ -41,10 +41,14 @@ async def test_a_wake_up_reads_events_and_state_in_one_narrow_owner_scoped_state
 
     # The payload stays the text asyncpg handed over: the stream splices it.
     event = {key: value for key, value in stored.items() if key != "payload"}
-    assert page == ([{**event, "payload_json": '{"text": "hi"}'}], JobStreamState("running", None))
+    assert page == (
+        [{**event, "payload_json": '{"text": "hi"}'}],
+        JobStreamState("running", None),
+        False,
+    )
     connection.fetch.assert_awaited_once()
     sql, job_id, owner, after_id, limit = connection.fetch.await_args.args
-    assert (job_id, owner, after_id, limit) == ("ajob_1", "owner", 3, 500)
+    assert (job_id, owner, after_id, limit) == ("ajob_1", "owner", 3, 16)
     # These are the performance bounds of the state half: two columns of the
     # owned job, and no prompt, sandbox peer aggregation, or conversation-state
     # subqueries, on every wake-up.
@@ -64,7 +68,7 @@ async def test_nothing_new_still_answers_how_the_job_stands():
 
     assert await repository.job_stream_page(
         job_id="ajob_1", user_id="owner", after_id=9, limit=500
-    ) == ([], JobStreamState("succeeded", "https://example.test/pr/1"))
+    ) == ([], JobStreamState("succeeded", "https://example.test/pr/1"), False)
 
 
 async def test_a_missing_or_foreign_job_answers_nothing():
