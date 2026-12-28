@@ -15,15 +15,19 @@ from tests.support.sandbox_restores import (
     reserve,
 )
 
+from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.domain.projects import resolve_project_repositories
 from cloud_agent.schemas.admin_observability import RunFilters
+from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 
 if TYPE_CHECKING:
+    from cloud_agent.schemas.admin_sandbox_inventory import AdminSandboxInventoryPage
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _REPOSITORIES = ["org/web", "org/api"]
+_RESOLVED = resolve_project_repositories([(repo, None) for repo in _REPOSITORIES])
 
 
 def _window() -> dict[str, datetime]:
@@ -36,7 +40,7 @@ async def _project(store: Storage) -> dict:
     project = await store.projects.create_named_project(
         user_id="user-1",
         name="Checkout",
-        repositories=resolve_project_repositories([(repo, None) for repo in _REPOSITORIES]),
+        repositories=_RESOLVED,
     )
     return {
         "user_id": "user-1",
@@ -103,15 +107,51 @@ async def test_a_projects_chat_is_shown_and_found_by_its_repositories(job_store:
     assert (await _runs(job_store))[in_project] == (None, "Checkout", _REPOSITORIES)
 
 
-async def test_a_sandbox_names_the_project_its_chat_works_in(job_store: Storage) -> None:
-    await enrol_host(job_store, "runner-a", ARCHIVE_HOST)
-    job = await create_job(job_store, **await _project(job_store))
-    claim = await claim_on_host(job_store, "runner-a", ARCHIVE_HOST)
+async def _sandbox_of(store: Storage, project: dict) -> None:
+    await enrol_host(store, "runner-a", ARCHIVE_HOST)
+    job = await create_job(store, **project)
+    claim = await claim_on_host(store, "runner-a", ARCHIVE_HOST)
     assert claim is not None
-    await reserve(job_store, job, claim, "runner-a", "asbx_project")
+    await reserve(store, job, claim, "runner-a", "asbx_project")
+
+
+async def test_a_sandbox_names_the_project_its_chat_works_in(job_store: Storage) -> None:
+    await _sandbox_of(job_store, await _project(job_store))
 
     found = await job_store.admin_sandboxes.list_sandboxes(cursor=None, limit=10, state="all")
 
     [sandbox] = found.sandboxes
     assert (sandbox.repo, sandbox.project_name) == (None, "Checkout")
     assert sandbox.project_repositories == _REPOSITORIES
+
+
+async def test_an_open_sandbox_list_learns_a_projects_new_name(job_store: Storage) -> None:
+    project = await _project(job_store)
+    await _sandbox_of(job_store, project)
+
+    async def read(cursor: str | None = None) -> AdminSandboxInventoryPage:
+        return await job_store.admin_sandboxes.inventory.read(
+            cursor=decode_cursor(cursor, SandboxInventoryCursor, inventory_scope("all", True, 10)),
+            state="all",
+            include_archived=True,
+            limit=10,
+        )
+
+    async def save(name: str, revision: int) -> None:
+        await job_store.projects.update_named_project(
+            user_id="user-1",
+            project_id=project["project_id"],
+            expected_revision=revision,
+            name=name,
+            repositories=_RESOLVED,
+        )
+
+    opened = await read()
+    # Saved with the name it has, the project is shown as before.
+    await save("Checkout", 1)
+    same = await read(opened.change_cursor)
+    assert same.sandboxes == []
+
+    await save("Payments", 2)
+    [sandbox] = (await read(same.change_cursor)).sandboxes
+    assert (sandbox.id, sandbox.project_name) == ("asbx_project", "Payments")

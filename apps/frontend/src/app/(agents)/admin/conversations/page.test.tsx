@@ -286,6 +286,13 @@ describe('session navigation', () => {
     vi.mocked(getAdminConversation).mockResolvedValue({ ...detail(), conversation: project });
     render(<Detail />);
     expect(await screen.findByText('Project Checkout: org/api, org/web')).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminConversation).mockResolvedValue({
+      ...detail(),
+      conversation: { ...project, title: null },
+    });
+    render(<Detail />);
+    expect(await screen.findByRole('heading', { name: 'Session in Checkout' })).toBeInTheDocument();
   });
 
   it('heads a session with its title and its ID once, which a button copies', async () => {

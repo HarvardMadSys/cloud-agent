@@ -37,10 +37,15 @@ import { AccountName } from '../../accountNames';
 /**
  * The session's title when admin pages may show it: one its agent or owner
  * gave it. A title taken from the owner's prompt is not sent to admin pages,
- * so such a session is named by its repository rather than by its ID twice.
+ * so such a session is named by where it works rather than by its ID twice.
  */
-function sessionHeading({ title, repo }: AdminConversationDetail['conversation']): string {
-  return title ?? (repo ? `Session in ${repo}` : 'Scratch session');
+function sessionHeading({
+  title,
+  repo,
+  project_name,
+}: AdminConversationDetail['conversation']): string {
+  const place = project_name ?? repo;
+  return title ?? (place ? `Session in ${place}` : 'Scratch session');
 }
 
 export default function AdminConversationPage() {
