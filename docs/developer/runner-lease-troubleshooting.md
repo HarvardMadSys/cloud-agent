@@ -115,10 +115,11 @@ second to eight, which rides out a recreated control-plane container. A turn the
 control plane admitted but never saw settle is marked LOST, even if the
 supervisor settled it. Retries stop when the heartbeat loses the lease, or after
 a whole lease of failures from a control plane that keeps renewing it; a failed
-receipt never tears down a session the supervisor settled. Supervisor
-settlement gets three attempts, five seconds apart. Only transport failures and
-HTTP 408, 502, 503 and 504 are retried; 409 and 410 are final. The prompt is
-sent exactly once, after its admission acknowledgement.
+receipt never tears down a session the supervisor settled. Supervisor settlement
+is repeated for one lease length while the sandbox manager does not answer in
+time, and gets three attempts, five seconds apart, when it cannot be reached.
+Only transport failures and HTTP 408, 502, 503 and 504 are retried; 409 and 410
+are final. The prompt is sent exactly once, after its admission acknowledgement.
 
 The requests a turn makes **before its prompt** are retried in the same way:
 reserving the sandbox group and recording that it runs, suspending and resuming

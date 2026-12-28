@@ -1195,6 +1195,7 @@ class _SharedLiveAttempt:
                 job_id=job.job_id,
                 context_status=self.context_status,
             ),
+            heart=self.heart,
         )
         settled_session_id = _verified_native_session_id(
             previous_session_id=self.native_session_id,
