@@ -14,7 +14,7 @@ Four rules:
 
 1. A fork never shares files without saying so. If the copy cannot be made, the fork fails with the reason.
 2. The new task exists only once its copy is complete.
-3. The files are those from before the run after the chosen one, if they were saved. Otherwise they are the files as they are now, and the page says which.
+3. The files are those from before the run after the chosen one, if they were saved. Otherwise they are the files as they are now. The page promises those of that point only in the first case: another chat, a terminal or a restore may have changed the files since the last run.
 4. A failed fork leaves nothing behind, in the original's sandbox or on the server.
 
 ## How the copy is made

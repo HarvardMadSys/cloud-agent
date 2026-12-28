@@ -19,6 +19,7 @@ from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
+from cloud_agent_host.supervisor.shared_session_state import FORK_TOKEN
 from cloud_agent_host.supervisor.unresumed_writers import (
     finish_thaw,
     freeze_writers,
@@ -312,13 +313,14 @@ def held_still(
     thread_id: str,
     *,
     start_seq: int | None,
-    own_token: str | None = None,
+    forking: bool = False,
 ) -> Iterator[tuple[_Group, str]]:
     """The member's group and its container, running, with nothing in it changing the workspace.
 
     Refused while a member runs a turn. Terminals and services stop meanwhile and go on afterwards.
     Raises ``not_started`` when they could not be stopped, before the caller did anything.
-    ``own_token`` is a request of the caller's own that uses the workspace.
+    With ``forking`` the caller is a fork that holds the group's ``fork_mutex``: the requests of
+    other forks only wait for it, and are not waited for.
     """
     with state.lock:
         group, _member = state.member(thread_id)
@@ -343,7 +345,10 @@ def held_still(
             state.wait_while_locked(
                 lambda: (
                     "the workspace is still in use"
-                    if group.operation_tokens.keys() - {own_token}
+                    if any(
+                        not (forking and token.startswith(FORK_TOKEN))
+                        for token in group.operation_tokens
+                    )
                     else None
                 ),
                 deadline=time.monotonic() + DRAIN_S,

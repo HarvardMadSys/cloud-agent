@@ -216,6 +216,10 @@ class _Member:
         self.resident_state = "lost"
 
 
+#: How the token of a Fork's request begins, among a group's ``operation_tokens``.
+FORK_TOKEN = "fork:"
+
+
 @dataclass
 class _Group:
     spec: ChatSandboxSpec

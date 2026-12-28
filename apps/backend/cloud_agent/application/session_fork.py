@@ -770,7 +770,4 @@ def _copied_files(operation: dict[str, Any]) -> Literal["then", "now"] | None:
     copy = operation["host_receipt"].get("copy")
     if copy is None:
         return None
-    # No run came after the turn, so the files now are the ones it left.
-    if copy["files"] == "point" or not operation["has_later_turn"]:
-        return "then"
-    return "now"
+    return "then" if copy["files"] == "point" else "now"

@@ -328,8 +328,8 @@ _UNTOUCHED_FORK_SQL = """(
               (f.sandbox_id = c.sandbox_id AND f.sandbox_generation = c.generation
                AND f.container_id = c.container_id)
               -- Or of the sandbox the Fork made for the chat.
-              OR (f.host_receipt #>> '{{copy,sandbox_id}}' = c.sandbox_id AND c.generation = 1
-                  AND f.host_receipt #>> '{{copy,container_id}}' = c.container_id)
+              OR (f.host_receipt #>> '{copy,sandbox_id}' = c.sandbox_id AND c.generation = 1
+                  AND f.host_receipt #>> '{copy,container_id}' = c.container_id)
           )
     )
 )"""

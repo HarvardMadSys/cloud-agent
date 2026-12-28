@@ -6,16 +6,22 @@ import type { AgentJobApi } from '@/lib/api/agents';
  */
 export type ForkKind = 'fork' | 'rewind' | 'join';
 
-/** The files a copy gets: as its last run left them, or as they are when it is made. */
-export type CopiedFiles = 'then' | 'now';
+/**
+ * The files a copy gets: `then`, those saved before the run after the chosen one, or those of now,
+ * because no run came after it (`latest`) or none were saved (`unsaved`).
+ */
+export type CopiedFiles = 'then' | 'latest' | 'unsaved';
 
-/** What a copy after `anchorJobId` can get, by the first later run that may have changed files. */
+/** What a copy after `anchorJobId` can get, by the first later run that began. */
 export function copiedFiles(
-  runs: readonly Pick<AgentJobApi, 'id' | 'state' | 'files_saved'>[],
+  runs: readonly Pick<AgentJobApi, 'id' | 'files_saved' | 'started_at' | 'forked_from_job_id'>[],
   anchorJobId: string,
 ): CopiedFiles {
   const anchor = runs.findIndex((run) => run.id === anchorJobId);
-  const later =
-    anchor < 0 ? undefined : runs.slice(anchor + 1).find((run) => run.state !== 'queued');
-  return !later || later.files_saved ? 'then' : 'now';
+  // A run copied from another chat began there.
+  const later = runs
+    .slice(anchor + 1)
+    .find((run) => run.started_at ?? run.forked_from_job_id ?? run.files_saved != null);
+  if (anchor < 0 || !later) return 'latest';
+  return later.files_saved ? 'then' : 'unsaved';
 }

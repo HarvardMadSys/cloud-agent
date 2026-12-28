@@ -45,8 +45,9 @@ class AgentForkResponse(AgentJobResponse):
 
     fork_files: Literal["then", "now"] | None = Field(
         None,
-        description="A copy of the files as the forked turn left them (``then``), or as they were "
-        "when the Fork was made (``now``). Null when the chat shares its source's files.",
+        description="A copy of the files as they were saved before the turn after the forked one "
+        "(``then``), or as they were when the Fork was made (``now``). Null when the chat shares "
+        "its source's files.",
     )
 
 

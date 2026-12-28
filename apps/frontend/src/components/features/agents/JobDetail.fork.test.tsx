@@ -46,6 +46,7 @@ const HISTORY = [
 
 const dialog = () => screen.getByRole('dialog');
 const SHARED = /Both tasks share one workspace/;
+const OWN_COPY = 'It gets its own copy of the files. This task stays as it is.';
 const OWN_THEN = /its own copy of the files, as they were at that point/;
 const NOW = /they are copied as they are now/;
 const OWN = { workspace: 'own', rewind: false };
@@ -70,7 +71,7 @@ describe('confirming a fork', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Fork' }));
     expect(dialog()).toHaveAccessibleName('Fork this task?');
-    expect(dialog()).toHaveTextContent(OWN_THEN);
+    expect(dialog()).toHaveTextContent(OWN_COPY);
     expect(dialog()).not.toHaveTextContent(SHARED);
     expect(dialog()).not.toHaveTextContent(NOW);
     expect(within(dialog()).getByRole('button', { name: 'Fork' })).toHaveFocus();
@@ -338,7 +339,7 @@ describe('Edit & rewind', () => {
       within(screen.getByLabelText(label)).getByRole('button', { name: 'Edit & rewind' }),
     );
     expect(dialog()).toHaveAccessibleName('Edit and rewind?');
-    expect(dialog()).toHaveTextContent(OWN_THEN);
+    expect(dialog()).toHaveTextContent(OWN_COPY);
     expect(forkAgentJob).not.toHaveBeenCalled();
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
 

@@ -11,6 +11,7 @@ import logging
 import time
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.archive.sandbox_archives import free_scratch_bytes
@@ -48,6 +49,8 @@ SHARED_FOLDERS = (CHAT_WORKDIR, CHAT_STATE_DIR, SANDBOX_HOME, CHAT_UPLOADS_DIR)
 #: Seconds for saving the files and for copying them, during which the original waits.
 CAPTURE_S = 10.0
 COPY_S = 90.0
+#: The most points that can be asked for.
+MOST_POINTS = 100
 _DOCKER_S = 60.0
 
 # Moves each checked out repository from the original chat's branch to the new one's, and changes no
@@ -146,13 +149,12 @@ class WorkspaceCopies:
         chat: SharedMemberManifest,
         request: CopyRequest,
         *,
-        own_token: str,
         start_seq: int | None,
     ) -> CopyReceipt:
         """Make ``chat`` a running sandbox with the files of ``source``, or leave nothing.
 
-        ``own_token`` is the caller's own use of the original, which holding it still does not wait
-        for, and ``start_seq`` the fence its start was counted under.
+        The caller holds the original's ``fork_mutex``. ``start_seq`` is the fence its start was
+        counted under.
         """
         spec = self.spec(source.spec, chat, request.sandbox_id)
         self.remove(spec.thread_id, spec.sandbox_id)
@@ -167,10 +169,10 @@ class WorkspaceCopies:
                 self._lifecycle,
                 source_thread_id,
                 start_seq=start_seq,
-                own_token=own_token,
+                forking=True,
             ) as (_, container_id):
                 held_at = time.monotonic()
-                saved = self._save(source, container_id)
+                saved = self._save(source, container_id, wanted=request.point is not None)
                 setup = self._manager.read_environment_setup_marker(
                     source.spec, expected_container_id=container_id
                 )
@@ -184,13 +186,13 @@ class WorkspaceCopies:
                     spec, setup, expected_container_id=group.inspection.container_id
                 )
             with self._state.lock:
-                group.history.copied_at = copied_at
+                group.history.copied_at, group.history.begun = copied_at, saved
             restored = self._restore(group, request)
             self._own_branch(source.spec, group, chat.resident_slot_id or 0)
         except BaseException as exc:
             self.remove(spec.thread_id, spec.sandbox_id)
             if isinstance(exc, HistoryError):
-                raise SandboxError(f"the copied files could not be put back: {exc}") from exc
+                raise SandboxError(f"the files could not be copied: {exc}") from exc
             raise
         logger.info(
             "workspace_copied: sandbox_id=%s from=%s held=%.2f seconds=%.2f restored=%s",
@@ -245,16 +247,16 @@ class WorkspaceCopies:
         size = printed.stdout.strip()
         if printed.returncode or not size.isdecimal():
             raise SandboxError("Docker did not say how large the sandbox is")
-        if free_scratch_bytes() < int(size):
+        # This process runs in a container, whose own files are on the disk Docker writes to.
+        if free_scratch_bytes(Path("/")) < int(size):
             raise SandboxError("the server has no room for a copy of these files")
 
-    def _save(self, source: _Group, container_id: str) -> bool:
+    def _save(self, source: _Group, container_id: str, *, wanted: bool) -> bool:
         """Save the original's files as they are copied; whether the history now knows them all.
 
-        Not when the last run was to keep no points, or no run has begun since this host started.
+        Only where points are made: one is ``wanted`` for the copy, or this host has made some.
         """
-        most_points = source.history.most_points
-        if not most_points:
+        if not wanted and not source.history.begun:
             return False
         try:
             answer = self._program(
@@ -264,7 +266,9 @@ class WorkspaceCopies:
                 seconds=CAPTURE_S,
                 expected_container_id=container_id,
                 most_bytes=most_bytes(source.spec.disk_limit_mib),
-                most_points=most_points,
+                # None is dropped for this one. The next run's point keeps to the setting again.
+                most_points=MOST_POINTS,
+                copied_at=source.history.copied_at,
             )
         except (HistoryError, SandboxError) as exc:
             logger.warning(

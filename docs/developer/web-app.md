@@ -1541,9 +1541,10 @@ the settled turn before it and carries the prompt
 asks first, in the page's own dialog, and nothing is sent before the owner
 confirms. The new task gets
 [a copy of the files](context-recall.md#files-of-its-own), and this one stays as
-it is. The dialog says whether the files are those of that point, or those of
-now because the run that followed has no `files_saved`. If the answer says
-`now` although the dialog said otherwise, the toast says so.
+it is. The dialog says that the files are those of that point only where a run
+followed and has `files_saved`. Where a run followed without it, a note says that
+they are copied as they are now. If the answer says `now` although the dialog
+said otherwise, the toast says so.
 
 **New chat in this workspace** in the task menu also goes on from the turn on
 screen, but on the same files. Its dialog warns that the two tasks can overwrite

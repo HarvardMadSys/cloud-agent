@@ -65,10 +65,10 @@ the Fork takes about 10; for 30,000 files it is 10 and 17. The copy stays on the
 source's host.
 
 The new chat gets the files as they were before the run that followed the
-forked turn, if a [restore point](operations.md#restore-points) of them is
-kept, and otherwise as they are now. `fork_files` in the answer says which:
-`then` or `now`. Where that run never began, the files of now are those of
-then. Installed packages and caches are always those of now, as in a restore.
+forked turn, if there is one and a
+[restore point](operations.md#restore-points) of them is kept. Otherwise it gets
+them as they are now. `fork_files` in the answer says which: `then` or `now`.
+Installed packages and caches are always those of now, as in a restore.
 A repository that is on the source chat's branch moves to the new chat's.
 
 Other chats' homes, logins, `/tmp`, the browser's profile and running programs

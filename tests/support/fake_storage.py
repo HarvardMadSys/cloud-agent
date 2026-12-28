@@ -1188,10 +1188,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             ),
             key=lambda turn: turn["turn_no"],
         )
-        return {
-            "has_later_turn": bool(later),
-            "files_point": later[0].get("files_point") if later else None,
-        }
+        return {"files_point": later[0].get("files_point") if later else None}
 
     async def claim_session_fork_materialization(
         self,

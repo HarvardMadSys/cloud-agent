@@ -30,6 +30,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_session_state import (
+    FORK_TOKEN,
     SharedMemberManifest,
     SharedSessionState,
     _Group,
@@ -221,7 +222,6 @@ class ForkService:
             source.thread_id,
             chat,
             copy,
-            own_token=self._activity_token(operation_id),
             start_seq=start_seq,
         )
         try:
@@ -241,7 +241,7 @@ class ForkService:
     @staticmethod
     def _activity_token(operation_id: str) -> str:
         """What a group's operation tokens hold while a request of the Fork runs."""
-        return f"fork:{operation_id}"
+        return f"{FORK_TOKEN}{operation_id}"
 
     def _require_source_locked(self, group: _Group, source: _Member, when: str) -> None:
         if not self._state.holds_locked(group, source):

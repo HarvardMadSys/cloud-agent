@@ -57,15 +57,15 @@ export function ForkConfirmDialog({
       ) : (
         <>
           <p>
-            {t(files === 'now' ? 'fork.dialog.ownFilesNow' : 'fork.dialog.ownFiles')}{' '}
+            {t(files === 'then' ? 'fork.dialog.ownFilesThen' : 'fork.dialog.ownFiles')}{' '}
             <About name={t('fork.dialog.aboutName')}>
               <p>{t('fork.dialog.aboutCopied')}</p>
               <p>{t('fork.dialog.aboutLeft')}</p>
             </About>
           </p>
-          {files === 'now' ? (
+          {files === 'unsaved' ? (
             <Callout>
-              <p>{t('fork.dialog.filesNow')}</p>
+              <p>{t('fork.dialog.filesUnsaved')}</p>
             </Callout>
           ) : null}
         </>

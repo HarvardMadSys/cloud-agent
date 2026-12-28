@@ -688,12 +688,14 @@ REAP_STALLED_SESSION_FORKS_GROUP_SQL = f"""
                     WHERE id = $1
                     """
 
-#: The own sandbox of a failed Fork, which its host has removed. The sweep of deleted chats'
-#: sandboxes finishes the row, as for one that never had a container.
+#: The own sandbox of a failed Fork. ``$2``: its host has removed it. Otherwise the host may still
+#: hold a container, which its next report then names. The sweep of deleted chats' sandboxes
+#: finishes the row either way.
 END_SESSION_FORK_OWN_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
-                    SET state = {GroupState.LOST.sql}, container_id = NULL,
-                        idle_deadline = NULL, updated_at = NOW()
+                    SET state = CASE WHEN $2::boolean THEN {GroupState.LOST.sql}
+                                     ELSE {GroupState.PROVISIONING.sql} END,
+                        container_id = NULL, idle_deadline = NULL, updated_at = NOW()
                     WHERE id = $1
                     """
 

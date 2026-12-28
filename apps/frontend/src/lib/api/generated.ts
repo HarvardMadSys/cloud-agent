@@ -903,7 +903,7 @@ export interface ApiSchemas {
     files_saved?: boolean | null;
     finished_at?: string | null;
     fork_anchor_job_id?: string | null;
-    /** A copy of the files as the forked turn left them (``then``), or as they were when the Fork was made (``now``). Null when the chat shares its source's files. */
+    /** A copy of the files as they were saved before the turn after the forked one (``then``), or as they were when the Fork was made (``now``). Null when the chat shares its source's files. */
     fork_files?: 'then' | 'now' | null;
     forked_from_job_id?: string | null;
     github_connected?: boolean;

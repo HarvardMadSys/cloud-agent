@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +21,8 @@ from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_host.workspace_history.guest_files import HistoryError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.supervisor.shared_session_supervisor import NativeSessionForkResult
 
 _SOURCE, _PEER, _CHILD = "athr_source", "athr_peer", "athr_child"
@@ -35,6 +39,8 @@ class _Host:
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.fails: dict[str, Exception] = {}
         self.forks: list[str] = []
+        #: What happens while the first fork copies its session.
+        self.before_first_fork: Callable[[], None] | None = None
         self.transports = StandInTransportFactory()
         self.supervisor = hooked_supervisor(
             self.manager,  # type: ignore[arg-type]
@@ -45,10 +51,14 @@ class _Host:
         copies._program = self._program
         copies._copy = self._copy
         self.supervisor.register_manifest(_spec(), _members())
-        self.supervisor.state.groups["asbx_shared"].history.most_points = 20
+        # A point was made at the end of the last run, as after every run.
+        self.supervisor.state.groups["asbx_shared"].history.begun = True
         self.did.clear()
 
     def _fork_session(self, _spec: Any, _source: Any, operation_id: str, *_rest: Any) -> str:
+        if self.before_first_fork is not None:
+            meanwhile, self.before_first_fork = self.before_first_fork, None
+            meanwhile()
         self.forks.append(operation_id)
         return f"native-of-{operation_id}"
 
@@ -94,7 +104,7 @@ _ONLY_THE_ORIGINAL = {"asbx_shared": [_PEER, _SOURCE]}
 
 @pytest.fixture
 def host(monkeypatch: pytest.MonkeyPatch) -> _Host:
-    monkeypatch.setattr(workspace_copy, "free_scratch_bytes", lambda: 2000)
+    monkeypatch.setattr(workspace_copy, "free_scratch_bytes", lambda _folder: 2000)
     monkeypatch.setattr(workspace_history, "DRAIN_S", 0.2)
     return _Host()
 
@@ -155,13 +165,80 @@ def test_without_a_point_the_files_stay_as_they_are(host: _Host) -> None:
 
 
 def test_a_host_without_a_history_copies_without_saving(host: _Host) -> None:
-    host.supervisor.state.groups["asbx_shared"].history.most_points = 0
+    host.supervisor.state.groups["asbx_shared"].history.begun = False
 
     result = host.fork()
 
     assert result.copy is not None
     assert host.requests == []
     assert host.supervisor.state.groups[_OWN].history.copied_at is None
+
+
+def test_a_restarted_host_saves_the_files_for_a_point_that_is_asked_for(host: _Host) -> None:
+    """It has made no point itself yet, but the one asked for says that the sandbox has some."""
+    host.supervisor.state.groups["asbx_shared"].history.begun = False
+
+    host.fork(point=_POINT)
+
+    assert [command for command, _request in host.requests] == ["capture", "restore"]
+    assert host.requests[1][1]["copied_at"] is not None
+
+
+def test_the_files_are_known_to_the_copy_after_the_run_before_was_saved(host: _Host) -> None:
+    """The end of a run uses up the points that the run asked for."""
+    group = host.supervisor.state.groups["asbx_shared"]
+    group.history.begun, group.history.most_points = False, 20
+    group.inspection = replace(group.inspection, running=True)
+    saved = threading.Event()
+
+    def capture(*_args: Any, **_request: Any) -> dict[str, Any]:
+        saved.set()
+        return {"point": _POINT, "files": 1, "read": 1, "bytes": 1}
+
+    host.supervisor._history._program = capture
+    host.supervisor._history.after_run(_SOURCE)
+    assert saved.wait(5)
+
+    host.fork()
+
+    assert [command for command, _request in host.requests] == ["capture"]
+    assert host.supervisor.state.groups[_OWN].history.copied_at is not None
+
+
+def test_a_fork_on_the_same_files_waits_for_the_copy_and_does_not_stop_it(host: _Host) -> None:
+    group = host.supervisor.state.groups["asbx_shared"]
+    waits: list[threading.Thread] = []
+    made: list[str] = []
+
+    def side_chat() -> None:
+        peer = group.members[_PEER]
+        result = host.supervisor.fork_native(
+            _PEER,
+            operation_id="side",
+            source_native_session_id=str(peer.native_session_id),
+            source_native_turn_no=1,
+            target_thread_id="athr_side",
+            target_slot_id=3,
+            source_launch=_launch(_PEER, native_session_id=peer.native_session_id, slot=1),
+            target_launch=_launch("athr_side", native_session_id=None, slot=3),
+        )
+        made.append(result.target_thread_id)
+
+    def meanwhile() -> None:
+        waits.append(threading.Thread(target=side_chat))
+        waits[0].start()
+        with host.supervisor.state.lock:
+            host.supervisor.state.wait_while_locked(
+                lambda: None if len(group.operation_tokens) == 2 else "no side chat yet",
+                deadline=time.monotonic() + 5,
+            )
+
+    host.before_first_fork = meanwhile
+    host.fork()
+    waits[0].join(10)
+
+    assert made == ["athr_side"]
+    assert host.groups == {"asbx_shared": ["athr_peer", "athr_side", "athr_source"], _OWN: [_CHILD]}
 
 
 def test_a_point_that_is_gone_leaves_the_files_as_they_are_now(host: _Host) -> None:

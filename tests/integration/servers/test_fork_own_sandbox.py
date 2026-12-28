@@ -57,7 +57,7 @@ async def host(api: Api, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_Host
     copies = host.supervisor._forks._copies
     monkeypatch.setattr(copies, "_program", lambda *_args, **_request: {"point": _POINT})
     monkeypatch.setattr(copies, "_copy", lambda *_args, **_request: None)
-    monkeypatch.setattr(workspace_copy, "free_scratch_bytes", lambda: 10**12)
+    monkeypatch.setattr(workspace_copy, "free_scratch_bytes", lambda _folder: 10**12)
     async with httpx.AsyncClient(transport=host) as http:
         monkeypatch.setattr(
             sandbox_manager_routing,
@@ -119,7 +119,7 @@ async def test_the_new_chat_is_the_one_chat_of_a_sandbox_like_its_sources(
     rows = await _sandboxes(api)
     own, original = rows[child], rows[source]
     assert forked["sandbox_id"] == own["id"] != original["id"]
-    assert forked["fork_files"] == "then", "no run came after the forked one"
+    assert forked["fork_files"] == "now", "no run came after the forked one"
     assert own["container_id"] == f"container-{own['id']}"
     assert (own["state"], own["start_seq"], own["generation"]) == ("running", 1, 1)
     for column in (
@@ -424,17 +424,64 @@ async def test_an_earlier_turn_brings_the_files_saved_before_the_next(
     monkeypatch.setattr(
         host.supervisor._forks._copies,
         "_program",
-        lambda _manager, _spec, command, **request: asked.append((command, request.get("point"))),
+        lambda _manager, _spec, command, **request: (
+            asked.append((command, request.get("point"))) or {"point": _POINT}
+        ),
     )
 
     earlier = await _forked(api, job)
     latest = await _forked(api, later, "two")
 
-    assert asked == [("restore", _POINT)]
-    assert (earlier["fork_files"], latest["fork_files"]) == ("then", "then")
+    assert asked == [("capture", None), ("restore", _POINT), ("capture", None)]
+    assert (earlier["fork_files"], latest["fork_files"]) == ("then", "now")
 
     await api.pool.execute("UPDATE agent_jobs SET files_point = NULL")
     assert (await _forked(api, job, "three"))["fork_files"] == "now"
+
+
+async def test_a_turn_that_was_over_before_it_began_hides_no_point(
+    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = await _chat(api)
+    dropped = (await api.send(job["thread_id"], "never mind")).json()["job"]
+    await api.pool.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", dropped["id"])
+    later = (await api.send(job["thread_id"], "carry on")).json()["job"]
+    await api.run(later)
+    await api.pool.execute(
+        "UPDATE agent_jobs SET files_point = $2 WHERE id = $1", later["id"], _POINT
+    )
+    monkeypatch.setattr(
+        host.supervisor._forks._copies, "_program", lambda *_a, **_r: {"point": _POINT}
+    )
+
+    assert (await _forked(api, job))["fork_files"] == "then"
+
+
+async def test_a_host_that_is_emptied_makes_no_new_sandbox(api: Api, host: _Host) -> None:
+    job = await _chat(api)
+    await api.pool.execute("UPDATE agent_runner_hosts SET status = 'draining'")
+
+    assert (await _refused(api, job, "one"))["type"] == "native_fork_unavailable"
+    assert len(await _sandboxes(api)) == 1
+
+
+async def test_a_sandbox_that_was_reported_and_then_removed_is_cleaned_up(
+    api: Api, host: _Host
+) -> None:
+    job = await _chat(api)
+    host.lose, host.refuses_to_end = "answer", "timeout"
+    assert await _refused(api, job, "one") == _GIVEN_UP
+    child = next(chat for chat in await _sandboxes(api) if chat != job["thread_id"])
+    await api.pool.execute(
+        "UPDATE agent_sandboxes SET container_id = 'container-gone' WHERE origin_thread_id = $1",
+        child,
+    )
+    await _minutes_pass(api, 20)
+
+    await api.store.session_fork.reap_stalled_session_forks()
+    await _sweep(api)
+
+    assert (await _sandboxes(api))[child]["deletion_state"] == "pending"
 
 
 async def test_forks_given_up_are_ended_with_their_sandboxes(api: Api, host: _Host) -> None:

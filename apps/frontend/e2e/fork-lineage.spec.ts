@@ -34,7 +34,9 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
   await page.getByRole('menuitem', { name: 'Fork', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Fork this task?' });
-  await expect(dialog).toContainText('its own copy of the files, as they were at that point');
+  await expect(dialog).toContainText(
+    'It gets its own copy of the files. This task stays as it is.',
+  );
   const confirm = dialog.getByRole('button', { name: 'Fork', exact: true });
   await expect(confirm).toBeFocused();
   await confirm.click();

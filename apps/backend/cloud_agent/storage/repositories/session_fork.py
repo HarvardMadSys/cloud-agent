@@ -127,6 +127,19 @@ _STALL_S = 900.0
 #: Stalled Forks one pass of the reaper takes, all in one transaction.
 _STALLED_BATCH = 50
 
+#: The files as turn ``$2`` of chat ``$1`` left them: the point of the turn after it, among those
+#: there were at ``$3``. A turn that was over before it began changed no file. A copied turn has no
+#: attempt of its own, and began in the chat it was copied from.
+_FILES_AFTER_SQL = """
+    SELECT j.files_point FROM agent_jobs j
+    WHERE j.thread_id = $1 AND j.turn_no > $2 AND j.created_at < $3
+      AND (
+          j.fork_source_job_id IS NOT NULL
+          OR EXISTS (SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id)
+      )
+    ORDER BY j.turn_no LIMIT 1
+"""
+
 #: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
 #: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
 _STALLED_PREPARING_SQL = """(end_due_at <= NOW()
@@ -1124,10 +1137,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", target
             )
             await lock_memberships(conn, [source, target])
-            own_sandbox_id = await _own_sandbox(conn, failed)
-            await self._undo_failed_fork(conn, failed)
-            if own_sandbox_id is not None:
-                await conn.execute(END_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id)
+            await self._undo_failed_fork(conn, failed, removed=True)
         return True
 
     @override
@@ -1174,9 +1184,12 @@ class PostgresSessionForkRepository(SessionForkRepository):
         return [dict(row) for row in rows]
 
     @staticmethod
-    async def _undo_failed_fork(conn: Any, operation: Any) -> list[dict[str, Any]]:
+    async def _undo_failed_fork(
+        conn: Any, operation: Any, *, removed: bool
+    ) -> list[dict[str, Any]]:
         """Free the source chat of a Fork just failed, and delete the hidden child.
 
+        ``removed`` says that the host confirmed that nothing is left of the child's own sandbox.
         Returns the residencies this took back: a process may still hold one.
         """
         operation_id, error = operation["id"], operation["last_error"]
@@ -1187,6 +1200,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
             error,
         )
         await _release_groups(conn, operation)
+        own_sandbox_id = await _own_sandbox(conn, operation)
+        if own_sandbox_id is not None:
+            await conn.execute(END_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, removed)
         host = await conn.fetchval(
             "SELECT host FROM agent_sandboxes WHERE id = $1", operation["sandbox_id"]
         )
@@ -1288,7 +1304,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     continue
                 item = dict(changed)
                 item["recovery_action"] = "cleanup"
-                item["cleanup_residencies"] = await self._undo_failed_fork(conn, changed)
+                item["cleanup_residencies"] = await self._undo_failed_fork(
+                    conn, changed, removed=False
+                )
                 actions.append(item)
         return actions
 
@@ -1331,15 +1349,10 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
                 operation["source_thread_id"],
             )
-            # The files as the anchor left them: the point of the run after it, whose files are
-            # those the sandbox has now if there is no such run.
-            later = await conn.fetchrow(
-                "SELECT files_point FROM agent_jobs WHERE thread_id = $1 AND turn_no > $2 "
-                "AND state <> 'queued' AND created_at < $3 ORDER BY turn_no LIMIT 1",
+            result["files_point"] = await conn.fetchval(
+                _FILES_AFTER_SQL,
                 operation["source_thread_id"],
                 source["turn_no"],
                 operation["created_at"],
             )
-            result["has_later_turn"] = later is not None
-            result["files_point"] = None if later is None else later["files_point"]
         return result
