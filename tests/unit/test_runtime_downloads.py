@@ -282,6 +282,9 @@ class _Reader:
         self.argv = argv
         self.stdout = SimpleNamespace(close=lambda: None)
 
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
     def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
         return None, b""
 
