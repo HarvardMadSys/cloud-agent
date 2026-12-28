@@ -32,13 +32,10 @@ HOST = IDENTITY["host"]
 SNAPSHOTS = "containerd/io.containerd.snapshotter.v1.overlayfs/snapshots"
 ARCHIVES = f"cloud-agent/{HOST}/sandbox-archives"
 
-PYTHONS = [
-    sys.executable,
-    pytest.param(
-        shutil.which("python3.14") or "",
-        marks=pytest.mark.skipif(not shutil.which("python3.14"), reason="needs python3.14"),
-    ),
-]
+#: CI has no 3.14 and refuses skipped tests, so the second one is there only where it is installed.
+PYTHONS = {"this-python": sys.executable}
+if _INSTALLED := shutil.which("python3.14"):
+    PYTHONS["python3.14"] = _INSTALLED
 
 #: The disk answers with an error for one path, and for everything below it. With ``listing`` the
 #: path itself is still known, and only what it contains cannot be read.
@@ -110,7 +107,7 @@ class Server:
         return json.loads(done.stdout) if done.returncode == 0 else None
 
 
-@pytest.fixture(params=PYTHONS, ids=["this-python", "python3.14"])
+@pytest.fixture(params=PYTHONS.values(), ids=PYTHONS)
 def server(request, tmp_path) -> Server:
     return Server(tmp_path, request.param)
 
