@@ -357,6 +357,8 @@ def _full_claim() -> WorkerClaimResponse:
         kept_login=KeptLogin(runtime="codex", state="none"),
         native_memory_import=True,
         waits_for_sign_in=True,
+        unserved_attempts=1,
+        unserved_seconds=45.0,
     )
 
 
