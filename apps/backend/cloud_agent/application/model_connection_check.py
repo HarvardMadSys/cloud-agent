@@ -328,11 +328,16 @@ class _WaitBudget:
     seconds: float = _RATE_LIMIT_WAIT_BUDGET_S
     limit: asyncio.Timeout | None = None
 
-    def queued(self, seconds: float) -> None:
-        """Waiting for the save's other requests is no time the provider took."""
-        when = self.limit.when() if self.limit is not None else None
-        if self.limit is not None and when is not None:
-            self.limit.reschedule(when + seconds)
+    def queue(self) -> Callable[[], None]:
+        """Stop the check's time while it waits for the save's other requests; call to go on."""
+        limit = self.limit
+        when = limit.when() if limit is not None else None
+        if limit is None or when is None:
+            return lambda: None
+        clock = asyncio.get_running_loop().time
+        left = when - clock()
+        limit.reschedule(None)
+        return lambda: limit.reschedule(clock() + left)
 
 
 async def _pause(seconds: float) -> None:
@@ -737,9 +742,9 @@ async def _stream_retrying(
     """``_stream``, asked again after a rate limit the check can still wait out."""
     attempt = 0
     while True:
-        began = _now()
+        go_on = budget.queue()
         async with pace.place():
-            budget.queued(_now() - began)
+            go_on()
             try:
                 return await _stream(client, url, api_key, body, dialect, accepted=pace.accepted)
             except CheckStop as stop:
@@ -1000,19 +1005,21 @@ async def verify_models(
     models: list[str],
     report: ReportProgress | None = None,
     found: FoundModel | None = None,
+    repeat_by_s: float | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``verify_model`` for each of ``models``, all sharing one ``_Pace``.
 
     A check that ends rate limited is asked again before that stands, starting with one request
     at a time: at the time the provider named, or else at once if it took any request. A save that
     went faster than ``VERIFY_CONCURRENCY`` may also have used up what the provider allows in a
-    minute, so it asks once more after that minute. All of it within ``_REPEAT_BY_S``.
+    minute, so it asks once more after that minute. All of it within ``repeat_by_s``, by default
+    ``_REPEAT_BY_S``.
 
     ``report`` is given every model's state at the start and at each change, never what a
     check found. A model with a check to repeat is not ``checked`` yet, so none goes back.
     ``found`` is given what a model's checks found as they end, and again after a repeat.
     """
-    repeat_by = _now() + _REPEAT_BY_S
+    repeat_by = _now() + (_REPEAT_BY_S if repeat_by_s is None else repeat_by_s)
     pace = _Pace(until=repeat_by)
     states: dict[str, CheckState] = dict.fromkeys(models, "waiting")
 

@@ -17,7 +17,11 @@ import httpx
 import pytest
 from tests.support.virtual_clock import VirtualClockLoop
 
-from cloud_agent.application import model_connection_check as checks
+from cloud_agent.application import (
+    model_connection_check as checks,
+    model_connection_save as saving,
+)
+from cloud_agent.application.model_connection_efforts import EffortRead
 from cloud_agent.application.model_connection_save import SAVE_TIMEOUT_S
 
 if TYPE_CHECKING:
@@ -309,10 +313,78 @@ def test_a_key_that_works_only_after_some_seconds_does_not_slow_the_whole_save(v
     assert saved.seconds < 25
 
 
-def test_waiting_behind_other_requests_is_no_time_the_provider_took(verify):
-    """The last of the first four models waits longer than a whole check may take."""
-    provider = _Provider(places=1, seconds=7.0)
-    saved = verify(provider, 4)
+@pytest.mark.parametrize(("seconds", "count"), [(7.0, 4), (30.0, 6)])
+def test_waiting_behind_other_requests_is_no_time_the_provider_took(verify, seconds, count):
+    """The last of the models waits longer than a whole check may take."""
+    provider = _Provider(places=1, seconds=seconds)
+    saved = verify(provider, count)
     # ``verify`` refuses any outcome but "supported" and "rate_limited".
     assert saved.seconds > checks._CHECK_TIMEOUT_S
-    assert saved.limited == []
+    assert (saved.limited == []) == (count * _REQUESTS * seconds < checks._REPEAT_BY_S)
+
+
+@pytest.fixture
+def recheck(monkeypatch) -> Callable[[_Provider], tuple[dict[str, Any], float]]:
+    """Verify one model as a plain request does; what it found, and the seconds it took."""
+
+    async def resolve(_host: str, _port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    async def efforts(**_kwargs: Any) -> EffortRead:
+        return EffortRead(facts={"m0": {}})
+
+    def run(provider: _Provider) -> tuple[dict[str, Any], float]:
+        monkeypatch.setattr(checks, "_system_resolve", resolve)
+        monkeypatch.setattr(saving, "read_effort_facts", efforts)
+        monkeypatch.setattr(
+            checks, "pinned_transport", lambda **_: httpx.MockTransport(provider.answer)
+        )
+
+        async def ask() -> tuple[dict[str, Any], float]:
+            facts: dict[str, Any] = {}
+            try:
+                results, _ = await saving._verify_and_read(
+                    base_url=_BASE, api_key="k", models=["m0"]
+                )
+                facts = results["m0"]["protocols"]
+            except saving.VerificationTimedOut:
+                facts = {"timed_out": True}
+            return facts, _now()
+
+        with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
+            return runner.run(ask())
+
+    return run
+
+
+@pytest.mark.parametrize("wait", ["10", "30", "44", "60"])
+def test_a_plain_request_is_answered_before_a_proxy_gives_up_on_it(recheck, wait):
+    """The provider serves the first request and then refuses, naming the same wait each time."""
+    provider = _Provider()
+    provider.refuses = lambda _model: (
+        httpx.Response(429, headers={"retry-after": wait}, json=_LIMITED)
+        if provider.served
+        else None
+    )
+    facts, seconds = recheck(provider)
+    assert {api["category"] for api in facts.values()} == {"rate_limited"}
+    assert seconds <= saving.SILENT_TIMEOUT_S < 90
+
+
+def test_a_plain_request_still_waits_for_a_short_limit(recheck):
+    provider = _Provider(
+        refuses=lambda _model: (
+            httpx.Response(429, headers={"retry-after": "20"}, json=_LIMITED)
+            if _now() < 20
+            else None
+        )
+    )
+    facts, seconds = recheck(provider)
+    assert {api["category"] for api in facts.values()} == {"supported"}
+    assert seconds < 35
+
+
+def test_a_plain_request_to_a_slow_provider_ends_in_time(recheck):
+    facts, seconds = recheck(_Provider(seconds=50.0))
+    assert facts == {"timed_out": True}
+    assert seconds == pytest.approx(saving.SILENT_TIMEOUT_S, abs=1)
