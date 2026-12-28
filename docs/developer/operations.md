@@ -813,7 +813,7 @@ refused repository closes the whole workspace of a chat there.
 GitHub refuses a repository of the chat, also when the chat has only one, input
 is refused, the stream ends and the chat's terminals are closed. While GitHub
 does not answer, an open terminal goes on for 15 minutes after the last check
-that passed. When the owner has to reconnect GitHub, input is refused but the
+that passed, also when the page connects to it again. When the owner has to reconnect GitHub, input is refused but the
 terminals are kept until their usual time limits.
 
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,

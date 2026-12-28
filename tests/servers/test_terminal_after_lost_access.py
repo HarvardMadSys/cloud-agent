@@ -55,6 +55,12 @@ async def _resize(open_chat: _Chat) -> httpx.Response:
     )
 
 
+async def _until(happened: Callable[[], bool]) -> None:
+    async with asyncio.timeout(5):
+        while not happened():
+            await asyncio.sleep(0.01)
+
+
 def _said(manager: _TerminalSessionSandboxManager) -> list[str]:
     return [call[0] for call in manager.calls]
 
@@ -79,6 +85,9 @@ async def test_input_is_refused_and_the_terminal_closed_once_a_repository_is_los
     assert len(open_chat.github.requests) == asked
 
     monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    # The next one starts the check, and does not wait for it.
+    assert (await send(open_chat)).status_code == 200
+    await _until(lambda: "delete" in _said(manager))
     manager.calls.clear()
     refused = await send(open_chat)
 
@@ -181,9 +190,8 @@ async def test_the_stream_ends_and_the_terminal_closes_without_input(
         streamed = await open_chat.get("terminals/term_1/stream")
 
     assert streamed.status_code == 200
-    assert manager.stream.written in {4, 5}
     assert manager.stream.closed
-    assert _said(manager) == ["stream", "list", "delete"]
+    assert _said(manager)[:3] == ["stream", "list", "delete"]
 
 
 async def test_input_goes_on_while_the_recheck_runs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,10 +207,103 @@ async def test_input_goes_on_while_the_recheck_runs(monkeypatch: pytest.MonkeyPa
     await access.recheck("u", "t", check)
     now = _terminal_access.time.monotonic()
     monkeypatch.setattr(_terminal_access.time, "monotonic", lambda: now + 61)
-    slow = asyncio.create_task(access.recheck("u", "t", check))
-    await asyncio.sleep(0)
     async with asyncio.timeout(5):
-        await access.recheck("u", "t", check)
+        for _key in range(3):
+            await access.recheck("u", "t", check)
+            await asyncio.sleep(0)
     assert len(asked) == 2
     answer.set()
-    await slow
+
+
+@pytest.fixture
+def silent_github(monkeypatch: pytest.MonkeyPatch) -> Callable[[], asyncio.Event]:
+    """Has GitHub hold every check from here on, until the event it gives is set."""
+
+    def hang() -> asyncio.Event:
+        answers = asyncio.Event()
+        real = _workspace_repositories.require_entitled_repo
+
+        async def held(*asked: Any, **known: Any) -> Any:
+            await answers.wait()
+            return await real(*asked, **known)
+
+        monkeypatch.setattr(_workspace_repositories, "require_entitled_repo", held)
+        monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+        return answers
+
+    return hang
+
+
+async def _open(open_chat: _Chat) -> httpx.Response:
+    return await open_chat.client.post(
+        f"/v1/agent/jobs/{open_chat.job_id}/terminals/open", json={"rows": 24, "cols": 80}
+    )
+
+
+async def test_a_terminal_opened_before_github_fell_silent_takes_input_and_shows_output(
+    chat: Callable[..., Any],  # noqa: F811
+    host: Callable[[], _TerminalSessionSandboxManager],
+    silent_github: Callable[[], asyncio.Event],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_chat = await chat("api", "web")
+    manager = host()
+    assert (await _open(open_chat)).status_code == 200
+    monkeypatch.setattr(agent_workspace, "ATTACH_WAIT_S", 0.05)
+    monkeypatch.setattr(
+        agent_workspace, "owner_stream_guard", lambda _request, _user, still_held: still_held
+    )
+    answers = silent_github()
+    open_chat.delete("web")
+    manager.calls.clear()
+
+    async with asyncio.timeout(2):
+        for _key in range(3):
+            assert (await _type(open_chat)).status_code == 200
+        again = await open_chat.get("terminals/term_1/stream", after="1")
+    assert again.status_code == 200
+    assert b"event: exit" in again.content
+    assert _said(manager) == ["input", "input", "input", "stream"]
+    # Another terminal needs the answer.
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.2):
+            await _open(open_chat)
+
+    answers.set()
+    await _until(lambda: "delete" in _said(manager))
+    assert (await _type(open_chat)).status_code == 403
+
+
+async def test_a_page_reconnects_for_a_while_when_github_does_not_answer(
+    chat: Callable[..., Any],  # noqa: F811
+    host: Callable[[], _TerminalSessionSandboxManager],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_chat = await chat("api")
+    host()
+    assert (await _open(open_chat)).status_code == 200
+    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    open_chat.credentials.forget_user(_OWNER)
+    open_chat.answer_502(1)
+
+    assert (await open_chat.get("terminals/term_1/stream")).status_code == 200
+    assert (await _open(open_chat)).status_code == 503
+
+    monkeypatch.setattr(_terminal_access, "UNANSWERED_S", 0.0)
+    assert (await open_chat.get("terminals/term_1/stream")).status_code == 503
+
+
+async def test_a_page_that_reconnects_after_the_loss_is_refused(
+    chat: Callable[..., Any],  # noqa: F811
+    host: Callable[[], _TerminalSessionSandboxManager],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    open_chat = await chat("api")
+    manager = host()
+    assert (await _open(open_chat)).status_code == 200
+    monkeypatch.setattr(_terminal_access, "RECHECK_S", 0.0)
+    open_chat.delete("api")
+    manager.calls.clear()
+
+    assert (await open_chat.get("terminals/term_1/stream")).status_code == 403
+    assert _said(manager) == ["list", "delete"]

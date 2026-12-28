@@ -13,6 +13,7 @@ import binascii
 import contextlib
 import json
 import re
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 from urllib.parse import quote
 
@@ -39,6 +40,7 @@ from cloud_agent.api._owner_auth import (
 )
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
 from cloud_agent.api._terminal_access import (
+    ATTACH_WAIT_S,
     TerminalAccess,
     require_terminal_repositories,
     terminal_access,
@@ -185,12 +187,15 @@ async def _terminal_owner_workspace(
     require_ready: bool = False,
     recheck_entitlement: bool = True,
     recheck_team_access: bool = True,
+    access: TerminalAccess | None = None,
+    reconnects: bool = False,
 ) -> tuple[JobRow, Any]:
     """Authorize one terminal operation and return its private sandbox manager.
 
-    Creating or attaching rechecks repository entitlement. Once attached, the stream and the input
-    recheck it about once a minute (:class:`TerminalAccess`), so that input does not enumerate
-    GitHub installations per keystroke. Delete skips it so a revoked owner can always clean up. On a
+    Creating or attaching rechecks repository entitlement, which ``access`` records. Once attached,
+    the stream and the input recheck it about once a minute (:class:`TerminalAccess`), so that input
+    does not enumerate GitHub installations per keystroke. A page that ``reconnects`` to a terminal
+    goes on as its input does while GitHub does not answer. Delete skips it so a revoked owner can always clean up. On a
     team's environment the shell holds the team's values, so every operation but the kill also
     rechecks the membership that bound them (``recheck_team_access``).
 
@@ -216,12 +221,21 @@ async def _terminal_owner_workspace(
         if not ready:
             raise _workspace_not_ready()
     if recheck_entitlement:
-        await require_every_repository(
+        owner = (str(user["user_id"]), _workspace_id(job))
+        again = reconnects and access is not None and access.knows(*owner)
+        check = partial(
+            require_terminal_repositories if again else require_every_repository,
             job=job,
             user=user,
             store=job_store,
             app_credentials=app_credentials,
         )
+        if access is not None and again:
+            await access.recheck(*owner, check, wait_s=ATTACH_WAIT_S)
+        else:
+            await check()
+            if access is not None:
+                access.confirm(*owner)
     sandbox_manager = await _registered_sandbox_manager(job_store, job)
     if sandbox_manager is None:
         raise typed_error(
@@ -811,6 +825,7 @@ async def create_agent_job_terminal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    access: TerminalAccess = Depends(terminal_access),
 ) -> Response:
     """Open an interactive PTY in the agent's workspace, or its CLI's own login (``sign_in``)."""
     job, sandbox_manager = await _terminal_owner_workspace(
@@ -819,6 +834,7 @@ async def create_agent_job_terminal(
         store=store,
         app_credentials=app_credentials,
         require_ready=True,
+        access=access,
     )
     answer, _interaction = await _create_terminal(
         request=request,
@@ -874,6 +890,7 @@ async def list_agent_job_terminals(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    access: TerminalAccess = Depends(terminal_access),
 ) -> Response:
     """List interactive terminals, including exited sessions kept for replay."""
     job, sandbox_manager = await _terminal_owner_workspace(
@@ -882,6 +899,7 @@ async def list_agent_job_terminals(
         store=store,
         app_credentials=app_credentials,
         require_ready=True,
+        access=access,
     )
     scope = root_scope(job, TERMINAL_OPEN)
     with measured_operation(scope, continuing=continuation(request.headers)) as measure:
@@ -1071,6 +1089,7 @@ async def stream_agent_job_terminal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    access: TerminalAccess = Depends(terminal_access),
 ) -> StreamingResponse:
     """Relay a resumable private PTY stream without exposing its sandbox manager token.
 
@@ -1082,6 +1101,8 @@ async def stream_agent_job_terminal(
         user=user,
         store=store,
         app_credentials=app_credentials,
+        access=access,
+        reconnects=True,
     )
     upstream, headers = await _attach_terminal_stream(
         request=request,
@@ -1131,6 +1152,7 @@ async def open_agent_job_terminal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    access: TerminalAccess = Depends(terminal_access),
 ) -> StreamingResponse:
     """Open an interactive PTY and its output stream in one round trip.
 
@@ -1145,6 +1167,7 @@ async def open_agent_job_terminal(
         store=store,
         app_credentials=app_credentials,
         require_ready=True,
+        access=access,
     )
     session, interaction = await _create_terminal(
         request=request,

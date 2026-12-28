@@ -240,7 +240,9 @@ def test_a_renamed_folder_stays_closed(workspace: Path, retained: Any, move: Any
     assert _read(retained, "", _NAMED)["kind"] == "directory"
 
 
-def test_images_of_a_renamed_folder_are_not_listed(workspace: Path, retained: Any) -> None:
+def test_images_of_a_renamed_folder_are_not_listed_and_others_are(
+    workspace: Path, retained: Any
+) -> None:
     artifacts = workspace / ".cloud-agent-artifacts"
     _image(artifacts)
     (workspace / "web").rename(artifacts / "web2")
@@ -248,7 +250,8 @@ def test_images_of_a_renamed_folder_are_not_listed(workspace: Path, retained: An
 
     images = retained_workspace.list_retained_images(retained, since=0, closed=_NAMED)
 
-    assert images["images"] == []
+    assert [image["path"] for image in images["images"]] == [".cloud-agent-artifacts/shot.png"]
+    assert _read(retained, ".cloud-agent-artifacts/shot.png", _NAMED)["kind"] == "file"
 
 
 def test_a_new_folder_is_open_while_the_closed_one_is_in_its_place(

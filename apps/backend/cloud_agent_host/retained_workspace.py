@@ -101,6 +101,9 @@ def remotes(git):
             found[name] = "/".join(parts[-2:]).removesuffix(".git")
     return found
 
+# The browser's own folder, which holds no repository, counts as an open one.
+SCREENSHOTS = "+"
+
 def which_of_ours(git):
     # Which of the chat's repositories it is, by its origin first.
     found = remotes(git)
@@ -117,6 +120,8 @@ def repository(folder):
     git = git_folders(folder)
     if not git and os.path.isfile(folder + "/HEAD") and os.path.isdir(folder + "/objects"):
         git = [os.fsencode(folder)]
+    if not git and folder == os.path.join(root_path, ".cloud-agent-artifacts"):
+        return SCREENSHOTS
     return which_of_ours(git[-1]) if git else repository(os.path.dirname(folder))
 
 def elsewhere(name, repo):
@@ -126,7 +131,7 @@ def elsewhere(name, repo):
 def identities(root_path, names):
     global chat, missing
     # Whether each repository of the chat is closed.
-    chat, missing = {}, False
+    chat, missing = {SCREENSHOTS: False}, False
     folders = []
     for entry in names:
         name, _, repo = entry.partition("=")
