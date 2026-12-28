@@ -25,6 +25,9 @@ PROJECT_TRUST_SINCE = (0, 79, 0)
 #: 20,000. With a window not far above both it would compact after every run, so
 #: a smaller one is left to pi's own default and its recovery from a full context.
 MIN_CONTEXT_WINDOW = 40_000
+#: Asks again for a shorter answer when the provider refuses the length of one. An older image
+#: does not hold it.
+PROVIDER_REFUSALS = "/usr/local/libexec/provider-refusals.ts"
 
 
 def plugin_args() -> list[str]:
@@ -145,7 +148,8 @@ def main() -> None:
     # pi accepts explicit package directories under --no-extensions (0.73.1,
     # 1.2.0).
     given = sys.argv[1:]
-    os.execvp("pi", ["pi", *plugin_args(), *trust_args(), *given, *session_args(given)])
+    limit = ["-e", PROVIDER_REFUSALS] if os.path.exists(PROVIDER_REFUSALS) else []
+    os.execvp("pi", ["pi", *limit, *plugin_args(), *trust_args(), *given, *session_args(given)])
 
 
 if __name__ == "__main__":

@@ -133,7 +133,7 @@ def test_the_owners_plugins_stay_listed_with_and_without_ours(
 
 def test_the_host_and_the_image_put_the_plugin_where_the_wrapper_looks() -> None:
     source = (_ROOT / "deploy/sandbox/opencode-freeinference").read_text()
-    [helper] = [h for h in mcp_helpers._helpers("opencode") if h.target.endswith(".ts")]
+    [helper] = [h for h in mcp_helpers._helpers("opencode") if h.target.endswith("pieces.ts")]
     assert f'SUMMARY_PIECES = Path("{helper.target}")' in source
     assert helper.mode == 0o444
     dockerfile = (_ROOT / "deploy/sandbox/Dockerfile.agent-sandbox").read_text()
