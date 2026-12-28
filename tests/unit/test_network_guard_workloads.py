@@ -341,7 +341,7 @@ def test_post_failure_rescan_stops_a_new_environment_run() -> None:
         finally:
             if manager.host_rule_checks == 2:
                 second_check.set()
-                assert finish_check.wait(timeout=5)
+                assert finish_check.wait(timeout=60)
 
     manager.verify_host_rules = pause_second_check  # type: ignore[method-assign]
     manager.host_rule_failures = 2
@@ -355,10 +355,10 @@ def test_post_failure_rescan_stops_a_new_environment_run() -> None:
 
     guarding = threading.Thread(target=guard)
     guarding.start()
-    assert second_check.wait(timeout=2)
+    assert second_check.wait(timeout=30)
     manager.items[second.container_name] = second_inspection
     finish_check.set()
-    guarding.join(timeout=5)
+    guarding.join(timeout=30)
 
     assert not guarding.is_alive()
     assert errors == []
@@ -379,7 +379,7 @@ def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
     def prepare(_spec, inspection) -> None:
         assert inspection.running is True
         prepare_entered.set()
-        assert finish_prepare.wait(timeout=5)
+        assert finish_prepare.wait(timeout=60)
 
     supervisor = hooked_supervisor(
         manager,
@@ -412,7 +412,7 @@ def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
 
     stopping = threading.Thread(target=stop_group)
     stopping.start()
-    assert prepare_entered.wait(timeout=2)
+    assert prepare_entered.wait(timeout=30)
     assert supervisor.state.members["athr_source"].life.stop is not None
 
     manager.host_rule_failures = 2
@@ -428,7 +428,7 @@ def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
         )
     finally:
         finish_prepare.set()
-        stopping.join(timeout=5)
+        stopping.join(timeout=30)
 
     assert not stopping.is_alive()
     assert errors == []

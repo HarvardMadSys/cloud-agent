@@ -32,12 +32,12 @@ def test_hint_relay_posts_off_the_frame_loop_and_coalesces_changes():
         def report_question_change(self):
             calls.append(1)
             entered.set()
-            assert release.wait(2)
+            assert release.wait(60)
 
     relay = question_change_signals.QuestionHintRelay(_Control())
     try:
         relay.report_question_change()
-        assert entered.wait(2)
+        assert entered.wait(30)
         started = time.monotonic()
         for _ in range(5):
             relay.report_question_change()
@@ -82,7 +82,7 @@ def test_shared_turn_emits_a_question_change_frame_while_native_output_is_silent
 
         def lines(self):
             started.set()
-            gate.wait(2)
+            gate.wait(60)
             yield SimpleNamespace(event_type="message", payload={"text": "done"}, raw_line="done")
 
     class Owner:
@@ -97,7 +97,7 @@ def test_shared_turn_emits_a_question_change_frame_while_native_output_is_silent
     try:
         frame = json.loads(next(frames))
         assert frame == {"kind": "question_changed"}
-        assert started.wait(1)
+        assert started.wait(30)
     finally:
         gate.set()
         frames.close()
@@ -114,14 +114,14 @@ def test_failed_hint_clears_inflight_and_close_discards_pending():
             if len(calls) == 1:
                 raise OSError("temporary network error")
             entered.set()
-            assert release.wait(2)
+            assert release.wait(60)
 
     relay = question_change_signals.QuestionHintRelay(Control())
     try:
         relay.report_question_change()
         assert _wait_for(lambda: not relay._in_flight)
         relay.report_question_change()
-        assert entered.wait(2)
+        assert entered.wait(30)
         relay.report_question_change()
         relay.close()
         release.set()

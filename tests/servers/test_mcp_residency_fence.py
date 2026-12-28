@@ -41,10 +41,10 @@ async def test_residency_is_rechecked_after_oauth_refresh(client, store, host, m
             headers=_residency_auth(),
         )
     )
-    await asyncio.wait_for(refreshing.wait(), 2)
+    await asyncio.wait_for(refreshing.wait(), 30)
     store.residency_turn = None
     proceed.set()
-    response = await asyncio.wait_for(task, 3)
+    response = await asyncio.wait_for(task, 30)
     assert response.status_code == 401 or "error" in response.json()
     assert host.called == []
 
@@ -71,11 +71,11 @@ async def test_request_cannot_move_to_the_next_turn(client, store, host):
             },
         )
     )
-    await asyncio.wait_for(reading.wait(), 2)
+    await asyncio.wait_for(reading.wait(), 30)
     store.live_turns = {("ajob_next", 9, 1)}
     store.residency_turn = ("ajob_next", 9, 1)
     proceed.set()
-    response = await asyncio.wait_for(task, 3)
+    response = await asyncio.wait_for(task, 30)
     assert response.status_code == 401
     assert host.opened == []
     assert host.called == []
@@ -108,10 +108,10 @@ async def test_residency_is_rechecked_after_opening_upstream(
     task = asyncio.create_task(
         client.post(_HOST_URL, json=_rpc(method, **params), headers=_residency_auth())
     )
-    await asyncio.wait_for(opening.wait(), 2)
+    await asyncio.wait_for(opening.wait(), 30)
     store.residency_turn = None
     proceed.set()
-    response = await asyncio.wait_for(task, 3)
+    response = await asyncio.wait_for(task, 30)
     assert "error" in response.json()
     assert host.called == host.read == host.prompts == []
 

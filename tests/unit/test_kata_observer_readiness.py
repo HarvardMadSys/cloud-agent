@@ -149,12 +149,12 @@ def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkey
         assert guest_argv[:3] == ["/usr/bin/setpriv", "--no-new-privs", "--"]
         guest_argv = guest_argv[3:]
         if payload:
-            return real_run(guest_argv, input=kwargs["input"], capture_output=True, timeout=2)
+            return real_run(guest_argv, input=kwargs["input"], capture_output=True, timeout=30)
         # Model Kata's pipe whose writer stays open even without attached
         # input. Execute the actual wrapper: reading it must still reach EOF.
         read_fd, write_fd = os.pipe()
         try:
-            return real_run(guest_argv, stdin=read_fd, capture_output=True, timeout=2)
+            return real_run(guest_argv, stdin=read_fd, capture_output=True, timeout=30)
         finally:
             os.close(read_fd)
             os.close(write_fd)

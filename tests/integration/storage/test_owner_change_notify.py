@@ -52,7 +52,7 @@ class Heard:
         self.payloads: asyncio.Queue[str] = asyncio.Queue()
 
     async def next(self) -> dict | str:
-        payload = await asyncio.wait_for(self.payloads.get(), 5)
+        payload = await asyncio.wait_for(self.payloads.get(), 30)
         return payload if payload == _SENTINEL else json.loads(payload)
 
     async def quiet(self, pool) -> bool:

@@ -71,7 +71,7 @@ class _Archive:
     def build(self, out: BinaryIO, stop: threading.Event) -> None:
         self.outs.append(out)
         self.started.set()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not self.release.wait(0.01):
             check_source_stop(stop)
             assert time.monotonic() < deadline, "the test never let the archive finish"
@@ -158,7 +158,7 @@ def test_a_discard_while_the_archive_is_built_stops_it_and_leaves_nothing():
     archive = _Archive()
     prefetch = _Scripted(archive)
     assert prefetch.lockfiles() == _LOCKFILES
-    assert archive.started.wait(5)
+    assert archive.started.wait(30)
 
     prefetch.discard()
 

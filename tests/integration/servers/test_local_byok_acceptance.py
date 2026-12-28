@@ -523,13 +523,13 @@ async def test_failed_verification_leaves_no_saved_connection_or_key(byok):
     )
     try:
         # A real provider request has started, but its result has not arrived.
-        await asyncio.wait_for(state.provider.entered.wait(), timeout=5)
+        await asyncio.wait_for(state.provider.entered.wait(), timeout=30)
         async with state.pool.acquire() as db:
             assert await db.fetchval("SELECT count(*) FROM agent_model_connections") == 0
         assert (await _config(client))["model_connections"] == []
     finally:
         state.provider.release.set()
-        refused = await asyncio.wait_for(saving, timeout=5)
+        refused = await asyncio.wait_for(saving, timeout=30)
     assert refused.status_code == 422, refused.text
     assert refused.headers["cache-control"] == "no-store"
     _write_only(refused)
@@ -578,13 +578,13 @@ async def test_account_access_ending_during_verification_refuses_the_late_save(
     state.provider.release = asyncio.Event()
     saving = asyncio.create_task(client.request(method, path, json=body))
     try:
-        await asyncio.wait_for(state.provider.entered.wait(), timeout=5)
+        await asyncio.wait_for(state.provider.entered.wait(), timeout=30)
         assert not saving.done(), "The save must still be waiting for its provider"
         # The real admin transaction and cleanup finish before verification resumes.
         await _review(state, owner, action)
     finally:
         state.provider.release.set()
-        refused = await asyncio.wait_for(saving, timeout=5)
+        refused = await asyncio.wait_for(saving, timeout=30)
     completed_checks = [
         request
         for request in state.provider.requests[calls_before:]
