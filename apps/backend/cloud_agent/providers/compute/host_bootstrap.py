@@ -435,7 +435,7 @@ print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest
 _DEPLOY = (
     _DAEMON_STORAGE_GUARD
     + r"""
-import fcntl, io, json, os, subprocess, sys, tarfile, uuid
+import errno, fcntl, io, json, os, subprocess, sys, tarfile, uuid
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
@@ -457,6 +457,13 @@ def blocked(step):
         body['advertising'] = advertises_generation()
     print(json.dumps(body))
     raise SystemExit(0)
+def failed(kind, error, trace):
+    # Any write here can meet a full disk, and the same deployment works once there is room.
+    if not isinstance(error, OSError) or error.errno not in (errno.ENOSPC, errno.EDQUOT):
+        return sys.__excepthook__(kind, error, trace)
+    print(json.dumps({'ready': False, 'blocked_reasons': ['host_disk_full'], 'advertising': advertises_generation()}), flush=True)
+    os._exit(0)
+sys.excepthook = failed
 def finished():
     # Whether an earlier run of this deployment put this release into service.
     try:
@@ -521,8 +528,13 @@ with open(lock_path, 'a') as lock:
     root.mkdir(mode=0o700, exist_ok=True)
     root.chmod(0o700)
     def commit_identity():
-        marker.write_text(json.dumps(identity))
-        marker.chmod(0o600)
+        # Whole or not at all: every later script refuses a node whose marker it cannot read.
+        # Beside the root, where a file left by a killed run is not taken for a deployment.
+        written = root.parent / ('.' + root.name + '.compute-identity')
+        written.unlink(missing_ok=True)
+        written.write_text(json.dumps(identity))
+        written.chmod(0o600)
+        os.replace(written, marker)
     # A release change keeps the previous stamp until the recipe succeeds.
     if not advancing:
         commit_identity()
@@ -796,6 +808,7 @@ _REMOTE_REASONS = frozenset(
         "host_readiness_failed",
         "deployment_identity_conflict",
         "deployment_superseded",
+        "host_disk_full",
         "unsafe_deployment_path",
         "invalid_deployment_archive",
         "host_stop_failed",
