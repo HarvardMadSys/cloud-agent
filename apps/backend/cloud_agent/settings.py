@@ -53,6 +53,12 @@ ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 _VSCODE_EXTENSION = r"\s*(?:\*|[a-zA-Z0-9][\w-]*(?:\.[a-zA-Z0-9][\w-]*)?)\s*"
 _VSCODE_EXTENSIONS = re.compile(rf"\s*|{_VSCODE_EXTENSION}(?:,{_VSCODE_EXTENSION})*", re.ASCII)
 
+#: Each was tried in the browser. The web app's ``extensions.ts`` says which are there from the start.
+DEFAULT_VSCODE_EXTENSIONS = (
+    "esbenp.prettier-vscode, tamasfe.even-better-toml, redhat.vscode-yaml, vscodevim.vim, "
+    "dracula-theme.theme-dracula, PKief.material-icon-theme"
+)
+
 #: What the application is called when ``site.app_name`` is empty.
 DEFAULT_APPLICATION_NAME = "Cloud Agent"
 
@@ -273,7 +279,7 @@ SETTINGS: tuple[Setting, ...] = (
         "vscode_extensions",
         "VS Code extensions",
         "Appearance",
-        "",
+        DEFAULT_VSCODE_EXTENSIONS,
         check=lambda value: bool(_VSCODE_EXTENSIONS.fullmatch(value)),
         hint="Use publisher.name, publisher or *, separated by commas.",
         description=(

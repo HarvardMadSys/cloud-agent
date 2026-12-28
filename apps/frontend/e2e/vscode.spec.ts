@@ -245,7 +245,7 @@ test('starts with the extensions that come with it, and recommends the others', 
   files.set('probe.txt', '');
   await page.goto('/vscode/source');
   await extensionsView(page).click();
-  const recommended = page.locator('.extensions-list .monaco-list-row');
+  const recommended = page.locator('.sidebar .pane', { hasText: 'Recommended' });
   await expect(recommended.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
   expect(files.get('probe.txt')).toBe('');
 });

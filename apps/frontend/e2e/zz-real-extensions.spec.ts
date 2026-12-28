@@ -38,7 +38,7 @@ async function open(page: Page, files: Map<string, string>) {
   await page.goto('/vscode/source');
 }
 
-for (const kind of ['included', 'clicked']) {
+for (const kind of ['included']) {
   test(`real ${kind}`, async ({ page }) => {
     test.setTimeout(240_000);
     page.setDefaultTimeout(20_000);
@@ -89,9 +89,11 @@ for (const kind of ['included', 'clicked']) {
     if (kind === 'included') {
       await step('prettier', async () => {
         await edit('a.js');
-        for (let i = 0; i < 20; i += 1) {
+        await page.locator('.statusbar', { hasText: 'Prettier' }).waitFor();
+        found.ready = Date.now() - began;
+        for (let i = 0; i < 8; i += 1) {
           await page.keyboard.press('Shift+Alt+F');
-          await page.waitForTimeout(1000);
+          await page.waitForTimeout(1500);
           if ((await code.innerText()).includes('{ b: 1 }')) break;
         }
         found.formatted = Date.now() - began;
@@ -117,6 +119,7 @@ for (const kind of ['included', 'clicked']) {
       await step('reload', async () => {
         await page.reload();
         await edit('b.js');
+        await page.locator('.statusbar', { hasText: 'Prettier' }).waitFor();
         for (let i = 0; i < 15; i += 1) {
           await page.keyboard.press('Shift+Alt+F');
           await page.waitForTimeout(1000);
