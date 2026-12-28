@@ -401,6 +401,10 @@ class SandboxRepository(Protocol):
         """
         ...
 
+    async def host_advertises(self, *, host: str, capability: str) -> bool:
+        """Whether ``host`` named this capability when it last reported."""
+        ...
+
     async def terminal_control_route(
         self, *, job_id: str, user_id: str
     ) -> TerminalControlRoute | None:

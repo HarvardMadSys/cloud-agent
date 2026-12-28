@@ -22,6 +22,8 @@ function sandbox(id: string, user_id: string, host: string): AdminSandbox {
     origin_thread_id: `thread/${id}`,
     title: id,
     repo: 'org/repo',
+    project_name: null,
+    project_repositories: [],
     user_id,
     host,
     container_id: `container-${id}`,

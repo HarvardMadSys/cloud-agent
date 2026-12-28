@@ -49,6 +49,11 @@ from cloud_agent.api._workspace_access import (
     _workspace_id,
     _workspace_not_ready,
 )
+from cloud_agent.api._workspace_repositories import (
+    WorkspaceRepositories,
+    open_repositories,
+    require_every_repository,
+)
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.threads import _SSE_HEADERS
@@ -59,7 +64,6 @@ from cloud_agent.api.workspace_errors import (
 from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
-from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
@@ -90,11 +94,6 @@ from cloud_agent.schemas.workspace import (
     AgentWorkspaceImagesResponse,
     AgentWorkspaceResponse,
     AgentWorkspaceWriteRequest,
-)
-from cloud_agent.source_control.entitlement import (
-    RepoNotAllowed,
-    RepoRenamed,
-    require_entitled_repo,
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.subscriptions import subscription_runtime
@@ -166,32 +165,6 @@ async def _require_mutable_workspace_ready(*, job: JobRow, store: SandboxReposit
         raise _workspace_not_ready()
 
 
-async def _require_workspace_entitlement(
-    *,
-    job: JobRow,
-    user: dict[str, Any],
-    store: Any,
-    app_credentials: Any | None,
-) -> None:
-    """Recheck that the owner may still access the workspace repository (or project repositories).
-
-    A repository renamed or moved since the chat started keeps its workspace open to an owner
-    who may still push to it: a workspace operation asks GitHub for nothing by name.
-    """
-    for repo in conversation_repositories(job):
-        try:
-            await require_entitled_repo(
-                repo,
-                user["user_id"],
-                store=store.source_control,
-                app_credentials=app_credentials,
-            )
-        except RepoRenamed:
-            continue
-        except RepoNotAllowed as exc:
-            raise typed_error(403, "repo_not_allowed", str(exc)) from exc
-
-
 def _team_environment_revoked(refusal: EnvironmentAccessRevoked) -> HTTPException:
     """The 409 opening a terminal answers, for an operation on one already open."""
     return HTTPException(status_code=409, detail=str(refusal))
@@ -237,7 +210,7 @@ async def _terminal_owner_workspace(
         if not ready:
             raise _workspace_not_ready()
     if recheck_entitlement:
-        await _require_workspace_entitlement(
+        await require_every_repository(
             job=job,
             user=user,
             store=job_store,
@@ -412,9 +385,10 @@ async def get_agent_job_workspace_file(
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
 
-    await _require_workspace_entitlement(
+    repositories = await open_repositories(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
+    repositories.require_open(safe_path)
 
     _require_workspace_sandbox(job)
     scope = root_scope(job, *(FILE_CANDIDATES if safe_path else (FILES_LIST,)))
@@ -435,17 +409,17 @@ async def get_agent_job_workspace_file(
                     measure,
                     FILE_READ_STAGE,
                     call=lambda profiling: sandbox_manager.files(
-                        _workspace_id(job), safe_path, profiling=profiling
+                        _workspace_id(job),
+                        safe_path,
+                        profiling=profiling,
+                        **repositories.closed_folders,
                     ),
                     record=False,
                     call_id=frame,
                 )
             except SandboxManagerError as exc:
-                if _workspace_not_materialized(exc):
-                    raise typed_error(
-                        409, "workspace_unavailable", "This chat has no retained workspace."
-                    ) from exc
-                raise _sandbox_manager_http_error(exc) from exc
+                raise _workspace_read_error(exc, repositories) from exc
+            body = repositories.mark_closed(body)
             if measure is not None and not _confirm_file_answer(measure, frame, body):
                 recorded = True
                 return measured_response(AgentWorkspaceResponse, None, body)
@@ -486,7 +460,7 @@ async def download_agent_job_workspace(
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    await _require_workspace_entitlement(
+    await require_every_repository(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
     _require_workspace_started(job)
@@ -547,11 +521,25 @@ def _image_response(body: dict[str, Any]) -> Response:
 
 async def _workspace_sandbox_manager(
     job_store: Any, job: JobRow, user: dict[str, Any], app_credentials: Any
-) -> Any:
-    """The owning sandbox manager of a chat the caller may read the workspace of."""
-    await _require_workspace_entitlement(
+) -> tuple[SandboxManagerClient, WorkspaceRepositories]:
+    """The owning sandbox manager of a chat the caller may read the workspace of, and its repositories."""
+    repositories = await open_repositories(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
+    return await _owning_sandbox_manager(job_store, job), repositories
+
+
+async def _whole_workspace_sandbox_manager(
+    job_store: Any, job: JobRow, user: dict[str, Any], app_credentials: Any
+) -> SandboxManagerClient:
+    """The owning sandbox manager, for what reaches every file of the workspace at once."""
+    await require_every_repository(
+        job=job, user=user, store=job_store, app_credentials=app_credentials
+    )
+    return await _owning_sandbox_manager(job_store, job)
+
+
+async def _owning_sandbox_manager(job_store: Any, job: JobRow) -> SandboxManagerClient:
     _require_workspace_sandbox(job)
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
@@ -559,7 +547,11 @@ async def _workspace_sandbox_manager(
     return sandbox_manager
 
 
-def _workspace_read_error(exc: SandboxManagerError) -> HTTPException:
+def _workspace_read_error(
+    exc: SandboxManagerError, repositories: WorkspaceRepositories | None = None
+) -> HTTPException:
+    if repositories is not None:
+        repositories.require_led_open(exc)
     if _workspace_not_materialized(exc):
         return typed_error(409, "workspace_unavailable", "This chat has no retained workspace.")
     return _sandbox_manager_http_error(exc)
@@ -580,11 +572,16 @@ async def get_agent_job_workspace_image(
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager, repositories = await _workspace_sandbox_manager(
+        job_store, job, user, app_credentials
+    )
+    repositories.require_open(safe_path)
     try:
-        body = await sandbox_manager.file_image(_workspace_id(job), safe_path)
+        body = await sandbox_manager.file_image(
+            _workspace_id(job), safe_path, **repositories.closed_folders
+        )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc) from exc
+        raise _workspace_read_error(exc, repositories) from exc
     return _image_response(body)
 
 
@@ -629,11 +626,16 @@ async def download_agent_job_workspace_file(
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager, repositories = await _workspace_sandbox_manager(
+        job_store, job, user, app_credentials
+    )
+    repositories.require_open(safe_path)
     try:
-        body = await sandbox_manager.file_bytes(_workspace_id(job), safe_path)
+        body = await sandbox_manager.file_bytes(
+            _workspace_id(job), safe_path, **repositories.closed_folders
+        )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc) from exc
+        raise _workspace_read_error(exc, repositories) from exc
     return _file_response(body, safe_path)
 
 
@@ -648,11 +650,15 @@ async def list_agent_job_artifact_images(
     """The images saved under the artifacts directory since ``since`` (Unix time), newest first."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager, repositories = await _workspace_sandbox_manager(
+        job_store, job, user, app_credentials
+    )
     try:
-        body = await sandbox_manager.artifact_images(_workspace_id(job), since)
+        body = await sandbox_manager.artifact_images(
+            _workspace_id(job), since, **repositories.closed_folders
+        )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc) from exc
+        raise _workspace_read_error(exc, repositories) from exc
     return AgentWorkspaceImagesResponse.model_validate(body)
 
 
@@ -673,9 +679,10 @@ async def write_agent_job_workspace_file(
         raise typed_error(400, "invalid_path", str(exc)) from exc
     if not safe_path:
         raise HTTPException(status_code=400, detail="A file path is required.")
-    await _require_workspace_entitlement(
+    repositories = await open_repositories(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
+    repositories.require_open(safe_path)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
@@ -684,9 +691,14 @@ async def write_agent_job_workspace_file(
         )
     try:
         return AgentWorkspaceResponse(
-            **(await sandbox_manager.write_file(_workspace_id(job), safe_path, body.content))
+            **(
+                await sandbox_manager.write_file(
+                    _workspace_id(job), safe_path, body.content, **repositories.closed_folders
+                )
+            )
         )
     except SandboxManagerError as exc:
+        repositories.require_led_open(exc)
         if _workspace_not_materialized(exc):
             raise typed_error(
                 409, "workspace_unavailable", "This retained workspace is not materialized."
@@ -1211,11 +1223,6 @@ async def delete_agent_job_terminal(
     )
 
 
-def _job_git_mounts(job: JobRow) -> list[dict[str, Any]] | None:
-    entries = job.get("thread_repositories") or []
-    return list(entries) if entries else None
-
-
 async def _agent_job_git_workspace(
     *,
     job_id: str,
@@ -1230,7 +1237,7 @@ async def _agent_job_git_workspace(
     """What ``read`` answers for the job's live workspace, or that there is none."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    await _require_workspace_entitlement(
+    repositories = await open_repositories(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
@@ -1238,7 +1245,7 @@ async def _agent_job_git_workspace(
         return {"available": False}
     try:
         return await read(
-            sandbox_manager, _workspace_id(job), job.get("base_sha"), _job_git_mounts(job)
+            sandbox_manager, _workspace_id(job), job.get("base_sha"), repositories.git_mounts
         )
     except SandboxManagerError as exc:
         if _workspace_not_materialized(exc):
@@ -1313,8 +1320,11 @@ async def download_agent_job_base_file(
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
-    mounts = _job_git_mounts(job)
+    sandbox_manager, repositories = await _workspace_sandbox_manager(
+        job_store, job, user, app_credentials
+    )
+    repositories.require_open(safe_path)
+    mounts = repositories.git_mounts
     try:
         body = await sandbox_manager.git_file(
             _workspace_id(job),
@@ -1323,5 +1333,5 @@ async def download_agent_job_base_file(
             **({"mounts": mounts} if mounts else {}),
         )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc) from exc
+        raise _workspace_read_error(exc, repositories) from exc
     return _file_response(body, safe_path)

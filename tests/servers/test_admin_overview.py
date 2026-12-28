@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.owner_sums import owner_parts
+from tests.support.run_sums import aggregate_prepared, run_parts
 from tests.support.usage import attempt_row
 
 from cloud_agent.api import admin_overview
@@ -18,7 +18,6 @@ from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RUNS,
-    aggregate_prepared,
     grouped_aggregates,
     prepare_jobs,
     ranked_breakdown,
@@ -82,7 +81,7 @@ class FakeTrail:
 
 
 class FakeUsage:
-    """Every owner's runs: ``summed`` as rows per owner, ``jobs`` in batches of ``max_runs``."""
+    """Every owner's runs: ``summed`` as sums, ``jobs`` in batches of ``max_runs``."""
 
     def __init__(self) -> None:
         self.summed: list[dict[str, Any]] = []
@@ -91,14 +90,11 @@ class FakeUsage:
         self.batches = 0
         self.error: Exception | None = None
 
-    async def selection(self, **_: Any) -> Any:
-        raise UsageQueryTooLarge
-
-    async def owner_sums(self, *, max_runs: int, **kwargs: Any):
+    async def run_sums(self, *, max_runs: int, **kwargs: Any):
         self.calls.append({"max_runs": max_runs, **kwargs})
         if self.error is not None:
             raise self.error
-        for part in owner_parts(self.summed, self.jobs, max_runs=max_runs):
+        for part in run_parts(self.summed, self.jobs, max_runs=max_runs):
             self.batches += bool(part[1])
             yield part
 
@@ -245,8 +241,8 @@ async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
 
 
 @pytest.mark.asyncio
-async def test_top_users_sum_a_week_too_large_for_one_usage_read(overview_api) -> None:
-    """More turns than ``MAX_USAGE_RUNS`` are summed; the Usage read would refuse them.
+async def test_top_users_sum_a_week_too_large_for_one_batch(overview_api) -> None:
+    """More turns than ``MAX_USAGE_RUNS`` are summed.
 
     Those the database could not sum are read in batches and added to its sums.
     """

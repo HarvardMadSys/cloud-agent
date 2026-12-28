@@ -25,16 +25,24 @@ class HistoryError(Exception):
     """A failure the host acts on by its ``code``.
 
     ``path`` names what in the workspace caused it, and ``before`` the point of the state that a
-    restore given up half way began with.
+    restore given up half way began with. ``closed`` has the folders that only their owners can
+    open for a restore, under each owner's uid.
     """
 
     def __init__(
-        self, code: str, message: str, *, path: str | None = None, before: str | None = None
+        self,
+        code: str,
+        message: str,
+        *,
+        path: str | None = None,
+        before: str | None = None,
+        closed: dict[int, list[str]] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.path = path
         self.before = before
+        self.closed = closed or {}
 
 
 class _OpenHow(ctypes.Structure):

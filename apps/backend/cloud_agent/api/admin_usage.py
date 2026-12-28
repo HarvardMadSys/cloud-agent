@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -10,7 +9,6 @@ from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves this at r
 
 from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
 from cloud_agent.api.owner_usage import usage_error
-from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
     AdminUsageQueries,
@@ -18,26 +16,23 @@ from cloud_agent.ports.admin_queries import (
     UsageQueryUnavailable,
 )
 from cloud_agent.usage.admin_usage import (
-    MAX_USAGE_ATTEMPTS,
     MAX_USAGE_RESPONSE_BYTES,
-    MAX_USAGE_RUNS,
     AdminUsageAccount,
     AdminUsageBreakdown,
     AdminUsagePreviousCost,
     AdminUsageProvidedCost,
     AdminUsageResponse,
-    aggregate_prepared,
-    breakdown,
     day_buckets,
     days_before,
     days_breakdown,
-    prepare_jobs,
+    ranked_breakdown,
     resolve_usage_window,
     window_days,
 )
+from cloud_agent.usage.usage_batches import window_usage
 
 if TYPE_CHECKING:
-    from datetime import date, datetime
+    from datetime import date
 
 logger = get_logger(__name__)
 
@@ -97,15 +92,14 @@ async def get_admin_usage(
     since, until = window
 
     try:
-        cohort, rows = await queries.selection(
+        usage = await window_usage(
+            queries,
             since=since,
             until=until,
             user_id=user_id,
             model=model,
             runtime=runtime,
             repo=repo,
-            max_runs=MAX_USAGE_RUNS,
-            max_attempts=MAX_USAGE_ATTEMPTS,
         )
     except UsageQueryTooLarge:
         raise usage_error(
@@ -117,8 +111,12 @@ async def get_admin_usage(
             503, _UNAVAILABLE, "Usage could not be read right now. Please try again."
         ) from None
 
-    # Seconds of CPU work at the published bounds, so it leaves the event loop.
-    response, size = await asyncio.to_thread(_summarize, cohort, rows, since, until)
+    response = AdminUsageResponse(
+        summary=usage.summary,
+        days=days_breakdown(usage.by_day, buckets=day_buckets(since=since, until=until)),
+        by_user=ranked_breakdown(usage.by_user),
+        by_model=ranked_breakdown(usage.by_model),
+    )
     try:
         await _add_accounts(response, queries)
         # The relay records requests by account and model only: narrowed by agent
@@ -136,30 +134,10 @@ async def get_admin_usage(
         raise usage_error(
             503, _UNAVAILABLE, "Usage could not be read right now. Please try again."
         ) from None
-    size += len(response.model_dump_json(include={"accounts", "provided_cost"}).encode())
     # Refused whole: trimming days or groups would answer a different question.
-    if size > MAX_USAGE_RESPONSE_BYTES:
+    if len(response.model_dump_json().encode()) > MAX_USAGE_RESPONSE_BYTES:
         raise usage_error(422, _TOO_LARGE, "Narrow the time range or add a user or model filter.")
     return response
-
-
-def _summarize(
-    cohort: list[dict[str, Any]], rows: list[dict[str, Any]], since: datetime, until: datetime
-) -> tuple[AdminUsageResponse, int]:
-    """Reduce one selection to its response and that response's size in bytes."""
-    usage_by_job: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in cohort}
-    for row in rows:
-        usage_by_job[row["job_id"]].append(row)
-    jobs = [{**row, "usage": usage_by_job[row["id"]]} for row in cohort]
-    prepared = prepare_jobs(jobs, terminal_states=TERMINAL_STATES)
-
-    response = AdminUsageResponse(
-        summary=aggregate_prepared(prepared),
-        days=days_breakdown(prepared, buckets=day_buckets(since=since, until=until)),
-        by_user=breakdown(prepared, dimension="user_id"),
-        by_model=breakdown(prepared, dimension="model"),
-    )
-    return response, len(response.model_dump_json().encode())
 
 
 def _ranked_keys(ranked: AdminUsageBreakdown) -> list[str]:

@@ -37,7 +37,12 @@ from cloud_agent.schemas.projects import (
     ProjectRepositoryView,
     SaveProjectEnvironmentRequest,
 )
-from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.source_control.entitlement import (
+    RepoNotAllowed,
+    RepoRenamed,
+    require_entitled_repo,
+    require_repositories,
+)
 from cloud_agent_shared.environment import EnvironmentInputError
 
 if TYPE_CHECKING:
@@ -92,18 +97,21 @@ async def _validate_and_entitle(
         )
     except ProjectInvalid as exc:
         raise typed_error(422, "invalid_project", str(exc)) from exc
-    for item in resolved:
-        if item.repo.casefold() in already_bound:
-            continue
-        try:
-            await require_entitled_repo(
-                item.repo,
+    try:
+        await require_repositories(
+            [item.repo for item in resolved if item.repo.casefold() not in already_bound],
+            lambda repo: require_entitled_repo(
+                repo,
                 user_id,
                 store=store.source_control,
                 app_credentials=app_credentials,
-            )
-        except RepoNotAllowed as exc:
-            raise typed_error(403, "repo_not_allowed", str(exc)) from exc
+            ),
+        )
+    except RepoRenamed as exc:
+        detail = f"{exc.repo!r} is now {exc.name!r} on GitHub. Choose it under that name."
+        raise typed_error(403, "repo_not_allowed", detail) from exc
+    except RepoNotAllowed as exc:
+        raise typed_error(403, "repo_not_allowed", str(exc)) from exc
     return resolved
 
 

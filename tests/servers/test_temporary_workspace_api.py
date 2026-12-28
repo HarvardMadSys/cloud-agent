@@ -252,7 +252,7 @@ async def test_the_workspace_downloads_as_one_archive_from_its_host(
     stream = _ArchiveStream([b"\x1f\x8b", b"archive-bytes"])
     manager = _SandboxManager(stream)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
-    _no_repository_check(monkeypatch, "cloud_agent.api.workspace")
+    _no_repository_check(monkeypatch, "cloud_agent.api._workspace_repositories")
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)

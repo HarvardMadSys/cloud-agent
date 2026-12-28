@@ -18,8 +18,8 @@ from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.workspace import (
     _require_mutable_workspace_ready,
+    _whole_workspace_sandbox_manager,
     _workspace_read_error,
-    _workspace_sandbox_manager,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -54,6 +54,7 @@ _FAILURES = {
     "too_large": "The files are too large to save as they are now, so a restore could not be undone.",
     "no_space": "The sandbox's disk is too full.",
     "not_started": "The sandbox did not answer. Try again.",
+    "not_opened": "Nothing was restored: the files could not be made ready for it. Try again.",
     _EARLIER: "An earlier restore had stopped half way. Look at the files and try again.",
 }
 #: The history's own fault, which says nothing about how far it got.
@@ -103,7 +104,10 @@ def _refusal(answer: dict[str, Any]) -> HTTPException:
     code = str(answer["error"])
     message = _FAILURES.get(code, _FAILED)
     if code == "not_writable" and answer.get("path"):
-        message = f"{answer['path']} cannot be replaced."
+        message = (
+            f"Nothing was restored: the folder {answer['path']} belongs to another user. Its owner "
+            "or an admin has to let its group change it (chmod g+rwx)."
+        )
     kind = "files_no_longer_saved" if code == "unknown_point" else "files_not_restored"
     return typed_error(409, kind, message)
 
@@ -138,7 +142,7 @@ async def preview_file_restore(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, reverses)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
     try:
         answer = await sandbox_manager.compare_files(_workspace_id(job), target.point)
     except SandboxManagerError as exc:
@@ -163,7 +167,7 @@ async def restore_files(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores

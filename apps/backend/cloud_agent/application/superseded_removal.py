@@ -9,7 +9,10 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 
 if TYPE_CHECKING:
-    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+    from cloud_agent.sandbox_manager.sandbox_manager_client import (
+        SandboxManagerClient,
+        SandboxManagerError,
+    )
 
 logger = get_logger(__name__)
 
@@ -52,6 +55,30 @@ _STALE_REQUEST_REASONS = frozenset(
         "sandbox discard target is no longer absent",
     }
 )
+
+
+async def discard_container(
+    sandbox_manager: SandboxManagerClient, container: dict[str, Any]
+) -> bool:
+    """Have a Host delete one authorized container; whether its receipt names that one.
+
+    Raises:
+        SandboxManagerError: It refused, or did not answer.
+    """
+    receipt = await sandbox_manager.discard_sandbox_deletion(
+        container["origin_thread_id"],
+        {
+            "request_id": container["request_id"],
+            "generation": container["generation"],
+            "expected_container_id": container["container_id"],
+            "sandbox_id": container["sandbox_id"],
+        },
+    )
+    return (
+        receipt.get("deleted") is True
+        and receipt.get("request_id") == container["request_id"]
+        and receipt.get("container_id") == container["container_id"]
+    )
 
 
 def superseded_refusal(

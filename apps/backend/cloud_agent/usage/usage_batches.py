@@ -1,8 +1,8 @@
 """Sum model usage over any range: one owner's in bounded batches, or every owner's.
 
-A range over the admin aggregation's run and attempt budgets is read in batches from
-one snapshot, each reduced and merged before the next is read, so memory stays bounded
-and the result equals one unbounded selection's. Every owner's runs are summed by the
+A range over the run and attempt budgets of one batch is read in several from one
+snapshot, each reduced and merged before the next is read, so memory stays bounded
+and the result equals that of one unbounded read. Every owner's runs are summed by the
 database, and only those whose stored usage is not current are read in such batches. A
 read that needs more than one batch waits for one of :data:`MULTI_BATCH_SLOTS`, and every
 read stops at :data:`OWNER_USAGE_DEADLINE_S` with an error, never a partial sum.
@@ -26,6 +26,7 @@ from cloud_agent.usage.admin_usage import (
     AdminUsageAggregate,
     AdminUsageBreakdown,
     AdminUsageDay,
+    day_key,
     grouped_aggregates,
     merge_aggregates,
     prepare_jobs,
@@ -47,11 +48,14 @@ _SLOTS = asyncio.Semaphore(MULTI_BATCH_SLOTS)
 
 
 @dataclass
-class TopUsers:
-    """Every owner's runs in a window, summed, and the owners ranked by reported tokens."""
+class WindowUsage:
+    """Every matching run of a window, summed once in all and once in each way."""
 
     summary: AdminUsageAggregate
-    by_user: AdminUsageBreakdown
+    #: Keyed by the UTC creation day; a day without runs is absent.
+    by_day: dict[str, AdminUsageAggregate]
+    by_user: dict[str | None, AdminUsageAggregate]
+    by_model: dict[str | None, AdminUsageAggregate]
     #: Batches of runs reduced here, because the database could not sum them.
     batches: int = 0
 
@@ -104,21 +108,34 @@ def _reduce(
     return summary, per_bucket, per_model, per_thread
 
 
-def _reduce_by_user(
+#: How a run's key at each level of :meth:`AdminUsageQueries.run_sums` is read from its row.
+_LEVELS: dict[str, Callable[[dict[str, Any]], str | None]] = {
+    "all": lambda _row: None,
+    "user_id": lambda row: row.get("user_id") or UNKNOWN_MODEL_GROUP,
+    "model": lambda row: row.get("model") or UNKNOWN_MODEL_GROUP,
+    "day": lambda row: day_key(row["created_at"]),
+}
+
+
+def _reduce_levels(
     cohort: list[dict[str, Any]], rows: list[dict[str, Any]]
-) -> dict[Any, AdminUsageAggregate]:
-    """One batch's aggregate per owner (CPU-bound)."""
-    # Keyed as the Usage page's ``by_user`` breakdown keys its groups.
-    return grouped_aggregates(
-        _prepared(cohort, rows), lambda row: row.get("user_id") or UNKNOWN_MODEL_GROUP
-    )
-
-
-def _owner_aggregates(sums: list[dict[str, Any]]) -> dict[Any, AdminUsageAggregate]:
-    """The database's row per owner as aggregates, keyed as :func:`_reduce_by_user` keys them."""
+) -> dict[tuple[str, str | None], AdminUsageAggregate]:
+    """One batch's aggregates by level and key (CPU-bound)."""
+    prepared = _prepared(cohort, rows)
     return {
-        row["user_id"]: AdminUsageAggregate.model_validate(
-            {name: value for name, value in row.items() if name != "user_id"}
+        (level, name): usage
+        for level, key in _LEVELS.items()
+        for name, usage in grouped_aggregates(prepared, key).items()
+    }
+
+
+def _summed_levels(
+    sums: list[dict[str, Any]],
+) -> dict[tuple[str, str | None], AdminUsageAggregate]:
+    """The database's rows as aggregates, keyed as :func:`_reduce_levels` keys them."""
+    return {
+        (row["level"], row["key"]): AdminUsageAggregate.model_validate(
+            {name: value for name, value in row.items() if name not in ("level", "key")}
         )
         for row in sums
     }
@@ -223,43 +240,60 @@ async def owner_usage(
     )
 
 
-async def top_users(
+async def window_usage(
     queries: AdminUsageQueries,
     *,
     since: datetime,
     until: datetime,
-    top: int,
+    user_id: str | None = None,
+    model: str | None = None,
+    runtime: str | None = None,
+    repo: str | None = None,
     max_runs: int = MAX_USAGE_RUNS,
     deadline_s: float = OWNER_USAGE_DEADLINE_S,
-) -> TopUsers:
-    """Every owner's runs created in ``[since, until)``, and the ``top`` owners by tokens.
+) -> WindowUsage:
+    """The runs created in ``[since, until)`` that match every filter given, of every owner.
 
     Raises:
         UsageQueryTooLarge: If one minimal batch exceeds a budget.
 
         UsageQueryUnavailable: If a statement fails or the deadline passes.
     """
-    per_user = _Merger()
+    levels = _Merger()
     deadline = time.monotonic() + deadline_s
     batches = 0
-    async with contextlib.AsyncExitStack() as slot:
-        async for sums, cohort, rows in queries.owner_sums(
-            since=since,
-            until=until,
-            max_runs=max_runs,
-            max_attempts=MAX_USAGE_ATTEMPTS,
-            deadline=deadline,
-        ):
-            per_user.add(await asyncio.to_thread(_owner_aggregates, sums))
+    async with (
+        # Closed at once when the slot or the deadline ends the read: it holds a connection.
+        contextlib.aclosing(
+            queries.run_sums(
+                since=since,
+                until=until,
+                user_id=user_id,
+                model=model,
+                runtime=runtime,
+                repo=repo,
+                max_runs=max_runs,
+                max_attempts=MAX_USAGE_ATTEMPTS,
+                deadline=deadline,
+            )
+        ) as parts,
+        contextlib.AsyncExitStack() as slot,
+    ):
+        async for sums, cohort, rows in parts:
+            levels.add(await asyncio.to_thread(_summed_levels, sums))
             if not cohort:
                 continue
             if batches == 1:
                 await slot.enter_async_context(_slot(deadline))
             batches += 1
-            per_user.add(await asyncio.to_thread(_reduce_by_user, cohort, rows))
-    return TopUsers(
-        # Every run has one owner, so the owners' sums add up to every run's.
-        summary=merge_aggregates(list(per_user.values.values())),
-        by_user=ranked_breakdown(per_user.values, top=top),
+            levels.add(await asyncio.to_thread(_reduce_levels, cohort, rows))
+    keyed: dict[str, dict[Any, AdminUsageAggregate]] = {level: {} for level in _LEVELS}
+    for (level, key), usage in levels.values.items():
+        keyed[level][key] = usage
+    return WindowUsage(
+        summary=keyed["all"].get(None) or _empty(),
+        by_day=keyed["day"],
+        by_user=keyed["user_id"],
+        by_model=keyed["model"],
         batches=batches,
     )

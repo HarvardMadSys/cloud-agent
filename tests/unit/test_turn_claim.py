@@ -10,6 +10,7 @@ import pytest
 
 from cloud_agent.application import turn_claim
 from cloud_agent.application.owner_access import AGENT_ACCESS_WITHDRAWN, AgentAccessUnavailable
+from cloud_agent.application.sandbox_incidents import SandboxNotes
 from cloud_agent.application.turn_claim import (
     claim_environment,
     claim_fence,
@@ -305,3 +306,31 @@ async def test_only_a_subscription_turn_is_handed_its_owners_kept_sign_in(
         looked_up.assert_awaited_once_with(store, user_id="owner", runtime="codex")
     else:
         looked_up.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("sandbox", "branch"),
+    [
+        (None, "agent/athr_1"),
+        ({"origin_thread_id": "athr_1"}, "agent/athr_1"),
+        # A new chat in the workspace of another one works on that one's branch.
+        ({"origin_thread_id": "athr_first"}, "agent/athr_first"),
+    ],
+)
+async def test_the_manifest_names_the_branch_the_workspace_is_on(
+    monkeypatch: pytest.MonkeyPatch, sandbox: dict[str, Any] | None, branch: str
+) -> None:
+    monkeypatch.setattr(turn_claim, "claim_agent_memories", AsyncMock(return_value=None))
+    monkeypatch.setattr(turn_claim, "sandbox_notes", AsyncMock(return_value=SandboxNotes()))
+    store = SimpleNamespace(agent_memory=object(), sandbox_incidents=object())
+    claim = _claim(
+        repo=None,
+        task_prompt="go on",
+        project_name="Shop",
+        thread_repositories=[{"repo": "org/api", "mount_path": "api"}],
+        thread_sandbox=sandbox,
+    )
+
+    prompt, _ = await turn_claim._task_prompt(store, claim, None)  # type: ignore[arg-type]
+
+    assert f"`/workspace/api/` -> `org/api` (branch `{branch}`)" in prompt

@@ -44,6 +44,8 @@ function detail(overrides: Partial<AdminSandbox>): AdminSandboxDetail {
       title: 'Fix login',
       user_id: 'owner-one',
       repo: 'org/repo',
+      project_name: null,
+      project_repositories: [],
       host: 'host-one',
       state: 'running',
       container_id: 'container-one',

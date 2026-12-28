@@ -159,6 +159,39 @@ async def _group_states(conn: Any, origins: list[str]) -> dict[str, dict[str, An
     }
 
 
+#: The running groups of the conversations ``$1`` and of those that selected server ``$2``. The
+#: two are one subquery: joined with ``OR``, no index applies and every membership is read.
+_RUNNING_GROUPS_SQL = f"""
+    WITH touched AS (
+        SELECT DISTINCT m.sandbox_id
+        FROM agent_thread_sandbox_memberships m
+        WHERE m.thread_id IN (
+            SELECT unnest($1::text[])
+            UNION
+            SELECT thread_id FROM agent_ssh_thread_bindings
+            WHERE server_id = $2::uuid
+        )
+    )
+    SELECT s.id AS sandbox_id, s.origin_thread_id, s.host,
+           h.broker_url AS sandbox_manager_url,
+           (
+               SELECT m.thread_id
+               FROM agent_thread_sandbox_memberships m
+               WHERE m.sandbox_id = s.id
+                 AND m.thread_id <> s.origin_thread_id
+                 AND m.resident_slot_id IS NOT NULL
+                 AND m.native_session_id IS NOT NULL
+               ORDER BY m.resident_slot_id
+               LIMIT 1
+           ) AS resident_thread_id
+    FROM touched
+    JOIN agent_sandboxes s ON s.id = touched.sandbox_id AND s.state = {GroupState.RUNNING.sql}
+    LEFT JOIN agent_runner_hosts h ON h.host = s.host
+    WHERE ($3::text IS NULL OR s.id > $3)
+    ORDER BY s.id LIMIT $4
+"""
+
+
 class PostgresSshServerRepository(SshServerRepository):
     """Owners' SSH servers, the chats that enable them, and what they did."""
 
@@ -456,34 +489,7 @@ class PostgresSshServerRepository(SshServerRepository):
     ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"""
-                WITH touched AS (
-                    SELECT DISTINCT m.sandbox_id
-                    FROM agent_thread_sandbox_memberships m
-                    WHERE m.thread_id = ANY($1::text[])
-                       OR m.thread_id IN (
-                           SELECT thread_id FROM agent_ssh_thread_bindings
-                           WHERE server_id = $2::uuid
-                       )
-                )
-                SELECT s.id AS sandbox_id, s.origin_thread_id, s.host,
-                       h.broker_url AS sandbox_manager_url,
-                       (
-                           SELECT m.thread_id
-                           FROM agent_thread_sandbox_memberships m
-                           WHERE m.sandbox_id = s.id
-                             AND m.thread_id <> s.origin_thread_id
-                             AND m.resident_slot_id IS NOT NULL
-                             AND m.native_session_id IS NOT NULL
-                           ORDER BY m.resident_slot_id
-                           LIMIT 1
-                       ) AS resident_thread_id
-                FROM touched
-                JOIN agent_sandboxes s ON s.id = touched.sandbox_id AND s.state = {GroupState.RUNNING.sql}
-                LEFT JOIN agent_runner_hosts h ON h.host = s.host
-                WHERE ($3::text IS NULL OR s.id > $3)
-                ORDER BY s.id LIMIT $4
-                """,
+                _RUNNING_GROUPS_SQL,
                 list(thread_ids or []),
                 server_id,
                 after_sandbox_id,

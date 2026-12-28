@@ -248,11 +248,13 @@ def applicable(changes: list[Change]) -> list[Change]:
 def _writable_folders(workspace: Workspace, changes: list[Change]) -> Iterator[None]:
     """Check that every folder to change can be changed, before anything is.
 
-    A read-only folder of the sandbox user's own is opened meanwhile. One of an agent's cannot be.
+    A read-only folder of the sandbox user's own is opened meanwhile. Those of others are named
+    all at once, for their owners to open (:func:`open_folders`).
     """
     opened: dict[str, int] = {}
+    closed: dict[int, list[str]] = {}
     try:
-        for folder in {split(change.path)[0] for change in changes}:
+        for folder in sorted({split(change.path)[0] for change in changes}):
             try:
                 found = open_beneath(workspace.root, folder, os.O_RDONLY | os.O_DIRECTORY)
             except OSError as exc:
@@ -268,11 +270,17 @@ def _writable_folders(workspace: Workspace, changes: list[Change]) -> Iterator[N
                 if os.access(f"/proc/self/fd/{found}", os.W_OK | os.X_OK) and not sticky:
                     continue
                 if not mine:
-                    raise HistoryError("not_writable", "a folder cannot be changed", path=folder)
+                    closed.setdefault(seen.st_uid, []).append(folder)
+                    continue
                 opened[folder] = stat.S_IMODE(seen.st_mode)
                 os.fchmod(found, opened[folder] | 0o700)
             finally:
                 os.close(found)
+        if closed:
+            first = min(folder for folders in closed.values() for folder in folders)
+            raise HistoryError(
+                "not_writable", "a folder cannot be changed", path=first, closed=closed
+            )
         yield
     finally:
         for folder, mode in opened.items():
@@ -282,6 +290,34 @@ def _writable_folders(workspace: Workspace, changes: list[Change]) -> Iterator[N
                     os.fchmod(found, mode)
                 finally:
                     os.close(found)
+
+
+def open_folders(workspace: str, folders: list[str]) -> int:
+    """Let the group change those of ``folders`` that are the caller's own; how many it did.
+
+    An agent's command can make folders that only the agent may change, as ``tar`` and ``cp -r`` do.
+    Runs as the agent, and never through a link.
+    """
+    if os.geteuid() == 0:
+        raise HistoryError("unsupported", "root opens no folder")
+    root = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    done = 0
+    try:
+        for folder in folders:
+            with contextlib.suppress(OSError):
+                found = open_beneath(root, folder, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    seen = os.fstat(found)
+                    if seen.st_uid == os.geteuid():
+                        # With the sticky bit, only the owner of a file could replace it.
+                        mode = stat.S_IMODE(seen.st_mode) & ~stat.S_ISVTX
+                        os.fchmod(found, mode | stat.S_IRWXG)
+                        done += 1
+                finally:
+                    os.close(found)
+    finally:
+        os.close(root)
+    return done
 
 
 def _stage(store: Store, workspace: Workspace, changes: list[Change]) -> tuple[list[_Staged], bool]:

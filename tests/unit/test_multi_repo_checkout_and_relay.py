@@ -478,7 +478,7 @@ def test_workspace_manifest_claude_env_claimed_job_and_platform_instructions(
             {"repo": "org-a/api", "mount_path": "api"},
             {"repo": "org-a/web", "mount_path": "web"},
         ],
-        thread_id="athr_manifest",
+        branch_thread_id="athr_manifest",
     )
     assert "<workspace_manifest>" in wrapped
     assert "`/workspace/api/` -> `org-a/api`" in wrapped

@@ -66,6 +66,8 @@ export interface ApiSchemas {
     environment_actions: number;
     /** Environment tests and prebuilds queued or running. */
     environment_runs: number;
+    /** What removed servers may still hold, which erasure does not wait for. */
+    left_on_removed_hosts: ApiSchemas['LeftOnRemovedHost'][];
     /** Running sandboxes whose every chat is its own. */
     live_sandboxes: number;
     /** Turns waiting to start; ending access cancels them. */
@@ -259,6 +261,10 @@ export interface ApiSchemas {
     latest_runtime: string;
     latest_turn_no: number;
     latest_turn_state: string;
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     repo: string | null;
     state: string;
     thread_id: string;
@@ -291,6 +297,10 @@ export interface ApiSchemas {
     latest_runtime: string;
     latest_turn_no: number;
     latest_turn_state: string;
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     repo: string | null;
     state: string;
     thread_id: string;
@@ -309,6 +319,10 @@ export interface ApiSchemas {
     model: string;
     /** Distinct physical host labels, falling back to runner IDs when unreported. */
     physical_hosts?: string[];
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     reasoning_effort?: string | null;
     repo: string | null;
     /** Compact resources of this run; null when no attempt has them. */
@@ -347,6 +361,10 @@ export interface ApiSchemas {
     model: string;
     /** Distinct physical host labels, falling back to runner IDs when unreported. */
     physical_hosts?: string[];
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     reasoning_effort?: string | null;
     repo: string | null;
     /** Compact resources of this run; null when no attempt has them. */
@@ -420,6 +438,10 @@ export interface ApiSchemas {
     memory_limit: string;
     origin_thread_id: string;
     physical_host?: string | null;
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     repo: string | null;
     resident_slot_capacity?: number;
     resource_usage?: ApiSchemas['AdminSandboxResourceUsage'] | null;
@@ -984,8 +1006,8 @@ export interface ApiSchemas {
     mount_path?: string | null;
     /** A directory's ends with a slash. */
     path: string;
-    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. */
-    reason: 'unreadable' | 'no_commit' | 'no_repository' | 'too_slow';
+    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. no_access: GitHub no longer lets the owner work on the project's repository there. access_unconfirmed: GitHub could not say whether it does. */
+    reason: 'unreadable' | 'no_commit' | 'no_repository' | 'too_slow' | 'no_access' | 'access_unconfirmed';
     repo?: string | null;
   };
   /** Per-repository metadata summary in a multi-repository Named Project workspace. */
@@ -1766,7 +1788,12 @@ export interface ApiSchemas {
   AgentTrajectoryTimingResponse: {
     jobs: ApiSchemas['AgentTrajectoryJobTiming'][];
   };
-  /** One safe child in an agent job's read-only workspace browser. */
+  /**
+   * One safe child in an agent job's read-only workspace browser.
+   *
+   * ``omitted_reason`` on a folder is ``no_access`` or ``access_unconfirmed``: it holds a repository
+   * of the project that is closed to the owner now, and opening it is refused with the details.
+   */
   AgentWorkspaceEntry: {
     binary?: boolean;
     kind: 'file' | 'directory' | 'symlink';
@@ -3158,12 +3185,13 @@ export interface ApiSchemas {
   EraseAccountRequest: {
     confirm: string;
   };
-  /** An erased account, the Agent rows removed per table, and the objects left in storage. */
+  /** An erased account, the Agent rows removed per table, and what is left in storage and on servers. */
   EraseAccountResponse: {
     account: ApiSchemas['AccountEntry'];
     deleted: Record<string, number>;
     deleted_teams?: string[];
     handed_environments?: string[];
+    left_on_removed_hosts?: ApiSchemas['LeftOnRemovedHost'][];
     retained_archives: string[];
     retained_snapshots: string[];
   };
@@ -3814,6 +3842,18 @@ export interface ApiSchemas {
     image_digest: string | null;
     revision: number;
     state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  };
+  /** A sandbox or an environment run left on a removed server, and its container there. */
+  LeftContainer: {
+    container_name: string;
+    generation: number;
+    id: string;
+  };
+  /** What a server removed from the pool may still hold, which cannot be deleted from here. */
+  LeftOnRemovedHost: {
+    environment_runs: ApiSchemas['LeftContainer'][];
+    host: string;
+    sandboxes: ApiSchemas['LeftContainer'][];
   };
   /** Runner pool, new-chat placement, and selected CLI versions. */
   ListAgentRunnerHostsResponse: {
