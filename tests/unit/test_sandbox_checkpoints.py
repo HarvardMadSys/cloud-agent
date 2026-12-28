@@ -1089,6 +1089,30 @@ def test_capture_falls_back_to_image_save_without_a_usable_content_store(
     ).new_layers == (_digest(NEW),)
 
 
+@pytest.mark.parametrize("prepare", ["no-mount", "empty-mount"])
+def test_a_missing_content_store_is_reported_once(
+    tmp_path, prepare: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    base, committed = _Image(list(BASE)), _Image([*BASE, NEW])
+    content = tmp_path / "content"
+    if prepare == "empty-mount":
+        content.mkdir()
+    capture = _direct_capture(tmp_path, _InspectingDocker(base, committed), content)
+
+    for _ in range(2):
+        capture.capture(
+            _spec(),
+            SimpleNamespace(container_id="container-1234567890", running=False, image="i"),
+            [],
+            upload=_recording_upload([]),
+            max_bytes=10**6,
+            deadline=1e3,
+        )
+
+    events = [getattr(record, "event", None) for record in caplog.records]
+    assert events.count("sandbox_checkpoint_content_unavailable") == 1
+
+
 @pytest.mark.parametrize(
     ("reference", "expected"),
     [

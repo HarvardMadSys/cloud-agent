@@ -3056,9 +3056,12 @@ permissions, and each object is written once.
   mounted read-only at `AGENT_CONTAINERD_CONTENT_DIR` from
   `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default
   `/var/lib/containerd/io.containerd.content.v1.content`), checking every digest.
-  When that mount is missing or belongs to another daemon, it logs
+  When that mount is missing, empty or belongs to another daemon, it logs
   `sandbox_checkpoint_content_unavailable` and falls back to
-  `docker image save`, which is far slower.
+  `docker image save`, which is far slower. For a missing or empty mount it logs
+  that once. The mount is empty when the host's Docker does not use
+  containerd's image store, or keeps it elsewhere; in the second case
+  `AGENT_HOST_CONTAINERD_CONTENT_DIR` has to name that place.
 - The latest receipt per sandbox is kept under
   `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoints` and repeated on every heartbeat;
   the control plane records it in `agent_sandbox_checkpoints` as `reported`, then
