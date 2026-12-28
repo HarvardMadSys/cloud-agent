@@ -37,10 +37,10 @@ export const extensionHostWorkerUrl = new WorkerUrl(
 ).href;
 
 /**
- * Every owner has these from the start, while the administrator allows them. Each waits for a file
- * of its kind or a command, and changes neither the look nor the typing.
+ * Every owner has these from the start, while the administrator allows them: an extension that waits
+ * for a command, and changes neither the look nor the typing.
  */
-const INCLUDED = ['esbenp.prettier-vscode', 'tamasfe.even-better-toml'];
+const INCLUDED = ['esbenp.prettier-vscode'];
 
 export function extensionOptions(allowed: string[]): IWorkbenchConstructionOptions {
   return {

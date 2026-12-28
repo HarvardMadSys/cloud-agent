@@ -53,9 +53,9 @@ ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 _VSCODE_EXTENSION = r"\s*(?:\*|[a-zA-Z0-9][\w-]*(?:\.[a-zA-Z0-9][\w-]*)?)\s*"
 _VSCODE_EXTENSIONS = re.compile(rf"\s*|{_VSCODE_EXTENSION}(?:,{_VSCODE_EXTENSION})*", re.ASCII)
 
-#: Each was tried in the browser. The web app's ``extensions.ts`` says which are there from the start.
+#: Each was tried in the browser. The web app's ``extensions.ts`` says which needs no install.
 DEFAULT_VSCODE_EXTENSIONS = (
-    "esbenp.prettier-vscode, tamasfe.even-better-toml, redhat.vscode-yaml, vscodevim.vim, "
+    "esbenp.prettier-vscode, redhat.vscode-yaml, vscodevim.vim, "
     "dracula-theme.theme-dracula, PKief.material-icon-theme"
 )
 

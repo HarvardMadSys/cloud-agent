@@ -1340,12 +1340,12 @@ recommends each one named. An installed extension that leaves the list stops
 running when the page is next loaded. With an empty list there is no such view,
 and nothing of extensions is started.
 
-**The default list.** Prettier and Even Better TOML are there from the start for
-every owner, as long as the list allows them: they wait for a command or for a
-file of their kind, and an owner can disable them. The browser takes their new
-versions from Open VSX by itself. YAML, Vim, Dracula and Material Icon Theme are
-installed with a click, because YAML asks to share usage data with Red Hat, Vim
-changes how typing works and the other two change the look.
+**The default list.** Prettier is there from the start for every owner, as long
+as the list allows it: it only formats when asked, and an owner can disable it.
+The browser takes its new versions from Open VSX by itself. YAML, Vim, Dracula
+and Material Icon Theme are installed with a click, because YAML asks to share
+usage data with Red Hat, Vim changes how typing works and the other two change
+the look.
 
 **Where they come from.** [Open VSX](https://open-vsx.org), which the owner's
 browser reads directly. Microsoft's marketplace may be used by Microsoft's own

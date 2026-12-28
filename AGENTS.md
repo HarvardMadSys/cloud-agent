@@ -655,7 +655,7 @@ decide whether a deployment may turn it on
 ### VS Code extensions
 
 Owners have the VS Code extensions an administrator lists, from Open VSX, which
-run in the owner's browser. A few are listed by default, and two of those need no
+run in the owner's browser. A few are listed by default, and one of those needs no
 install ([operations](docs/developer/operations.md#extensions)).
 
 - An extension runs in a frame with an opaque origin (`extensionHostPolicy`), so
