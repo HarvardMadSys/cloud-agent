@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -190,7 +191,7 @@ def retire_sandbox_manager_hosts(hosts: Iterable[str]) -> None:
     """Forget removed hosts immediately, draining requests already in flight."""
     for host in hosts:
         _PROBE_CACHE.pop(host, None)
-        _NOT_REFUSING.pop(host, None)
+        _CREDENTIAL_ANSWERS.pop(host, None)
         cached = _POOLS.pop(host, None)
         if cached is not None:
             _retire(cached[1])
@@ -210,10 +211,14 @@ def sweep_sandbox_manager_clients() -> None:
         and now - lease.last_used >= SANDBOX_MANAGER_POOL_IDLE_S
     ]
     retire_sandbox_manager_hosts(stale)
-    for cache in (_PROBE_CACHE, _NOT_REFUSING):
-        for host, (expires, _) in list(cache.items()):
-            if expires <= now:
-                cache.pop(host, None)
+    for host, (expires, _) in list(_PROBE_CACHE.items()):
+        if expires <= now:
+            _PROBE_CACHE.pop(host, None)
+    for host, answer in list(_CREDENTIAL_ANSWERS.items()):
+        # A refusal outlasts its deadline. A good answer ends it, or that the host is forgotten:
+        # when it is removed, or was not called for SANDBOX_MANAGER_POOL_IDLE_S.
+        if answer.holds_until <= now and not answer.refused:
+            _CREDENTIAL_ANSWERS.pop(host, None)
 
 
 def _pool_for(host: str, url: str) -> httpx.AsyncClient:
@@ -240,7 +245,7 @@ async def close_sandbox_manager_clients() -> None:
     global _NEXT_POOL_SWEEP
     retire_sandbox_manager_hosts(list(_POOLS))
     _PROBE_CACHE.clear()
-    _NOT_REFUSING.clear()
+    _CREDENTIAL_ANSWERS.clear()
     _NEXT_POOL_SWEEP = 0.0
     retiring = list(_RETIRING)
     if retiring:
@@ -328,8 +333,26 @@ SANDBOX_MANAGER_PROBE_INTERVAL_S = 60.0
 #: ``{host: (monotonic_deadline, url_probed)}``
 _PROBE_CACHE: dict[str, tuple[float, str]] = {}
 
-#: ``{host: (expires, url)}``: hosts lately seen not to refuse the credential, reachable or not.
-_NOT_REFUSING: dict[str, tuple[float, str]] = {}
+#: How long a manager may take to answer whether it takes the credential.
+CREDENTIAL_QUESTION_TIMEOUT_S = 3.0
+
+#: How long a manager that gave no answer to it is not asked again.
+CREDENTIAL_UNANSWERED_S = 5.0
+
+
+@dataclass(frozen=True, slots=True)
+class _CredentialAnswer:
+    """What is known of one manager and the credential, and until when it is not asked again."""
+
+    url: str
+    refused: bool
+    holds_until: float
+
+
+_CREDENTIAL_ANSWERS: dict[str, _CredentialAnswer] = {}
+
+#: ``{(host, url): question}``: the questions being asked now, for the callers that come meanwhile.
+_CREDENTIAL_QUESTIONS: dict[tuple[str, str], asyncio.Task[bool]] = {}
 
 #: Probe answers about this deployment's own configuration.
 PROBE_NO_URL = "host did not advertise a sandbox manager URL"
@@ -364,33 +387,59 @@ def probe_error_for_host(error: str | None) -> str | None:
 async def refuses_our_credential(host: Mapping[str, Any]) -> bool:
     """Whether a host's sandbox manager refuses the credential, as it does until its update.
 
-    A refusal is never remembered, so the host is served again as soon as it takes the
-    credential. Every other answer, and none, holds for the probe interval: a manager that does
-    not answer delays one caller in each.
+    A refusal is asked for again each time, so the host is served as soon as it takes the
+    credential. A lost answer does not end it: a manager that then gives none still refuses. A good
+    answer holds for the probe interval, and no answer for a few seconds. Callers that come while
+    a manager is asked share the question.
     """
     name, url = str(host.get("host") or "").strip(), str(host.get("sandbox_manager_url") or "")
-    now = time.monotonic()
-    for expires, seen in filter(None, (_PROBE_CACHE.get(name), _NOT_REFUSING.get(name))):
-        if expires > now and seen == url.strip():
-            return False
+    url = url.strip()
+    known = _CREDENTIAL_ANSWERS.get(name)
+    if known is not None and known.url == url and known.holds_until > time.monotonic():
+        return known.refused
     client = _client_for(dict(host))
     if client is None:
         return False
+    question = _CREDENTIAL_QUESTIONS.get((name, url))
+    if question is None:
+        question = asyncio.create_task(_ask_whether_refused(client, name, url))
+        _CREDENTIAL_QUESTIONS[name, url] = question
+        question.add_done_callback(lambda _: _CREDENTIAL_QUESTIONS.pop((name, url), None))
+    # A caller that goes away does not end the question for the others.
+    return await asyncio.shield(question)
+
+
+async def _ask_whether_refused(client: SandboxManagerClient, name: str, url: str) -> bool:
+    """Ask a manager once, and remember what it answered."""
     try:
-        await client.health()
-    except SandboxManagerError as exc:
-        if exc.credential_refused:
-            _PROBE_CACHE.pop(name, None)
-            _NOT_REFUSING.pop(name, None)
-            return True
-    except Exception:
+        async with asyncio.timeout(CREDENTIAL_QUESTION_TIMEOUT_S):
+            await client.health()
+    except Exception as exc:
+        if isinstance(exc, SandboxManagerError) and exc.credential_refused:
+            return _credential_refused(name, url)
         logger.warning(
             "agent_sandbox_manager_ask_failed",
             exc_info=True,
             extra={"event": "agent_sandbox_manager_ask_failed", "host": name},
         )
-    _NOT_REFUSING[name] = (now + SANDBOX_MANAGER_PROBE_INTERVAL_S, url.strip())
+        # Read now: a probe may have had an answer meanwhile.
+        known = _CREDENTIAL_ANSWERS.get(name)
+        refused = known is not None and known.url == url and known.refused
+        _remember_credential(name, url, refused=refused, for_s=CREDENTIAL_UNANSWERED_S)
+        return refused
+    _remember_credential(name, url, refused=False, for_s=SANDBOX_MANAGER_PROBE_INTERVAL_S)
     return False
+
+
+def _remember_credential(name: str, url: str, *, refused: bool, for_s: float) -> None:
+    _CREDENTIAL_ANSWERS[name] = _CredentialAnswer(url, refused, time.monotonic() + for_s)
+
+
+def _credential_refused(name: str, url: str) -> bool:
+    """Note a manager's refusal, which is asked for again at once."""
+    _PROBE_CACHE.pop(name, None)
+    _remember_credential(name, url, refused=True, for_s=0)
+    return True
 
 
 async def probe_sandbox_manager(
@@ -425,7 +474,7 @@ async def probe_sandbox_manager(
     except SandboxManagerError as exc:
         _PROBE_CACHE.pop(host, None)
         if exc.credential_refused:
-            _NOT_REFUSING.pop(host, None)
+            _credential_refused(host, url)
         refused = PROBE_CREDENTIAL_REFUSED if exc.credential_refused else exc.message
         return f"{refused} ({url})"
     except Exception as exc:
@@ -435,4 +484,5 @@ async def probe_sandbox_manager(
     current = _POOLS.get(host)
     if current is not None and current[1] is client._client:
         _PROBE_CACHE[host] = (now + SANDBOX_MANAGER_PROBE_INTERVAL_S, url)
+        _remember_credential(host, url, refused=False, for_s=SANDBOX_MANAGER_PROBE_INTERVAL_S)
     return None
