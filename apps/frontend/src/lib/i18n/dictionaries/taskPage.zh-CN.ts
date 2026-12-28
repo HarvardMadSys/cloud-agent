@@ -333,6 +333,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'gitPanel.leftOut.no_commit': '还没有提交的 Git 仓库',
   'gitPanel.leftOut.no_repository': 'Git 无法比较这个仓库的更改，或者它的文件夹已不存在',
   'gitPanel.leftOut.too_slow': '读取各仓库耗时过长',
+  'gitPanel.leftOut.no_access': '你在 GitHub 上已无权处理这个仓库',
+  'gitPanel.leftOut.access_unconfirmed': 'GitHub 暂时无法确认你能否打开这个仓库，请稍后重试',
   'gitPanel.leftOut.more': '另有 {count} 项',
   'gitPanel.showDiff': '查看差异',
   'gitPanel.noPreview': '此路径没有预览。差异视图会显示它的改动。',

@@ -6,7 +6,7 @@ import asyncio
 import functools
 import json
 import tempfile
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, get_args
 
 from fastapi import HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
@@ -53,7 +53,11 @@ from cloud_agent_host.workspace_git import (
     run_multi_git_metadata,
     validate_git_mount,
 )
-from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
+from cloud_agent_shared.workspace_browser import (
+    ClosedReason,
+    WorkspacePathError,
+    normalize_workspace_path,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -92,8 +96,28 @@ def _parse_mounts(raw: str | None) -> list[GitMount]:
                 raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
         if not repo:
             raise HTTPException(status_code=400, detail="mount repo is required")
-        mounts.append(GitMount(repo=repo, mount_path=mount_path, base_sha=base_sha))
+        closed = item.get("closed")
+        if closed is not None and closed not in get_args(ClosedReason):
+            raise HTTPException(status_code=400, detail="invalid mount entry")
+        mounts.append(GitMount(repo=repo, mount_path=mount_path, base_sha=base_sha, closed=closed))
     return mounts
+
+
+def _parse_closed(raw: str | None) -> list[str]:
+    """The folders of the repositories that a file request may not reach."""
+    if not raw:
+        return []
+    try:
+        decoded = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid closed payload") from exc
+    if not isinstance(decoded, list) or not 1 <= len(decoded) <= 10:
+        raise HTTPException(status_code=400, detail="closed must name 1..10 folders")
+    return [validate_git_mount(str(name)) for name in decoded]
+
+
+#: The folders of the repositories closed to the workspace's owner now, as a JSON list.
+_ClosedFolders = Annotated[str | None, Query(max_length=2048)]
 
 
 class WorkspaceRoutes:
@@ -109,11 +133,13 @@ class WorkspaceRoutes:
         start_seq: StartSeq,
         profiling: ProfilingContext,
         path: str = Query("", max_length=4096),
+        closed: _ClosedFolders = None,
     ) -> dict[str, Any]:
         """List a directory or open a file."""
         context = self._context
         settings = context.settings
         relative = _relative_path(path)
+        closed_folders = _parse_closed(closed)
         # Only the read can tell a file preview from a directory expansion.
         candidates = ("files.list", "files.open") if path else ("files.list",)
         call = open_call(profiling, operations=candidates)
@@ -125,6 +151,7 @@ class WorkspaceRoutes:
                 max_preview_bytes=settings.workspace.file_preview_bytes,
                 max_directory_entries=settings.workspace.directory_entries,
                 observer=active.recorder,
+                closed=closed_folders,
             )
             kind = str(body.get("kind") or "")
             if kind == "directory":
@@ -149,14 +176,16 @@ class WorkspaceRoutes:
         workspace_id: str,
         start_seq: StartSeq,
         path: str = Query(..., min_length=1, max_length=4096),
+        closed: _ClosedFolders = None,
     ) -> dict[str, Any]:
         """Open one image file under the image bound, which is larger than a preview's."""
         relative = _relative_path(path)
+        closed_folders = _parse_closed(closed)
         return await self._context.owner_request(
             workspace_id,
             self._context.retained_operation,
             workspace_id,
-            lambda retained, _call: read_retained_image(retained, relative),
+            lambda retained, _call: read_retained_image(retained, relative, closed=closed_folders),
             start_seq=start_seq,
             reads_only=True,
         )
@@ -167,14 +196,16 @@ class WorkspaceRoutes:
         workspace_id: str,
         start_seq: StartSeq,
         path: str = Query(..., min_length=1, max_length=4096),
+        closed: _ClosedFolders = None,
     ) -> dict[str, Any]:
         """Open one file of any kind as base64, under the image bound."""
         relative = _relative_path(path)
+        closed_folders = _parse_closed(closed)
         return await self._context.owner_request(
             workspace_id,
             self._context.retained_operation,
             workspace_id,
-            lambda retained, _call: read_retained_bytes(retained, relative),
+            lambda retained, _call: read_retained_bytes(retained, relative, closed=closed_folders),
             start_seq=start_seq,
             reads_only=True,
         )
@@ -185,13 +216,17 @@ class WorkspaceRoutes:
         workspace_id: str,
         start_seq: StartSeq,
         since: float = Query(0.0, ge=0.0),
+        closed: _ClosedFolders = None,
     ) -> dict[str, Any]:
         """The images saved under the artifacts directory since a Unix time, newest first."""
+        closed_folders = _parse_closed(closed)
         return await self._context.owner_request(
             workspace_id,
             self._context.retained_operation,
             workspace_id,
-            lambda retained, _call: list_retained_images(retained, since=since),
+            lambda retained, _call: list_retained_images(
+                retained, since=since, closed=closed_folders
+            ),
             start_seq=start_seq,
             reads_only=True,
         )
@@ -203,10 +238,12 @@ class WorkspaceRoutes:
         start_seq: StartSeq,
         body: FileWriteRequest,
         path: str = Query(..., min_length=1, max_length=4096),
+        closed: _ClosedFolders = None,
     ) -> dict[str, Any]:
         """Replace one file's content."""
         settings = self._context.settings
         relative = _relative_path(path)
+        closed_folders = _parse_closed(closed)
         return await self._context.owner_request(
             workspace_id,
             self._context.retained_operation,
@@ -218,6 +255,7 @@ class WorkspaceRoutes:
                 max_write_bytes=settings.workspace.file_write_bytes,
                 max_preview_bytes=settings.workspace.file_preview_bytes,
                 max_directory_entries=settings.workspace.directory_entries,
+                closed=closed_folders,
             ),
             start_seq=start_seq,
         )

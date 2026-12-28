@@ -32,6 +32,7 @@ from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.storage.repositories.goals import _pause_detail
+from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
 _OWNER = "user-owner"
 _OTHER = "user-other"
@@ -364,6 +365,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.live_fence: tuple[int, int] | None = None
         self.terminal_readiness: dict[int, bool] = {}
         self.thread_workspace_readiness: dict[str, bool] = {}
+        #: What every host advertises, as one of this release does.
+        self.advertised_capabilities = {CLOSED_REPOSITORIES_CAPABILITY}
         self.workspace_start_fences: list[str] = []
         self.sandbox_processes: list[dict[str, Any]] = []
         self.sandbox_admissions: list[dict[str, Any]] = []
@@ -1690,6 +1693,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             event for event in self.events if event["job_id"] == job_id and event["id"] > after_id
         ][:limit]
         return stream_events(page), len(page) == limit
+
+    async def host_advertises(self, *, host: str, capability: str) -> bool:
+        return capability in self.advertised_capabilities
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)

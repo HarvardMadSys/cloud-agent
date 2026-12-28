@@ -32,12 +32,14 @@ from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
     TEMPORARY_WORKSPACE_IGNORES,
 )
+from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from cloud_agent_host.container.sandbox import SandboxBackend
+    from cloud_agent_shared.workspace_browser import ClosedReason
 
 COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _REVISION = re.compile(r"[0-9a-f]{64}")
@@ -46,11 +48,15 @@ _MOUNT_PATH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,139}$")
 
 @dataclass(frozen=True)
 class GitMount:
-    """One sub-repository mounted at ``<workdir>/<mount_path>``."""
+    """One sub-repository mounted at ``<workdir>/<mount_path>``.
+
+    One that is ``closed`` to the workspace's owner is not read, for the reason given.
+    """
 
     repo: str
     mount_path: str
     base_sha: str | None = None
+    closed: ClosedReason | None = None
 
 
 def validate_git_mount(mount_path: str) -> str:
@@ -614,7 +620,128 @@ def _with_starting_commits(
     ]
 
 
+#: Prints each open mount that leads into a closed one, and the closed one. ``$OPEN`` and ``$CLOSED``
+#: are folder names, which hold no space. An open folder is what the agent made of it: it can be a
+#: link, and its Git directory, its working tree and its objects can be anywhere in the workspace. One
+#: whose working tree is around the closed folder would show the closed files as its own. Git itself
+#: names every store it reads objects from, and quotes a name with special characters, which counts as
+#: closed since it cannot be compared. Last come the checkouts inside the folder: Git leaves out one
+#: that works, and shows the files of one that lost its repository as the folder's own.
+_LEADS_INTO_CLOSED = r"""place() { git rev-parse --path-format=absolute "$@" 2>/dev/null; }
+meets() {
+  at=$(readlink -m -- "$1") && [ -n "$at" ] || return 1
+  for closed_at in "$folder_at" "$git_at" "$common_at"; do
+    [ -n "$closed_at" ] || continue
+    case "$at/" in "${closed_at%/}"/*) return 0 ;; esac
+    case "$closed_at/" in "${at%/}"/*) return 0 ;; esac
+  done
+  return 1
+}
+leads() (
+  cd "$1" 2>/dev/null || exit 1
+  meets . && exit 0
+  for what in --git-dir --git-common-dir --show-toplevel; do
+    found=$(place "$what") && meets "$found" && exit 0
+  done
+  found=$(place --git-path objects) && meets "$found" && exit 0
+  git -c core.quotePath=false count-objects -v 2>/dev/null | {
+    while IFS= read -r line; do
+      case "$line" in
+        'alternate: "'*) exit 0 ;;
+        'alternate: '*) meets "${line#alternate: }" && exit 0 ;;
+      esac
+    done
+    exit 1
+  } && exit 0
+  find . -name .git \( -type d -prune -o -print0 \) 2>/dev/null | tr '\n\0' '\001\n' | {
+    while IFS= read -r line; do
+      case "$line" in *"$unnamed"*) exit 0 ;; esac
+      inner=${line%/.git}
+      [ "$inner" != . ] || continue
+      (cd "$inner" && place --resolve-git-dir .git >/dev/null) && continue
+      if orphan "$inner"; then exit 0; fi
+    done
+    exit 1
+  }
+)
+orphan() (
+  cd "$1" 2>/dev/null || exit 1
+  [ ! -L .git ] || { meets .git; exit; }
+  [ -f .git ] && store=$(sed -n '1s/^gitdir: *//p' .git) && [ -n "$store" ] && meets "$store"
+)
+unnamed=$(printf '\001')
+for closed in $CLOSED; do
+  folder_at=$(readlink -f -- "$closed") || continue
+  git_at=$(cd "$closed" 2>/dev/null && found=$(place --git-dir) && readlink -f -- "$found")
+  common_at=$(cd "$closed" 2>/dev/null && found=$(place --git-common-dir) && readlink -f -- "$found")
+  for mount in $OPEN; do
+    if leads "$mount"; then echo "$mount $closed"; fi
+  done
+done
+exit 0
+"""
+
+
+def _closed_where_they_lead(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    *,
+    timeout_s: float,
+) -> list[GitMount]:
+    """The mounts, with an open one closed too when Git would read a closed one through it."""
+    closed = {validate_git_mount(m.mount_path): m.closed for m in mounts if m.closed}
+    opened = [validate_git_mount(m.mount_path) for m in mounts if not m.closed]
+    if not closed or not opened:
+        return list(mounts)
+    exit_code, stdout, stderr = _run_sandbox(
+        backend,
+        workdir=workdir,
+        script=_LEADS_INTO_CLOSED,
+        env={
+            **GIT_VIEW_ENV,
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_CEILING_DIRECTORIES": str(workdir),
+            "OPEN": " ".join(opened),
+            "CLOSED": " ".join(closed),
+        },
+        timeout_s=timeout_s,
+    )
+    if exit_code != 0:
+        log_command_failure(exit_code, stderr)
+        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+    led = dict(line.split(" ", 1) for line in stdout.splitlines())
+    return [
+        replace(mount, closed=closed[led[mount.mount_path]]) if mount.mount_path in led else mount
+        for mount in mounts
+    ]
+
+
 def _read_mounts(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    mounts: Sequence[GitMount],
+    read: Callable[[str, GitMount, float], dict[str, Any]],
+    *,
+    timeout_s: float,
+) -> list[tuple[GitMount, dict[str, Any]]]:
+    """What ``read`` finds in each repository, or why it is left out.
+
+    A closed one is left out without being read.
+    """
+    deadline = time.monotonic() + timeout_s
+    mounts = _closed_where_they_lead(backend, workdir, mounts, timeout_s=timeout_s)
+    opened = [mount for mount in mounts if not mount.closed]
+    left = max(1.0, deadline - time.monotonic())
+    found = _read_open_mounts(backend, workdir, opened, read, timeout_s=left) if opened else []
+    views = {mount.mount_path: (mount, view) for mount, view in found}
+    return [
+        (mount, _unread_view(mount.closed)) if mount.closed else views[mount.mount_path]
+        for mount in mounts
+    ]
+
+
+def _read_open_mounts(
     backend: SandboxBackend,
     workdir: Path | str,
     mounts: Sequence[GitMount],
@@ -856,6 +983,12 @@ def read_multi_base_file(
     matched = next((m for m in mounts if m.mount_path == mount_segment), None)
     if matched is None:
         raise HTTPException(status_code=404, detail="the base commit has no such file")
+    mounts = _closed_where_they_lead(backend, workdir, mounts, timeout_s=timeout_s)
+    if any(m.mount_path == mount_segment and m.closed for m in mounts):
+        raise HTTPException(
+            status_code=CLOSED_REPOSITORY_STATUS,
+            detail="workspace path is in a repository that is closed",
+        )
     (matched,) = _with_starting_commits(backend, workdir, [matched], timeout_s=timeout_s)
     body = read_base_file(
         backend,
