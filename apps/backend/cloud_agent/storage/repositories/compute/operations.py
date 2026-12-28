@@ -563,6 +563,23 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if reason is not None and acknowledged != reason:
             raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
 
+    @staticmethod
+    async def _require_asked_source(conn: Any, row: Any) -> None:
+        """Refuse to delete a removed Host's copy before the move asked the old server for its files."""
+        if last_copy_reason(load_json(row["result"]) or {}) is None and await conn.fetchval(
+            """SELECT 1 FROM agent_runner_hosts h
+            JOIN agent_compute_nodes n ON n.id=h.compute_node_id
+            WHERE n.allocation_id=$1 AND h.credential_hash IS NULL AND EXISTS (
+                SELECT 1 FROM agent_compute_operations o
+                JOIN agent_compute_allocations a ON a.id=o.allocation_id
+                WHERE o.kind='acquire' AND o.parameters->>'rotation_operation_id'=$2
+                  AND o.result->>'copy_started'='true' AND a.release_committed_at IS NULL
+                  AND a.observed_state NOT IN ('terminated','absent'))""",
+            row["allocation_id"],
+            row["id"],
+        ):
+            raise StorageConflict(ConflictCode.ROTATION_HOST_REMOVED)
+
     async def _keep_replacement(self, conn: Any, allocation_id: str) -> bool:
         """Make a move's replacement an ordinary server; False when there is none to keep.
 
@@ -593,6 +610,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         outlived = rotation_outlived_source(dict(row), dict(source))
         if not outlived:
             self._require_cancellable_rotation(row, source, acknowledged)
+            await self._require_asked_source(conn, row)
         # Read from the servers themselves: a replacement exists before the move records it.
         candidates = [
             candidate["id"]

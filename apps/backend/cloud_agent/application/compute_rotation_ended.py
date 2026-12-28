@@ -15,6 +15,7 @@ from cloud_agent.domain.compute import (
     SOURCE_SILENT_COPY_KEPT,
     LastCopyReason,
 )
+from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
@@ -140,13 +141,13 @@ class EndedSource:
     async def host_removed(self, operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
         """End a move whose Host was removed before it was stopped: nothing is left to move.
 
-        The old server keeps its files, so the replacement and its copy are released. Where that
-        copy is already known to be perhaps the last one, the move goes on to its own answer.
+        The old server keeps its files, so the replacement and its copy are released, once that
+        server has shown that it still has them. Until then the copy may be the last one: the move
+        blocks, and a retry asks again. A removed Host sends no heartbeat that could show it.
         """
         result, hosts = operation["result"], allocation.get("hosts") or []
         if (
             len(hosts) != 1
-            or result.get("last_copy")
             or any(result.get(key) for key in ("source_stopping", "source_stopped"))
             or not await self.credential_revoked(hosts[0])
         ):
@@ -158,6 +159,23 @@ class EndedSource:
             acquire = await self.rotation.repository.get_operation(current["operation_id"])
             if acquire is not None and acquire["state"] == "unknown":
                 await self.rotation._block_unknown_candidate(operation, result.get("slot"))
+                return True
+            if (
+                _copy_started(acquire)
+                and not has_left(await self.steps.allocation(current["id"]))
+                and not await self._source_holds_files(operation, allocation, result["slot"])
+            ):
+                await self.rotation._block(
+                    operation,
+                    result["slot"],
+                    SOURCE_SILENT_COPY_KEPT,
+                    "The Host was removed, but its old server does not show that it still has the "
+                    "Host's files. The replacement may hold the last copy and is kept. Retry once "
+                    "the old server answers over SSH. Unless renewal is on, the replacement's "
+                    "lease ends and the copy ends with it. Cancelling the move releases the "
+                    "replacement and deletes that copy.",
+                    last_copy=_last_copy(current, SOURCE_SILENT_COPY_KEPT),
+                )
                 return True
             discard = await self.rotation._abandon(operation, current)
             if discard is None:
@@ -184,6 +202,18 @@ class EndedSource:
             result={"hold_set": False, "blocked_reasons": []},
         )
         return True
+
+    async def _source_holds_files(
+        self, operation: dict[str, Any], allocation: dict[str, Any], slot: dict[str, Any]
+    ) -> bool:
+        """Whether the old server itself lists a container for each sandbox recorded on it."""
+        node, profile, intent = self.rotation._source(operation, allocation, slot)
+        recorded = await self.rotation.repository.recorded_containers(host=slot["host"])
+        try:
+            found = await self.rotation.bootstrap.inventory(node, profile, intent)
+        except ProviderError:
+            return False
+        return found.complete and found.retained_containers >= recorded
 
     async def keeps_last_copy(
         self,
