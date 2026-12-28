@@ -1487,6 +1487,7 @@ async def test_a_release_is_not_repeated_for_an_identity_file_it_cannot_read(tmp
     with pytest.raises(ProviderError) as refused:
         await bootstrap.quiesce(NODE, profile, INTENT)
     assert refused.value.code == "deployment_identity_unreadable"
+    assert ".compute-identity.json" in str(refused.value)
     assert not refused.value.retryable
 
 

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
+from cloud_agent.domain.compute import BOOTSTRAP_REASONS
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
     BootstrapResult,
@@ -1202,6 +1203,9 @@ class SshHostBootstrap:
         if result.get("quiesced") is not True or not isinstance(removed, int):
             reason = _remote_reason(result.get("reason"))
             retryable = reason in {None, "host_quiesce_failed"}
+            if reason is not None and not retryable and reason in BOOTSTRAP_REASONS:
+                # The node was not touched: say what is wrong with it instead.
+                raise ProviderError(reason, BOOTSTRAP_REASONS[reason])
             raise ProviderError(
                 reason or "host_quiesce_failed",
                 "The runner on this server's node could not be stopped."
