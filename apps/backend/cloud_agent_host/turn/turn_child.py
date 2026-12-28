@@ -123,6 +123,8 @@ def _returned_to_queue(
     exc: Exception, job: ClaimedJob, control: ControlPlane, heart: Heartbeater
 ) -> bool:
     """Hand a turn back that failed before its sandbox because the sandbox manager was away."""
+    if control.admission_asked:
+        return False
     try:
         with contextlib.closing(sandbox_manager_from_env()) as manager:
             back = unserved(exc, job, manager)

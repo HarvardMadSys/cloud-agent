@@ -219,12 +219,12 @@ def test_a_sandbox_manager_is_ready_when_it_serves_chats(answer, ready):
     assert client.ready() is ready
 
 
-@pytest.mark.parametrize("ready", [False, True])
-def test_a_turn_that_fails_before_its_sandbox_goes_back_too(monkeypatch, ready):
+@pytest.mark.parametrize(("ready", "admitted"), [(False, False), (True, False), (False, True)])
+def test_a_turn_that_fails_before_its_sandbox_goes_back_too(monkeypatch, ready, admitted):
     """Its host could not read the sandbox image, as while Docker restarts with the manager."""
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", Mock(side_effect=SandboxError("no Docker")))
-    control = Mock(cancel_requested=False)
+    control = Mock(cancel_requested=False, admission_asked=admitted)
     monkeypatch.setattr(turn_child, "ControlPlane", Mock(return_value=control))
     monkeypatch.setattr(
         turn_child, "Heartbeater", Mock(return_value=lease_heart(start=Mock(), stop=Mock()))
@@ -236,7 +236,7 @@ def test_a_turn_that_fails_before_its_sandbox_goes_back_too(monkeypatch, ready):
         _JOB, base_url="http://control", worker_id="runner-1", backend=backend, host="host-a"
     )
 
-    if ready:
+    if ready or admitted:
         assert code == 2
         control.release_turn.assert_not_called()
         control.finish.assert_called_once_with("failed", "attempt dispatch failed (SandboxError)")
@@ -244,4 +244,4 @@ def test_a_turn_that_fails_before_its_sandbox_goes_back_too(monkeypatch, ready):
         assert code == 0
         assert control.release_turn.call_args.args == ("sandbox_manager_unavailable",)
         control.finish.assert_not_called()
-    manager.close.assert_called_once_with()
+    assert manager.close.called is not admitted

@@ -206,6 +206,8 @@ class ControlPlane:
         self._lease: tuple[float, float] | None = None
         self._timeout_s = timeout
         self._cancel_requested = False
+        #: Whether the control plane may have admitted the turn, whose prompt may then be sent.
+        self.admission_asked = False
 
     @property
     def lease_lost(self) -> bool:
@@ -565,6 +567,7 @@ class ControlPlane:
 
         ``restore_point`` is what its files were before it, where points are made at all.
         """
+        self.admission_asked = True
         self._post(
             "sandbox/admit",
             {
