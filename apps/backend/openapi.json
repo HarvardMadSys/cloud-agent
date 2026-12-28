@@ -34959,6 +34959,18 @@
             "title": "Turn No",
             "type": "integer"
           },
+          "unserved_attempts": {
+            "default": 0,
+            "description": "Earlier attempts handed back because their sandbox manager was away.",
+            "title": "Unserved Attempts",
+            "type": "integer"
+          },
+          "unserved_seconds": {
+            "default": 0.0,
+            "description": "How long ago the first of them was.",
+            "title": "Unserved Seconds",
+            "type": "number"
+          },
           "waits_for_sign_in": {
             "default": false,
             "title": "Waits For Sign In",
@@ -35621,6 +35633,20 @@
             "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Reason",
             "type": "string"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 30.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "title": "Retry After Seconds"
           }
         },
         "required": [

@@ -170,6 +170,8 @@ async def hand_over_claim(
         turn_no=claim.get("turn_no") or 1,
         attempt_id=claim["attempt_id"],
         attempt_no=claim["attempt_no"],
+        unserved_attempts=claim.get("unserved_attempts") or 0,
+        unserved_seconds=claim.get("unserved_seconds") or 0.0,
         repo=claim["repo"],
         base_sha=claim["base_sha"],
         repositories=[

@@ -6098,6 +6098,10 @@ export interface ApiSchemas {
     thread_sandbox?: ApiSchemas['WorkerThreadSandbox'] | null;
     turn_attachment_count?: number;
     turn_no?: number;
+    /** Earlier attempts handed back because their sandbox manager was away. */
+    unserved_attempts?: number;
+    /** How long ago the first of them was. */
+    unserved_seconds?: number;
     waits_for_sign_in?: boolean;
     worker_token: string;
   };
@@ -6212,6 +6216,8 @@ export interface ApiSchemas {
   WorkerReleaseRequest: {
     /** Why the turn never started. An admitted turn's release is refused. */
     reason: string;
+    /** How long no host claims the turn again; null leaves it to the control plane. */
+    retry_after_seconds?: number | null;
   };
   /**
    * One closed attempt's resource and timing telemetry, reported by the runner.

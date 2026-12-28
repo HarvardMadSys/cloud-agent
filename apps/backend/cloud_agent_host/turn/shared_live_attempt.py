@@ -98,6 +98,7 @@ from cloud_agent_host.turn.startup_requests import (
     fails_instead,
     release_to_queue,
     unanswered_goes_back,
+    unserved,
 )
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
 from cloud_agent_host.turn.turn_stream import (
@@ -1256,8 +1257,10 @@ class _SharedLiveAttempt:
         return code
 
     def _end_failed(self, exc: Exception) -> int:
-        """End an attempt that failed; the turn goes back if a sandbox without processes did it."""
+        """End an attempt that failed; the turn goes back if nothing could serve it."""
         unadmitted = not (self.admission_asked or self.context_invalid)
+        if unadmitted and (back := unserved(exc, self.job, self.supervisor)) is not None:
+            return self._hand_back(back)
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
             room = sandbox_room(self.manager, self.spec)

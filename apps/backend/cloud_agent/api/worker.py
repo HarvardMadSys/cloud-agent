@@ -1053,7 +1053,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=RELEASE_RETRY_DELAY_S,
+        retry_after_seconds=body.retry_after_seconds or RELEASE_RETRY_DELAY_S,
     )
     if not released:
         raise typed_error(

@@ -22,6 +22,8 @@ WORKSPACE_COPY_CAPABILITY = "workspace-copy-v1"
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
 #: Why a host hands a turn back while its disk has no room for the chat's final archive.
 DISK_FULL_RELEASE_REASON = "sandbox_disk_full"
+#: Why a host hands a turn back whose sandbox manager was not there to serve it.
+SANDBOX_MANAGER_UNAVAILABLE = "sandbox_manager_unavailable"
 #: An MCP credential of a chat's resident process, which the relay resolves to
 #: whichever of the chat's turns is running. The relay opens for no other.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."

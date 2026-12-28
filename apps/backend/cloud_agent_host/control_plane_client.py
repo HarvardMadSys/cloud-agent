@@ -687,10 +687,14 @@ class ControlPlane:
             },
         )
 
-    def release_turn(self, reason: str) -> None:
-        """Hand this never-admitted turn back to the queue without spending an attempt."""
+    def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
+        """Hand this never-admitted turn back to the queue without spending an attempt.
+
+        No host claims it for ``retry_after_s``, or for the control plane's own delay.
+        """
         self._drain_events()
-        self._post("release", {"reason": reason})
+        wait = {} if retry_after_s is None else {"retry_after_seconds": retry_after_s}
+        self._post("release", {"reason": reason, **wait})
 
     def suspend_terminals(self, phase: str) -> None:
         """Freeze owner PTYs before workspace preparation.
