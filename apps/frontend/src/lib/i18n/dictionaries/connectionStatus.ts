@@ -18,6 +18,8 @@ export const connectionStatusEn = {
     'The provider has no such endpoint or model (404). Check the Base URL and model ID.',
   'connections.reason.request_rejected':
     'The provider rejected a streaming request with a tool (400/422). The model may not support tool calls.',
+  'connections.reason.tools_need_responses':
+    'The provider does not take tools for this model on Chat Completions while it reasons. Agents that use the Responses API, such as Codex, can work with it.',
   'connections.reason.not_streaming': 'The provider did not answer with a stream.',
   'connections.reason.no_tool_call': 'The model did not call the offered tool exactly once.',
   'connections.reason.missing_call_id':

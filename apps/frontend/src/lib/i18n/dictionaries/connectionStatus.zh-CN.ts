@@ -16,6 +16,8 @@ export const connectionStatusZhCN: Record<keyof typeof connectionStatusEn, strin
   'connections.reason.endpoint_missing': '未找到接口或模型（404），请检查地址和模型 ID。',
   'connections.reason.request_rejected':
     '服务商拒绝了流式工具调用请求（400/422），此模型可能不支持工具调用。',
+  'connections.reason.tools_need_responses':
+    '此模型进行推理时，服务商不接受 Chat Completions 上的工具调用。使用 Responses API 的 Agent（例如 Codex）可以使用它。',
   'connections.reason.not_streaming': '服务商未返回流式回复。',
   'connections.reason.no_tool_call': '模型未按要求调用工具。',
   'connections.reason.missing_call_id': '工具调用缺少调用 ID。',

@@ -30,6 +30,7 @@ const REASONS: Readonly<Record<string, TranslationKey>> = {
   too_large: 'connections.reason.too_large',
   endpoint_missing: 'connections.reason.endpoint_missing',
   request_rejected: 'connections.reason.request_rejected',
+  tools_need_responses: 'connections.reason.tools_need_responses',
   not_streaming: 'connections.reason.not_streaming',
   no_tool_call: 'connections.reason.no_tool_call',
   missing_call_id: 'connections.reason.missing_call_id',
