@@ -110,6 +110,31 @@ describe('McpConnectionsSection', () => {
     await finish.answer({ needs_client_id: true, message: 'Enter client ID' });
   });
 
+  it('names a server the save refused although its preview had offered it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const drafts = ['docs', 'browser'].map((label) => mcpImportDraft({ label }));
+    const known = { name: 'files', reason: 'it runs docker' };
+    vi.mocked(previewMcpImport).mockResolvedValue({ rejected: [known], saved: [], drafts });
+    vi.mocked(saveMcpImport).mockResolvedValue({
+      rejected: [known, { name: 'browser', reason: 'its release could not be looked up' }],
+      drafts: [drafts[0]],
+      saved: [mcpConnection({ id: 9, label: 'docs' })],
+    });
+    mockedTest.mockResolvedValue({ ok: false, message: 'no answer', error_kind: 'unreachable' });
+    render(<McpConnectionsSection />);
+    await screen.findByText(connection.label);
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'JSON configuration' }));
+    fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: '{}' } });
+    await skipPreviewDebounce();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 2 servers' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /^browser: its release could not be looked up docs: no answer/,
+      ),
+    );
+  });
+
   it('refreshes a connected server and reports discovered tools', async () => {
     mockedList.mockResolvedValue({
       ...api,

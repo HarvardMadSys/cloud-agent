@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.mcp import config_import, launch, sandbox_servers as sandbox
-from cloud_agent.mcp.launch import LaunchPlanError, check_launch
+from cloud_agent.mcp.launch import LaunchPlanError, check_launch, plain_args
 from cloud_agent.mcp.models import (
     AuthKind,
     ExecutionLocation,
@@ -110,7 +110,7 @@ def validate_target(
         raise _invalid("a stdio connection needs a command")
     command, args, env, cwd = _launch_fields(launch)
     try:
-        spec = LaunchSpec(command=command, args=args, env=env, cwd=cwd)
+        spec = LaunchSpec(command=command, args=plain_args(command, args), env=env, cwd=cwd)
         check_launch(spec)
     except InvalidEnvironmentName as exc:
         # Its reason repeats the name whole, so show it short.
@@ -237,12 +237,8 @@ def sealed_launch_spec(
     if not wanted:
         return None
     sealing = {name: secrets[name] for name in wanted if name in secrets}
-    if refusal := sandbox.short_key_refusal(location, sealing):
+    if refusal := _key_refusal(location, sealing):
         raise _invalid(f"{label}: {refusal}" if label else refusal)
-    for name, value in sealing.items():
-        if "\0" in value or len(value.encode()) > MAX_SECRET_BYTES:  # as the claim and the host do
-            refusal = f"Secret {name} must be at most {MAX_SECRET_BYTES} bytes, without NUL"
-            raise _invalid(f"{label}: {refusal}" if label else refusal)
     try:
         cipher = mcp_cipher()
     except CredentialCipherError as exc:
@@ -253,6 +249,16 @@ def sealed_launch_spec(
             stored[name] = cipher.encrypt(secrets[name])
     spec["env_secrets"] = stored
     return spec
+
+
+def _key_refusal(location: ExecutionLocation, keys: Mapping[str, str]) -> str | None:
+    """Why a program's keys cannot be sealed, or ``None``."""
+    if refusal := sandbox.short_key_refusal(location, keys):
+        return refusal
+    for name, value in keys.items():
+        if "\0" in value or len(value.encode()) > MAX_SECRET_BYTES:  # as the claim and the host do
+            return f"Secret {name} must be at most {MAX_SECRET_BYTES} bytes, without NUL"
+    return None
 
 
 def edited_launch_spec(
@@ -284,25 +290,58 @@ def edited_launch_spec(
     return launch_spec
 
 
-def without_short_keys(
-    result: config_import.ImportResult, locations: dict[str, str]
+def without_unusable(
+    result: config_import.ImportResult, locations: Mapping[str, str]
 ) -> config_import.ImportResult:
-    """The paste, with each program whose pasted key is too short moved to ``rejected``."""
+    """The paste, with each server that a save would refuse moved to ``rejected`` with the reason.
+
+    Left to the save are the values its owner has still to give.
+    """
     drafts: list[config_import.ImportDraft] = []
     rejected = list(result.rejected)
     for draft in result.drafts:
-        pasted = {
-            secret.name: secret.value
-            for secret in draft.secrets
-            if secret.target == "env" and secret.value is not None
-        }
-        location = parse_location(locations.get(draft.label, draft.location))  # as at the save
-        refusal = sandbox.short_key_refusal(location, pasted)
-        if refusal:
+        location = parse_location(locations.get(draft.label, draft.location))
+        if refusal := _draft_refusal(draft, location):
             rejected.append((draft.label, refusal))
         else:
             drafts.append(draft)
     return replace(result, drafts=tuple(drafts), rejected=tuple(rejected))
+
+
+def _draft_refusal(draft: config_import.ImportDraft, location: ExecutionLocation) -> str | None:
+    """Why a save at ``location`` would refuse ``draft`` as it was pasted, or ``None``."""
+    if refusal := sandbox.refusal(location, draft.auth_kind):
+        return refusal
+    try:
+        _draft_target(draft, location)
+    except Refused as exc:
+        return draft.unpinned or exc.message
+    pasted = {secret.name: secret.value for secret in draft.secrets if secret.value is not None}
+    if draft.transport is Transport.STDIO:
+        return _key_refusal(location, pasted)
+    try:
+        for value in pasted.values():
+            draft.header_auth.render(value)
+    except EndpointRejected as exc:
+        return str(exc)
+    return None
+
+
+def _draft_target(
+    draft: config_import.ImportDraft, location: ExecutionLocation
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The address or launch a save stores for ``draft``."""
+    launch_spec = None
+    if draft.launch is not None:
+        launch_spec = {
+            "command": draft.launch.command,
+            "args": list(draft.launch.args),
+            "env": dict(draft.launch.env),
+            "cwd": draft.launch.cwd,
+        }
+    return validate_target(
+        transport=draft.transport, location=location, url=draft.url, launch=launch_spec
+    )
 
 
 def import_secrets(
@@ -327,20 +366,7 @@ def prepare_import_draft(
 ) -> dict[str, Any]:
     """One import draft, with credentials encrypted and nothing written yet."""
     parsed_location = parse_location(locations.get(draft.label, draft.location))
-    launch_spec = None
-    if draft.launch is not None:
-        launch_spec = {
-            "command": draft.launch.command,
-            "args": list(draft.launch.args),
-            "env": dict(draft.launch.env),
-            "cwd": draft.launch.cwd,
-        }
-    url, launch_spec = validate_target(
-        transport=draft.transport,
-        location=parsed_location,
-        url=draft.url,
-        launch=launch_spec,
-    )
+    url, launch_spec = _draft_target(draft, parsed_location)
     auth_config: dict[str, Any] = {}
     if draft.auth_kind is AuthKind.STATIC and draft.secrets:
         header_name = draft.secrets[0].name
@@ -351,8 +377,6 @@ def prepare_import_draft(
             else "",
         }
     secrets = import_secrets(draft, server_secrets=server_secrets)
-    if refusal := sandbox.refusal(parsed_location, draft.auth_kind):
-        raise _invalid(f"{draft.label}: {refusal}")
     access_token_ciphertext = None
     auth_config_patch = None
     sealed_spec = None
@@ -364,12 +388,15 @@ def prepare_import_draft(
         header_name = str(auth_config.get("header_name") or "Authorization")
         secret = secrets.get(header_name)
         if secret is not None:
-            access_token_ciphertext, auth_config_patch = static_credential(
-                secret=secret,
-                header_name=header_name,
-                header_scheme=str(auth_config.get("scheme") or ""),
-                fallback_header=header_name,
-            )
+            try:
+                access_token_ciphertext, auth_config_patch = static_credential(
+                    secret=secret,
+                    header_name=header_name,
+                    header_scheme=str(auth_config.get("scheme") or ""),
+                    fallback_header=header_name,
+                )
+            except Refused as exc:
+                raise _invalid(f"{draft.label}: {exc.message}") from exc
     return {
         "user_id": user_id,
         "label": draft.label,

@@ -1688,7 +1688,8 @@ Chrome DevTools presets drive that browser.
   installs another package, reads options from a file or runs a command is
   refused. An import pins a bare name, or a tag such as `latest`, to the release
   the public registry names at that moment (`cloud_agent/mcp/package_pins.py`); a
-  range or an unknown package is refused.
+  range or an unknown package is refused. A pasted server that cannot run is named
+  with the reason, and the others of the same configuration can be added.
 - **Credentials.** Keys pasted with it are sealed at rest and named
   `secret://NAME`, and `${NAME}` is filled from the chat's environment. The host
   hands both only to the slot's runner, in

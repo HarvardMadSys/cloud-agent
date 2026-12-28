@@ -12,9 +12,11 @@ _LONGEST = 65_536
 _SERVERS = json.dumps({"mcpServers": {"docs": {"url": "https://docs.example.com/mcp"}}})
 _TOML_SERVERS = '[mcp_servers.docs]\nurl = "https://docs.example.com/mcp"\n'
 
-#: An argument list of 32 addresses: one line of 64 dots, the most one line may hold.
+#: A pinned package and 31 addresses: one argument list of 64 dots, the most one line may hold.
 _HOSTS = [f"h{index}.example.com" for index in range(32)]
-_TOML_WIKI = '[mcp_servers.wiki]\ncommand = "wiki"\nargs = ' + json.dumps(_HOSTS) + "\n"
+_ARGS = ["wiki@1.0.0", *_HOSTS[:31]]
+_TOML_WIKI = '[mcp_servers.wiki]\ncommand = "npx"\nargs = ' + json.dumps(_ARGS) + "\n"
+_PROGRAM = {"command": "npx", "args": ["wiki@1.0.0"]}
 #: The refusal of a TOML line of more dots, which names the line.
 _CROWDED = (
     "line {line} holds more than 64 dots, more than the import reads in one line of TOML; "
@@ -61,7 +63,7 @@ def test_a_toml_line_of_as_many_dots_as_the_import_reads_is_read() -> None:
     assert response.status_code == 200
     drafts = response.json()["drafts"]
     assert [draft["label"] for draft in drafts] == ["docs", "wiki"]
-    assert drafts[1]["argv"] == ["wiki", *_HOSTS]
+    assert drafts[1]["argv"] == ["npx", *_ARGS]
 
 
 @pytest.mark.parametrize(
@@ -103,9 +105,7 @@ def test_a_crowded_string_is_refused_with_a_way_round_it() -> None:
     text = _TOML_SERVERS + (
         f'[mcp_servers.wiki]\ncommand = "wiki"\nenv = {{ NO_PROXY = "{no_proxy}" }}\n'
     )
-    as_json = json.dumps(
-        {"mcpServers": {"wiki": {"command": "wiki", "env": {"NO_PROXY": no_proxy}}}}
-    )
+    as_json = json.dumps({"mcpServers": {"wiki": {**_PROGRAM, "env": {"NO_PROXY": no_proxy}}}})
 
     refused = _post(_client(FakeStore()), {"text": text})
     read = _post(_client(FakeStore()), {"text": as_json})

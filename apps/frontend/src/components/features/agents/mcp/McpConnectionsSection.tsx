@@ -8,6 +8,7 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { McpAddDialog } from './McpAddDialog';
+import { shownName, type McpAdded } from './McpImportStep';
 import { mcpServers } from './keptMcpConnections';
 import {
   authorizeMcpConnection,
@@ -335,7 +336,7 @@ export function McpConnectionsSection({
     }
   }
 
-  async function added(connections: McpConnectionApi[]) {
+  const added: McpAdded = async (connections, refused = []) => {
     setAdding(false);
     latest.current += 1;
     setData((current) => ({
@@ -357,7 +358,16 @@ export function McpConnectionsSection({
       const authorizationNeeded = await check(connections);
       if (authorizationNeeded) await authorize(authorizationNeeded);
     }
-  }
+    // Last, as the calls above replace what is shown.
+    if (refused.length) {
+      const missed = refused.map(
+        ({ name, reason }): Said =>
+          (t) =>
+            t('mcpServers.said', { name: shownName(t, name), message: reason }),
+      );
+      setErrors((current) => [...missed, ...current]);
+    }
+  };
 
   async function disconnect(connection: McpConnectionApi) {
     const yes = await confirm({
@@ -627,7 +637,7 @@ export function McpConnectionsSection({
         <McpAddDialog
           templates={data?.templates ?? []}
           onClose={() => setAdding(false)}
-          onAdded={(connections) => void added(connections)}
+          onAdded={added}
         />
       ) : null}
     </div>
