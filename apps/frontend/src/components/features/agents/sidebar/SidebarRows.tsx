@@ -1,4 +1,4 @@
-import { Spinner } from '@/components/ui/Spinner';
+import { StatusGlyph } from '@/components/ui/StatusGlyph';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useEffect, useId, useState, type ComponentProps, type HTMLAttributes } from 'react';
@@ -6,8 +6,8 @@ import { useT } from '@/components/providers';
 import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
-import { REVIEW_MARK, useRowStatus } from './ConversationStatusIcon';
-import { FamilyStatusIcon, hiddenUnread } from './FamilyStatusIcon';
+import { ConversationStatusIcon, useRowState } from './ConversationStatusIcon';
+import { hiddenUnread, useHiddenForks } from './hiddenForks';
 import { ForkChevron, forkIndent, parentLayout } from './ForkChevron';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
@@ -191,20 +191,6 @@ function rowTone(isActive: boolean, stopped: boolean): string {
   return `${stopped ? 'text-muted' : 'text-foreground'} active:bg-border`;
 }
 
-/** The dot of a result to read: the row's own, or that of a fork its fold hides. */
-function UnreadDot({ own, forks }: { own: boolean; forks: boolean }) {
-  const t = useT();
-  if (!own && !forks) return null;
-  const label = t(own ? 'sidebar.unread' : 'sidebar.forkUnread');
-  return (
-    <span
-      aria-label={label}
-      title={label}
-      className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${GIVES_WAY_TO_ACTIONS}`}
-    />
-  );
-}
-
 /** Pin (or Unpin) and Archive as buttons of the row, for a mouse. */
 function RowQuickActions({
   pinned,
@@ -268,15 +254,11 @@ export interface RowActions {
 function rowAriaLabel(
   row: SidebarConversation,
   tree: TreeRow | undefined,
-  flat: boolean,
+  place: string | false,
   t: ReturnType<typeof useT>,
 ): string {
   const title = rowTitle(row, tree, t);
-  if (!flat) return title;
-  const project = projectTitle(row.job.repo, t, row.job.projectName, row.job.repositories);
-  return row.archived
-    ? `${title} · ${project} · ${t('sidebar.archived')}`
-    : `${title} · ${project}`;
+  return place ? `${title} · ${place}` : title;
 }
 
 /** Which of a row's actions are off, because one of them is in flight. */
@@ -310,7 +292,6 @@ export function TaskRow({
   const isActive = key === activeKey;
   const inProgress = isActiveConversationState(job.conversationState);
   const needsReview = useSessionReview(job);
-  const status = useRowStatus(job);
   const statusId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const off = rowActionsOff(row, actions);
@@ -322,7 +303,19 @@ export function TaskRow({
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
   const activity = activityLabel(row.lastActivityAt, Date.now(), t);
+  const unread = !inProgress && !isActive && isUnread(row);
   const forksUnread = hiddenUnread(tree, activeKey, isUnread);
+  const { forks: forksStatus, reads } = useHiddenForks(tree, { job, review: needsReview });
+  const { status, mark, label } = useRowState(job, {
+    review: needsReview,
+    unread,
+    forks: forksStatus,
+    forksUnread,
+    since: row.lastActivityAt,
+  });
+  const project = projectTitle(job.repo, t, job.projectName, job.repositories);
+  // In a flat list the row says its project, and that it is archived.
+  const place = row.archived ? `${project} · ${t('sidebar.archived')}` : project;
   const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
   const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
   const archive = () => onArchive(key, job.id, job.title);
@@ -347,11 +340,12 @@ export function TaskRow({
           onRead(row);
           opening.open(event);
         }}
-        aria-label={rowAriaLabel(row, tree, flat, t)}
+        aria-label={rowAriaLabel(row, tree, flat && place, t)}
         aria-current={isActive ? 'page' : undefined}
-        aria-describedby={needsReview ? undefined : statusId}
+        aria-describedby={statusId}
         data-search-result={search ? 'true' : undefined}
-        title={`${projectTitle(job.repo, t, job.projectName, job.repositories)} · ${job.title}`}
+        // The status too: with a mouse, the row's buttons cover its mark.
+        title={`${project} · ${job.title}\n${label}`}
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
         {isActive ? <ActiveRowBar /> : null}
@@ -365,26 +359,13 @@ export function TaskRow({
             <SessionReviewBadge shown={needsReview} className="block truncate text-[12px]" />
             {flat && (
               <span className="mt-0.5 block truncate text-[12px] font-normal text-secondary">
-                <Highlight
-                  text={projectTitle(job.repo, t, job.projectName, job.repositories)}
-                  query={query}
-                />
-                {row.archived ? ` · ${t('sidebar.archived')}` : ''}
+                <Highlight text={project} query={query} />
+                {place.slice(project.length)}
               </span>
             )}
           </span>
-          {needsReview ? (
-            REVIEW_MARK
-          ) : (
-            <FamilyStatusIcon
-              tree={tree}
-              forksUnread={forksUnread}
-              job={job}
-              since={row.lastActivityAt}
-              id={statusId}
-            />
-          )}
-          <UnreadDot own={!inProgress && !isActive && isUnread(row)} forks={forksUnread} />
+          {reads}
+          <ConversationStatusIcon id={statusId} mark={mark} label={label} />
           {activity && (
             <span
               aria-hidden="true"
@@ -554,10 +535,9 @@ function ProjectFolderHeader({
           </span>
         ) : null}
         {!expanded && activeCount > 0 ? (
-          <Spinner
-            label={t('sidebar.runningOrQueued', { count: activeCount })}
-            className="text-muted"
-          />
+          <span role="img" aria-label={t('sidebar.runningOrQueued', { count: activeCount })}>
+            <StatusGlyph mark="running" />
+          </span>
         ) : null}
       </button>
       {named && folder.project_id ? (

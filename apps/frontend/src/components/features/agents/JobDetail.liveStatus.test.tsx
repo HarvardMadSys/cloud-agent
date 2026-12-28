@@ -16,7 +16,7 @@ import { displayEvents } from './adapt/transcriptFold';
 import { AgentReadProvider } from './AgentReadProvider';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
-import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
+import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 
 answerQueue('ajob_1', 'running');
@@ -143,9 +143,7 @@ describe('the end of a run', () => {
   };
   const page = (state: 'running' | 'succeeded') => (
     <>
-      <ConversationStatusIcon
-        job={{ ...toDisplayJob(row), conversationState: 'running', state: 'running' }}
-      />
+      <RowMark job={{ ...toDisplayJob(row), conversationState: 'running', state: 'running' }} />
       <JobDetail
         job={toDisplayJob(
           { ...row, state, conversation_state: state === 'running' ? 'running' : 'idle' },
@@ -166,14 +164,15 @@ describe('the end of a run', () => {
     expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
     expect(screen.queryByText('In progress')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Stop/ })).toBeInTheDocument();
-    const sidebarIcon = screen.getByRole('img', { name: 'Running' });
+    expect(screen.getByRole('img', { name: 'Running' })).toBeInTheDocument();
 
     rerender(page('succeeded'));
     expect(pill()).toHaveTextContent(/^Done/);
     expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
-    expect(sidebarIcon).toHaveAccessibleName('Done');
+    expect(screen.queryByRole('img', { name: 'Running' })).not.toBeInTheDocument();
+    expect(screen.getByText('Done', { selector: '.sr-only' })).toBeInTheDocument();
   });
 
   it('keeps startup detail out of completed follow-ups and preserves their output', () => {

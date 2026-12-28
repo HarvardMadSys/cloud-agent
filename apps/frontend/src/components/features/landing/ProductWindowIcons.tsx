@@ -67,32 +67,6 @@ export function CheckMark({ className }: { className?: string }) {
   );
 }
 
-/** How a task in the list stands, in the app's own marks: at work, or finished. */
-export function TaskMark({ running, className }: { running: boolean; className: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={className}
-      width={10}
-      height={10}
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {running ? (
-        <>
-          <circle cx="6" cy="6" r="4.75" strokeWidth={1.4} />
-          <circle cx="6" cy="6" r="2.1" fill="currentColor" stroke="none" />
-        </>
-      ) : (
-        <path d="M2.5 6.5 5 9l4.5-5.5" strokeWidth={1.7} />
-      )}
-    </svg>
-  );
-}
-
 export function CheckIcon() {
   return (
     <Icon weight={2}>

@@ -31,7 +31,7 @@ test('a fresh browser restores cloud read receipts without marking other chats r
 }) => {
   await page.goto('/');
   const source = page.getByRole('link', { name: 'Source conversation', exact: true });
-  await expect(source.getByLabel('Unread result', { exact: true })).toBeVisible();
+  await expect(source.getByLabel(/^Unread result/)).toBeVisible();
   await source.click();
   await expect
     .poll(async () => (await state(request)).readReceipts)
@@ -44,12 +44,12 @@ test('a fresh browser restores cloud read receipts without marking other chats r
     await expect(
       newPage
         .getByRole('link', { name: 'Other conversation', exact: true })
-        .getByLabel('Unread result', { exact: true }),
+        .getByLabel(/^Unread result/),
     ).toBeVisible();
     await expect(
       newPage
         .getByRole('link', { name: 'Source conversation', exact: true })
-        .getByLabel('Unread result', { exact: true }),
+        .getByLabel(/^Unread result/),
     ).toHaveCount(0);
   } finally {
     await fresh.close();

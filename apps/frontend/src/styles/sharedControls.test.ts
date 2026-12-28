@@ -28,6 +28,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     pattern: /\banimate-spin\b/,
     allowed: {
       'components/ui/Spinner.tsx': 'the spinner',
+      'components/ui/StatusGlyph.tsx': 'one of a task’s five marks',
       'components/providers/ToastProvider.tsx': 'one of a toast’s three marks',
       [`${TRANSCRIPT}/StatusRows.tsx`]: 'one of a run’s step marks',
     },

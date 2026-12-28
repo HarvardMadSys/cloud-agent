@@ -4,6 +4,7 @@ export const conversationZhCN: Record<keyof typeof conversationEn, string> = {
   'conversation.state.queued': '排队中',
   'conversation.state.running': '运行中',
   'conversation.state.idle': '空闲',
+  'conversation.state.review': '等待你的回答',
   'conversation.state.failed': '失败',
   'conversation.state.done': '已完成',
   'conversation.state.stopped': '已停止',

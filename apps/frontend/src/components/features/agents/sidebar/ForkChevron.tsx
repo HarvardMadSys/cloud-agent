@@ -28,7 +28,7 @@ interface ParentLayout {
 }
 
 const PLAIN = { title: '', chevron: '', time: '', actions: '' };
-/** Beside a row's end at rest: its status, unread dot and a time such as `3h` or `Dec 12`. */
+/** Beside a row's end at rest: its status and a time such as `3h` or `Dec 12`. */
 const WIDE = {
   ...PLAIN,
   title: 'mr-auto max-w-[calc(100%-3rem)] md:[@media(pointer:fine)]:max-w-[calc(100%-6.5rem)]',

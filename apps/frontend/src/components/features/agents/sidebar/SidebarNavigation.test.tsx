@@ -690,27 +690,27 @@ describe('sidebar navigation interactions', () => {
     expect(screen.getAllByTitle('owner/empty')).toHaveLength(1);
     expect(JSON.parse(localStorage.getItem(prefKey)!).addedProjects).toEqual(['owner/empty']);
   });
-  it('marks a running chat as running and clears completion unread dots when opened', async () => {
+  it('marks a running chat as running and clears the mark of a result when opened', async () => {
     const running = conversation('a');
     Object.assign(running.job, { state: 'running', conversation_state: 'running' });
     api.list.mockResolvedValue({ conversations: [running, base[1]], next_cursor: null });
     const { rerender } = render(<AgentsSidebar />);
     await screen.findByRole('link', { name: 'Task a' });
     expect(screen.getAllByLabelText(/^Running · /)).toHaveLength(1);
-    expect(screen.getAllByLabelText('Unread result')).toHaveLength(1);
+    expect(screen.getAllByLabelText(/^Unread result/)).toHaveLength(1);
     fireEvent.click(screen.getByRole('link', { name: 'Task b' }));
-    await waitFor(() => expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByLabelText(/^Unread result/)).not.toBeInTheDocument());
     api.list.mockResolvedValue({ conversations: base, next_cursor: null });
     api.pathname = '/settings/integrations';
     rerender(<AgentsSidebar />);
     await waitFor(() => expect(screen.queryByLabelText(/^Running/)).not.toBeInTheDocument());
-    expect(screen.getAllByLabelText('Unread result')).toHaveLength(1);
+    expect(screen.getAllByLabelText(/^Unread result/)).toHaveLength(1);
     api.pathname = '/a';
     rerender(<AgentsSidebar />);
-    await waitFor(() => expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByLabelText(/^Unread result/)).not.toBeInTheDocument());
     api.pathname = '/';
     rerender(<AgentsSidebar />);
-    expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Unread result/)).not.toBeInTheDocument();
   });
 
   it('switches projects immediately for a known session without guessing unknown or other-owner routes', async () => {

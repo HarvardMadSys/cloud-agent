@@ -39,11 +39,9 @@ async function emit(request: APIRequestContext, events: unknown[]) {
 }
 
 const transcript = (page: Page) => page.getByRole('region', { name: 'Task progress' });
-const sidebarIcon = (page: Page) =>
-  page
-    .locator('#agents-sidebar')
-    .getByRole('link', { name: 'Source conversation', exact: true })
-    .getByRole('img');
+const sidebarLink = (page: Page) =>
+  page.locator('#agents-sidebar').getByRole('link', { name: 'Source conversation', exact: true });
+const sidebarIcon = (page: Page) => sidebarLink(page).getByRole('img');
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
@@ -153,7 +151,9 @@ test.describe('in a 1084px window', () => {
     await expect(page.getByText('Agent finished', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
-    await expect(sidebarIcon(page)).toHaveAccessibleName(/^Done/);
+    // A turn that is done and on screen has no mark in the sidebar, only its words.
+    await expect(sidebarIcon(page)).toHaveCount(0);
+    await expect(sidebarLink(page)).toHaveAccessibleDescription(/^Done/);
   });
 });
 
