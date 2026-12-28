@@ -111,6 +111,17 @@ class EmailBinding:
 
 
 @dataclass(frozen=True)
+class TerminationAttempt:
+    """A cleanup attempt that was just counted on its termination record."""
+
+    revision: int
+    #: This one included.
+    number: int
+    #: How the attempt before it ended, ``None`` for the first.
+    last_outcome: str | None
+
+
+@dataclass(frozen=True)
 class PasswordReset:
     """A password set from a reset link, and whether the link first verified the identity."""
 
@@ -834,8 +845,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
-        """Count one cleanup attempt before it starts; the record's current revision.
+    async def begin_termination_attempt(
+        self, *, account_id: str, generation: int
+    ) -> TerminationAttempt | None:
+        """Count one cleanup attempt before it starts; ``None`` without such a record.
 
         Counted at the start, so an attempt that hangs, fails or is cut off counts too.
         """

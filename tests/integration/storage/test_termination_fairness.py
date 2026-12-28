@@ -11,7 +11,7 @@ import pytest
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 
 from cloud_agent.accounts import config
-from cloud_agent.application import owner_termination, residency
+from cloud_agent.application import detached_work, owner_termination, residency
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -156,3 +156,30 @@ async def test_hosts_that_stay_away_use_up_no_pass(storage, hosts, monkeypatch):
             await enforce_ended_access(storage)
     assert hosts.cleaned == [f"{later}@healthy"]
     assert sorted(await storage.local_accounts.open_terminations(limit=10)) == sorted(hung)
+
+
+async def test_a_cleanup_that_stays_open_is_reported_and_then_reminded_of(
+    storage, hosts, monkeypatch
+):
+    """A host that never answers must not leave the record open with nobody told."""
+    _host_timeout(monkeypatch, 0.01)
+    monkeypatch.setattr(owner_termination, "ALERT_AT_ATTEMPT", 3)
+    monkeypatch.setattr(owner_termination, "ALERT_AGAIN_AFTER", 4)
+    told: list[tuple[str, dict[str, str]]] = []
+
+    async def deliver(event: str, details: dict[str, str]) -> None:
+        told.append((event, details))
+        raise OSError("the webhook is away")
+
+    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    account_id, _generation = await _revoked(storage, hosts, "hung", "hung-host")
+    counts = []
+    for _ in range(8):
+        await enforce_ended_access(storage)
+        await detached_work.finish_detached_work(5)
+        counts.append(len(told))
+    assert counts == [0, 0, 1, 1, 1, 1, 2, 2]
+    assert told[0] == (
+        "account_access_cleanup_stalled",
+        {"account": account_id, "attempts": "2", "last_outcome": "terminals_pending"},
+    )

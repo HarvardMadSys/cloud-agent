@@ -43,15 +43,18 @@ from cloud_agent.application.owner_termination import (
     terminate_owner_access,
 )
 from cloud_agent.application.residency import close_due_residencies
-from cloud_agent.domain.accounts import AccountTransitionRefused
+from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 from cloud_agent.domain.execution import CANCELLED, RUNNING
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
+from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.storage.repositories import session_fork
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 OWNER = "01J0000000000000000000WNER"
 MODEL = "provider-model"
+#: The product's own lookup, which the fixture replaces.
+ROUTE = sandbox_manager_routing.sandbox_manager_for_host
 
 
 class _Manager:
@@ -308,6 +311,40 @@ async def test_an_unacknowledged_terminal_cleanup_keeps_the_record_open(api):
     await _end_turn(api, turn)
     assert await terminate_owner_access(api.store, OWNER, generation)
     assert await api.store.local_accounts.open_terminations(limit=10) == []
+
+
+async def test_a_server_that_cannot_be_addressed_still_owes_its_terminals(api, monkeypatch):
+    """Its address is refused for now: the record waits for it, and the account is out at once."""
+    job = await api.create()
+    await api.run(job)
+    routed = sandbox_manager_routing.sandbox_manager_for_host
+    monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", ROUTE)
+    monkeypatch.setenv(sandbox_manager_routing.ENV_SANDBOX_MANAGER_HOSTS, "other.internal")
+    await api.pool.execute(
+        "UPDATE agent_runner_hosts SET broker_url = 'http://runner.internal:9000'"
+    )
+    suspended = await act(api.store, OWNER, "suspend")
+    generation = suspended.account.version
+    assert not await terminate_owner_access(api.store, OWNER, generation)
+    # What the account may do ended with the suspension, whatever its server does.
+    assert not permissions_for(await api.store.local_accounts.get_account(OWNER))
+    assert await _residency(api, job["thread_id"]) == "none"
+    assert (await _record_row(api))["last_outcome"] == "terminals_pending"
+
+    # The address is right again: the next pass ends the terminals and closes the record.
+    monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", routed)
+    assert await enforce_ended_access(api.store) == 1
+    assert api.manager.terminals == []
+    assert await api.store.local_accounts.open_terminations(limit=10) == []
+
+
+async def test_a_removed_server_without_an_address_is_not_waited_for(api, monkeypatch):
+    job = await api.create()
+    await api.run(job)
+    monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", ROUTE)
+    await api.pool.execute("UPDATE agent_runner_hosts SET broker_url = NULL, status = 'disabled'")
+    suspended = await act(api.store, OWNER, "suspend")
+    assert await terminate_owner_access(api.store, OWNER, suspended.account.version)
 
 
 @pytest.mark.parametrize("child", ["athr_0000000000000000", "athr_ffffffffffffffff"])

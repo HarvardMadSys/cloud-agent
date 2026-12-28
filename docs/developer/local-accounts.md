@@ -873,7 +873,15 @@ and no open record (otherwise 409 `access_cleanup_pending`), so a late pass
 never stops work that a newer approval allows. Restoring access replays nothing: cancelled turns
 stay cancelled, and paused goals and queues wait for their owner. Completion has
 no wall-clock deadline: a failing host or a backlog delays it, and the open
-record keeps blocking re-approval.
+record keeps blocking re-approval. So does a server whose sandbox manager address
+is missing or refused, until the address is right again; one that was removed and
+has no address is not waited for.
+
+A record still open after 19 attempts, about ten minutes, is logged as the error
+`account_access_cleanup_stalled` and sent to the alert webhook with the account,
+the number of attempts and how the last one ended, and again about once a day. The
+warnings `agent_owner_terminal_cleanup_failed` name the server that has not
+acknowledged. Bring that server back, or correct its address.
 
 | Work | When it is refused or checked (default settings) |
 |---|---|

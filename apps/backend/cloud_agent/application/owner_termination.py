@@ -8,8 +8,9 @@ after a short time. The released processes are closed, the running turns interru
 in each sandbox group that is all this owner's, the terminals are killed.
 
 The record stays open, blocking re-approval, until every step is acknowledged and no
-turn still runs; the enforcement pass retries it. So a retry never touches work
-started under a newer approval. See ``docs/developer/local-accounts.md``.
+turn still runs. So a retry of the enforcement pass never touches work started under a
+newer approval. The operator is alerted when a record stays open. See
+``docs/developer/local-accounts.md``.
 """
 
 from __future__ import annotations
@@ -17,11 +18,14 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.detached_work import start_detached
 from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.accounts import permissions_for
+from cloud_agent.domain.host_pool import HOST_DISABLED
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
+    from cloud_agent.ports.accounts import TerminationAttempt
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
@@ -38,18 +42,38 @@ ENFORCEMENT_DEADLINE_S = 60.0
 #: How long one attempt waits for a host to clean up one sandbox group; the next retries it.
 HOST_TIMEOUT_S = 10.0
 GROUP_CLEANUP_CONCURRENCY = 16
+#: The attempt at which a cleanup that is still open is reported: ten minutes of passes.
+ALERT_AT_ATTEMPT = 20
+#: And how many attempts later it is reported again: a day of passes.
+ALERT_AGAIN_AFTER = 2880
+STALLED_EVENT = "account_access_cleanup_stalled"
 
 
 async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: str) -> bool:
     """Freeze, kill and release one group's terminals; whether it was acknowledged."""
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-    from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
+    from cloud_agent.sandbox_manager.sandbox_manager_routing import (
+        sandbox_manager_configuration_error,
+        sandbox_manager_for_host,
+    )
 
     host = await storage.host_pool.get_host(host=str(group["host"]))
     manager = sandbox_manager_for_host(host) if host is not None else None
     if manager is None:
-        # The host left the pool: nothing of the group is reachable to stop.
-        return True
+        if host is None or host["status"] == HOST_DISABLED:
+            # The host left the pool: nothing of the group is reachable to stop.
+            return True
+        # Its address or credential is missing for now, and its terminals may still run.
+        logger.warning(
+            "agent_owner_terminal_cleanup_failed",
+            extra={
+                "event": "agent_owner_terminal_cleanup_failed",
+                "sandbox_id": group["sandbox_id"],
+                "host": group["host"],
+                "reason": sandbox_manager_configuration_error(host),
+            },
+        )
+        return False
     workspace = str(group["workspace_id"])
     try:
         async with asyncio.timeout(HOST_TIMEOUT_S):
@@ -72,6 +96,7 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
             extra={
                 "event": "agent_owner_terminal_cleanup_failed",
                 "sandbox_id": group["sandbox_id"],
+                "host": group["host"],
             },
         )
         return False
@@ -108,9 +133,12 @@ async def terminate_owner_access(
             return False
         observed = None
         if generation is not None:
-            observed = await storage.local_accounts.begin_termination_attempt(
+            attempt = await storage.local_accounts.begin_termination_attempt(
                 account_id=user_id, generation=generation
             )
+            if attempt is not None:
+                observed = attempt.revision
+                _alert_when_stalled(user_id, attempt)
         record = (generation, observed)
         account = await storage.local_accounts.get_account(user_id)
         if account is not None and permissions_for(account):
@@ -118,6 +146,37 @@ async def terminate_owner_access(
             await _record(storage, user_id, record, complete=True, outcome="superseded")
             return True
         return await _stop_work(storage, user_id, record)
+
+
+def _alert_when_stalled(user_id: str, attempt: TerminationAttempt) -> None:
+    """Tell the operator of a cleanup that stays open: a host may never answer again.
+
+    Decided by the count the database keeps, so one of several control planes says it, and
+    before the attempt, so one that is cut off each time is reported too.
+    """
+    late = attempt.number - ALERT_AT_ATTEMPT
+    if late < 0 or late % ALERT_AGAIN_AFTER:
+        return
+    details = {
+        "account": user_id,
+        "attempts": str(attempt.number - 1),
+        "last_outcome": attempt.last_outcome or "unfinished",
+    }
+    logger.error(STALLED_EVENT, extra={"event": STALLED_EVENT, **details})
+    start_detached(_deliver_stalled(details))
+
+
+async def _deliver_stalled(details: dict[str, str]) -> None:
+    from cloud_agent.deployment.operational_health import deliver_event
+
+    try:
+        await deliver_event(STALLED_EVENT, details)
+    except Exception as exc:
+        # A webhook URL often holds a credential: never log the client's message.
+        logger.warning(
+            "agent_owner_access_alert_failed",
+            extra={"event": "agent_owner_access_alert_failed", "error_type": type(exc).__name__},
+        )
 
 
 async def _stop_work(storage: Storage, user_id: str, record: tuple[int | None, int | None]) -> bool:

@@ -33,6 +33,7 @@ from cloud_agent.ports.accounts import (
     ErasureResult,
     LocalAccountRepository,
     PasswordLogin,
+    TerminationAttempt,
 )
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
 from cloud_agent.storage._sql.local_accounts import (
@@ -1035,16 +1036,25 @@ class PostgresLocalAccountRepository(
         return [(row["account_id"], int(row["generation"])) for row in rows]
 
     @override
-    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
+    async def begin_termination_attempt(
+        self, *, account_id: str, generation: int
+    ) -> TerminationAttempt | None:
         async with self._pool.acquire() as conn:
-            revision = await conn.fetchval(
+            row = await conn.fetchrow(
                 "UPDATE agent_local_access_terminations "
                 "SET attempts = attempts + 1, last_attempt_at = NOW() "
-                "WHERE account_id = $1 AND generation = $2 RETURNING revision",
+                "WHERE account_id = $1 AND generation = $2 "
+                "RETURNING revision, attempts, last_outcome",
                 account_id,
                 generation,
             )
-        return None if revision is None else int(revision)
+        if row is None:
+            return None
+        return TerminationAttempt(
+            revision=int(row["revision"]),
+            number=int(row["attempts"]),
+            last_outcome=row["last_outcome"],
+        )
 
     @override
     async def record_termination_attempt(
