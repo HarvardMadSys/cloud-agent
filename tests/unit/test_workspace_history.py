@@ -1256,6 +1256,66 @@ def test_old_points_go_and_their_room_comes_back(sandbox: Sandbox) -> None:
     assert sandbox.state() == state
 
 
+def test_the_point_a_copy_goes_to_outlives_the_capture_before_it(sandbox: Sandbox) -> None:
+    sandbox.write("deleted later", b"1" * LARGE * 2)
+    wanted = sandbox.capture()
+    (sandbox.workspace / "deleted later").unlink()
+    others = []
+    for number in range(10):
+        sandbox.write("small", str(number))
+        others.append(sandbox.capture())
+    sandbox.write("new", b"2" * LARGE * 3)
+
+    latest = sandbox.capture(most_bytes=LARGE * 4, keep=wanted)
+
+    assert _points(sandbox) == [wanted, *others, latest], "the others fit without it"
+    sandbox.run("restore", point=wanted)
+    assert (sandbox.workspace / "deleted later").read_bytes() == b"1" * LARGE * 2
+    # The next run's capture keeps to the limit again.
+    sandbox.capture(most_bytes=LARGE * 4)
+    assert wanted not in _points(sandbox)
+
+
+@pytest.mark.parametrize("seed", range(16))
+def test_a_point_that_is_kept_costs_no_other_its_place(sandbox: Sandbox, seed: int) -> None:
+    rnd = random.Random(seed)
+    names = ["a", "b", "c", "d"]
+    points = []
+    for _ in range(rnd.randint(3, 12)):
+        for name in rnd.sample(names, rnd.randint(1, 2)):
+            if rnd.random() < 0.3:
+                (sandbox.workspace / name).unlink(missing_ok=True)
+            else:
+                sandbox.write(name, rnd.randbytes(rnd.choice([100, LARGE, LARGE * 2])))
+        point = sandbox.capture(most_points=100)
+        if point not in points:
+            points.append(point)
+    limits = {"most_points": rnd.choice([3, 8, 100]), "most_bytes": LARGE * 8}
+    keep = rnd.choice(points)
+    before = sandbox.store.with_name("before")
+    shutil.copytree(sandbox.store, before)
+    sandbox.capture(**limits)
+    without = _points(sandbox)
+    shutil.rmtree(sandbox.store)
+    before.rename(sandbox.store)
+
+    sandbox.capture(**limits, keep=keep)
+
+    assert {*without, keep} <= set(_points(sandbox))
+    # What it exceeds the limit by is that point.
+    assert sandbox.run("forget", points=[keep])["bytes"] <= LARGE * 8
+
+
+def test_a_damaged_history_is_not_thrown_away_with_the_point_to_keep(sandbox: Sandbox) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    (sandbox.store / "db").write_bytes(b"not a database" * 100)
+    with pytest.raises(HistoryError) as damaged:
+        sandbox.capture(keep=point)
+    assert damaged.value.code == "damaged"
+    assert sandbox.run("capture")["restarted"] is True
+
+
 def test_a_large_run_does_not_end_the_history_after_it(sandbox: Sandbox) -> None:
     for number in range(3):
         sandbox.write("large", bytes([number]) * LARGE * 2)

@@ -602,26 +602,31 @@ class Store:
         row = self._one("select coalesce(sum(size),0) from content")
         return int(row[0]) if row else 0
 
-    def trim(self, *, most_points: int, most_bytes: int) -> bool:
+    def trim(self, *, most_points: int, most_bytes: int, keep: str | None = None) -> bool:
         """Drop the oldest points beyond the limits; false if the newest is too large by itself.
 
         A quarter more points than the limit are let pass, so that not every capture has to look
-        for contents nothing uses.
+        for contents nothing uses. The point ``keep`` stays and is not counted: it costs no other
+        point its place, and the history may exceed the limit by that one.
         """
         points = self.points()
         dropped = len(points) - most_points if len(points) > most_points * 5 // 4 else 0
-        if self.size() > most_bytes and self._size_of(points[-1]) > most_bytes:
+        if self.size() > most_bytes and self._size_of(points[-1:]) > most_bytes:
             return False
         while True:
             if dropped:
-                self.forget(point.id for point in points[:dropped])
+                self.forget(point.id for point in points[:dropped] if point.id != keep)
                 self.collect()
             if self.size() <= most_bytes:
                 return True
+            if keep is not None:
+                counted = [point for point in points[dropped:] if point.id != keep]
+                if self._size_of(counted) <= most_bytes:
+                    return True
             dropped += 1
 
-    def _size_of(self, point: Point) -> int:
-        _, contents = self._used_by([point])
+    def _size_of(self, points: Iterable[Point]) -> int:
+        _, contents = self._used_by(points)
         with _database_errors():
             rows = self._database.execute("select hash, size from content").fetchall()
         return sum(size for content, size in rows if content in contents)

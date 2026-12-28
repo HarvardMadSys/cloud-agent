@@ -130,6 +130,7 @@ def test_the_new_chat_runs_in_its_own_sandbox_with_the_files_of_the_point(host: 
         "restore asbx_child",
         "branch agent/athr_source agent/athr_child as 11003",
     ]
+    assert host.requests[0][1]["keep"] == _POINT, "its own capture must not drop it"
     assert host.requests[1][1]["point"] == _POINT
     assert host.requests[1][1]["copied_at"] is not None
     assert host.manager.setup[_OWN] == b"installed"
@@ -241,8 +242,9 @@ def test_a_fork_on_the_same_files_waits_for_the_copy_and_does_not_stop_it(host: 
     assert host.groups == {"asbx_shared": ["athr_peer", "athr_side", "athr_source"], _OWN: [_CHILD]}
 
 
-def test_a_point_that_is_gone_leaves_the_files_as_they_are_now(host: _Host) -> None:
-    host.fails["restore"] = HistoryError("unknown_point", "gone")
+@pytest.mark.parametrize("code", ["unknown_point", "damaged"])
+def test_a_point_that_is_gone_leaves_the_files_as_they_are_now(host: _Host, code: str) -> None:
+    host.fails["restore"] = HistoryError(code, "gone")
 
     result = host.fork(point=_POINT)
 
