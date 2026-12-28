@@ -147,3 +147,20 @@ async def test_a_host_that_moved_is_not_held_to_its_old_managers_answer(manager:
     assert not await routing.refuses_our_credential(
         {"host": _HOST, "sandbox_manager_url": "http://127.0.0.1:9"}
     )
+
+
+async def test_a_caller_that_may_not_wait_reads_what_was_last_found(manager: _Manager) -> None:
+    assert not routing.lately_refused_our_credential(manager.host), "nothing is known yet"
+    assert manager.asked == 0
+    # It was asked meanwhile, so the next caller knows.
+    async with asyncio.timeout(5):
+        while not routing.lately_refused_our_credential(manager.host):
+            await asyncio.sleep(0.02)
+
+    manager.says = "lost"
+    await asyncio.sleep(0.2)
+    assert routing.lately_refused_our_credential(manager.host)
+    manager.says = "taken"
+    async with asyncio.timeout(5):
+        while routing.lately_refused_our_credential(manager.host):
+            await asyncio.sleep(0.02)

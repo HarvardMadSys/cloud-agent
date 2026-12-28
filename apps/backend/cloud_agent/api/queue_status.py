@@ -22,7 +22,7 @@ from cloud_agent.deployment.operational_health import (
     OWNER_VISIBLE_ALARMS,
     QueueStatusReader,
 )
-from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
+from cloud_agent.sandbox_manager.sandbox_manager_routing import lately_refused_our_credential
 from cloud_agent.settings import integer_setting
 from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 
@@ -106,19 +106,24 @@ class AdminQueueStatus(BaseModel):
     alarm: str = Field(
         description=(
             "Empty when turns are starting; otherwise `execution_unconfigured`, "
-            "`queued_without_host`, `queued_without_storage`, `queue_not_starting`, "
-            "`sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read)."
+            "`queued_without_host`, `queue_not_starting`, `queued_for_server_update`, "
+            "`queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read)."
         )
     )
     queue: dict[str, int] = Field(
         description=(
             "`queued` (turns waiting past the alert age), `unavailable` (of "
             "those, turns no serving host may take), `storage_low` (turns that only "
-            "hosts short of storage could take), `restore_failing` (sandboxes "
+            "hosts short of storage could take), `update_outstanding` (turns that wait for a "
+            "server that takes none until it is updated), `restore_failing` (sandboxes "
             "with a waiting turn that several restores have failed), `running`, and when the "
             "host and worker signing key is empty `control_signing_key_missing` and "
             "`control_signing_key_in_environment`."
         )
+    )
+    servers_to_update: list[str] = Field(
+        description="The servers that turns wait for and that take none until they are updated, "
+        "by name. Empty while `update_outstanding` is 0."
     )
     checked_at: datetime
 
@@ -170,15 +175,15 @@ async def _at_running_turn_cap(
 async def _waits_for_server_update(
     store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
-    """Whether the server holding this turn's sandbox refuses the control plane until its update."""
+    """Whether the one server this turn can run on refuses the control plane until its update."""
     if store is None or waiting_job_id is None:
         return False
 
     async def refused() -> bool:
         if not await store.conversation_queries.owns_job(job_id=waiting_job_id, user_id=user_id):
             return False
-        host = await store.host_pool.host_for_job(job_id=waiting_job_id)
-        return host is not None and await refuses_our_credential(host)
+        hosts = await store.host_pool.hosts_waited_for(job_id=waiting_job_id)
+        return bool(hosts) and lately_refused_our_credential(hosts[0])
 
     return bool(await _owner_read("owner_server_update_read_failed", refused()))
 
@@ -288,7 +293,12 @@ async def admin_queue_status(
 ) -> AdminQueueStatus:
     """The queue monitor's decision now, with its counts."""
     status = await reader.status(None if store is None else store.host_pool)
-    return AdminQueueStatus(alarm=status.alarm, queue=status.queue, checked_at=status.checked_at)
+    return AdminQueueStatus(
+        alarm=status.alarm,
+        queue=status.queue,
+        checked_at=status.checked_at,
+        servers_to_update=list(status.servers_to_update),
+    )
 
 
 router.include_router(admin_router)

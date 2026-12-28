@@ -179,7 +179,7 @@ async function asAdministrator(page: Page, replies: Record<string, Reply>) {
     }),
   );
   await page.route('**/api/admin/agent/queue-status', (route) =>
-    route.fulfill({ json: { alarm: '', queue: {}, checked_at: iso(now) } }),
+    route.fulfill({ json: { alarm: '', queue: {}, servers_to_update: [], checked_at: iso(now) } }),
   );
   await page.route('**/api/v1/admin/accounts/lookup?*', (route) => {
     const ids = new URL(route.request().url()).searchParams.getAll('id');

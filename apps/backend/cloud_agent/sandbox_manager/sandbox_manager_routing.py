@@ -397,16 +397,35 @@ async def refuses_our_credential(host: Mapping[str, Any]) -> bool:
     known = _CREDENTIAL_ANSWERS.get(name)
     if known is not None and known.url == url and known.holds_until > time.monotonic():
         return known.refused
+    question = _credential_question(host, name, url)
+    # A caller that goes away does not end the question for the others.
+    return question is not None and await asyncio.shield(question)
+
+
+def lately_refused_our_credential(host: Mapping[str, Any]) -> bool:
+    """What :func:`refuses_our_credential` last found, for a caller that may not wait for it.
+
+    A manager that is due to be asked is asked meanwhile, so the next caller knows.
+    """
+    name, url = str(host.get("host") or "").strip(), str(host.get("sandbox_manager_url") or "")
+    url = url.strip()
+    known = _CREDENTIAL_ANSWERS.get(name)
+    if known is None or known.url != url or known.holds_until <= time.monotonic():
+        _credential_question(host, name, url)
+    return known is not None and known.url == url and known.refused
+
+
+def _credential_question(host: Mapping[str, Any], name: str, url: str) -> asyncio.Task[bool] | None:
+    """The question put to this manager now, or None for one that cannot be called."""
     client = _client_for(dict(host))
     if client is None:
-        return False
+        return None
     question = _CREDENTIAL_QUESTIONS.get((name, url))
     if question is None:
         question = asyncio.create_task(_ask_whether_refused(client, name, url))
         _CREDENTIAL_QUESTIONS[name, url] = question
         question.add_done_callback(lambda _: _CREDENTIAL_QUESTIONS.pop((name, url), None))
-    # A caller that goes away does not end the question for the others.
-    return await asyncio.shield(question)
+    return question
 
 
 async def _ask_whether_refused(client: SandboxManagerClient, name: str, url: str) -> bool:

@@ -51,6 +51,18 @@ def _resolving(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[str]:
         ({"queued": 3, "unavailable": 0, "running": 0, "storage_low": 2}, "queue_not_starting"),
         ({"queued": 2, "unavailable": 1, "running": 0, "storage_low": 1}, "queued_without_host"),
         (
+            {"queued": 2, "unavailable": 0, "running": 3, "update_outstanding": 1},
+            "queued_for_server_update",
+        ),
+        (
+            {"queued": 2, "unavailable": 0, "running": 0, "update_outstanding": 2},
+            "queued_for_server_update",
+        ),
+        (
+            {"queued": 3, "unavailable": 0, "running": 0, "update_outstanding": 2},
+            "queue_not_starting",
+        ),
+        (
             {"queued": 0, "unavailable": 0, "running": 3, "restore_failing": 1},
             "sandbox_restore_failing",
         ),
@@ -78,7 +90,9 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     failed = {"queued": 0, "unavailable": 0, "running": 0} | counts
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     samples = [failed, failed, failed, failed, healthy, healthy]
-    store = SimpleNamespace(queue_health=AsyncMock(side_effect=samples))
+    store = SimpleNamespace(
+        hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(side_effect=samples)
+    )
     send = AsyncMock(side_effect=[RuntimeError("receiver down"), None, None])
     monkeypatch.setattr(health, "deliver_alert", send)
     remaining = len(samples)
@@ -89,7 +103,11 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
             raise asyncio.CancelledError
         remaining -= 1
 
-    monkeypatch.setattr(health, "asyncio", SimpleNamespace(sleep=tick, timeout=asyncio.timeout))
+    monkeypatch.setattr(
+        health,
+        "asyncio",
+        SimpleNamespace(sleep=tick, timeout=asyncio.timeout, gather=asyncio.gather),
+    )
     with pytest.raises(asyncio.CancelledError):
         await health.monitor_queue(store)
     assert [call.args[0] for call in send.await_args_list] == [
@@ -145,7 +163,9 @@ async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypa
 async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkeypatch, caplog):
     monkeypatch.delenv(ENV_SIGNING_SECRET)
     empty = {"queued": 1, "unavailable": 0, "running": 0}
-    store = SimpleNamespace(queue_health=AsyncMock(return_value=empty))
+    store = SimpleNamespace(
+        hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(return_value=empty)
+    )
     send = AsyncMock()
     monkeypatch.setattr(health, "deliver_alert", send)
     passes = {"n": 0}
@@ -157,7 +177,11 @@ async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkey
             raise asyncio.CancelledError
         passes["n"] += 1
 
-    monkeypatch.setattr(health, "asyncio", SimpleNamespace(sleep=tick, timeout=asyncio.timeout))
+    monkeypatch.setattr(
+        health,
+        "asyncio",
+        SimpleNamespace(sleep=tick, timeout=asyncio.timeout, gather=asyncio.gather),
+    )
     with caplog.at_level("INFO", logger=health.__name__), pytest.raises(asyncio.CancelledError):
         await health.monitor_queue(store)
 
@@ -240,3 +264,27 @@ async def test_an_alert_is_posted_to_the_address_that_was_checked(monkeypatch):
         await health.deliver_alert("queued_without_host", {"queued": 2})
     assert lookups == ["alerts.example"]
     assert dialled == [(_PUBLIC, 443)]
+
+
+async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch, caplog):
+    store = SimpleNamespace(
+        queue_health=AsyncMock(
+            return_value={"queued": 1, "unavailable": 0, "running": 5, "update_outstanding": 1}
+        ),
+        hosts_waited_for=AsyncMock(return_value=[{"host": "runner-a"}]),
+    )
+    monkeypatch.setattr(health, "refuses_our_credential", AsyncMock(return_value=True))
+    sent = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(health, "deliver_alert", sent)
+
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+
+    (record,) = [r for r in caplog.records if r.message == "queued_for_server_update"]
+    assert record.servers_to_update == ["runner-a"]
+    assert store.queue_health.await_args.kwargs["refusing_hosts"] == ("runner-a",)
+    # The webhook gets counts only.
+    sent.assert_awaited_once_with(
+        "queued_for_server_update",
+        {"queued": 1, "unavailable": 0, "running": 5, "update_outstanding": 1},
+    )

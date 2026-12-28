@@ -341,7 +341,12 @@ export function createFixture() {
       });
     else if (api === '/v1/agent/service-load') json(res, { level: state.serviceLoad });
     else if (api === '/admin/agent/queue-status')
-      json(res, { alarm: '', queue: {}, checked_at: new Date().toISOString() });
+      json(res, {
+        alarm: '',
+        queue: {},
+        servers_to_update: [],
+        checked_at: new Date().toISOString(),
+      });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
     else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
     else if (api === '/v1/agent/subscription-logins') json(res, { kept: [] });
