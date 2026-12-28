@@ -499,19 +499,25 @@ class SandboxManagerClient:
         workspace_id: str,
         path: str,
         *,
+        editing: bool = False,
         profiling: Mapping[str, Any] | None = None,
         closed: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Read one file or directory from a live workspace.
 
-        ``closed`` here and below names the folders of repositories closed to the owner now. The
-        host refuses a path that leads into one.
+        ``editing`` reads any file that a save would accept. ``closed`` here and below names the
+        folders of repositories closed to the owner now. The host refuses a path that leads into
+        one.
         """
         return await self._request(
             "GET",
             workspace_id,
             "files",
-            params={"path": path, **_closed_folders(closed)},
+            params={
+                "path": path,
+                **({"editing": "true"} if editing else {}),
+                **_closed_folders(closed),
+            },
             headers=self._profiling_headers(profiling),
             places=workspace_id,
         )

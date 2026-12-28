@@ -156,7 +156,10 @@ def _backend(root, *, lang: str | None = None):
             raise OutputLimitExceeded("stdout", max_stdout_bytes, result.stdout[-4096:])
         return result
 
-    return SimpleNamespace(spec=None, manager=SimpleNamespace(exec_capture=exec_capture))
+    return SimpleNamespace(
+        spec=SimpleNamespace(resident_slot_capacity=4),
+        manager=SimpleNamespace(exec_capture=exec_capture),
+    )
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="other filesystems refuse non-UTF-8 names")
