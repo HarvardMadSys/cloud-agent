@@ -7,7 +7,9 @@ with 429 does not. Every wait is the product's own, in virtual time.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import random
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -30,6 +32,9 @@ if TYPE_CHECKING:
 _BASE = "https://models.example/v1"
 #: Two requests on each of three APIs.
 _REQUESTS = 6
+#: What the second request of a check holds, on one API or another.
+_SECOND = ('"role": "tool"', "function_call_output", "tool_result")
+_PATHS = ("chat/completions", "responses", "messages")
 
 
 def _now() -> float:
@@ -77,6 +82,8 @@ class _Provider:
     seconds: float = 1.0
     #: It says nothing at all until the whole answer is ready.
     silent: bool = False
+    #: How long it takes for a model's first or second answer on the API at a path, if they differ.
+    takes: Callable[[str, str, bool], float] | None = None
     #: A request beyond ``places`` waits in line instead of being refused.
     queues: bool = False
     #: The model it never answers, or with ``-messages`` only on Anthropic Messages.
@@ -112,9 +119,13 @@ class _Provider:
         self.busy += 1
         self.served.append(model)
         events = _events(request.url.path, body)
+        seconds = self.seconds
+        if self.takes is not None:
+            second = any(kind in body for kind in _SECOND)
+            seconds = self.takes(model, request.url.path, second)
         if self.silent:
             try:
-                await asyncio.sleep(self.seconds)
+                await asyncio.sleep(seconds)
             except asyncio.CancelledError:
                 self._free()
                 raise
@@ -122,7 +133,7 @@ class _Provider:
         async def stream() -> AsyncIterator[bytes]:
             try:
                 if not self.silent:
-                    await asyncio.sleep(self.seconds)
+                    await asyncio.sleep(seconds)
             finally:
                 self._free()
             for event in events:
@@ -439,18 +450,66 @@ def test_a_plain_request_ends_in_time_with_the_models_it_finished(
 
 
 @_SILENT
-@pytest.mark.parametrize("count", [1, 8, 16])
-@pytest.mark.parametrize(("seconds", "whole"), [(3.0, 4), (6.0, 2), (13.0, 0)])
-def test_a_plain_request_finishes_models_where_others_would_wait_in_line(
-    plain, seconds, whole, count, silent
-):
-    """A provider that answers one request at a time, and refuses none."""
-    models, took = plain(_Provider(places=1, queues=True, seconds=seconds, silent=silent), count)
+def test_one_model_is_usable_where_its_requests_wait_in_line(plain, silent):
+    """There is no time for all three APIs, but for one that an agent can use."""
+    [facts], took = plain(_Provider(places=1, queues=True, seconds=13.0, silent=silent))
     assert took <= saving.SILENT_TIMEOUT_S + 0.1
-    working = [_working(facts) for facts in models]
-    assert working.count(3) == min(whole, count)
-    # At 13 seconds the first model has no time for all three APIs, but for one an agent can use.
-    assert working[0] >= 1
+    assert _working(facts) >= 1
+
+
+def _schedule(provider: _Provider, count: int) -> list[float]:
+    """When each model ends at a provider that limits nothing: four at once, then eight.
+
+    That many from the fourth answer that began, which is when it ends for a silent provider.
+    """
+    assert provider.takes is not None
+    took = [
+        [[provider.takes(f"m{n}", path, second) for second in (False, True)] for path in _PATHS]
+        for n in range(count)
+    ]
+    ends = [first for model in took[:4] for first, _ in model]
+    ends += [first + second for model in took[:4] for first, second in model]
+    wider = sorted(ends)[3] if provider.silent else 0.0
+    places, done = [0.0] * 4 + [wider] * 4, []
+    for model in took:
+        start = min(places)
+        done.append(start + max(first + second for first, second in model))
+        places[places.index(start)] = done[-1]
+    return done
+
+
+def _keeps_the_schedule(plain, provider: _Provider, count: int) -> None:
+    done = _schedule(provider, count)
+    models, took = plain(provider, count)
+    late = [end >= saving.SILENT_TIMEOUT_S for end in done]
+    assert [_working(facts) < 3 for facts in models] == late
+    assert took == pytest.approx(min(max(done), saving.SILENT_TIMEOUT_S), abs=0.2)
+
+
+@_SILENT
+@pytest.mark.parametrize("count", [1, 8, 16])
+@pytest.mark.parametrize(
+    "speeds",
+    [order for speeds in ((1, 3, 5), (1, 4, 8)) for order in itertools.permutations(speeds)],
+    ids=lambda speeds: "-".join(map(str, speeds)),
+)
+def test_apis_that_differ_in_speed_slow_no_plain_request(plain, speeds, count, silent):
+    by_path = dict(zip(_PATHS, speeds, strict=True))
+
+    def takes(_model: str, path: str, _second: bool) -> float:
+        return next(float(s) for end, s in by_path.items() if path.endswith(end))
+
+    _keeps_the_schedule(plain, _Provider(takes=takes, silent=silent), count)
+
+
+@_SILENT
+@pytest.mark.parametrize("seed", range(40))
+def test_answers_that_vary_at_random_slow_no_plain_request(plain, seed, silent):
+    def takes(model: str, path: str, second: bool) -> float:
+        [end] = [end for end in _PATHS if path.endswith(end)]
+        return 2.0 * random.Random(f"{seed} {model} {end} {second}").lognormvariate(0, 1.0)
+
+    _keeps_the_schedule(plain, _Provider(takes=takes, silent=silent), 16)
 
 
 @pytest.mark.parametrize("hangs", ["m0", "m0-messages"])
@@ -458,15 +517,6 @@ def test_a_first_model_that_hangs_keeps_no_other_from_its_check(plain, hangs):
     provider = _Provider(seconds=3.0, hangs=hangs)
     models, _ = plain(provider, 8)
     assert [_working(facts) for facts in models[1:]] == [3] * 7
-
-
-def test_a_first_model_that_sends_nothing_keeps_no_other_waiting(plain, monkeypatch):
-    async def refuse(_base_url: str, **_kwargs: Any) -> None:
-        raise checks.CheckStop("blocked_address")
-
-    monkeypatch.setattr(checks, "guard_base_url", refuse)
-    _, took = plain(_Provider(), 8)
-    assert took < 1
 
 
 def test_an_administrator_saves_what_was_finished_and_an_owner_is_told_why_not(plain):

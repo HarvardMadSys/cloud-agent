@@ -102,12 +102,6 @@ _PUT_BACK_SETTLES_S = 1.5
 #: A rate-limited save sends nothing more and ends its repeated checks this long after it began,
 #: well inside the save's own ``SAVE_TIMEOUT_S``.
 _REPEAT_BY_S = 180.0
-#: How long the other models of a save with little time wait for the first one's answers.
-_FIRST_ALONE_S = 20.0
-#: The first model's answers came one after another if each took at least this share of the first
-#: one's time longer than the one before, and this many seconds.
-_ONE_BY_ONE = 0.8
-_ONE_BY_ONE_S = 0.5
 #: The period over which providers most often count requests.
 _RATE_LIMIT_PERIOD_S = 60.0
 _CONNECT_TIMEOUT_S = 10.0
@@ -375,10 +369,6 @@ class _Pace:
     those are as many as the save sends from then on. A request refused while no other was running
     met another kind of limit: the save goes on with one request, and one more for each that the
     provider takes.
-
-    A provider may instead let requests wait in line, and refuse none. With little time, the
-    first requests of many models would then keep any from finishing. So a save with ``ends_at``
-    starts with one model alone, and goes on with one at a time if its answers came one by one.
     """
 
     def __init__(
@@ -395,13 +385,6 @@ class _Pace:
         that has not ended at ``ends_at`` is ``too_slow``, and so is one that starts later.
         """
         self.ends_at = ends_at
-        #: Set once the models after the first may start.
-        self.open = asyncio.Event()
-        if ends_at is None:
-            self.open.set()
-        #: When the first model's request was sent, then when it had each answer or refusal.
-        self._first: list[float] = []
-        self._one_by_one = False
         self.models_at_once = _FEWEST_MODELS_AT_ONCE if careful else VERIFY_CONCURRENCY
         #: The models being verified, oldest first.
         self._running: list[asyncio.Task[Any]] = []
@@ -458,29 +441,6 @@ class _Pace:
         """Whether the model of the current task is being put back in the queue."""
         return asyncio.current_task() in self._put_back
 
-    async def others_may_start(self) -> None:
-        """Wait for the first model's answers, but not for long: it may be one that hangs."""
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self.open.wait(), _FIRST_ALONE_S)
-
-    def answered(self) -> None:
-        """Note an answer that began, or a check that ended without one."""
-        if self.open.is_set() or not self._first:
-            return
-        self._first.append(_now())
-        if len(self._first) <= len(PROTOCOLS):
-            return
-        sent, first, *_ = self._first
-        apart = max((first - sent) * _ONE_BY_ONE, _ONE_BY_ONE_S)
-        later = itertools.pairwise(self._first[1:])
-        self._one_by_one = all(after - before > apart for before, after in later)
-        if self._one_by_one:
-            self.models_at_once = 1
-        elif self._accepted >= len(PROTOCOLS):
-            self.models_at_once = MOST_MODELS_AT_ONCE
-            self.widened = True
-        self.open.set()
-
     async def ready(self) -> None:
         """Wait out a hold another check's rate limit started, with a random part of its own."""
         delay = self._hold_until - _now()
@@ -528,8 +488,6 @@ class _Pace:
                 # A rate limit may have come meanwhile, which holds this request too.
                 if self._hold_until - _now() <= _CLOCK_SLACK_S:
                     self._asking += 1
-                    if not self._first:
-                        self._first.append(_now())
                     return
 
     def refused(self, model: str, protocol: str, wait: float | None) -> None:
@@ -553,12 +511,11 @@ class _Pace:
         """Note a request the provider began to answer; enough of them let more start."""
         self._accepted += 1
         self.accepted_at = _now()
-        self.answered()
         if self._growing and self._requests_at_once < _FEWEST_REQUESTS:
             async with self._turn:
                 self._requests_at_once += 1
                 self._turn.notify_all()
-        if self._limited or self._one_by_one or self._accepted != VERIFY_CONCURRENCY:
+        if self._limited or self._accepted != VERIFY_CONCURRENCY:
             return
         async with self._turn:
             # Waiting for the lock may have let a rate limit in.
@@ -582,7 +539,6 @@ class _Pace:
             self._requests_at_once = max(1, min(self._requests_at_once, others))
             self._growing = others < 1
         self._limited = True
-        self.open.set()
         if wait is None:
             return False
         until = now + wait
@@ -1023,7 +979,6 @@ async def _checked(
                 pace=pace,
             )
     except CheckStop as stop:
-        pace.answered()
         if stop.category == "rate_limited":
             pace.refused(model, protocol, stop.retry_after)
         return CheckResult(protocol, stop.category, stop.http_status)
@@ -1116,9 +1071,6 @@ async def verify_models(
         tell()
 
     async def one(model: str) -> dict[str, Any]:
-        if model != models[0]:
-            await pace.others_may_start()
-
         async def check() -> dict[str, Any]:
             mark(model, "checking")
             try:
@@ -1135,11 +1087,7 @@ async def verify_models(
                 found(model, facts)
             return facts
 
-        try:
-            return await pace.verify(check)
-        finally:
-            # The first may end without a request, as at an address that is refused.
-            pace.open.set()
+        return await pace.verify(check)
 
     tell()
 

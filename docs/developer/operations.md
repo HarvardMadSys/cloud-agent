@@ -4431,10 +4431,7 @@ accepted risks.
   silent request sooner, and those not finished by then count as failed, because
   the provider was too slow. The re-check and the administrator's save of
   provided models are plain requests; that save needs only one model an agent can
-  use. A plain request verifies its first model alone until the provider has
-  answered on each API, for 20 seconds at most, and goes on with one model at a
-  time if the answers came one after another. A client that sends `Accept: text/event-stream`, as the web
-  app does, gets an event stream once verification starts: a `progress` event
+  use. A client that sends `Accept: text/event-stream`, as the web app does, gets an event stream once verification starts: a `progress` event
   with each model's state (`waiting`, `checking` or `checked`) at every change,
   then an `answer` event with the status and body of the plain answer. Leaving
   the stream does not stop the save. Renaming, removing models, enabling and
