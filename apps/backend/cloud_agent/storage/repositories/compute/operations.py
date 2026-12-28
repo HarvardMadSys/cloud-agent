@@ -45,7 +45,8 @@ _REPLACEMENT_KEPT = (
     "The move was cancelled after its old server was released. Its replacement stays as a server "
     "of its own. Unless renewal is on, its lease ends and the files on it end with it. The key the "
     "old server copied with may still be authorized on it: remove the ca-transfer line from "
-    "~/.ssh/authorized_keys there."
+    "~/.ssh/authorized_keys there. Deletions of the Host's chats and erasures of their accounts "
+    "wait until it is released."
 )
 
 

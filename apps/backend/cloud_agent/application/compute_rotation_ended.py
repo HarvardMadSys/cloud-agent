@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from cloud_agent.application.compute_rotation import ComputeRotation
 
 ENDED = {"terminated", "absent"}
-#: Said of a blocked move that still holds its Host.
+#: Said of a blocked move that still holds its Host, or keeps the last copy of an ended server.
 DELETIONS_WAIT = (
     "Until the move goes on or ends, deletions of chats on this Host and erasures of their "
     "accounts wait."
@@ -87,14 +87,15 @@ def _is_later(heartbeat: datetime | None, failing: dict[str, Any]) -> bool:
 
 def _reminder(move: dict[str, Any], servers: dict[str, dict[str, Any]]) -> tuple[str, str]:
     """The alert that brings a blocked move up again, and what it says."""
-    waits = f" {DELETIONS_WAIT}" if move["holds_host"] else ""
+    ended = has_left(servers[move["allocation_id"]])
+    waits = f" {DELETIONS_WAIT}" if move["holds_host"] or ended else ""
     if move["keeps_copy"]:
         return "compute_rotation_copy_kept", (
             "The replacement may hold the last copy of the Host's files and is kept, which may "
             f"cost money. Retry or cancel the move.{waits}"
         )
     replacement = servers.get((move["result"].get("candidate") or {}).get("id") or "")
-    if has_left(servers[move["allocation_id"]]) and (replacement is None or has_left(replacement)):
+    if ended and (replacement is None or has_left(replacement)):
         return "compute_rotation_blocked", (
             "The old server and its replacement have ended, and the Host's files with them. Retry "
             "the move to end it."
@@ -498,7 +499,8 @@ class EndedSource:
             f"The Host moved to {candidate['name']}, which ended before the old server was "
             f"cleaned up. The old server is kept. {left} Take what you need from it. To release it "
             "afterwards, start Docker on it if it is stopped, and remove the sandboxes and the "
-            "Host's files there first."
+            "Host's files there first. Deletions of the Host's chats and erasures of their accounts "
+            "wait until it is released."
         )
         await self.steps.finish(
             operation,

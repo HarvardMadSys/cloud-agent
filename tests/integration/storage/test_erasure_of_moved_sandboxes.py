@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -369,3 +370,40 @@ async def test_a_machine_its_provider_ended_holds_nothing(job_pool, job_store, s
             "WHERE action = 'agent.local_account.erase'"
         )
     assert json.loads(audited) == result.left_on_removed_hosts
+
+
+@pytest.mark.parametrize("before", [False, True], ids=["copied-before", "deleted-before"])
+@pytest.mark.parametrize("host", ["runner-a", "runner-c"])
+async def test_an_erasure_waits_for_a_replacement_with_a_copy(
+    job_pool, job_store, servers, host, before
+):
+    """Runner C deleted the chat, and runner A its earlier container, before or after the copy."""
+    await _moved_from_a_to_b_to_c(job_pool, job_store, servers)
+    await _delete_on_c(job_store)
+    await _close(job_store)
+    servers.silent = {"runner-b"}
+    # A deletes its container, and B keeps this erasure open.
+    with pytest.raises(AccountTransitionRefused):
+        await _erase(job_store)
+    servers.silent = set()
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_compute_allocations "
+            "(id, name, provider_id, mode, observed_state, slot_host) "
+            "VALUES ('new', 'replacement-1', 'p', 'provision', 'ready', $1)",
+            host,
+        )
+        await conn.execute(
+            "INSERT INTO agent_compute_operations (id, request_id, fingerprint, kind, "
+            "allocation_id, parameters, state, result, created_at) VALUES "
+            "('copy', 'copy', 'f', 'acquire', 'new', '{}', 'succeeded', "
+            "'{\"copy_started\": true}', NOW() + $1::interval)",
+            timedelta(hours=1) if before else timedelta(hours=-1),
+        )
+    if not before:
+        with pytest.raises(AccountTransitionRefused, match="replacement-1") as refused:
+            await _erase(job_store)
+        assert refused.value.code == "host_cleanup_pending"
+        async with job_pool.acquire() as conn:
+            await conn.execute("UPDATE agent_compute_allocations SET observed_state='terminated'")
+    assert (await _erase(job_store)).account.erased_at is not None

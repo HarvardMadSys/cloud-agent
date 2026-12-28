@@ -1263,6 +1263,12 @@ alert, the move's message and a daily alert say so. Once the old server and the 
 have both ended, deletions and erasures no longer wait. The move stays blocked, and
 `compute_rotation_blocked` is sent once a day until a **Retry** ends it.
 
+A move can also leave a server with a copy of the Host's files while the machine the Host ran
+on has ended: a replacement that is kept, one that stays as a server of its own after the move
+was cancelled, or an old server whose replacement ended. Deletions of the Host's chats wait
+until that server has ended. An erasure waits for it too, also when the Host still runs, unless
+the account's files were deleted before the move began.
+
 Before the source stops, and before each copy after the first, the control plane asks
 it for the same containers. One that the source has lost, but an earlier copy brought to
 the replacement, stays there and is entered into Docker again under its own id. Its chat

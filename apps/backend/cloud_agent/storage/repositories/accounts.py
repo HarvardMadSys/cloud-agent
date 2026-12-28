@@ -57,6 +57,7 @@ from cloud_agent.storage._sql.local_erasure import (
     ErasureBlocked,
     erase_owner_rows,
     require_hosts_clean,
+    require_no_copies,
     require_sandboxes_deleted,
     retained_archives,
     retained_snapshots,
@@ -793,6 +794,7 @@ class PostgresLocalAccountRepository(
                 retained = await retained_archives(conn, account_id)
                 snapshots = await retained_snapshots(conn, account_id)
                 await require_sandboxes_deleted(conn, account_id)
+                await require_no_copies(conn, account_id)
                 holders = await account_holders(conn, account_id)
                 deleted = await erase_owner_rows(conn, account_id)
                 await self._erase_identity(conn, account_id)

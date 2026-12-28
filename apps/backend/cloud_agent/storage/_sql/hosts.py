@@ -752,10 +752,42 @@ CHANGING_NODE_SQL = """EXISTS (
 
 
 _SERVER_ENDED = "observed_state IN ('terminated','absent')"
+#: The servers that a move of a ``host`` left with a copy of its files, and that have not ended:
+#: a replacement that got a copy, also one that was given up or kept as a server of its own, and an
+#: old server that was not wiped. The host is not on them. What was deleted ``since`` the move
+#: began may be in the copy.
+COPIED_SERVERS_SQL = f"""(
+    SELECT copied.* FROM (
+        SELECT server.slot_host AS host, server.id, server.name, acquired.created_at AS since
+        FROM agent_compute_allocations server
+        JOIN agent_compute_operations acquired
+            ON acquired.allocation_id = server.id AND acquired.kind = 'acquire'
+        WHERE NOT server.{_SERVER_ENDED} AND acquired.result->>'copy_started' = 'true'
+          AND NOT EXISTS (
+              SELECT 1 FROM agent_compute_operations left_by
+              WHERE left_by.allocation_id = server.id AND left_by.kind = 'rotate'
+                AND left_by.result->>'source_wiped' = 'true'
+          )
+        UNION ALL
+        SELECT moved.result->'slot'->>'host', server.id, server.name, moved.created_at
+        FROM agent_compute_allocations server
+        JOIN agent_compute_operations moved
+            ON moved.allocation_id = server.id AND moved.kind = 'rotate'
+        WHERE NOT server.{_SERVER_ENDED} AND moved.result->>'rebound' = 'true'
+          AND moved.result->>'source_wiped' IS DISTINCT FROM 'true'
+    ) copied
+    WHERE NOT EXISTS (
+        SELECT 1 FROM agent_runner_hosts there
+        JOIN agent_compute_nodes there_node ON there_node.id = there.compute_node_id
+        WHERE there.host = copied.host AND there_node.allocation_id = copied.id
+    )
+)"""
 #: Whether a move of host ``{host}`` may have its containers on a server other than its own. It no
 #: longer does once the old server and every replacement have ended, also while the move still waits
 #: for an administrator and holds the host.
-MOVE_KEEPS_FILES_SQL = f"""EXISTS (
+MOVE_KEEPS_FILES_SQL = f"""(EXISTS (
+    SELECT 1 FROM {COPIED_SERVERS_SQL} elsewhere WHERE elsewhere.host = {{host}}
+) OR EXISTS (
     SELECT 1 FROM agent_host_admission_holds node_move
     WHERE node_move.host = {{host}} AND node_move.purpose = 'rotation'
       AND NOT EXISTS (
@@ -769,7 +801,7 @@ MOVE_KEEPS_FILES_SQL = f"""EXISTS (
                   AND NOT replacement.{_SERVER_ENDED}
             )
       )
-)"""
+))"""
 
 
 #: Whether host ``{host}`` runs on a machine its provider confirmed

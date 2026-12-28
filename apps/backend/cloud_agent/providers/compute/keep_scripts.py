@@ -29,6 +29,19 @@ from pathlib import Path
 params = json.loads(sys.argv[1])
 containers = Path('/var/lib/docker/containers')
 kept = Path('/var/lib/containerd/KEPT')
+def there(path):
+    # Not Path.exists: from Python 3.14 on it also answers False when the disk cannot be read.
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return False
+    return True
+def whole(place):
+    # Unless the mark is known to be missing, the files are kept.
+    try:
+        return there(place / 'complete')
+    except OSError:
+        return True
 def ctr(*args):
     return subprocess.run(['ctr', '-n', 'moby', *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
 def snapshots():
@@ -68,9 +81,9 @@ _SET_ASIDE = (
     + r"""
 def keep(name):
     place = kept / name
-    if (place / 'complete').exists():
+    if whole(place):
         return
-    if name not in known or name + '-init' not in known or not (containers / name).is_dir():
+    if name not in known or name + '-init' not in known or not there(containers / name):
         # Made after the earlier copy, or lost before it: there is nothing to keep.
         return
     shutil.rmtree(place, ignore_errors=True)
@@ -152,11 +165,11 @@ def put_back(place):
         return False
     shutil.rmtree(place)
     return True
-places = sorted(kept.iterdir()) if kept.exists() else []
+places = sorted(kept.iterdir()) if there(kept) else []
 # The source has it after all, its sandbox was deleted since, or it is not whole.
 dropped = [
     place for place in places
-    if (containers / place.name).exists() or place.name in params['deleted'] or not (place / 'complete').exists()
+    if there(containers / place.name) or place.name in params['deleted'] or not whole(place)
 ]
 each(shutil.rmtree, dropped)
 # Any other one that is not asked for stays aside: its chat has a new container, or is being deleted.
@@ -168,11 +181,11 @@ if places:
         returned = each(put_back, places)
 back = [place.name for place, done in zip(places, returned) if done]
 aside = [place.name for place, done in zip(places, returned) if not done]
-if kept.exists() and not any(kept.iterdir()):
+if there(kept) and not any(kept.iterdir()):
     kept.rmdir()
 # What the source has not and no copy kept. Docker's classic store has no snapshots to keep: a node
 # that uses it shows that in the records of its other containers.
-gone = [name for name in params['containers'] if name not in aside and not (containers / name).exists()]
+gone = [name for name in params['containers'] if name not in aside and not there(containers / name)]
 def driver(place):
     with contextlib.suppress(OSError, ValueError, AttributeError):
         return json.loads((place / 'config.v2.json').read_text()).get('Driver')
