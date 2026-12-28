@@ -23,6 +23,7 @@ from cloud_agent_shared.operation_profiling import (
 )
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
@@ -74,6 +75,10 @@ _CHAT_SANDBOX = _Words(
     "The chat's sandbox returned more data than the control plane accepts.",
     "The chat's sandbox gave an answer that could not be read. Try again.",
 )
+
+
+#: What an owner reads while a host still refuses the control plane's credential.
+HOST_UPDATING = "This server is being updated. Try again in a few minutes."
 
 
 async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
@@ -148,9 +153,17 @@ class SandboxManagerError(RuntimeError):
     log_reason: str | None = field(default=None, compare=False, repr=False)
     #: False when no whole answer arrived: the manager may still work on the request.
     answered: bool = field(default=True, compare=False, repr=False)
+    #: The manager itself refused the control plane's credential, and so did nothing. Its host
+    #: still has the one of before its update.
+    credential_refused: bool = field(default=False, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
+
+    @property
+    def workspace_gone(self) -> bool:
+        """The manager answered that it no longer holds the workspace."""
+        return self.answered and self.status_code in (404, 410)
 
 
 @dataclass
@@ -256,13 +269,21 @@ class SandboxManagerClient:
         """Read a bounded, owner-safe error from a sandbox manager's error reply.
 
         ``body`` is ``None`` when the reply passed its ceiling; the generic
-        message stands in for whatever detail it held.
+        message stands in for whatever detail it held. A refused credential is
+        explained in the log only, because an owner can do nothing about it.
         """
         message = "The live workspace request failed."
         decoded = _json_object(body) if body is not None else None
         detail = decoded.get("detail") if decoded is not None else None
         if isinstance(detail, str) and detail:
             message = detail
+        if status_code == 401 and message == SANDBOX_MANAGER_REFUSAL:
+            return SandboxManagerError(
+                status_code,
+                HOST_UPDATING,
+                log_reason=f"HTTP {status_code}: {message}",
+                credential_refused=True,
+            )
         return SandboxManagerError(status_code, message)
 
     def _unanswered(self, message: str, exc: httpx.HTTPError) -> SandboxManagerError:

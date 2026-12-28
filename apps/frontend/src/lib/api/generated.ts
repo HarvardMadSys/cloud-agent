@@ -66,6 +66,8 @@ export interface ApiSchemas {
     environment_actions: number;
     /** Environment tests and prebuilds queued or running. */
     environment_runs: number;
+    /** Servers erasure asks to delete any containers moved sandboxes left there. */
+    hosts_to_clear: string[];
     /** What removed servers may still hold, which erasure does not wait for. */
     left_on_removed_hosts: ApiSchemas['LeftOnRemovedHost'][];
     /** Running sandboxes whose every chat is its own. */
@@ -4453,6 +4455,8 @@ export interface ApiSchemas {
     waits_for_disk_space: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
+    /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
+    waits_for_server_update: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {

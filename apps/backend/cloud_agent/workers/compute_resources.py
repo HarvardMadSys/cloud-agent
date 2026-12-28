@@ -22,6 +22,9 @@ CONCURRENCY = 4
 #: Reads and renewals take seconds, while a deployment can wait an hour for running turns to end.
 #: One more worker runs only these, so long operations never hold up every server's reads.
 SHORT_KINDS = ("inspect", "extend")
+#: One of the ``CONCURRENCY`` workers runs only these. A release updates every server at once, and
+#: each update may wait for turns, while a move or a release of a server has a lease that ends.
+KINDS_BESIDE_UPDATES = (*SHORT_KINDS, "acquire", "import", "retire", "rotate", "discard")
 
 
 class ComputeResourceWorker:
@@ -44,7 +47,8 @@ class ComputeResourceWorker:
         async with asyncio.TaskGroup() as group:
             group.create_task(self._schedule(succeeded))
             for slot in range(CONCURRENCY):
-                group.create_task(self._consume(f"{self.identity}:{slot}"))
+                kinds = KINDS_BESIDE_UPDATES if slot == 0 else None
+                group.create_task(self._consume(f"{self.identity}:{slot}", kinds))
             group.create_task(self._consume(f"{self.identity}:short", SHORT_KINDS))
 
     async def _schedule(self, succeeded: Callable[[], None]) -> None:

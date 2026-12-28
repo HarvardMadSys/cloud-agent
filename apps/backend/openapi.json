@@ -369,6 +369,14 @@
             "title": "Environment Runs",
             "type": "integer"
           },
+          "hosts_to_clear": {
+            "description": "Servers erasure asks to delete any containers moved sandboxes left there.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts To Clear",
+            "type": "array"
+          },
           "left_on_removed_hosts": {
             "description": "What removed servers may still hold, which erasure does not wait for.",
             "items": {
@@ -464,6 +472,7 @@
           "unsettled_environment_runs",
           "retained_archives",
           "retained_snapshots",
+          "hosts_to_clear",
           "left_on_removed_hosts",
           "team_environments",
           "termination_open"
@@ -25855,11 +25864,17 @@
             "description": "Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set.",
             "title": "Waits For Sandbox Storage",
             "type": "boolean"
+          },
+          "waits_for_server_update": {
+            "description": "Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show.",
+            "title": "Waits For Server Update",
+            "type": "boolean"
           }
         },
         "required": [
           "stalled",
           "at_running_turn_cap",
+          "waits_for_server_update",
           "waits_for_disk_space",
           "waits_for_sandbox_storage",
           "sandbox_restore_failed"
@@ -51983,6 +51998,18 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Whether to return the streamed pieces of an answer whose complete message is in the log too. Those of a running turn are always returned.",
+            "in": "query",
+            "name": "replaced_pieces",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Whether to return the streamed pieces of an answer whose complete message is in the log too. Those of a running turn are always returned.",
+              "title": "Replaced Pieces",
+              "type": "boolean"
             }
           },
           {
