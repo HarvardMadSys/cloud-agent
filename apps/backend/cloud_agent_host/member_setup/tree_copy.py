@@ -14,6 +14,8 @@ from cloud_agent_shared.errors import SandboxError
 
 #: What Docker says of a copy that found the disk or the sandbox's quota full.
 _DISK_FULL = (b"no space left on device", b"disk quota exceeded")
+#: What Docker says of a source that is not in the container.
+_NO_SUCH_SOURCE = b"could not find the file"
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -52,13 +54,15 @@ def copy_tree(
     target: str,
     what: str,
     timeout_s: float,
-    keep_owner: bool = False,
+    may_be_missing: bool = False,
 ) -> None:
     """Copy ``source`` of one container into the folder ``target`` of another.
 
     Docker reads and writes both on the host, whether or not they run, and locks each meanwhile. It
-    keeps owners with ``keep_owner``, and the whole seconds of files' times. Streamed, not buffered:
-    a CLI is a few hundred megabytes, and a workspace can be far larger.
+    keeps owners, and the whole seconds of files' times; its option ``-a`` would give all files to
+    the container's own user. Streamed, not buffered: a CLI is a few hundred megabytes, and a
+    workspace can be far larger. With ``may_be_missing``, a ``source`` that does not exist is no
+    failure.
     """
     docker = manager.backend.docker_binary
     failure = f"could not copy {what} into this chat"
@@ -66,27 +70,33 @@ def copy_tree(
         reader = subprocess.Popen(
             [docker, "cp", f"{source_id}:{source}", "-"],
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
     except OSError as exc:
         raise SandboxError(failure) from exc
+    said = b""
     try:
         copied = manager.exact.run_bytes(
-            [docker, "cp", *(["-a"] if keep_owner else []), "-", f"{target_id}:{target}"],
+            [docker, "cp", "-", f"{target_id}:{target}"],
             timeout=timeout_s,
             stdin=cast("BinaryIO", reader.stdout),
         )
     finally:
         if reader.stdout is not None:
             reader.stdout.close()
+            reader.stdout = None
         try:
-            read = reader.wait(timeout=30)
+            # Docker says one line, which its pipe holds until it is read here.
+            _, said = reader.communicate(timeout=30)
+            read = reader.returncode
         except subprocess.TimeoutExpired:
             reader.kill()
-            reader.wait()
+            reader.communicate()
             read = -1
+    if may_be_missing and read != 0 and _NO_SUCH_SOURCE in said.lower():
+        return
     if read != 0 or copied.returncode != 0:
-        full = any(said in copied.stderr.lower() for said in _DISK_FULL)
+        full = any(words in copied.stderr.lower() for words in _DISK_FULL)
         raise SandboxError(f"{failure}: the disk is full" if full else failure)
 
 

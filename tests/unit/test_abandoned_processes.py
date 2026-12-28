@@ -388,6 +388,10 @@ class _StuckReader:
         self.events.append("reaped")
         return -9
 
+    def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
+        self.wait(timeout)
+        return None, b""
+
     def kill(self) -> None:
         self.events.append("killed")
 

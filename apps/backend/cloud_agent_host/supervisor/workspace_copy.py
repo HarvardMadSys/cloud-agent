@@ -56,7 +56,8 @@ _BRANCH = """
 for directory in /workspace /workspace/*; do
   [ -e "$directory/.git" ] || continue
   cd "$directory" || exit 1
-  [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$1" ] || continue
+  branch=$(git symbolic-ref -q HEAD) || [ $? -eq 1 ] || exit 1
+  [ "$branch" = "refs/heads/$1" ] || continue
   if git rev-parse -q --verify HEAD >/dev/null; then
     git update-ref "refs/heads/$2" HEAD || exit 1
   fi
@@ -284,9 +285,10 @@ class WorkspaceCopies:
                 source=folder,
                 target_id=group.inspection.container_id,
                 target=folder.rpartition("/")[0] or "/",
-                what="the files of the original",
+                what=f"{folder} of the original",
                 timeout_s=max(1.0, deadline - time.monotonic()),
-                keep_owner=True,
+                # Made with the first attachment.
+                may_be_missing=folder == CHAT_UPLOADS_DIR,
             )
 
     def _restore(self, group: _Group, request: CopyRequest) -> bool:

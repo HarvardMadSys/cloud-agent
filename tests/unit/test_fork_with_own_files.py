@@ -64,7 +64,7 @@ class _Host:
     def _copy(self, _manager: Any, **request: Any) -> None:
         assert request["source_id"] == f"container-{_spec().sandbox_id}"
         assert request["target_id"] == f"container-{_OWN}"
-        assert request["keep_owner"]
+        assert request["may_be_missing"] is (request["source"] == "/uploads")
         self.did.append(f"copy {request['source']} to {request['target']}")
         if "copy" in self.fails:
             raise self.fails["copy"]
