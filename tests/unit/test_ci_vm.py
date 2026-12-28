@@ -432,11 +432,11 @@ def test_every_denied_range_is_tried(monkeypatch: pytest.MonkeyPatch, tmp_path: 
             tried.append(address[0])
             raise PermissionError(1, "Operation not permitted")
 
-    (tmp_path / "config").write_text("DENIED=10.0.0.0/8 203.0.113.7/32 ::/0\n")
+    (tmp_path / "config").write_text("DENIED=0.0.0.0/8 10.0.0.0/8 203.0.113.7/32 ::/0\n")
     monkeypatch.setattr(module, "CONFIG", tmp_path / "config")
     monkeypatch.setattr(module.socket, "socket", Socket)
     module.sealed()
-    assert tried == ["10.0.0.1", "203.0.113.7", "::1"]
+    assert tried == ["0.0.0.1", "10.0.0.1", "203.0.113.7", "::1"]
 
 
 def test_a_machine_that_joined_another_network_starts_no_vm(host: Host) -> None:
@@ -575,6 +575,7 @@ def test_the_installer_closes_the_same_ranges_in_the_unit_and_in_the_settings(
     settings = (tmp_path / "settings/config").read_text()
     assert re.findall(r"^DENIED=(.*)$", settings, re.MULTILINE) == [" ".join(closed)]
     assert {
+        "0.0.0.0/8",
         "127.0.0.0/8",
         "10.0.0.0/8",
         "172.16.0.0/12",
@@ -617,6 +618,49 @@ def test_the_installer_refuses_a_range_it_would_not_filter(cidr: str) -> None:
     )
     assert result.returncode == 1
     assert "is not an IPv4 range" in result.stderr
+
+
+def _install_image(root: Path) -> bool:
+    """Run what root does after a build, with its paths under `root`."""
+    unit = (VM / "units/ci-vm-image.service").read_text()
+    steps = re.findall(r"^ExecStartPost=\+(.*)$", unit, re.MULTILINE)
+    assert steps
+    return all(
+        subprocess.run(
+            [word.replace("/var/lib/", f"{root}/") for word in step.split()],
+            capture_output=True,
+            check=False,
+            umask=0o022,
+        ).returncode
+        == 0
+        for step in steps
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="runs the unit's GNU commands")
+def test_root_installs_only_an_image_that_is_a_file_of_the_builds_own(tmp_path: Path) -> None:
+    built = tmp_path / "private/ci-vm-image/image.qcow2"
+    installed = tmp_path / "ci-vm/image.qcow2"
+    built.parent.mkdir(parents=True)
+    installed.parent.mkdir()
+    built.write_text("first")
+    built.chmod(0o600)
+    assert _install_image(tmp_path)
+    assert installed.read_text() == "first"
+    # The VMs' accounts read it.
+    assert stat.S_IMODE(installed.stat().st_mode) == 0o644
+
+    built.unlink()
+    (tmp_path / "elsewhere").write_text("not an image")
+    built.symlink_to(tmp_path / "elsewhere")
+    assert not _install_image(tmp_path)
+    assert installed.read_text() == "first" and not installed.is_symlink()
+
+    # The next build replaces what the refused one left.
+    built.unlink()
+    built.write_text("second")
+    assert _install_image(tmp_path)
+    assert installed.read_text() == "second"
 
 
 def test_the_image_holds_the_service_containers_ci_uses() -> None:

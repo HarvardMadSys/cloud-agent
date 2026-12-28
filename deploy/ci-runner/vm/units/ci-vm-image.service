@@ -11,6 +11,8 @@ SupplementaryGroups=kvm
 StateDirectory=ci-vm-image
 TimeoutStartSec=2h
 ExecStart=/usr/local/libexec/ci-vm/build-image.sh ${STATE_DIRECTORY}
-ExecStartPost=+/usr/bin/install -o root -g root -m 0644 /var/lib/private/ci-vm-image/image.qcow2 /var/lib/ci-vm/image.new
+# Only a regular file is installed; otherwise the VMs keep the image they have.
+ExecStartPost=+/usr/bin/cp --no-dereference --remove-destination --no-preserve=mode,ownership /var/lib/private/ci-vm-image/image.qcow2 /var/lib/ci-vm/image.new
+ExecStartPost=+/usr/bin/test ! -L /var/lib/ci-vm/image.new
 ExecStartPost=+/usr/bin/mv -fT /var/lib/ci-vm/image.new /var/lib/ci-vm/image.qcow2
 ProtectHome=yes

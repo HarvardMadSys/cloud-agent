@@ -16,9 +16,12 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.mcp.transports import DelegatingNetworkBackend, transport_dialling_with
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -89,6 +92,14 @@ def _literal_address(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Add
     return address
 
 
+def _never_sandbox_manager(host: str) -> bool:
+    """Whether a numeric host is an address no sandbox manager lives at."""
+    address = _literal_address(host)
+    return address is not None and any(
+        address in network for network in _NEVER_SANDBOX_MANAGER_NETWORKS
+    )
+
+
 def validate_sandbox_manager_url(url: str | None) -> str | None:
     """Return ``url`` if this deployment may send its sandbox manager token there.
 
@@ -100,7 +111,9 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
 
     the token elsewhere. Never a link-local address, in any spelling, and only what the
 
-    allowlist admits when one is configured, the only check on what a *name* resolves to.
+    allowlist admits when one is configured. :class:`_ManagerNetworkBackend` checks what a
+
+    *name* resolves to.
 
     Raises:
         SandboxManagerUrlRefused: Rather than dropping the address, which would look enrolled
@@ -142,10 +155,7 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
         raise SandboxManagerUrlRefused(
             "sandbox_manager_url host must not contain control characters"
         )
-    address = _literal_address(parsed.hostname)
-    if address is not None and any(
-        address in network for network in _NEVER_SANDBOX_MANAGER_NETWORKS
-    ):
+    if _never_sandbox_manager(parsed.hostname):
         raise SandboxManagerUrlRefused(
             f"sandbox_manager_url host {parsed.hostname!r} is a link-local address, "
             "where no sandbox manager runs"
@@ -252,6 +262,19 @@ def sweep_sandbox_manager_clients() -> None:
             _PROBE_CACHE.pop(host, None)
 
 
+class _ManagerNetworkBackend(DelegatingNetworkBackend):
+    """Hold a connection to the address rule before any request, and its token, goes out on it."""
+
+    async def connect_tcp(self, host: str, port: int, *args: Any, **kwargs: Any) -> Any:
+        """Dial, then refuse an answer from where no sandbox manager lives."""
+        stream = await super().connect_tcp(host, port, *args, **kwargs)
+        peer = stream.get_extra_info("server_addr")
+        if not peer or _never_sandbox_manager(str(peer[0])):
+            await stream.aclose()
+            raise httpcore.ConnectError("the name resolves to where no sandbox manager runs")
+        return stream
+
+
 def _pool_for(host: str, url: str) -> httpx.AsyncClient:
     """Return this host's pool, replacing it when the host moved."""
     sweep_sandbox_manager_clients()
@@ -265,7 +288,9 @@ def _pool_for(host: str, url: str) -> httpx.AsyncClient:
         del _POOLS[host]
         _retire(pool)
     # Every borrowed call passes its own timeout.
-    pool = httpx.AsyncClient()
+    pool = httpx.AsyncClient(
+        transport=transport_dialling_with(_ManagerNetworkBackend, verify=shared_tls_context())
+    )
     _POOL_LEASES[pool] = SandboxManagerPoolLease(pool)
     _POOLS[host] = (url, pool)
     return pool

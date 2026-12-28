@@ -72,6 +72,11 @@ GROUP_PREFIX_LENGTH = 29
 #: host's own metadata traffic into a sandbox.
 RFC1918_IPV4: tuple[str, ...] = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 
+#: Any TCP segment but the one that opens a connection: a relay answers its group
+#: and never calls it. Read from the segment, because the ``bridge`` table has no
+#: connection tracking on every kernel.
+_ANSWERS = "tcp flags & (syn | ack) != syn"
+
 #: Every table this code installs starts with this, so a deployment can find its
 #: neighbours' address pools.
 TABLE_PREFIX = "cloud_agent_"
@@ -280,7 +285,7 @@ def render_ruleset(network: SandboxNetwork) -> str:
                 # Seen only when bridge netfilter is loaded; the bridge table
                 # enforces the same pairs when it is not.
                 "iifname . ip daddr . tcp dport @relays accept",
-                "iifname . ip saddr . tcp sport @relays accept",
+                f"iifname . ip saddr . tcp sport @relays {_ANSWERS} accept",
                 "counter drop",
             ],
         ),
@@ -358,7 +363,8 @@ def render_ruleset(network: SandboxNetwork) -> str:
         f"flush chain bridge {table} within_group",
         f"add rule bridge {table} within_group ether type arp accept",
         f"add rule bridge {table} within_group meta ibrname . ip daddr . tcp dport @relays accept",
-        f"add rule bridge {table} within_group meta ibrname . ip saddr . tcp sport @relays accept",
+        f"add rule bridge {table} within_group meta ibrname . ip saddr . tcp sport @relays "
+        f"{_ANSWERS} accept",
         f"add rule bridge {table} within_group counter drop",
     ]
     return "\n".join(lines) + "\n"

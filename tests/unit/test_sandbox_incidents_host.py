@@ -364,6 +364,14 @@ def test_failures_in_one_slot_go_to_whichever_member_each_was_served_to() -> Non
     ]
 
 
+def test_a_slots_journal_speaks_only_of_members_admitted_to_that_slot() -> None:
+    members = _members((A, "thread-a", 0), (B, "thread-b", 1))
+    reply = {slot_journal(0): [_mcp(B, 1), _mcp(A, 2)]}
+    incidents = _observer(lambda *_: json.dumps(reply).encode(), members=members)
+    incidents.drain("sb")
+    assert [row["thread_id"] for row in incidents.outbox.pending("sb")] == ["thread-a"]
+
+
 def test_the_member_registry_is_bounded_and_keeps_the_newest() -> None:
     members = MemberCredentials(limit=2)
     for n in range(3):

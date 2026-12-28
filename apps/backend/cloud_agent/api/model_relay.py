@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, Protocol
@@ -135,6 +135,9 @@ _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15
 _UPSTREAM_LIMITS = httpx.Limits(
     max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0
 )
+#: A request goes on by what its turn was when it came in, unless reading its body took longer
+#: than this: then the turn and its connection are read again first.
+_TURN_FRESH_S = 1.0
 #: Logged for a request whose caller left before the provider answered.
 _CALLER_LEFT = 499
 _ANTHROPIC_TYPES = {
@@ -260,6 +263,9 @@ class _Admitted:
     store: _RelayStorage
     pending: PendingCharges
     caller: dict[str, Any]
+    #: The residency its placeholder names, and when ``caller`` was asked for it.
+    residency: dict[str, Any] = field(default_factory=dict)
+    resolved_at: float = 0.0
     #: ``None`` until the caller's connection is known.
     route: RelayRoute | None = None
     #: The query forwarded with the path, as the relay wrote it.
@@ -601,18 +607,9 @@ async def _admit(
         slot = limits.admit((residency["thread_id"], residency["residency_generation"]))
     except RelayBusy as busy:
         raise _busy(busy) from None
+    resolved_at = time.monotonic()
     try:
-        caller = await store.operator_models.resolve_model_relay_caller(
-            thread_id=residency["thread_id"],
-            residency_generation=residency["residency_generation"],
-        )
-        if caller is None:
-            # Not a 401, which a CLI reports as a bad API key.
-            raise _Refused(
-                409,
-                "no_running_turn",
-                "This chat has no running turn, so it cannot reach a model.",
-            )
+        caller = await _running_turn(store, residency)
         connection = _live_connection(caller)
         route = relay_route(str(connection["base_url"]), request.method, raw_path)
         if route is None:
@@ -622,8 +619,47 @@ async def _admit(
         slot.release()
         raise
     return _Admitted(
-        store=store, pending=pending, caller=caller, route=route, query=query, slot=slot
+        store=store,
+        pending=pending,
+        caller=caller,
+        residency=residency,
+        resolved_at=resolved_at,
+        route=route,
+        query=query,
+        slot=slot,
     )
+
+
+async def _running_turn(store: _RelayStorage, residency: dict[str, Any]) -> dict[str, Any]:
+    """The running turn ``residency`` speaks for, or refuse."""
+    caller = await store.operator_models.resolve_model_relay_caller(
+        thread_id=residency["thread_id"],
+        residency_generation=residency["residency_generation"],
+    )
+    if caller is None:
+        # Not a 401, which a CLI reports as a bad API key.
+        raise _Refused(
+            409,
+            "no_running_turn",
+            "This chat has no running turn, so it cannot reach a model.",
+        )
+    return caller
+
+
+async def _recheck_turn(admitted: _Admitted) -> None:
+    """Read the turn and its connection again if the body took a while, never another turn's.
+
+    The route stays: a connection moved to another Base URL has another credential revision.
+    """
+    if time.monotonic() - admitted.resolved_at < _TURN_FRESH_S:
+        return
+    caller = await _running_turn(admitted.store, admitted.residency)
+    if caller["attempt_id"] != admitted.caller["attempt_id"]:
+        raise _Refused(
+            409, "no_running_turn", "The turn that sent this request ended before it arrived."
+        )
+    _live_connection(caller)
+    admitted.caller = caller
 
 
 async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
@@ -637,6 +673,7 @@ async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
             "The request body must be sent as JSON (Content-Type: application/json).",
         )
     body = await _bounded_body(request, slot) if request.method == "POST" else b""
+    read = None
     if admitted.route is not None and admitted.route.names_model:
         try:
             read = await slot.read(body)
@@ -652,6 +689,8 @@ async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
                 "The model relay could not read this request. Try again.",
                 retry_after=RETRY_AFTER_S,
             ) from None
+    await _recheck_turn(admitted)
+    if read is not None:
         _admit_model(admitted, read)
     return _HeldBody(body, slot)
 

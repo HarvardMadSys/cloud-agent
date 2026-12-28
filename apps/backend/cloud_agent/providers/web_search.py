@@ -564,7 +564,12 @@ async def search(
         )
     request = validate(arguments, provider=provider.name)
     body = request_body(request, provider.name)
-    headers = {provider.header: provider.api_key, "Accept": "application/json"}
+    headers = {
+        provider.header: provider.api_key,
+        "Accept": "application/json",
+        # The response size cap counts uncompressed bytes.
+        "Accept-Encoding": "identity",
+    }
     if provider.name == "brave":
         headers["Api-Version"] = _BRAVE_API_VERSION
         headers["Cache-Control"] = "no-cache"

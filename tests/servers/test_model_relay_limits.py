@@ -204,6 +204,67 @@ async def test_a_request_its_turn_or_its_path_refuses_is_refused_before_its_body
     assert _nothing_held(limits)
 
 
+@pytest.mark.parametrize(
+    ("meanwhile", "status"),
+    [
+        pytest.param({"running": False}, 409, id="turn-over"),
+        pytest.param({"attempt_id": 2}, 409, id="another-turn"),
+        pytest.param({"enabled": False}, 403, id="disabled"),
+        pytest.param({"credential_revision": 4}, 403, id="changed"),
+        pytest.param({"models": ["model-2"]}, 403, id="model-gone"),
+        pytest.param({}, 200, id="unchanged"),
+    ],
+)
+async def test_a_body_slow_to_arrive_goes_on_by_what_its_turn_is_by_then(
+    meanwhile, status, monkeypatch
+) -> None:
+    monkeypatch.setattr(model_relay, "_TURN_FRESH_S", 0.01)
+
+    class _Reads(_Store):
+        reads, attempt_id = 0, 1
+
+        async def resolve_model_relay_caller(self, **residency):
+            self.reads += 1
+            caller = await super().resolve_model_relay_caller(**residency)
+            if caller is None:
+                return None
+            # As read from a database: what changes later does not change what was read.
+            connection = dict(caller["connection"])
+            return {**caller, "attempt_id": self.attempt_id, "connection": connection}
+
+    store, provider, limits = _Reads(), _Provider(), RelayLimits()
+    async with _upstream(provider.handle) as upstream:
+        request = _Request(_relay(store, upstream, limits), rest=False)
+        await asyncio.wait_for(request.waiting.wait(), 5)
+        await asyncio.sleep(0.05)
+        for name, value in meanwhile.items():
+            if name in {"running", "attempt_id"}:
+                setattr(store, name, value)
+            else:
+                store.connection[name] = value  # type: ignore[index]
+        request.rest.set()
+        answered, _, _ = await request.response()
+    assert answered == status and store.reads == 2
+    assert provider.bodies == ([_BODY] if status == 200 else [])
+    assert _nothing_held(limits)
+
+
+async def test_a_body_that_comes_at_once_costs_one_read_of_its_turn(monkeypatch) -> None:
+    monkeypatch.setattr(model_relay, "_TURN_FRESH_S", 60.0)
+    store, provider = _Store(), _Provider()
+    reads: list[str] = []
+    resolve = store.resolve_model_relay_caller
+
+    async def counted(**residency):
+        reads.append(residency["thread_id"])
+        return await resolve(**residency)
+
+    monkeypatch.setattr(store, "resolve_model_relay_caller", counted)
+    async with _upstream(provider.handle) as upstream:
+        assert (await _post(_relay(store, upstream, RelayLimits()), _BODY)).status_code == 200
+    assert reads == ["athr_1"]
+
+
 # -- requests in flight ------------------------------------------------------------
 
 
@@ -459,24 +520,50 @@ async def test_a_body_past_the_deadline_is_refused_and_its_process_ended() -> No
         lane.close()
 
 
+class _Gated(ReadLane):
+    """The lane, holding every body it is given until told to go."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reading, self.most = 0, 0
+        self.go = asyncio.Event()
+
+    async def read(self, body: bytes) -> ModelRequest:
+        self.reading += 1
+        self.most = max(self.most, self.reading)
+        try:
+            await self.go.wait()
+            return read_model_request(body)
+        finally:
+            self.reading -= 1
+
+
+async def test_a_usual_body_never_waits_for_another_residencys_large_one(lane) -> None:
+    large = json.dumps({"model": "model-1", "messages": [{"content": "word " * 100}]}).encode()
+    busy = _Gated()
+    store, provider = _Threads(), _Provider()
+    other = mint_residency_model_token(thread_id="athr_2", residency_generation=2)
+    limits = RelayLimits(
+        inline_read_bytes=0, large_read_bytes=len(_BODY), lane=lane, large_lane=busy
+    )
+    async with _upstream(provider.handle) as upstream:
+        app = _relay(store, upstream, limits)
+        waiting = asyncio.ensure_future(_post(app, large))
+        for _ in range(100):
+            if busy.reading:
+                break
+            await asyncio.sleep(0.01)
+        assert busy.reading == 1
+        usual = await asyncio.wait_for(_post(app, _BODY, placeholder=other), 30)
+        assert usual.status_code == 200 and provider.bodies == [_BODY]
+        busy.go.set()
+        assert (await asyncio.wait_for(waiting, 5)).status_code == 200
+    assert lane.sizes == [len(_BODY)] and provider.bodies == [_BODY, large]
+    assert _nothing_held(limits)
+
+
 async def test_a_residency_has_one_body_in_the_lane_at_a_time() -> None:
     """One sandbox cannot queue the lane full ahead of another's."""
-
-    class _Gated(ReadLane):
-        def __init__(self) -> None:
-            super().__init__()
-            self.reading, self.most = 0, 0
-            self.go = asyncio.Event()
-
-        async def read(self, body: bytes) -> ModelRequest:
-            self.reading += 1
-            self.most = max(self.most, self.reading)
-            try:
-                await self.go.wait()
-                return read_model_request(body)
-            finally:
-                self.reading -= 1
-
     gated = _Gated()
     store, provider = _Threads(), _Provider()
     other = mint_residency_model_token(thread_id="athr_2", residency_generation=2)

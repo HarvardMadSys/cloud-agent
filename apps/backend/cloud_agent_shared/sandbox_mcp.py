@@ -3,9 +3,10 @@
 The control plane sends a launch already checked against the sandbox launch
 policy, and the host admits it to the sandbox's MCP gateway for that member. A
 server's own keys are ``secret://NAME`` entries of ``env``, with their values in
-``secret_env``; ``${NAME}`` in ``args`` or ``env`` is filled on the host from the
-chat's environment. Neither value goes into the gateway's admission, which every
-slot can read; only the slot's runner gets them.
+``secret_env``, and never in ``args``, which every process of the sandbox can read;
+``${NAME}`` in ``args`` or ``env`` is filled on the host from the chat's environment.
+Neither value goes into the gateway's admission, which every slot can read; only the
+slot's runner gets them.
 """
 
 from __future__ import annotations
@@ -37,10 +38,22 @@ ARTIFACTS_DIR = "/workspace/.cloud-agent-artifacts"
 MAX_SANDBOX_MCP_SERVERS = 16
 MAX_SANDBOX_MCP_ARGS = 64
 MAX_SANDBOX_MCP_ENV = 64
+#: In characters, of one ``env`` value as the launch writes it; a key's own value is sealed beside.
+MAX_SANDBOX_MCP_ENV_VALUE = 4096
 #: As ``cloud_agent.mcp.models.ALIAS_PATTERN``.
 ALIAS_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"
 ENV_NAME_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+#: Names a server's ``env`` cannot set: the program's surroundings, which the gateway sets, and
+#: the runner settings that would install or start anything but the pinned package. npm reads
+#: its settings in any case. The gateway holds a copy.
+RESERVED_ENV_PATTERN = (
+    r"^(?:PATH|HOME|LD_.*|(?i:npm_config_(?:call|package|prefix))"
+    r"|UV_(?:CONFIG_FILE|ENV_FILE|FIND_LINKS|OVERRIDE))$"
+)
 SECRET_PREFIX = "secret://"
+#: npm's options for the credential of one registry, ``--//<host>/:_authToken=<value>``. The gateway
+#: holds a copy, and gives npm each as an environment value, so they may take a key.
+NPM_CREDENTIAL_PATTERN = r"--(//[^=\s]+:(?:_authToken|_auth|_password|username))=(.+)"
 #: Filled from the chat's environment where the server starts.
 ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]{0,127})\}")
 MAX_SECRET_BYTES = 32768
@@ -93,7 +106,7 @@ class SandboxMcpServer(BaseModel):
         for name, item in value.items():
             if not re.fullmatch(ENV_NAME_PATTERN, name):
                 raise ValueError(f"{name!r} is not an environment variable name")
-            if "\0" in item or len(item) > 4096:
+            if "\0" in item or len(item) > MAX_SANDBOX_MCP_ENV_VALUE:
                 raise ValueError(f"{name}: an environment value is too long or contains NUL")
         return value
 

@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from collections import Counter
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
 from cloud_agent.accounts import config, device_cookie
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api import auth, auth_phone
+from cloud_agent.schemas.accounts import PhoneCodeRequest
 
 pytestmark = pytest.mark.asyncio
 
@@ -241,3 +243,46 @@ async def test_text_messages_sent_are_capped_with_or_without_an_address(
 
     assert statuses == [200] * limit + [429]
     assert counters.calls[:2] == buckets
+
+
+@pytest.mark.parametrize(
+    ("address", "checked"),
+    [
+        ("198.51.100.7", 6),
+        # A proxy's address, which many clients share, has no window for them to fill.
+        ("10.0.0.7", 8),
+    ],
+)
+async def test_an_address_gets_a_few_captcha_checks_for_each_code_it_may_ask_for(
+    counters, monkeypatch, address, checked
+):
+    settings = {
+        "accounts.sms_send_per_ip_hour": 2,
+        "accounts.sms_send_per_ip_day": 100,
+        "accounts.sms_send_cooldown_s": 60,
+    }
+    monkeypatch.setattr(auth_phone, "integer_setting", settings.__getitem__)
+    send = AsyncMock()
+    flows = SimpleNamespace(require_enabled=lambda: None, send_code=send)
+    monkeypatch.setattr(auth_phone, "phone_flows", lambda request: flows)
+    captcha = AsyncMock(return_value=False)
+    monkeypatch.setattr(auth_phone, "verify_captcha", captcha)
+    body = PhoneCodeRequest(phone="+8613800138000", purpose="login", turnstile_token="token")
+
+    async def ask(client: str) -> int:
+        try:
+            await auth_phone.send_phone_code(body, _request(counters, client), BackgroundTasks())
+        except HTTPException as refused:
+            return refused.status_code
+        return 200
+
+    statuses = [await ask(address) for _ in range(8)]
+
+    assert statuses == [400] * checked + [429] * (8 - checked)
+    assert captcha.await_count == checked
+    # A failed captcha uses up none of the codes the address may ask for.
+    assert {"phone_send_ip", "phone_send_ip_unresolved"}.isdisjoint(counters.calls)
+    send.assert_not_awaited()
+    captcha.return_value = True
+    assert await ask("198.51.100.8") == 200
+    send.assert_awaited_once()

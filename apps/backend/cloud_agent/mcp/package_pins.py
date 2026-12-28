@@ -195,12 +195,16 @@ def _target(draft: ImportDraft) -> tuple[int, _Package] | None:
     launch = draft.launch
     if launch is None:
         return None
-    ecosystem = _RUNNERS.get(launch.command.replace("\\", "/").rsplit("/", 1)[-1].lower())
-    index = package_index(launch.args)
-    if ecosystem is None or index is None:
+    runner = launch.command.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    ecosystem = _RUNNERS.get(runner)
+    if ecosystem is None:
         return None
-    package = _package(ecosystem, launch.args[index])
-    return (index, package) if package is not None else None
+    try:
+        index = package_index(runner, launch.args)
+    except LaunchPlanError:  # saving it gives the reason
+        return None
+    package = _package(ecosystem, launch.args[index]) if index is not None else None
+    return (index, package) if index is not None and package is not None else None
 
 
 def _given(package: _Package) -> str | None:

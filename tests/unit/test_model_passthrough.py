@@ -219,6 +219,18 @@ def test_a_chunked_request_goes_upstream_with_its_length(meter, provider):
     assert "transfer-encoding" not in sent["headers"]
 
 
+@pytest.mark.parametrize("size", [b"-1", b"-2", b"-3", b"+5", b"0x5", b"1_0", b"", b"five"])
+def test_a_chunk_size_is_hexadecimal_digits_alone(meter, provider, size):
+    with socket.create_connection(("127.0.0.1", meter), timeout=10) as client:
+        client.sendall(
+            b"POST /provider.example/v1/messages HTTP/1.1\r\nHost: meter\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n" + size + b"\r\nhello\r\n0\r\n\r\n"
+        )
+        with client.makefile("rb") as answer:
+            assert answer.readline().split()[1] == b"400"
+    assert provider.requests == []
+
+
 def test_other_requests_pass_unmeasured(meter, provider, records):
     connection = http.client.HTTPConnection("127.0.0.1", meter)
     connection.request("GET", "/provider.example/v1/models", headers={"authorization": "Bearer k"})

@@ -153,6 +153,8 @@ _MAX_REFUSED_PUSH_BYTES = 2 << 30
 _REFUSED_PUSH_DEADLINE_S = 600.0
 #: How long it may send nothing meanwhile, as while git packs.
 _REFUSED_PUSH_IDLE_S = 60.0
+#: A checked body that took longer than this to arrive goes on only if its turn is still running.
+_TURN_FRESH_S = 1.0
 #: The refused pushes being read, which no longer count toward the requests at GitHub.
 _REFUSED_PUSHES = RelayLimits(per_caller=CALLER_MAX_REFUSED_PUSHES, total=MAX_REFUSED_PUSHES)
 #: How long GitHub's acceptance of a token stands, so an endpoint that answers 401 does not
@@ -789,7 +791,7 @@ async def _forward_as_owner(
     token: LiveUserToken,
     *,
     limits: RelayLimits,
-    key: Hashable,
+    key: tuple[str, int],
     records: PullRequestRecords,
 ) -> Response:
     # Taken before any of the body is read, so a body held while it arrives counts toward the
@@ -798,8 +800,11 @@ async def _forward_as_owner(
         slot = limits.admit(key)
     except RelayBusy as busy:
         return _busy(host, busy)
+    started = time.monotonic()
     try:
         content, refusal = await _checked_body(request, caller, decision, host)
+        if refusal is None and time.monotonic() - started > _TURN_FRESH_S:
+            refusal = await _turn_ended(store, caller, key, host)
     except BaseException:
         slot.release()
         raise
@@ -834,6 +839,23 @@ async def _forward_as_owner(
         if created is not None:
             await records.record(store, created)
     return response
+
+
+async def _turn_ended(
+    store: _RelayStorage, caller: dict[str, Any], key: tuple[str, int], host: str
+) -> Response | None:
+    """The refusal of a request whose turn is no longer ``caller``'s, or ``None``."""
+    thread_id, residency_generation = key
+    now = await store.github_relay.resolve_github_caller(
+        thread_id=thread_id, residency_generation=residency_generation
+    )
+    if now == caller:
+        return None
+    return _refusal(
+        host,
+        401,
+        "This chat's turn ended or changed while the request arrived, so it was not sent to GitHub.",
+    )
 
 
 def _checked_body_type(decision: Decision) -> str | None:

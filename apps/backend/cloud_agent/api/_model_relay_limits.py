@@ -38,6 +38,9 @@ MAX_BODY_BYTES_HELD = 32 * MAX_BODY_BYTES
 BODY_DEADLINE_S = 120.0
 #: A body no larger is decoded on the event loop: about a millisecond at worst.
 INLINE_READ_BYTES = 16 * 1024
+#: A larger body is decoded in a lane of its own, so another residency's usual ones never wait for
+#: it. The slowest shapes of a body this size decode in under half a second.
+LARGE_READ_BYTES = 4 * 1024 * 1024
 #: How long the lane may spend on one body; the slowest shapes of the largest body decode in
 #: under three seconds.
 READ_DEADLINE_S = 30.0
@@ -58,7 +61,7 @@ class RelayBusy(Exception):
 
 
 class ReadLane(ProcessLane["bytes", "ModelRequest"]):
-    """The one process large request bodies are decoded in, started when first needed.
+    """One process request bodies are decoded in, one at a time, started when first needed.
 
     A process, not a thread: decoding JSON holds the interpreter lock, and a 32 MB body of empty
     arrays stopped the event loop for over a second.
@@ -133,8 +136,10 @@ class RelaySlot:
         """What the relay needs of this request's ``body``."""
         if len(body) <= self._limits.inline_read_bytes:
             return read_model_request(body)
+        limits = self._limits
+        lane = limits.lane if len(body) <= limits.large_read_bytes else limits.large_lane
         async with self._residency.reading:
-            return await self._limits.lane.read(body)
+            return await lane.read(body)
 
     def sent(self) -> None:
         """The body has been handed to the provider: it is no longer held here."""
@@ -170,9 +175,11 @@ class RelayLimits:
         residency_body_bytes: int = RESIDENCY_MAX_BODY_BYTES,
         body_bytes: int = MAX_BODY_BYTES_HELD,
         inline_read_bytes: int = INLINE_READ_BYTES,
+        large_read_bytes: int = LARGE_READ_BYTES,
         lane: ReadLane | None = None,
+        large_lane: ReadLane | None = None,
     ) -> None:
-        """Start with nothing in flight; a test passes smaller limits, or its own lane.
+        """Start with nothing in flight; a test passes smaller limits, or its own lanes.
 
         ``name`` is the relay a refusal names.
         """
@@ -183,7 +190,9 @@ class RelayLimits:
         self.residency_body_bytes = residency_body_bytes
         self.body_bytes = body_bytes
         self.inline_read_bytes = inline_read_bytes
+        self.large_read_bytes = large_read_bytes
         self.lane = lane if lane is not None else ReadLane()
+        self.large_lane = large_lane if large_lane is not None else ReadLane()
         self.in_flight = 0
         self.held = 0
         self._residencies: dict[Hashable, _Residency] = {}
@@ -217,8 +226,9 @@ class RelayLimits:
         return RelaySlot(self, key, residency, person)
 
     def close(self) -> None:
-        """End the lane's process; nothing else is held past a request."""
+        """End the lanes' processes; nothing else is held past a request."""
         self.lane.close()
+        self.large_lane.close()
 
     def _leave(self, key: Hashable, residency: _Residency, person: str | None) -> None:
         residency.in_flight -= 1

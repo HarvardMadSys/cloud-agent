@@ -71,10 +71,10 @@ class OperatorModelRepository(Protocol):
         Lands only while the connection is live and still at ``expected``'s
         revisions, model list and stored facts, as an owner connection's edit
         does. A new key or Base URL replaces every model's facts and raises the
-        config revision. Only a new Base URL raises the credential revision: a
-        member's process holds a placeholder and the address it was launched
-        at, never the key, so a rotated key serves the very next request and
-        closes nothing.
+        config revision. Only a new Base URL or disabling raises the credential
+        revision: a member's process holds a placeholder and the address it was
+        launched at, never the key, so a rotated key serves the very next
+        request and closes nothing.
         """
         ...
 

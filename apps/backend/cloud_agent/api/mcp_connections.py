@@ -67,6 +67,14 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
 
+#: Bounds on what one request may set, in characters. A transport, a location, an authentication
+#: kind and a template are names of ours; a header holds at most 8 KiB (``net_policy``). A
+#: program's launch and keys are bounded where they are checked (``mcp_connection_inputs``).
+_MAX_NAME_CHARS = 64
+_MAX_URL_CHARS = 2048
+_MAX_HEADER_NAME_CHARS = 256
+_MAX_CREDENTIAL_CHARS = 8192
+
 #: A directory search keeps a CPU busy, so one runs at a time.
 _CATALOG_SEARCH = asyncio.Semaphore(1)
 
@@ -251,19 +259,19 @@ class CreateConnectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1, max_length=MAX_LABEL_CHARS)
-    transport: str = Transport.STREAMABLE_HTTP.value
-    location: str = ExecutionLocation.REMOTE.value
-    url: str | None = None
+    transport: str = Field(default=Transport.STREAMABLE_HTTP.value, max_length=_MAX_NAME_CHARS)
+    location: str = Field(default=ExecutionLocation.REMOTE.value, max_length=_MAX_NAME_CHARS)
+    url: str | None = Field(default=None, max_length=_MAX_URL_CHARS)
     launch: dict[str, Any] | None = None
-    auth_kind: str = AuthKind.NONE.value
-    template: str | None = None
+    auth_kind: str = Field(default=AuthKind.NONE.value, max_length=_MAX_NAME_CHARS)
+    template: str | None = Field(default=None, max_length=_MAX_NAME_CHARS)
     #: The static credential. Write-only.
-    secret: str | None = None
-    header_name: str | None = None
-    header_scheme: str | None = None
+    secret: str | None = Field(default=None, max_length=_MAX_CREDENTIAL_CHARS)
+    header_name: str | None = Field(default=None, max_length=_MAX_HEADER_NAME_CHARS)
+    header_scheme: str | None = Field(default=None, max_length=_MAX_HEADER_NAME_CHARS)
     #: Secrets a stdio launch spec references by name. Write-only.
     env_secrets: dict[str, str] = Field(default_factory=dict)
-    account_label: str | None = None
+    account_label: str | None = Field(default=None, max_length=MAX_LABEL_CHARS)
 
 
 class ImportRequest(BaseModel):
@@ -332,10 +340,10 @@ class UpdateConnectionRequest(BaseModel):
 
     expected_config_revision: DbBigint = Field(ge=1)
     label: str | None = Field(default=None, max_length=MAX_LABEL_CHARS)
-    url: str | None = None
+    url: str | None = Field(default=None, max_length=_MAX_URL_CHARS)
     launch: dict[str, Any] | None = None
-    auth_kind: str | None = None
-    account_label: str | None = None
+    auth_kind: str | None = Field(default=None, max_length=_MAX_NAME_CHARS)
+    account_label: str | None = Field(default=None, max_length=MAX_LABEL_CHARS)
     #: New values for a stdio launch's ``secret://NAME`` keys. Write-only; one left out or blank
     #: keeps its stored value.
     env_secrets: dict[str, str] = Field(default_factory=dict)
@@ -354,9 +362,9 @@ class SecretRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_authorization_epoch: DbBigint = Field(ge=1)
-    secret: str = Field(min_length=1)
-    header_name: str | None = None
-    header_scheme: str | None = None
+    secret: str = Field(min_length=1, max_length=_MAX_CREDENTIAL_CHARS)
+    header_name: str | None = Field(default=None, max_length=_MAX_HEADER_NAME_CHARS)
+    header_scheme: str | None = Field(default=None, max_length=_MAX_HEADER_NAME_CHARS)
     #: A replacement ends every call authorized under the old identity.
     replaces_identity: bool = True
 

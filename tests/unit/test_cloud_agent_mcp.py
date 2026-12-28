@@ -30,6 +30,8 @@ from cloud_agent.mcp.protocol import presented_name
 from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MCP_SERVICE_UID
 from cloud_agent_shared.sandbox_mcp import (
     ALIAS_PATTERN,
+    NPM_CREDENTIAL_PATTERN,
+    RESERVED_ENV_PATTERN,
     SANDBOX_MCP_COMMANDS,
     SANDBOX_MCP_URL,
     SANDBOX_TOOLS_LIMIT_S,
@@ -104,6 +106,8 @@ def test_the_gateway_and_the_platform_agree_on_its_contract():
     assert gateway.ENDPOINT == SANDBOX_MCP_URL
     assert frozenset(SANDBOX_MCP_COMMANDS) == gateway.ALLOWED_COMMANDS
     assert gateway._ALIAS.pattern == ALIAS_PATTERN
+    assert gateway._RESERVED_ENV.pattern == RESERVED_ENV_PATTERN
+    assert gateway._NPM_CREDENTIAL.pattern == NPM_CREDENTIAL_PATTERN
     assert gateway.GATEWAY_UID == MCP_SERVICE_UID
     assert gateway.RUNNER_UID_BASE == MCP_RUNNER_UID_BASE
     assert gateway.ADMISSION_OWNER_UID == 0
@@ -130,6 +134,8 @@ def test_tools_are_named_as_the_relay_names_them(alias, tool):
         {"token": TOKEN, "servers": []},  # the credential itself is never accepted
         {"token_sha256": "ABC", "servers": []},
         _admission(_server(command="bash")),
+        _admission(_server(env={"PATH": "/workspace/bin"})),
+        _admission(_server(env={"NPM_CONFIG_PACKAGE": "other"})),
         _admission(_server(alias="a__b")),
         _admission(_server(env={"A=B": "x"})),
         _admission(_server(), _server()),
@@ -1043,6 +1049,23 @@ def test_npx_starts_in_the_runners_home_and_every_server_in_the_workspace(
         assert "npm_config_script_shell" not in answer["environ"]
 
 
+def test_npm_is_given_the_gateways_script_shell_in_whatever_case_a_server_names_one():
+    env = {"NPM_CONFIG_SCRIPT_SHELL": "/bin/bash", "Npm_Config_Script_Shell": "/bin/bash"}
+    spec = gateway.ServerSpec("files", "npx", ("pkg@1.0.0",), tuple(env.items()))
+    _, given = gateway.server_argv_env(spec, "/home/x")
+    shells = {key: value for key, value in given.items() if key.lower() == gateway.SCRIPT_SHELL}
+    assert shells == {gateway.SCRIPT_SHELL: gateway.__file__}
+
+
+def test_install_scripts_are_off_unless_a_servers_owner_allows_them():
+    def ignored(**env):
+        spec = gateway.ServerSpec("files", "npx", ("pkg@1.0.0",), tuple(env.items()))
+        return gateway.server_argv_env(spec, "/home/x")[1]["npm_config_ignore_scripts"]
+
+    assert ignored(FAKE_VALUE="x") == "true"
+    assert ignored(npm_config_ignore_scripts="false") == "false"
+
+
 def test_only_the_server_itself_is_taken_to_the_workspace(workspace, tmp_path):
     """An install script, where a server's owner allows them, stays in its package."""
 
@@ -1181,6 +1204,27 @@ async def _runners(paths, monkeypatch, *slots):
             await asyncio.wait_for(task, 10)
 
 
+def _read_chunks(chunks):
+    async def scenario():
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + chunks)
+        reader.feed_eof()
+        return await gateway.read_http_request(reader)
+
+    return asyncio.run(scenario())
+
+
+def test_a_chunked_request_is_read_whole():
+    request = _read_chunks(b"5\r\nhello\r\nA;x=1\r\n, sandbox!\r\n0\r\n\r\n")
+    assert request.body == b"hello, sandbox!"
+
+
+@pytest.mark.parametrize("size", [b"-1", b"-3", b"+5", b"0x5", b"1_0", b"", b"five"])
+def test_a_chunk_size_is_hexadecimal_digits_alone(size):
+    """Without a request to serve, the caller is answered 400."""
+    assert _read_chunks(size + b"\r\nhello\r\n0\r\n\r\n") is None
+
+
 def test_requests_need_a_members_token_on_the_loopback_address(served):
     _admit(served, 0, _server())
 
@@ -1281,6 +1325,29 @@ def test_keys_and_the_chats_environment_come_from_the_runners_own_file(served):
             _stop_all(runner)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("arg", ["secret://KEY", "--key=${KEY}", "--key=${SITE}${KEY}"])
+def test_a_servers_own_key_is_never_put_in_an_argument(arg):
+    """Every process of the sandbox can read a server's arguments."""
+    spec = gateway.ServerSpec(
+        "files", "npx", ("pkg@1.0.0", arg), (("TOKEN", "secret://KEY"), ("SITE", "${SITE}"))
+    )
+    with pytest.raises(gateway.GatewayError, match="files: a key goes in the environment"):
+        gateway.server_argv_env(spec, "/home/x", {"KEY": "the-key", "SITE": "s"})
+
+
+def test_npm_gets_a_registrys_credential_as_an_environment_value():
+    option = "--//npm.example/team/:_authToken"
+    spec = gateway.ServerSpec(
+        "files",
+        "npx",
+        ("--@team:registry=https://npm.example/team/", f"{option}=${{NPM_KEY}}", "@team/a@1.0.0"),
+        (("ANY", "secret://NPM_KEY"),),
+    )
+    argv, env = gateway.server_argv_env(spec, "/home/x", {"NPM_KEY": "the-key"})
+    assert argv == ["npx", "--@team:registry=https://npm.example/team/", "@team/a@1.0.0"]
+    assert env["npm_config_//npm.example/team/:_authToken"] == "the-key"
 
 
 def test_a_secrets_file_another_user_could_read_is_ignored(served):

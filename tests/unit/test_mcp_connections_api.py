@@ -510,6 +510,32 @@ class TestConnectionManagement:
         assert store.connections == {}
 
     @pytest.mark.parametrize(
+        ("field", "limit"),
+        [
+            ("transport", 64),
+            ("location", 64),
+            ("auth_kind", 64),
+            ("template", 64),
+            ("url", 2048),
+            ("secret", 8192),
+            ("header_name", 256),
+            ("header_scheme", 256),
+            ("account_label", 120),
+        ],
+    )
+    def test_each_field_of_a_new_connection_has_a_longest_value(self, field, limit):
+        store = FakeStore()
+        body = {"label": "Docs", "url": "https://docs.example.com/mcp"}
+        with _client(store) as client:
+            response = client.post(
+                "/v1/agent/mcp/connections", json={**body, field: "x" * (limit + 1)}
+            )
+
+        assert response.status_code == 422, response.text
+        assert [error["loc"] for error in response.json()["detail"]] == [["body", field]]
+        assert store.connections == {}
+
+    @pytest.mark.parametrize(
         "name,url,auth_kind,documentation_url",
         [
             (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -133,14 +134,49 @@ async def test_a_ready_server_must_have_its_pin_and_key(job_store, job_pool):
             )
 
 
-async def test_checks_are_counted_per_owner(job_store):
+async def _reserve(store, server, *, owner="alice", limit=3) -> int | None:
+    return await store.ssh_servers.reserve_ssh_check(
+        user_id=owner, server_id=server["id"], step="scan", limit=limit, seconds=3600
+    )
+
+
+async def test_checks_are_counted_per_owner(job_store, job_pool):
     server = await _server(job_store, ready=False)
     for kind in ("scanned", "check_failed", "verified"):
-        await job_store.ssh_servers.record_ssh_check(
-            user_id="alice", server_id=server["id"], kind=kind, detail={}
+        check = await _reserve(job_store, server)
+        assert check is not None
+        await job_store.ssh_servers.finish_ssh_check(check_id=check, kind=kind, detail={})
+    # However each ended, it counts, once.
+    assert await _events(job_pool, server["id"]) == [
+        "created",
+        "scanned",
+        "check_failed",
+        "verified",
+    ]
+    assert await _reserve(job_store, server, limit=3) is None
+    assert await _reserve(job_store, server, limit=4) is not None
+    others = await _server(job_store, owner="bob", ready=False)
+    assert await _reserve(job_store, others, owner="bob", limit=1) is not None
+
+
+async def test_an_owners_last_check_is_taken_once_and_counts_unfinished(job_store, job_pool):
+    server = await _server(job_store, ready=False)
+    taken = await asyncio.gather(*(_reserve(job_store, server, limit=2) for _ in range(5)))
+    assert sum(check is not None for check in taken) == 2, "replicas share one limit"
+    async with job_pool.acquire() as conn:
+        details = await conn.fetch(
+            "SELECT detail->>'step' AS step, detail->>'error' AS error "
+            "FROM agent_ssh_server_events WHERE server_id = $1::uuid AND kind = 'check_failed'",
+            server["id"],
         )
-    assert await job_store.ssh_servers.count_recent_checks(user_id="alice", seconds=3600) == 3
-    assert await job_store.ssh_servers.count_recent_checks(user_id="bob", seconds=3600) == 0
+        assert [tuple(row) for row in details] == [("scan", "unfinished")] * 2
+        # Out of the window, a check is counted no longer.
+        await conn.execute(
+            "UPDATE agent_ssh_server_events SET created_at = NOW() - INTERVAL '2 hours' "
+            "WHERE server_id = $1::uuid",
+            server["id"],
+        )
+    assert await _reserve(job_store, server, limit=1) is not None
 
 
 async def test_a_chat_selects_only_its_owners_ready_servers(job_store, job_pool):
