@@ -34,12 +34,15 @@ def prompt_with_workspace_manifest(
     *,
     project_name: str | None,
     repositories: list[dict[str, Any]] | None,
-    thread_id: str | None,
+    branch_thread_id: str | None,
 ) -> str:
-    """Describe the ``/workspace/<mount_path>`` multi-repository layout of a Named Project."""
+    """Describe the ``/workspace/<mount_path>`` multi-repository layout of a Named Project.
+
+    Every checkout is on the branch of the chat that made the workspace, ``branch_thread_id``.
+    """
     if not repositories:
         return prompt
-    branch = branch_name_for(thread_id) if thread_id else "agent/<thread>"
+    branch = branch_name_for(branch_thread_id) if branch_thread_id else "agent/<thread>"
     header = f"Project: {project_name}" if project_name else "Multi-repository project workspace"
     repo_lines = [
         f"- `/workspace/{entry['mount_path']}/` -> `{entry['repo']}` (branch `{branch}`)"
@@ -72,7 +75,7 @@ def claim_prompt(
     sandbox: SandboxNotes | None = None,
     project_name: str | None = None,
     repositories: list[dict[str, Any]] | None = None,
-    thread_id: str | None = None,
+    branch_thread_id: str | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The prompt the turn runs with, and what each platform wrapper added to it."""
     kept = fit_task_memories(memories) if memories is not None else None
@@ -90,7 +93,7 @@ def claim_prompt(
                 prompt,
                 project_name=project_name,
                 repositories=repositories,
-                thread_id=thread_id,
+                branch_thread_id=branch_thread_id,
             ),
             len(repositories or []),
             _names(repositories, "repo"),
