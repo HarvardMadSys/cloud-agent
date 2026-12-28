@@ -276,13 +276,14 @@ def _reasoning_part(part: dict[str, Any], line: str) -> HarnessEvent:
 class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     """OpenCode/Kilo serve hidden behind the private loopback bridge."""
 
-    #: Whether the server has reported a message of the session, which it does once it is stored.
-    _holds_a_message = False
+    #: Whether the server has begun an answer in the session. The prompt's message is stored and
+    #: reported before its text, so that report does not say that the text is there.
+    _holds_the_prompt = False
 
     @property
     def saved_session_id(self) -> str | None:
-        """Named once the prompt is stored: the server creates the session before it."""
-        return self.runtime.session_id if self._holds_a_message else None
+        """Named once the prompt is stored: without it the server opens the session as an empty one."""
+        return self.runtime.session_id if self._holds_the_prompt else None
 
     def _initialize_protocol(self) -> None:
         ready = self._read_until(lambda value: one_of(value.get("bridge"), {"ready", "fatal"}))
@@ -495,10 +496,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             if isinstance(native_id, str):
                 turn.forget_question(native_id)
         elif event_type == "message.updated":
-            info = properties.get("info")
-            if isinstance(info, dict) and info.get("id"):
-                self._holds_a_message = True
-                turn.note(turn.message_roles, str(info["id"]), _message_role(info))
+            self._message_updated(properties, turn)
         elif event_type == "message.removed":
             # Kilo summarizes a long chat in pieces, each in a message it then removes.
             turn.forget_message(str(properties.get("messageID") or ""))
@@ -524,6 +522,16 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 raw_line=line,
             )
         return _raw_row(line)
+
+    def _message_updated(self, properties: dict[str, Any], turn: HttpAgentLiveTurn) -> None:
+        """Note whose a message is, and that an answer in the session follows the stored prompt."""
+        info = properties.get("info")
+        if not isinstance(info, dict) or not info.get("id"):
+            return
+        turn.note(turn.message_roles, str(info["id"]), _message_role(info))
+        session_id = info.get("sessionID") or properties.get("sessionID")
+        if info.get("role") == "assistant" and session_id == self.runtime.session_id:
+            self._holds_the_prompt = True
 
     def _question_asked(self, properties: dict[str, Any], turn: HttpAgentLiveTurn) -> None:
         """Keep a native question for the UI to answer, or reject a malformed one."""

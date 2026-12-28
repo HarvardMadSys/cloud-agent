@@ -1,8 +1,8 @@
 """When each agent's session holds a chat's first prompt, and how the runner hears of it.
 
-Killed before that, OpenCode, Kilo and Pi open the same session again without a word that it is
-empty, so the chat would seem to go on and remember nothing. Claude Code and Codex refuse a
-session they have not saved. Seen with the real CLIs.
+Killed before that, Codex, OpenCode, Kilo and Pi open the same session again without a word that
+the prompt is not in it, so the chat would seem to go on and remember nothing. Claude Code refuses
+such a session. Seen with the real CLIs, in the next request to the model.
 """
 
 from __future__ import annotations
@@ -29,49 +29,84 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
 
 
-def _bridge_message(role: str) -> dict:
-    info = {"id": f"msg_{role}", "role": role, "sessionID": "session-a"}
-    return {
-        "bridge": "event",
-        "turn_id": "turn-1",
-        "event": {"type": "message.updated", "properties": {"info": info}},
-    }
+def _bridge(event_type: str, **properties: object) -> dict:
+    event = {"type": event_type, "properties": properties}
+    return {"bridge": "event", "turn_id": "turn-1", "event": event}
 
 
-def _pi_message(kind: str) -> dict:
-    content = [{"type": "text", "text": "Working"}]
-    return {"type": kind, "message": {"role": "assistant", "content": content}}
+def _message(role: str, session_id: str = "session-a") -> dict:
+    info = {"id": f"msg_{role}_{session_id}", "role": role, "sessionID": session_id}
+    return _bridge("message.updated", info=info)
 
 
-_BUSY = {"type": "session.status", "properties": {"status": {"type": "busy"}}}
+_PROMPT_PART = {"id": "p", "messageID": "msg_user_session-a", "sessionID": "session-a"}
+
+
+def _item(method: str, kind: str, thread_id: str = "thread-a") -> dict:
+    params = {"threadId": thread_id, "turnId": "t", "item": {"id": "i", "type": kind}}
+    return {"method": method, "params": params}
+
+
+_CODEX_TURN = {"threadId": "thread-a", "turn": {"id": "t"}}
+
+
+def _pi_message(kind: str, role: str) -> dict:
+    return {"type": kind, "message": {"role": role, "content": [{"type": "text", "text": "Hi"}]}}
 
 
 @pytest.mark.parametrize(
-    ("runtime_id", "before", "saved"),
+    ("runtime_id", "before", "then"),
     [
-        ("opencode", {"bridge": "event", "turn_id": "turn-1", "event": _BUSY}, "user"),
-        ("pi", _pi_message("message_start"), "message_end"),
+        (
+            "codex",
+            [
+                {"method": "turn/started", "params": _CODEX_TURN},
+                _item("item/completed", "userMessage", "thread-of-a-subagent"),
+                _item("item/started", "userMessage"),
+            ],
+            _item("item/completed", "userMessage"),
+        ),
+        (
+            # The prompt's message is stored and reported before its text is.
+            "opencode",
+            [
+                _message("user"),
+                _bridge(
+                    "message.part.updated", part={**_PROMPT_PART, "type": "text", "text": "Hi"}
+                ),
+                _message("assistant", "session-of-a-subagent"),
+            ],
+            _message("assistant"),
+        ),
+        (
+            # pi reports a message just before it writes it, and writes nothing before an answer.
+            "pi",
+            [
+                _pi_message("message_end", "user"),
+                _pi_message("message_start", "assistant"),
+                _pi_message("message_end", "assistant"),
+            ],
+            {"type": "turn_end"},
+        ),
     ],
+    ids=["codex", "opencode", "pi"],
 )
-def test_an_agent_names_its_session_once_the_prompt_is_in_it(tmp_path, runtime_id, before, saved):
-    process = _process_of(runtime_id)
+def test_an_agent_names_its_session_once_the_prompt_is_in_it(tmp_path, runtime_id, before, then):
+    process = _LiveProcess() if runtime_id == "codex" else _process_of(runtime_id)
     session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
-    assert session.runtime.session_id == "session-a"
+    session_id = session.runtime.session_id
+    assert session_id
 
-    turn.events_for_line(json.dumps(before))
-    turn._session.line_settles_turn(json.dumps(before), turn)
-    assert turn.saved_session_id is None
+    def read(record: dict) -> None:
+        turn.events_for_line(json.dumps(record))
+        session.line_settles_turn(json.dumps(record), turn)
 
-    last = _pi_message(saved) if runtime_id == "pi" else _bridge_message(saved)
-    turn.events_for_line(json.dumps(last))
-    turn._session.line_settles_turn(json.dumps(last), turn)
-    assert turn.saved_session_id == "session-a"
+    for record in before:
+        read(record)
+        assert turn.saved_session_id is None
+    read(then)
 
-
-def test_codex_names_its_session_at_once(tmp_path):
-    _session, turn = _json_runtime_turn("codex", _LiveProcess(), tmp_path)
-
-    assert turn.saved_session_id == "thread-a"
+    assert turn.saved_session_id == session_id
 
 
 def test_claude_code_names_its_session_with_its_first_line(tmp_path):

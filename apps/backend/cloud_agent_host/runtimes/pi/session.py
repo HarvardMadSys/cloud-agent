@@ -66,6 +66,8 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     #: Whether the session's file holds an answered message. Until the first answer 0.73.1
     #: writes no message to it, and 1.2.0 the prompt alone.
     saved = False
+    #: Whether pi has gone on since: it reports a message just before it writes it.
+    _wrote_answer = False
     #: Whether plugins are loaded, whose commands pi's session may hold no trace of; and
     #: whether pi can number the turns of such a chat.
     _plugins = False
@@ -101,8 +103,8 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
 
     @property
     def saved_session_id(self) -> str | None:
-        """Named once an answer is saved: pi opens a session without one as a new, empty one."""
-        return self.runtime.session_id if self.saved else None
+        """Named once an answer is written: pi opens a session without one as a new, empty one."""
+        return self.runtime.session_id if self._wrote_answer else None
 
     def _look_for_numbers(self) -> None:
         """Note that plugins are loaded, and whether the bridge can number the turns."""
@@ -226,6 +228,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             # The session pi saved outlives the process, and holds every message it finished.
             self.retire_after_turn = self.saved
             return True, turn.problem is not None, self.saved
+        self._wrote_answer = self.saved
         value = self.read_line(line)
         if value is None:
             return False, False, False

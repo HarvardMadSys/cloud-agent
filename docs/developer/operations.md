@@ -3412,11 +3412,16 @@ same and the agent is Claude Code, Codex, OpenCode, Kilo or Pi. Otherwise the
 context is LOST, and so it is when the three runs before were interrupted too, or
 when the agent answers that it no longer has the session.
 
-A chat's first run counts too, once the agent has saved its prompt. The workspace
-and the setup script are ready by then. Claude Code, Codex, OpenCode and Kilo save
-it before they call the model. Pi saves nothing until the model's first answer or
-tool call is complete, so a first run that breaks off before then still ends the
-chat.
+A chat's first run counts too, once the agent has written its prompt to the
+session. The workspace and the setup script are ready by then. A session without
+the prompt is not used, because most agents open one as a new, empty chat:
+
+| Agent | The chat goes on if its first run broke off after |
+| --- | --- |
+| Claude Code | its first line. It writes the prompt a moment later. If it had not yet, it refuses the session at the next message, and the owner is told to start a new task |
+| Codex | it reported the prompt as a finished item, before it calls the model |
+| OpenCode, Kilo | it opened its first answer, before it calls the model |
+| Pi | its first answer or tool call was complete |
 
 The turn's detail contains `This run was interrupted.`, whatever ends the turn
 after the report. An agent can go on in the sandbox when its sandbox manager

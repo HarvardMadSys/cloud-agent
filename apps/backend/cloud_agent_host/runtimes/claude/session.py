@@ -1049,7 +1049,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
 
     @property
     def saved_session_id(self) -> str | None:
-        """Named with the first prompt; a resume of one with no file is refused."""
+        """Named with the first prompt; a resume of a session without it is refused."""
         return self.runtime.session_id
 
     def _write_line(

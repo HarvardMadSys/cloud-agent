@@ -754,8 +754,9 @@ class HarnessSession(Generic[_RuntimeT]):
         """The session a new process can go on with, though its first turn has not ended.
 
         Named once the agent's files hold the chat's first prompt. Named earlier only for an agent
-        that refuses to resume a session it has not saved (``session_gone``): one that opened an
-        empty session instead would seem to remember the chat.
+        that refuses to resume a session without it (``session_gone``): one that opened an empty
+        session instead would seem to remember the chat. That a resume succeeds proves nothing;
+        look for the prompt in the next request to the model.
         """
         return None
 
