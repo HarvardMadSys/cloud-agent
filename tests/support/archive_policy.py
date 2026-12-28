@@ -32,6 +32,9 @@ class _Hooks:
         if self.on_prepare_final is not None:
             self.on_prepare_final(spec, inspection)
 
+    def record_run(self, spec, inspection, members, *, start_seq) -> bool:
+        return True
+
     def stopped(self, spec, inspection, members, *, start_seq, checkpoint_later) -> None:
         if self.on_stopped is None:
             return

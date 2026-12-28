@@ -50,7 +50,7 @@ class CheckpointHasNoRoom(CheckpointNotLoaded):
 
 
 class OwedCheckpoint(BaseModel):
-    """The checkpoint of one clean stop, from before its final archive until it ended.
+    """The checkpoint of one run, from soon after its start until it was taken or given up.
 
     It outlives the manager. One that takes over after a kill knows neither the start fence of the
     run nor how far each chat got.
@@ -95,6 +95,8 @@ class SandboxCheckpointStore:
     def __init__(self, root: Path) -> None:
         self._root = root
         self._lock = threading.Lock()
+        #: The run of each sandbox whose stop has said what it owes, which is the last word.
+        self._stopping: dict[str, tuple[str, str]] = {}
 
     def _path(self, sandbox_id: str) -> Path:
         name = hashlib.sha256(sandbox_id.encode("utf-8")).hexdigest()
@@ -143,8 +145,14 @@ class SandboxCheckpointStore:
         *,
         start_seq: int,
         recoveries: int = 0,
+        before_its_stop: bool = False,
     ) -> bool:
-        """Record the checkpoint of this stop; ``False`` when it could not be made durable."""
+        """Record the checkpoint of this run; ``False`` when it could not be made durable.
+
+        One recorded ``before_its_stop`` may have been read before the stop began, so it never
+        replaces what the stop recorded.
+        """
+        run = (inspection.container_id, inspection.started_at)
         try:
             owed = OwedCheckpoint(
                 sandbox_id=spec.sandbox_id,
@@ -156,6 +164,10 @@ class SandboxCheckpointStore:
                 recoveries=recoveries,
             )
             with self._lock:
+                if not before_its_stop:
+                    self._stopping[spec.sandbox_id] = run
+                elif self._stopping.get(spec.sandbox_id) == run:
+                    return True
                 self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
                 atomic_replace_bytes(
                     self._owed_path(spec.sandbox_id),
@@ -163,7 +175,9 @@ class SandboxCheckpointStore:
                     directory_sync="strict",
                 )
         except (OSError, ValueError) as exc:
-            logger.warning(
+            # A run is tried again and again, and its recorder says so once.
+            logger.log(
+                logging.DEBUG if before_its_stop else logging.WARNING,
                 "sandbox checkpoint could not be recorded as owed",
                 extra={
                     "event": "sandbox_checkpoint_owed_unrecorded",
@@ -237,6 +251,13 @@ class SandboxCheckpointStore:
             return OwedCheckpoint.model_validate_json(raw) == owed
         except (OSError, ValueError):
             return False
+
+    def owes_nothing(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Forget the record of a container that runs on, unless its stop has said what it owes."""
+        run = (inspection.container_id, inspection.started_at)
+        with self._lock, contextlib.suppress(OSError):
+            if self._stopping.get(spec.sandbox_id) != run:
+                self._owed_path(spec.sandbox_id).unlink()
 
     def settle(self, sandbox_id: str) -> None:
         """Forget what a sandbox owes: it was stored, it failed, or its container is gone."""
