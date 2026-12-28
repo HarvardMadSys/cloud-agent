@@ -43,7 +43,11 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("setup_failed", r"^(setup|Environment (setup|update|start)) failed \(-?[0-9]+\)"),
     ("agent_server_failed", r"^agent server failed: "),
     ("sandbox_failed", r"^sandbox failed: "),
-    ("sandbox_not_prepared", r"^sandbox could not be prepared for this message$"),
+    (
+        "sandbox_not_prepared",
+        r"^(?:sandbox could not be prepared for this message$"
+        r"|The server could not run this message: )",
+    ),
     ("sandbox_processes_full", r"^sandbox has no process left for this message$"),
     ("sandbox_disk_full", r"^sandbox has no disk space left for this message$"),
     ("agent_not_started", r"^agent could not be started for this message$"),

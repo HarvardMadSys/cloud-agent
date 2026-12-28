@@ -968,6 +968,42 @@ def test_a_restore_is_told_without_a_way_back_that_is_gone(sandbox: Sandbox) -> 
     assert (sandbox.workspace / "a").read_text() == "3"
 
 
+def test_a_file_lost_after_a_restore_was_given_up_costs_only_itself(sandbox: Sandbox) -> None:
+    """The run after it appends to a large log, which the restore had only linked."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    log = sandbox.write("log", b"1" * LARGE)
+    _cut_short(sandbox, point, "r1")
+    with log.open("ab") as out:
+        out.write(b"later")
+    sandbox.write("a", "3")
+
+    before = sandbox.run("capture")["interrupted_restore"]
+    assert sandbox.run("compare", point=before)["left_alone"]["paths"] == ["log"]
+    sandbox.run("restore", point=before)
+    assert (sandbox.workspace / "a").read_text() == "2"
+    assert log.read_bytes() == b"1" * LARGE + b"later"
+
+
+def test_a_file_that_only_a_package_folder_keeps_costs_only_itself(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a full disk the store cannot copy a large file that a hard link still shares."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    model = sandbox.write("model", b"1" * (4 << 20))
+    (sandbox.workspace / ".venv").mkdir()
+    os.link(model, sandbox.workspace / ".venv" / "model")
+    with monkeypatch.context() as patch:
+        _SmallDisk(sandbox, patch, 3 << 20)
+        done = sandbox.run("restore", point=point)
+    assert (done["unequal"], done["unkept"], model.exists()) == ([], ["model"], False)
+    sandbox.run("restore", point=done["before"])
+    assert (sandbox.workspace / "a").read_text() == "2"
+
+
 def test_what_a_restore_could_not_do_is_remembered(sandbox: Sandbox) -> None:
     sandbox.write("a", "1")
     point = sandbox.capture()
@@ -1329,6 +1365,25 @@ def test_a_fifo_or_a_growing_file_cannot_hold_a_capture(
     folder.close()
 
 
+def test_a_comparison_leaves_alone_a_large_file_it_may_not_read(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("database", b"1" * LARGE)
+    real = tree.open_beneath
+
+    def refused(root: int, path: str, *args: Any) -> int:
+        if path == "database":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real(root, path, *args)
+
+    monkeypatch.setattr(tree, "open_beneath", refused)
+    found = sandbox.run("compare", point=point)
+    assert (found["goes"]["count"], found["left_alone"]["paths"]) == (0, ["database"])
+    assert sandbox.run("restore", point=point)["left_alone"]["paths"] == ["database"]
+
+
 def test_limits_stop_a_capture(sandbox: Sandbox) -> None:
     for number in range(5):
         sandbox.write(f"f{number}", b"x" * 1000)
@@ -1409,7 +1464,25 @@ def test_the_point_a_copy_goes_to_outlives_the_capture_before_it(sandbox: Sandbo
     assert (sandbox.workspace / "deleted later").read_bytes() == b"1" * LARGE * 2
     # The next run's capture keeps to the limit again.
     sandbox.capture(most_bytes=LARGE * 4)
-    assert wanted not in _points(sandbox)
+    assert sandbox.run("forget", points=[])["bytes"] <= LARGE * 4
+    assert latest not in _points(sandbox), "it is too large beside what was restored"
+    assert {wanted, *others} <= set(_points(sandbox))
+
+
+@pytest.mark.parametrize("size", [LARGE * 7, LARGE * 9])
+def test_undoing_a_run_that_wrote_a_very_large_file_keeps_the_earlier_points(
+    sandbox: Sandbox, size: int
+) -> None:
+    limits = {"most_bytes": LARGE * 8, "most_points": 20}
+    points = []
+    for number in range(4):
+        sandbox.write(f"f{number}", bytes([number]) * (LARGE // 2))
+        points.append(sandbox.capture(**limits))
+    sandbox.write("dataset", b"x" * size)
+    done = sandbox.run("restore", point=points[-1])
+    sandbox.write("next", "x")
+    latest = sandbox.capture(**limits)
+    assert _points(sandbox) == [*points, done["now"], latest]
 
 
 @pytest.mark.parametrize("seed", range(16))
