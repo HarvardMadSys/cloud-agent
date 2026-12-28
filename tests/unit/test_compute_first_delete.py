@@ -146,6 +146,8 @@ class _LostDelete:
         until = self.now + timedelta(minutes=minutes)
         while self.now < until:
             await self.h.reconciler.execute(self.h.operation)
+            if self.h.operation["state"] == "blocked":
+                return
             self.now += timedelta(seconds=30)
 
 
@@ -204,3 +206,69 @@ async def test_a_refused_second_delete_does_not_stop_the_release(monkeypatch):
     lost.h.provider.inspect.return_value = observed(state="terminated")
     await lost.look_for(1)
     assert lost.h.operation["state"] == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_a_second_delete_that_did_not_get_through_keeps_the_release_going(monkeypatch):
+    """The first DELETE may still be at work after a 429 to the second."""
+    lost = _LostDelete(monkeypatch, state="failed")
+    await lost.look_for(5)
+    lost.answer(ProviderError("rate_limited", "Too many requests", retryable=True))
+    await lost.look_for(2)
+    lost.answer(ProviderError("request_rejected", "The experiment is being removed"))
+    await lost.look_for(10)
+
+    assert len(lost.sent) >= 3
+    assert lost.h.operation["result"]["release_requested"] is True
+    assert (lost.h.operation["state"], lost.h.operation["step"]) == (
+        "waiting",
+        "confirming_release",
+    )
+    lost.h.provider.inspect.return_value = observed(state="terminated")
+    await lost.look_for(1)
+    assert lost.h.operation["state"] == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_a_ready_server_whose_delete_keeps_failing_alerts_once(monkeypatch):
+    lost = _LostDelete(monkeypatch, state="ready")
+
+    await lost.look_for(120)
+
+    # The second at once, then one every five minutes.
+    assert lost.sent[1][0] == timedelta(seconds=30)
+    waits = [b[0] - a[0] for a, b in zip(lost.sent[1:], lost.sent[2:], strict=False)]
+    assert waits and all(wait >= timedelta(minutes=5) for wait in waits)
+    ((_, reason),) = lost.alerts
+    assert f"({REF.external_id})" in reason
+
+
+@pytest.mark.asyncio
+async def test_a_retry_after_a_refused_first_delete_counts_from_its_own_request(monkeypatch):
+    lost = _LostDelete(monkeypatch, state="ready")
+    lost.answer(ProviderError("request_rejected", "Not allowed"))
+    await lost.look_for(1)
+    assert lost.h.operation["state"] == "blocked"
+    lost.alerts.clear()
+
+    lost.now += timedelta(hours=3)
+    lost.h.operation["state"] = "running"
+    lost.h.provider.inspect.return_value = observed(state="pending")
+    lost.answer(ProviderError("result_unknown", "Response lost"))
+    await lost.look_for(29)
+    assert not lost.alerts
+    await lost.look_for(5)
+    assert len(lost.alerts) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_release_begun_before_the_update_counts_from_its_commit(monkeypatch):
+    lost = _LostDelete(monkeypatch, state="pending")
+    lost.h.operation["result"].update(release_requested=True, external_pending=True)
+
+    await lost.look_for(29)
+    assert not lost.alerts
+    await lost.look_for(5)
+
+    assert len(lost.alerts) == 1
+    assert not lost.sent

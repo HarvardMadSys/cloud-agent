@@ -52,17 +52,24 @@ def _asked_now(operation: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _requested_first(operation: dict[str, Any], allocation: dict[str, Any]) -> datetime | None:
+    """When the deletion was first requested; that of an older release began with its commit."""
+    first = (operation.get("result") or {}).get("release_first_requested_at")
+    return _moment(first or allocation.get("release_committed_at"))
+
+
 def _not_deleting(operation: dict[str, Any], observation: ResourceObservation) -> bool:
     """Whether a read after a DELETE shows that it did not arrive, so that it is sent again.
 
-    A broken server looks the same while its deletion begins, so that one is given time first.
+    A broken server looks the same while its deletion begins, so that one is given time first,
+    and so is a ready one from the second repetition on.
     """
+    result = operation.get("result") or {}
+    asked_at = _moment(result.get("release_requested_at"))
+    waited = asked_at is None or _now() - asked_at >= _ASK_AGAIN
     if observation.state == "ready":
-        return True
-    asked_at = _moment((operation.get("result") or {}).get("release_requested_at"))
-    return observation.state in {"failed", "unknown"} and (
-        asked_at is None or _now() - asked_at >= _ASK_AGAIN
-    )
+        return waited or asked_at == _moment(result.get("release_first_requested_at"))
+    return observation.state in {"failed", "unknown"} and waited
 
 
 def observed_evidence(source: str, observation: ResourceObservation) -> dict[str, Any]:
@@ -201,8 +208,8 @@ class ComputeRelease:
         # The commit already passed the inventory and fencing gates, so nothing may delay
         # the first DELETE. Once submitted, its unknown outcome is observed before replay;
         # only a proven rejection clears this marker below. A replay names the same resource ID.
-        broken = False
-        if operation.get("result", {}).get("release_requested"):
+        replay, broken = bool((operation.get("result") or {}).get("release_requested")), False
+        if replay:
             observation = await r.inspect(operation, allocation)
             if observation.state == "terminated":
                 await self.released(operation, release_evidence(operation, observation))
@@ -211,6 +218,7 @@ class ComputeRelease:
                 await self.confirming(operation, allocation, ref)
                 return
             broken = observation.state != "ready"
+            await self._report_unconfirmed(operation, allocation, ref)
         await self.steps.checkpoint(operation, "releasing", _asked_now(operation))
         try:
             receipt = await provider.release(ref, r.operation_intent(operation, allocation))
@@ -220,11 +228,13 @@ class ComputeRelease:
                 # The first DELETE may be at work: CloudLab refuses another one meanwhile.
                 await self.confirming(operation, allocation, ref)
                 return
-            if code != "result_unknown":
+            if code != "result_unknown" and not replay:
+                # A refused repetition says nothing about the first DELETE, whose mark stays.
                 await self.steps.checkpoint(
                     operation,
                     "release_rejected",
                     {"release_requested": False, "external_pending": False},
+                    drop=("release_requested_at", "release_first_requested_at"),
                 )
             raise
         await self.keep_receipt(operation, ref, receipt)
@@ -239,23 +249,32 @@ class ComputeRelease:
         self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
     ) -> None:
         """Look again soon whether ``ref`` is gone; alert once when that takes long."""
-        message = "The deletion was requested. Waiting for the provider to confirm it."
-        first = _moment((operation.get("result") or {}).get("release_first_requested_at"))
-        if first is not None and _now() - first >= _UNCONFIRMED:
-            minutes = int(_UNCONFIRMED.total_seconds() // 60)
-            there = (
-                f"Look for {name_at_provider({**allocation, 'external_id': ref.external_id})}, "
-                "and delete it if it is still there: it may cost money until then"
-            )
-            await self.steps.report_failing(
-                operation,
-                _RELEASE_UNCONFIRMED,
-                f"waits: the provider has not confirmed the deletion for {minutes} minutes. {there}",
-            )
-            message = f"The provider has not confirmed the deletion for {minutes} minutes. {there}."
+        message = await self._report_unconfirmed(operation, allocation, ref)
         await self.steps.wait(
-            operation, "confirming_release", message, result={"external_pending": True}
+            operation,
+            "confirming_release",
+            message or "The deletion was requested. Waiting for the provider to confirm it.",
+            result={"external_pending": True},
         )
+
+    async def _report_unconfirmed(
+        self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
+    ) -> str | None:
+        """Alert once, and return what to tell, when a requested deletion takes long."""
+        first = _requested_first(operation, allocation)
+        if first is None or _now() - first < _UNCONFIRMED:
+            return None
+        minutes = int(_UNCONFIRMED.total_seconds() // 60)
+        there = (
+            f"Look for {name_at_provider({**allocation, 'external_id': ref.external_id})}, "
+            "and delete it if it is still there: it may cost money until then"
+        )
+        await self.steps.report_failing(
+            operation,
+            _RELEASE_UNCONFIRMED,
+            f"waits: the provider has not confirmed the deletion for {minutes} minutes. {there}",
+        )
+        return f"The provider has not confirmed the deletion for {minutes} minutes. {there}."
 
     async def absent_resource(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Finish retirement of a server whose provider resource was never observed.
@@ -340,6 +359,8 @@ class ComputeRelease:
         observation = await self._read(provider, operation, allocation, ref)
         if observation is not None and observation.state == "terminated":
             return observation
+        if (operation.get("result") or {}).get("release_requested"):
+            await self._report_unconfirmed(operation, allocation, ref)
         marks = _asked_now(operation)
         if observation is not None:
             marks[SHOWN_TO] = shown_to(allocation, ref)
@@ -382,8 +403,16 @@ class ComputeRelease:
             unplaced = await self.reconciler.gone.never_placed(operation, allocation, provider, ref)
             if unplaced and getattr(exc, "code", "") == "request_rejected":
                 return None
-            if (seen and not unplaced) or not getattr(exc, "retryable", False):
-                await self.steps.checkpoint(operation, operation["step"], {SHOWN_TO: None})
+            retryable = getattr(exc, "retryable", False)
+            if (seen and not unplaced) or not retryable:
+                refused = not retryable and getattr(exc, "code", "") != "result_unknown"
+                await self.steps.checkpoint(
+                    operation,
+                    operation["step"],
+                    {SHOWN_TO: None},
+                    # The next DELETE is the first of a new count.
+                    drop=("release_first_requested_at",) if refused else (),
+                )
             raise
         await self.keep_receipt(operation, ref, receipt)
         return receipt.observation
