@@ -79,7 +79,8 @@ ended, and a heartbeat leaves a group that is being restored alone.
 A trigger counts too. The admin inventory marks a changed group or host in
 ``agent_admin_sandbox_changes`` right after that row: a membership write's
 trigger locks its group before marking it. Renaming a conversation marks its
-group without the group, as the last thing the rename does. A turn's activity
+group without the group, as the last thing the rename does. Renaming a project
+marks the groups of its conversations so too, in id order. A turn's activity
 is its conversation's: inserting or deleting a turn, or changing its
 ``updated_at``, locks its conversation ``FOR NO KEY UPDATE`` and writes the
 conversation's ``last_activity_at`` (``agent_jobs_track_activity``). So a

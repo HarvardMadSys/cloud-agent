@@ -14,6 +14,7 @@ from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.ports.admin_queries import AdminRunQueries
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
 from cloud_agent.schemas.resources import AttemptResources, ProcessObservation, ToolCallResources
+from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
@@ -30,7 +31,7 @@ _RUN_COLUMNS = f"""
     CASE WHEN t.title_source IN ('generated', 'manual')
          THEN LEFT(t.title, 160) END AS title,
     j.turn_no,
-    LEFT(j.user_id, 256) AS user_id, LEFT(t.repo, 256) AS repo,
+    LEFT(j.user_id, 256) AS user_id, {ADMIN_WORKPLACE_SQL},
     LEFT(j.runtime, 128) AS runtime, LEFT(j.model, 256) AS model,
     LEFT(j.reasoning_effort, 64) AS reasoning_effort,
     j.model_connection_id,
@@ -127,7 +128,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 WHERE j.created_at >= $1 AND j.created_at < $2
                   AND j.fork_source_job_id IS NULL
                   AND ($3::text IS NULL OR j.user_id = $3)
-                  AND ($4::text IS NULL OR t.repo = $4)
+                  AND {works_in_sql("$4")}
                   AND ($5::text IS NULL OR j.state = $5)
                   AND ($6::text IS NULL OR j.runtime = $6)
                   AND ($7::text IS NULL OR j.model = $7)
