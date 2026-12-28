@@ -134,7 +134,7 @@ async def test_a_kept_replacement_is_brought_up_again_every_day(move, alerts, en
 
     async def pass_after(days: float) -> int:
         snapshot = await move.r.repo.scheduling_inventory()
-        await remind(snapshot.kept_moves, snapshot.allocations, now() + timedelta(days=days))
+        await remind(snapshot, now() + timedelta(days=days))
         return len([event for event, _ in alerts if event == "compute_rotation_copy_kept"])
 
     assert [await pass_after(days) for days in (0.5, 1.1, 1.5, 2.2)] == [0, 1, 1, 2]

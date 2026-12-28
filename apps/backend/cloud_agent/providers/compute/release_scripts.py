@@ -10,7 +10,7 @@ Real Docker runs both in ``tests/external/test_host_release_real_docker.py``.
 
 from __future__ import annotations
 
-from cloud_agent.providers.compute.keep_scripts import KEPT
+from cloud_agent.providers.compute.keep_scripts import KEPT, THERE
 
 # Whether a node's identity file names a deployment, whatever its release. An update
 # commits its release to the file before the control plane has seen the Host serve it, so
@@ -18,7 +18,9 @@ from cloud_agent.providers.compute.keep_scripts import KEPT
 # not finish. ``_STOP``, ``_WIPE`` and the check of a transfer's target ask for the exact
 # file. A deployment that was cut off before it put its file in place left it as ``.new``, and
 # nothing else.
-_SAME_DEPLOYMENT = r"""
+_SAME_DEPLOYMENT = (
+    THERE
+    + r"""
 def deployment_identity_matches(stored, identity):
     # The release stamp may advance for this same owner. Every other field,
     # including an optional namespace or storage path, still has to match.
@@ -31,16 +33,17 @@ def another_deployment(root, identity):
     # Why this node is not this deployment's, or None. A file that cannot be read proves no
     # owner. It has a reason of its own, because repeating the command does not help.
     marker = root / '.compute-identity.json'
-    if not root.exists() or all(path.name == marker.name + '.new' for path in root.iterdir()):
-        return None
-    if not marker.is_file() or marker.is_symlink():
-        return 'deployment_identity_conflict'
     try:
+        if not there(root) or all(path.name == marker.name + '.new' for path in root.iterdir()):
+            return None
+        if not there(marker) or marker.is_symlink() or not marker.is_file():
+            return 'deployment_identity_conflict'
         stored = json.loads(marker.read_text())
-    except ValueError:
+    except (OSError, ValueError):
         return 'deployment_identity_unreadable'
     return None if deployment_identity_matches(stored, identity) else 'deployment_identity_conflict'
 """
+)
 
 # A runner that stops when its credential is refused would, under its restart
 # policy, start again and qualify the machine on a fresh self-test sandbox each
@@ -102,17 +105,42 @@ answer(quiesced=True, probes_removed=len(probes))
 _INVENTORY = (
     _SAME_DEPLOYMENT
     + r"""
-import hashlib, json, re, shutil, subprocess, sys
+import hashlib, json, re, shutil, stat, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
 result = {'complete': False, 'retained_containers': 0, 'container_ids': [], 'unknown_containers': 0, 'orphan_state': False, 'blocked_reasons': []}
+def unreadable(error):
+    # Nothing is known of what is there, so the node is not empty. Repeating the scan does not help,
+    # except when a file went away while it was read, or a command failed.
+    if isinstance(error, FileNotFoundError) or not str(error.filename or '').startswith('/'):
+        result['blocked_reasons'].append('host_inventory_unavailable')
+    else:
+        result['unreadable'] = str(error.filename)
+        result['blocked_reasons'].append('host_state_unreadable')
+def below(directory):
+    # Path.rglob passes over a directory it cannot read.
+    try:
+        found = sorted(directory.iterdir())
+    except FileNotFoundError:
+        return
+    for path in found:
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        yield path
+        if stat.S_ISDIR(mode):
+            yield from below(path)
 refused = another_deployment(root, params['identity'])
 if refused:
     result['blocked_reasons'].append(refused)
 elif not shutil.which('docker'):
-    result['orphan_state'] = any(Path(p).exists() for p in ('/var/lib/docker', '/var/lib/containerd', '/var/lib/cloud-agent', '/var/lib/hybridinference'))
-    result['complete'] = not result['orphan_state']
+    try:
+        result['orphan_state'] = any(there(Path(p)) for p in ('/var/lib/docker', '/var/lib/containerd', '/var/lib/cloud-agent', '/var/lib/hybridinference'))
+        result['complete'] = not result['orphan_state']
+    except OSError as error:
+        unreadable(error)
 else:
     def output(args):
         return subprocess.check_output(args, stderr=subprocess.DEVNULL, text=True).strip()
@@ -325,15 +353,17 @@ else:
             if path.parent.parent == archives and path.parent.name in aborts:
                 return aborted(path.parent, aborts[path.parent.name])
             return path.parent.parent == archives and forgotten(path.parent)
-        paths = list(state_root.rglob('*')) if state_root.exists() else []
+        paths = list(below(state_root))
         unexpected = state_root.is_symlink() or any(p.is_symlink() or (not p.is_dir() and p not in inert and not accounted(p)) for p in paths)
         legacy = Path('/var/lib/hybridinference')
         # Files of containers that Docker could not take back after a move.
         kept = Path('/var/lib/containerd/KEPT')
-        result['orphan_state'] = bool(networks or volumes or unexpected or any(p.exists() and any(p.iterdir()) for p in (legacy, kept)))
+        result['orphan_state'] = bool(networks or volumes or unexpected or any(there(p) and any(p.iterdir()) for p in (legacy, kept)))
         result['complete'] = True
     except (subprocess.SubprocessError, ValueError, KeyError, TypeError):
         result['blocked_reasons'].append('host_inventory_unavailable')
+    except OSError as error:
+        unreadable(error)
 if result['retained_containers']:
     result['blocked_reasons'].append('retained_containers_present')
 if result['unknown_containers']:

@@ -1263,6 +1263,25 @@ alert, the move's message and a daily alert say so. Once the old server and the 
 have both ended, deletions and erasures no longer wait. The move stays blocked, and
 `compute_rotation_blocked` is sent once a day until a **Retry** ends it.
 
+A move can also leave a server with a copy of the Host's files while the machine the Host ran
+on has ended: a replacement that is kept, one that stays as a server of its own after the move
+was cancelled, or an old server whose replacement ended. Deletions of the Host's chats wait
+until that server has ended. An erasure waits for it too, also when the Host still runs, unless
+the account's files were deleted before the move began. The alert
+`compute_rotation_copy_kept` names such a server once a day after the move has ended.
+
+An old server can be released once you have emptied it, as described for `replacement_ended`
+below. **Release** does not end a replacement that is kept: the move stopped Docker there, and
+the copied containers hold a release back. It may have the only files, so save what you need
+from it over SSH first. Check as well that no Host runs there: a server where one runs, or
+ran until it was removed from the pool, is no copy, and stays
+([upgrade notes](upgrade-notes.md#replacements-record-that-their-host-moved-in)). Then end it
+in one of two ways:
+
+- Turn off its renewal and let its lease end.
+- Delete the machine at its provider. Then use **Remove server**, and confirm that the machine
+  is gone when the removal is refused because the provider cannot confirm it.
+
 Before the source stops, and before each copy after the first, the control plane asks
 it for the same containers. One that the source has lost, but an earlier copy brought to
 the replacement, stays there and is entered into Docker again under its own id. Its chat
@@ -1327,6 +1346,9 @@ hold that release back, as for any server. Once the Host had moved:
    If `docker ps` lists one, stop it first.
 3. A release that found something on the node blocks (`inventory_not_empty`).
    Retry it once the node is empty.
+   A release that could not read a directory there blocks as well
+   (`host_state_unreadable`) and names the path. Repair the disk, or save what
+   you need and delete that directory, before you retry.
 4. When the release is finished, cancel the move.
 
 A move that is still open when its old server has been released cannot go on,

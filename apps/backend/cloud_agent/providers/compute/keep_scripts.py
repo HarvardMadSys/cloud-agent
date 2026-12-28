@@ -22,13 +22,33 @@ from __future__ import annotations
 #: Below containerd's directory, so that a hard link reaches it. The last copy leaves it alone.
 KEPT = "cloud-agent-kept"
 
-_COMMON = r"""
+#: Whether a path is there. For every script that runs on a server's own Python and acts on the
+#: answer: from 3.14 on ``Path.exists`` and ``is_dir`` answer False for any error, so what cannot be
+#: read would count as missing. This raises then.
+THERE = r"""
+def there(path):
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+"""
+
+_COMMON = (
+    THERE
+    + r"""
 import contextlib, json, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 params = json.loads(sys.argv[1])
 containers = Path('/var/lib/docker/containers')
 kept = Path('/var/lib/containerd/KEPT')
+def whole(place):
+    # Unless the mark is known to be missing, the files are kept.
+    try:
+        return there(place / 'complete')
+    except OSError:
+        return True
 def ctr(*args):
     return subprocess.run(['ctr', '-n', 'moby', *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
 def snapshots():
@@ -60,6 +80,7 @@ def containerd():
     finally:
         subprocess.run(['systemctl', 'stop', 'containerd'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
 """.replace("KEPT", KEPT)
+)
 
 # ``init`` is a committed snapshot below the container's own, which Docker makes for its mount
 # points. Its name is the container's id with ``-init``.
@@ -68,9 +89,9 @@ _SET_ASIDE = (
     + r"""
 def keep(name):
     place = kept / name
-    if (place / 'complete').exists():
+    if whole(place):
         return
-    if name not in known or name + '-init' not in known or not (containers / name).is_dir():
+    if name not in known or name + '-init' not in known or not there(containers / name):
         # Made after the earlier copy, or lost before it: there is nothing to keep.
         return
     shutil.rmtree(place, ignore_errors=True)
@@ -91,17 +112,20 @@ print(json.dumps({'set_aside': True}))
 )
 
 # Docker's own record of a container has the labels. One that cannot be read is not named.
-_LIST_ASIDE = r"""
+_LIST_ASIDE = (
+    THERE
+    + r"""
 import contextlib, json
 from pathlib import Path
 kept = Path('/var/lib/containerd/KEPT')
 found = {}
-for place in sorted(kept.iterdir()) if kept.exists() else []:
+for place in sorted(kept.iterdir()) if there(kept) else []:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         record = json.loads((place / 'container' / 'config.v2.json').read_text())
         found[place.name] = str(record['Config']['Labels']['org.freeinference.chat-sandbox-id'])
 print(json.dumps({'sandboxes': found}))
 """.replace("KEPT", KEPT)
+)
 
 _PUT_BACK = (
     _COMMON
@@ -152,11 +176,11 @@ def put_back(place):
         return False
     shutil.rmtree(place)
     return True
-places = sorted(kept.iterdir()) if kept.exists() else []
+places = sorted(kept.iterdir()) if there(kept) else []
 # The source has it after all, its sandbox was deleted since, or it is not whole.
 dropped = [
     place for place in places
-    if (containers / place.name).exists() or place.name in params['deleted'] or not (place / 'complete').exists()
+    if there(containers / place.name) or place.name in params['deleted'] or not whole(place)
 ]
 each(shutil.rmtree, dropped)
 # Any other one that is not asked for stays aside: its chat has a new container, or is being deleted.
@@ -168,11 +192,11 @@ if places:
         returned = each(put_back, places)
 back = [place.name for place, done in zip(places, returned) if done]
 aside = [place.name for place, done in zip(places, returned) if not done]
-if kept.exists() and not any(kept.iterdir()):
+if there(kept) and not any(kept.iterdir()):
     kept.rmdir()
 # What the source has not and no copy kept. Docker's classic store has no snapshots to keep: a node
 # that uses it shows that in the records of its other containers.
-gone = [name for name in params['containers'] if name not in aside and not (containers / name).exists()]
+gone = [name for name in params['containers'] if name not in aside and not there(containers / name)]
 def driver(place):
     with contextlib.suppress(OSError, ValueError, AttributeError):
         return json.loads((place / 'config.v2.json').read_text()).get('Driver')

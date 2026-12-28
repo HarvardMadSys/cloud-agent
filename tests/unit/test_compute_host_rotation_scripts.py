@@ -891,7 +891,8 @@ def _push(
     }
     work = machine.root / "var/lib/cloud-agent-transfer"
     work.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr("os.path.isdir", lambda path: path in large)
+    for path in large:
+        (machine.root / path[1:]).mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr("os.listdir", lambda path: large[path])
     machine.rsync_codes = list(codes)
     machine.calls.clear()

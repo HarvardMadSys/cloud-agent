@@ -8,6 +8,7 @@ import asyncpg
 
 from cloud_agent.domain.admin_tokens import is_administrator
 from cloud_agent.domain.compute import (
+    ENDING_A_COPY,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
     autoscaling_operation_is_terminal,
@@ -46,6 +47,10 @@ _REPLACEMENT_KEPT = (
     "of its own. Unless renewal is on, its lease ends and the files on it end with it. The key the "
     "old server copied with may still be authorized on it: remove the ca-transfer line from "
     "~/.ssh/authorized_keys there."
+)
+_COPY_KEPT = (
+    f"{_REPLACEMENT_KEPT} Deletions of the Host's chats and erasures of their accounts wait until "
+    f"it has ended. {ENDING_A_COPY}"
 )
 
 
@@ -692,7 +697,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         message = None
         for candidate in candidates:
             if outlived and await self._keep_replacement(conn, candidate):
-                message = _REPLACEMENT_KEPT
+                moved = (load_json(row["result"]) or {}).get("rebound")
+                message = _REPLACEMENT_KEPT if moved else _COPY_KEPT
                 continue
             request_id = discard_request_id(candidate)
             # A release already queued goes on.

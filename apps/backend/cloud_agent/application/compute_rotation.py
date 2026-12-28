@@ -46,6 +46,7 @@ from cloud_agent.application.compute_setup import load_control_plane_host_releas
 from cloud_agent.application.compute_source_files import containers_to_keep
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import (
+    SOURCE_ENDED_COPY_KEPT,
     ComputeRefusal,
     bootstrap_reasons,
     discard_request_id,
@@ -1470,11 +1471,10 @@ class ComputeRotation:
         if last_copy is not None:
             await self.steps.checkpoint(operation, operation["step"], {"last_copy": last_copy})
         result = operation.get("result") or {}
-        waits = ""
-        if result.get("source_stopping") or result.get("source_stopped"):
-            waits = DELETIONS_WAIT
-        elif slot is not None:
+        held = result.get("source_stopping") or result.get("source_stopped")
+        if slot is not None and not held:
             await resume_claims(self.steps, operation, slot)
+        waits = DELETIONS_WAIT if held or code == SOURCE_ENDED_COPY_KEPT else ""
         await self.steps.alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",

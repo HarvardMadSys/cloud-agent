@@ -8,7 +8,7 @@ from uuid import uuid4
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
-from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
+from cloud_agent.storage._sql.hosts import HOST_MOVED_IN, cancel_enroll_tokens
 from cloud_agent.storage._sql.rotation_candidates import candidate_work_stoppable
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json
 
@@ -273,6 +273,15 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.HOST_IDENTITY_CONFLICT)
             await conn.execute(
                 "UPDATE agent_runner_hosts SET compute_node_id=$2 WHERE host=$1", host, to_node_id
+            )
+            back = source["predecessor_id"] == target["id"]
+            await conn.execute(
+                """UPDATE agent_compute_operations
+                SET result=result || jsonb_build_object($2::text,$3::boolean),updated_at=NOW()
+                WHERE allocation_id=$1 AND kind='acquire'""",
+                source["id"] if back else target["id"],
+                HOST_MOVED_IN,
+                not back,
             )
             await conn.execute(
                 "DELETE FROM agent_host_admission_holds WHERE host=$1 AND purpose<>'rotation'", host

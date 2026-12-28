@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 08:33+0000\n"
+"POT-Creation-Date: 2026-12-28 10:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1546,6 +1546,61 @@ msgid ""
 "`0190_termination_reported` adds a nullable column to `agent_local_access_terminations`. The control plane being replaced serves on the revision. The downgrade drops the column."
 msgstr ""
 "`0190_termination_reported` 为 `agent_local_access_terminations` 增加一个可为空的列。正在被替换的控制平面可以在该修订版本上运行。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:803
+msgid "Replacements record that their Host moved in"
+msgstr "替换节点会记录其 Host 已经迁入"
+
+#: ../developer/upgrade-notes.md:805
+msgid ""
+"Erasures now wait for a server that a move left with a copy of a Host's "
+"files, and `compute_rotation_copy_kept` names it once a day ([node "
+"replacement](operations-compute.md#automatic-cloudlab-node-replacement))."
+" The replacement of a finished move is no such copy: the acquisition of "
+"that server records `host_moved_in`."
+msgstr "如果一次迁移在某台服务器上留下了 Host 文件的副本，擦除账号现在会等待这台服务器，`compute_rotation_copy_kept` 告警也会每天指出它（[节点替换](operations-compute.md#automatic-cloudlab-node-replacement)）。已完成的迁移的替换节点不是这样的副本：那台服务器的获取操作会记录 `host_moved_in`。"
+
+#: ../developer/upgrade-notes.md:811
+msgid ""
+"`0191_host_moved_in` sets that record for earlier moves: for a "
+"replacement on which a Host of the pool runs, and for one that its move's"
+" record names as the Host's new server. It changes one row for each "
+"finished move and waits at most five seconds for each row's lock. The "
+"control plane being replaced serves on the revision. The downgrade "
+"removes the record."
+msgstr "`0191_host_moved_in` 为以前的迁移补上这条记录：包括有资源池中的 Host 正在其上运行的替换节点，以及迁移记录指明为 Host 新服务器的替换节点。它为每次已完成的迁移修改一行，每一行的锁最多等待五秒。被替换的控制平面可以在这个版本上继续服务。降级会删除这条记录。"
+
+#: ../developer/upgrade-notes.md:817
+msgid ""
+"One case cannot be told from a copy, and stays without the record: a "
+"finished move whose Host was removed from the pool and whose old server's"
+" records are gone too. The same holds for a move that the control plane "
+"being replaced finishes after the migration, once its Host is removed. "
+"The erasure and the alert then name a server that may be healthy. **Do "
+"not delete it before you have looked at it.** Sign in to it over SSH and "
+"look for a file `.deployed-sha` in its deployment directory, and for "
+"running Docker:"
+msgstr "有一种情况无法与副本区分，因此仍然没有这条记录：已完成的迁移，其 Host 已从资源池中移除，而旧服务器的记录也已不存在。如果被替换的控制平面在数据库迁移之后才完成某次节点迁移，那么在其 Host 被移除之后也是如此。这时，擦除操作和告警会指出一台可能完全正常的服务器。**在检查之前不要删除它。** 请通过 SSH 登录这台服务器，查看其部署目录中是否有 `.deployed-sha` 文件，以及 Docker 是否正在运行："
+
+#: ../developer/upgrade-notes.md:825
+msgid ""
+"With the file, and with Docker running since before you looked, a Host "
+"ran there and the server is no copy. Set the record, with the server's "
+"id. Erasures and alerts then leave the server out:"
+msgstr "有这个文件，并且 Docker 在你检查之前就已在运行：曾有 Host 在那里运行，这台服务器不是副本。请用服务器的 ID 补上这条记录，之后擦除操作和告警就不再涉及这台服务器："
+
+#: ../developer/upgrade-notes.md:835
+msgid ""
+"Without the file, no Host ever ran there, and the server has a copy. Go "
+"on as described for a replacement that is kept."
+msgstr "没有这个文件：那里从未运行过 Host，这台服务器保存着副本。请按照对被保留的替换节点的说明继续处理。"
+
+#: ../developer/upgrade-notes.md:837
+msgid ""
+"With the file but with Docker stopped, a move may have gone back from "
+"this server. Treat it as a copy, unless you know that you stopped Docker "
+"yourself."
+msgstr "有这个文件，但 Docker 已停止：可能有一次迁移从这台服务器退了回去。请把它当作副本处理，除非你确定是自己停止了 Docker。"
 
 #: ../developer/upgrade-notes.md:757
 msgid "An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start"

@@ -10,7 +10,7 @@ Two real nodes run them in ``tests/external/test_host_move_out_two_nodes.py``.
 
 from __future__ import annotations
 
-from cloud_agent.providers.compute.keep_scripts import KEPT
+from cloud_agent.providers.compute.keep_scripts import KEPT, THERE
 
 _TRANSFER_KEY = (
     "umask 077; d=/var/lib/cloud-agent-transfer; mkdir -p $d; "
@@ -55,7 +55,9 @@ os.execvp('sudo', argv)
 """
 
 # Runs as the management user on the target; sudo only for daemon and state steps.
-_AUTHORIZE_TRANSFER = r"""
+_AUTHORIZE_TRANSFER = (
+    THERE
+    + r"""
 import ipaddress, json, re, socket, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
@@ -98,7 +100,7 @@ receive.unlink(missing_ok=True)
 receive.write_text(RECEIVE_PROGRAM)
 receive.chmod(0o700)
 keys = ssh / 'authorized_keys'
-current = keys.read_text() if keys.exists() else ''
+current = keys.read_text() if there(keys) else ''
 entry = (
     'restrict,from="' + ','.join(sources) + '",command="' + sys.executable + ' -I '
     + str(receive) + '" ' + params['key']
@@ -110,6 +112,7 @@ keys.write_text(''.join(line + '\n' for line in [*kept, entry]))
 keys.chmod(0o600)
 print(json.dumps({'authorized': True}))
 """.replace("RECEIVE_PROGRAM", repr(_TRANSFER_RECEIVE))
+)
 
 _REVOKE_TRANSFER_TARGET = (
     "rm -f ~/.ssh/ca-transfer-receive; "
@@ -125,7 +128,9 @@ _REVOKE_TRANSFER_TARGET = (
 # When not everything fits, ``params['room']`` says how many bytes may go beside the files that
 # last. The first archives go before the deletions' archives, which the target packs again from
 # the containers: it needs only their receipts.
-_MOVED_ARCHIVES = r"""
+_MOVED_ARCHIVES = (
+    THERE
+    + r"""
 def used(path):
     try:
         return path.lstat().st_blocks * 512
@@ -147,10 +152,13 @@ def over_the_room(host, room):
 
 def moved_archives(host):
     top = 'cloud-agent/' + host + '/sandbox-archives'
-    sent = sorted(path.parent for path in Path('/var/lib', top).glob('*/upload.json'))
-    left = [path / name for path in sent if (path / 'commit.json').exists() for name in ('archive.head', 'container-rootfs.tar')]
+    place = Path('/var/lib', top)
+    # Not a glob, which passes over a directory it cannot read.
+    sent = sorted(path for path in place.iterdir() if there(path / 'upload.json')) if there(place) else []
+    left = [path / name for path in sent if there(path / 'commit.json') for name in ('archive.head', 'container-rootfs.tar')]
     return top, sent, left
 """
+)
 
 # Runs as root on both servers: what the final copy will write below cloud-agent, and what is
 # free there. That directory is on the system disk, also where the data disk holds the chats.
@@ -175,7 +183,7 @@ for root in [Path('/var/lib', top, 'checkpoints'), first] + sent:
                 if root != first and path.name not in ('archive.head', 'container-rootfs.tar'):
                     lasting += size
 place = Path('/var/lib', top)
-while not place.exists():
+while not there(place):
     place = place.parent
 disk = os.statvfs(place)
 print(json.dumps({'needed': needed, 'lasting': lasting, 'free': disk.f_bavail * disk.f_frsize}))
@@ -226,7 +234,7 @@ if final:
     # Remove entries the source no longer has; the streams below only sync
     # the entries that still exist. -d updates this one level without recursing.
     for path in large:
-        if os.path.isdir(path):
+        if there(Path(path)):
             jobs.append(['rsync', '-dlptgoD', *common, path + '/', destination + path + '/'])
 cleanup, jobs = jobs, []
 jobs.append(['rsync', '-a', *common,
@@ -234,7 +242,7 @@ jobs.append(['rsync', '-a', *common,
              '/var/lib/docker', '/var/lib/containerd', destination + '/var/lib/'])
 lists = []
 for path in large:
-    if not os.path.isdir(path):
+    if not there(Path(path)):
         continue
     entries = sorted(os.listdir(path))
     count = max(1, min(int(params['streams']), len(entries)))
@@ -282,7 +290,7 @@ if final:
     # An interrupted write leaves a temporary file. It means nothing, and would block the
     # release of the target.
     for name, unfinished in (('/checkpoints', '.*.tmp'), ('/initial-uploads', '.staging-*')):
-        if os.path.isdir('/var/lib' + archives + name):
+        if there(Path('/var/lib' + archives + name)):
             # Hidden, not excluded: --delete removes what an earlier copy brought.
             stay = ['--filter=H /' + str(path.relative_to('/var/lib')) for path in waiting]
             jobs.append(['rsync', '-a', '-R', *common, '--exclude=' + unfinished, *stay, '/var/lib/.' + archives + name, destination + '/var/lib/'])
