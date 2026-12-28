@@ -335,9 +335,13 @@ def _script(
     *bodies: dict[str, Any],
     path: str = "/v1/chat/completions",
     env: dict[str, str] | None = None,
-    answer: bytes = b"ok",
+    answer: bytes | list[bytes] = b"ok",
 ):
-    """The answers to ``bodies`` with the script loaded, and what the provider received."""
+    """The answers to ``bodies`` with the script loaded, and what the provider received.
+
+    Of several ``answer`` the last is given again and again.
+    """
+    streams = [answer] if isinstance(answer, bytes) else list(answer)
     received: list[dict[str, Any]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -351,6 +355,7 @@ def _script(
                 _send_error(self, message)
                 return
             self.send_response(200)
+            answer = streams.pop(0) if len(streams) > 1 else streams[0]
             self.send_header("content-length", str(len(answer)))
             self.end_headers()
             self.wfile.write(answer)

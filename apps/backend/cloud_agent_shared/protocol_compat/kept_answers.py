@@ -32,20 +32,29 @@ _MAX_SIGNED = 10_000
 MAX_KEPT_CHARS = 16 * 1024 * 1024
 
 
+def _first_call(message: dict[str, Any]) -> dict[str, Any] | None:
+    """An answer's first tool call; ``None`` also for one in no form a provider documents."""
+    calls = message.get("tool_calls")
+    first = calls[0] if isinstance(calls, list) and calls else None
+    if not isinstance(first, dict) or not isinstance(first.get("function") or {}, dict):
+        return None
+    return first
+
+
 def _key(message: dict[str, Any]) -> str:
     """An answer as both the provider's stream and the client's history name it.
 
     By its first call, or else its text. An id alone is not enough, since some providers use
     one again.
     """
-    calls = message.get("tool_calls")
-    if calls:
-        arguments = (calls[0].get("function") or {}).get("arguments") or "{}"
+    call = _first_call(message)
+    if call is not None:
+        arguments = (call.get("function") or {}).get("arguments") or "{}"
         try:
             arguments = json.dumps(json.loads(arguments), sort_keys=True)
         except (ValueError, RecursionError, TypeError):
             arguments = str(arguments)
-        name = f"{calls[0].get('id')}\n{arguments}"
+        name = f"{call.get('id')}\n{arguments}"
     else:
         name = str(message.get("content") or "").strip()
     return hashlib.sha256(name.encode(errors="replace")).hexdigest()
@@ -73,11 +82,11 @@ class KeptAnswers:
 
     def keep(self, message: dict[str, Any]) -> None:
         """Remember an answer's reasoning and its first call's signature, if it had any."""
-        for call in (message.get("tool_calls") or [])[:1]:
-            if isinstance(extra := call.get("extra_content"), dict):
-                self._signed[_key(message)] = extra
-                if len(self._signed) > _MAX_SIGNED:
-                    self._signed.popitem(last=False)
+        extra = (_first_call(message) or {}).get("extra_content")
+        if isinstance(extra, dict):
+            self._signed[_key(message)] = extra
+            if len(self._signed) > _MAX_SIGNED:
+                self._signed.popitem(last=False)
         text = message.get(FIELD)
         if not text:
             return

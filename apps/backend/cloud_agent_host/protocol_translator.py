@@ -823,8 +823,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(502, "The model provider's answer could not be read.")
             return False
         exchange.keep()
-        said = (isinstance(chat, dict) and chat["choices"][0]["message"]) or {}
-        self.server.keep_answer({**said, "reasoning_content": reasoning_of(said)})
+        said = isinstance(chat, dict) and chat["choices"][0]["message"]
+        if isinstance(said, dict):
+            self.server.keep_answer({**said, "reasoning_content": reasoning_of(said)})
         self._send_json(200, answer)
         return True
 

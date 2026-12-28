@@ -23,6 +23,8 @@ from tests.unit.test_reasoning_sent_back import (
     cli,  # noqa: F401
 )
 
+from cloud_agent_shared.protocol_compat import kept_answers
+
 _SIGNED = {"google": {"thought_signature": "c2lnbmF0dXJl"}}
 _PLACEHOLDER = {"google": {"thought_signature": "skip_thought_signature_validator"}}
 _REFUSAL = [
@@ -98,6 +100,32 @@ def test_a_provider_that_signs_nothing_never_sees_the_field(upstream, cli, shape
     assert "extra_content" not in json.dumps([request["body"] for request in upstream.requests])
 
 
+@pytest.mark.parametrize(
+    "calls", ["text", {"id": "c1"}, ["text"], [{"id": "c1", "function": "text"}]]
+)
+def test_an_answer_with_malformed_calls_is_not_remembered(calls) -> None:
+    kept = kept_answers.KeptAnswers()
+    kept.keep({"role": "assistant", "content": "a", "tool_calls": calls, "reasoning_content": "r"})
+    assert kept.signed({"messages": [{"role": "assistant", "content": "a"}]}) is None
+
+
+@pytest.mark.parametrize("calls", ["text", {"id": "c1"}, ["text"]])
+def test_malformed_calls_do_not_drop_the_connection(upstream, cli, calls) -> None:  # noqa: F811
+    def respond(handler, _body):
+        message = {"role": "assistant", "content": "hello", "tool_calls": calls}
+        choice = {"index": 0, "message": message, "finish_reason": "stop"}
+        data = json.dumps({"id": "c", "choices": [choice]}).encode()
+        handler.send_response(200)
+        handler.send_header("content-type", "application/json")
+        handler.send_header("content-length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    upstream.respond = respond
+    status, text = cli.ask(*_FIRST, stream=False)
+    assert status == 502 and "could not be read" in text
+
+
 # -- OpenCode, Kilo and pi: the script their wrappers load ---------------------------------
 
 
@@ -123,6 +151,63 @@ def test_the_script_gives_the_signature_back() -> None:
     # The CLI reads the answer as it came.
     assert answers == [[200, stream.decode()]] * 2
     assert [_extras(body) for body in received] == [[], [_SIGNED]]
+
+
+def _step(number: int) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """A call as streamed in two pieces, as the CLI sends it back, and its signature."""
+    extra = {"google": {"thought_signature": f"signature-{number}"}}
+    pieces = [f'{{"b": {number}, ', '"a": {"d": 1, "c": 2}}']
+    call = {"id": "call_0", "type": "function", "function": {"name": "Bash"}}
+    streamed = [
+        {"index": 0, **call, "function": {"name": "Bash", "arguments": pieces[0]}},
+        {"index": 0, "function": {"arguments": pieces[1]}, "extra_content": extra},
+    ]
+    arguments = json.dumps({"a": {"c": 2, "d": 1}, "b": number})
+    return streamed, {**call, "function": {"name": "Bash", "arguments": arguments}}, extra
+
+
+@needs_node
+def test_the_script_tells_two_calls_with_one_id_apart() -> None:
+    steps = [_step(1), _step(2)]
+    answers = [
+        _sse(*[_part({"tool_calls": [piece]}) for piece in streamed], _part({}, "tool_calls"))
+        for streamed, _call, _extra in steps
+    ]
+    result = {"role": "tool", "tool_call_id": "call_0", "content": "one"}
+    messages: list[dict[str, Any]] = [{"role": "user", "content": "go"}]
+    bodies = [{"model": "gemini-3-pro", "messages": list(messages)}]
+    for _streamed, call, _extra in steps:
+        messages += [{"role": "assistant", "content": None, "tool_calls": [call]}, result]
+        bodies.append({"model": "gemini-3-pro", "messages": list(messages)})
+    _answers, received = _script(_unsigned, *bodies, answer=[*answers, b"ok"])
+    extras = [extra for _streamed, _call, extra in steps]
+    assert [_extras(body) for body in received] == [[], extras[:1], extras]
+
+
+@needs_node
+def test_the_script_forgets_the_oldest_signature_first() -> None:
+    calls = [
+        {
+            "index": number,
+            "id": f"c{number}",
+            "function": {"name": "Bash", "arguments": "{}"},
+            "extra_content": _SIGNED,
+        }
+        for number in range(10_001)
+    ]
+    first, _second = _bodies("gemini-3-pro")
+
+    def back(call: str) -> dict[str, Any]:
+        sent = {"id": call, "type": "function", "function": {"name": "Bash", "arguments": "{}"}}
+        return {
+            "model": "gemini-3-pro",
+            "messages": [*first["messages"], {"role": "assistant", "tool_calls": [sent]}],
+        }
+
+    stream = _sse(_part({"tool_calls": calls}, "tool_calls"))
+    bodies = [first, back("c0"), back("c1"), back("c10000")]
+    _answers, received = _script(lambda _body: None, *bodies, answer=[stream, b"ok"])
+    assert [_extras(body) for body in received[1:]] == [[None], [_SIGNED], [_SIGNED]]
 
 
 @needs_node

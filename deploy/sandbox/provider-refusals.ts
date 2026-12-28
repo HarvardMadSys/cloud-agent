@@ -80,12 +80,31 @@ function changeFor(refusal: string, body: any): Change | undefined {
   }
 }
 
+/** The same value as text, whatever the order of its keys: a CLI writes the arguments anew. */
+function sorted(value: any): any {
+  if (Array.isArray(value)) return value.map(sorted)
+  if (!value || typeof value !== "object") return value
+  return Object.keys(value).sort().map((key) => [key, sorted(value[key])])
+}
+
+/** Some providers use an id again, so a call is known by its arguments too. */
+function keyOf(id: unknown, written: unknown): string {
+  const text = String(written || "{}")
+  const value = parsed(text)
+  return `${id}\n${value === undefined ? text : JSON.stringify(sorted(value))}`
+}
+
+function keep(id: string, written: string, extra: object): void {
+  signatures.set(keyOf(id, written), extra)
+  if (signatures.size > MOST_SIGNATURES) signatures.delete(signatures.keys().next().value!)
+}
+
 /** The body with the first call of each answer signed; the same body when there is nothing to add. */
 function signed(body: any, unknown?: object): any {
   let added = false
   const messages = body.messages?.map?.((message: any) => {
     const [first, ...others] = message?.tool_calls ?? []
-    const extra_content = first?.extra_content ? undefined : (signatures.get(first?.id) ?? unknown)
+    const extra_content = first?.extra_content ? undefined : (signatures.get(keyOf(first?.id, first?.function?.arguments)) ?? unknown)
     if (!first || !extra_content) return message
     added = true
     return { ...message, tool_calls: [{ ...first, extra_content }, ...others] }
@@ -97,18 +116,27 @@ function signed(body: any, unknown?: object): any {
 function reading(response: Response): Response {
   if (!response.body) return response
   const decoder = new TextDecoder()
+  const calls: { index: unknown; id: string; written: string; extra?: object }[] = []
   let rest = ""
+  const readLine = (line: string) => {
+    if (!line.startsWith("data:") || !/"tool_calls"|"finish_reason"/.test(line)) return
+    const choice = parsed(line.slice(5))?.choices?.[0]
+    for (const { index, id, function: named, extra_content } of choice?.delta?.tool_calls ?? []) {
+      let call = calls.findLast((one) => one.index === index && (!id || one.id === id))
+      if (!call) calls.push((call = { index, id, written: "" }))
+      call.written += named?.arguments ?? ""
+      call.extra = extra_content ?? call.extra
+    }
+    // The CLI may ask again before the stream has ended.
+    if (!choice?.finish_reason) return
+    for (const { id, written, extra } of calls) if (id && extra) keep(id, written, extra)
+  }
   const read = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       controller.enqueue(chunk)
       const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n")
       rest = lines.pop() ?? ""
-      for (const line of lines) {
-        if (!line.startsWith("data:") || !line.includes("extra_content")) continue
-        for (const call of parsed(line.slice(5))?.choices?.[0]?.delta?.tool_calls ?? []) {
-          if (call.id && call.extra_content) signatures.set(call.id, call.extra_content)
-        }
-      }
+      lines.forEach(readLine)
     },
   })
   const { status, statusText, headers } = response
@@ -135,6 +163,8 @@ function requestOf(url: unknown, init: any): any {
 
 const proved = new Map<string, Change>()
 const signatures = new Map<string, object>()
+/** The oldest is forgotten first. */
+const MOST_SIGNATURES = 10_000
 const send = globalThis.fetch
 
 const fetchWithin = async (url: any, init?: any): Promise<Response> => {
