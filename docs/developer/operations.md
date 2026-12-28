@@ -3426,6 +3426,14 @@ On a host, activation:
    and Docker-root checks, records `.deployed-sha`, and only then publishes the
    `shared-sandbox-deployment:<sha>` capability.
 
+The update stops every running sandbox and keeps its files. Every process in it ends,
+including open terminals and each [command that an agent left in the
+background](web-app.md#commands-left-in-the-background), such as a training run or a
+development server. The update does not wait for these commands; the note under the
+turn then says that the sandbox has stopped. A server that the control plane installed
+is updated after every release. Tell the owners before you update one on which they run
+long commands.
+
 Meanwhile the control-plane deployment prepares its artifacts and runs
 migrations. Before `compose up` replaces a running API, it waits for a heartbeat
 newer than the start of its readiness check and reverse-probes every sandbox
@@ -3451,9 +3459,14 @@ commit first. The check then passes once each of them that advertises
 In such a pool, a host you update yourself fails the check if it is draining, does
 not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last 24
 hours: its own activation may have failed. Bring it back, or [remove
-it](#removing-a-server) if it is gone. The deployment log names the hosts that were
-let through and those that were not checked: hosts that have been silent for longer,
-removed hosts, and hosts without `shared-sandbox-v1` that the control plane updates.
+it](#removing-a-server) if it is gone. Its records cannot be deleted while it holds
+sandboxes: revoke it then with
+`POST /admin/agent/runner-hosts/<host>/remove?force=true`, after which it no longer
+counts here
+([what happens to its sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment
+log names the hosts that were let through and those that were not checked: hosts that
+have been silent for longer, removed hosts, and hosts the control plane updates that
+are offline, draining or without `shared-sandbox-v1`.
 A pool without an online host does not pass. Neither does placement pinned to a host
 the control plane installed, unless a drained host proves the commit.
 
