@@ -7,7 +7,22 @@ deployments of the same root, by the lock and the turn file of ``_DEPLOY``.
 
 from __future__ import annotations
 
-_STOP = r"""
+# Why the node does not hold exactly this deployment, or None. A file that cannot be read proves no
+# owner, so nothing is stopped or deleted then either.
+_EXACT_DEPLOYMENT = r"""
+def refused_deployment(marker, identity):
+    if not marker.is_file() or marker.is_symlink():
+        return 'deployment_identity_conflict'
+    try:
+        stored = json.loads(marker.read_text())
+    except ValueError:
+        return 'deployment_identity_unreadable'
+    return None if stored == identity else 'deployment_identity_conflict'
+"""
+
+_STOP = (
+    _EXACT_DEPLOYMENT
+    + r"""
 import fcntl, json, subprocess, sys, time, uuid
 from pathlib import Path
 params = json.loads(sys.argv[1])
@@ -16,8 +31,9 @@ marker = root / '.compute-identity.json'
 def refuse(reason):
     print(json.dumps({'stopped': False, 'reason': reason}))
     raise SystemExit(0)
-if not marker.is_file() or marker.is_symlink() or json.loads(marker.read_text()) != params['identity']:
-    refuse('deployment_identity_conflict')
+refused = refused_deployment(marker, params['identity'])
+if refused:
+    refuse(refused)
 lock_path = root.parent / ('.' + root.name + '.compute-lock')
 latest = root.parent / ('.' + root.name + '.compute-latest')
 if lock_path.is_symlink() or latest.is_symlink():
@@ -40,9 +56,19 @@ def go_on():
     # Host again, and waits for the lock: nothing it starts may be stopped here.
     if current() != turn:
         refuse('deployment_superseded')
-refused = []
+# Written when the end is not clean, and removed by the next deployment that starts the Host. A
+# stop that is repeated finds Docker stopped, and could not tell by itself.
+unclean = root.parent / ('.' + root.name + '.compute-unclean')
+def not_clean():
+    try:
+        unclean.touch()
+    except OSError:
+        pass
+    answer['clean'] = False
+answer = {} if not unclean.exists() else {'clean': False}
 def once(*args):
     return subprocess.run(['docker', *args], capture_output=True, text=True)
+refused_stops = set()
 def docker(*args):
     # Docker may refuse once. A daemon that keeps refusing is stopped below all the same:
     # the chats on it have to leave this node. The answer then says that the end was not clean.
@@ -52,20 +78,25 @@ def docker(*args):
         if result.returncode == 0:
             return result.stdout.split()
         # A stop that used its grace period is not repeated: there is no time for a second one.
-        if wait is None or time.monotonic() - began > 10:
+        if time.monotonic() - began > 10:
+            break
+        if wait is None:
+            refused_stops.update(args if args[0] == 'stop' else ())
             break
         time.sleep(wait)
         go_on()
     # A container that ended by itself makes a stop fail as well.
     left = once('ps', '-q') if args[0] == 'stop' else result
     if left.returncode or set(left.stdout.split()) & set(args):
-        refused.append(args[0])
+        not_clean()
     return []
 def running(*filters):
     return docker('ps', '-q', *filters)
+def compose(name):
+    return ('--filter', 'label=com.docker.compose.project=' + params['project'],
+            '--filter', 'label=com.docker.compose.service=' + name)
 def service(name):
-    return running('--filter', 'label=com.docker.compose.project=' + params['project'],
-                   '--filter', 'label=com.docker.compose.service=' + name)
+    return running(*compose(name))
 with open(lock_path, 'a') as lock:
     # The kernel frees the lock when this process ends, however it ends. Whoever holds it now is a
     # deployment or a stop whose connection was lost. Neither starts the Host after this turn
@@ -94,12 +125,27 @@ with open(lock_path, 'a') as lock:
         if sandbox_manager:
             docker('stop', '-t', str(params['sandbox_manager_drain_seconds']), *sandbox_manager)
         go_on()
+        # `docker stop` succeeds as well when it had to kill the container at the end. Also asked
+        # when an earlier stop ended it, or when it had failed by itself.
+        ended = docker('ps', '-a', '-q', *compose('sandbox-manager'))
+        if ended:
+            asked = once('inspect', '--format', '{{.State.ExitCode}} {{.State.OOMKilled}}', *ended)
+            if asked.returncode or any(state.startswith('137 ') or state.endswith(' true') for state in asked.stdout.splitlines()):
+                not_clean()
         # Explicitly stopped containers stay stopped when a daemon starts again,
         # including on the node that receives this state. The CLI stops them in
-        # parallel, each with its own configured grace period.
-        others = running()
+        # parallel, each with its own configured grace period. The two above had theirs: a second
+        # one could outlast the connection.
+        others = [name for name in running() if name not in runner + sandbox_manager]
         if others:
             docker('stop', *others)
+        go_on()
+        # Containers whose stop Docker refused end with it below, but would start again with it,
+        # because it never took them for stopped. One that used its grace period was taken so.
+        left = [name for name in running() if name in refused_stops]
+        if left:
+            not_clean()
+            once('stop', '-t', '5', *left)
         go_on()
     subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], **quiet)
     active = any(subprocess.run(['systemctl', 'is-active', '--quiet', unit], **quiet).returncode == 0
@@ -110,16 +156,20 @@ with open(lock_path, 'a') as lock:
     go_on()
     if active or shims:
         refuse('host_stop_failed')
-    print(json.dumps({'stopped': True, 'reason': None, **({'clean': False} if refused else {})}))
+    print(json.dumps({'stopped': True, 'reason': None, **answer}))
 """
+)
 
-_WIPE = r"""
+_WIPE = (
+    _EXACT_DEPLOYMENT
+    + r"""
 import json, shutil, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 marker = Path(params['root']) / '.compute-identity.json'
-if not marker.is_file() or marker.is_symlink() or json.loads(marker.read_text()) != params['identity']:
-    print(json.dumps({'wiped': False, 'reason': 'deployment_identity_conflict'}))
+refused = refused_deployment(marker, params['identity'])
+if refused:
+    print(json.dumps({'wiped': False, 'reason': refused}))
     raise SystemExit(0)
 quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
 subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], **quiet)
@@ -135,3 +185,4 @@ if state.exists() and not state.is_symlink():
 started = subprocess.run(['systemctl', 'start', 'containerd', 'docker'], **quiet).returncode == 0
 print(json.dumps({'wiped': removed and started}))
 """
+)

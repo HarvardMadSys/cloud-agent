@@ -6,7 +6,7 @@ import { scrollerOf } from '@/lib/geometry';
 import { useWatchThreadContext } from '../context/threadContextData';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { useStaleFade } from '../ReconnectingNotice';
-import { SubagentConversation } from '../conversation/SubagentConversation';
+import { DeferredSubagentConversation } from '../conversation/DeferredSubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
 import { EventsRead } from '../conversation/useArrivals';
 import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
@@ -101,7 +101,7 @@ export function JobMainPane({
         />
       </div>
     ) : openSubagent ? (
-      <SubagentConversation
+      <DeferredSubagentConversation
         agent={openSubagent}
         events={subagentEvents}
         jobId={openSubagentJobId ?? job.id}

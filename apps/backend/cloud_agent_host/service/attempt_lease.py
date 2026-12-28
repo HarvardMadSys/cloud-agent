@@ -7,6 +7,7 @@ rather than race its replacement.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import random
 import threading
 import time
@@ -60,9 +61,17 @@ def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
     return False
 
 
-def _retry_lifecycle_receipt(operation: str, job_id: str, call: Callable[[], Any]) -> Any:
-    """Retry only idempotent lifecycle receipts, never prompt delivery."""
-    for attempt in range(3):
+def _retry_lifecycle_receipt(
+    operation: str, job_id: str, call: Callable[[], Any], *, heart: Heartbeater
+) -> Any:
+    """Retry only idempotent lifecycle receipts, never prompt delivery.
+
+    A sandbox manager that does not answer in time is busy and keeps the turn's session, so it is
+    asked for one lease length. One that cannot be reached has stopped, and its session is gone:
+    three tries.
+    """
+    started = time.monotonic()
+    for attempt in itertools.count(1):
         try:
             return call()
         except (httpx.TransportError, httpx.HTTPStatusError, SandboxManagerError) as exc:
@@ -73,8 +82,12 @@ def _retry_lifecycle_receipt(operation: str, job_id: str, call: Callable[[], Any
                 if isinstance(exc, SandboxManagerError)
                 else None
             )
-            if attempt == 2 or (status is not None and status not in _RECEIPT_RETRY_STATUSES):
+            slow = isinstance(exc, SandboxManagerError) and exc.timed_out
+            again = time.monotonic() - started < heart.ttl if slow else attempt < 3
+            if not again or (status is not None and status not in _RECEIPT_RETRY_STATUSES):
                 raise
+            if heart.lease_lost:
+                raise LeaseLost(f"lease lost while retrying {operation}") from exc
             _log_control_failure(operation, job_id, exc)
             time.sleep(_CONTROL_RETRY_INTERVAL_S)
     raise AssertionError("lifecycle retry exhausted without a result")

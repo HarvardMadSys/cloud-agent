@@ -938,7 +938,7 @@ def test_receipt_retry_is_bounded_and_does_not_retry_rejected_fences(monkeypatch
     error = sandbox_manager_client.SandboxManagerError(status, "rejected")
     request = Mock(side_effect=error)
     with pytest.raises(sandbox_manager_client.SandboxManagerError):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob_test", request)
+        attempt_lease._retry_lifecycle_receipt("settle", "ajob", request, heart=Mock(lease_lost=0))
     assert request.call_count == (3 if status == 503 else 1)
     assert sleep.call_count == (2 if status == 503 else 0)
 
@@ -947,7 +947,7 @@ def test_control_lease_rejection_never_retries_settlement(monkeypatch):
 
     request = Mock(side_effect=LeaseLost("superseded"))
     with pytest.raises(LeaseLost):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob_test", request)
+        attempt_lease._retry_lifecycle_receipt("settle", "ajob", request, heart=Mock(lease_lost=0))
     request.assert_called_once()
 
 

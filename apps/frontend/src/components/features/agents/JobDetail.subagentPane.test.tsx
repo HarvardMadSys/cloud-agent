@@ -5,7 +5,7 @@ import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { storedOnClock } from '@/test/storedEvents';
@@ -13,6 +13,9 @@ import { displayEvents } from './adapt/transcriptFold';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import { stubMedia } from '@/lib/mediaTestSupport';
+import { DeferredSubagentConversation } from './conversation/DeferredSubagentConversation';
+
+beforeAll(() => DeferredSubagentConversation.load());
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
 

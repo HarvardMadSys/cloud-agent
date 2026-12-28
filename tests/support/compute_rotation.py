@@ -30,6 +30,7 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
 )
 from cloud_agent.ports.external.host_bootstrap import (
+    ArchiveRoom,
     BootstrapResult,
     DeploymentProfile,
     HostInventory,
@@ -215,11 +216,15 @@ class FakeNodes:
         self.hosts = hosts
         self.calls: list[tuple[str, str]] = []
         self.fail_final_copy = False
+        self.room = ArchiveRoom(needed_bytes=0, free_bytes=0)
         self.fail_start_on: set[str] = set()
         self.stopped: set[str] = set()
+        self.enrolled: set[str] = set()
         #: Nodes whose Docker does not run, and nodes that hold stopped sandboxes.
         self.docker_stopped: set[str] = set()
         self.holding: set[str] = set()
+        #: The sandboxes on a node of ``holding``.
+        self.container_ids: tuple[str, ...] = ("container-sandbox",)
 
     def start_docker(self, name: str) -> None:
         """An administrator starts Docker, which starts none of the containers it was stopped with."""
@@ -235,12 +240,14 @@ class FakeNodes:
                 deployment_sha=profile.deployment_sha,
                 blocked_reasons=("host_deployment_failed",),
             )
-        await self.hosts.register_host(
-            host=intent.host,
-            credential_hash=hash_secret("credential-" + node.display_name),
-            slots_total=2,
-        )
-        await self.hosts.record_host_heartbeat(host=intent.host)
+        # As a runner does: it enrolls only on a node that keeps no credential.
+        credential = hash_secret("credential-" + node.display_name)
+        if token is not None and (reenroll or node.display_name not in self.enrolled):
+            await self.hosts.register_host(
+                host=intent.host, credential_hash=credential, slots_total=2
+            )
+            self.enrolled.add(node.display_name)
+        await self.hosts.record_host_heartbeat(host=intent.host, credential_hash=credential)
         self.stopped.discard(node.display_name)
         self.docker_stopped.discard(node.display_name)
         return BootstrapResult(ready=True, host=intent.host, deployment_sha=profile.deployment_sha)
@@ -258,7 +265,8 @@ class FakeNodes:
         if node.display_name in self.holding:
             return HostInventory(
                 complete=True,
-                retained_containers=1,
+                retained_containers=len(self.container_ids),
+                container_ids=self.container_ids,
                 blocked_reasons=("retained_containers_present",),
             )
         return HostInventory(complete=True)
@@ -290,6 +298,9 @@ class FakeNodes:
         if source.display_name in self.holding:
             self.holding.add(target.display_name)
         return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
+
+    async def archive_room(self, source, target, *, host):
+        return self.room
 
     async def revoke_transfer(self, source, target):
         origin, end = (node.display_name if node else "gone" for node in (source, target))

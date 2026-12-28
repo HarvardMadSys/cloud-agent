@@ -60,7 +60,7 @@ describe('the actions of an operation', () => {
 
   it.each([
     ['source_ended_copy_kept', 'The old server has ended.'],
-    ['source_silent_copy_kept', 'The old server’s Host did not answer when the move last checked.'],
+    ['source_silent_copy_kept', 'The old server did not answer, or no longer lists every sandbox.'],
   ] as const)('names the copy that a cancel deletes after %s', async (reason, why) => {
     const cancelled = move({ state: 'cancelled', allowed_actions: [] });
     vi.mocked(api.cancelMoveAndDeleteCopy).mockResolvedValue({ operation: cancelled });
@@ -116,6 +116,23 @@ describe('the actions of an operation', () => {
       'move-a',
       'source_silent_copy_kept',
     );
+  });
+
+  it('says that the old server is asked while a move is being cancelled', async () => {
+    let answer = (_: { operation: ComputeOperation }) => {};
+    vi.mocked(api.actOnComputeOperation).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(actions(move({ state: 'waiting' })));
+
+    press('Cancel operation');
+
+    const asking = screen.getByRole('button', { name: 'Checking the old server…' });
+    expect(asking).toHaveAttribute('aria-disabled', 'true');
+    answer({ operation: move({ state: 'cancelled' }) });
+    expect(await screen.findByRole('button', { name: 'Cancel operation' })).toBeInTheDocument();
   });
 
   it('retries without a question', async () => {
