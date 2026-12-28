@@ -1022,6 +1022,12 @@ def test_codex_refuses_a_resume_answered_with_another_thread(tmp_path):
     assert session.runtime.session_id is None
 
 
+#: How Codex 0.174.0 begins every refusal of a file it found.
+_UNREADABLE = (
+    "failed to read thread: thread-store internal error: failed to read session metadata /a/x.jsonl"
+)
+
+
 @pytest.mark.parametrize(
     ("message", "gone"),
     [
@@ -1030,6 +1036,10 @@ def test_codex_refuses_a_resume_answered_with_another_thread(tmp_path):
             True,
         ),
         ("no rollout found for thread id thread-prev", True),
+        (f"{_UNREADABLE}: rollout at /a/x.jsonl is empty", True),
+        (f"{_UNREADABLE}: rollout at /a/x.jsonl does not start with session metadata", True),
+        (f"{_UNREADABLE}: stream did not contain valid UTF-8", True),
+        (f"{_UNREADABLE}: Permission denied (os error 13)", False),
         ("failed to read rollout: permission denied", False),
     ],
 )

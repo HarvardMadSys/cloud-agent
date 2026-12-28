@@ -224,13 +224,13 @@ async def test_a_fork_is_told_of_an_interrupted_run(job_pool, job_store, interru
     assert operation["latest_native_turn_no"] == 2
 
 
-async def test_a_chat_with_an_interrupted_run_moves_to_another_host(job_pool, job_store):
-    first, group = await restores.settled_stopped_group(job_pool, job_store)
-    job = await append_follow_up(job_pool, parent_job_id=first["id"], user_id="user-1", prompt="go")
-    claim = await restores.claim_on_host(job_store, "runner-a", restores.ARCHIVE_HOST)
+async def _run_on_a_movable_group(pool: Any, store: Any, parent: Any) -> tuple[Any, Any, Any]:
+    """The next turn of a chat on ``runner-a``, admitted in its container: turn, claim, sandbox."""
+    job = await append_follow_up(pool, parent_job_id=parent["id"], user_id="user-1", prompt="go")
+    claim = await restores.claim_on_host(store, "runner-a", restores.ARCHIVE_HOST)
     assert claim is not None and claim["id"] == job["id"]
-    sandbox = await restores.reserve(job_store, first, claim, "runner-a")
-    residency = await job_store.residency.establish_residency(
+    sandbox = await restores.reserve(store, parent, claim, "runner-a")
+    residency = await store.residency.establish_residency(
         thread_id=job["thread_id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -238,25 +238,31 @@ async def test_a_chat_with_an_interrupted_run_moves_to_another_host(job_pool, jo
         sandbox_id=sandbox["sandbox_id"],
         ttl_seconds=1800,
     )
-    fence = _fence(job, claim, sandbox)
-    assert await job_store.sandbox.mark_thread_sandbox_running(
-        **fence, container_id="container-aa", context_status="restored"
+    assert await store.sandbox.mark_thread_sandbox_running(
+        **_fence(job, claim, sandbox), container_id="container-aa", context_status="restored"
     )
-    await _admit(
-        job_store, job, claim, {**sandbox, "residency_generation": residency["generation"]}
-    )
-    assert (await _interrupt(job_store, job, claim, sandbox))["context_status"] == "restored"
-    await _finish(job_store, job, claim, "failed")
+    await _admit(store, job, claim, {**sandbox, "residency_generation": residency["generation"]})
+    return job, claim, sandbox
 
-    async with job_pool.acquire() as conn:
+
+async def _stopped_with_a_checkpoint(pool: Any, store: Any, first: Any, job: Any) -> None:
+    """The sandbox stops, and its manager names ``job`` as settled, which the runner told it."""
+    async with pool.acquire() as conn:
         await conn.execute("UPDATE agent_sandboxes SET state = 'stopped', idle_deadline = NULL")
-    group = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    group = await store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     receipt = restores.receipt(group, first)
-    # As the sandbox manager names it, which the runner told.
     receipt["members"][0]["last_settled_job_id"] = job["id"]
-    assert await job_store.sandbox.record_sandbox_checkpoint(
+    assert await store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=receipt
     )
+
+
+async def test_a_chat_with_an_interrupted_run_moves_to_another_host(job_pool, job_store):
+    first, _group = await restores.settled_stopped_group(job_pool, job_store)
+    job, claim, sandbox = await _run_on_a_movable_group(job_pool, job_store, first)
+    assert (await _interrupt(job_store, job, claim, sandbox))["context_status"] == "restored"
+    await _finish(job_store, job, claim, "failed")
+    await _stopped_with_a_checkpoint(job_pool, job_store, first, job)
     after = await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="on")
     assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
     await restores.enrol_host(job_store, "runner-c", restores.RESTORE_HOST)
@@ -266,6 +272,45 @@ async def test_a_chat_with_an_interrupted_run_moves_to_another_host(job_pool, jo
     assert moved is not None and moved["id"] == after["id"]
     assert moved["thread_sandbox"]["state"] == "restoring"
     assert moved["thread_sandbox"]["native_session_id"] == "native-restore"
+
+
+@pytest.mark.parametrize("why", ["too many", "late report", "no report", "older control plane"])
+async def test_a_chat_given_up_after_an_interrupted_run_does_not_hold_its_sandbox(
+    job_pool, job_store, why
+):
+    """The runner told the sandbox manager of the run before the control plane gave the chat up."""
+    first, _group = await restores.settled_stopped_group(job_pool, job_store)
+    job, claim, sandbox = await _run_on_a_movable_group(job_pool, job_store, first)
+    if why == "too many":
+        for _ in range(MAX_INTERRUPTED_IN_A_ROW):
+            left = await _interrupt(job_store, job, claim, sandbox)
+            assert left["context_status"] == "restored"
+            await _finish(job_store, job, claim, "failed")
+            job, claim, sandbox = await _run_on_a_movable_group(job_pool, job_store, job)
+    if why in ("late report", "no report"):
+        await expire_attempt(job_pool, job_store, claim["attempt_id"])
+    if why == "older control plane":
+        # It does not know the word, so it takes the report as that of a lost run.
+        await job_store.sandbox.abandon_thread_sandbox(
+            **_fence(job, claim, sandbox),
+            lost=True,
+            detail="cut short",
+            idle_timeout_seconds=IDLE_TIMEOUT_S,
+        )
+    elif why != "no report":
+        await _interrupt(job_store, job, claim, sandbox)
+    if why in ("late report", "no report"):
+        await job_store.attempt_commands.reap_expired(max_attempts=3)
+    else:
+        await _finish(job_store, job, claim, "failed")
+    kept = await job_store.sandbox.thread_sandbox(thread_id=first["thread_id"])
+    assert (kept["context_status"], kept["native_session_id"]) == ("lost", "native-restore")
+    await _stopped_with_a_checkpoint(job_pool, job_store, first, job)
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+
+    group = await job_store.sandbox.thread_sandbox(thread_id=first["thread_id"])
+    assert group["state"] == "cold"
 
 
 async def test_a_chat_with_an_interrupted_run_is_archived_and_opened_again(job_pool, job_store):

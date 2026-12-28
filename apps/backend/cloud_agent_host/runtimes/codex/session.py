@@ -110,15 +110,18 @@ def _is_request_id(value: Any) -> bool:
     return isinstance(value, (str, int)) and not isinstance(value, bool)
 
 
-#: How Codex 0.174.0 refuses to resume a thread whose file is not there.
+#: How Codex 0.174.0 refuses to resume a thread whose file is not there, or whose beginning is
+#: destroyed: it calls a file without one whole line "empty". It opens one damaged further on.
 _ROLLOUT_GONE = re.compile(
-    r"failed to resolve rollout path .*: file does not exist|no rollout found for thread id",
+    r"failed to resolve rollout path .*: file does not exist|no rollout found for thread id"
+    r"|rollout at .* is empty|rollout at .* does not start with session metadata"
+    r"|failed to read session metadata .*: stream did not contain valid UTF-8",
     re.DOTALL,
 )
 
 
 def _rollout_gone(error: Any) -> bool:
-    """Whether an error answering a resume says that the thread's file is gone for good."""
+    """Whether an error answering a resume says that the thread's file is gone or destroyed."""
     return bool(_ROLLOUT_GONE.search(str(_mapping(error).get("message") or "")))
 
 
