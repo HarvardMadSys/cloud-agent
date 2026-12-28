@@ -525,7 +525,7 @@ async def _host_listing(
             for name, (authorized, capability) in catalogue.items()
         ]
         if web_search.configured():
-            tools.append(web_search.TOOL_DEFINITION)
+            tools.append(web_search.tool_definition())
         # Memory is offered to every task; a scope turned off refuses writes itself.
         tools.extend(memory_tool.TOOL_DEFINITIONS)
         tools.sort(key=lambda tool: str(tool["name"]))
