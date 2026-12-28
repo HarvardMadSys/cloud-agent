@@ -712,7 +712,10 @@ async def worker_reserve_thread_sandbox(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox.model_validate(row)
+    asked = await job_store.file_restores.asked_so_far(sandbox_id=row["sandbox_id"])
+    return WorkerThreadSandbox.model_validate(
+        {**row, "restores_asked_until": asked.until, "restores_unanswered": asked.unanswered}
+    )
 
 
 @router.post("/worker/jobs/{job_id}/environment-snapshot", status_code=204)
@@ -906,6 +909,10 @@ async def worker_admit_thread_sandbox_turn(
             restore.id,
             restore.model_dump(exclude={"id"}, exclude_none=True),
             thread_id=thread_id,
+        )
+    if body.files_restores_heard is not None:
+        await job_store.file_restores.close_unanswered(
+            thread_id=thread_id, **body.files_restores_heard.model_dump()
         )
     return WorkerAckResponse(ok=True)
 

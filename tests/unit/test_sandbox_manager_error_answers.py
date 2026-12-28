@@ -45,6 +45,7 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
     OWNER_READABLE_HEADER,
+    ActivationUnknown,
     SessionBusy,
     SessionInTransition,
     SessionLeaseLost,
@@ -119,6 +120,12 @@ SANDBOX_FAILURES = {
         409,
         "the lease is stale",
         {CONFLICT_HEADER: "lease_lost"},
+    ),
+    "activation_unknown": Failure(
+        ActivationUnknown,
+        409,
+        "shared member activation lease is stale",
+        {CONFLICT_HEADER: "activation_unknown"},
     ),
 }
 VALUE_FAILURE = Failure(lambda: ValueError(_LONG), 422, _LONG, raw=True)

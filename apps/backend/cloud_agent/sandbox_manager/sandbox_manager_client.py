@@ -628,14 +628,18 @@ class SandboxManagerClient:
         )
 
     async def restore_files(
-        self, workspace_id: str, point: str, *, request_id: str
+        self, workspace_id: str, point: str, *, request_id: str, asked_at: int
     ) -> dict[str, Any]:
-        """Put a workspace's files back to one saved state; ``before`` names the reversing one."""
+        """Put a workspace's files back to one saved state; ``before`` names the reversing one.
+
+        ``asked_at`` is when the request was first recorded, in microseconds: the host refuses it
+        once a later run or restore came first.
+        """
         return await self._request(
             "POST",
             workspace_id,
             f"history/{point}/restore",
-            json={"request_id": request_id},
+            json={"request_id": request_id, "asked_at": asked_at},
             timeout=RESTORE_FILES_TIMEOUT_S,
             places=workspace_id,
         )

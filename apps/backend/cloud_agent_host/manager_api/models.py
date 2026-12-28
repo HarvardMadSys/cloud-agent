@@ -59,6 +59,8 @@ class RestoreRequest(BaseModel):
     """One restore of the files, which a repeat of the request must not do again."""
 
     request_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    #: When the control plane first recorded it, in microseconds.
+    asked_at: int = Field(..., ge=1)
 
 
 class TerminalSignIn(BaseModel):
@@ -131,6 +133,11 @@ class SharedRestorePointRequest(SharedLeaseRequest):
     #: The run itself wrote to the workspace while it prepared.
     changed: bool = False
     most_points: int = Field(..., ge=1, le=100)
+    #: Restores asked for up to then came before this run, in microseconds of the control plane's
+    #: clock.
+    asked_until: int = Field(0, ge=0)
+    #: The control plane still waits for the end of one of them.
+    unanswered: bool = False
 
 
 class SharedStopTurnRequest(BaseModel):

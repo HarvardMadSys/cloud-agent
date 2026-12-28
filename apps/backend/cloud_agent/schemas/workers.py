@@ -20,6 +20,7 @@ from cloud_agent.schemas._host_reports import (
 )
 from cloud_agent.schemas.file_restores import (
     EndedFileRestore,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    HeardFileRestores,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.host_settings import (
     DEFAULT_RESIDENT_SLOTS,
@@ -197,6 +198,10 @@ class WorkerThreadSandbox(BaseModel):
     start_seq: int = Field(0, ge=0)
     # The checkpoint to recreate a cold group from, instead of an empty container.
     restore: WorkerSandboxRestore | None = None
+    # Restores of the files asked for up to then came before this turn, in microseconds.
+    restores_asked_until: int = Field(0, ge=0)
+    # The end of one of them is not known.
+    restores_unanswered: bool = False
 
 
 class WorkerAttachmentListResponse(BaseModel):
@@ -396,6 +401,7 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     files_point_reason: str | None = Field(None, pattern=r"^[a-z_]{1,64}$")
     #: Restores of these files that ended, in case their own answers were lost. Oldest first.
     files_restores: list[EndedFileRestore] = Field(default_factory=list, max_length=32)
+    files_restores_heard: HeardFileRestores | None = None
 
 
 class WorkerSandboxSettleRequest(BaseModel):

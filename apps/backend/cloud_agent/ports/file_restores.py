@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from datetime import datetime
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+#: The ``error`` of a restore that its host never did, and of one of which it cannot tell.
+NOT_DONE = "not_done"
+UNKNOWN = "unknown"
 
 
 class FileRestoreRow(TypedDict):
@@ -25,6 +30,24 @@ class FileRestoreRow(TypedDict):
     result: dict[str, Any] | None
     requested_at: datetime
     finished_at: datetime | None
+
+
+def asked_at(restore: FileRestoreRow) -> int:
+    """When a restore was first asked for, in microseconds, as its host is told it."""
+    return (restore["requested_at"] - _EPOCH) // timedelta(microseconds=1)
+
+
+def was_given_up(restore: FileRestoreRow) -> bool:
+    """Whether its host never answered it, and does not do it any more."""
+    return (restore["result"] or {}).get("error") in (NOT_DONE, UNKNOWN)
+
+
+class AskedRestores(NamedTuple):
+    """The restores asked for up to ``until``, in microseconds."""
+
+    until: int
+    #: Whether one of them has no end.
+    unanswered: bool
 
 
 class BegunRestore(NamedTuple):
@@ -49,6 +72,19 @@ class FileRestoreRepository(Protocol):
         point: str,
     ) -> BegunRestore:
         """Record a request before the server is asked, once per ``restore_id``."""
+        ...
+
+    async def asked_so_far(self, *, sandbox_id: str) -> AskedRestores:
+        """The restores of a sandbox's files asked for until now."""
+        ...
+
+    async def close_unanswered(self, *, thread_id: str, since: int, until: int) -> None:
+        """Give up on the restores without an end that were asked for up to ``until``.
+
+        Their host refuses them from now on, so a repeat is refused too. It did none of those asked
+        for after ``since``, which are listed no longer. What came of an earlier one stays
+        unknown.
+        """
         ...
 
     async def drop(self, *, restore_id: str) -> None:

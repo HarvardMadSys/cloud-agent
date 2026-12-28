@@ -23,11 +23,23 @@ _ANSWER = {"point": "0123456789abcdef", "reason": None}
 def run(monkeypatch: pytest.MonkeyPatch):
     """Run one follow-up turn whose sandbox manager answers the request with ``answer``."""
 
-    def turn(answer: Any, *, points: int = 20, heart: Any = None, **case: Any) -> SimpleNamespace:
+    def turn(
+        answer: Any,
+        *,
+        points: int = 20,
+        heart: Any = None,
+        reserved: dict[str, Any] | None = None,
+        **case: Any,
+    ) -> SimpleNamespace:
         monkeypatch.setenv("AGENT_RESTORE_POINTS_PER_SANDBOX", str(points))
 
-        def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
+        def configure(control: Any, supervisor: Any, _finish: Any) -> None:
             supervisor.restore_point.side_effect = answer
+            reserve = control.reserve_chat_sandbox.side_effect
+            control.reserve_chat_sandbox.side_effect = lambda seed: {
+                **reserve(seed),
+                **(reserved or {}),
+            }
 
         result, control, supervisor, _finish = _run_shared_boundary_case(
             monkeypatch, 0, _DONE, "claude-code", configure=configure, heart=heart, **case
@@ -48,6 +60,8 @@ def test_the_point_is_recorded_with_the_prompts_admission(run) -> None:
         token="lease",
         changed=False,
         most_points=20,
+        asked_until=0,
+        unanswered=False,
     )
     assert _admitted_with(turn) == RestorePoint("0123456789abcdef", None)
 
@@ -55,6 +69,15 @@ def test_the_point_is_recorded_with_the_prompts_admission(run) -> None:
 def test_the_last_restore_goes_with_it(run) -> None:
     restore = {"id": "r1", "before": "fedcba9876543210"}
     assert _admitted_with(run([{**_ANSWER, "restores": [restore]}])).restores == [restore]
+
+
+def test_the_host_learns_which_restores_came_before_the_run(run) -> None:
+    heard = {"since": 1, "until": 7}
+    reserved = {"restores_asked_until": 7, "restores_unanswered": True}
+    turn = run([{**_ANSWER, "heard": heard}], reserved=reserved)
+    asked = turn.supervisor.restore_point.call_args.kwargs
+    assert (asked["asked_until"], asked["unanswered"]) == (7, True)
+    assert _admitted_with(turn).heard == heard
 
 
 def test_the_control_plane_gets_what_it_knows_by_these_names(
@@ -67,11 +90,14 @@ def test_the_control_plane_gets_what_it_knows_by_these_names(
         sandbox_generation=1,
         activation_generation=1,
         residency_generation=1,
-        restore_point=RestorePoint(None, "other_run", [{"id": "r1", "before": None}]),
+        restore_point=RestorePoint(
+            None, "other_run", [{"id": "r1", "before": None}], {"since": 1, "until": 7}
+        ),
     )
     admission = WorkerSandboxAdmissionRequest.model_validate(sent[0])
     assert admission.files_point_reason == "other_run"
     assert [restore.id for restore in admission.files_restores] == ["r1"]
+    assert admission.files_restores_heard.model_dump() == {"since": 1, "until": 7}
 
 
 def test_nothing_is_asked_where_an_admin_has_points_off(run) -> None:

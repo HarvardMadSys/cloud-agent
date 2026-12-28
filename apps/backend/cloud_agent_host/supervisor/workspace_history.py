@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
+from cloud_agent_host.supervisor.group_history import ToldRestores
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.shared_session_state import FORK_TOKEN
@@ -83,13 +84,49 @@ class WorkspaceHistory:
     # --- captures ---
 
     def point_for_run(
-        self, thread_id: str, token: str, *, changed: bool, most_points: int
+        self,
+        thread_id: str,
+        token: str,
+        *,
+        changed: bool,
+        most_points: int,
+        asked_until: int = 0,
+        unanswered: bool = False,
     ) -> dict[str, Any]:
         """The restore point the leased member's next prompt starts from, or why there is none.
 
-        ``restores`` are those of the files whose end the control plane may not know.
+        With ``unanswered``, for a restore the control plane still waits for, the program is asked
+        in any case, and refuses every restore asked for up to ``asked_until`` from then on. The
+        answer then has the last ``restores`` and the time that they cover, ``heard``
+        (:class:`.workspace_history.ended.Heard`), as the program last said them. Whether the
+        control plane had them before is for it to know.
         ``changed`` says that the run itself wrote to the workspace while it prepared.
         """
+        point = self._point_for_run(
+            thread_id,
+            token,
+            changed=changed,
+            most_points=most_points,
+            asked_until=asked_until,
+            anew=unanswered,
+        )
+        if not unanswered:
+            return point
+        with self._state.lock:
+            group, _member = self._state.leased_member(thread_id, token)
+            told = group.history.restores(group.inspection.container_id)
+            return {**point, "restores": told.restores, "heard": told.heard}
+
+    def _point_for_run(
+        self,
+        thread_id: str,
+        token: str,
+        *,
+        changed: bool,
+        most_points: int,
+        asked_until: int,
+        anew: bool,
+    ) -> dict[str, Any]:
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             history = group.history
@@ -108,12 +145,12 @@ class WorkspaceHistory:
             container_id = group.inspection.container_id
             point = history.current(container_id)
             # What another run writes while it prepares is known only once it asks or ends.
-            if point is not None and not _prepares_beside(group, member):
+            if point is not None and not anew and not _prepares_beside(group, member):
                 return self._answer_locked(group, member, point=point)
             if time.monotonic() < history.retry_at:
                 return self._answer_locked(group, member, reason=STOPPED)
             history.running = True
-        reason = self._capture(group, container_id, most_points)
+        reason = self._capture(group, container_id, most_points, asked_until)
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             # A terminal or a service may have written meanwhile: the point is still the best there
@@ -131,14 +168,15 @@ class WorkspaceHistory:
         """Let the member's run begin: from here on it may change the workspace."""
         member.history_lease = member.lease_token
         group.history.use()
-        return {"point": point, "reason": reason, "restores": group.history.bring(member)}
+        return {"point": point, "reason": reason}
 
-    def _capture(self, group: _Group, container_id: str, most_points: int) -> str | None:
+    def _capture(
+        self, group: _Group, container_id: str, most_points: int, asked_until: int = 0
+    ) -> str | None:
         """Make a point, with ``running`` set by the caller; why there is none."""
         history = group.history
         with self._state.lock:
             uses, generation = history.uses, group.life.generation
-            confirmed = sorted(history.confirmed)
         began = time.monotonic()
         reason: str | None = None
         answer: dict[str, Any] = {}
@@ -152,7 +190,7 @@ class WorkspaceHistory:
                 most_bytes=most_bytes(group.spec.disk_limit_mib),
                 most_points=most_points,
                 copied_at=history.copied_at,
-                confirmed=confirmed,
+                asked_until=asked_until,
             )
         except HistoryError as exc:
             reason = exc.code
@@ -173,7 +211,10 @@ class WorkspaceHistory:
                 history.running = False
                 if answer:
                     history.saved(answer["point"], uses, container_id)
-                    history.ended(answer["ended_restores"], confirmed)
+                    history.told = (
+                        container_id,
+                        ToldRestores(answer["ended_restores"], answer["heard"]),
+                    )
                 elif group.life.generation == generation:
                     # A stop of the sandbox ends a capture, which says nothing about the next.
                     history.missed(time.monotonic())
@@ -274,13 +315,20 @@ class WorkspaceHistory:
                 self._state.condition.notify_all()
 
     def restore_point(
-        self, thread_id: str, point: str, *, request_id: str, start_seq: int | None = None
+        self,
+        thread_id: str,
+        point: str,
+        *,
+        request_id: str,
+        asked_at: int,
+        start_seq: int | None = None,
     ) -> dict[str, Any]:
         """Make the workspace equal to ``point``, with every writer held off meanwhile.
 
         A repeated ``request_id`` answers with what the first one did. Raises ``not_started``
         when the sandbox failed before anything was done to its files. ``ended_restores``
-        are those before this one whose end the control plane may not know.
+        are the last ones before this one, and ``heard`` the time that they cover. Refused as
+        ``outdated`` once a run or a restore asked for after ``asked_at`` came first.
         """
         with self._state.lock:
             group, _member = self._state.member(thread_id)
@@ -299,6 +347,7 @@ class WorkspaceHistory:
                     expected_container_id=container_id,
                     point=point,
                     id=request_id,
+                    asked_at=asked_at,
                     copied_at=group.history.copied_at,
                 )
             except SandboxError as exc:
@@ -309,8 +358,10 @@ class WorkspaceHistory:
                     group.history.use()
                     if answer:
                         group.history.last_restore = (request_id, answer)
-                        group.history.ended(
-                            [*answer["ended_restores"], _own(request_id, answer)], []
+                        restores = [*answer["ended_restores"], _own(request_id, answer)]
+                        group.history.told = (
+                            container_id,
+                            ToldRestores(restores, answer["heard"]),
                         )
                     if answer.get("now") is not None and not answer.get("repeated"):
                         group.history.saved(answer["now"], group.history.uses, container_id)

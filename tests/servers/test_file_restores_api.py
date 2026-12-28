@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -17,14 +18,20 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.start_fences import fenced
 
-from cloud_agent.ports.file_restores import BegunRestore
+from cloud_agent.ports.file_restores import NOT_DONE, UNKNOWN, BegunRestore, asked_at
 from cloud_agent.sandbox_manager import sandbox_manager_routing
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
+from cloud_agent_host.manager_api.models import RestoreRequest
 
 pytestmark = pytest.mark.asyncio
 
 POINT, BEFORE = "0123456789abcdef", "fedcba9876543210"
 _REQUEST = "request-0123456789"
+#: Later than any request of a test, in microseconds.
+_LATER = 1 << 62
 _CHANGES = {
     "returns": {"count": 0, "paths": []},
     "changes": {"count": 1, "paths": ["a.py"]},
@@ -71,12 +78,20 @@ class _Restores:
             self.told.append(restore_id)
         return self.rows[restore_id]
 
+    async def close_unanswered(self, *, thread_id: str, since: int, until: int) -> None:
+        assert thread_id
+        for row in self.rows.values():
+            if row["finished_at"] is None and asked_at(row) <= until:  # type: ignore[arg-type]
+                error = NOT_DONE if asked_at(row) > since else UNKNOWN  # type: ignore[arg-type]
+                row |= {"result": {"error": error}, "finished_at": datetime.now(UTC)}
+
     async def get(self, *, restore_id: str, sandbox_id: str) -> Any:
         row = self.rows.get(restore_id)
         return row if row and row["sandbox_id"] == sandbox_id else None
 
     async def newest(self, *, sandbox_id: str, limit: int) -> list[Any]:
         rows = [row for row in self.rows.values() if row["sandbox_id"] == sandbox_id]
+        rows = [row for row in rows if (row["result"] or {}).get("error") != NOT_DONE]
         return list(reversed(rows))[:limit]
 
 
@@ -103,8 +118,9 @@ class _Host:
         return self._answered("compare", workspace_id, point)
 
     async def restore_files(
-        self, workspace_id: str, point: str, *, request_id: str
+        self, workspace_id: str, point: str, *, request_id: str, asked_at: int
     ) -> dict[str, Any]:
+        assert asked_at > 0
         return self._answered("restore", workspace_id, point, request_id)
 
 
@@ -260,6 +276,40 @@ async def test_a_later_restore_brings_the_end_of_an_unanswered_one(page: _Page) 
     assert page.restores.told == [_REQUEST, later["id"]]
 
 
+@pytest.mark.parametrize("known", [True, False])
+async def test_a_later_restore_closes_an_unanswered_one_that_its_host_never_did(
+    page: _Page, known: bool
+) -> None:
+    page.host.answer = SandboxManagerError(503, "no answer", answered=False)
+    await page.restore()
+    asked = asked_at(page.restores.rows[_REQUEST])  # type: ignore[arg-type]
+    heard = {"since": asked - known, "until": asked}
+    page.host.answer = {**_DONE, "ended_restores": [], "heard": heard}
+    assert (await page.restore("request-9876543210")).status_code == 200
+    later, *earlier = await page.listed()
+    assert (later["complete"], later["unknown"]) == (True, False)
+    # Of one from before the time that its host knows, the page says that nobody can tell.
+    assert [(row["id"], row["unknown"]) for row in earlier] == [(_REQUEST, True)][known:]
+    assert _type(await page.restore()) == "restore_outdated"
+
+
+async def test_the_host_is_told_when_a_restore_was_first_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = SandboxManagerClient("http://sandbox-manager", "secret")
+    request = AsyncMock(return_value=_DONE)
+    monkeypatch.setattr(client, "_request", request)
+    await client.restore_files("athr_1", POINT, request_id=_REQUEST, asked_at=5)
+    body = RestoreRequest.model_validate(request.call_args.kwargs["json"])
+    assert (body.request_id, body.asked_at) == (_REQUEST, 5)
+
+
+async def test_a_request_that_its_host_finds_too_late_is_refused(page: _Page) -> None:
+    page.host.answer = {"error": "outdated", "path": None, "before": None}
+    assert _type(await page.restore()) == "restore_outdated"
+    assert page.restores.rows == {}
+
+
 async def test_the_next_run_brings_the_end_of_an_unanswered_restore(page: _Page) -> None:
     page.host.answer = SandboxManagerError(503, "no answer", answered=False)
     await page.restore()
@@ -275,6 +325,7 @@ async def test_the_next_run_brings_the_end_of_an_unanswered_restore(page: _Page)
             "residency_generation": 1,
             "files_point": POINT,
             "files_restores": [{"id": _REQUEST, "before": BEFORE, **_CHANGES}],
+            "files_restores_heard": {"since": 1, "until": _LATER},
         },
         headers={"Authorization": f"Bearer {claimed.json()['worker_token']}"},
     )
