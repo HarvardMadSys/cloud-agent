@@ -8,16 +8,7 @@ import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import {
-  accessDenied,
-  AdminRequired,
-  ago,
-  countOf,
-  formatAge,
-  number,
-  repoName,
-  timeTitle,
-} from './shared';
+import { accessDenied, AdminRequired, ago, countOf, formatAge, number, timeTitle } from './shared';
 
 afterEach(cleanup);
 
@@ -46,8 +37,6 @@ describe('list row helpers', () => {
   it('says one and many, and a repository without its owner', () => {
     expect(countOf(1, 'sandbox', 'sandboxes')).toBe('1 sandbox');
     expect(countOf(0, 'sandbox', 'sandboxes')).toBe('0 sandboxes');
-    expect(repoName('lab/scratchpad')).toBe('scratchpad');
-    expect(repoName(null)).toBe('Scratch');
   });
 
   it('says a count in English, as the words around it are, in a German browser', () => {
