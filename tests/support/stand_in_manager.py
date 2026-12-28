@@ -1,0 +1,42 @@
+"""A sandbox manager's credential check on a real port, for what a control plane is answered."""
+
+from __future__ import annotations
+
+import contextlib
+import threading
+import time
+from typing import TYPE_CHECKING, Any
+
+import uvicorn
+from fastapi import Depends, FastAPI
+
+from cloud_agent_host.manager_api.context import authenticator
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@contextlib.contextmanager
+def stand_in_manager(credential: str) -> Iterator[str]:
+    """The address of a manager that checks ``credential`` as the product's does, and does no more."""
+    app = FastAPI(dependencies=[Depends(authenticator(credential))])
+
+    @app.api_route("/{path:path}", methods=["GET", "POST", "DELETE"])
+    async def anything(path: str) -> dict[str, Any]:
+        return {"ok": True}
+
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None, lifespan="off")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "the stand-in manager did not start"
+        time.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)

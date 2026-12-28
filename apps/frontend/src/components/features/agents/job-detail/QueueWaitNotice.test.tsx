@@ -38,6 +38,7 @@ it('stays a plain waiting line while turns start', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: false,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -53,6 +54,7 @@ it('names an unconfigured deployment and where an administrator fixes it', async
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'execution_unconfigured',
     at_running_turn_cap: false,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -69,6 +71,7 @@ it('says no server can run the turn', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'queued_without_host',
     at_running_turn_cap: false,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -77,10 +80,24 @@ it('says no server can run the turn', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('No server that can run this turn');
 });
 
+it('says the server of the chat is being updated, before any other reason', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: 'queue_not_starting',
+    at_running_turn_cap: false,
+    waits_for_server_update: true,
+    waits_for_disk_space: false,
+    waits_for_sandbox_storage: false,
+    sandbox_restore_failed: false,
+  });
+  renderNotice(true);
+  expect(await screen.findByRole('status')).toHaveTextContent('Its server is being updated.');
+});
+
 it('says the server has no room for the files of the chat, before the owner limit', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: true,
+    waits_for_server_update: false,
     waits_for_disk_space: true,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -95,6 +112,7 @@ it('keeps the reason of a turn that a server took and handed back, and not for a
   vi.mocked(getQueueStatus).mockResolvedValueOnce({
     stalled: null,
     at_running_turn_cap: false,
+    waits_for_server_update: false,
     waits_for_disk_space: true,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -119,6 +137,7 @@ it('says that the sandbox could not be restored, and that it is tried again', as
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: true,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: true,
@@ -133,6 +152,7 @@ it('says that no server has storage for a new sandbox', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: false,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: true,
     sandbox_restore_failed: true,
@@ -149,6 +169,7 @@ it('says in Chinese that the server has no room', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: false,
+    waits_for_server_update: false,
     waits_for_disk_space: true,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -161,6 +182,7 @@ it('says an owner at their limit waits for another of their tasks, as plain info
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: null,
     at_running_turn_cap: true,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -177,6 +199,7 @@ it('names a stall of the service before the owner limit', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'queued_without_host',
     at_running_turn_cap: true,
+    waits_for_server_update: false,
     waits_for_disk_space: false,
     waits_for_sandbox_storage: false,
     sandbox_restore_failed: false,
@@ -200,6 +223,7 @@ it('asks again while waiting and keeps its answer when a read fails', async () =
     .mockResolvedValueOnce({
       stalled: 'queue_not_starting',
       at_running_turn_cap: false,
+      waits_for_server_update: false,
       waits_for_disk_space: false,
       waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
@@ -208,6 +232,7 @@ it('asks again while waiting and keeps its answer when a read fails', async () =
     .mockResolvedValueOnce({
       stalled: null,
       at_running_turn_cap: false,
+      waits_for_server_update: false,
       waits_for_disk_space: false,
       waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,
@@ -233,6 +258,7 @@ it('asks nothing while the page is hidden, and at once when it shows again', asy
     vi.mocked(getQueueStatus).mockResolvedValue({
       stalled: null,
       at_running_turn_cap: false,
+      waits_for_server_update: false,
       waits_for_disk_space: false,
       waits_for_sandbox_storage: false,
       sandbox_restore_failed: false,

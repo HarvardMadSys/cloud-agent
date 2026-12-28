@@ -23,8 +23,18 @@ export type AgentJobSymlinkApi = AgentWorkspaceApi & { kind: 'symlink' };
 
 export type AgentJobFilesApi = AgentJobDirectoryApi | AgentJobFileApi | AgentJobSymlinkApi;
 
-export async function getAgentJobFiles(jobId: string, path = ''): Promise<AgentJobFilesApi> {
-  return requestJson(withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, { path }));
+/** `editing` opens a file up to the size that a save accepts, not only a preview's. */
+export async function getAgentJobFiles(
+  jobId: string,
+  path = '',
+  editing = false,
+): Promise<AgentJobFilesApi> {
+  return requestJson(
+    withQuery(`/v1/agent/jobs/${encodeURIComponent(jobId)}/files`, {
+      path,
+      editing: editing || undefined,
+    }),
+  );
 }
 
 /** Replaces one UTF-8 text file, or makes it in a folder that exists. */

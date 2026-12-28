@@ -85,6 +85,9 @@ class ClaimedJob:
     context_injections: tuple[dict[str, Any], ...] = ()
     #: Whether settlement gives the control plane the notes the chat's CLI keeps.
     native_memory_import: bool = False
+    #: How often this turn went back because its sandbox manager was away, and how long ago first.
+    unserved_attempts: int = 0
+    unserved_s: float = 0.0
     #: Whether the control plane shows the owner a turn that waits for their sign-in.
     waits_for_sign_in: bool = False
 
@@ -142,6 +145,8 @@ class ClaimedJob:
             context_injections=tuple(body["context_injections"]),
             native_memory_import=body["native_memory_import"],
             # Absent from a control plane of an earlier release.
+            unserved_attempts=body.get("unserved_attempts") or 0,
+            unserved_s=body.get("unserved_seconds") or 0.0,
             waits_for_sign_in=body.get("waits_for_sign_in") is True,
         )
 

@@ -803,11 +803,18 @@ its own folder. A new message, a claim and a goal need all of them. When GitHub
 refuses one, or cannot answer for it, only that repository's folder closes:
 opening it or a file in it answers the reason, and the **Changes** view lists it
 as not shown. The sandbox host decides where a path leads, so a link into the
-closed folder is refused too. Terminals, the workspace download and restoring
-files reach every file, so they need every repository. A repository that passed
+closed folder is refused too, and a renamed folder stays closed. Terminals, the
+workspace download and restoring files reach every file, so they need every repository. A repository that passed
 the check is not checked again for 15 seconds. Only a host that advertises
-`closed-repositories-v1` can close one folder. Until a host is upgraded, a
+`closed-repositories-v2` can close one folder. Until a host is upgraded, a
 refused repository closes the whole workspace of a chat there.
+
+**Open terminals.** An open terminal is checked again about once a minute. Once
+GitHub refuses a repository of the chat, also when the chat has only one, input
+is refused, the stream ends and the chat's terminals are closed. While GitHub
+does not answer, an open terminal goes on for 15 minutes after the last check
+that passed, also when the page connects to it again. When the owner has to reconnect GitHub, input is refused but the
+terminals are kept until their usual time limits.
 
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
@@ -1699,17 +1706,25 @@ Chrome DevTools presets drive that browser.
   installs another package, reads options from a file or runs a command is
   refused. An import pins a bare name, or a tag such as `latest`, to the release
   the public registry names at that moment (`cloud_agent/mcp/package_pins.py`); a
-  range or an unknown package is refused.
+  range or an unknown package is refused. A pasted server that cannot run is named
+  with the reason, and the others of the same configuration can be added. One that
+  the account already has, with the same name and target, is left out and keeps its
+  stored key.
 - **Credentials.** Keys pasted with it are sealed at rest and named
   `secret://NAME`, and `${NAME}` is filled from the chat's environment. The host
   hands both only to the slot's runner, in
   `/run/agent-mcp-slots/<slot>/secrets.json`, which only that runner's user can
   read. Every process of the sandbox can read a server's arguments, so a sealed
   key is refused in one, and a Secret of the chat's environment belongs in an
-  environment value too. A sealed key shorter than 8 characters is refused,
-  because the runner masks only longer keys. An edit keeps the stored keys only
-  while the command and arguments stay the same apart from the package release;
-  any other change must send the keys again.
+  environment value too. Only a `--header` of `mcp-remote` may name a sealed key: that
+  server fills it from its own environment. Where an argument of a pasted server
+  names a readable value of its own environment, the import writes the value there.
+  It also seals a value that carries a credential, such as a `Bearer` token or an
+  address with a password, whatever its name is. A sealed key shorter than 8
+  characters is refused, because the runner masks only longer keys. An import keeps a
+  short setting such as `MAX_TOKENS` readable instead, and says so. An edit keeps the
+  stored keys only while the command and arguments stay the same apart from the
+  package release; any other change must send the keys again.
 - **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root and puts its own `cloud-agent-mcp` into a container whose
   image has another version. It starts that program as the MCP gateway,
@@ -5028,10 +5043,10 @@ it, and Meta's written permission comes first.
    own, by SHA-256, and the host replaces only one of those, or a sign-in made
    before the owner's last one, so a claim made before the chat signed in or
    refreshed never puts an older login back. While a sign-in is open in the
-   chat's **Terminal** tab the agent keeps its process, because a new one would
-   end the sign-in, and the end of a turn leaves the sign-in open. A shell in the
-   tab runs as another user, and a new process of the agent leaves it and its
-   commands running.
+   chat's **Terminal** tab the agent keeps its process, since the new login would
+   need another one. The end of a turn and a new process of the agent leave the
+   sign-in open. A shell in the tab runs as another user, and both leave it and
+   its commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -5060,8 +5075,8 @@ that one file.
 that runs as the chat's member during a turn (the agent's own commands, or code
 and instructions it meets) can read it and send it out, as with an owner's own
 key ([accepted owner key exposure](#mcp-prerequisite-and-accepted-owner-key-exposure)).
-A sign-in terminal and a turn of the same chat share the member: a new CLI
-start ends a sign-in still in progress.
+A sign-in terminal and a turn of the same chat share the member, so what runs
+during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory

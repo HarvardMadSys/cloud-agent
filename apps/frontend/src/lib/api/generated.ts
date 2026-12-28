@@ -66,6 +66,8 @@ export interface ApiSchemas {
     environment_actions: number;
     /** Environment tests and prebuilds queued or running. */
     environment_runs: number;
+    /** Servers erasure asks to delete any containers moved sandboxes left there. */
+    hosts_to_clear: string[];
     /** What removed servers may still hold, which erasure does not wait for. */
     left_on_removed_hosts: ApiSchemas['LeftOnRemovedHost'][];
     /** Running sandboxes whose every chat is its own. */
@@ -3023,6 +3025,24 @@ export interface ApiSchemas {
   EnableConnectionRequest: {
     enabled: boolean;
   };
+  /** A restore as the host that did it reports it. */
+  EndedFileRestore: {
+    /** The state it replaced, while that is saved. */
+    before?: string | null;
+    /** Files that go back to their earlier contents. */
+    changes?: ApiSchemas['ChangedFiles'];
+    /** Why it stopped half way. */
+    error?: string | null;
+    /** Files that were made since, and are deleted. */
+    goes?: ApiSchemas['ChangedFiles'];
+    id: string;
+    /** Files that stay as they are, because they could not be saved or replaced. */
+    left_alone?: ApiSchemas['ChangedFiles'];
+    /** Files that were deleted since, and come back. */
+    returns?: ApiSchemas['ChangedFiles'];
+    /** Files that something kept writing to. */
+    unequal?: string[];
+  };
   /** A stable named command executed through the owner terminal surface. */
   EnvironmentAction: {
     command: string;
@@ -3736,6 +3756,7 @@ export interface ApiSchemas {
     locations?: Record<string, string>;
     save?: boolean;
     server_secrets?: Record<string, Record<string, string>>;
+    servers?: string[] | null;
     text: string;
   };
   /** A value a pasted server carries or expects, masked. */
@@ -4434,6 +4455,8 @@ export interface ApiSchemas {
     waits_for_disk_space: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
+    /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
+    waits_for_server_update: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {
@@ -6138,6 +6161,10 @@ export interface ApiSchemas {
     thread_sandbox?: ApiSchemas['WorkerThreadSandbox'] | null;
     turn_attachment_count?: number;
     turn_no?: number;
+    /** Earlier attempts handed back because their sandbox manager was away. */
+    unserved_attempts?: number;
+    /** How long ago the first of them was. */
+    unserved_seconds?: number;
     waits_for_sign_in?: boolean;
     worker_token: string;
   };
@@ -6252,6 +6279,8 @@ export interface ApiSchemas {
   WorkerReleaseRequest: {
     /** Why the turn never started. An admitted turn's release is refused. */
     reason: string;
+    /** How long no host claims the turn again; null leaves it to the control plane. */
+    retry_after_seconds?: number | null;
   };
   /**
    * One closed attempt's resource and timing telemetry, reported by the runner.
@@ -6284,6 +6313,7 @@ export interface ApiSchemas {
     activation_generation: number;
     files_point?: string | null;
     files_point_reason?: string | null;
+    files_restores?: ApiSchemas['EndedFileRestore'][];
     residency_generation: number;
     sandbox_generation: number;
   };

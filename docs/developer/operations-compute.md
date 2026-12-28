@@ -352,6 +352,11 @@ after it, `compute_operation_failing` alerts once with what it waits for: the
 Host takes no new chats meanwhile. The update goes on, and finishes by itself
 when the Host is back.
 
+A paused Host (`draining`) that still sends heartbeats is updated too and stays
+paused. An update waits while its Host is being removed or its server is moved. When the node has no disk space left, the
+update waits with the reason `host_disk_full`, `compute_operation_failing` alerts
+once, and the same deployment is tried again every 10 minutes until there is room.
+
 A rollout waits while a Host carries a deployment drain fence. If the fence
 stays 30 minutes on a Host off the control plane's commit,
 `compute_host_release_blocked` alerts once per release. Release the fence from
@@ -1193,7 +1198,7 @@ Before the takeover, a failure restores the source. If the connection was lost w
 source stopped, its restart waits until the grace period that is running there ends,
 and the rest of that stop is dropped. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source
-restart that loses SSH or times out is retried for ten minutes; one that still
+restart that loses SSH or times out is retried for 25 minutes; one that still
 fails, or any unexpected error after the source began stopping, blocks with the
 urgent `compute_rotation_failed` alert and keeps claims paused. An unexpected
 error before the stop blocks and resumes claims. Cancellation works until the

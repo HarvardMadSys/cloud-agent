@@ -34,6 +34,7 @@ _NOTHING = {
     "unsettled_environment_runs": 0,
     "retained_archives": 0,
     "retained_snapshots": 0,
+    "hosts_to_clear": [],
     "left_on_removed_hosts": [],
     "team_environments": 0,
     "termination_open": False,

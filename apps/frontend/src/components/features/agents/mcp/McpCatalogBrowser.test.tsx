@@ -79,7 +79,7 @@ it('uses fetched publisher metadata and reviews generated configuration before a
   await skipDebounce(400);
   fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
   await waitFor(() => expect(saveMcpImport).toHaveBeenCalledWith(config, { Docs: 'remote' }, {}));
-  expect(added).toHaveBeenCalledWith([{ id: 12, label: 'Docs' }]);
+  expect(added).toHaveBeenCalledWith([{ id: 12, label: 'Docs' }], []);
 });
 
 it('keeps endpoint selection and token configuration explicit', async () => {

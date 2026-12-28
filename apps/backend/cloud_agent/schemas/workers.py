@@ -18,6 +18,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportVersion,
     _HostVersionMenu,
 )
+from cloud_agent.schemas.file_restores import (
+    EndedFileRestore,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent_shared.host_settings import (
     DEFAULT_RESIDENT_SLOTS,
     DEFAULT_SANDBOX_CPU_LIMIT,
@@ -253,6 +256,10 @@ class WorkerClaimResponse(BaseModel):
     turn_no: int = 1
     attempt_id: int
     attempt_no: int
+    unserved_attempts: int = Field(
+        0, description="Earlier attempts handed back because their sandbox manager was away."
+    )
+    unserved_seconds: float = Field(0.0, description="How long ago the first of them was.")
     #: Null for a temporary workspace: an empty one, with no clone or credential.
     repo: str | None
     base_sha: str | None = None
@@ -387,6 +394,8 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     #: where an admin has restore points off.
     files_point: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
     files_point_reason: str | None = Field(None, pattern=r"^[a-z_]{1,64}$")
+    #: Restores of these files that ended, in case their own answers were lost. Oldest first.
+    files_restores: list[EndedFileRestore] = Field(default_factory=list, max_length=32)
 
 
 class WorkerSandboxSettleRequest(BaseModel):
@@ -447,6 +456,13 @@ class WorkerReleaseRequest(BaseModel):
         max_length=64,
         pattern=r"^[a-z][a-z0-9_]*$",
         description="Why the turn never started. An admitted turn's release is refused.",
+    )
+    retry_after_seconds: float | None = Field(
+        None,
+        ge=30,
+        le=600,
+        allow_inf_nan=False,
+        description="How long no host claims the turn again; null leaves it to the control plane.",
     )
 
 
