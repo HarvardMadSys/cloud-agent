@@ -193,6 +193,11 @@ def _translate_message(msg: dict[str, Any]) -> list[dict[str, Any]]:
     # Tool messages must directly follow the assistant's tool_calls, so they go
     # before any text of the same turn, such as a <system-reminder>.
     out = tool_results
+    thinking = "".join(
+        str(block.get("thinking") or "")
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "thinking"
+    )
     has_image = any(p.get("type") == "image_url" for p in text_parts)
     if text_parts or tool_calls:
         primary: dict[str, Any] = {"role": role}
@@ -203,6 +208,8 @@ def _translate_message(msg: dict[str, Any]) -> list[dict[str, Any]]:
             primary["content"] = joined if text_only_buffer else None
         if tool_calls:
             primary["tool_calls"] = tool_calls
+        if thinking:
+            primary["reasoning_content"] = thinking
         out.append(primary)
 
     return out

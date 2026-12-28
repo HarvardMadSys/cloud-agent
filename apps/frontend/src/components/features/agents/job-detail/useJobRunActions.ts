@@ -1,18 +1,18 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
+import { cancelAgentJob, restoreAgentJob } from '@/lib/api/agents';
 import { failure, say } from '@/lib/i18n/translate';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { useAction } from '@/lib/useAction';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { updateStoredComposerDraft } from '../composer/useComposerDraft';
 import { hasLostContext, isActiveJobState } from '../conversationJob';
 import type { ForkPhase } from '../fork/ForkActionButton';
 import { forkBlockedReason, messageForkBlocked } from '../fork/forkAvailability';
 import type { CopiedFiles, ForkKind } from '../fork/forkKinds';
 import { showForkProgress, showForkReady } from '../fork/forkToast';
+import { makeFork } from '../fork/makeFork';
 import { useGoToTask } from '../taskMove';
 import type { AgentJob } from '../types';
 import { sayIfTooLate } from '../conversation/stopTooLate';
@@ -116,14 +116,7 @@ export function useJobRunActions({
     onError(null);
     const progress = showForkProgress(kind, t);
     try {
-      const fork = await forkAgentJob(anchorJobId, {
-        workspace: kind === 'join' ? 'shared' : 'own',
-        rewind: kind === 'rewind',
-      });
-      // Edit & rewind's message waits in the new task's message box, as its saved draft.
-      if (draft !== undefined && userId) {
-        updateStoredComposerDraft(userId, fork.thread_id, () => draft);
-      }
+      const fork = await makeFork(kind, anchorJobId, userId, draft);
       // The sidebar lists the new task now, whether or not pushes flow.
       announceAgentSessionsChanged({ threadIds: [fork.thread_id] });
       const to = {
@@ -141,7 +134,12 @@ export function useJobRunActions({
     } catch (cause: unknown) {
       // A lost response can hide a fork the server made: have the task list read again.
       announceAgentSessionsChanged({ threadIds: [] });
-      const reason = say(t, failure(cause, 'conversationPage.forkFailed'));
+      // Its sentences load only here, where one may be needed.
+      const said = await import('../fork/forkRefused').then(
+        ({ forkFailure }) => forkFailure(cause),
+        () => failure(cause, 'conversationPage.forkFailed'),
+      );
+      const reason = say(t, said);
       // Left meanwhile: the page that would show the error is gone.
       if (forkGenerationRef.current !== generation) {
         toast.error(reason, { id: progress });

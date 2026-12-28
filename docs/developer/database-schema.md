@@ -208,7 +208,7 @@ passwords as Argon2id hashes.
 | `agent_local_browser_accounts` | One account signed in on one browser, through one session. | `baseline/accounts.py` |
 | `agent_local_login_events` | One sign-in attempt, successful or not, for the administrator's sign-in history; of those a rate limit refused, the first per address in 15 minutes. It keeps the identifier, address and user agent until an administrator purges it. | `baseline/accounts.py` |
 | `agent_local_auth_rate_limits` | One fixed-window abuse counter for a bucket and a hashed key. Ended windows are deleted as new ones open. | `baseline/accounts.py` |
-| `agent_local_access_terminations` | One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. | `baseline/accounts.py` |
+| `agent_local_access_terminations` | One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. `reported_at` (`0190_termination_reported.py`) is when the operator was last told that it stays open. | `baseline/accounts.py` |
 | `agent_local_setup` | First-run setup: the pending one-time setup code, or the time setup closed. | `baseline/accounts.py` |
 | `agent_local_signup_domains` | One email domain on the approval policy's allowlist, exact or with its subdomains. | `baseline/accounts.py` |
 | `agent_local_broadcasts` | One administrator mail to accounts: its audience, its body and its send state. | `baseline/accounts.py` |
@@ -540,7 +540,14 @@ sandbox group and host are ids the control plane resolved, not foreign keys.
    Build an index on a table the running version writes with
    `CREATE INDEX CONCURRENTLY` in an autocommit block, dropping the leftover of
    an interrupted try first and every index `IF EXISTS`, so running the
-   migration again finishes it.
+   migration again finishes it. Start a revision that alters, drops or
+   references an existing table, or changes its indexes or triggers without
+   `CONCURRENTLY`, with `SET LOCAL lock_timeout = '5s'`: while it waits for a lock,
+   every later write to that table waits behind it. The setting ends with its
+   transaction, so repeat it after an autocommit block. Inside such a block
+   `SET LOCAL` does nothing: run `SET lock_timeout = '5s'` before a statement there
+   that locks a table, and `RESET lock_timeout` after it, or the limit stays for the
+   revisions that follow.
 5. Name a new table's owner column `user_id`, so erasure finds its rows, or
    reference the owner's rows with a foreign key that is `NOT NULL`.
    `tests/integration/storage/test_account_erasure_store.py` fails on a table

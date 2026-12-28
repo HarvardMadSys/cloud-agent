@@ -31,6 +31,7 @@ from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.app import install_environment_errors
 
 
 @pytest.fixture(autouse=True)
@@ -86,6 +87,7 @@ def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
     app = FastAPI()
     app.include_router(agent_jobs_router.router)
     install_domain_errors(app)
+    install_environment_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
     # Every owner request and claim is admitted on the account's permissions.
     app.dependency_overrides[get_owner_directory] = _FakeOwners

@@ -42,6 +42,7 @@ import { messageQueueEn } from './messageQueue';
 import { forkBlockedEn } from './forkBlocked';
 import { restoreEn } from './restore';
 import { forkDialogEn } from './forkDialog';
+import { forkRefusedEn } from './forkRefused';
 import { restoreDialogEn } from './restoreDialog';
 import { goalEn } from './goal';
 
@@ -97,6 +98,7 @@ export const en = {
   ...forkBlockedEn,
   ...restoreEn,
   ...forkDialogEn,
+  ...forkRefusedEn,
   ...restoreDialogEn,
   ...goalEn,
 } as const;

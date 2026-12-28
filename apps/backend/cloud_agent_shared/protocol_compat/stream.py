@@ -15,6 +15,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import ANTHROPIC_MESSAGES, RESPONSES, refusals
+from .kept_answers import AnswerParts
 from .messages_chat import OpenAIToAnthropicStreamTranslator, openai_response_to_anthropic
 from .namespaces import restore_payload
 from .responses_chat import (
@@ -179,6 +180,7 @@ class ClientStream:
         self._max_tokens = request_body.get("max_tokens")
         self._closed = False
         self._tool_calls = _ToolCallIndexes()
+        self._parts = AnswerParts()
         self._responses = (
             ResponsesStreamTranslator(
                 response_id=new_response_id(),
@@ -197,6 +199,11 @@ class ClientStream:
     def succeeded(self) -> bool:
         """Whether choice 0 finished and nothing failed."""
         return self._finished and self._failure is None
+
+    @property
+    def answer(self) -> dict[str, Any]:
+        """The answer as its provider would have it back, with its reasoning."""
+        return self._parts.message()
 
     def fail(self, message: str = _INCOMPLETE) -> None:
         """Record that the stream broke off or could not be read; the answer will fail."""
@@ -231,6 +238,8 @@ class ClientStream:
 
     def _translate(self, payload: dict[str, Any]) -> list[str]:
         payload = self._tool_calls.renumber(payload)
+        for choice in payload.get("choices") or []:
+            self._parts.add(choice.get("delta") or {})
         if self._responses is not None:
             return self._restore(list(self._responses.feed(_data_frame(payload))))
         if self._messages is None:

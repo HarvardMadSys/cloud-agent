@@ -49,6 +49,18 @@ _REPLACEMENT_KEPT = (
 )
 
 
+#: The replacement of move ``$1`` that may hold files of its Host, unless its release is queued.
+_COPIED_REPLACEMENT_SQL = """
+    SELECT a.id FROM agent_compute_operations o
+    JOIN agent_compute_allocations a ON a.id=o.allocation_id
+    WHERE o.kind='acquire' AND o.parameters->>'rotation_operation_id'=$1
+      AND o.result->>'copy_started'='true' AND a.release_committed_at IS NULL
+      AND a.observed_state NOT IN ('terminated','absent')
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_compute_operations d WHERE d.request_id='discard:' || a.id)
+    LIMIT 1"""
+
+
 async def _lock_operation(conn: Any, operation_id: str) -> Any:
     """Lock one operation against its removal, its claim and its worker."""
     await lock_compute_entry(conn, exclusive=True)
@@ -371,8 +383,33 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             return True
 
     @override
+    async def copied_replacement(self, operation_id: str) -> str | None:
+        async with self._pool.acquire() as conn:
+            return await conn.fetchval(_COPIED_REPLACEMENT_SQL, operation_id)
+
+    @override
+    async def record_last_copy(self, operation_id: str, *, candidate_id: str, reason: str) -> bool:
+        async with self._pool.acquire() as conn:
+            updated = await conn.execute(
+                """UPDATE agent_compute_operations
+                SET result=result || jsonb_build_object(
+                        'last_copy',jsonb_build_object('candidate',$2::text,'reason',$3::text),
+                        'last_copy_asked',TRUE),
+                    updated_at=NOW()
+                WHERE id=$1 AND kind='rotate' AND state IN ('pending','waiting','blocked')""",
+                operation_id,
+                candidate_id,
+                reason,
+            )
+        return updated == "UPDATE 1"
+
+    @override
     async def cancel_operation(
-        self, operation_id: str, *, acknowledged_reason: str | None = None
+        self,
+        operation_id: str,
+        *,
+        acknowledged_reason: str | None = None,
+        source_shows_files: bool | None = None,
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             row, allocation = await self._lock_for_cancellation(conn, operation_id)
@@ -385,7 +422,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if row["kind"] == "acquire":
                 return await self._cancel_acquisition(conn, row, candidate)
             if row["kind"] == "rotate":
-                return await self._cancel_rotation(conn, row, allocation, acknowledged_reason)
+                return await self._cancel_rotation(
+                    conn, row, allocation, acknowledged_reason, source_shows_files
+                )
             return await self._cancel_retirement(conn, row)
 
     async def _lock_for_cancellation(self, conn: Any, operation_id: str) -> tuple[Any, Any]:
@@ -563,6 +602,30 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if reason is not None and acknowledged != reason:
             raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
 
+    @staticmethod
+    async def _require_no_copy(conn: Any, row: Any) -> None:
+        """Refuse to delete a copy whose originals the old server did not show.
+
+        Read here, and not from the reason the caller has recorded: a worker may have run since.
+        """
+        if await conn.fetchval(_COPIED_REPLACEMENT_SQL, row["id"]):
+            raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
+
+    @staticmethod
+    async def _require_asked_source(conn: Any, row: Any) -> None:
+        """Refuse to delete a removed Host's copy before the old server was asked for its files."""
+        if (
+            last_copy_reason(load_json(row["result"]) or {}) is None
+            and await conn.fetchval(
+                """SELECT 1 FROM agent_runner_hosts h
+                JOIN agent_compute_nodes n ON n.id=h.compute_node_id
+                WHERE n.allocation_id=$1 AND h.credential_hash IS NULL""",
+                row["allocation_id"],
+            )
+            and await conn.fetchval(_COPIED_REPLACEMENT_SQL, row["id"])
+        ):
+            raise StorageConflict(ConflictCode.ROTATION_HOST_REMOVED)
+
     async def _keep_replacement(self, conn: Any, allocation_id: str) -> bool:
         """Make a move's replacement an ordinary server; False when there is none to keep.
 
@@ -588,11 +651,20 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         return True
 
     async def _cancel_rotation(
-        self, conn: Any, row: Any, source: Any, acknowledged: str | None
+        self,
+        conn: Any,
+        row: Any,
+        source: Any,
+        acknowledged: str | None,
+        source_shows_files: bool | None,
     ) -> dict[str, Any]:
         outlived = rotation_outlived_source(dict(row), dict(source))
         if not outlived:
             self._require_cancellable_rotation(row, source, acknowledged)
+            if source_shows_files is None:
+                await self._require_asked_source(conn, row)
+            elif not source_shows_files and acknowledged is None:
+                await self._require_no_copy(conn, row)
         # Read from the servers themselves: a replacement exists before the move records it.
         candidates = [
             candidate["id"]

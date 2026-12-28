@@ -10,6 +10,8 @@ Two real nodes run them in ``tests/external/test_host_move_out_two_nodes.py``.
 
 from __future__ import annotations
 
+from cloud_agent.providers.compute.keep_scripts import KEPT
+
 _TRANSFER_KEY = (
     "umask 077; d=/var/lib/cloud-agent-transfer; mkdir -p $d; "
     "[ -f $d/key ] || ssh-keygen -q -t ed25519 -N '' -C ca-transfer -f $d/key; cat $d/key.pub"
@@ -116,20 +118,90 @@ _REVOKE_TRANSFER_TARGET = (
     'mv "$f.ca" "$f"; chmod 600 "$f"'
 )
 
+# What the final copy takes of the Host's archives, below /var/lib. Reads ``params['host']``.
+# The control plane may still ask about an archive that was sent, up to the answer that its
+# container is gone. One that was not sent is packed again on the target. Once its removal is
+# authorized only the receipts are read, so the archive itself is left behind.
+# When not everything fits, ``params['room']`` says how many bytes may go beside the files that
+# last. The first archives go before the deletions' archives, which the target packs again from
+# the containers: it needs only their receipts.
+_MOVED_ARCHIVES = r"""
+def used(path):
+    try:
+        return path.lstat().st_blocks * 512
+    except FileNotFoundError:
+        return 0
+
+def over_the_room(host, room):
+    top, sent, left = moved_archives(host)
+    first = [(sum(used(path) for path in entry.rglob('*')), entry) for entry in Path('/var/lib', top, 'initial-uploads').glob('*/*') if not entry.name.startswith('.')]
+    packed = [(sum(used(path / name) for name in ('archive.head', 'container-rootfs.tar')), path) for path in sent if path / 'archive.head' not in left]
+    behind = []
+    for kind in (first, packed):
+        for size, entry in sorted(kind):
+            if size > room:
+                behind.append((size, entry))
+            else:
+                room -= size
+    return [item for item in behind if item in first], [item for item in behind if item in packed]
+
+def moved_archives(host):
+    top = 'cloud-agent/' + host + '/sandbox-archives'
+    sent = sorted(path.parent for path in Path('/var/lib', top).glob('*/upload.json'))
+    left = [path / name for path in sent if (path / 'commit.json').exists() for name in ('archive.head', 'container-rootfs.tar')]
+    return top, sent, left
+"""
+
+# Runs as root on both servers: what the final copy will write below cloud-agent, and what is
+# free there. That directory is on the system disk, also where the data disk holds the chats.
+# An archive leaves the server once it is stored, and takes no room then. What stays is lasting.
+_ARCHIVE_ROOM = (
+    r"""
+import json, os, sys
+from pathlib import Path
+params = json.loads(sys.argv[1])
+"""
+    + _MOVED_ARCHIVES
+    + r"""
+top, sent, left = moved_archives(params['host'])
+needed = lasting = 0
+first = Path('/var/lib', top, 'initial-uploads')
+for root in [Path('/var/lib', top, 'checkpoints'), first] + sent:
+    for directory, _, names in os.walk(root):
+        for path in (Path(directory, name) for name in names):
+            if path not in left:
+                size = used(path)
+                needed += size
+                if root != first and path.name not in ('archive.head', 'container-rootfs.tar'):
+                    lasting += size
+place = Path('/var/lib', top)
+while not place.exists():
+    place = place.parent
+disk = os.statvfs(place)
+print(json.dumps({'needed': needed, 'lasting': lasting, 'free': disk.f_bavail * disk.f_frsize}))
+"""
+)
+
 # Runs as root on the source. The large directories of many independent
 # entries (snapshots and content blobs) are spread over parallel streams; one
 # more stream carries everything else. -x keeps each stream on the data disk:
 # running containers' merged root file systems are mounted under
 # /var/lib/docker/rootfs and must never be copied as files.
-# The final copy also takes the Host's checkpoint records: the checkpoints its
-# last stops still owe, and the receipts nobody has read yet. They go with the
-# containers, whose ids and start times they name. Only that directory is named,
-# below /var/lib, which the key already receives into; the credential two levels
-# up stays on the source.
-_PUSH = r"""
+# The final copy also takes what the Host's archives still need, below
+# sandbox-archives: the checkpoint records, that is the checkpoints its last
+# stops still owe and the receipts nobody has read yet; the first archives that
+# wait for their upload and exist nowhere else; and each deletion whose archive
+# was sent. They go with the containers, whose ids and start times they name.
+# Only these are named, below /var/lib, which the key already receives into;
+# the credential stays on the source.
+_PUSH = (
+    r"""
 import json, os, re, subprocess, sys, tempfile, threading
 from pathlib import Path
 params = json.loads(sys.argv[1])
+"""
+    + _MOVED_ARCHIVES
+    + r"""
 work = Path('/var/lib/cloud-agent-transfer')
 known = work / 'known_hosts'
 known.write_bytes(sys.stdin.buffer.read())
@@ -145,7 +217,8 @@ final = bool(params['final'])
 destination = params['user'] + '@' + params['address'] + ':'
 common = ['-HAXSx', '--numeric-ids', '--stats', '-e', ssh, '--rsync-path=sudo -n rsync']
 if final:
-    common.append('--delete')
+    # What _SET_ASIDE keeps on the target stays there.
+    common += ['--delete', '--filter=P /containerd/KEPT']
 large = ['/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots',
          '/var/lib/containerd/io.containerd.content.v1.content/blobs/sha256']
 jobs = []
@@ -189,12 +262,38 @@ for command in cleanup:
 # path component). The job leaves out the large directories' contents, so
 # it is short.
 run(jobs.pop(0))
-checkpoints = '/cloud-agent/' + params['host'] + '/sandbox-archives/checkpoints'
-if final and os.path.isdir('/var/lib' + checkpoints):
-    # -R creates the directories above it on the target, and copies nothing else in them.
+behind = {}
+if final:
+    top, sent, left = moved_archives(params['host'])
+    waiting = []
+    if params.get('room') is not None:
+        first, packed = over_the_room(params['host'], params['room'])
+        waiting = [entry for _, entry in first]
+        left += [entry / name for _, entry in packed for name in ('archive.head', 'container-rootfs.tar')]
+        ids = []
+        for entry in waiting:
+            try:
+                ids.append(json.loads((entry / 'marker.json').read_text())['sandbox_id'])
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        behind = {'first': len(first), 'first_bytes': sum(size for size, _ in first), 'sandbox_ids': ids, 'packed': len(packed)}
+    archives = '/' + top
+    # -R creates the directories above on the target, and copies nothing else in them.
     # An interrupted write leaves a temporary file. It means nothing, and would block the
     # release of the target.
-    jobs.append(['rsync', '-a', '-R', *common, '--exclude=.*.tmp', '/var/lib/.' + checkpoints, destination + '/var/lib/'])
+    for name, unfinished in (('/checkpoints', '.*.tmp'), ('/initial-uploads', '.staging-*')):
+        if os.path.isdir('/var/lib' + archives + name):
+            # Hidden, not excluded: --delete removes what an earlier copy brought.
+            stay = ['--filter=H /' + str(path.relative_to('/var/lib')) for path in waiting]
+            jobs.append(['rsync', '-a', '-R', *common, '--exclude=' + unfinished, *stay, '/var/lib/.' + archives + name, destination + '/var/lib/'])
+    if sent:
+        listing = tempfile.NamedTemporaryFile('w', dir=work, delete=False)
+        listing.write('\n'.join(str(path.relative_to('/var/lib')) for path in sent) + '\n')
+        listing.close()
+        lists.append(listing.name)
+        # H hides a file here only, so --delete still removes one an earlier copy brought.
+        hidden = ['--filter=H /' + str(path.relative_to('/var/lib')) for path in left]
+        jobs.append(['rsync', '-a', '-r', *common, '--exclude=.receipt-*', *hidden, '--files-from=' + listing.name, '/var/lib/', destination + '/var/lib/'])
 pending = list(jobs)
 def worker():
     while True:
@@ -219,5 +318,6 @@ for result in results:
     match = re.search(r'Total transferred file size: ([0-9,]+)', result.stdout)
     if match:
         total += int(match.group(1).replace(',', ''))
-print(json.dumps({'copied': copied, 'bytes': total, 'streams': len(threads)}))
-"""
+print(json.dumps({'copied': copied, 'bytes': total, 'streams': len(threads), **({'left': behind} if behind else {})}))
+""".replace("KEPT", KEPT)
+)

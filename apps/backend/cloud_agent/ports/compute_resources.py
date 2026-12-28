@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from datetime import datetime
 
 
@@ -18,6 +19,8 @@ class ComputeSchedulingSnapshot:
     lifecycle_operations: dict[str, list[dict[str, Any]]]
     #: As ``ComputeResourceRepository.taken_as_gone`` returns it, for every server.
     taken_as_gone: list[dict[str, Any]] = field(default_factory=list)
+    #: Moves that are blocked and keep a replacement that may hold the last copy of a Host's files.
+    kept_moves: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ComputeResourceRepository(Protocol):
@@ -708,6 +711,17 @@ class ComputeResourceRepository(Protocol):
         """Count the turns a Host is executing now."""
         ...
 
+    async def recorded_containers(self, *, host: str) -> set[str]:
+        """The ids of the containers of undeleted sandboxes that only this Host holds.
+
+        Those of sandboxes recorded as lost are among them.
+        """
+        ...
+
+    async def undeleted_sandboxes(self, sandbox_ids: Collection[str]) -> set[str]:
+        """Those of ``sandbox_ids`` that are not deleted, also while a deletion is under way."""
+        ...
+
     async def create_rotation_candidate(
         self,
         *,
@@ -820,8 +834,23 @@ class ComputeResourceRepository(Protocol):
         """Commit release after atomic dependency checks, or settle one already gone upstream."""
         ...
 
+    async def copied_replacement(self, operation_id: str) -> str | None:
+        """The replacement of this move that may hold files of its Host and is not given up."""
+        ...
+
+    async def record_last_copy(self, operation_id: str, *, candidate_id: str, reason: str) -> bool:
+        """Save what a cancel of this move has to acknowledge; False while a worker runs it.
+
+        It stays until the old server shows its files: a heartbeat of its Host is not enough.
+        """
+        ...
+
     async def cancel_operation(
-        self, operation_id: str, *, acknowledged_reason: str | None = None
+        self,
+        operation_id: str,
+        *,
+        acknowledged_reason: str | None = None,
+        source_shows_files: bool | None = None,
     ) -> dict[str, Any]:
         """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
@@ -831,7 +860,9 @@ class ComputeResourceRepository(Protocol):
         queued for release. Once the old server has ended, a rotation can be
         cancelled only after it stopped to say what its replacement holds. When
         it stopped because that may be the last copy of the Host's files,
-        ``acknowledged_reason`` must be the code of that reason. Once the old
+        ``acknowledged_reason`` must be the code of that reason.
+        ``source_shows_files`` is what the old server has just answered. When it is
+        False, any copy needs a reason; when nobody asked, a removed Host's does. Once the old
         server is released as well, its replacement stays as a server of its
         own. A cancelled acquisition also queues a discard, to free what the
         provider set aside for it.

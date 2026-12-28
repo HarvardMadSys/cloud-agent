@@ -4570,6 +4570,18 @@ accepted risks.
   out, and the model reasons at its own. A level that a person chose stays, and the
   refusal is shown. A model that refuses tools there in any case fails its
   Chat Completions check, which then names the Responses API, the one Codex uses.
+- **Reasoning that goes back.** DeepSeek and Kimi refuse a tool's result without
+  the `reasoning_content` that the call came with, and other providers refuse that
+  field. The translator adds it only after such a refusal, and then to every
+  earlier answer. Claude Code keeps the text in the conversation. For Codex the
+  translator remembers it while its process lives, and sends a space in place of
+  what it no longer has. The connection check follows the same rule.
+- **Signed tool calls.** Google signs the first tool call of an answer in its
+  `extra_content`, and Gemini 3 and later refuse the call's result without it. The
+  CLIs leave it out, so the translator and `provider-refusals.ts` remember it by the
+  call and put it back. After a restart they no longer have it. Google then refuses
+  once and gets the placeholder that it documents. A provider that never sent the
+  field never gets it.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by
@@ -5209,7 +5221,11 @@ takes effect on the next request.
 offers what it lists, so limit the key at the provider to the models you want to
 provide. An unreadable or empty listing, or one with more than 16 models, is
 refused. Every model is verified like an owner's, and one that no agent can use
-is offered to nobody. **Read models again** picks up a changed listing. Prices
+is offered to nobody. **Read models again** picks up a changed listing,
+and checks again each model with a check that could not finish, as at a slow or
+rate-limited provider; an API that worked before stays. Each refresh pays for
+those checks, so a model with an API that always answers 5xx costs up to six
+requests every time. Prices
 come from the listing's `pricing` object (`prompt`, `completion`, and optionally
 `input_cache_reads` and `input_cache_writes`, in US dollars per million tokens);
 a model without one is recorded by tokens alone. Dollars per million tokens is

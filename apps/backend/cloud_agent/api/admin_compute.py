@@ -655,10 +655,8 @@ async def cancel(
             "operation_not_cancellable", "The operation cannot be cancelled in its current state."
         )
     # The repository compares the acknowledgement with the move's reason under its locks.
-    result = await commands.operation_view(
-        await commands.repository.cancel_operation(
-            operation_id, acknowledged_reason=payload.acknowledged_reason
-        )
+    result = await commands.cancel_operation(
+        operation_id, acknowledged_reason=payload.acknowledged_reason
     )
     await _audit(request, actor, "operation.cancel", operation_id=operation_id)
     return {"operation": result}

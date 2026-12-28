@@ -20,6 +20,11 @@ WORKSPACE_COPY_CAPABILITY = "workspace-copy-v1"
 #: Advertised by a host that refuses the repositories named as ``closed`` in a request for files or
 #: Git views, also in a folder that was renamed. Any other host would serve some of them.
 CLOSED_REPOSITORIES_CAPABILITY = "closed-repositories-v2"
+#: How long a host may take to give a forked chat its own files. It begins no step after that.
+FORK_FILES_S = 300.0
+#: How much longer the control plane waits: the step that was running may still end, and a failed
+#: copy is removed.
+FORK_FILES_MARGIN_S = 120.0
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"

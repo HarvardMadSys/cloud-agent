@@ -18,6 +18,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 
 from cloud_agent.environments.environments import (
+    EnvironmentAccessRevoked,
     EnvironmentEncryptionError,
     EnvironmentNotFound,
 )
@@ -261,3 +262,59 @@ async def test_a_host_that_refuses_the_group_counts_no_start(
     assert refused.json()["detail"]["error"]["type"] == "native_fork_failed"
     assert store.workspace_start_fences == []
     assert host.requests == []
+
+
+async def test_a_client_that_reads_a_stream_hears_of_a_fork_before_it_is_made(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch, host: _Host
+) -> None:
+    """A proxy gives up a request that is not answered while its files are copied."""
+    job_id = await _settled_chat(client, store, monkeypatch)
+    path = f"/v1/agent/jobs/{job_id}/fork"
+    streaming = {"Accept": "text/event-stream"}
+
+    made = await client.post(path, headers={**streaming, "Idempotency-Key": "one"})
+    plain = await client.post(path, headers={"Idempotency-Key": "one"})
+
+    assert made.headers["content-type"].startswith("text/event-stream")
+    progress, answer = (
+        json.loads(frame.partition("data: ")[2]) for frame in made.text.strip().split("\n\n")
+    )
+    assert progress == {"state": "making"}
+    assert (answer["status"], answer["body"]["id"]) == (201, plain.json()["id"])
+    assert (plain.status_code, plain.headers["content-type"]) == (201, "application/json")
+
+    # What is refused before the host is asked has an answer at once.
+    store.jobs[job_id]["state"] = "failed"
+    refused = await client.post(path, headers={**streaming, "Idempotency-Key": "two"})
+    assert (refused.status_code, refused.headers["content-type"]) == (409, "application/json")
+
+
+@pytest.mark.parametrize("accept", ["application/json", "text/event-stream"])
+async def test_a_team_left_during_a_fork_is_named_in_the_stream_as_in_a_plain_answer(
+    client: AsyncClient,
+    store: FakeStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    host: _Host,
+    accept: str,
+) -> None:
+    job_id = await _settled_chat(client, store, monkeypatch)
+    # An earlier request may still run on the host, so the Fork is not failed for good.
+    monkeypatch.setattr(
+        store.session_fork, "fail_unstarted_session_fork", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        store.environments,
+        "get_environment_binding",
+        AsyncMock(side_effect=EnvironmentAccessRevoked("Research")),
+    )
+
+    answer = await client.post(
+        f"/v1/agent/jobs/{job_id}/fork", headers={"Accept": accept, "Idempotency-Key": "one"}
+    )
+
+    status, body = answer.status_code, answer.text
+    if accept == "text/event-stream":
+        said = json.loads(body.strip().split("\n\n")[-1].partition("data: ")[2])
+        status, body = said["status"], json.dumps(said["body"])
+    assert status == 409
+    assert "Research" in body

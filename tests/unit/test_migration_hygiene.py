@@ -24,8 +24,16 @@ from __future__ import annotations
 
 import ast
 import collections
+import contextlib
 import re
+import runpy
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 REPO = Path(__file__).resolve().parents[2]
 VERSIONS = REPO / "apps/backend/migrations/versions"
@@ -236,6 +244,172 @@ def test_no_revision_number_is_used_twice_without_being_known() -> None:
         "KNOWN_NUMBER_COLLISIONS with a note, renumber it, or drop an entry that no "
         f"longer collides: {found}"
     )
+
+
+#: Statements that lock a table the running control plane may be writing.
+_LOCKING_SQL = re.compile(
+    r"\b(?:(?:ALTER|DROP|LOCK) TABLE|REFERENCES|TRUNCATE|ALTER INDEX"
+    r"|CREATE (?:OR REPLACE )?(?:CONSTRAINT )?TRIGGER|DROP TRIGGER"
+    r"|(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|REINDEX \w+)(?! CONCURRENTLY))\b",
+    re.IGNORECASE,
+)
+_SET_LOCK_TIMEOUT = re.compile(
+    r"^SET (LOCAL |SESSION )?lock_timeout\s*(?:=|TO)\s*'?(\w+) ?(\w*)'?$", re.IGNORECASE
+)
+_RESET_LOCK_TIMEOUT = re.compile(r"^RESET (?:lock_timeout|ALL)$", re.IGNORECASE)
+
+
+def _is_a_limit(value: str, unit: str) -> bool:
+    """Whether it ends the wait, within five seconds: ``0`` and ``DEFAULT`` wait forever."""
+    number = re.fullmatch(r"(\d+)(ms|s|)", value + unit)
+    return number is not None and 0 < int(number[1]) * (1000 if number[2] == "s" else 1) <= 5000
+
+
+class _RecordingOp:
+    """Stands in for ``alembic.op``: keeps what a revision runs without a limit on its wait.
+
+    It follows PostgreSQL: ``SET LOCAL`` ends with its transaction and does nothing in an
+    autocommit block, ``SET`` lasts for the connection, which later revisions use too.
+    """
+
+    def __init__(self) -> None:
+        self.unlimited: list[str] = []
+        #: Whether a limit set for the connection is still on it.
+        self.leaks = False
+        self._local: bool | None = None
+        self._autocommit = False
+
+    def execute(self, statement: object, *_args: object, **_kwargs: object) -> None:
+        for part in re.sub(r"--.*", "", str(statement)).split(";"):
+            self._run(" ".join(part.split()))
+
+    def _run(self, sql: str) -> None:
+        if setting := _SET_LOCK_TIMEOUT.match(sql):
+            limited = _is_a_limit(setting[2], setting[3])
+            if (setting[1] or "").strip().upper() != "LOCAL":
+                self.leaks, self._local = limited, None
+            elif not self._autocommit:
+                self._local = limited
+        elif _RESET_LOCK_TIMEOUT.match(sql):
+            self.leaks, self._local = False, None
+        elif _LOCKING_SQL.search(sql):
+            self._lock(sql)
+
+    def _lock(self, what: str) -> None:
+        if not (self.leaks if self._local is None else self._local):
+            self.unlimited.append(what[:80])
+
+    def get_bind(self) -> _RecordingOp:
+        return self
+
+    get_context = get_bind
+
+    @contextlib.contextmanager
+    def autocommit_block(self) -> Iterator[None]:
+        self._local, self._autocommit = None, True
+        yield
+        self._autocommit = False
+
+    def __getattr__(self, name: str) -> Callable[..., None]:
+        """``op.add_column`` and the like, each taken for a lock unless it is concurrent."""
+
+        def call(*args: object, **kwargs: object) -> None:
+            if not kwargs.get("postgresql_concurrently"):
+                self._lock(f"op.{name}{args}")
+
+        return call
+
+
+def _recorded_upgrade(path: Path) -> _RecordingOp:
+    """What ``upgrade()`` of this revision runs, helpers, constants and loops included."""
+    revision = runpy.run_path(str(path))
+    recording = _RecordingOp()
+    revision["upgrade"].__globals__["op"] = recording
+    revision["upgrade"]()
+    return recording
+
+
+def test_a_revision_that_locks_a_table_first_limits_its_wait() -> None:
+    """Behind one open transaction, a waiting ALTER TABLE or foreign key stops every later write.
+
+    The database is migrated while the previous control plane serves, so a revision gives up after
+    a few seconds instead. Those up to ``0183`` are older than the rule.
+    """
+    recorded = {
+        path.name: _recorded_upgrade(path)
+        for revision, (path, _) in _chain().items()
+        if revision[:4] > "0183"
+    }
+    unlimited = {name: upgrade.unlimited for name, upgrade in recorded.items() if upgrade.unlimited}
+    assert not unlimited, (
+        "op.execute(\"SET LOCAL lock_timeout = '5s'\") has to come before these, and again after "
+        "an autocommit block; inside one, SET lock_timeout before and RESET lock_timeout after: "
+        f"{unlimited}"
+    )
+    leaking = [name for name, upgrade in recorded.items() if upgrade.leaks]
+    assert not leaking, f"RESET lock_timeout is missing at the end of: {leaking}"
+
+
+_LIMIT = "op.execute(\"SET LOCAL lock_timeout = '5s'\")"
+_ALTER = "op.execute('ALTER TABLE t ADD COLUMN c TEXT')"
+_BLOCK = "with op.get_context().autocommit_block():"
+
+
+@pytest.mark.parametrize(
+    ("body", "unlimited"),
+    [
+        ([_LIMIT, _ALTER], 0),
+        ([_ALTER, _LIMIT], 1),
+        (["op.execute('set local lock_timeout to 5000')", _ALTER.lower()], 0),
+        ([_ALTER.lower()], 1),
+        (["op.execute('SET LOCAL lock_timeout = 0')", _ALTER], 1),
+        (["op.execute(\"SET LOCAL lock_timeout = '0s'\")", _ALTER], 1),
+        (["op.execute('SET LOCAL lock_timeout = DEFAULT')", _ALTER], 1),
+        (["op.execute(\"SET LOCAL lock_timeout = '1h'\")", _ALTER], 1),
+        ([_LIMIT, f"{_BLOCK} pass", _ALTER], 1),
+        ([_LIMIT, f"{_BLOCK} pass", _LIMIT, _ALTER], 0),
+        ([_LIMIT, f"{_BLOCK} {_ALTER}"], 1),
+        ([f"{_BLOCK} {_LIMIT}; {_ALTER}"], 1),
+        (
+            [
+                f"{_BLOCK} op.execute(\"SET lock_timeout = '5s'\"); {_ALTER}; "
+                "op.execute('RESET lock_timeout')",
+                _ALTER,
+            ],
+            1,
+        ),
+        (["op.execute('create index i on t (c)')"], 1),
+        (["op.execute('CREATE UNIQUE INDEX i ON t (c)')"], 1),
+        (["op.execute('DROP INDEX IF EXISTS i')"], 1),
+        (["op.execute('CREATE TRIGGER g BEFORE UPDATE ON t EXECUTE FUNCTION f()')"], 1),
+        (["op.execute('TRUNCATE t')"], 1),
+        (["op.execute('ALTER\\n  TABLE t DROP c')"], 1),
+        ([f"{_BLOCK} op.execute('CREATE INDEX CONCURRENTLY i ON t (c)')"], 0),
+        ([f"{_BLOCK} op.execute('DROP INDEX CONCURRENTLY IF EXISTS i')"], 0),
+        (["op.add_column('t', None)"], 1),
+        ([_LIMIT, "op.add_column('t', None)"], 0),
+        (["op.create_index('i', 't', ['c'])"], 1),
+        ([f"{_BLOCK} op.create_index('i', 't', ['c'], postgresql_concurrently=True)"], 0),
+    ],
+)
+def test_the_limit_is_followed_as_postgresql_applies_it(
+    tmp_path: Path, body: list[str], unlimited: int
+) -> None:
+    recorded = _recorded_upgrade(_revision_with(tmp_path, *body))
+    assert len(recorded.unlimited) == unlimited, recorded.unlimited
+    assert not recorded.leaks
+
+
+def test_a_limit_left_on_the_connection_is_found(tmp_path: Path) -> None:
+    left = f"{_BLOCK} op.execute(\"SET lock_timeout = '5s'\")"
+    assert _recorded_upgrade(_revision_with(tmp_path, left)).leaks
+
+
+def _revision_with(folder: Path, *body: str) -> Path:
+    path = folder / "revision.py"
+    lines = "".join(f"    {line}\n" for line in body)
+    path.write_text(f"from alembic import op\n\ndef upgrade():\n{lines}")
+    return path
 
 
 # ── orphaned tables ───────────────────────────────────────────────────────

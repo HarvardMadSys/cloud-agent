@@ -19,10 +19,16 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
+from cloud_agent.application.compute_archive_room import (
+    archives_fit,
+    last_copy,
+    resume_claims,
+)
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
 from cloud_agent.application.compute_release import (
@@ -30,11 +36,18 @@ from cloud_agent.application.compute_release import (
     recorded_evidence,
     release_evidence,
 )
-from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource, has_left
+from cloud_agent.application.compute_rotation_ended import (
+    DELETIONS_WAIT,
+    ENDED,
+    EndedSource,
+    has_left,
+)
 from cloud_agent.application.compute_setup import load_control_plane_host_release
+from cloud_agent.application.compute_source_files import containers_to_keep
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import (
     ComputeRefusal,
+    bootstrap_reasons,
     discard_request_id,
     fingerprint,
     refused_for_capacity,
@@ -55,7 +68,7 @@ from cloud_agent.schemas.compute import RenewalPolicy, RetireComputeRequest
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from cloud_agent.application.compute_reconcile import ComputeReconciler
     from cloud_agent.application.compute_setup import HostRelease
@@ -179,22 +192,6 @@ async def load_host_release_for_allocations(
     ):
         return None
     return await asyncio.to_thread(loader)
-
-
-def newest_upgrade(operations: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """A server's newest rollout; its operations come newest first."""
-    return next((op for op in operations if op.get("kind") == "upgrade"), None)
-
-
-def host_release_blocks_rotation(
-    operations: list[dict[str, Any]], release: HostRelease | None
-) -> bool:
-    """Whether an unfinished upgrade for this release must hold rotation."""
-    upgrade = newest_upgrade(operations)
-    if release is None or upgrade is None:
-        return False
-    unfinished = upgrade.get("state") not in {"succeeded", "cancelled"}
-    return unfinished and (upgrade.get("parameters") or {}).get("deployment_sha") == release.sha
 
 
 class ComputeRotation:
@@ -402,6 +399,8 @@ class ComputeRotation:
         if allocation.get("observed_state") in ENDED and not result.get("final_copied"):
             await self.ended_source.settle(operation)
             return
+        if await self.ended_source.host_removed(operation, allocation):
+            return
         slot = result.get("slot") or await self._begin(operation, allocation)
         if slot is None:
             return
@@ -416,12 +415,23 @@ class ComputeRotation:
             ):
                 await self._pause_claims(operation, allocation, slot)
             candidate = await self._prepared_candidate(operation, allocation, slot)
-            if candidate is None or not await self._drained(operation, allocation, slot):
+            if candidate is None or not await self._drained(
+                operation,
+                allocation,
+                slot,
+                partial(archives_fit, self, operation, allocation, slot, candidate),
+            ):
                 return
             try:
                 await self._refresh_copy(operation, allocation, slot, candidate)
+                if await self.ended_source.host_removed(operation, allocation):
+                    return
                 # The stop may take effect even when SSH reports a failure.
-                await self.steps.checkpoint(operation, "stopping_source", {"source_stopping": True})
+                keep = await containers_to_keep(
+                    self.repository, self.bootstrap, operation, allocation
+                )
+                stopping = {"source_stopping": True, "keep_containers": keep}
+                await self.steps.checkpoint(operation, "stopping_source", stopping)
                 await self.bootstrap.stop(*self._source(operation, allocation, slot))
             except ProviderError as exc:
                 await self._start_rollback(operation, allocation, "switch_failed", exc.code)
@@ -853,9 +863,14 @@ class ComputeRotation:
         operation: dict[str, Any],
         allocation: dict[str, Any],
         slot: dict[str, Any],
+        fits: Callable[[], Awaitable[bool]],
     ) -> bool:
-        """Pause claims at a quiet moment, or at the deadline, and wait for running turns."""
+        """Pause claims at a quiet moment, or at the deadline, and wait for running turns.
+
+        ``fits`` asks the servers, which may hang, so it goes before the pause where it can.
+        """
         result = operation["result"]
+        held = bool(result.get("hold_set"))
         host = slot["host"]
         now = _now()
         expires = _moment(allocation.get("expires_at"))
@@ -869,6 +884,8 @@ class ComputeRotation:
                     f"Waiting for a moment with no running turn (until {deadline:%H:%M} UTC).",
                     retry=15,
                 )
+                return False
+            if not await fits():
                 return False
             await self._pause_claims(operation, allocation, slot)
             running = await self.repository.running_attempts(host=host)
@@ -888,11 +905,16 @@ class ComputeRotation:
                 retry=15,
             )
             return False
-        return True
+        return not held or await fits()
+
+    @staticmethod
+    def switch_deadline(expires: datetime) -> datetime:
+        """The last moment to begin the switch: it and a safety margin end with the lease."""
+        return expires - _SWITCH_ALLOWANCE - _DRAIN_MARGIN
 
     async def _drain_deadline(self, host: str, expires: datetime) -> datetime:
         """Leave time for one whole running turn, the switch and a safety margin."""
-        return expires - await self._turn_limit(host) - _SWITCH_ALLOWANCE - _DRAIN_MARGIN
+        return self.switch_deadline(expires) - await self._turn_limit(host)
 
     async def _pause_claims(
         self, operation: dict[str, Any], allocation: dict[str, Any], slot: dict[str, Any]
@@ -934,10 +956,14 @@ class ComputeRotation:
         )
         if copied_at is not None and _now() - copied_at <= _PRECOPY_FRESHNESS:
             return
-        await self.steps.checkpoint(operation, "refreshing_copy")
+        # Any copy after the first replaces what Docker there knows of the containers.
+        keep = await containers_to_keep(self.repository, self.bootstrap, operation, allocation)
+        await self.steps.checkpoint(operation, "refreshing_copy", {"keep_containers": keep})
         source, _, _ = self._source(operation, allocation, slot)
         target, profile, intent = self._target(operation, candidate)
-        await self.bootstrap.transfer(source, target, profile, intent, final=False)
+        await self.bootstrap.transfer(
+            source, target, profile, intent, final=False, keep=tuple(keep)
+        )
         await self.steps.checkpoint(
             operation, "refreshing_copy", {"refreshed_at": _now().isoformat()}
         )
@@ -948,19 +974,9 @@ class ComputeRotation:
         """Copy the stopped Host's last changes and give its name to the replacement."""
         result = operation["result"]
         candidate = await self.steps.allocation(result["candidate"]["id"])
-        target, profile, intent = self._target(operation, candidate)
         if not result.get("final_copied"):
-            source, _, _ = self._source(operation, allocation, slot)
-            copied = await self.bootstrap.transfer(source, target, profile, intent, final=True)
-            await self.steps.checkpoint(
-                operation,
-                "handing_over",
-                {
-                    "final_copied": True,
-                    "final_copy_seconds": copied.seconds,
-                    "final_copy_bytes": copied.bytes_transferred,
-                },
-            )
+            copied = await last_copy(self, operation, allocation, slot, candidate)
+            await self.steps.checkpoint(operation, "handing_over", copied)
         await self.repository.rebind_slot_host(
             host=slot["host"],
             from_node_id=slot["node_id"],
@@ -975,6 +991,10 @@ class ComputeRotation:
         slot = result["slot"]
         candidate = await self.steps.allocation(result["candidate"]["id"])
         target, profile, intent = self._target(operation, candidate)
+        if result.get("target_started") and await self.ended_source.credential_revoked(slot):
+            again = {"target_started": False, "reenroll_target": True}
+            await self.steps.checkpoint(operation, "starting_target", again)
+            result = operation["result"]
         if not result.get("target_started"):
             token, _ = await HostCommands(self.host_pool).enroll_token(
                 host=slot["host"],
@@ -1046,7 +1066,7 @@ class ComputeRotation:
         if (
             not readiness.ready
             or row is None
-            or row.get("status") != "online"
+            or row.get("status") not in ("online", "draining")
             or not row.get("enrolled")
             or heartbeat is None
             # The heartbeat carries the database's clock, ``since`` this process's.
@@ -1103,7 +1123,7 @@ class ComputeRotation:
             "succeeded",
             "rotated",
             f"The Host moved to {candidate['name']}. The old server "
-            f"{'has ended' if ended else 'is being released'}.",
+            f"{'has ended' if ended else 'is being released'}. {result.get('copy_notes') or ''}".strip(),
             result={"blocked_reasons": [], "external_pending": False},
         )
         logger.warning(
@@ -1147,11 +1167,12 @@ class ComputeRotation:
     async def _defer_cleanup(self, operation: dict[str, Any], host: str, code: str) -> None:
         """Keep serving on the new node while cleanup retries from its checkpoint."""
         await self.steps.alert(operation, "compute_rotation_cleanup_failed", host=host, reason=code)
+        reasons = bootstrap_reasons([code]) or [{"code": code, "message": "Cleanup needs a retry."}]
         await self.steps.wait(
             operation,
             "cleaning_up",
             "The Host is serving on its new node; retrying cleanup of the old node.",
-            result={"blocked_reasons": [{"code": code, "message": "Cleanup needs a retry."}]},
+            result={"blocked_reasons": reasons},
         )
 
     # ---- rolling back ----------------------------------------------------
@@ -1241,6 +1262,8 @@ class ComputeRotation:
                 operation, "rolling_back", {"rebound": False, "rollback": rollback}
             )
         if result.get("source_stopping") or result.get("source_stopped"):
+            if await self.ended_source.credential_revoked(slot):
+                rollback.update(reenroll=True, restart_completed=False)
             if not rollback.get("restart_completed"):
                 token: SecretStr | None = None
                 if rollback.get("reenroll"):
@@ -1296,7 +1319,7 @@ class ComputeRotation:
         stopped = result.get("source_stopping") or result.get("source_stopped")
         undone = {
             # It was started again and serves, so it holds everything itself.
-            **({"last_copy": None} if stopped else {}),
+            **({"last_copy": None, "last_copy_asked": None} if stopped else {}),
             "hold_set": False,
             "source_stopping": False,
             "source_stopped": False,
@@ -1447,28 +1470,19 @@ class ComputeRotation:
         if last_copy is not None:
             await self.steps.checkpoint(operation, operation["step"], {"last_copy": last_copy})
         result = operation.get("result") or {}
-        if (
-            slot is not None
-            and not result.get("source_stopping")
-            and not result.get("source_stopped")
-        ):
-            # A run cut short between two writes must never leave ``hold_set`` with claims
-            # open. So the pause is stored before that mark and lifted after it, and lifted
-            # here whatever the mark says.
-            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
-            await self.repository.set_rotation_hold(
-                host=slot["host"],
-                allocation_id=operation["allocation_id"],
-                source_id=operation["id"],
-                scope=None,
-                **self.steps.fence(operation),
-            )
+        waits = ""
+        if result.get("source_stopping") or result.get("source_stopped"):
+            waits = DELETIONS_WAIT
+        elif slot is not None:
+            await resume_claims(self.steps, operation, slot)
         await self.steps.alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",
             host=slot["host"] if slot else operation["allocation_id"],
             reason=code,
+            effect=waits,
         )
+        message = f"{message} {waits}".strip()
         await self.steps.finish(
             operation,
             "blocked",

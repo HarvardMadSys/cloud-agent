@@ -10,7 +10,15 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from pydantic import ValidationError
 
 from cloud_agent.api._job_views import (
@@ -20,6 +28,7 @@ from cloud_agent.api._job_views import (
 )
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_job_event_signal,
@@ -70,6 +79,7 @@ from cloud_agent_shared.storable_fields import DbInteger
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator
 
+    from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         AttachmentRepository,
@@ -853,34 +863,55 @@ async def resume_thread_queue(
     return await _queue_result(job_store, thread_id=thread_id, user=user, outcome=outcome)
 
 
-@router.post("/jobs/{job_id}/fork", response_model=AgentForkResponse, status_code=201)
+@router.post(
+    "/jobs/{job_id}/fork",
+    response_model=AgentForkResponse,
+    status_code=201,
+    responses={
+        201: {
+            "description": (
+                "The new chat. A client that accepts `text/event-stream` is sent, once the files "
+                'are being copied, a `progress` event `{"state": "making"}`, and then one '
+                "`answer` event with the `status` and `body` of the answer."
+            ),
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        }
+    },
+)
 async def fork_agent_job(
     job_id: str,
+    request: Request,
     body: AgentForkRequest | None = None,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
-) -> AgentForkResponse:
+) -> AgentForkResponse | Response:
     """Fork one settled turn into a new chat, with a copy of the files unless they are shared.
 
-    Copying takes seconds, longer for a large workspace, and is refused while another chat works
+    Copying takes seconds, minutes for a large workspace, and is refused while another chat works
     in the same sandbox. The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child
     is titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    request = body or AgentForkRequest.model_validate({})
-    try:
-        forked = await fork_settled_turn(
-            job_store,
-            job,
-            job_id=job_id,
-            user_id=user["user_id"],
-            idempotency_key=idempotency_key,
-            side_chat=request.side_chat,
-            rewind=request.rewind,
-            own_workspace=request.workspace == "own" and not request.side_chat,
-        )
-    except ForkHostFailed as exc:
-        raise _sandbox_manager_http_error(exc.failure) from exc.failure
-    return AgentForkResponse(**dict(_job_response(forked.job)), fork_files=forked.files)
+    asked = body or AgentForkRequest.model_validate({})
+
+    async def fork(report: ReportProgress | None) -> AgentForkResponse:
+        try:
+            forked = await fork_settled_turn(
+                job_store,
+                job,
+                job_id=job_id,
+                user_id=user["user_id"],
+                idempotency_key=idempotency_key,
+                side_chat=asked.side_chat,
+                rewind=asked.rewind,
+                own_workspace=asked.workspace == "own" and not asked.side_chat,
+                started=None if report is None else lambda: report({"state": "making"}),
+            )
+        except ForkHostFailed as exc:
+            raise _sandbox_manager_http_error(exc.failure) from exc.failure
+        return AgentForkResponse(**dict(_job_response(forked.job)), fork_files=forked.files)
+
+    # A proxy in front may give up a request that is not answered within a minute or two.
+    return await answer_with_progress(request, fork, status_code=201)

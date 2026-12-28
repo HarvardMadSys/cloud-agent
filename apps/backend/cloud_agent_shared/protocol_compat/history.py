@@ -41,7 +41,7 @@ _RECORDS = frozenset(
 _ITEMS = frozenset({None, "message", "function_call", "function_call_output"})
 #: Blocks of an answer that are only a record, beside every ``*_tool_result``.
 _ANSWER_RECORDS = frozenset(
-    {"thinking", "redacted_thinking", "server_tool_use", "mcp_tool_use", "fallback", "compaction"}
+    {"redacted_thinking", "server_tool_use", "mcp_tool_use", "fallback", "compaction"}
 )
 _MAX_KIND_CHARS = 64
 
@@ -231,8 +231,8 @@ def _user_block(block: Any) -> list[Any]:
 
 
 def _assistant_block(block: Any, unknown: set[str]) -> list[Any]:
-    """Text and tool calls; the rest of an answer is a record of its provider's."""
-    if not isinstance(block, dict) or block.get("type") in ("text", "tool_use"):
+    """Text, thinking and tool calls; the rest of an answer is a record of its provider's."""
+    if not isinstance(block, dict) or block.get("type") in ("text", "tool_use", "thinking"):
         return [block]
     kind = str(block.get("type"))
     # A summary of what came before it, or a kind of text under another name.

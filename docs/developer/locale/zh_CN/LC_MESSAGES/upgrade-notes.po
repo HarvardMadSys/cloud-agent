@@ -1466,6 +1466,67 @@ msgid ""
 msgstr "主机和控制平面可以按任意顺序更新。在主机运行此版本之前，发生这类修改时刚开始启动的轮次仍可能使其对话丢失。"
 
 #: ../developer/upgrade-notes.md:757
+msgid "Memory cannot be switched between the migration and the new control plane"
+msgstr ""
+"在迁移与新控制平面启动之间无法开关记忆"
+
+#: ../developer/upgrade-notes.md:759
+msgid ""
+"`0186_project_env_and_memory` gives named projects their own environment "
+"and memories, and changes the primary keys of `agent_memory_settings` and"
+" `agent_native_memory_imports`. From then until the new control plane "
+"runs, the one being replaced answers `500` when an owner switches memory "
+"on or off, and does not import the notes that agents saved. Saved "
+"memories are kept, and everything else goes on. `deploy.sh` may wait up "
+"to `SHARED_READY_TIMEOUT`, 15 minutes by default, between the two. The "
+"revision waits at most five seconds for each lock; apply it again when it"
+" fails."
+msgstr ""
+"`0186_project_env_and_memory` 为命名项目提供各"
+"自的环境和记忆，并更改 `agent_memory_settings` 和 "
+"`agent_native_memory_imports` 的主键。从这时起"
+"到新控制平面运行之前，所有者开关记忆时，被替换的控制平面会返回 `500`，"
+"也不会导入智能体保存的笔记。已保存的记忆会保留，其他功能照常工作。两者之间，"
+"`deploy.sh` 最多可能等待 `SHARED_READY_TIMEO"
+"UT`，默认 15 分钟。迁移对每个锁最多等待五秒；失败时请重新应用。"
+
+#: ../developer/upgrade-notes.md:768
+msgid "Restored files are recorded"
+msgstr ""
+"记录文件恢复请求"
+
+#: ../developer/upgrade-notes.md:770
+msgid ""
+"`0188_file_restores` adds a table with each request to put a chat's files"
+" back. The control plane being replaced serves on the revision. The "
+"revision waits at most five seconds for its locks on `agent_sandboxes` "
+"and `agent_jobs` and fails without a change when it cannot get them; "
+"apply it again. The downgrade drops the table."
+msgstr ""
+"`0188_file_restores` 新增一张表，记录每次将对话文件恢复"
+"到先前状态的请求。被替换的控制平面可以在这个版本上继续服务。迁移最多等待 `"
+"agent_sandboxes` 和 `agent_jobs` 的锁五秒，拿"
+"不到锁就失败，不做任何改动；重新应用即可。降级会删除这张表。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"Ending an account's work reports a server that does not answer"
+msgstr ""
+"结束账号的工作时会报告不应答的服务器"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"A server whose address is refused no longer counts as done when an account loses its access. The account's cleanup waits for it, and the operator is told after ten minutes ([stopping an account's work](local-accounts.md#stopping-an-accounts-work))."
+msgstr ""
+"账号失去访问权限时，地址被拒绝的服务器不再算作已完成。该账号的清理会等待它，十分钟后会告知运维人员（[停止账号的工作](local-accounts.md#stopping-an-accounts-work)）。"
+
+#: ../developer/upgrade-notes.md
+msgid ""
+"`0190_termination_reported` adds a nullable column to `agent_local_access_terminations`. The control plane being replaced serves on the revision. The downgrade drops the column."
+msgstr ""
+"`0190_termination_reported` 为 `agent_local_access_terminations` 增加一个可为空的列。正在被替换的控制平面可以在该修订版本上运行。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:757
 msgid "An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start"
 msgstr ""
 "`AGENT_EGRESS_PROTECTED_CIDRS` 无法读取时不会"

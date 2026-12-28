@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.archive.aside_containers import DEFAULT_ASIDE_DIR, AsideContainers
 from cloud_agent_host.archive.deleted_sandboxes import DeletedSandboxes
 from cloud_agent_host.archive.deletion_upload import (
     ARCHIVE_PART_BYTES,
@@ -100,12 +101,15 @@ class SandboxDeletionBackupService:
         supervisor: SharedChatSessionSupervisor,
         *,
         state_dir: Path | None = None,
+        aside_dir: Path = DEFAULT_ASIDE_DIR,
         s3_transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._supervisor = supervisor
         self._state_dir = state_dir or Path(
             os.environ.get("AGENT_SANDBOX_ARCHIVE_STATE_DIR") or DEFAULT_ARCHIVE_STATE_DIR
         )
+        #: What a move of this host could not give back to Docker. A deletion removes it as well.
+        self.aside = AsideContainers(aside_dir)
         self._deleted = DeletedSandboxes(self._state_dir)
         supervisor.refuse_deleted(self._deleted.refuses)
         self._s3_transport = s3_transport
@@ -400,6 +404,8 @@ class SandboxDeletionBackupService:
         if not (directory / "prepare.json").exists():
             return None
         _directory, record = self._prepared(identity)
+        if self._left_behind(directory):
+            return None
         if not (directory / "deleted.json").exists():
             self._supervisor.begin_archive(
                 identity.thread_id,
@@ -408,6 +414,16 @@ class SandboxDeletionBackupService:
                 container_id=identity.expected_container_id,
             )
         return self._prepare_answer(record, list(self._uploads(directory)))
+
+    @staticmethod
+    def _left_behind(directory: Path) -> bool:
+        """Whether a move of the Host brought the receipts of a sent archive without the archive.
+
+        A commit needs only the receipts. A request that is prepared again needs a new archive.
+        """
+        return not any(
+            (directory / name).exists() for name in ("commit.json", "deleted.json", _ROOTFS_MEMBER)
+        )
 
     @staticmethod
     def _prepare_answer(record: dict[str, Any], uploads: list[str]) -> dict[str, Any]:
@@ -434,6 +450,10 @@ class SandboxDeletionBackupService:
             receipt = self._prepared_receipt(identity)
             if receipt is not None:
                 return receipt
+            # Those of an archive left behind by a move. ``sent.json`` stays: its uploads are
+            # still to be dropped.
+            for name in ("upload.json", "prepare.json"):
+                (self._directory(identity) / name).unlink(missing_ok=True)
             self._state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             with self._archive_slot(identity.request_id) as record:
                 return self._prepare_new(identity, self._directory(identity), record)
@@ -490,7 +510,7 @@ class SandboxDeletionBackupService:
                 "parts": asdict(parts),
             }
             record(directory / "prepare.json", prepared)
-            return self._prepare_answer(prepared, [])
+            return self._prepare_answer(prepared, list(self._uploads(directory)))
         except BaseException:
             self._remove_archive(directory)
             self._supervisor.abort_archive(
@@ -576,7 +596,9 @@ class SandboxDeletionBackupService:
         with self._requests.hold(identity.request_id):
             directory, record = self._prepared(identity)
             self._match_receipt(record, sha256, size_bytes)
+            sandbox_id = record["spec"]["sandbox_id"]
             if (directory / "deleted.json").exists():
+                self.aside.forget(sandbox_id, generation=identity.generation)
                 return {**record["receipt"], "deleted": True}
             if not (directory / "upload.json").exists():
                 raise SessionLeaseLost("sandbox archive has not been uploaded")
@@ -586,6 +608,7 @@ class SandboxDeletionBackupService:
                 request_id=identity.request_id,
                 container_id=identity.expected_container_id,
             )
+            self.aside.forget(sandbox_id, generation=identity.generation)
             self._append(directory / "deleted.json", {"receipt": record["receipt"]})
             self._remove_archive(directory)
             return {**record["receipt"], "deleted": True}
@@ -705,6 +728,7 @@ class SandboxDeletionBackupService:
                 recorded_sandbox_id = finished.get("sandbox_id")
                 if recorded_sandbox_id is not None and recorded_sandbox_id != sandbox_id:
                     raise SessionLeaseLost("sandbox discard request identity changed")
+                self.aside.forget(sandbox_id, generation=identity.generation)
                 return self._discard_receipt(identity)
             if any((directory / name).exists() for name in ("commit.json", "deleted.json")):
                 raise SessionLeaseLost("sandbox archive request cannot be discarded")
@@ -732,6 +756,7 @@ class SandboxDeletionBackupService:
                     request_id=identity.request_id,
                     container_id=identity.expected_container_id,
                 )
+            self.aside.forget(sandbox_id, generation=identity.generation)
             self._append(directory / "discarded.json", discarded)
             return self._discard_receipt(identity)
 
@@ -755,6 +780,7 @@ class SandboxDeletionBackupService:
             thread_id, sandbox_id=sandbox_id, container_id=None, on_absent=forget
         ):
             raise SessionLeaseLost("the host holds a container of this sandbox")
+        self.aside.forget(sandbox_id, generation=generation)
         return {
             "request_id": request_id,
             "sandbox_id": sandbox_id,

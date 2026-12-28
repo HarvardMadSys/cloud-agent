@@ -1191,8 +1191,25 @@ cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the
 database binding, and starts and verifies the replacement. The records of
 checkpoints that this stop left unfinished or unreported are copied too, and the
-replacement stores and reports them; the Host credential is not copied. Claims
-resume only after the takeover is recorded.
+replacement stores and reports them. So are first archives that wait for their upload
+and deletions whose archive was already sent. They go to the replacement's system
+disk. If they do not fit there, the Host is not stopped: the move waits for archives to
+be stored, looks again every minute, and sends the alert `compute_rotation_waits_for_disk`
+with the missing size, and again every day. Claims stay open until the drain deadline,
+when it alerts again. 40 minutes before the lease ends the move goes on and leaves behind
+what does not fit. An archive of a deletion is packed again on the replacement. A first
+archive that waits for its upload is lost, and the alert `compute_rotation_archives_left`
+and the finished move name its sandbox. If the files that never leave the old server do
+not fit, the move blocks at once with `replacement_disk_full`. A Host that waits gets no
+update until the move ends: after a control-plane update it takes no new chats. The Host
+credential is not copied. Claims
+resume only after the takeover is recorded. A Host that is draining stays draining
+on its new node. Removing the Host before it was stopped ends the move as cancelled
+and releases the replacement; a later removal is finished after the move. If the
+replacement already holds a copy, the control plane first asks the old server over SSH
+whether it still has the container of each sandbox. If the old server does not answer or
+one is missing, it keeps the replacement and blocks (`source_silent_copy_kept`). **Retry**
+asks again; **Cancel**, with confirmation, is the way out when the containers are gone.
 
 Before the takeover, a failure restores the source. If the connection was lost while the
 source stopped, its restart waits until the grace period that is running there ends,
@@ -1231,14 +1248,55 @@ provider may not have reported the end of the source server yet. **Retry** once 
 **Cancel**, with the same confirmation, to release the replacement and delete
 its copy.
 
+A source Host that answers may still have lost a container. So a failed replacement
+that may hold a copy is released only once the source server lists, over SSH, the
+container of each sandbox recorded on it. This also holds after a rollback. While one
+is missing, or the server does not answer, the move asks again every minute. After five
+tries it blocks (`source_silent_copy_kept`), and the message and the alert name the
+missing containers. **Retry** asks again; **Cancel** needs the same confirmation. A
+replacement that is kept may cost money, so the alert `compute_rotation_copy_kept` is
+sent once a day while a move is blocked with either code.
+
+A move that blocks after the stop began still holds its Host. Deletions of the Host's chats
+and erasures of their accounts wait then, because either server may have the files. The
+alert, the move's message and a daily alert say so. Once the old server and the replacement
+have both ended, deletions and erasures no longer wait. The move stays blocked, and
+`compute_rotation_blocked` is sent once a day until a **Retry** ends it.
+
+Before the source stops, and before each copy after the first, the control plane asks
+it for the same containers. One that the source has lost, but an earlier copy brought to
+the replacement, stays there and is entered into Docker again under its own id. Its chat
+goes on with the files of that copy, without later changes. The alert
+`compute_rotation_containers_missing` and the finished move name it. If Docker cannot take
+it back, for example because its image is gone, the move goes on and its files stay below
+`/var/lib/containerd/cloud-agent-kept` on the replacement. They stay there, also through later
+moves of the Host and when the chat goes on with a new container. Deleting the chat or erasing
+its account deletes them, and a server that still has such files is not released. The archive
+that a deletion can make first contains only the chat's current container, so copy these files
+from the server before if you need them. The alert also
+names a lost container that no earlier copy brought. A container cannot be kept on a node
+whose Docker uses the `overlay2` storage driver, and the alert says so there. A container
+whose chat was deleted is not kept, also when the chat is deleted while the source stops.
+While a Host changes servers, the end of its old server does not finish a deletion: the Host
+does that on its new server.
+
+When the source gives no answer, the replacement sets all recorded containers aside for the
+last copy, while the Host is stopped, and deletes afterwards what it did not need. On a
+virtual machine with four cores and its files in memory this took 17 seconds for 200
+containers with 4,000 files each. On a disk it takes longer.
+
 For both codes the operation carries the reason as `cancel_acknowledgement`,
 and the API accepts a cancel only with that value as `acknowledged_reason`. A
 cancel from a page read before the move blocked is refused with
 `rotation_copy_unacknowledged`, and the copy stays. The operation keeps the
 reason when the move blocks again with another code. A move that blocks with
-another code while the source Host is silent carries it too. The reason goes
+another code while the source Host is silent carries it too. Without a reason,
+**Cancel** asks the source server over SSH first, once the replacement holds a copy.
+If that server does not list all its sandboxes, nothing is cancelled and the operation
+carries `source_silent_copy_kept` from then on. The reason goes
 away when the replacement is given up, or when the move runs again and the
-source Host answers.
+source Host answers. One that **Cancel** found itself goes away only when the source
+server lists all its sandboxes again.
 
 A replacement that its provider ends after the takeover, before the old copy is
 deleted, leaves the old server with the last copy of the Host's files. That
