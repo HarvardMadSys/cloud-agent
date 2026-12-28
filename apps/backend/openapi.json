@@ -369,6 +369,14 @@
             "title": "Environment Runs",
             "type": "integer"
           },
+          "left_on_removed_hosts": {
+            "description": "What removed servers may still hold, which erasure does not wait for.",
+            "items": {
+              "$ref": "#/components/schemas/LeftOnRemovedHost"
+            },
+            "title": "Left On Removed Hosts",
+            "type": "array"
+          },
           "live_sandboxes": {
             "description": "Running sandboxes whose every chat is its own.",
             "title": "Live Sandboxes",
@@ -456,6 +464,7 @@
           "unsettled_environment_runs",
           "retained_archives",
           "retained_snapshots",
+          "left_on_removed_hosts",
           "team_environments",
           "termination_open"
         ],
@@ -1421,6 +1430,26 @@
             "title": "Latest Turn State",
             "type": "string"
           },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
+          },
           "repo": {
             "anyOf": [
               {
@@ -1611,6 +1640,26 @@
             "title": "Latest Turn State",
             "type": "string"
           },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
+          },
           "repo": {
             "anyOf": [
               {
@@ -1716,6 +1765,26 @@
               "type": "string"
             },
             "title": "Physical Hosts",
+            "type": "array"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
             "type": "array"
           },
           "reasoning_effort": {
@@ -1912,6 +1981,26 @@
               "type": "string"
             },
             "title": "Physical Hosts",
+            "type": "array"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
             "type": "array"
           },
           "reasoning_effort": {
@@ -2456,6 +2545,26 @@
               }
             ],
             "title": "Physical Host"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
           },
           "repo": {
             "anyOf": [
@@ -18929,7 +19038,7 @@
         "type": "object"
       },
       "EraseAccountResponse": {
-        "description": "An erased account, the Agent rows removed per table, and the objects left in storage.",
+        "description": "An erased account, the Agent rows removed per table, and what is left in storage and on servers.",
         "properties": {
           "account": {
             "$ref": "#/components/schemas/AccountEntry"
@@ -18955,6 +19064,14 @@
               "type": "string"
             },
             "title": "Handed Environments",
+            "type": "array"
+          },
+          "left_on_removed_hosts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LeftOnRemovedHost"
+            },
+            "title": "Left On Removed Hosts",
             "type": "array"
           },
           "retained_archives": {
@@ -22507,6 +22624,60 @@
           "global_revision"
         ],
         "title": "LatestEnvironmentTest",
+        "type": "object"
+      },
+      "LeftContainer": {
+        "description": "A sandbox or an environment run left on a removed server, and its container there.",
+        "properties": {
+          "container_name": {
+            "title": "Container Name",
+            "type": "string"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "container_name",
+          "generation"
+        ],
+        "title": "LeftContainer",
+        "type": "object"
+      },
+      "LeftOnRemovedHost": {
+        "description": "What a server removed from the pool may still hold, which cannot be deleted from here.",
+        "properties": {
+          "environment_runs": {
+            "items": {
+              "$ref": "#/components/schemas/LeftContainer"
+            },
+            "title": "Environment Runs",
+            "type": "array"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "sandboxes": {
+            "items": {
+              "$ref": "#/components/schemas/LeftContainer"
+            },
+            "title": "Sandboxes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "sandboxes",
+          "environment_runs"
+        ],
+        "title": "LeftOnRemovedHost",
         "type": "object"
       },
       "ListAgentRunnerHostsResponse": {
@@ -45476,7 +45647,7 @@
     },
     "/v1/admin/accounts/{account_id}/erase": {
       "post": {
-        "description": "Erase a deleted account and all its Agent data; its id typed out again confirms it.\n\nSandbox deletion archives and environment snapshots stay in the bucket; their keys come\nback for the operator.",
+        "description": "Erase a deleted account and all its Agent data; its id typed out again confirms it.\n\nSandbox deletion archives and environment snapshots stay in the bucket; their keys come\nback for the operator, with what servers removed from the pool may still hold.",
         "operationId": "erase_account_v1_admin_accounts__account_id__erase_post",
         "parameters": [
           {

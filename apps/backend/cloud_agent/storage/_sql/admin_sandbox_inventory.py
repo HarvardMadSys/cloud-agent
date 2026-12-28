@@ -6,6 +6,7 @@ from typing import Any
 
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.schemas.admin_sandboxes import AdminSandbox, resource_usage_view
+from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL
 from cloud_agent.storage._sql.hosts import (
     AWAITED_GROUP_SQL,
     CONTINUABLE_GROUP_SQL,
@@ -24,7 +25,7 @@ ADMIN_SANDBOX_COLUMNS_SQL = f"""
     g.deletion_archive_key, g.deletion_archive_version_id, g.deletion_sha256,
     g.deletion_size_bytes, g.deletion_error, g.deletion_retry_exhausted_at, g.deleted_at,
     CASE WHEN t.title_source IN ('generated', 'manual') THEN LEFT(t.title, 160) END AS title,
-    LEFT(t.repo, 256) AS repo, LEFT(g.user_id, 256) AS user_id,
+    {ADMIN_WORKPLACE_SQL}, LEFT(g.user_id, 256) AS user_id,
     g.host, g.container_id, g.container_name, g.runtime_id, g.runtime_version,
     g.execution_profile, g.state, {restore_failures("g")} AS restore_failures,
     g.memory_limit, g.cpu_limit, g.disk_limit_mib,

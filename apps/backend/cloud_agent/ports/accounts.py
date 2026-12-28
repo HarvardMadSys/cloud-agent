@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
     from contextlib import AbstractAsyncContextManager
     from datetime import datetime
     from typing import Any
@@ -132,6 +132,9 @@ class ErasureResult:
     retained_archives: list[str]
     #: Its environment snapshots' objects, which no host learns to delete any more.
     retained_snapshots: list[str] = field(default_factory=list)
+    #: What hosts removed from the pool may still hold, which nothing can delete from here: ``host``,
+    #: ``sandboxes`` and ``environment_runs`` of each, both with ``id`` and ``container_name``.
+    left_on_removed_hosts: list[dict[str, Any]] = field(default_factory=list)
     #: Teams it owned alone, deleted with it, and team environments it made,
     #: now its team owner's.
     deleted_teams: list[str] = field(default_factory=list)
@@ -772,15 +775,25 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def erase_account(
-        self, *, account_id: str, actor_id: str, actor_account_id: str | None, admin_ip: str
+        self,
+        *,
+        account_id: str,
+        actor_id: str,
+        actor_account_id: str | None,
+        admin_ip: str,
+        cleared: Collection[tuple[str, str]] = (),
     ) -> ErasureResult:
         """Erase a deleted account and all its Agent data; its id stays as a tombstone.
 
         Refused (``erase_blocked``) until the account is deleted, its
         termination is acknowledged, none of its turns is queued, running or
-        resident and every sandbox it owns is deleted, or when erasing would
+        resident and every sandbox it owns is deleted, or left on a host that
+        was removed from the pool, or when erasing would
         touch another owner's row; (``host_cleanup_pending``) while a host
-        still has to clean up one of its environment runs; and
+        still has to clean up one of its environment runs, or may hold a
+        container one of its sandboxes left there when it moved and is not in
+        ``cleared``, the pairs of host and sandbox that
+        :func:`cloud_agent.application.account_erasure.erase_account` settled; and
         (``team_transfer_required``) while it owns a team other members use.
         Then, in one transaction, its teams are settled and every row of its
         Agent data goes (:mod:`cloud_agent.storage._sql.local_erasure`), with
@@ -792,6 +805,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         fresh row records the erasure.
 
         Raises:
+            SandboxCopiesHeld: Only containers that moved sandboxes left are in the way.
             AccountTransitionRefused: The codes above.
         """
         ...

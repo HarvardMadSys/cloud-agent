@@ -107,7 +107,8 @@ export function useWorkspaceTabs(
       });
       return chat.id;
     },
-    review(prompt: string) {
+    /** Shows the review of this turn. Without one, `prompt` starts it. */
+    review(prompt?: string) {
       const existing = state.chats.find(
         (chat) => chat.reviewPrompt && chat.anchor?.jobId === source.id,
       );
@@ -115,6 +116,7 @@ export function useWorkspaceTabs(
         update({ ...state, selected: existing.id });
         return existing.id;
       }
+      if (!prompt) return null;
       const chat: SideChatTab = {
         id: `side-chat-${crypto.randomUUID()}`,
         number: state.nextNumber,
