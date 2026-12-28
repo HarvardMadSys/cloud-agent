@@ -204,7 +204,8 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
     for led in (read, edited, saved):
         assert led.status_code == 403
         assert "'owner/web'" in _error(led)[1]
-    assert open_chat.manager.asked == [("moved/index.html", ["web"])] * 3
+    closed = ["+api=owner/api", "web=owner/web"]
+    assert open_chat.manager.asked == [("moved/index.html", closed)] * 3
 
 
 class _PreviousHost(_Manager):
