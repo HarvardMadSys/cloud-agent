@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.agent_jobs import create_job
+from tests.support.db import waiting_on
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST,
     claim_on_host,
@@ -21,6 +23,8 @@ from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.schemas.admin_sandbox_inventory import AdminSandboxInventoryPage
     from cloud_agent.storage.assembly import Storage
 
@@ -155,3 +159,30 @@ async def test_an_open_sandbox_list_learns_a_projects_new_name(job_store: Storag
     await save("Payments", 2)
     [sandbox] = (await read(same.change_cursor)).sandboxes
     assert (sandbox.id, sandbox.project_name) == ("asbx_project", "Payments")
+
+
+async def test_a_rename_and_a_fork_at_once_both_finish(
+    job_pool: asyncpg.Pool, job_store: Storage
+) -> None:
+    project = await _project(job_store)
+    await _sandbox_of(job_store, project)
+
+    async with job_pool.acquire() as fork, fork.transaction():
+        # A Fork writes the sandbox, and then the conversation, whose foreign key reads the project.
+        await fork.execute("SELECT agent_mark_admin_sandbox_change('sandbox', 'asbx_project')")
+        rename = asyncio.create_task(
+            job_store.projects.update_named_project(
+                user_id="user-1",
+                project_id=project["project_id"],
+                expected_revision=1,
+                name="Payments",
+                repositories=_RESOLVED,
+            )
+        )
+        await waiting_on(job_pool, await fork.fetchval("SELECT pg_backend_pid()"))
+        await fork.execute("SET LOCAL lock_timeout = '500ms'")
+        await fork.execute(
+            "SELECT 1 FROM agent_projects WHERE id = $1 FOR KEY SHARE", project["project_id"]
+        )
+
+    assert (await rename)["name"] == "Payments"
