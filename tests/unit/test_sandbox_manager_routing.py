@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 from typing import Any
 
 import httpcore
 import pytest
 from tests.support.storage import AllCapabilities
 
-from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager import manager_address, sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
@@ -338,7 +340,7 @@ async def test_a_managers_name_is_held_to_the_address_it_resolves_to(monkeypatch
             dialled.append((host, port))
             return stream
 
-    backend = sandbox_manager_routing._ManagerNetworkBackend(Resolver())
+    backend = manager_address.ManagerNetworkBackend(Resolver())
     if served:
         assert await backend.connect_tcp("manager.example", 8092, timeout=1.0) is stream
     else:
@@ -351,17 +353,61 @@ async def test_a_managers_name_is_held_to_the_address_it_resolves_to(monkeypatch
 async def test_every_managers_pool_checks_its_connections_and_uses_no_proxy(monkeypatch):
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
     diallers: list[type] = []
-    build = sandbox_manager_routing.transport_dialling_with
+    build = manager_address.transport_dialling_with
 
     def record(dialler: type, **options: Any) -> Any:
         diallers.append(dialler)
         return build(dialler, **options)
 
-    monkeypatch.setattr(sandbox_manager_routing, "transport_dialling_with", record)
+    monkeypatch.setattr(manager_address, "transport_dialling_with", record)
     client = sandbox_manager_routing.sandbox_manager_for_host(
         {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"}
     )
     assert client is not None
-    assert diallers == [sandbox_manager_routing._ManagerNetworkBackend]
+    assert diallers == [manager_address.ManagerNetworkBackend]
     assert not client._client._mounts
     await sandbox_manager_routing.close_sandbox_manager_clients()
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_a_stream_is_held_to_the_address_its_managers_name_resolves_to(monkeypatch, allowed):
+    """A download or terminal has a connection of its own, which follows the rule of the pool."""
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    requests: list[bytes] = []
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if request := await reader.read(65536):
+            requests.append(request)
+            writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok")
+            await writer.drain()
+        writer.close()
+
+    if allowed:
+        # A proxy that answers nothing: neither the pool nor a stream asks it.
+        monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    else:
+        monkeypatch.setattr(
+            manager_address,
+            "_NEVER_SANDBOX_MANAGER_NETWORKS",
+            (ipaddress.ip_network("127.0.0.0/8"),),
+        )
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    manager = sandbox_manager_routing.sandbox_manager_for_host(
+        {"host": "runner-a", "sandbox_manager_url": f"http://localhost:{port}"}
+    )
+    assert manager is not None
+    try:
+        if allowed:
+            stream = await manager.workspace_archive("w1")
+            await stream.aclose()
+            assert len(requests) == 1
+        else:
+            with pytest.raises(SandboxManagerError):
+                await manager.workspace_archive("w1")
+            assert requests == []
+    finally:
+        await sandbox_manager_routing.close_sandbox_manager_clients()
+        server.close()
+        await server.wait_closed()
