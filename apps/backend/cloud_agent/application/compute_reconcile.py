@@ -46,9 +46,11 @@ from cloud_agent.application.compute_rotation import (
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.application.compute_update_recovery import (
+    HOST_REMOVED,
     RESTORE_UNANSWERED,
     ROLLOUT_UNANSWERED,
     ComputeUpdateRecovery,
+    host_answers,
     rollout_unanswered,
 )
 from cloud_agent.domain.compute import (
@@ -692,7 +694,8 @@ class ComputeReconciler:
         observation-only import has no deployment profile and is never upgraded. One rollout
         per release: only a release the host left since, or an update cancelled as superseded,
         is rolled out again, so a failed rollout never repeats itself. An offline Host waits
-        until it is back, unless its last update may be why it is offline.
+        until it is back, unless its last update may be why it is offline. A paused Host is
+        updated and stays paused; one that is being removed is not.
         """
         if not row.get("external_id"):
             return
@@ -717,7 +720,7 @@ class ComputeReconciler:
         last = newest_upgrade(operations)
         if last is not None:
             target = (last.get("parameters") or {}).get("deployment_sha")
-            if target == release.sha and last.get("step") != "superseded":
+            if target == release.sha and last.get("step") not in {"superseded", HOST_REMOVED}:
                 return
             # A server returns to an earlier commit after a rollback: a request of its own.
             request_id = f"{request_id}:{last['id']}"
@@ -725,7 +728,7 @@ class ComputeReconciler:
         host = await self.host_pool.get_host(host=hosts[0]["host"])
         if host is None or not host.get("enrolled"):
             return
-        if host.get("status") != "online" and not unanswered:
+        if not unanswered and (host.get("removal_requested_at") or not host_answers(host)):
             return
         if self._on_release(host, profile, release):
             return
@@ -836,12 +839,7 @@ class ComputeReconciler:
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
             unanswered = rollout_unanswered(operation)
-            if host.get("status") != "online" and not unanswered:
-                await self.update_recovery.wait(
-                    operation,
-                    "waiting_for_heartbeat",
-                    "Waiting for the Host to be online before updating it.",
-                )
+            if not unanswered and await self.update_recovery.waits_for_host(operation, host):
                 return
             if not operation.get("result", {}).get("deployed"):
                 await self.steps.checkpoint(
@@ -862,7 +860,9 @@ class ComputeReconciler:
                         operation, registered, profile, intent, deployed
                     )
                     return
-                await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
+                await self.steps.checkpoint(
+                    operation, "verifying_host", {"deployed": True, "blocked_reasons": []}
+                )
             readiness = await self.bootstrap.readiness(registered, release_profile, intent)
             if not readiness.ready:
                 await self.update_recovery.recover(
@@ -873,7 +873,7 @@ class ComputeReconciler:
             host = await self.host_pool.get_host(host=intent.host)
             if (
                 host is None
-                or host.get("status") != "online"
+                or not host_answers(host)
                 or not host.get("enrolled")
                 or shared_deployment_capability(release.sha) not in (host.get("capabilities") or [])
             ):
@@ -908,6 +908,8 @@ class ComputeReconciler:
     ) -> dict[str, Any] | None:
         """The registered Host that no other deployment drains, or None while waiting for it."""
         host = await self.host_pool.get_host(host=intent.host)
+        if await self.update_recovery.ends_or_waits_for_admin(operation, host):
+            return None
         if host is None or not host.get("enrolled"):
             await self.update_recovery.wait(
                 operation,
@@ -1045,8 +1047,9 @@ class ComputeReconciler:
             raise ProviderError(
                 "resource_identity_changed", "The allocation's complete node scope has changed"
             )
-        # Nodes disappear from the list while a committed release is carried out.
-        if not (allocation.get("release_committed_at") and observation.state == "pending"):
+        # Nodes disappear from the list while a committed release is carried out, and a broken
+        # server may list none. The DELETE names the resource, so it needs no list.
+        if not allocation.get("release_committed_at") or observation.state == "ready":
             raise ProviderError(
                 RESOURCE_SCOPE_INCOMPLETE,
                 "The provider does not list every node of this server now, as during a "
