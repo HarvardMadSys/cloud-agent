@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from cloud_agent.providers.compute.keep_scripts import KEPT
 from cloud_agent.providers.compute.transfer_scripts import _ARCHIVE_ROOM, _PUSH, _TRANSFER_RECEIVE
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.archive.sandbox_deletion_backup import (
@@ -82,7 +83,7 @@ class Servers:
         )
         return json.loads(done.stdout)
 
-    def push(self, *, final: bool) -> dict:
+    def push(self, *, final: bool, room: int | None = None) -> dict:
         # The target's paths go over the wire; the script's own are the source's.
         script = _PUSH.replace("destination + '/var/lib", f"destination + '{self.target}")
         script = script.replace("/var/lib", str(self.source))
@@ -94,6 +95,7 @@ class Servers:
             "port": 22,
             "user": "agent",
             "final": final,
+            "room": room,
             "streams": 2,
             "host": HOST,
         }
@@ -167,6 +169,18 @@ def test_the_final_copy_leaves_everything_else_of_the_new_server_alone(servers):
     # Every command of the copy is one that the transfer key accepts, to the same places as before.
     places = {line.split()[-1] for line in servers.commands.read_text().splitlines()}
     assert places == {f"{servers.target}/"}
+
+
+def test_the_final_copy_leaves_what_the_new_server_set_aside(servers):
+    aside = servers.target / "containerd" / KEPT / "container"
+    aside.mkdir(parents=True)
+    (aside / "file").write_text("only here")
+    (servers.target / "containerd/old").write_text("dropped")
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert (aside / "file").read_text() == "only here"
+    assert not (servers.target / "containerd/old").exists()
 
 
 def _spool(server: Path, servers: Servers) -> InitialUploadSpool:
@@ -304,6 +318,53 @@ def test_the_room_is_that_of_what_the_final_copy_takes(servers):
     empty = servers.room(servers.target)
     assert empty["needed"] == 0
     assert empty["free"] > 0
+
+
+def _waiting(servers: Servers, name: str, size: int) -> Path:
+    """A first archive that waits on the old server; answers its place on the new one."""
+    entry = _spool(servers.source, servers)._root / (name * 64)
+    entry.mkdir(parents=True)
+    (entry / "bundle.tar.gz").write_bytes(os.urandom(size))
+    (entry / "marker.json").write_text(json.dumps({"sandbox_id": f"asbx_{name * 32}"}))
+    (entry / "committed").write_text("")
+    return _spool(servers.target, servers)._root / entry.name
+
+
+def test_a_copy_with_too_little_room_leaves_only_what_does_not_fit(servers):
+    """Also when an earlier copy already brought it."""
+    small, large = _waiting(servers, "a", 100_000), _waiting(servers, "b", 3_000_000)
+    deletion = _deletion(servers, *SENT, *ARCHIVE)
+    packed = servers.state(servers.source) / "sandbox-archives" / deletion.name / ARCHIVE[1]
+    packed.write_bytes(os.urandom(2_000_000))
+    assert "left" not in servers.push(final=True)
+    assert large.exists() and (deletion / ARCHIVE[1]).exists()
+
+    answer = servers.push(final=True, room=1_000_000)
+
+    assert answer["copied"] is True
+    assert answer["left"].pop("first_bytes") >= 3_000_000
+    assert answer["left"] == {"first": 1, "sandbox_ids": [f"asbx_{'b' * 32}"], "packed": 1}
+    assert small.exists() and not large.exists()
+    # The receipts are there: the archive may have been stored, and its removal authorized.
+    assert {path.name for path in deletion.iterdir()} == set(SENT)
+    assert servers.store(servers.target).owed(SPEC, STOPPED) is not None
+    supervisor = MagicMock()
+    service = SandboxDeletionBackupService(supervisor, state_dir=deletion.parent)
+    assert service.commit(IDENTITY, sha256="a" * 64, size_bytes=5)["deleted"] is True
+
+
+def test_the_first_archives_take_the_room_before_the_deletions(servers):
+    first = _waiting(servers, "a", 2_000_000)
+    deletion = _deletion(servers, *SENT, *ARCHIVE)
+    packed = servers.state(servers.source) / "sandbox-archives" / deletion.name / ARCHIVE[1]
+    packed.write_bytes(os.urandom(1_000_000))
+
+    answer = servers.push(final=True, room=2_050_000)
+
+    assert answer["left"]["first"] == 0
+    assert first.exists()
+    assert answer["left"]["packed"] == 1
+    assert not (deletion / ARCHIVE[1]).exists()
 
 
 def test_a_deletion_whose_archive_was_not_sent_is_packed_again_on_the_new_server(servers):

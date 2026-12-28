@@ -2,6 +2,7 @@
   "persistent-identifier": {
     ".github/workflows/ci.yml": 2,
     "ENVIRONMENT.md": 3,
+    "apps/backend/cloud_agent/providers/compute/keep_scripts.py": 1,
     "apps/backend/cloud_agent/providers/compute/release_scripts.py": 7,
     "apps/backend/cloud_agent_host/archive/sandbox_archive_bundle.py": 2,
     "apps/backend/cloud_agent_host/archive/sandbox_checkpoints.py": 1,

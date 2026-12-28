@@ -155,12 +155,32 @@ def default_namespace(node_id: str) -> str:
     return "ca-" + node_id.replace("-", "").lower()
 
 
+class LeftArchives(ComputeValue):
+    """What the final copy left on the source, because the target's system disk had no room."""
+
+    #: First archives that waited for their upload. They exist nowhere else.
+    first: int = 0
+    first_bytes: int = 0
+    sandbox_ids: tuple[str, ...] = ()
+    #: Archives of deletions. The target packs them again.
+    packed: int = 0
+
+
 class TransferResult(ComputeValue):
     """What one node-to-node copy of a Host's container state moved."""
 
     bytes_transferred: int = 0
     seconds: float = 0.0
     streams: int = 1
+    left: LeftArchives = LeftArchives()
+    #: Containers the source had lost, which the target has again from an earlier copy.
+    put_back: tuple[str, ...] = ()
+    #: Containers the source had lost whose files only lie on the target, for an administrator.
+    aside: tuple[str, ...] = ()
+    #: Containers the source had lost, of which the target has nothing.
+    gone: tuple[str, ...] = ()
+    #: The target's Docker uses its classic image store, where no container can be kept.
+    classic_store: bool = False
 
 
 class ArchiveRoom(ComputeValue):
@@ -342,6 +362,10 @@ class HostBootstrap(Protocol):
         """Stop the Host stack, its sandboxes and the container daemons, keeping all state."""
         ...
 
+    async def containers_aside(self, node: NodeObservation) -> dict[str, str]:
+        """The sandbox id of each container whose files a move set aside on the node."""
+        ...
+
     async def transfer(
         self,
         source: NodeObservation,
@@ -351,12 +375,16 @@ class HostBootstrap(Protocol):
         *,
         final: bool,
         first: bool = False,
+        room: int | None = None,
+        keep: tuple[str, ...] = (),
+        deleted: tuple[str, ...] = (),
     ) -> TransferResult:
         """Copy Docker's and containerd's state directly from source to target.
 
         ``first`` empties the staged target's fresh daemons before the copy;
         ``final`` runs on a stopped source, deletes what it no longer has, and
-        copies the checkpoints its stopped sandboxes still owe.
+        copies the checkpoints its stopped sandboxes still owe. It also deletes the
+        files of the ``deleted`` containers that lie aside on the target.
         """
         ...
 

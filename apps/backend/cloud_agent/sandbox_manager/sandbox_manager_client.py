@@ -493,6 +493,8 @@ class SandboxManagerClient:
 
         Raises while the host holds a container Docker cannot read: the rows are then not all of
         what it holds, and releasing a server asks for them to learn that it holds nothing.
+        A container whose files a move could only set aside counts as a stopped one: deleting it
+        deletes those files.
         """
         try:
             status_code, raw = await self._exchange(
@@ -517,7 +519,7 @@ class SandboxManagerClient:
             raise SandboxManagerError(
                 503, "The server holds a sandbox container that Docker cannot read."
             )
-        rows = body["sandboxes"]
+        rows = body["sandboxes"] + (body.get("aside") or [])
         if not all(isinstance(row, dict) and row.get("sandbox_id") for row in rows):
             raise SandboxManagerError(502, "The sandbox manager inventory is invalid.")
         return rows

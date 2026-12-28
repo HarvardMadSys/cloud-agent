@@ -39,11 +39,14 @@ from cloud_agent.application.compute_retirement import (
 )
 from cloud_agent.application.compute_rotation import (
     ComputeRotation,
-    host_release_blocks_rotation,
     load_host_release_for_allocations,
+)
+from cloud_agent.application.compute_setup import (
+    HostRelease,
+    host_release_blocks_rotation,
+    load_control_plane_host_release,
     newest_upgrade,
 )
-from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.application.compute_source_files import bootstrap_intent, node_observation
 from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.application.compute_update_recovery import (
@@ -267,6 +270,9 @@ class ComputeReconciler:
         self._ended_kept = {key: kept for key, kept in self._ended_kept.items() if key in present}
         release = await load_host_release_for_allocations(
             snapshot.allocations, load_control_plane_host_release
+        )
+        await self.rotation.ended_source.remind_of_kept(
+            snapshot.kept_moves, snapshot.allocations, now
         )
         self._ended_tries = 0
         looked_for = await self.gone.queue_looks(snapshot, now)

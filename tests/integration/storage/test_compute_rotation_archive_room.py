@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all
 
-from cloud_agent.application import compute_steps
+from cloud_agent.application import compute_archive_room, compute_steps
 from cloud_agent.ports.external.compute_provider import ProviderError
-from cloud_agent.ports.external.host_bootstrap import ArchiveRoom
+from cloud_agent.ports.external.host_bootstrap import ArchiveRoom, LeftArchives
 from cloud_agent.schemas.compute import RotateComputeRequest
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
@@ -54,7 +54,7 @@ async def test_archives_that_stay_and_do_not_fit_block_the_move_before_the_host_
     assert new_groups and claims
     assert r.cloud.released == []
 
-    # Once they are uploaded, a retry goes on with the same replacement.
+    # Should they fit after all, a retry goes on with the same replacement.
     r.nodes.room = ArchiveRoom(needed_bytes=GIB, free_bytes=41 * GIB)
     await r.repo.retry_operation(rotation["id"])
     await run_all(r, host_pool_db)
@@ -159,7 +159,7 @@ async def test_a_move_goes_on_by_itself_once_the_archives_are_stored(
     assert looks.rooms == []
 
 
-async def test_the_admin_reads_the_figures_before_the_lease_of_a_move_without_room_ends(
+async def test_before_the_lease_ends_the_move_goes_on_and_says_what_it_leaves_behind(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     r = await rig(host_pool_store, hosts, monkeypatch)
@@ -168,21 +168,111 @@ async def test_the_admin_reads_the_figures_before_the_lease_of_a_move_without_ro
     # A turn may take two hours, and the switch gets 40 minutes.
     late = (datetime.now(UTC) + timedelta(hours=2)).replace(microsecond=0)
     looks.expires = [late, datetime.now(UTC) + timedelta(minutes=39)]
+    sandbox = f"asbx_{'a' * 32}"
+    left = LeftArchives(first=1, first_bytes=20 * GIB, sandbox_ids=(sandbox,), packed=2)
+    transfer, rooms = r.nodes.transfer, []
+
+    async def leaves(*args, final, room=None, **kwargs):
+        copied = await transfer(*args, final=final, room=room, **kwargs)
+        if not final:
+            return copied
+        rooms.append(room)
+        return copied.model_copy(update={"left": left})
+
+    r.nodes.transfer = leaves
     await _queue(r, source)
 
     rotation = await looks.run()
 
-    assert rotation["state"] == "blocked"
-    [reason] = rotation["result"]["blocked_reasons"]
-    assert reason["code"] == "replacement_disk_full"
-    assert "40.0 GiB of archives" in reason["message"]
-    assert "20.0 GiB free" in reason["message"]
+    assert rotation["state"] == "succeeded", rotation
     # First with the old end of the lease, then with the new one. A new turn could outlast that.
     assert len(looks.waits) == 2
     assert f"by {late - timedelta(minutes=40):%Y-%m-%d %H:%M} UTC" in looks.waits[1]
     assert looks.claims == [True, False]
-    assert ("compute_rotation_blocked", "replacement_disk_full") in looks.alerts
+    # What lasts goes first, and two GiB stay free for the system.
+    assert rooms == [18 * GIB - 4096]
+    [why] = [why for event, why in looks.alerts if event == "compute_rotation_archives_left"]
+    assert f"1 first archives ({sandbox}), 20.0 GiB, which are lost with it" in why
+    assert "2 archives of deleted chats, which are packed again" in why
+    assert why in rotation["message"]
+
+
+async def test_a_move_without_a_lease_end_reminds_of_its_wait_every_day(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    gone = ArchiveRoom(needed_bytes=0, free_bytes=0)
+    looks = Looks(r, host_pool_db, host, monkeypatch, *[SHORT] * 4, gone)
+    looks.expires = [None] * 5
+    times = iter([timedelta(0), timedelta(hours=5), timedelta(hours=25), timedelta(hours=26)])
+    look, start = looks.look, datetime.now(UTC)
+
+    async def later(*args, **kwargs):
+        at = start + next(times, timedelta(hours=27))
+        monkeypatch.setattr(compute_archive_room, "now", lambda: at)
+        return await look(*args, **kwargs)
+
+    r.nodes.archive_room = later
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("UPDATE agent_compute_allocations SET expires_at=NULL")
+    await _queue(r, source)
+
+    rotation = await looks.run()
+
+    assert rotation["state"] == "succeeded", rotation
+    assert len(looks.waits) == 2
+    assert looks.claims == [True] * 4
+
+
+async def test_claims_stay_open_while_the_servers_are_asked(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """A server that hangs answers late, and the move asks every minute."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    gone = ArchiveRoom(needed_bytes=0, free_bytes=0)
+    looks = Looks(r, host_pool_db, host, monkeypatch, SHORT, SHORT, gone)
+    look, open_claims = looks.look, []
+
+    async def asked(*args, **kwargs):
+        async with host_pool_db.acquire() as conn:
+            open_claims.append((await host_compute_admission(conn, host))[1])
+        return await look(*args, **kwargs)
+
+    r.nodes.archive_room = asked
+    await _queue(r, source)
+
+    assert (await looks.run())["state"] == "succeeded"
+    assert open_claims == [True] * 3
+
+
+async def test_a_cancel_during_the_wait_releases_the_replacement_and_changes_nothing_else(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    Looks(r, host_pool_db, host, monkeypatch, *[SHORT] * 20)
+    execute, cancelled = r.worker.execute_claimed, []
+    # The old server answers and holds its files, so the copy can go without a confirmation.
+    r.commands.bootstrap = r.nodes
+    r.nodes.holding.add("first-node")
+    r.nodes.container_ids = ()
+
+    async def cancels(operation):
+        await execute(operation)
+        rotation = await rotation_of(r, r.allocation_id)
+        if rotation["step"] == "waiting_for_disk" and not cancelled:
+            cancelled.append(rotation["id"])
+            await r.commands.cancel_operation(rotation["id"], acknowledged_reason=None)
+
+    r.worker.execute_claimed = cancels
+    await _queue(r, source)
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert (rotation["state"], len(cancelled)) == ("cancelled", 1), rotation
+    assert len(r.cloud.released) == 1
     assert ("stop", "first-node") not in r.nodes.calls
     async with host_pool_db.acquire() as conn:
         assert await host_compute_admission(conn, host) == (True, True)
-    assert r.cloud.released == []

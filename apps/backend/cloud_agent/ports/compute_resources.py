@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from datetime import datetime
 
 
@@ -18,6 +19,8 @@ class ComputeSchedulingSnapshot:
     lifecycle_operations: dict[str, list[dict[str, Any]]]
     #: As ``ComputeResourceRepository.taken_as_gone`` returns it, for every server.
     taken_as_gone: list[dict[str, Any]] = field(default_factory=list)
+    #: Moves that are blocked and keep a replacement that may hold the last copy of a Host's files.
+    kept_moves: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ComputeResourceRepository(Protocol):
@@ -713,6 +716,10 @@ class ComputeResourceRepository(Protocol):
 
         Those of sandboxes recorded as lost are among them.
         """
+        ...
+
+    async def undeleted_sandboxes(self, sandbox_ids: Collection[str]) -> set[str]:
+        """Those of ``sandbox_ids`` that are not deleted, also while a deletion is under way."""
         ...
 
     async def create_rotation_candidate(

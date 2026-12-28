@@ -754,7 +754,8 @@ A server removed from the pool is never asked again, so erasure does not wait fo
 it. The files it still holds cannot be deleted from here. The panel, before and
 after the erasure, and the erasure's audit row (`left_on_removed_hosts`) name each
 such server, with the containers of the sandboxes that were on it and of the
-environment runs it never reported clean. Delete those containers on the server, or
+environment runs it never reported clean. Delete those containers on the server, and
+what an earlier move set aside of them below `/var/lib/containerd/cloud-agent-kept`, or
 wipe its disk, to finish the erasure. Wipe a removed server before enrolling it
 again: the control plane no longer knows the containers of an erased account and
 does not delete them. A server whose machine the provider confirmed gone is not

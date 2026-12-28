@@ -56,10 +56,11 @@ def _releases(operation: dict[str, Any], row: dict[str, Any] | None) -> bool:
     )
 
 
-async def _deliver(event: str, *, host: str, reason: str) -> None:
-    logger.warning(event, extra={"host": host, "reason": reason})
+async def _deliver(event: str, *, host: str, reason: str, effect: str = "") -> None:
+    details = {"host": host, "reason": reason, **({"effect": effect} if effect else {})}
+    logger.warning(event, extra=details)
     try:
-        await deliver_event(event, {"host": host, "reason": reason})
+        await deliver_event(event, details)
     except Exception as exc:
         logger.warning(
             "compute_alert_delivery_failed",
@@ -154,6 +155,7 @@ class OperationSteps:
         *,
         host: str,
         reason: str,
+        effect: str = "",
         mark: str | None = None,
     ) -> None:
         """Alert unless the operation has ``mark`` (the event by default), then mark it.
@@ -165,7 +167,7 @@ class OperationSteps:
         sent = list((operation.get("result") or {}).get("alerts") or [])
         if mark in sent:
             return
-        await _deliver(event, host=host, reason=reason)
+        await _deliver(event, host=host, reason=reason, effect=effect)
         await self.checkpoint(operation, operation["step"], {"alerts": [*sent, mark]})
 
     async def report_failing(self, operation: dict[str, Any], cause: str, outcome: str) -> None:

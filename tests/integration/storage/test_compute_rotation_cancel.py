@@ -10,6 +10,7 @@ from tests.integration.storage.test_compute_rotation_host_removed import SILENT,
 from tests.support.admin_sandboxes import seed
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all
 
+from cloud_agent.application import compute_rotation_ended
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
@@ -145,7 +146,9 @@ async def test_a_worker_that_clears_the_reason_in_between_does_not_let_the_cance
 
 
 @pytest.mark.parametrize("machine", ["silent", "another-container"])
-async def test_the_question_stays_while_the_host_answers_but_its_files_are_not_seen(move, machine):
+async def test_the_question_stays_while_the_host_answers_but_its_files_are_not_seen(
+    move, machine, monkeypatch
+):
     """The Host's heartbeat is fresh all the time, and a turn there keeps the move waiting."""
     move.r.repo.running_attempts = AsyncMock(return_value=1)
     move.unreachable = machine == "silent"
@@ -155,6 +158,12 @@ async def test_the_question_stays_while_the_host_answers_but_its_files_are_not_s
 
     await move.look()
     assert await move.shown_reason() == SILENT
+    # A server that hangs is not asked at each run: other moves would wait for it.
+    asked = move.r.nodes.inventory = AsyncMock(side_effect=move.r.nodes.inventory)
+    await move.look()
+    asked.assert_not_awaited()
+    assert await move.shown_reason() == SILENT
+    monkeypatch.setattr(compute_rotation_ended, "_ASK_HOST_AFTER", timedelta(0))
 
     # It shows them again, so nothing has to be confirmed any more.
     move.unreachable = False
