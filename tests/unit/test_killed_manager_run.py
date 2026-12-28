@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +12,7 @@ from tests.unit.test_killed_manager_checkpoint import _START_SEQ, _KilledError, 
 from tests.unit.test_shared_session_supervisor import _members
 from tests.unit.test_superseded_archive_lifecycle import _POLICY, _Host, _idle_after_files, _spec
 
+from cloud_agent_host.archive import sandbox_checkpoint_store
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 
@@ -173,20 +176,92 @@ def test_a_run_read_before_its_stop_does_not_replace_what_the_stop_recorded(
     assert len(owed.members) == 2
 
 
-def test_a_record_that_could_not_be_written_is_written_later(
+class _Disk:
+    """The disk under the records: how often one was written to it, and whether it is full."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.writes = 0
+        self.full = False
+        self._write = sandbox_checkpoint_store.atomic_replace_bytes
+        monkeypatch.setattr(sandbox_checkpoint_store, "atomic_replace_bytes", self.write)
+
+    def write(self, *args: Any, **kwargs: Any) -> None:
+        self.writes += 1
+        if self.full:
+            raise OSError(errno.ENOSPC, "no space left on device")
+        self._write(*args, **kwargs)
+
+
+def test_a_turn_that_changes_nothing_on_record_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     node = _Node(tmp_path)
+    host = _running(node)
+    disk = _Disk(monkeypatch)
+    group, member = host.supervisor.state.member("athr_source")
+
+    member.resident_state = "live"
+    member.activation_generation += 1
+    member.process_generation += 1
+    host.supervisor._runs.record_changed()
+    assert disk.writes == 0
+
+    member.last_settled_job_id = "ajob_later"
+    host.supervisor._runs.record_changed()
+    assert disk.writes == 1
+    assert group.inspection.running
+
+
+def test_a_full_disk_is_tried_less_and_less_often_and_reported_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    node = _Node(tmp_path)
     host = node.manager()
     _idle_after_files(host, _spec())
-    with monkeypatch.context() as patch:
-        patch.setattr(SandboxCheckpointStore, "owe", lambda *_args, **_kwargs: False)
-        host.supervisor._runs.record_changed()
-    assert host.checkpoints.owed(_spec(), _container(node)) is None
+    disk = _Disk(monkeypatch)
+    disk.full = True
+    now = [0.0]
+    host.supervisor._runs._clock = lambda: now[0]
 
+    for second in range(300):
+        now[0] = float(second)
+        host.supervisor._runs.record_changed()
+
+    # After 2, 4, 8, 16 and 32 seconds, and then once a minute.
+    assert disk.writes == 9
+    disk.full = False
+    now[0] += 60
+    host.supervisor._runs.record_changed()
+    assert host.checkpoints.owed(_spec(), _container(node)) is not None
+    said = [getattr(record, "event", None) for record in caplog.records]
+    assert [event for event in said if event and "record" in event] == [
+        "sandbox_run_unrecorded",
+        "sandbox_run_recorded_again",
+    ]
+
+
+def test_a_run_is_recorded_once_checkpoints_are_turned_on(tmp_path: Path) -> None:
+    node = _Node(tmp_path)
+    node.policy = replace(_POLICY, checkpoints_enabled=False)
+    host = _running(node)
+
+    node.policy = replace(_POLICY, revision=_POLICY.revision + 1)
+    host.controller.apply(node.policy.as_dict())
     host.supervisor._runs.record_changed()
 
-    assert host.checkpoints.owed(_spec(), _container(node)) is not None
+    host = node.restart()
+    assert _covers(host.checkpoints.latest(_spec().sandbox_id)) == (_START_SEQ, _BOTH)
+
+
+def test_no_checkpoint_is_taken_once_they_are_turned_off(tmp_path: Path) -> None:
+    node = _Node(tmp_path)
+    _running(node)
+    node.policy = replace(_POLICY, checkpoints_enabled=False, revision=_POLICY.revision + 1)
+
+    node.restart()
+
+    assert node.checkpoints() == 0
 
 
 def test_a_started_manager_records_by_itself(tmp_path: Path, monkeypatch) -> None:

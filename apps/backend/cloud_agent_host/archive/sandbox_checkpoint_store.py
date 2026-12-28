@@ -175,7 +175,9 @@ class SandboxCheckpointStore:
                     directory_sync="strict",
                 )
         except (OSError, ValueError) as exc:
-            logger.warning(
+            # A run is tried again and again, and its recorder says so once.
+            logger.log(
+                logging.DEBUG if before_its_stop else logging.WARNING,
                 "sandbox checkpoint could not be recorded as owed",
                 extra={
                     "event": "sandbox_checkpoint_owed_unrecorded",

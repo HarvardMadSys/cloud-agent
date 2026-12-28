@@ -55,10 +55,11 @@ class GroupArchivePolicy(Protocol):
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
-    ) -> bool:
+    ) -> bool | None:
         """Keep what a checkpoint of this running container covers, for a manager that takes over.
 
-        ``False`` when it could not be written; it is then asked again.
+        ``False`` when it could not be written, ``None`` while no checkpoints are taken. Both are
+        asked again.
         """
         ...
 
@@ -168,7 +169,7 @@ class ControllerArchivePolicy:
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
-    ) -> bool:
+    ) -> bool | None:
         """Have the controller record it as the checkpoint this run will owe."""
         return self.controller.record_run(spec, inspection, members, start_seq=start_seq)
 

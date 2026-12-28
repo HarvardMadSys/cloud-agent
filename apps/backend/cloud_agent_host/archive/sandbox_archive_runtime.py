@@ -653,18 +653,18 @@ class SandboxArchiveController:
         members: tuple[SharedMemberManifest, ...],
         *,
         start_seq: int | None,
-    ) -> bool:
+    ) -> bool | None:
         """Record the checkpoint a running container will owe, in case this manager is killed.
 
-        Nothing to record counts as recorded; a policy that is turned on later asks again with
-        the next change, and with the stop at the latest.
+        ``None`` while checkpoints are off, which keeps nothing: they may be turned on during the
+        run. ``False`` when the record could not be written.
         """
         if self._owed is None:
-            return True
+            return None
         with self._condition:
             policy = self._policy
         if policy is None or not policy.checkpoints_enabled:
-            return True
+            return None
         return self._owed.running(spec, inspection, members, start_seq)
 
     def prepare_markerless_final(
@@ -690,7 +690,9 @@ class SandboxArchiveController:
             if policy is None:
                 return False
             if policy.enabled:
-                self._write_skipped_final(spec, inspection, policy, keeps_checkpoint=True)
+                self._write_skipped_final(
+                    spec, inspection, policy, keeps_checkpoint=policy.checkpoints_enabled
+                )
             else:
                 self._prepare_final_marker(spec, inspection, stopped=not inspection.running)
             return True
