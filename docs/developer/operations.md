@@ -5173,7 +5173,9 @@ takes effect on the next request.
 offers what it lists, so limit the key at the provider to the models you want to
 provide. An unreadable or empty listing, or one with more than 16 models, is
 refused. Every model is verified like an owner's, and one that no agent can use
-is offered to nobody. **Read models again** picks up a changed listing. Prices
+is offered to nobody. **Read models again** picks up a changed listing,
+and checks again each model with a check that could not finish, as at a slow or
+rate-limited provider. Prices
 come from the listing's `pricing` object (`prompt`, `completion`, and optionally
 `input_cache_reads` and `input_cache_writes`, in US dollars per million tokens);
 a model without one is recorded by tokens alone. Dollars per million tokens is

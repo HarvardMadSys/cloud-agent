@@ -40801,7 +40801,7 @@
     },
     "/admin/agent/operator-model-connections/{connection_id}/refresh-models": {
       "post": {
-        "description": "Read the provider's listing again with the stored key, and follow it.",
+        "description": "Read the provider's listing again with the stored key, and follow it.\n\nModels whose last check could not finish are checked again.",
         "operationId": "refresh_models_admin_agent_operator_model_connections__connection_id__refresh_models_post",
         "parameters": [
           {

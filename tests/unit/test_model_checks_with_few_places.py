@@ -532,3 +532,19 @@ def test_an_administrator_saves_what_was_finished_and_an_owner_is_told_why_not(p
         ("failed", "too_slow")
     }
     assert "too slow" in unfinished[0]["message"]
+
+
+def test_checking_the_unfinished_models_again_gets_through_a_slow_provider(plain):
+    """Eight of sixteen models fit into one plain request."""
+    provider = _Provider(seconds=19.0)
+    names = [f"m{n}" for n in range(16)]
+
+    def row(models: list[dict[str, Any]]) -> dict[str, Any]:
+        facts = {m: {"protocols": f, "revision": 1} for m, f in zip(names, models, strict=True)}
+        return {"models": names, "model_checks": facts, "config_revision": 1}
+
+    models, _ = plain(provider, 16)
+    left = saving.unfinished_models(row(models))
+    assert left == names[8:]
+    finished, _ = plain(provider, len(left))
+    assert saving.unfinished_models(row([*models[:8], *finished])) == []

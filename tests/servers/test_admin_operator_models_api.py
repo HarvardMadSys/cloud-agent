@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import admin_operator_models
 from cloud_agent.api.deps import get_storage
-from cloud_agent.application.model_connection_check import CheckStop, ListedModel
+from cloud_agent.application.model_connection_check import CheckResult, CheckStop, ListedModel
 from cloud_agent.application.model_connection_save import (
     VerificationRefused,
     VerificationTimedOut,
@@ -239,7 +239,7 @@ class _Harness:
             results = {model: harness.results.get(model, _SUPPORTED) for model in models}
             statuses = [verification_status(model, results[model]) for model in models]
             if all(not status["runtimes"] for status in statuses):
-                raise VerificationRefused(statuses)
+                raise VerificationRefused(statuses, results)
             return results
 
         monkeypatch.setattr(admin_operator_models, "discover_listing", discover_listing)
@@ -724,6 +724,78 @@ async def test_refreshing_an_unchanged_listing_changes_nothing_but_prices(admin)
     assert response.json()["models"] == ["model-1", "model-2"]
     assert response.json()["prices"] == {}
     assert admin.verified == [] and admin.audit == []
+
+
+def _facts(chat: str, responses: str = "endpoint_missing") -> dict[str, Any]:
+    found = {"chat_completions": chat, "responses": responses}
+    return {
+        "checked_at": "2026-11-12T09:00:00+00:00",
+        "protocols": {
+            protocol: {"status": CheckResult(protocol, category).status, "category": category}
+            for protocol, category in found.items()
+        },
+    }
+
+
+async def test_refreshing_checks_again_only_what_could_not_finish(admin) -> None:
+    unfinished = ("too_slow", "unreachable", "rate_limited")
+    refused = ("request_rejected", "auth")
+    admin.listing = _listing("works", *refused, "partly", *unfinished)
+    admin.results = {
+        "works": _facts("supported"),
+        "partly": _facts("supported", "too_slow"),
+        **{category: _facts(category) for category in (*refused, *unfinished)},
+    }
+    view = (await admin.create()).json()
+    admin.verified.clear()
+
+    # This time one more is finished, and the provider is slow for the rest.
+    admin.results = {
+        "partly": _facts("too_slow", "supported"),
+        "too_slow": _facts("supported"),
+        "unreachable": _facts("too_slow"),
+        "rate_limited": _facts("request_rejected"),
+    }
+    response = await admin.call("POST", f"/{view['id']}/refresh-models")
+    assert response.status_code == 200, response.text
+    # Those no agent can use come first, and of them those there was no time for.
+    assert [call["models"] for call in admin.verified] == [[*unfinished, "partly"]]
+    found = {status["model"]: status for status in response.json()["model_status"]}
+    assert [m for m, status in found.items() if status["status"] == "ready"] == [
+        "works",
+        "partly",
+        "too_slow",
+    ]
+    assert found["unreachable"]["category"] == "too_slow"
+    assert found["rate_limited"]["category"] == "request_rejected"
+    # An unfinished check takes nothing away from what an earlier one found.
+    assert {api["status"] for api in found["partly"]["protocols"].values()} == {"supported"}
+
+    admin.verified.clear()
+    await admin.call("POST", f"/{view['id']}/refresh-models")
+    assert [call["models"] for call in admin.verified] == [["unreachable"]]
+
+
+async def test_a_refresh_stands_when_nothing_more_could_be_checked(admin) -> None:
+    admin.results = {"model-2": _facts("too_slow", "too_slow")}
+    view = (await admin.create()).json()
+    admin.verified.clear()
+    admin.listing = _listing("model-1", "model-2", pricing=None)
+    response = await admin.call("POST", f"/{view['id']}/refresh-models")
+    assert response.status_code == 200, response.text
+    assert [call["models"] for call in admin.verified] == [["model-2"]]
+    assert response.json()["prices"] == {}
+    statuses = {s["model"]: s["status"] for s in response.json()["model_status"]}
+    assert statuses == {"model-1": "ready", "model-2": "failed"}
+
+
+async def test_a_refresh_never_leaves_a_model_without_the_agents_it_had(admin) -> None:
+    admin.results = {"model-1": _facts("supported", "too_slow")}
+    view = (await admin.create()).json()
+    admin.results = {"model-1": _facts("no_tool_call", "too_slow")}
+    response = await admin.call("POST", f"/{view['id']}/refresh-models")
+    assert response.status_code == 200, response.text
+    assert response.json()["model_status"][0]["runtimes"] == view["model_status"][0]["runtimes"]
 
 
 async def test_a_refresh_whose_listing_fails_changes_nothing(admin) -> None:

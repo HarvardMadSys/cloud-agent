@@ -52,9 +52,13 @@ class VerificationTimedOut(Exception):
 class VerificationRefused(Exception):
     """A model the save would list has no agent that can use it; nothing was written."""
 
-    def __init__(self, statuses: list[dict[str, Any]]) -> None:
+    def __init__(
+        self, statuses: list[dict[str, Any]], results: dict[str, dict[str, Any]] | None = None
+    ) -> None:
         super().__init__("verification refused")
         self.statuses = statuses
+        #: Each model's facts, for a caller that has something to write all the same.
+        self.results = results or {}
 
 
 @dataclass(frozen=True)
@@ -163,7 +167,7 @@ async def verify_endpoint(
     statuses = [verification_status(model, results[model]) for model in models]
     unusable = [not status["runtimes"] for status in statuses]
     if any(unusable) if every else all(unusable):
-        raise VerificationRefused(statuses)
+        raise VerificationRefused(statuses, results)
     return results
 
 
@@ -242,6 +246,42 @@ def rechecked_entry(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str
         else:
             protocols[protocol] = result
     return {**previous, "checked_at": fresh["checked_at"], "protocols": protocols}
+
+
+def unfinished_models(row: dict[str, Any]) -> list[str]:
+    """The listed models with a check that could not finish, those no agent can use first.
+
+    Among those, the ones there was no time for go before one that kept a check waiting.
+    """
+    places: dict[str, tuple[bool, bool]] = {}
+    for model, entry in kept_checks(row, list(row["models"])).items():
+        found = {result.get("category") for result in entry["protocols"].values()}
+        if found & INCONCLUSIVE_FAILURES:
+            usable = bool(verification_status(model, entry)["runtimes"])
+            places[model] = (usable, "too_slow" not in found)
+    return sorted(places, key=lambda model: places[model])
+
+
+def repeated_checks(
+    row: dict[str, Any], again: list[str], fresh: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """``fresh``, with what each listed model of ``again`` keeps of its earlier check.
+
+    One that an agent could use and none could any more keeps all of it, as in a re-check.
+    """
+    kept = kept_checks(row, again)
+    checks = with_kept_efforts(fresh, kept)
+    for model, before in kept.items():
+        merged = rechecked_entry(before, fresh[model])
+        lost = not verification_status(model, merged)["runtimes"]
+        if lost and verification_status(model, before)["runtimes"]:
+            merged = before
+        checks[model] = {
+            **checks[model],
+            "checked_at": merged.get("checked_at"),
+            "protocols": merged["protocols"],
+        }
+    return checks
 
 
 async def recheck_model(
