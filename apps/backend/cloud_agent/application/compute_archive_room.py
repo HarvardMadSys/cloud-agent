@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.application.compute_clock import moment, now
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
-from cloud_agent.ports.external.host_bootstrap import ArchiveRoom, LeftArchives
+from cloud_agent.ports.external.host_bootstrap import ArchiveRoom, LeftArchives, TransferResult
+from cloud_agent.providers.compute.keep_scripts import KEPT
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -180,29 +181,81 @@ async def _give_up(
     )
 
 
-async def tell_what_stays(
-    steps: OperationSteps, operation: dict[str, Any], slot: dict[str, Any], left: LeftArchives
-) -> str | None:
-    """Alert about archives the last copy left on the old server; what the operation says of them."""
-    if not left.first and not left.packed:
-        return None
+async def _tell_about_copy(
+    steps: OperationSteps, operation: dict[str, Any], slot: dict[str, Any], copied: TransferResult
+) -> str:
+    """Alert about what the last copy could not take over; what the operation says of it."""
+    said = []
+    for event, text in (
+        ("compute_rotation_archives_left", _archives_left(copied.left)),
+        ("compute_rotation_containers_missing", _containers_missing(copied)),
+    ):
+        if text:
+            said.append(text)
+            mark = f"{event}:{operation['result']['candidate']['id']}"
+            await steps.alert(operation, event, host=slot["host"], reason=text, mark=mark)
+    return " ".join(said)
+
+
+def _named(ids: tuple[str, ...]) -> str:
+    more = len(ids) - _NAMED
+    return ", ".join(ids[:_NAMED]) + (f" and {more} more" if more > 0 else "")
+
+
+def _containers_missing(copied: TransferResult) -> str:
+    said = ""
+    if copied.put_back:
+        said = (
+            "The old server had lost sandbox containers. Their chats go on with the files of an "
+            f"earlier copy, without later changes: {_named(tuple(i[:12] for i in copied.put_back))}."
+        )
+    if copied.aside:
+        said += (
+            " The old server had lost sandbox containers that Docker on the new server could not "
+            f"take back. Their files are there, below /var/lib/containerd/{KEPT}: "
+            f"{_named(tuple(i[:12] for i in copied.aside))}."
+        )
+    return said.strip()
+
+
+def _archives_left(left: LeftArchives) -> str:
     parts = []
     if left.first:
-        ids = ", ".join(left.sandbox_ids[:_NAMED])
-        more = len(left.sandbox_ids) - _NAMED
-        named = f" ({ids}{f' and {more} more' if more > 0 else ''})" if ids else ""
+        named = f" ({_named(left.sandbox_ids)})" if left.sandbox_ids else ""
         parts.append(
             f"{left.first} first archives{named}, {left.first_bytes / _GIB:.1f} GiB, which are "
             "lost with it"
         )
     if left.packed:
         parts.append(f"{left.packed} archives of deleted chats, which are packed again")
-    text = f"Left on the old server for lack of disk space: {'; '.join(parts)}."
-    await steps.alert(
-        operation,
-        "compute_rotation_archives_left",
-        host=slot["host"],
-        reason=text,
-        mark=f"compute_rotation_archives_left:{operation['result']['candidate']['id']}",
+    if not parts:
+        return ""
+    return f"Left on the old server for lack of disk space: {'; '.join(parts)}."
+
+
+async def last_copy(
+    rotation: ComputeRotation,
+    operation: dict[str, Any],
+    allocation: dict[str, Any],
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+) -> dict[str, Any]:
+    """Copy the stopped Host's last changes; answer what the operation keeps of it."""
+    result = operation["result"]
+    source, _, _ = rotation._source(operation, allocation, slot)
+    target, profile, intent = rotation._target(operation, candidate)
+    copied = await rotation.bootstrap.transfer(
+        source,
+        target,
+        profile,
+        intent,
+        final=True,
+        room=result.get("archive_budget"),
+        keep=tuple(result.get("keep_containers") or ()),
     )
-    return text
+    return {
+        "final_copied": True,
+        "final_copy_seconds": copied.seconds,
+        "final_copy_bytes": copied.bytes_transferred,
+        "copy_notes": await _tell_about_copy(rotation.steps, operation, slot, copied),
+    }

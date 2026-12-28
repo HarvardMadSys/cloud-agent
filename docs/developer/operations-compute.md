@@ -1257,6 +1257,15 @@ missing containers. **Retry** asks again; **Cancel** needs the same confirmation
 replacement that is kept may cost money, so the alert `compute_rotation_copy_kept` is
 sent once a day while a move is blocked with either code.
 
+Before the source stops, and before each copy after the first, the control plane asks
+it for the same containers. One that the source has lost, but an earlier copy brought to
+the replacement, stays there and is entered into Docker again under its own id. Its chat
+goes on with the files of that copy, without later changes. The alert
+`compute_rotation_containers_missing` and the finished move name it. If Docker cannot take
+it back, for example because its image is gone, the move goes on and its files stay below
+`/var/lib/containerd/cloud-agent-kept` on the replacement. A container whose chat was
+deleted is not kept.
+
 For both codes the operation carries the reason as `cancel_acknowledgement`,
 and the API accepts a cancel only with that value as `acknowledged_reason`. A
 cancel from a page read before the move blocked is refused with

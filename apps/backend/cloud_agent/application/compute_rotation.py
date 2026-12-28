@@ -26,8 +26,8 @@ from pydantic import SecretStr
 
 from cloud_agent.application.compute_archive_room import (
     archives_fit,
+    last_copy,
     resume_claims,
-    tell_what_stays,
 )
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
@@ -38,6 +38,7 @@ from cloud_agent.application.compute_release import (
 )
 from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource, has_left
 from cloud_agent.application.compute_setup import load_control_plane_host_release
+from cloud_agent.application.compute_source_files import containers_to_keep
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import (
     ComputeRefusal,
@@ -421,7 +422,11 @@ class ComputeRotation:
                 if await self.ended_source.host_removed(operation, allocation):
                     return
                 # The stop may take effect even when SSH reports a failure.
-                await self.steps.checkpoint(operation, "stopping_source", {"source_stopping": True})
+                keep = await containers_to_keep(
+                    self.repository, self.bootstrap, operation, allocation
+                )
+                stopping = {"source_stopping": True, "keep_containers": keep}
+                await self.steps.checkpoint(operation, "stopping_source", stopping)
                 await self.bootstrap.stop(*self._source(operation, allocation, slot))
             except ProviderError as exc:
                 await self._start_rollback(operation, allocation, "switch_failed", exc.code)
@@ -946,10 +951,14 @@ class ComputeRotation:
         )
         if copied_at is not None and _now() - copied_at <= _PRECOPY_FRESHNESS:
             return
-        await self.steps.checkpoint(operation, "refreshing_copy")
+        # Any copy after the first replaces what Docker there knows of the containers.
+        keep = await containers_to_keep(self.repository, self.bootstrap, operation, allocation)
+        await self.steps.checkpoint(operation, "refreshing_copy", {"keep_containers": keep})
         source, _, _ = self._source(operation, allocation, slot)
         target, profile, intent = self._target(operation, candidate)
-        await self.bootstrap.transfer(source, target, profile, intent, final=False)
+        await self.bootstrap.transfer(
+            source, target, profile, intent, final=False, keep=tuple(keep)
+        )
         await self.steps.checkpoint(
             operation, "refreshing_copy", {"refreshed_at": _now().isoformat()}
         )
@@ -960,23 +969,9 @@ class ComputeRotation:
         """Copy the stopped Host's last changes and give its name to the replacement."""
         result = operation["result"]
         candidate = await self.steps.allocation(result["candidate"]["id"])
-        target, profile, intent = self._target(operation, candidate)
         if not result.get("final_copied"):
-            source, _, _ = self._source(operation, allocation, slot)
-            copied = await self.bootstrap.transfer(
-                source, target, profile, intent, final=True, room=result.get("archive_budget")
-            )
-            left = await tell_what_stays(self.steps, operation, slot, copied.left)
-            await self.steps.checkpoint(
-                operation,
-                "handing_over",
-                {
-                    "final_copied": True,
-                    "archives_left": left,
-                    "final_copy_seconds": copied.seconds,
-                    "final_copy_bytes": copied.bytes_transferred,
-                },
-            )
+            copied = await last_copy(self, operation, allocation, slot, candidate)
+            await self.steps.checkpoint(operation, "handing_over", copied)
         await self.repository.rebind_slot_host(
             host=slot["host"],
             from_node_id=slot["node_id"],
@@ -1123,7 +1118,7 @@ class ComputeRotation:
             "succeeded",
             "rotated",
             f"The Host moved to {candidate['name']}. The old server "
-            f"{'has ended' if ended else 'is being released'}. {result.get('archives_left') or ''}".strip(),
+            f"{'has ended' if ended else 'is being released'}. {result.get('copy_notes') or ''}".strip(),
             result={"blocked_reasons": [], "external_pending": False},
         )
         logger.warning(

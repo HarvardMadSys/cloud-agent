@@ -73,3 +73,27 @@ async def source_holds_files(
 ) -> bool:
     """Whether the old server lists the container of each sandbox recorded on it."""
     return await missing_containers(repository, bootstrap, operation, allocation) == set()
+
+
+async def containers_to_keep(
+    repository: ComputeResourceRepository,
+    bootstrap: HostBootstrap,
+    operation: dict[str, Any],
+    allocation: dict[str, Any],
+) -> list[str]:
+    """The containers that the next copy must not delete on the replacement.
+
+    Asked before the old Host stops, since Docker answers. A server that gives no complete answer
+    may have lost any of them. Naming one that it still has changes nothing.
+    """
+    result = operation["result"]
+    before = result.get("keep_containers") or []
+    if result.get("source_stopping"):
+        # An earlier run asked, and Docker may be stopped by now.
+        return before
+    missing = await missing_containers(repository, bootstrap, operation, allocation)
+    recorded = await repository.recorded_containers(host=result["slot"]["host"])
+    if missing is None:
+        return sorted(recorded)
+    # Not one that was deleted on purpose since an earlier copy.
+    return sorted(recorded & (missing | set(before)))

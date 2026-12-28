@@ -33,6 +33,7 @@ from cloud_agent.ports.external.host_bootstrap import (
     TransferResult,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
+from cloud_agent.providers.compute.keep_scripts import _PUT_BACK, _SET_ASIDE
 from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE, _SAME_DEPLOYMENT
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
@@ -1308,6 +1309,7 @@ class SshHostBootstrap:
         final: bool,
         first: bool = False,
         room: int | None = None,
+        keep: tuple[str, ...] = (),
     ) -> TransferResult:
         """Copy Docker's and containerd's state, and at last the checkpoint records, to the target.
 
@@ -1315,7 +1317,8 @@ class SshHostBootstrap:
         only, checking the target against the host key this control plane pinned.
         ``first`` empties the staged target's fresh daemons before the copy;
         ``final`` runs on a stopped source and deletes what it no longer has. ``room`` limits, in
-        bytes, the archives it takes beside the files that last; by default it takes all.
+        bytes, the archives it takes beside the files that last; by default it takes all. A
+        container of ``keep`` that the source lost stays on the target if an earlier copy brought it.
         """
         source_connection, target_connection = self._connection(source), self._connection(target)
         if target_connection.host_key:
@@ -1349,6 +1352,11 @@ class SshHostBootstrap:
                 _remote_reason(authorized.get("reason")) or "transfer_failed",
                 "The target node cannot receive the Host's state",
             )
+        kept: dict[str, Any] = {}
+        if keep:
+            kept = await self._run(target, _SET_ASIDE, {"containers": keep}, timeout=900)
+            if kept.get("set_aside") is not True:
+                raise ProviderError("transfer_failed", "The target could not keep its containers")
         push = {
             "address": target_connection.address,
             "port": target_connection.port,
@@ -1370,11 +1378,15 @@ class SshHostBootstrap:
             raise ProviderError(
                 "transfer_failed", "Copying the Host's state did not finish", retryable=True
             )
+        if final:
+            kept = await self._run(target, _PUT_BACK, {"containers": keep}, timeout=900)
         return TransferResult(
             bytes_transferred=int(result.get("bytes", 0)),
             seconds=round(time.monotonic() - started, 1),
             streams=int(result.get("streams", 1)),
             left=_left_archives(result.get("left") or {}),
+            put_back=tuple(name for name in keep if name in (kept.get("back") or ())),
+            aside=tuple(name for name in keep if name in (kept.get("aside") or ())),
         )
 
     async def archive_room(

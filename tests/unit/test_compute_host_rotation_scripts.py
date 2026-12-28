@@ -27,6 +27,7 @@ from cloud_agent.providers.compute.host_bootstrap import (
     _WIPE,
     SshHostBootstrap,
 )
+from cloud_agent.providers.compute.keep_scripts import _PUT_BACK, _SET_ASIDE
 from cloud_agent.providers.compute.ssh import known_hosts_line
 from cloud_agent.providers.compute.transfer_scripts import (
     _AUTHORIZE_TRANSFER,
@@ -1024,11 +1025,15 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKey ca-transfer\n",
         json.dumps({"authorized": True}),
         json.dumps({"copied": True, "bytes": 5, "streams": 6}),
+        json.dumps({"back": [], "aside": []}),
     ]
     bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
     result = await bootstrap.transfer(SOURCE, TARGET, PROFILE, INTENT, final=True, first=False)
     assert (result.bytes_transferred, result.streams) == (5, 6)
-    key, authorize, push = transport.run.call_args_list
+    key, authorize, push, put_back = transport.run.call_args_list
+    # Also without a container to keep: one that an earlier try set aside may be deleted by now.
+    assert put_back.args[0] == TARGET.connection
+    assert json.loads(shlex.split(put_back.args[1])[-1]) == {"containers": []}
     assert key.args[0] == SOURCE.connection
     assert shlex.split(key.args[1])[-1] == _TRANSFER_KEY
     assert authorize.args[0] == TARGET.connection
@@ -1042,6 +1047,27 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
     )
     pushed = json.loads(shlex.split(push.args[1])[-1])
     assert (pushed["final"], pushed["host"]) == (True, INTENT.host)
+
+
+@pytest.mark.parametrize("final", [False, True])
+async def test_a_lost_container_is_set_aside_before_a_copy_and_back_after_the_last(final):
+    kept, hostile = "a" * 64, "<!channel>"
+    transport = AsyncMock()
+    transport.run.side_effect = [
+        "ssh-ed25519 AAAA ca-transfer",
+        json.dumps({"authorized": True}),
+        json.dumps({"set_aside": True}),
+        json.dumps({"copied": True}),
+        json.dumps({"back": [kept, hostile], "aside": ["b" * 64]}),
+    ]
+    bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
+    result = await bootstrap.transfer(
+        SOURCE, TARGET, PROFILE, INTENT, final=final, keep=(kept, "b" * 64)
+    )
+    scripts = [shlex.split(call.args[1])[-2] for call in transport.run.call_args_list[2:]]
+    assert scripts == [_SET_ASIDE, _PUSH, *([_PUT_BACK] if final else [])]
+    # Only ids that were asked for reach an alert.
+    assert (result.put_back, result.aside) == (((kept,), ("b" * 64,)) if final else ((), ()))
 
 
 @pytest.mark.parametrize(

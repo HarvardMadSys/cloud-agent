@@ -10,6 +10,8 @@ Two real nodes run them in ``tests/external/test_host_move_out_two_nodes.py``.
 
 from __future__ import annotations
 
+from cloud_agent.providers.compute.keep_scripts import KEPT
+
 _TRANSFER_KEY = (
     "umask 077; d=/var/lib/cloud-agent-transfer; mkdir -p $d; "
     "[ -f $d/key ] || ssh-keygen -q -t ed25519 -N '' -C ca-transfer -f $d/key; cat $d/key.pub"
@@ -215,7 +217,8 @@ final = bool(params['final'])
 destination = params['user'] + '@' + params['address'] + ':'
 common = ['-HAXSx', '--numeric-ids', '--stats', '-e', ssh, '--rsync-path=sudo -n rsync']
 if final:
-    common.append('--delete')
+    # What _SET_ASIDE keeps on the target stays there.
+    common += ['--delete', '--filter=P /containerd/KEPT']
 large = ['/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots',
          '/var/lib/containerd/io.containerd.content.v1.content/blobs/sha256']
 jobs = []
@@ -316,5 +319,5 @@ for result in results:
     if match:
         total += int(match.group(1).replace(',', ''))
 print(json.dumps({'copied': copied, 'bytes': total, 'streams': len(threads), **({'left': behind} if behind else {})}))
-"""
+""".replace("KEPT", KEPT)
 )

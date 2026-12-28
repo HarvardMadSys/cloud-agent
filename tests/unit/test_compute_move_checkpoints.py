@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from cloud_agent.providers.compute.keep_scripts import KEPT
 from cloud_agent.providers.compute.transfer_scripts import _ARCHIVE_ROOM, _PUSH, _TRANSFER_RECEIVE
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.archive.sandbox_deletion_backup import (
@@ -168,6 +169,18 @@ def test_the_final_copy_leaves_everything_else_of_the_new_server_alone(servers):
     # Every command of the copy is one that the transfer key accepts, to the same places as before.
     places = {line.split()[-1] for line in servers.commands.read_text().splitlines()}
     assert places == {f"{servers.target}/"}
+
+
+def test_the_final_copy_leaves_what_the_new_server_set_aside(servers):
+    aside = servers.target / "containerd" / KEPT / "container"
+    aside.mkdir(parents=True)
+    (aside / "file").write_text("only here")
+    (servers.target / "containerd/old").write_text("dropped")
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert (aside / "file").read_text() == "only here"
+    assert not (servers.target / "containerd/old").exists()
 
 
 def _spool(server: Path, servers: Servers) -> InitialUploadSpool:

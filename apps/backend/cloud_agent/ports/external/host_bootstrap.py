@@ -173,6 +173,10 @@ class TransferResult(ComputeValue):
     seconds: float = 0.0
     streams: int = 1
     left: LeftArchives = LeftArchives()
+    #: Containers the source had lost, which the target has again from an earlier copy.
+    put_back: tuple[str, ...] = ()
+    #: Containers the source had lost whose files only lie on the target, for an administrator.
+    aside: tuple[str, ...] = ()
 
 
 class ArchiveRoom(ComputeValue):
@@ -364,6 +368,7 @@ class HostBootstrap(Protocol):
         final: bool,
         first: bool = False,
         room: int | None = None,
+        keep: tuple[str, ...] = (),
     ) -> TransferResult:
         """Copy Docker's and containerd's state directly from source to target.
 

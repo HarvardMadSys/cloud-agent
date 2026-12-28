@@ -287,7 +287,9 @@ class FakeNodes:
         self.stopped.add(node.display_name)
         self.docker_stopped.add(node.display_name)
 
-    async def transfer(self, source, target, profile, intent, *, final, first=False, room=None):
+    async def transfer(
+        self, source, target, profile, intent, *, final, first=False, room=None, keep=()
+    ):
         kind = "final" if final else ("first" if first else "again")
         self.calls.append((f"transfer-{kind}", f"{source.display_name}->{target.display_name}"))
         if final and self.fail_final_copy:

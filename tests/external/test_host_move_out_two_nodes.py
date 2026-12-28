@@ -323,6 +323,12 @@ def _populate_source(source: Node) -> dict[str, str]:
         lambda: source.docker("exec", "chat", "cat", "/workspace.txt", check=False) != "",
         "the chat sandbox did not write its file",
     )
+    script = "echo 'not lost' > /workspace.txt && exec sleep 1d"
+    lost = source.docker("run", "-d", "--name", "lost", BASE, "sh", "-c", script).strip()
+    _wait(
+        lambda: source.docker("exec", "lost", "cat", "/workspace.txt", check=False) != "",
+        "the second container did not write its file",
+    )
     stopped = source.docker("create", "--name", "stopped", BASE, "true").strip()
     source.docker("create", "--name", "discarded", BASE, "true")
     source.docker("volume", "create", "memory")
@@ -332,7 +338,7 @@ def _populate_source(source: Node) -> dict[str, str]:
     source.sh(
         f"mkdir -p /var/lib/cloud-agent/{HOST} && echo token > /var/lib/cloud-agent/{HOST}/credential"
     )
-    return {"chat": chat, "stopped": stopped}
+    return {"chat": chat, "lost": lost, "stopped": stopped}
 
 
 @pytest.mark.asyncio
@@ -353,6 +359,8 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
     assert first.bytes_transferred > 0
     # The Host keeps serving: one sandbox goes away and another arrives.
     source.docker("rm", "discarded")
+    # Its container is lost, with files that only the first copy still has.
+    source.docker("rm", "--force", "lost")
     ids["late"] = source.docker("create", "--name", "late", BASE, "true").strip()
     # 2. Claims paused: the source's stack and daemons stop.
     await bootstrap.stop(source_node, PROFILE, SOURCE_INTENT)
@@ -361,7 +369,10 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
         "inactive",
     ]
     # 3. The last changes, from the stopped source.
-    await bootstrap.transfer(source_node, target_node, PROFILE, TARGET_INTENT, final=True)
+    final = await bootstrap.transfer(
+        source_node, target_node, PROFILE, TARGET_INTENT, final=True, keep=(ids["lost"],)
+    )
+    assert (final.put_back, final.aside) == ((ids["lost"],), ())
 
     # 4. The target starts on the copied state, the same containers and data.
     target.sh("systemctl start containerd docker")
@@ -371,7 +382,7 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
             "ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}"
         ).splitlines()
     )
-    # Exactly the source as it stopped.
+    # Exactly the source as it stopped, and the container it had lost.
     assert moved == ids
     target.docker("start", "chat")
     assert target.docker("exec", "chat", "cat", "/workspace.txt") == "work in progress\n"
@@ -379,6 +390,13 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
         target.docker("run", "--rm", "-v", "memory:/memory", BASE, "cat", "/memory/note")
         == "kept\n"
     )
+    target.docker("start", "lost")
+    assert target.docker("exec", "lost", "cat", "/workspace.txt") == "not lost\n"
+    # It goes like any other: nothing keeps its files.
+    target.docker("rm", "--force", "lost")
+    snapshots = "ctr -n moby snapshots ls"
+    _wait(lambda: ids["lost"] not in target.sh(snapshots), "the container's files stayed")
+    assert ids["chat"] in target.sh(snapshots)
     labels = json.loads(target.docker("inspect", "--format", "{{json .Config.Labels}}", "chat"))
     assert labels["org.freeinference.sandbox-namespace"] == TARGET_INTENT.project
 
