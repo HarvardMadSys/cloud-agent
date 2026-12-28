@@ -2,9 +2,10 @@
 
 import type { ReactNode } from 'react';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useLoadWhen } from '@/lib/onDemand';
 import { useRestores } from '../restore/FileRestoresProvider';
+import { ForkConfirmDialog } from './DeferredForkDialog';
 import { ForkBlockedProvider, ForkPhaseProvider, type ForkPhase } from './ForkActionButton';
-import { ForkConfirmDialog } from './ForkConfirmDialog';
 import { copiedFiles, type CopiedFiles, type ForkKind } from './forkKinds';
 import { ForkParentProvider } from './ForkParent';
 import type { ForkLineage } from './useForkLineage';
@@ -42,6 +43,7 @@ export function ForkProviders({
   dialog: ForkDialog | null;
   children: ReactNode;
 }) {
+  useLoadWhen(true, ForkConfirmDialog);
   return (
     <ForkParentProvider value={lineage ? lineage.parent : null}>
       <ForkPhaseProvider value={phase}>

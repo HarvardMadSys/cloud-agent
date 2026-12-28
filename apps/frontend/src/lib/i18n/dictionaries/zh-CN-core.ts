@@ -59,6 +59,7 @@ import { skillsZhCN } from './skills.zh-CN';
 import { skillLibraryZhCN } from './skillLibrary.zh-CN';
 import { forkBlockedZhCN } from './forkBlocked.zh-CN';
 import { restoreZhCN } from './restore.zh-CN';
+import { forkDialogZhCN } from './forkDialog.zh-CN';
 import { restoreDialogZhCN } from './restoreDialog.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
@@ -144,6 +145,7 @@ export const zhCNCore = {
   ...skillLibraryZhCN,
   ...forkBlockedZhCN,
   ...restoreZhCN,
+  ...forkDialogZhCN,
   ...restoreDialogZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,

@@ -1,10 +1,18 @@
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { TranslationKey } from '@/lib/i18n/translate';
 
 /**
  * What is made of a task: a Fork or an Edit & rewind gets a copy of its files, `join` is another
  * chat on the same ones.
  */
 export type ForkKind = 'fork' | 'rewind' | 'join';
+
+/** The title of the dialog that asks before each. */
+export const FORK_TITLES = {
+  fork: 'fork.dialog.forkTitle',
+  rewind: 'fork.dialog.rewindTitle',
+  join: 'fork.dialog.joinTitle',
+} as const satisfies Record<ForkKind, TranslationKey>;
 
 /**
  * The files a copy gets: `then`, those saved before the run after the chosen one, or those of now,

@@ -4,7 +4,7 @@ import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forkAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
@@ -12,6 +12,7 @@ import { listSkills } from '@/lib/api/skills';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 import { skillSummary } from '@/test/skills';
+import { ForkConfirmDialog } from './fork/DeferredForkDialog';
 
 answerQueue('ajob_2', 'cancelled', { latest_turn_no: 2 });
 
@@ -55,6 +56,9 @@ function stoppedRun(overrides: Partial<AgentJob> = {}): AgentJob {
 
 const card = () => screen.getByText('Run stopped').parentElement!.parentElement!;
 const box = () => screen.getByRole('textbox', { name: 'Add a follow-up' });
+
+// The page has loaded it by the time that a reader can ask for it.
+beforeAll(() => ForkConfirmDialog.load());
 
 beforeEach(() => {
   vi.mocked(submitThreadMessage).mockReset().mockResolvedValue({ pending: null, job: null });

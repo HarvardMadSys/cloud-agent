@@ -4,22 +4,20 @@ import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import '@/lib/i18n/dictionaries/forkDialog';
 import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
-import type { CopiedFiles, ForkKind } from './forkKinds';
+import { FORK_TITLES, type CopiedFiles, type ForkKind } from './forkKinds';
 
 const WORDS = {
   fork: {
-    title: 'fork.dialog.forkTitle',
     body: 'fork.dialog.forkBody',
     yes: 'fork.dialog.confirmFork',
   },
   rewind: {
-    title: 'fork.dialog.rewindTitle',
     body: 'fork.dialog.rewindBody',
     yes: 'fork.dialog.confirmRewind',
   },
   join: {
-    title: 'fork.dialog.joinTitle',
     body: 'fork.dialog.joinBody',
     yes: 'fork.dialog.confirmJoin',
   },
@@ -41,7 +39,7 @@ export function ForkConfirmDialog({
   const words = WORDS[kind];
   return (
     <ConfirmDialog
-      title={t(words.title)}
+      title={t(FORK_TITLES[kind])}
       icon={kind === 'rewind' ? <RewindIcon /> : <ForkIcon />}
       cancelLabel={t('fork.dialog.cancel')}
       confirmLabel={t(words.yes)}

@@ -6,7 +6,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Toaster } from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   forkAgentJob,
@@ -20,6 +20,7 @@ import { deferred } from '@/test/deferred';
 import { composerDraftStorageKey } from './composer/useComposerDraft';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
+import { ForkConfirmDialog } from './fork/DeferredForkDialog';
 
 answerQueue('ajob_1', 'succeeded');
 
@@ -50,6 +51,9 @@ const OWN_COPY = 'It gets its own copy of the files. This task stays as it is.';
 const OWN_THEN = /its own copy of the files, as they were at that point/;
 const NOW = /they are copied as they are now/;
 const OWN = { workspace: 'own', rewind: false };
+
+// The page has loaded it by the time that a reader can ask for it.
+beforeAll(() => ForkConfirmDialog.load());
 
 beforeEach(() => {
   sessionStorage.clear();
