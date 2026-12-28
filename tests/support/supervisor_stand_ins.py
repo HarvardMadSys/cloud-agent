@@ -457,7 +457,7 @@ class StandInTransportFactory:
         self.cleared: list[tuple[str, str, str]] = []
 
     def open(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None, **options
     ) -> StandInTransport:
         self.opened.append(launch)
         transport = StandInTransport(launch)

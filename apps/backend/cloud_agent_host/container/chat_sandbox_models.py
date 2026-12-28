@@ -82,6 +82,8 @@ MEMBER_UID_BASE = 11001
 #: Private tmpfs mounts: the sandbox UID's activation state, and one per member slot.
 ACTIVATION_TMPFS = "/run/agent-activation"
 MEMBER_TMPFS_ROOT = "/run/agent-members"
+#: In the environment of a sign-in's terminal: the login dir, and so the chat, it signs in for.
+SIGN_IN_ENV = "CLOUD_AGENT_SIGN_IN"
 #: The user the sandbox's shared browser service runs as.
 BROWSER_SERVICE_UID = 10002
 #: The sandbox MCP gateway's user; slot N's sandbox MCP servers run as MCP_RUNNER_UID_BASE + N.

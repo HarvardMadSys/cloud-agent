@@ -388,15 +388,21 @@ class ResidentTransportFactory:
         self._manager = manager
 
     def open(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline: float | None = None
+        self,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        deadline: float | None = None,
+        sign_in_open: bool = False,
     ) -> ResidentTransport[DialectRuntime]:
         """Start and probe a runtime's persistent transport.
 
         A CLI that has not answered by ``deadline``, on the monotonic clock, is killed;
-        without one, a start has the time the runner waits for one.
+        without one, a start has the time the runner waits for one. With ``sign_in_open``,
+        the sign-in that the chat's owner has open in the Terminal outlives the start.
         """
         with SideSteps() as side:
-            return self._open(spec, launch, deadline=deadline, side=side)
+            return self._open(spec, launch, deadline=deadline, side=side, sign_in_open=sign_in_open)
 
     def _open(
         self,
@@ -405,6 +411,7 @@ class ResidentTransportFactory:
         *,
         deadline: float | None,
         side: SideSteps,
+        sign_in_open: bool,
     ) -> ResidentTransport[DialectRuntime]:
         if deadline is None:
             deadline = resident_start_deadline(plugins=bool(launch.plugins))
@@ -415,7 +422,9 @@ class ResidentTransportFactory:
         runtime_id = launch.runtime_id
         driver = get_driver(runtime_id)
         state_dir = member_state_dir(launch)
-        preparation, member_processes_reaped = self._member_preparation(spec, launch, state_dir)
+        preparation, member_processes_reaped = self._member_preparation(
+            spec, launch, state_dir, sign_in_open=sign_in_open
+        )
         sandbox_served = self._prepare_before_launch(spec, launch, side)
         login_failed = threading.Event()
         context = self._launch_context(
@@ -429,6 +438,7 @@ class ResidentTransportFactory:
             sandbox_served=sandbox_served,
             side=side,
             login_failed=login_failed,
+            sign_in_open=sign_in_open,
         )
         if launch.plugins:
             # Every installer finds its slot reaped, its home prepared and an earlier launch's
@@ -471,7 +481,7 @@ class ResidentTransportFactory:
             raise
 
     def _member_preparation(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch, state_dir: str
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, state_dir: str, *, sign_in_open: bool
     ) -> tuple[MemberPreparation, bool]:
         """Queue what the member's own UID does before its CLI starts, in that order.
 
@@ -493,6 +503,7 @@ class ResidentTransportFactory:
                 user_gid=self._manager.backend.gid,
                 login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                 batch=preparation,
+                sign_in_open=sign_in_open,
             )
         preparation.add(
             close_member_home_step(launch.slot_id),
@@ -719,6 +730,7 @@ class ResidentTransportFactory:
         sandbox_served: bool = False,
         side: SideSteps | None = None,
         login_failed: threading.Event | None = None,
+        sign_in_open: bool = False,
     ) -> LaunchContext:
         """Build the launch seam one member's CLI starts through.
 
@@ -760,6 +772,7 @@ class ResidentTransportFactory:
                         user_gid=self._manager.backend.gid,
                         login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                         batch=preparation,
+                        sign_in_open=sign_in_open,
                     )
                 # After the reap: an earlier CLI must not write to the history meanwhile.
                 steps.prepare_history(self._manager, launch, state_dir or "", preparation)

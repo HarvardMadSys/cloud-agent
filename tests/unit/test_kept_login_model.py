@@ -249,7 +249,7 @@ class _Chat:
                     raise SandboxError("no live process")
         except SandboxError:
             if self.member.transport is not None:
-                assert not self.member.open_sign_ins, "a restart would end an open sign-in"
+                assert not self.member.open_sign_ins, "the sign-in's end asks for the restart"
                 assert self.sync_failed or reason not in self.restarted_for, "restarted twice"
                 self.restarted_for.append(reason)
             with self._starting(launch, borrow_only=False):
