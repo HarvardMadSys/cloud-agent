@@ -29,9 +29,12 @@ if TYPE_CHECKING:
 LARGE = 256 * 1024
 #: Raised whenever the layout changes: an older store is discarded, not migrated.
 _VERSION = 1
+#: What a restore leaves free beside the size of the list of known files, to record its end with.
+_ROOM_TO_END = 1024 * 1024
 #: Freed when a restore starts, so that saving the present state has room on a full disk.
 _RESERVE_BYTES = 16 * 1024 * 1024
 _CHUNK = 1024 * 1024
+_BLOCK = 4096
 _NO_COPY = {errno.EXDEV, errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP, errno.EPERM}
 #: The contents that are files the workspace had, by their hash.
 _LINKED = "linked"
@@ -134,11 +137,14 @@ def _database_errors() -> Iterator[None]:
 class Store:
     """The history of one workspace, held by one program at a time."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, spend_reserve: bool = False) -> None:
         self.path = path
         self._folders: dict[bytes, Listing] = {}
         self._unflushed = False
         self._damaged: set[bytes] = set()
+        #: Whether a restore that is not over may have replaced files of the workspace.
+        self.replacing = False
+        self._room = self._room_to_end = self._room_for_folders = 0
         #: Called while a large file is read; it raises once the command is out of time.
         self.require_time: Callable[[], None] = lambda: None
         os.makedirs(path, mode=0o700, exist_ok=True)
@@ -156,6 +162,9 @@ class Store:
             for name in ("large", "staging"):
                 os.makedirs(f"{path}/{name}", mode=0o700, exist_ok=True)
             self.clear_staging()
+            if spend_reserve:
+                # On a disk that is quite full, not even the database opens.
+                self.free_reserve()
             with _database_errors():
                 self._database = self._open_database()
         except BaseException:
@@ -205,9 +214,15 @@ class Store:
 
     def rollback(self) -> None:
         """Drop everything since the last commit, but for the contents found damaged."""
+        # First, for the room: a full disk may be why.
+        self.clear_staging()
         with _database_errors():
-            self._database.execute("rollback")
+            # A commit that failed may have rolled back by itself.
+            if self._database.in_transaction:
+                self._database.execute("rollback")
             self._database.execute("begin immediate")
+        # No row that is left speaks of the files written since.
+        self._unflushed = False
         self._folders.clear()
         if self._damaged:
             self._drop(self._damaged)
@@ -235,6 +250,10 @@ class Store:
     def _large(self, content: bytes) -> str:
         return f"{self.path}/large/{content.hex()}"
 
+    def large_contents(self) -> set[bytes]:
+        """The hashes of the contents that are files of their own."""
+        return {bytes.fromhex(name) for name in os.listdir(f"{self.path}/large")}
+
     def put_large(self, source: int, *, link: str | None = None) -> tuple[bytes, int]:
         """Keep the contents of the open file ``source``; its hash and size.
 
@@ -246,7 +265,16 @@ class Store:
             os.unlink(temporary)
         linked = link is not None and _linked(link, source, temporary)
         if not linked:
-            self._copy(source, temporary, os.fstat(source).st_size)
+            try:
+                self._copy(source, temporary, os.fstat(source).st_size)
+            except OSError as exc:
+                if exc.errno not in _FULL:
+                    raise
+                # What is kept already needs no room.
+                content, size = hash_open(source, self.require_time)
+                if not self.has(content):
+                    raise
+                return content, size
         content, size = self._hash_file(temporary)
         if self.has(content):
             os.unlink(temporary)
@@ -280,6 +308,7 @@ class Store:
         if row[0] is not None:
             if hashlib.sha256(row[0]).digest() != content:
                 raise HistoryError("damaged", "contents of a restore point have changed")
+            self.claim(len(row[0]))
             with open(target, "xb") as out:
                 out.write(row[0])
             return False
@@ -289,7 +318,10 @@ class Store:
         except FileNotFoundError:
             raise HistoryError("damaged", "contents of a restore point are missing") from None
         try:
-            self._copy(source, target, os.fstat(source).st_size)
+            size = os.fstat(source).st_size
+            if may_lend or not self.replacing:
+                self._keep_room(size)
+            self._copy(source, target, size)
         except OSError as exc:
             if exc.errno not in _FULL or not may_lend:
                 raise
@@ -304,6 +336,37 @@ class Store:
     def _drop(self, contents: set[bytes]) -> None:
         self._run("delete from content where hash=?", [(content,) for content in contents])
         self._keep_known(lambda content: content not in contents)
+
+    def claim(self, size: int) -> None:
+        """Fail if a restore should not begin, because ``size`` more bytes leave it too little room.
+
+        Once it has begun it takes all there is: giving up would leave a mix.
+        """
+        if not self.replacing:
+            self._keep_room(size)
+
+    def expect_folders(self, count: int) -> None:
+        """Keep room for the folders the restore makes once it has begun."""
+        self._room_for_folders = count * _BLOCK
+
+    def _keep_room(self, size: int) -> None:
+        """Fail as a full disk does if ``size`` more bytes would leave too little to go on with.
+
+        A restore that filled the disk with its files could not say that it had ended.
+        """
+        if not self._room_to_end:
+            known = self._one("select length(value) from state where name='known'")
+            self._room_to_end = _ROOM_TO_END + (known[0] if known else 0)
+        # A file takes whole blocks, and one for itself.
+        size += 2 * _BLOCK
+        least = self._room_to_end + self._room_for_folders
+        if self._room - size < least:
+            # What was free when last asked, less what was claimed since, is too little: ask again.
+            disk = os.statvfs(self.path)
+            self._room = disk.f_bavail * disk.f_frsize
+        self._room -= size
+        if self._room < least:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
     def unshare(self) -> Unshared:
         """Stop sharing files with the workspace.
@@ -323,7 +386,9 @@ class Store:
                 continue
             source = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
             try:
-                self._copy(source, copy, os.fstat(source).st_size)
+                size = os.fstat(source).st_size
+                self._keep_room(size)
+                self._copy(source, copy, size)
             except OSError as exc:
                 if exc.errno not in _FULL:
                     raise

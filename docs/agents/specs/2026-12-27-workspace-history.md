@@ -1,7 +1,7 @@
 # Workspace history: undoing file changes
 
 - **Date**: 2026-12-27.
-- **Status**: The program in the sandbox (`cloud_agent_host/workspace_history`) and the host's part (`supervisor/workspace_history.py`) are implemented. No run asks for a point yet: the runner, the routes and the page follow.
+- **Status**: Implemented, and off until an admin sets how many points a sandbox keeps. The program is `cloud_agent_host/workspace_history`, the host's part `supervisor/workspace_history.py`. Restoring from *Edit & rewind* follows.
 - **Not covered here**: a fork with files of its own. It needs a second sandbox, so it is a design of its own.
 
 ## Decision
@@ -79,7 +79,7 @@ A restore killed after step 3 began is finished by the next command, whatever th
 
 The answer names what could not be done: paths that something kept writing (`unequal`), and paths written to while they were being saved, which the reversing point leaves out (`unkept`).
 
-**A full disk.** The store lends its only copy of a file by linking it into the workspace, and takes a copy back afterwards if there is room by then. If there is none, it forgets those contents, since anyone could change the file from then on. Each is lent once: two files of the same contents would become one. 16 MiB are kept in reserve for the database.
+**A full disk.** The store lends its only copy of a file by linking it into the workspace, and takes a copy back afterwards if there is room by then. If there is none, it forgets those contents, since anyone could change the file from then on. Each is lent once: two files of the same contents would become one. 16 MiB are kept in reserve for the database once the disk has 128 MiB free, and a restore gives them up before it opens the database. A restore writes out small files first, since only large ones can be lent, and it always leaves room to record that it ended. If the small files do not fit in what is left, it is refused before anything is replaced.
 
 **A hostile workspace.** Agents control the folder. Every path is opened with `openat2`, beneath the workspace and through no symbolic link, and never blocks on a FIFO. A copy ends at the size the file had, so a growing file cannot hold it. A setuid bit is dropped, because a restored file belongs to the sandbox user.
 
@@ -87,13 +87,14 @@ The answer names what could not be done: paths that something kept writing (`une
 
 ## Speed
 
-A prototype of the same method, on real Kata on a physical server with a SATA SSD, two runs:
+The program on real Kata, on a physical server with a SATA SSD:
 
 | Whole command | 9,000 files | 45,000 files |
 |---|---:|---:|
-| First capture | 6.3 and 6.7 s | 11.6 and 12.6 s |
-| 95% of later captures within | 0.49 and 0.67 s | 1.40 and 1.61 s |
-| Restore 90 paths | 0.59 and 0.67 s | 1.85 and 2.01 s |
+| First capture | 6.3 s | 16.8 s |
+| 95% of later captures within | 0.82 s | 1.82 s |
+| Restore 81 paths | 0.93 s | 2.46 s |
+| Put them back | 0.99 s | 2.58 s |
 
 Four threads scan best on Kata, and eight readers halve the first capture. The files were in the server's memory, so a project read from disk takes longer.
 
@@ -109,11 +110,16 @@ A run asks for its point just before its prompt, once its uploads and its enviro
 
 What the host remembers is lost when it restarts, which costs one more capture.
 
-## What follows
+## The control plane
 
-- **The agents** are told with their next prompt that the owner restored files, and which.
-- **The queue** waits after a restore, so that no message written for the old files runs by itself.
-- **Later**: *Edit & rewind* gets a choice to restore the files too, off at first.
+Each turn keeps the name of its point, or the reason it has none, from its first prompt on. A turn that is tried again keeps the first one's, since a later point already holds what the first try changed.
+
+- **Preview**: `GET /jobs/{id}/files/restore`. **Restore**: `POST` to the same path. **Undo**: the same two with `reverses`, the restore to undo, which is itself a restore to the point that one left behind.
+- A request is recorded before the host is asked, and forgotten only if the host says that it changed nothing. One whose answer never came, or came as a fault that says nothing of how far it got, stays in the list, unfinished. It can be sent again under its id until another run or restore came after it, which doing it then would undo.
+- **The agents** that share the files are told in their next prompt when it happened and what changed, or that it stopped half way, or that nobody knows. The note goes the way of the sandbox incidents, which are told to each conversation once. The one that says that nobody knows is written with the request and counts while the restore is unfinished, so a control plane that stops in between loses nothing. A note escapes file names, which an agent chose.
+- **The queue needs nothing of its own.** A restore waits for every run to end, and a message that still waits then is one whose queue is paused already.
+
+**Later**: *Edit & rewind* gets a choice to restore the files too, off at first.
 
 ## Limits
 

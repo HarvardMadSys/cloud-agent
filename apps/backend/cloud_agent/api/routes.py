@@ -11,6 +11,7 @@ from cloud_agent.api import (
     catalog,
     changes,
     config,
+    file_restores,
     jobs,
     kept_logins,
     native_memories,
@@ -42,6 +43,7 @@ SURFACE_ROUTERS = (
     projects.router,
     turns.router,
     workspace.router,
+    file_restores.router,
 )
 
 for _surface in SURFACE_ROUTERS:

@@ -9,7 +9,11 @@ passes fences the advance too, and it only moves forward.
 
 from __future__ import annotations
 
-from cloud_agent_shared.sandbox_incidents import KINDS_ENDED_BY_CHECKPOINT, REPEATED_SUFFIX
+from cloud_agent_shared.sandbox_incidents import (
+    FILES_RESTORED_KIND,
+    KINDS_ENDED_BY_CHECKPOINT,
+    REPEATED_SUFFIX,
+)
 
 _ENDED_BY_CHECKPOINT = ", ".join(
     f"'incident.{kind}{suffix}'"
@@ -18,12 +22,19 @@ _ENDED_BY_CHECKPOINT = ", ".join(
 )
 
 #: Whether incident ``e`` said that a sandbox was not saved, and a later checkpoint of it was stored.
-#: Both times are the host's.
+#: Both times are the host's. Or that a restore's outcome is not known, and it is now, or the restore
+#: was forgotten because it did nothing.
 INCIDENT_ENDED_SQL = f"""
 CASE WHEN e.event_type IN ({_ENDED_BY_CHECKPOINT}) THEN EXISTS (
     SELECT 1 FROM agent_sandbox_checkpoints c
     WHERE c.sandbox_id = e.sandbox_id
       AND c.captured_at >= (e.details->>'observed_at')::timestamptz
+) WHEN e.event_type = 'incident.{FILES_RESTORED_KIND}'
+    AND e.details->>'outcome' = 'unknown' THEN NOT EXISTS (
+    SELECT 1 FROM agent_file_restores r
+    WHERE r.id = e.details->>'restore_id' AND r.finished_at IS NULL
+      -- Not a request that was forgotten, and sent again under its id since.
+      AND r.requested_at <= e.created_at
 ) ELSE FALSE END
 """
 

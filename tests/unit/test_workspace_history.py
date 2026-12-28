@@ -18,11 +18,12 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from cloud_agent_host.workspace_history import program, restoring, tree
+from cloud_agent_host.workspace_history import program, restoring, store as store_module, tree
 from cloud_agent_host.workspace_history.guest_files import HistoryError, open_beneath
 from cloud_agent_host.workspace_history.store import LARGE, Store
 
@@ -438,6 +439,165 @@ def test_a_run_that_filled_the_disk_can_be_undone_and_put_back(
     assert sandbox.state() == filled
 
 
+class _SmallDisk:
+    """The disk a store sees: every file but the database takes room, as large as it is."""
+
+    def __init__(self, sandbox: Sandbox, patch: pytest.MonkeyPatch, free: int) -> None:
+        self._folders = (sandbox.workspace, sandbox.store)
+        # A disk this small never had room to set aside.
+        (sandbox.store / "reserve").unlink(missing_ok=True)
+        self._size = free + self._used()
+        copy = Store._copy
+
+        def copied(store: Store, source: int, target: str, size: int) -> None:
+            if size > self.free:
+                _full()
+            copy(store, source, target, size)
+
+        def statvfs(_path: str) -> SimpleNamespace:
+            return SimpleNamespace(f_bavail=self.free, f_frsize=1)
+
+        patch.setattr(Store, "_copy", copied)
+        patch.setattr(store_module.os, "statvfs", statvfs)
+
+    def _used(self) -> int:
+        files = (path for folder in self._folders for path in folder.rglob("*") if path.is_file())
+        found = (path.stat() for path in files if not path.name.startswith("db"))
+        return sum({entry.st_ino: entry.st_size for entry in found}.values())
+
+    @property
+    def free(self) -> int:
+        return self._size - self._used()
+
+
+@pytest.mark.parametrize("free", range(0, 4 << 20, 1 << 18))
+def test_a_restore_on_a_nearly_full_disk_leaves_room_to_say_that_it_ended(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, free: int
+) -> None:
+    for name in ("a", "b", "c"):
+        sandbox.write(name, name.encode() * LARGE)
+    sandbox.write("small", "1")
+    point, before = sandbox.capture(), sandbox.state()
+    for name in ("a", "b", "c"):
+        sandbox.write(name, name.upper().encode() * LARGE)
+    sandbox.write("small", "2")
+    after = sandbox.state()
+    disk = _SmallDisk(sandbox, monkeypatch, free)
+    try:
+        done = sandbox.run("restore", point=point)
+    except OSError:
+        # Only the small file cannot be lent.
+        assert free <= store_module._ROOM_TO_END + 3 * store_module._BLOCK
+        assert (sandbox.state(), disk.free) == (after, free)
+        return
+    assert done["unequal"] == []
+    assert sandbox.state() == before
+    assert disk.free >= store_module._ROOM_TO_END
+
+
+def _stop_after_replacing(patch: pytest.MonkeyPatch, *paths: str) -> None:
+    """Make the next restore end as a killed one does, with only ``paths`` replaced."""
+    apply = restoring._apply
+
+    def stop(workspace: Any, changes: list[Any], staged: list[Any]) -> None:
+        patch.setattr(restoring, "_apply", apply)
+        kept = [[item for item in items if item.path in paths] for items in (changes, staged)]
+        apply(workspace, *kept)
+        raise KeyboardInterrupt
+
+    patch.setattr(restoring, "_apply", stop)
+
+
+def test_a_restore_that_replaced_nothing_says_so_after_finishing_an_earlier_one(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    first, target = sandbox.capture(), sandbox.state()
+    sandbox.write("a", "2")
+    second = sandbox.capture()
+    _stop_after_replacing(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        sandbox.run("restore", point=first)
+    stage, staged = restoring._stage, []
+
+    def full_the_second_time(*args: Any) -> Any:
+        staged.append(args)
+        return stage(*args) if len(staged) == 1 else _full()
+
+    monkeypatch.setattr(restoring, "_stage", full_the_second_time)
+    with pytest.raises(OSError, match="No space"):
+        sandbox.run("restore", point=second)
+    assert sandbox.state() == target
+
+
+def test_an_interrupted_restore_is_finished_with_the_last_room(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new restore would be refused, but giving this one up would leave a mix."""
+    for name in ("a", "b"):
+        sandbox.write(name, "1")
+    point, target = sandbox.capture(), sandbox.state()
+    for name in ("a", "b"):
+        sandbox.write(name, "2")
+    _stop_after_replacing(monkeypatch, "a")
+    with pytest.raises(KeyboardInterrupt):
+        sandbox.run("restore", point=point)
+    assert sandbox.state() != target
+    _SmallDisk(sandbox, monkeypatch, 512 * 1024)
+    assert sandbox.run("capture")["finished_restore"]
+    assert sandbox.state() == target
+
+
+def test_a_restore_counts_the_folders_it_makes(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(400):
+        (sandbox.workspace / f"folder{number}").mkdir()
+    point = sandbox.capture()
+    for number in range(400):
+        (sandbox.workspace / f"folder{number}").rmdir()
+    _SmallDisk(sandbox, monkeypatch, store_module._ROOM_TO_END + (1 << 20))
+    with pytest.raises(OSError, match="No space"):
+        sandbox.run("restore", point=point)
+    assert not list(sandbox.workspace.glob("folder*"))
+
+
+def test_a_restore_that_was_saved_by_a_failed_commit_says_that_it_is_not_over(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point, before = sandbox.capture(), sandbox.state()
+    sandbox.write("a", "2")
+    commit = Store.commit
+
+    def commit_and_fail(store: Store) -> None:
+        commit(store)
+        if store.state(restoring._PENDING) is not None and not store.replacing:
+            monkeypatch.setattr(Store, "commit", commit)
+            _full()
+
+    monkeypatch.setattr(Store, "commit", commit_and_fail)
+    with pytest.raises(HistoryError) as stopped:
+        sandbox.run("restore", point=point)
+    assert (stopped.value.code, bool(stopped.value.before)) == ("unfinished_restore", True)
+    sandbox.run("capture")
+    assert sandbox.state() == before
+
+
+def test_a_restore_that_cannot_undo_its_own_records_says_that_it_replaced_files(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk so full that a rollback fails too."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    monkeypatch.setattr(Store, "unshare", _full)
+    monkeypatch.setattr(Store, "rollback", _full)
+    with pytest.raises(HistoryError) as stopped:
+        sandbox.run("restore", point=point)
+    assert (stopped.value.code, bool(stopped.value.before)) == ("unfinished_restore", True)
+
+
 @pytest.mark.parametrize("where", ["write_out", "clear_staging"])
 def test_a_restore_that_cannot_be_staged_changes_nothing(
     sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, where: str
@@ -524,12 +684,89 @@ def test_an_interrupted_restore_that_cannot_be_finished_blocks_nothing(
     with pytest.raises(HistoryError) as failed:
         sandbox.capture()
 
-    assert failed.value.code == "unfinished_restore"
+    # The command was not asked for that restore.
+    assert failed.value.code == "earlier_restore"
     assert failed.value.before is not None
     sandbox.capture()
     sandbox.write("more", "1")
     sandbox.run("restore", point=failed.value.before)
     assert sandbox.state() == later
+
+
+def test_a_restore_that_is_asked_for_again_names_its_own_failure(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("large", b"1" * LARGE)
+    point = sandbox.capture()
+    (sandbox.workspace / "large").unlink()
+    with monkeypatch.context() as patch:
+        patch.setattr(restoring, "_apply", _killed)
+        with pytest.raises(KeyboardInterrupt):
+            sandbox.run("restore", point=point, id="request-1")
+    next((sandbox.store / "large").iterdir()).write_bytes(b"2" * LARGE)
+    with pytest.raises(HistoryError) as failed:
+        sandbox.run("restore", point=point, id="request-1")
+    assert (failed.value.code, bool(failed.value.before)) == ("unfinished_restore", True)
+
+
+@pytest.mark.parametrize("name", ["_PENDING", "_LAST"])
+def test_a_restore_whose_end_cannot_be_kept_names_the_point_before_it(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The files are restored by then, so it is no restore that did nothing."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    later = sandbox.state()
+    real, key = Store.set_state, getattr(restoring, name)
+
+    def set_state(self: Store, state: str, value: bytes | None) -> None:
+        real(self, state, value)
+        if state == key and (value is None or name == "_LAST"):
+            _full()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, "set_state", set_state)
+        with pytest.raises(HistoryError) as stopped:
+            sandbox.run("restore", point=point)
+    assert (stopped.value.code, bool(stopped.value.before)) == ("unfinished_restore", True)
+    sandbox.run("restore", point=stopped.value.before)
+    assert sandbox.state() == later
+
+
+def test_a_commit_that_failed_and_rolled_back_keeps_its_own_reason(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    later = sandbox.state()
+    real = Store.commit
+    failed = []
+
+    def commit(self: Store) -> None:
+        if self.state(restoring._PENDING) is not None and not failed:
+            failed.append(True)
+            self._database.execute("rollback")
+            raise HistoryError("no_space", "the disk has no room for the history")
+        real(self)
+
+    monkeypatch.setattr(Store, "commit", commit)
+    with pytest.raises(HistoryError) as refused:
+        sandbox.run("restore", point=point)
+    assert (refused.value.code, refused.value.before) == ("no_space", None)
+    assert sandbox.state() == later
+
+
+def test_a_restore_is_done_though_no_room_can_be_set_aside_after_it(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point, before = sandbox.capture(), sandbox.state()
+    sandbox.write("a", "2")
+    monkeypatch.setattr(Store, "fill_reserve", _full)
+    assert sandbox.run("restore", point=point)["before"]
+    assert sandbox.state() == before
 
 
 def test_a_repeated_request_is_answered_and_not_done_again(sandbox: Sandbox) -> None:
@@ -728,15 +965,20 @@ def test_a_store_on_another_filesystem_changes_nothing(
     assert sandbox.state() == state
 
 
+def _bug(*_args: object, **_kwargs: object) -> None:
+    raise ValueError("not foreseen")
+
+
+@pytest.mark.parametrize("failure", [_full, _bug])
 def test_an_error_half_way_names_the_point_that_puts_everything_back(
-    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, failure: Any
 ) -> None:
     sandbox.write("a", "1")
     point = sandbox.capture()
     sandbox.write("a", "2")
     later = sandbox.state()
     with monkeypatch.context() as patch:
-        patch.setattr(restoring, "_move", _full)
+        patch.setattr(restoring, "_move", failure)
         with pytest.raises(HistoryError) as stopped:
             sandbox.run("restore", point=point)
     assert (stopped.value.code, bool(stopped.value.before)) == ("unfinished_restore", True)

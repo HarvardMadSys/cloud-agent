@@ -60,9 +60,18 @@ KINDS_SHOWN_IN_NEXT_TURN = frozenset(
 )
 #: Kinds that are over once the sandbox has a later checkpoint.
 KINDS_ENDED_BY_CHECKPOINT: frozenset[str] = frozenset(get_args(UnarchivedKind))
+#: Not an incident, and no host reports it: the owner put the files back. The control plane records
+#: it among them, so that every agent of the sandbox is told at its next turn.
+FILES_RESTORED_KIND = "files_restored"
 #: Kinds the agent is told about at its next turn.
 KINDS_TOLD_TO_AGENT = frozenset(
-    {"out_of_memory", "container_exited", "browser_crashed", "mcp_server_failed"}
+    {
+        "out_of_memory",
+        "container_exited",
+        "browser_crashed",
+        "mcp_server_failed",
+        FILES_RESTORED_KIND,
+    }
 )
 MCP_PHASES = frozenset({"start", "crashed"})
 MAX_INCIDENTS_PER_BEAT = 256

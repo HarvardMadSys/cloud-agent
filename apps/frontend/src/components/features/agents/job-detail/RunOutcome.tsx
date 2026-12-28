@@ -15,7 +15,8 @@ import {
   TurnBackgroundCommands,
   useBackgroundCommands,
 } from '../conversation/TurnBackgroundCommands';
-import { TURN_ACTION, TurnActionRow } from '../conversation/TurnActionRow';
+import { TURN_ACTION } from '../conversation/turnAction';
+import { TurnActionRow } from '../conversation/TurnActionRow';
 import {
   hasLostContext,
   isActiveJobState,
