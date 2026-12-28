@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from cloud_agent.mcp.launch import plain_args
 from cloud_agent.mcp.models import (
     MAX_LABEL_CHARS,
     AuthKind,
@@ -110,6 +111,8 @@ class ImportDraft:
     package_runner: str | None = None
     package_ecosystem: str | None = None
     warnings: tuple[str, ...] = ()
+    #: Why its package could not be pinned to one release, which a sandbox needs.
+    unpinned: str | None = None
 
     def summary(self) -> dict[str, Any]:
         """Render the draft for the confirmation step, secrets masked."""
@@ -396,6 +399,8 @@ def _draft(
             _filled(arg, "args", declared_inputs, warnings)
             for arg in _string_list(entry.get("args"), "args")
         )
+        runner = command.rsplit("/", 1)[-1].lower()
+        args = plain_args(runner, args)
         env, env_secrets, env_warnings = _env(entry, declared_inputs)
         warnings.extend(env_warnings)
         paths = _paths(args)
@@ -412,7 +417,6 @@ def _draft(
             ) from exc
         except ValueError as exc:
             raise ImportError_(str(exc)) from exc
-        runner = command.rsplit("/", 1)[-1].lower()
         ecosystem = _PACKAGE_RUNNERS.get(runner)
         return ImportDraft(
             label=name,

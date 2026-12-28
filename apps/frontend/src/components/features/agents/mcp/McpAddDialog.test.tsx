@@ -305,7 +305,7 @@ describe('McpAddDialog', () => {
     await previewNow();
     fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
     await waitFor(() => expect(saveMcpImport).toHaveBeenCalledWith(text, { docs: 'remote' }, {}));
-    expect(added).toHaveBeenCalledWith([{ id: 5, label: 'docs' }]);
+    expect(added).toHaveBeenCalledWith([{ id: 5, label: 'docs' }], []);
     expect(screen.queryByLabelText('Run docs on my computer')).not.toBeInTheDocument();
   });
 
