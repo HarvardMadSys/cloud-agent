@@ -340,7 +340,7 @@ class ContextProfileAccumulator:
         """Plan-mode calls are mode events; text after a ``Skill`` call is its body."""
         if event_type in {"tool_use", "message", "thinking", "user_message"}:
             self._after_skill = event_type == "tool_use" and tool == "Skill"
-        if event_type == "tool_use" and tool in _PLAN_TOOLS:
+        if event_type == "tool_use" and isinstance(tool, str) and tool in _PLAN_TOOLS:
             self._event(meta, kind="mode", source="claude_plan_tool", mode=_PLAN_TOOLS[tool])
 
     def _record(self, request: _Request, *, subagent: bool, after_output: bool = True) -> None:
@@ -771,7 +771,9 @@ class ContextProfileAccumulator:
         for item in value if isinstance(value, list) else []:
             if not isinstance(item, Mapping):
                 continue
-            names = [str(n)[:120] for n in item.get("names") or [] if isinstance(n, str)]
+            listed = item.get("names")
+            listed = listed if isinstance(listed, list) else []
+            names = [name[:120] for name in listed if isinstance(name, str)]
             counts = [_count(item.get(key)) or 0 for key in ("ascii", "cjk")]
             chars = _count(item.get("chars"))
             self._event(

@@ -51,9 +51,9 @@ class UsageQueryUnavailable(Exception):
     """The selection could not be read within its bounds."""
 
 
-#: Owners' sums, then a batch of runs left out of them and those runs' attempt rows; see
-#: :meth:`AdminUsageQueries.owner_sums`.
-OwnerSumsPart = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
+#: Sums, then a batch of runs left out of them and those runs' attempt rows; see
+#: :meth:`AdminUsageQueries.run_sums`.
+RunSumsPart = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
 
 
 class AdminConversationQueries(Protocol):
@@ -120,6 +120,7 @@ class AdminAccountImpactQueries(Protocol):
         or running), ``environment_actions`` and ``sessions`` (live sign-ins).
         What erasure checks and settles: ``sandboxes`` not yet deleted,
         ``unsettled_environment_runs`` a host has yet to clean up,
+        ``left_on_removed_hosts`` with what removed hosts may still hold,
         ``retained_archives`` and ``retained_snapshots`` left in the bucket,
         ``team_environments`` it made in active teams, and the active teams it owns, ``teams_alone`` and ``teams_shared``.
         """
@@ -282,39 +283,6 @@ class AdminSandboxQueries(Protocol):
 class AdminUsageQueries(Protocol):
     """Bounded usage aggregation over one repeatable-read view of the database."""
 
-    async def selection(
-        self,
-        *,
-        since: datetime,
-        until: datetime,
-        user_id: str | None,
-        model: str | None,
-        runtime: str | None,
-        repo: str | None,
-        max_runs: int,
-        max_attempts: int,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Read one selection's jobs and their attempts' usage from one view.
-
-        Every statement shares one read-only repeatable-read transaction, so
-        the job metadata the aggregate counts and the usage it sums can only
-        describe the same instant: never a run still ``running`` beside the
-        usage its finished attempt had already reported.
-
-        The cohort is read first, then its attempts are counted before any is
-        read. An oversized selection is refused rather than trimmed, so no total
-        is quietly computed from a subset of the runs that matched.
-
-        Returns:
-            The cohort rows, and one row per attempt with ``job_id``, ``attempt_id``,
-            ``attempt_no`` and ``rollup``, ``None`` for an attempt without events.
-
-        Raises:
-            UsageQueryTooLarge: If the selection exceeds any budget.
-            UsageQueryUnavailable: If a statement fails or exceeds its timeout.
-        """
-        ...
-
     def batched_selection(
         self,
         *,
@@ -326,19 +294,20 @@ class AdminUsageQueries(Protocol):
         max_attempts: int,
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's selection as consecutive bounded batches.
+        """Yield one owner's runs as consecutive bounded batches.
 
         Every batch is read in the same read-only repeatable-read transaction,
-        so the batches together describe one instant exactly as a single
-        selection would. A batch holds at most ``max_runs`` runs and
-        ``max_attempts`` attempts; one that would not is retried at half the
-        size, down to :data:`MIN_BATCH_RUNS`. Nothing is skipped: the batches
+        so the batches together describe one instant: never a run still
+        ``running`` beside the usage its finished attempt had already reported. A
+        batch holds at most ``max_runs`` runs and ``max_attempts`` attempts; one
+        that would not is retried at half the size, down to :data:`MIN_BATCH_RUNS`. Nothing is skipped: the batches
         partition every run the predicate selects. Rollups reduced on the way
-        are stored once the read is over, as :meth:`selection` stores them.
+        are stored once the read is over.
 
         Yields:
-            Each batch's cohort rows and their attempt rows, shaped as
-            :meth:`selection` returns them.
+            Each batch's cohort rows, and one row per attempt with ``job_id``,
+            ``attempt_id``, ``attempt_no`` and ``rollup``, ``None`` for an attempt
+            without events.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.
@@ -347,22 +316,29 @@ class AdminUsageQueries(Protocol):
         """
         ...
 
-    def owner_sums(
+    def run_sums(
         self,
         *,
         since: datetime,
         until: datetime,
+        user_id: str | None = None,
+        model: str | None = None,
+        runtime: str | None = None,
+        repo: str | None = None,
         max_runs: int,
         max_attempts: int,
         deadline: float,
-    ) -> AsyncIterator[OwnerSumsPart]:
-        """Yield every owner's runs created in ``[since, until)``, summed where they can be.
+    ) -> AsyncIterator[RunSumsPart]:
+        """Yield the runs created in ``[since, until)`` that match, summed where they can be.
 
-        The first part holds one row per owner, summed by the database: ``user_id`` (``None``
-        when empty) and the fields of ``AdminUsageAggregate``. A run is in it only when every
-        attempt's stored usage covers its newest event. The runs that are not come after it as
-        batches shaped and bounded as :meth:`batched_selection` yields them, with no owner
-        rows. Every part is read in one view, no run is in two, and an owner may be in both.
+        The first part holds the rows the database summed: the fields of ``AdminUsageAggregate``
+        with a ``level`` and a ``key``. Level ``"all"`` is every run, and ``"user_id"``,
+        ``"model"`` and ``"day"`` have one row for each value, ``None`` for an empty one and a
+        UTC creation day as ``YYYY-MM-DD``. A run is in these only when every attempt's stored
+        usage covers its newest event. The runs that are not come after them as batches shaped
+        and bounded as :meth:`batched_selection` yields them, with no sums. Every part is read
+        in one view, and no run is in two. What the batches reduced is stored, also when the
+        read passes its deadline.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.

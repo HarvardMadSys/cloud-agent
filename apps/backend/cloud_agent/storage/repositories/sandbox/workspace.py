@@ -47,6 +47,14 @@ class WorkspaceMixin(SandboxRepositoryBase, SandboxRepository):
         return bool(ready)
 
     @override
+    async def host_advertises(self, *, host: str, capability: str) -> bool:
+        async with self._pool.acquire() as conn:
+            found = await conn.fetchval(
+                "SELECT capabilities ? $2 FROM agent_runner_hosts WHERE host = $1", host, capability
+            )
+        return bool(found)
+
+    @override
     async def terminal_control_route(
         self, *, job_id: str, user_id: str
     ) -> TerminalControlRoute | None:

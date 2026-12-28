@@ -30,7 +30,7 @@ from cloud_agent.ports.external.host_bootstrap import (
     TransferResult,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
-from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE
+from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE, _SAME_DEPLOYMENT
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
 from cloud_agent.providers.compute.ssh import known_hosts_line
@@ -64,7 +64,9 @@ logger = get_logger(__name__)
 
 # The two remote entrypoints use the same read-only daemon configuration guard.
 # Never ask a daemon for this evidence: a socket request can start workloads.
-_DAEMON_STORAGE_GUARD = r"""
+_DAEMON_STORAGE_GUARD = (
+    _SAME_DEPLOYMENT
+    + r"""
 import json, os, re, shlex, subprocess
 from pathlib import Path
 def storage_fstab_entries(base, text=None):
@@ -133,14 +135,6 @@ def storage_mount_units_compatible():
         return True
     except OSError:
         return False
-def deployment_identity_matches(stored, identity):
-    # The release stamp may advance for this same owner. Every other field,
-    # including an optional namespace or storage path, still has to match.
-    if not isinstance(stored, dict) or not isinstance(identity, dict) or not stored or not identity:
-        return False
-    def owner(value):
-        return {key: value[key] for key in value if key != 'deployment_sha'}
-    return owner(stored) == owner(identity)
 def deployment_storage_owned(deployment):
     if not isinstance(deployment, dict) or not isinstance(deployment.get('identity'), dict):
         return False
@@ -325,6 +319,7 @@ def daemon_storage_default(allow_missing):
             return False
     return True
 """
+)
 
 
 _PREFLIGHT = r"""

@@ -47,6 +47,7 @@ async def test_a_thread_with_malformed_events_can_still_be_read(ledger_db, ledge
         turn,
         [
             ("lifecycle", {"phase": {"name": "init"}}),
+            ("lifecycle", {"phase": "started", "context_injections": [{"names": 1}]}),
             _claude("msg_a", 2**70),
             _claude("msg_b", 1000),
         ],

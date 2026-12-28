@@ -8,20 +8,19 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 import pytest
-from tests.support.owner_sums import owner_parts
+from tests.support.run_sums import aggregate_prepared, breakdown, days_of, run_parts
 from tests.support.usage import attempt_row
 
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable
 from cloud_agent.usage import usage_batches
 from cloud_agent.usage.admin_usage import (
-    aggregate_prepared,
-    breakdown,
-    grouped_aggregates,
+    day_buckets,
+    days_breakdown,
     merge_aggregates,
     prepare_jobs,
     ranked_breakdown,
 )
-from cloud_agent.usage.usage_batches import owner_usage, top_users
+from cloud_agent.usage.usage_batches import owner_usage, window_usage
 from cloud_agent.usage.usage_range import (
     bucket_key,
     bucket_size,
@@ -96,13 +95,13 @@ class _Queries:
             rows = [row for job in batch for row in job["usage"]]
             yield cohort, rows
 
-    async def owner_sums(self, *, since, until, max_runs, deadline, **_):
+    async def run_sums(self, *, since, until, max_runs, deadline, **_):
         if time.monotonic() > deadline:
             raise UsageQueryUnavailable
         selected = [job for job in self.jobs if since <= job["created_at"] < until]
         stale = [job for job in selected if job["id"] in self.stale]
         current = [job for job in selected if job["id"] not in self.stale]
-        for part in owner_parts(current, stale, max_runs=max_runs):
+        for part in run_parts(current, stale, max_runs=max_runs):
             if part[1]:
                 self.batch_sizes.append(len(part[1]))
             yield part
@@ -152,7 +151,7 @@ async def test_thread_selection_sums_each_conversation():
     ("stale", "batches"),
     [("none", 0), ("a third", 5), ("every one", 14)],
 )
-async def test_top_users_rank_every_owner_as_the_single_read_does(stale: str, batches: int):
+async def test_a_window_is_summed_as_one_reduction_of_every_run(stale: str, batches: int):
     """Whichever runs the database could not sum, the answer is the one reduction's."""
     jobs = _jobs(230)
     # Eight owners, each with a different share of the turns.
@@ -165,29 +164,31 @@ async def test_top_users_rank_every_owner_as_the_single_read_does(stale: str, ba
     queries.stale = {job["id"] for job in jobs[::step]} if step else set()
     until = START + timedelta(days=200)
 
-    ranked = await top_users(queries, since=START, until=until, top=5, max_runs=17)
+    usage = await window_usage(queries, since=START, until=until, max_runs=17)
 
-    assert ranked.batches == len(queries.batch_sizes) == batches
+    assert usage.batches == len(queries.batch_sizes) == batches
     prepared = prepare_jobs(jobs, terminal_states=TERMINAL)
-    assert ranked.summary.model_dump() == aggregate_prepared(prepared).model_dump()
-    reference = ranked_breakdown(grouped_aggregates(prepared, lambda row: row["user_id"]), top=5)
-    assert ranked.by_user.model_dump() == reference.model_dump()
-    assert ranked.by_user.group_count == 8 and ranked.by_user.other is not None
+    assert usage.summary == aggregate_prepared(prepared)
+    assert ranked_breakdown(usage.by_user) == breakdown(prepared, dimension="user_id")
+    assert ranked_breakdown(usage.by_model) == breakdown(prepared, dimension="model")
+    assert len(usage.by_user) == 8 and len(usage.by_model) == 3
+    days = day_buckets(since=START, until=until)
+    assert days_breakdown(usage.by_day, buckets=days) == days_of(prepared, buckets=days)
 
 
-async def test_top_users_wait_for_a_slot_only_with_more_than_one_batch(monkeypatch):
+async def test_a_window_waits_for_a_slot_only_with_more_than_one_batch(monkeypatch):
     """What the database sums, and one batch beside it, never queue behind other long reads."""
     monkeypatch.setattr(usage_batches, "_SLOTS", asyncio.Semaphore(0))
     jobs = _jobs(20)
     queries = _Queries(jobs)
-    window = {"since": START, "until": START + timedelta(days=60), "top": 5, "max_runs": 5}
+    window = {"since": START, "until": START + timedelta(days=60), "max_runs": 5}
     for stale in (0, 5):
         queries.stale = {job["id"] for job in jobs[:stale]}
-        ranked = await top_users(queries, **window, deadline_s=5)
-        assert ranked.summary.run_count == 20
+        usage = await window_usage(queries, **window, deadline_s=5)
+        assert usage.summary.run_count == 20
     queries.stale = {job["id"] for job in jobs[:6]}
     with pytest.raises(UsageQueryUnavailable):
-        await top_users(queries, **window, deadline_s=0.05)
+        await window_usage(queries, **window, deadline_s=0.05)
 
 
 async def test_the_deadline_refuses_rather_than_returning_part():

@@ -17,6 +17,7 @@ from cloud_agent.schemas.admin_observability import RunFilters
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 from cloud_agent.storage.repositories.admin.usage import PostgresAdminUsageQueries
+from cloud_agent.usage.usage_batches import window_usage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -147,7 +148,7 @@ async def _plan(pool, statement: Any) -> str:
 
 @pytest.mark.usefixtures("new_table_files")
 async def test_the_admin_listings_read_the_window_through_the_index(job_store, job_pool):
-    """Newest-first runs walk the index in its order, and the usage cohort finds its runs there.
+    """Newest-first runs walk the index in its order, and the usage sums find their runs there.
 
     The window is a small part of the history. Reading a third of a table through an index
     costs the planner as much as reading all of it, so there either plan may win.
@@ -167,15 +168,8 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         page = await PostgresAdminRunQueries(listing_pool).list_runs(
             filters=RunFilters(), since=since, until=now, cursor=None, limit=50
         )
-        cohort, _ = await PostgresAdminUsageQueries(listing_pool).selection(
-            since=since,
-            until=now,
-            user_id=None,
-            model=None,
-            runtime=None,
-            repo=None,
-            max_runs=_TURNS,
-            max_attempts=_TURNS,
+        usage = await window_usage(
+            PostgresAdminUsageQueries(listing_pool), since=since, until=now, deadline_s=30
         )
     finally:
         await listing_pool.close()
@@ -187,15 +181,11 @@ async def test_the_admin_listings_read_the_window_through_the_index(job_store, j
         )
     assert 50 < in_window < _TURNS / 10
     assert len(page.runs) == 50 and page.next_cursor is not None
-    assert len(cohort) == in_window
+    assert usage.summary.run_count == in_window
 
     (runs,) = [item for item in captured if "ORDER BY j.created_at DESC, j.id DESC" in item.query]
-    (usage,) = [
-        item
-        for item in captured
-        if "ORDER BY j.created_at, j.id" in item.query and "attempt_no" not in item.query
-    ]
-    for statement in (runs, usage):
+    (sums,) = [item for item in captured if "GROUPING SETS" in item.query]
+    for statement in (runs, sums):
         plan = await _plan(job_pool, statement)
         assert _ADMIN_JOB_LISTING_INDEX in plan, plan
         assert "Seq Scan on agent_jobs" not in plan, plan

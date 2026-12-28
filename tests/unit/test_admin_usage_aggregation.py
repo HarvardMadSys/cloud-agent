@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
 
+from tests.support.run_sums import aggregate_prepared, breakdown, days_of
 from tests.support.usage import attempt_row
 
 from cloud_agent.usage.admin_usage import (
@@ -11,11 +12,8 @@ from cloud_agent.usage.admin_usage import (
     MAX_USAGE_WINDOW_DAYS,
     AdminUsageAggregate,
     Prepared,
-    aggregate_prepared,
-    breakdown,
     day_buckets,
     day_key,
-    days_breakdown,
     prepare_jobs,
     resolve_usage_window,
 )
@@ -217,7 +215,7 @@ def test_a_run_keeps_its_whole_usage_on_its_creation_day():
         job(job_id="ajob_late", created_at=created_late),
         job(job_id="ajob_next", created_at=datetime(2026, 9, 11, 0, 1, tzinfo=UTC)),
     ]
-    days = days_breakdown(
+    days = days_of(
         prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 10, tzinfo=UTC), until=datetime(2026, 9, 12, tzinfo=UTC)
@@ -234,13 +232,13 @@ def test_a_run_keeps_its_whole_usage_on_its_creation_day():
 def test_an_equivalent_offset_selects_the_same_jobs_and_days():
     created = datetime(2026, 9, 10, 8, tzinfo=UTC)
     rows = [job(created_at=created)]
-    utc_days = days_breakdown(
+    utc_days = days_of(
         prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 10, tzinfo=UTC), until=datetime(2026, 9, 11, tzinfo=UTC)
         ),
     )
-    offset_days = days_breakdown(
+    offset_days = days_of(
         prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 10, 9, tzinfo=timezone_offset(9)),
@@ -270,7 +268,7 @@ def test_days_and_breakdowns_add_up_to_the_summary():
         ),
     ]
     summary = aggregate(rows)
-    days = days_breakdown(
+    days = days_of(
         prepared(rows),
         buckets=day_buckets(
             since=datetime(2026, 9, 9, tzinfo=UTC), until=datetime(2026, 9, 11, tzinfo=UTC)
