@@ -163,6 +163,15 @@ class TransferResult(ComputeValue):
     streams: int = 1
 
 
+class ArchiveRoom(ComputeValue):
+    """Whether the archives a move copies last fit on the target's system disk."""
+
+    needed_bytes: int
+    #: The part of them that does not leave the old server once an archive is stored.
+    lasting_bytes: int = 0
+    free_bytes: int
+
+
 class PreflightResult(ComputeValue):
     """Machine identity and supported-platform checks before installation."""
 
@@ -194,6 +203,8 @@ class HostInventory(ComputeValue):
 
     complete: bool
     retained_containers: int = 0
+    #: The ids of those containers.
+    container_ids: tuple[str, ...] = ()
     unknown_containers: int = 0
     orphan_state: bool = False
     blocked_reasons: tuple[str, ...] = ()
@@ -347,6 +358,12 @@ class HostBootstrap(Protocol):
         ``final`` runs on a stopped source, deletes what it no longer has, and
         copies the checkpoints its stopped sandboxes still owe.
         """
+        ...
+
+    async def archive_room(
+        self, source: NodeObservation, target: NodeObservation, *, host: str
+    ) -> ArchiveRoom:
+        """What the final copy writes to the target's system disk, and what is free there."""
         ...
 
     async def revoke_transfer(

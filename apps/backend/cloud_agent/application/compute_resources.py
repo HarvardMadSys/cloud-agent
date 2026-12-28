@@ -28,10 +28,12 @@ from cloud_agent.application.compute_setup import (
     load_control_plane_host_release,
     validate_host_bundle,
 )
+from cloud_agent.application.compute_source_files import source_holds_files
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     RECLAIMED_QUIET_SECONDS,
+    SOURCE_SILENT_COPY_KEPT,
     SSH_KEY_REQUIRED,
     ComputeRefusal,
     acquisition_absence_confirmable,
@@ -40,11 +42,13 @@ from cloud_agent.domain.compute import (
     autoscaling_retirement_needs_settlement,
     bootstrap_reasons,
     fingerprint,
+    last_copy_reason,
     normalize_host_keys,
     provisioned_storage_path,
     public_connection,
     public_operation,
     rotation_outlived_source,
+    rotation_switching,
 )
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.logging_utils import get_logger
@@ -1073,6 +1077,53 @@ class ComputeCommands:
                 ["cancel"] if rotation_outlived_source(row, allocation) else []
             )
         return result
+
+    async def cancel_operation(
+        self, operation_id: str, *, acknowledged_reason: str | None = None
+    ) -> dict[str, Any]:
+        """Cancel an operation; a move's copy goes only with proof, or once that is confirmed.
+
+        The old server is asked now. What it answered when the move last ran, or stopped, says
+        nothing about its files today.
+        """
+        shown = False
+        operation = await self.repository.get_operation(operation_id)
+        if operation is not None and acknowledged_reason is None:
+            copied = await self._copy_at_stake(operation)
+            if copied is not None:
+                shown = await self._source_shows_files(operation)
+                if not shown and not await self.repository.record_last_copy(
+                    operation_id, candidate_id=copied, reason=SOURCE_SILENT_COPY_KEPT
+                ):
+                    # A worker took the move up meanwhile.
+                    raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
+        return await self.operation_view(
+            await self.repository.cancel_operation(
+                operation_id, acknowledged_reason=acknowledged_reason, source_shows_files=shown
+            )
+        )
+
+    async def _copy_at_stake(self, operation: dict[str, Any]) -> str | None:
+        """The replacement whose copy a cancel of this move deletes, if nothing says so yet."""
+        result = operation.get("result") or {}
+        if (
+            operation["kind"] != "rotate"
+            or operation["state"] not in {"pending", "waiting", "blocked"}
+            or last_copy_reason(result) is not None
+            or rotation_switching(result)
+        ):
+            return None
+        source = await self.repository.get_allocation(operation["allocation_id"])
+        if source is None or source.get("observed_state") in {"terminated", "absent"}:
+            # The store refuses that cancel, or keeps the replacement.
+            return None
+        return await self.repository.copied_replacement(operation["id"])
+
+    async def _source_shows_files(self, operation: dict[str, Any]) -> bool:
+        allocation = await self.repository.get_allocation(operation["allocation_id"])
+        if allocation is None or self.bootstrap is None:
+            return False
+        return await source_holds_files(self.repository, self.bootstrap, operation, allocation)
 
     async def resolve_operation(self, operation_id: str, external_id: str) -> dict[str, Any]:
         """Record a deliberate adoption; the worker verifies its provider scope before deployment."""
