@@ -16,6 +16,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
+from cloud_agent.storage.repositories.ssh_servers import _RUNNING_GROUPS_SQL
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -369,6 +370,15 @@ async def test_a_change_reaches_the_running_groups_of_its_chats_and_servers(job_
     async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_sandboxes SET state = 'stopped' WHERE id = $1", sandbox_id)
     assert await job_store.ssh_servers.running_groups_for_ssh_change(server_id=gpu["id"]) == []
+
+
+async def test_a_change_reads_only_the_memberships_of_its_chats(job_pool):
+    """Every turn's start asks this, so it must not read the memberships of every chat."""
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL enable_seqscan = off")
+        plan = await conn.fetch(f"EXPLAIN {_RUNNING_GROUPS_SQL}", ["chat"], None, None, 100)
+    # A plan that reads all of them, in the table or in an index, has no such condition.
+    assert "Index Cond: (thread_id = " in "\n".join(row[0] for row in plan)
 
 
 async def test_batch_states_preserve_revocation_and_revision_order_in_three_queries(
