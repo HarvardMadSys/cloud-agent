@@ -70,19 +70,21 @@ class Interrupted(NamedTuple):
 
 
 class _Goal(NamedTuple):
-    """A restore, as the store remembers it: what was asked for, and the point before it."""
+    """A restore, as the store remembers it: what was asked for and when, and the point before it."""
 
     target: bytes
     before: str
     request_id: str
+    asked_at: int = 0
 
     def encode(self) -> bytes:
-        return self.target + f"{self.before} {self.request_id}".encode()
+        return self.target + f"{self.before} {self.request_id} {self.asked_at}".encode()
 
     @classmethod
     def decode(cls, data: bytes) -> _Goal:
-        before, _, request_id = data[32:].decode().partition(" ")
-        return cls(data[:32], before, request_id)
+        # An earlier version of this program did not store the time.
+        before, request_id, *asked_at = data[32:].decode().split(" ")
+        return cls(data[:32], before, request_id, *map(int, asked_at))
 
 
 class _Staged(NamedTuple):
@@ -91,7 +93,13 @@ class _Staged(NamedTuple):
 
 
 def restore(
-    store: Store, workspace: Workspace, point_id: str, request_id: str = "", asked_at: int = 0
+    store: Store,
+    workspace: Workspace,
+    point_id: str,
+    request_id: str = "",
+    *,
+    asked_at: int = 0,
+    container_id: str = "",
 ) -> Restored:
     """Save the present state as a point, then make the workspace equal to ``point_id``.
 
@@ -113,12 +121,12 @@ def restore(
     if asked_at:
         if asked_at <= ended.heard(store).until:
             raise HistoryError("outdated", "the files were used since this was asked for")
-        ended.hear(store, asked_at - 1)
+        ended.hear(store, asked_at - 1, container_id)
     target = store.point(point_id).root
     present = Reading(store, workspace, Saving.LINK).run()
     before = store.add_point(present).id
     try:
-        return _reach(store, workspace, present, _Goal(target, before, request_id))
+        return _reach(store, workspace, present, _Goal(target, before, request_id, asked_at))
     except Exception as exc:
         if not store.replacing:
             # The point before it may share files with the workspace, so it goes too, unless the
@@ -181,7 +189,7 @@ def finish_pending(
 def _give_up(store: Store, goal: _Goal, there: set[bytes] | None = None) -> None:
     _end_sharing(store, goal, there)
     store.set_state(_PENDING, None)
-    ended.remember(store, Ended(goal.request_id, goal.before, halted=True))
+    ended.remember(store, Ended(goal.request_id, goal.before, halted=True, asked_at=goal.asked_at))
     store.commit()
 
 
@@ -260,6 +268,7 @@ def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> R
             changes=restored.changes,
             unequal=restored.unequal,
             unkept=restored.unkept,
+            asked_at=goal.asked_at,
         ),
     )
     store.commit()

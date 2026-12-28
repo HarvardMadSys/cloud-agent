@@ -140,7 +140,11 @@ def run_history(
             what="workspace history program",
         ),
     )
-    request |= {"command": command, "store": STORE_PATH}
+    request |= {
+        "command": command,
+        "store": STORE_PATH,
+        "container_id": expected_container_id,
+    }
     timeout_s = seconds + (_REPLACING_S if command == "restore" else _EXTRA_S)
     ask = functools.partial(
         _ask,

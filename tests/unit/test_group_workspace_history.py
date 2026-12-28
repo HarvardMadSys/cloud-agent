@@ -157,7 +157,7 @@ def chat() -> _Chat:
 def test_the_first_run_is_saved_before_its_prompt_and_the_next_one_when_it_ends(
     chat: _Chat,
 ) -> None:
-    assert chat.point() == {"point": "point-1", "reason": None, "restores": [], "heard": _HEARD}
+    assert chat.point() == {"point": "point-1", "reason": None}
     assert chat.program.calls[0][1]["seconds"] == workspace_history.FIRST_CAPTURE_S
     chat.settle()
     chat.until_saved()
@@ -167,8 +167,6 @@ def test_the_first_run_is_saved_before_its_prompt_and_the_next_one_when_it_ends(
     assert chat.point(token=chat.acquire()) == {
         "point": "point-2",
         "reason": None,
-        "restores": [],
-        "heard": _HEARD,
     }
     assert len(chat.program.calls) == 2
     assert chat.program.calls[1][1]["seconds"] == workspace_history.CAPTURE_S
@@ -189,7 +187,7 @@ def test_a_run_that_starts_at_once_waits_for_the_point_being_made(chat: _Chat) -
     assert asking.is_alive()
     chat.program.gate.set()
     asking.join(_WAIT_S)
-    assert answers == [{"point": "point-2", "reason": None, "restores": [], "heard": _HEARD}]
+    assert answers == [{"point": "point-2", "reason": None}]
 
 
 @pytest.mark.parametrize("use", ["terminal", "write", "run"])
@@ -265,8 +263,6 @@ def test_a_run_beside_another_has_no_point_and_the_last_to_end_makes_one(chat: _
     assert chat.point(_PEER, peer) == {
         "point": None,
         "reason": "other_run",
-        "restores": [],
-        "heard": _HEARD,
     }
     chat.settle()
     chat.until_saved()
@@ -293,8 +289,8 @@ def test_of_two_runs_that_start_together_the_first_to_ask_gets_the_point(chat: _
     first.join(_WAIT_S)
     second.join(_WAIT_S)
     assert answers == {
-        "source": {"point": "point-1", "reason": None, "restores": [], "heard": _HEARD},
-        "peer": {"point": None, "reason": "other_run", "restores": [], "heard": _HEARD},
+        "source": {"point": "point-1", "reason": None},
+        "peer": {"point": None, "reason": "other_run"},
     }
 
 
@@ -302,7 +298,7 @@ def test_captures_that_fail_never_fail_the_run_and_pause_after_three(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chat.program.fails = HistoryError("timed_out", "")
-    assert chat.point() == {"point": None, "reason": "timed_out", "restores": [], "heard": None}
+    assert chat.point() == {"point": None, "reason": "timed_out"}
     chat.program.fails = SandboxError("docker is away")
     for _ in range(2):
         assert chat.point()["reason"] == "failed"
@@ -345,7 +341,7 @@ def test_a_preview_and_a_run_wait_for_each_other(chat: _Chat) -> None:
     chat.program.gate.set()
     preview.join(_WAIT_S)
     asking.join(_WAIT_S)
-    assert answers == [{"point": "point-2", "reason": None, "restores": [], "heard": _HEARD}]
+    assert answers == [{"point": "point-2", "reason": None}]
 
 
 def test_a_freeze_of_the_writers_waits_for_a_capture(chat: _Chat) -> None:
@@ -426,12 +422,10 @@ def test_a_run_that_began_during_a_capture_leaves_it_without_a_point(
     assert chat.point(_PEER, peer) == {
         "point": None,
         "reason": "busy",
-        "restores": [],
-        "heard": None,
     }
     chat.program.gate.set()
     asking.join(_WAIT_S)
-    assert answers == [{"point": None, "reason": "other_run", "restores": [], "heard": _HEARD}]
+    assert answers == [{"point": None, "reason": "other_run"}]
 
 
 def test_a_preview_that_waits_gives_way_to_a_restore(chat: _Chat) -> None:
@@ -564,15 +558,17 @@ def test_a_run_after_an_unanswered_restore_asks_the_program_though_it_has_a_poin
     _settled(chat)
     calls = len(chat.program.calls)
     token = chat.acquire()
-    assert chat.point(token=token, asked_until=5)["heard"] == {"since": 0, "until": 0}
+    assert "restores" not in chat.point(token=token, asked_until=5)
     assert len(chat.program.calls) == calls
     chat.point(token=token, asked_until=5, unanswered=True)
     command, request = chat.program.calls[-1]
     assert (len(chat.program.calls), command, request["asked_until"]) == (calls + 1, "capture", 5)
     # A new container's program does not know what the one before it did.
-    chat.group.history.heard = ("another container", {"since": 1, "until": 5})
+    told = group_history.ToldRestores([{"id": "r1"}], {"since": 1, "until": 5})
+    chat.group.history.told = ("another container", told)
     chat.group.history.retry_at = float("inf")
-    assert chat.point(token=token, unanswered=True)["heard"] is None
+    answer = chat.point(token=token, unanswered=True)
+    assert (answer["restores"], answer["heard"]) == ([], None)
 
 
 def test_a_restore_waits_for_requests_and_is_refused_while_a_run_goes_on(
@@ -647,6 +643,7 @@ def test_the_next_run_brings_the_end_of_a_restore_without_an_answer(
     def real(_manager: Any, _spec: Any, command: str, **request: Any) -> dict[str, Any]:
         limits = {"seconds": max(request.pop("seconds"), _WAIT_S)}
         folders = {"workspace": str(file.parent), "store": str(tmp_path / "store")}
+        request["container_id"] = request.pop("expected_container_id")
         return program.run({"command": command, "limits": limits, **folders, **request})
 
     def breaks(*args: Any, **request: Any) -> dict[str, Any]:
@@ -671,26 +668,26 @@ def test_the_next_run_brings_the_end_of_a_restore_without_an_answer(
 
     chat.history._program = real
     token = chat.acquire()
-    (told,) = chat.point(token=token)["restores"]
+    answer = chat.point(token=token, asked_until=100, unanswered=True)
+    (told,) = answer["restores"]
+    assert answer["heard"]["until"] == 100
 
     restore = EndedFileRestore.model_validate(told)
     assert (restore.id, restore.changes.paths) == ("r1", [] if ends == "used since" else ["a"])
     assert restore.error == ("unfinished_restore" if ends == "used since" else None)
     assert file.read_text() == ("more work" if ends == "used since" else "old")
-    # The run may have ended before its admission: the next one says it again, until one was sent.
-    chat.settle(token=token)
-    chat.until_saved()
-    token = chat.acquire()
-    assert chat.point(token=token)["restores"] == [told]
+    # The control plane may not have had it, although the prompt was sent: this turn may have gone
+    # on without the answer, or an older control plane may not read it. So the next run says it again.
     chat.run_a_turn(CommandsLeft.NONE, token)
     chat.settle(token=token)
     chat.until_saved()
     token = chat.acquire()
-    assert chat.point(token=token)["restores"] == []
+    again = chat.point(token=token, asked_until=200, unanswered=True)
+    assert (again["restores"], again["heard"]["until"]) == ([told], 200)
     chat.settle(token=token)
     chat.until_saved()
     chat.group.history = GroupHistory()
-    chat.history.restore_point(_SOURCE, restore.before, request_id="r2", asked_at=2)
+    chat.history.restore_point(_SOURCE, restore.before, request_id="r2", asked_at=201)
     assert file.read_text() == "an hour of work"
 
 
@@ -766,6 +763,7 @@ def test_the_program_runs_as_the_sandbox_user_within_its_time(
         "ends_after": 15,
         "workspace": "/workspace",
         "store": "/home/agent/.workspace-history",
+        "container_id": "c",
         "threads": threads,
         "limits": {"seconds": 5},
         "most_points": 7,

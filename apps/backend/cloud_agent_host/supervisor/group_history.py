@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from cloud_agent_host.supervisor.shared_session_state import _Member
+from typing import Any, NamedTuple
 
 #: The programs an environment's start script left running, among what may change the workspace.
 SERVICES = "environment services"
 #: After this many captures in a row that made no point, none is tried for :data:`RETRY_S`.
 MOST_MISSES = 3
 RETRY_S = 600.0
+
+
+class ToldRestores(NamedTuple):
+    """The last restores of a workspace, and the time that they cover.
+
+    The two belong together: a restore of that time that is not among them was not done, or cannot
+    be told of (:class:`.workspace_history.ended.Heard`).
+    """
+
+    restores: list[dict[str, Any]]
+    heard: dict[str, int] | None
 
 
 @dataclass
@@ -37,59 +45,19 @@ class GroupHistory:
     retry_at: float = 0.0
     #: The last restore's request and answer, for a repeat of it.
     last_restore: tuple[str, dict[str, Any]] | None = None
-    #: Restores whose end the control plane may not know, by request, and those it knows of that the
-    #: program still has to be told of.
-    unconfirmed: dict[str, dict[str, Any]] = field(default_factory=dict)
-    confirmed: set[str] = field(default_factory=set)
-    #: The time that ``unconfirmed`` covers (:class:`.workspace_history.ended.Heard`), as the program
-    #: said it, and the container it ran in.
-    heard: tuple[str, dict[str, Any]] | None = None
-    #: The member and the lease whose run brings the control plane some of them.
-    bringing: list[tuple[_Member, str, frozenset[str]]] = field(default_factory=list)
+    #: What the program last said of the restores it knows, and the container it ran in.
+    told: tuple[str, ToldRestores] | None = None
     #: Until when, on the host's clock in nanoseconds, this container's files are an exact copy of
     #: ones the history knows, while it has not looked at the copy itself.
     copied_at: int | None = None
     #: Whether a point was ever made in this container, as far as this host knows.
     begun: bool = False
 
-    def ended(
-        self,
-        restores: list[dict[str, Any]],
-        confirmed: list[str],
-        *,
-        heard: dict[str, Any],
-        container_id: str,
-    ) -> None:
-        """Note the program's own list, which it gave knowing that these are ``confirmed``."""
-        self.heard = (container_id, heard)
-        self.confirmed.difference_update(confirmed)
-        self.unconfirmed = {
-            restore["id"]: restore for restore in restores if restore["id"] not in self.confirmed
-        }
-
-    def covers(self, container_id: str) -> dict[str, Any] | None:
-        """The time that the restores of :meth:`bring` cover, if this container said one."""
-        if self.heard is None or self.heard[0] != container_id:
-            return None
-        return self.heard[1]
-
-    def bring(self, member: _Member) -> list[dict[str, Any]]:
-        """The restores that the member's run is to tell the control plane of.
-
-        It has told of them once its prompt was sent: the turn's admission comes before that.
-        """
-        waiting = []
-        for bringer, lease, requests in self.bringing:
-            if bringer.prompted_lease == lease:
-                self.confirmed |= requests & self.unconfirmed.keys()
-                for request in requests:
-                    self.unconfirmed.pop(request, None)
-            elif bringer.lease_token == lease:
-                waiting.append((bringer, lease, requests))
-        if self.unconfirmed and member.lease_token is not None:
-            waiting.append((member, member.lease_token, frozenset(self.unconfirmed)))
-        self.bringing = waiting
-        return list(self.unconfirmed.values())
+    def restores(self, container_id: str) -> ToldRestores:
+        """What the program last said of the restores in this container, if it ran in it."""
+        if self.told is None or self.told[0] != container_id:
+            return ToldRestores([], None)
+        return self.told[1]
 
     def use(self) -> None:
         """Note that something may have changed the workspace; the lock is held."""

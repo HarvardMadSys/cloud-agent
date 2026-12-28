@@ -1,4 +1,4 @@
-"""What became of the last restores, kept in the store until the control plane is known to have it.
+"""What became of the last restores, kept in the store for a control plane that never learnt it.
 
 The answer to a request can be lost with the host or its connection, while the program goes on, or
 is finished by the next command.
@@ -10,7 +10,7 @@ import bisect
 import collections
 import itertools
 import json
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.workspace_history.guest_files import printable, split
@@ -34,13 +34,15 @@ _HEARD = "heard"
 
 @dataclass(frozen=True)
 class Heard:
-    """The time that the list of ended restores covers, by the control plane's clock.
+    """The time that the list of ended restores covers, in microseconds of the control plane's clock.
 
     A restore asked for up to ``until`` that is not on the list is refused from now on. If it was
-    asked for after ``since``, it was not done either; of an earlier one this store does not know,
-    being newer, or having forgotten it. Both are in microseconds, and 0 before the first run.
+    asked for after ``since`` too, it was not done either. Of an earlier one the list cannot tell:
+    the restore was forgotten, or done in another container, whose files and history this one took
+    over from a checkpoint made before it. ``since`` is 0 until this container heard of a time.
     """
 
+    container_id: str = ""
     since: int = 0
     until: int = 0
 
@@ -57,27 +59,30 @@ class Ended:
     changes: dict[str, Any] = field(default_factory=dict)
     unequal: list[str] = field(default_factory=list)
     unkept: list[str] = field(default_factory=list)
-    #: The control plane knows of it. The last one is kept still, for a repeat of its request.
-    confirmed: bool = False
+    #: When it was asked for; 0 if that is not known.
+    asked_at: int = 0
 
 
 def _load(store: Store) -> list[Ended]:
     data = store.state(_STATE)
-    return [] if data is None else [Ended(**item) for item in json.loads(data)]
+    items = [] if data is None else json.loads(data)
+    known = {each.name for each in fields(Ended)}
+    # An earlier version of this program stored more.
+    return [Ended(**{key: item[key] for key in item.keys() & known}) for item in items]
 
 
 def _save(store: Store, restores: list[Ended]) -> None:
-    kept = [item for item in restores[:-1] if not item.confirmed] + restores[-1:]
-    if len(kept) > _KEPT:
-        # Those forgotten here were asked for before the last one, which :func:`hear` was told of.
-        until = heard(store).until
-        _set_heard(store, Heard(until, until))
-    data = json.dumps([asdict(item) for item in kept[-_KEPT:]])
+    known = heard(store)
+    if known.since:
+        # Those asked for up to one that is forgotten here can no longer be told from it.
+        forgotten = [item.asked_at or known.until for item in restores[:-_KEPT]]
+        _set_heard(store, replace(known, since=max(known.since, *forgotten, 0)))
+    data = json.dumps([asdict(item) for item in restores[-_KEPT:]])
     store.set_state(_STATE, data.encode())
 
 
 def remember(store: Store, restore: Ended) -> None:
-    """Add a restore, for a repeat of its request and for :func:`unconfirmed`."""
+    """Add a restore, for a repeat of its request and for :func:`told`."""
     if not restore.id:
         return
     changes = {
@@ -105,11 +110,20 @@ def _set_heard(store: Store, known: Heard) -> None:
     store.set_state(_HEARD, json.dumps(asdict(known)).encode())
 
 
-def hear(store: Store, until: int) -> None:
+def hear(store: Store, until: int, container_id: str) -> None:
     """Refuse every restore asked for up to ``until`` from now on, unless it was done."""
     known = heard(store)
+    if known.container_id != container_id:
+        known = Heard(container_id, until=known.until)
     if until > known.until:
-        _set_heard(store, Heard(known.since or until, until))
+        known = replace(known, since=known.since or until, until=until)
+    _set_heard(store, known)
+
+
+def covered(store: Store) -> dict[str, int]:
+    """The time that :func:`told` covers, as the control plane is told it."""
+    known = heard(store)
+    return {"since": known.since or known.until, "until": known.until}
 
 
 def find(store: Store, request_id: str) -> Ended | None:
@@ -122,18 +136,8 @@ def is_kept(store: Store, point: str) -> bool:
     return any(kept.id == point for kept in store.points())
 
 
-def confirm(store: Store, requests: list[str]) -> None:
-    """Note that the control plane knows the end of ``requests``."""
-    restores = _load(store)
-    if any(item.id in requests and not item.confirmed for item in restores):
-        _save(
-            store,
-            [replace(item, confirmed=item.confirmed or item.id in requests) for item in restores],
-        )
-
-
-def unconfirmed(store: Store, *, but: str) -> list[dict[str, Any]]:
-    """What became of the restores whose requests may never have been answered, oldest first.
+def told(store: Store, *, but: str) -> list[dict[str, Any]]:
+    """What became of the last restores, oldest first, for whoever never had an answer.
 
     ``before`` is none once that point was dropped.
     """
@@ -146,7 +150,7 @@ def unconfirmed(store: Store, *, but: str) -> list[dict[str, Any]]:
             "unequal": item.unequal,
         }
         for item in _load(store)
-        if not item.confirmed and item.id != but
+        if item.id != but
     ]
 
 

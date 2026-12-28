@@ -894,7 +894,7 @@ def _ended(answer: dict[str, Any]) -> list[str]:
 
 
 @pytest.mark.parametrize("killed", [True, False])
-def test_restores_nobody_heard_of_are_told_until_that_is_confirmed(
+def test_restores_nobody_heard_of_are_told_to_every_later_one(
     sandbox: Sandbox, killed: bool
 ) -> None:
     sandbox.write("a", "1")
@@ -911,10 +911,9 @@ def test_restores_nobody_heard_of_are_told_until_that_is_confirmed(
     assert _ended(captured) == _ended(sandbox.run("capture")) == ["r1", "r2"]
     first = captured["ended_restores"][0]
     assert first["changes"] == {"count": 1, "paths": ["a"]}
-    assert _ended(sandbox.run("capture", confirmed=["r1"])) == ["r2"]
-    assert _ended(sandbox.run("capture", confirmed=["r2"])) == []
-    # The last one's request may still be repeated.
-    assert sandbox.run("restore", point=point, id="r2")["repeated"] is True
+    # Either request may still be repeated.
+    for request in ("r1", "r2"):
+        assert sandbox.run("restore", point=point, id=request)["repeated"] is True
     sandbox.run("restore", point=first["before"])
     assert (sandbox.workspace / "a").read_text() == "2"
 
@@ -949,13 +948,48 @@ def test_a_store_says_from_when_it_knows_every_restore(sandbox: Sandbox) -> None
     point = sandbox.run("capture", asked_until=100)["point"]
     assert sandbox.run("capture", asked_until=90)["heard"] == {"since": 100, "until": 100}
     for number in range(1, 9):
-        done = sandbox.run("restore", point=point, id=f"r{number}", asked_at=100 + number)
-    assert done["heard"] == {"since": 100, "until": 107}
-    done = sandbox.run("restore", point=point, id="r9", asked_at=109)
-    assert done["heard"] == {"since": 108, "until": 108}
+        done = sandbox.run("restore", point=point, id=f"r{number}", asked_at=100 + 10 * number)
+    assert done["heard"] == {"since": 100, "until": 179}
+    # It forgets the first, though its end may be known: nothing says that it is.
+    done = sandbox.run("restore", point=point, id="r9", asked_at=190)
+    assert done["heard"] == {"since": 110, "until": 189}
     assert _ended(done) == [f"r{number}" for number in range(2, 9)]
     shutil.rmtree(sandbox.store)
     assert sandbox.run("capture", asked_until=200)["heard"] == {"since": 200, "until": 200}
+
+
+def test_a_history_from_a_checkpoint_cannot_tell_of_restores_after_it(sandbox: Sandbox) -> None:
+    """They were done in a container that is gone. The restores it knows are told still."""
+    point = sandbox.run("capture", asked_until=10, container_id="first")["point"]
+    sandbox.run("restore", point=point, id="r1", asked_at=20, container_id="first")
+    shutil.copytree(sandbox.store, checkpoint := sandbox.store.with_name("checkpoint"))
+    sandbox.run("restore", point=point, id="r2", asked_at=30, container_id="first")
+    shutil.rmtree(sandbox.store)
+    checkpoint.rename(sandbox.store)
+
+    # Saved after a run, whose end brings no time.
+    saved = sandbox.run("capture", container_id="second")
+    assert (_ended(saved), saved["heard"]) == (["r1"], {"since": 19, "until": 19})
+    heard = sandbox.run("capture", asked_until=40, container_id="second")["heard"]
+    assert heard == {"since": 40, "until": 40}
+    assert sandbox.run("capture", asked_until=50, container_id="second")["heard"]["since"] == 40
+
+
+def test_a_restore_that_an_earlier_version_stored_is_told(sandbox: Sandbox) -> None:
+    point = sandbox.capture()
+    sandbox.run("restore", point=point, id="r1")
+    with contextlib.closing(sqlite3.connect(sandbox.store / "db")) as database, database:
+        (stored,) = database.execute("select value from state where name='ended'").fetchone()
+        (item,) = json.loads(stored)
+        del item["asked_at"]
+        database.execute(
+            "update state set value=? where name='ended'",
+            [json.dumps([{**item, "confirmed": True}]).encode()],
+        )
+    assert _ended(sandbox.run("capture")) == ["r1"]
+    earlier = restoring._Goal.decode(bytes(32) + b"0123456789abcdef r1")
+    assert (earlier.request_id, earlier.asked_at) == ("r1", 0)
+    assert restoring._Goal.decode(earlier.encode()) == earlier
 
 
 @pytest.mark.parametrize("found_by", ["compare", "capture", "restore"])

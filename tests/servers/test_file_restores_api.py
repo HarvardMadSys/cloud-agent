@@ -30,6 +30,8 @@ pytestmark = pytest.mark.asyncio
 
 POINT, BEFORE = "0123456789abcdef", "fedcba9876543210"
 _REQUEST = "request-0123456789"
+#: Later than any request of a test, in microseconds.
+_LATER = 1 << 62
 _CHANGES = {
     "returns": {"count": 0, "paths": []},
     "changes": {"count": 1, "paths": ["a.py"]},
@@ -323,6 +325,7 @@ async def test_the_next_run_brings_the_end_of_an_unanswered_restore(page: _Page)
             "residency_generation": 1,
             "files_point": POINT,
             "files_restores": [{"id": _REQUEST, "before": BEFORE, **_CHANGES}],
+            "files_restores_heard": {"since": 1, "until": _LATER},
         },
         headers={"Authorization": f"Bearer {claimed.json()['worker_token']}"},
     )
