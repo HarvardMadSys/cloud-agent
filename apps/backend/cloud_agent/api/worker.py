@@ -39,6 +39,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
+from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.model_connections import ResidencyGone, residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
@@ -57,6 +58,7 @@ from cloud_agent.measurement.measurement_persistence import persist_measurement
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
+    refuses_our_credential,
     sandbox_manager_for_attempt,
 )
 from cloud_agent.schemas.hosts import HostResidencyEstablishResponse
@@ -123,6 +125,7 @@ if TYPE_CHECKING:
         SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
+    from cloud_agent.ports.file_restores import FileRestoreRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 
@@ -180,6 +183,7 @@ class _WorkerStorage(ClaimStorage, Protocol):
     conversation_commands: ConversationCommands
     conversation_queries: ConversationQueries
     execution_queries: ExecutionQueries
+    file_restores: FileRestoreRepository
     goal_wakeups: GoalWakeupRepository
     goals: GoalRepository
     operation_measurements: OperationMeasurements
@@ -255,11 +259,7 @@ async def _restore_terminal_suspension(
 
 
 async def _worker_sandbox_manager(
-    job_store: _WorkerStorage,
-    job: JobRow,
-    *,
-    attempt_id: int,
-    required: bool,
+    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
 ) -> SandboxManagerClient | None:
     """The retained owner for worker-side terminal coordination.
 
@@ -267,19 +267,61 @@ async def _worker_sandbox_manager(
     sandbox manager is a routing failure, never a successful no-op.
     """
     if job.get("thread_sandbox") is None:
-        if required:
-            raise _workspace_not_ready()
         return None
     sandbox_manager = await sandbox_manager_for_attempt(job_store.host_pool, attempt_id)
-    try:
-        sandbox_manager = await hydrate_shared_sandbox_manager(job, sandbox_manager)
-    except SandboxManagerError as exc:
-        raise _sandbox_manager_http_error(exc) from exc
+    sandbox_manager = await hydrate_shared_sandbox_manager(job, sandbox_manager)
     if sandbox_manager is None:
         raise typed_error(
             503, "workspace_unavailable", "The retained workspace owner is unavailable."
         )
     return sandbox_manager
+
+
+async def _required_sandbox_manager(
+    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+) -> SandboxManagerClient:
+    """The retained owner of a turn that must have reserved a group."""
+    try:
+        sandbox_manager = await _worker_sandbox_manager(job_store, job, attempt_id=attempt_id)
+    except SandboxManagerError as exc:
+        raise _sandbox_manager_http_error(exc) from exc
+    if sandbox_manager is None:
+        raise _workspace_not_ready()
+    return sandbox_manager
+
+
+async def _resume_before_finish(
+    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int, lease_generation: int
+) -> tuple[SandboxManagerClient | None, bool]:
+    """Resume the terminals of a turn that is ending: their manager, and whether they are left.
+
+    They are left to the terminal replay when the manager refuses the control plane's credential.
+    It does until its host is updated, and the update waits for this turn to end.
+    """
+    workspace_id, job_id = _workspace_id(job), str(job["id"])
+    sandbox_manager = None
+    try:
+        sandbox_manager = await _worker_sandbox_manager(job_store, job, attempt_id=attempt_id)
+        if sandbox_manager is not None:
+            await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
+    except SandboxManagerError as exc:
+        if exc.credential_refused:
+            logger.warning(
+                "agent_finish_terminals_left",
+                exc_info=True,
+                extra={"event": "agent_finish_terminals_left", "job_id": job_id},
+            )
+            return None, True
+        if sandbox_manager is None:
+            raise _sandbox_manager_http_error(exc) from exc
+        await _restore_terminal_suspension(
+            sandbox_manager,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            lease_generation=lease_generation,
+        )
+        raise typed_error(503, "workspace_unavailable", exc.message) from exc
+    return sandbox_manager, False
 
 
 @router.post("/worker/claim", response_model=WorkerClaimResponse | None)
@@ -300,16 +342,20 @@ async def worker_claim(
     from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
     from cloud_agent.settings import integer_setting
 
-    claim = await job_store.attempt_commands.claim_job(
-        worker_id=body.worker_id,
-        lease_ttl_seconds=body.lease_ttl_seconds,
-        host=claiming_host["host"],
-        host_credential_hash=claiming_host["credential_hash"],
-        claim_attestation=body.attestation.model_dump(),
-        expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
-        max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
-        running_turn_exceptions=running_turn_exceptions_may_exist(),
-    )
+    claim = None
+    # A turn needs its host's manager before its agent starts. One that refuses the credential
+    # would fail each try, so the turn waits in the queue until the host is updated.
+    if not await refuses_our_credential(claiming_host):
+        claim = await job_store.attempt_commands.claim_job(
+            worker_id=body.worker_id,
+            lease_ttl_seconds=body.lease_ttl_seconds,
+            host=claiming_host["host"],
+            host_credential_hash=claiming_host["credential_hash"],
+            claim_attestation=body.attestation.model_dump(),
+            expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
+            max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+            running_turn_exceptions=running_turn_exceptions_may_exist(),
+        )
     if signal is not None:
         signal.claim_answered(
             claiming_host["host"], claimed=None if claim is None else str(claim["id"])
@@ -820,6 +866,13 @@ async def worker_admit_thread_sandbox_turn(
     )
     if not recorded:
         raise _lease_lost()
+    for restore in body.files_restores:
+        await record_ended_restore(
+            job_store.file_restores,
+            restore.id,
+            restore.model_dump(exclude={"id"}, exclude_none=True),
+            thread_id=thread_id,
+        )
     return WorkerAckResponse(ok=True)
 
 
@@ -976,10 +1029,9 @@ async def worker_suspend_terminals(
     )
     if event_id is None:
         raise _lease_lost()
-    sandbox_manager = await _worker_sandbox_manager(
-        job_store, job, attempt_id=claims["attempt_id"], required=True
+    sandbox_manager = await _required_sandbox_manager(
+        job_store, job, attempt_id=claims["attempt_id"]
     )
-    assert sandbox_manager is not None
     try:
         await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
@@ -1005,10 +1057,9 @@ async def worker_resume_terminals(
     )
     if not fenced:
         raise _lease_lost()
-    sandbox_manager = await _worker_sandbox_manager(
-        job_store, job, attempt_id=claims["attempt_id"], required=True
+    sandbox_manager = await _required_sandbox_manager(
+        job_store, job, attempt_id=claims["attempt_id"]
     )
-    assert sandbox_manager is not None
     restore = partial(
         _restore_terminal_suspension,
         sandbox_manager,
@@ -1053,7 +1104,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=RELEASE_RETRY_DELAY_S,
+        retry_after_seconds=body.retry_after_seconds or RELEASE_RETRY_DELAY_S,
     )
     if not released:
         raise typed_error(
@@ -1120,9 +1171,7 @@ async def worker_finish(
     )
     if not fenced:
         raise _lease_lost()
-    sandbox_manager = await _worker_sandbox_manager(
-        job_store, job, attempt_id=claims["attempt_id"], required=False
-    )
+    sandbox_manager, terminals_left = await _resume_before_finish(job_store, job, **claims)
     restore = partial(
         _restore_terminal_suspension,
         sandbox_manager,
@@ -1130,12 +1179,6 @@ async def worker_finish(
         job_id=job_id,
         lease_generation=claims["lease_generation"],
     )
-    if sandbox_manager is not None:
-        try:
-            await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
-        except SandboxManagerError as exc:
-            await restore()
-            raise typed_error(503, "workspace_unavailable", exc.message) from exc
     # Read before the outcome commits, so both land in one transaction.
     goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
     try:
@@ -1148,6 +1191,7 @@ async def worker_finish(
             detail=body.detail,
             base_sha=body.base_sha,
             goal_envelope=goal_envelope,
+            terminals_left=terminals_left,
         )
     except Exception:
         await restore()

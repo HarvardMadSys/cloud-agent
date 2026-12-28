@@ -22,6 +22,7 @@ from cloud_agent.deployment.operational_health import (
     OWNER_VISIBLE_ALARMS,
     QueueStatusReader,
 )
+from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
 from cloud_agent.settings import integer_setting
 from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 
@@ -64,6 +65,12 @@ class OwnerQueueStatus(BaseModel):
             "so their queued turns wait for one to end. The turn named by "
             "`job_id` is not counted. Always false while `stalled` is set: that "
             "is the reason to show."
+        )
+    )
+    waits_for_server_update: bool = Field(
+        description=(
+            "Whether the server of the chat of the turn named by `job_id` takes no turns until it "
+            "is updated. May be true while `stalled` is set, and is then the reason to show."
         )
     )
     waits_for_disk_space: bool = Field(
@@ -160,6 +167,22 @@ async def _at_running_turn_cap(
     )
 
 
+async def _waits_for_server_update(
+    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+) -> bool:
+    """Whether the server holding this turn's sandbox refuses the control plane until its update."""
+    if store is None or waiting_job_id is None:
+        return False
+
+    async def refused() -> bool:
+        if not await store.conversation_queries.owns_job(job_id=waiting_job_id, user_id=user_id):
+            return False
+        host = await store.host_pool.host_for_job(job_id=waiting_job_id)
+        return host is not None and await refuses_our_credential(host)
+
+    return bool(await _owner_read("owner_server_update_read_failed", refused()))
+
+
 async def _waits_for_disk_space(
     store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
@@ -235,10 +258,12 @@ async def owner_queue_status(
 ) -> OwnerQueueStatus:
     """Why queued turns are not starting, without counts or names; null when they are."""
     status = await reader.status(None if store is None else store.host_pool)
+    updating = await _waits_for_server_update(store, user["user_id"], job_id)
     if status.alarm in OWNER_VISIBLE_ALARMS:
         return OwnerQueueStatus(
             stalled=cast("OwnerQueueStall", status.alarm),
             at_running_turn_cap=False,
+            waits_for_server_update=updating,
             waits_for_disk_space=False,
             waits_for_sandbox_storage=False,
             sandbox_restore_failed=False,
@@ -247,6 +272,7 @@ async def owner_queue_status(
     return OwnerQueueStatus(
         stalled=None,
         at_running_turn_cap=at_cap,
+        waits_for_server_update=updating,
         waits_for_disk_space=await _waits_for_disk_space(store, user["user_id"], job_id),
         waits_for_sandbox_storage=not at_cap
         and await _waits_for_sandbox_storage(store, user["user_id"], job_id, status.queue),

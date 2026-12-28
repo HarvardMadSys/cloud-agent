@@ -471,11 +471,11 @@ class _SignedInOnly(StandInTransportFactory):
         super().__init__()
         self.signed_in = False
 
-    def open(self, spec: Any, launch: Any, *, deadline: Any = None) -> Any:
+    def open(self, spec: Any, launch: Any, *, deadline: Any = None, **options) -> Any:
         if not self.signed_in:
             self.opened.append(launch)
             raise SubscriptionSignInRequired(required_vendor("codex"), kept=True)
-        return super().open(spec, launch, deadline=deadline)
+        return super().open(spec, launch, deadline=deadline, **options)
 
 
 class _Login(RecordingTerminalProcess):
@@ -619,6 +619,34 @@ def test_a_real_refusal_carries_the_count_from_before_its_start(monkeypatch, man
     assert [at for at, _launch in host.starts] == [0, 0]
 
 
+def test_a_start_is_told_of_the_sign_in_its_owner_has_open(monkeypatch, manager) -> None:
+    """A message sent while the owner signs in must not end the sign-in."""
+    host = _Host(monkeypatch)
+    _through(host, manager)
+    told: list[bool] = []
+    refuse = manager.cli.open
+    supervisor = manager.supervisor
+    ended: list[Any] = []
+
+    def opened(*args: Any, sign_in_open: bool, **kwargs: Any) -> Any:
+        told.append(sign_in_open)
+        try:
+            return refuse(*args, sign_in_open=sign_in_open, **kwargs)
+        except SubscriptionSignInRequired:
+            # One terminal stays open; a sign-in in another starts the CLI again.
+            ended.append(member_sign_ins.on_sign_in_end(supervisor.state, _THREAD))
+            manager.sign_in()
+            raise
+
+    monkeypatch.setattr(manager.cli, "open", opened)
+    result, _control, _finish = host.run(monkeypatch)
+
+    assert result == 0
+    assert told == [False, True]
+    ended[0]({"exit_code": 1})
+    assert supervisor.state.members[_THREAD].members[_THREAD].open_sign_ins == 0
+
+
 def test_a_terminal_counts_once_however_often_it_reports_its_end() -> None:
     state = SimpleNamespace(
         lock=nullcontext(),
@@ -702,14 +730,14 @@ class _LiveChat:
         monkeypatch.setattr(StandInManager, "exec_capture", self._exec, raising=False)
         opened = manager.cli.open
 
-        def takes_the_kept_one_in(spec: Any, launch: Any, *, deadline: Any = None) -> Any:
+        def takes_the_kept_one_in(spec: Any, launch: Any, **options: Any) -> Any:
             # As the product's own transports do before they start the CLI.
             failed = False
             if launch.kept_login is not None:
                 failed = not ResidentTransportFactory(self)._take_kept_login(  # type: ignore[arg-type]
                     spec, launch, launch.kept_login, 1
                 )
-            transport = opened(spec, launch, deadline=deadline)
+            transport = opened(spec, launch, **options)
             transport.kept_login_failed = failed
             return transport
 

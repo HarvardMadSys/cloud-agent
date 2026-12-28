@@ -73,9 +73,9 @@ staging/    files on their way into the workspace or the store
 3. Record which point the workspace is on its way to. Then delete, make folders and rename the files into place.
 4. Scan again and compare, up to three times. Copy what was linked in step 1, since a program that has such a file open still writes to it. Then clear the record.
 
-The limit on time ends with step 2: stopping later would leave a mix. A request may be sent again under the same id. The last one is then answered with what it did, not done twice.
+The limit on time ends with step 2: stopping later would leave a mix. A request may be sent again under the same id. It is then answered with what it did, not done twice, and one that was given up with the point before it.
 
-A restore killed after step 3 began is finished by the next command, whatever that is, unless a path is neither as it was nor as the restore makes it. Then a run went ahead meanwhile, and finishing would undo its work. The record is cleared instead, and the answer names the point that puts everything back. The same holds when finishing fails.
+A restore killed after step 3 began is finished by the next command, whatever that is, unless a path is neither as it was nor as the restore makes it. Then a run went ahead meanwhile, and finishing would undo its work. The record is cleared instead, and the answer names the point that puts everything back. The same holds when finishing fails, and for the same request sent again.
 
 The answer names what could not be done: paths that something kept writing (`unequal`), and paths written to while they were being saved, which the reversing point leaves out (`unkept`).
 
@@ -105,7 +105,7 @@ A run asks for its point just before its prompt, once its uploads and its enviro
 - **When.** The end of a run saves the workspace in the background, and the next run gets that point if nothing used the folder since. Whatever may write counts as a use: another run, a terminal, a saved file, an environment's services, or commands that a run left going. Otherwise the run waits for a point of its own. A process that a closed terminal detached is not noticed.
 - **Beside another run** there is no point (rule 3). Of two runs that start together one gets a point, and the other waits until it is made.
 - **No program is paused** for a capture. A file that is written meanwhile is read again or left out. Captures, previews and restores take turns, and whatever freezes the sandbox's programs waits for the one in progress, which would stop with them.
-- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, and a state that does not fit by itself is not saved. After three misses in a row, history pauses for that folder for ten minutes. A run waits up to 50 s for a preview or a capture in progress, and then goes ahead without a point.
+- **Limits.** 5 s, or 30 s for the first capture. 512 MiB, or a quarter of the container's disk limit. 20 points. The oldest go first, except that a state too large to stay beside the newest goes before them. So the way back from undoing such a run lasts until the next capture, and the earlier points stay. A state that does not fit by itself is not saved. After three misses in a row, history pauses for that folder for ten minutes. A run waits up to 50 s for a preview or a capture in progress, and then goes ahead without a point.
 - **A restore** needs every run to have ended. It holds off new uses of the folder, waits up to 50 s for open requests, and pauses terminals and background commands meanwhile. Its time limit ends when it begins to replace files. The program ends itself before the host stops waiting for it, because the end of a `docker exec` leaves the process running. A restore whose connection to Docker breaks is the exception: it goes on, while the writers do too.
 
 What the host remembers is lost when it restarts, which costs one more capture.
@@ -116,6 +116,7 @@ Each turn keeps the name of its point, or the reason it has none, from its first
 
 - **Preview**: `GET /jobs/{id}/files/restore`. **Restore**: `POST` to the same path. **Undo**: the same two with `reverses`, the restore to undo, which is itself a restore to the point that one left behind.
 - A request is recorded before the host is asked, and forgotten only if the host says that it changed nothing. One whose answer never came, or came as a fault that says nothing of how far it got, stays in the list, unfinished. It can be sent again under its id until another run or restore came after it, which doing it then would undo.
+- The store remembers the last eight restores, whether they ended or were given up. A run's point, and the answer of a later restore, bring what became of them, so that a request without an answer is finished then and can be undone. Each is told again until a run that brought it has sent its prompt, since the turn's admission comes first.
 - **The agents** that share the files are told in their next prompt when it happened and what changed, or that it stopped half way, or that nobody knows. The note goes the way of the sandbox incidents, which are told to each conversation once. The one that says that nobody knows is written with the request and counts while the restore is unfinished, so a control plane that stops in between loses nothing. A note escapes file names, which an agent chose.
 - **The queue needs nothing of its own.** A restore waits for every run to end, and a message that still waits then is one whose queue is paused already.
 

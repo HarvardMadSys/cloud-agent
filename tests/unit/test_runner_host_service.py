@@ -18,7 +18,10 @@ from tests.support.process_state import (
     forget_measurement_deliveries,
     forget_profiling,
 )
-from tests.support.runner_fakes import NoRuntimeDownloads as _NoRuntimeDownloads
+from tests.support.runner_fakes import (
+    NoRuntimeDownloads as _NoRuntimeDownloads,
+    SettingsSandboxManager as _SettingsSandboxManager,
+)
 
 from cloud_agent_host import claimed_job, measurement_delivery, runner
 from cloud_agent_host.container import sandbox
@@ -129,19 +132,6 @@ class FakeHeartbeat:
 def _wait_times_out(**kwargs: Any) -> host_service.WorkWait:
     time.sleep(kwargs["timeout_s"])
     return host_service.WorkWait("token")
-
-
-class _SettingsSandboxManager:
-    """Acknowledge the two DB-owned settings contracts used by this suite."""
-
-    def apply_host_settings(self, settings: dict[str, int]) -> dict[str, object]:
-        return {"applied": dict(settings), "local": {}}
-
-    def apply_sandbox_archive_settings(self, settings: dict[str, Any]) -> dict[str, int]:
-        return {"applied_revision": int(settings["revision"])}
-
-    def close(self) -> None:
-        return None
 
 
 @pytest.fixture

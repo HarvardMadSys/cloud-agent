@@ -75,6 +75,8 @@ class _Queries:
         self.batch_sizes: list[int] = []
         #: The jobs the database cannot sum, by id.
         self.stale: set[str] = set()
+        #: The most jobs in one part of the sums, when it is fewer than the reader allows.
+        self.part_size = 10_000
 
     async def batched_selection(
         self, *, since, until, user_id, thread_ids, max_runs, deadline, **_
@@ -101,7 +103,7 @@ class _Queries:
         selected = [job for job in self.jobs if since <= job["created_at"] < until]
         stale = [job for job in selected if job["id"] in self.stale]
         current = [job for job in selected if job["id"] not in self.stale]
-        for part in run_parts(current, stale, max_runs=max_runs):
+        for part in run_parts(current, stale, max_runs=min(max_runs, self.part_size)):
             if part[1]:
                 self.batch_sizes.append(len(part[1]))
             yield part
@@ -176,11 +178,16 @@ async def test_a_window_is_summed_as_one_reduction_of_every_run(stale: str, batc
     assert days_breakdown(usage.by_day, buckets=days) == days_of(prepared, buckets=days)
 
 
-async def test_a_window_waits_for_a_slot_only_with_more_than_one_batch(monkeypatch):
-    """What the database sums, and one batch beside it, never queue behind other long reads."""
+@pytest.mark.parametrize("part_size", [2, 5])
+async def test_a_window_waits_for_a_slot_only_with_more_than_one_batch(monkeypatch, part_size):
+    """What the database sums, and one batch beside it, never queue behind other long reads.
+
+    One batch is as many turns as the reader allows, in however many parts they come.
+    """
     monkeypatch.setattr(usage_batches, "_SLOTS", asyncio.Semaphore(0))
     jobs = _jobs(20)
     queries = _Queries(jobs)
+    queries.part_size = part_size
     window = {"since": START, "until": START + timedelta(days=60), "max_runs": 5}
     for stale in (0, 5):
         queries.stale = {job["id"] for job in jobs[:stale]}

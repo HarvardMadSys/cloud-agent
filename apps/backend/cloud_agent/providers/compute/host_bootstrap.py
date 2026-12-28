@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
     BootstrapResult,
@@ -58,6 +59,8 @@ if TYPE_CHECKING:
         SshTransport,
     )
 
+
+logger = get_logger(__name__)
 
 # The two remote entrypoints use the same read-only daemon configuration guard.
 # Never ask a daemon for this evidence: a socket request can start workloads.
@@ -430,7 +433,7 @@ print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest
 _DEPLOY = (
     _DAEMON_STORAGE_GUARD
     + r"""
-import fcntl, io, json, os, subprocess, sys, tarfile, uuid
+import errno, fcntl, io, json, os, subprocess, sys, tarfile, time, uuid
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
@@ -452,6 +455,13 @@ def blocked(step):
         body['advertising'] = advertises_generation()
     print(json.dumps(body))
     raise SystemExit(0)
+def failed(kind, error, trace):
+    # Any write here can meet a full disk, and the same deployment works once there is room.
+    if not isinstance(error, OSError) or error.errno not in (errno.ENOSPC, errno.EDQUOT):
+        return sys.__excepthook__(kind, error, trace)
+    print(json.dumps({'ready': False, 'blocked_reasons': ['host_disk_full'], 'advertising': advertises_generation()}), flush=True)
+    os._exit(0)
+sys.excepthook = failed
 def finished():
     # Whether an earlier run of this deployment put this release into service.
     try:
@@ -500,7 +510,9 @@ with open(lock_path, 'a') as lock:
     if params.get('data_mount') and not storage_state_compatible(Path(params['data_mount']), owned_storage):
         blocked('data_mount_conflict')
     advancing = False
-    if root.exists() and any(root.iterdir()):
+    # A first deployment that was killed may leave this file and nothing else. It proves nothing.
+    unwritten = root / '.compute-identity.json.new'
+    if root.exists() and any(path != unwritten for path in root.iterdir()):
         if not marker.is_file() or marker.is_symlink():
             blocked('deployment_identity_conflict')
         try:
@@ -516,8 +528,17 @@ with open(lock_path, 'a') as lock:
     root.mkdir(mode=0o700, exist_ok=True)
     root.chmod(0o700)
     def commit_identity():
-        marker.write_text(json.dumps(identity))
-        marker.chmod(0o600)
+        # Whole or not at all: every later script refuses a node whose marker it cannot read.
+        # Inside the root, which may be a disk of its own: a file moves whole only within one.
+        unwritten.unlink(missing_ok=True)
+        try:
+            unwritten.write_text(json.dumps(identity))
+            unwritten.chmod(0o600)
+            os.replace(unwritten, marker)
+        except OSError:
+            # With no marker beside it, the release of this node would take it for a deployment.
+            unwritten.unlink(missing_ok=True)
+            raise
     # A release change keeps the previous stamp until the recipe succeeds.
     if not advancing:
         commit_identity()
@@ -606,8 +627,21 @@ with open(lock_path, 'a') as lock:
             (dropin / 'cloud-agent-storage.conf').write_text(f'[Unit]\nRequiresMountsFor={base} {target}\n')
         run('data_mount_failed', ['systemctl', 'daemon-reload'])
     if params['install']:
-        run('prerequisites_update_failed', ['apt-get', 'update'])
-        run('prerequisites_install_failed', ['apt-get', 'install', '-y', 'docker.io', 'docker-compose-v2', 'docker-buildx', 'curl', 'ca-certificates', 'xz-utils', 'zstd', 'rsync', 'nftables', 'python3-yaml'])
+        # A new machine often updates itself when it first starts, and holds these locks meanwhile.
+        # Installing waits for its lock by itself, reading the package lists does not.
+        wait = ['-o', 'DPkg::Lock::Timeout=300']
+        until = time.monotonic() + 300
+        while True:
+            read = subprocess.run(['apt-get', 'update'], cwd=root, env=dict(environment, LC_ALL='C'), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            if not read.returncode:
+                break
+            if 'Unable to lock' not in read.stderr or time.monotonic() > until:
+                blocked('prerequisites_update_failed')
+            time.sleep(5)
+        # Finish an installation that a restart cut short: until then every other one is refused.
+        # What it cannot finish, the installation below reports.
+        subprocess.run(['dpkg', '--configure', '-a'], cwd=root, env=environment, stdin=subprocess.DEVNULL, **quiet)
+        run('prerequisites_install_failed', ['apt-get', 'install', *wait, '-y', 'docker.io', 'docker-compose-v2', 'docker-buildx', 'curl', 'ca-certificates', 'xz-utils', 'zstd', 'rsync', 'nftables', 'python3-yaml'])
         run('docker_start_failed', ['systemctl', 'enable', '--now', 'docker'])
         # The bundled script validates its pinned download checksum and KVM.
         run('kata_install_failed', ['bash', 'deploy/host/setup_kata_runtime.sh'])
@@ -791,6 +825,7 @@ _REMOTE_REASONS = frozenset(
         "host_readiness_failed",
         "deployment_identity_conflict",
         "deployment_superseded",
+        "host_disk_full",
         "unsafe_deployment_path",
         "invalid_deployment_archive",
         "host_stop_failed",
@@ -1230,6 +1265,12 @@ class SshHostBootstrap:
                 reason or "host_stop_failed",
                 "The Host could not be stopped",
                 retryable=reason == "host_stop_failed",
+            )
+        if result.get("clean") is False:
+            # Its sandboxes ended with Docker, not through the sandbox manager.
+            logger.warning(
+                "compute_host_stopped_without_docker",
+                extra={"host": intent.host, "allocation_id": intent.allocation_id},
             )
 
     async def transfer(

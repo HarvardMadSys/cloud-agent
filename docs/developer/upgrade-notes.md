@@ -302,8 +302,10 @@ plane's environment.
 
 A host gets its own when it is next updated. Until then its sandbox manager
 refuses the control plane with 401: files, terminals and **Stop** do not work for
-the chats it runs, and it takes no new ones. Update every host right after the
-control plane, when few turns are running.
+the chats it runs, and it takes no new ones. A turn that was running ends as
+usual. Every other turn of these chats waits in the queue until the host is
+updated, and its page says so. Update every host right after the control plane,
+when few turns are running.
 
 The control plane updates only the hosts it installed. For a host with an `.env`
 you keep yourself, put its credential there before you activate the host. After
@@ -321,6 +323,16 @@ updates to accept the new credential.
 
 An earlier release cannot update a server whose setup was prepared on this one:
 it stops with `deployment_profile_invalid`.
+
+### The control plane reaches hosts without a proxy
+
+The control plane now connects to every sandbox manager directly. It ignores
+`HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for these connections, because it
+checks the address it is connected to. If it reached a host through a proxy
+before, open a direct route from the control plane to that host's sandbox manager
+before you upgrade. Without one, files and terminals of the host's chats do not
+work and its turns fail. The control plane's log names each host it cannot reach,
+as `agent_host_sandbox_manager_unreachable`.
 
 ### CloudLab servers without SSH host-key checking
 
