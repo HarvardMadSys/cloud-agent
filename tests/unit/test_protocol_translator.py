@@ -1064,3 +1064,20 @@ def _assert_closed(port: int) -> None:
             return
         time.sleep(0.1)
     raise AssertionError("the compatibility service outlived its CLI")
+
+
+def test_the_answer_after_an_interim_one_is_translated(upstream):
+    def respond(handler, _body):
+        handler.wfile.write(b"HTTP/1.1 103 Early Hints\r\nlink: </a>\r\n\r\n")
+        upstream.stream(handler, _sse(_chunk("hi"), _chunk(None, "stop")))
+
+    upstream.respond = respond
+    binding = _binding("anthropic_messages")
+    server, port = _serve(binding)
+    try:
+        for _ in range(2):
+            status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+            assert status == 200 and '"hi"' in text
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -66,6 +66,8 @@ export interface ApiSchemas {
     environment_actions: number;
     /** Environment tests and prebuilds queued or running. */
     environment_runs: number;
+    /** Servers erasure asks to delete any containers moved sandboxes left there. */
+    hosts_to_clear: string[];
     /** What removed servers may still hold, which erasure does not wait for. */
     left_on_removed_hosts: ApiSchemas['LeftOnRemovedHost'][];
     /** Running sandboxes whose every chat is its own. */
@@ -4453,6 +4455,8 @@ export interface ApiSchemas {
     waits_for_disk_space: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
+    /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
+    waits_for_server_update: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {
@@ -6157,6 +6161,10 @@ export interface ApiSchemas {
     thread_sandbox?: ApiSchemas['WorkerThreadSandbox'] | null;
     turn_attachment_count?: number;
     turn_no?: number;
+    /** Earlier attempts handed back because their sandbox manager was away. */
+    unserved_attempts?: number;
+    /** How long ago the first of them was. */
+    unserved_seconds?: number;
     waits_for_sign_in?: boolean;
     worker_token: string;
   };
@@ -6271,6 +6279,8 @@ export interface ApiSchemas {
   WorkerReleaseRequest: {
     /** Why the turn never started. An admitted turn's release is refused. */
     reason: string;
+    /** How long no host claims the turn again; null leaves it to the control plane. */
+    retry_after_seconds?: number | null;
   };
   /**
    * One closed attempt's resource and timing telemetry, reported by the runner.

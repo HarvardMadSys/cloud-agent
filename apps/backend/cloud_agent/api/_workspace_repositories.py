@@ -21,7 +21,7 @@ from cloud_agent.source_control.entitlement import (
     require_entitled_repo,
 )
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
+from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS, repository_folders
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -79,7 +79,14 @@ class WorkspaceRepositories:
     @property
     def closed_folders(self) -> dict[str, list[str]]:
         """What a file request tells the host, which finds where a path leads."""
-        return {"closed": list(self.closed)} if self.closed else {}
+        if not self.closed:
+            return {}
+        folders = [(str(entry["mount_path"]), str(entry["repo"])) for entry in self.entries]
+        return {
+            "closed": repository_folders(
+                (folder, repo, folder in self.closed) for folder, repo in folders
+            )
+        }
 
     @property
     def git_mounts(self) -> list[dict[str, Any]] | None:

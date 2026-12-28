@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+
 
 class NoRuntimeDownloads:
     """A download worker with nothing to hold and no thread."""
@@ -31,3 +33,25 @@ class NoRuntimeDownloads:
 
     def set_registry(self, _registry: str) -> bool:
         return False
+
+
+class SettingsSandboxManager:
+    """A sandbox manager that serves chats and confirms the settings the control plane owns."""
+
+    def __init__(self, **_kwargs: Any) -> None:
+        pass
+
+    def ready(self) -> bool:
+        return True
+
+    def list(self) -> None:
+        raise SandboxManagerError(503, "nothing is observed here")
+
+    def apply_host_settings(self, settings: dict[str, int]) -> dict[str, object]:
+        return {"applied": dict(settings), "local": {}}
+
+    def apply_sandbox_archive_settings(self, settings: dict[str, Any]) -> dict[str, int]:
+        return {"applied_revision": int(settings["revision"])}
+
+    def close(self) -> None:
+        pass

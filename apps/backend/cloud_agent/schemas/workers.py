@@ -256,6 +256,10 @@ class WorkerClaimResponse(BaseModel):
     turn_no: int = 1
     attempt_id: int
     attempt_no: int
+    unserved_attempts: int = Field(
+        0, description="Earlier attempts handed back because their sandbox manager was away."
+    )
+    unserved_seconds: float = Field(0.0, description="How long ago the first of them was.")
     #: Null for a temporary workspace: an empty one, with no clone or credential.
     repo: str | None
     base_sha: str | None = None
@@ -452,6 +456,13 @@ class WorkerReleaseRequest(BaseModel):
         max_length=64,
         pattern=r"^[a-z][a-z0-9_]*$",
         description="Why the turn never started. An admitted turn's release is refused.",
+    )
+    retry_after_seconds: float | None = Field(
+        None,
+        ge=30,
+        le=600,
+        allow_inf_nan=False,
+        description="How long no host claims the turn again; null leaves it to the control plane.",
     )
 
 
