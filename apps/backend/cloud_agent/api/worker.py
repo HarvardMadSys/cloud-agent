@@ -39,6 +39,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
+from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.model_connections import ResidencyGone, residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
@@ -123,6 +124,7 @@ if TYPE_CHECKING:
         SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
+    from cloud_agent.ports.file_restores import FileRestoreRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 
@@ -180,6 +182,7 @@ class _WorkerStorage(ClaimStorage, Protocol):
     conversation_commands: ConversationCommands
     conversation_queries: ConversationQueries
     execution_queries: ExecutionQueries
+    file_restores: FileRestoreRepository
     goal_wakeups: GoalWakeupRepository
     goals: GoalRepository
     operation_measurements: OperationMeasurements
@@ -820,6 +823,13 @@ async def worker_admit_thread_sandbox_turn(
     )
     if not recorded:
         raise _lease_lost()
+    for restore in body.files_restores:
+        await record_ended_restore(
+            job_store.file_restores,
+            restore.id,
+            restore.model_dump(exclude={"id"}, exclude_none=True),
+            thread_id=thread_id,
+        )
     return WorkerAckResponse(ok=True)
 
 

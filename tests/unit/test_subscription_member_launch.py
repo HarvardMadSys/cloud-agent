@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from cloud_agent_host.container.chat_sandbox_models import SIGN_IN_ENV
 from cloud_agent_host.container.sandbox import SandboxError, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch.facets import launch_facets
@@ -401,6 +402,9 @@ def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, logi
     for name, value in vendor.cli_env:
         assert spec.env[name] == value
         expected.add(name)
+    # What tells a later start of this chat's CLI that the sign-in is its own.
+    assert spec.env[SIGN_IN_ENV] == login_dir
+    expected.add(SIGN_IN_ENV)
     # Nothing of the host's environment but the language: no credential at all.
     assert set(spec.env) == expected
 

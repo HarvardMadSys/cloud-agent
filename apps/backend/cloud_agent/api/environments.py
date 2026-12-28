@@ -57,6 +57,7 @@ from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     RepoRenamed,
     require_entitled_repo,
+    require_repositories,
 )
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.environment import (
@@ -209,9 +210,19 @@ def _snapshots(store: Any) -> Any:
 
 
 async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> None:
+    await _all_entitled(store, user_id, [repo], credentials)
+
+
+async def _all_entitled(
+    store: Any, user_id: str, repos: list[str], credentials: Any, *, project: str | None = None
+) -> None:
     try:
-        await require_entitled_repo(
-            repo, user_id, store=store.source_control, app_credentials=credentials
+        await require_repositories(
+            repos,
+            lambda repo: require_entitled_repo(
+                repo, user_id, store=store.source_control, app_credentials=credentials
+            ),
+            project=project,
         )
     except RepoRenamed as exc:
         raise HTTPException(403, str(exc)) from None
@@ -221,8 +232,13 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
 
 async def _job_entitled(store: Any, user_id: str, job: JobRow, credentials: Any) -> None:
     """Recheck the owner's access to the job's repository, or to each of its project's."""
-    for repo in conversation_repositories(job):
-        await _entitled(store, user_id, repo, credentials)
+    await _all_entitled(
+        store,
+        user_id,
+        conversation_repositories(job),
+        credentials,
+        project=job.get("project_name"),
+    )
 
 
 @router.get("/environments", response_model=described(EnvironmentList))

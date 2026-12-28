@@ -28,6 +28,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
+    SIGN_IN_ENV,
     ChatSandboxSpec,
     MemberProcessReceiptMissing,
 )
@@ -363,8 +364,12 @@ class MemberExecMixin(GuestRootExec):
         user_gid: int,
         login_dir: str,
         batch: MemberPreparation | None = None,
+        sign_in_open: bool = False,
     ) -> None:
         """Kill unattached live CLI trees in exactly one private member slot.
+
+        With ``sign_in_open`` a sign-in for ``login_dir`` in the Terminal stays. One for a chat
+        that held the slot before ends either way.
 
         Also drops what an earlier launch in the slot left: its owner inference credentials, and
         every vendor login but ``login_dir``, the launching chat's own. A slot freed by a deleted
@@ -399,7 +404,12 @@ class MemberExecMixin(GuestRootExec):
         member_preparation.run_member_steps(
             self,
             spec,
-            _reap_step(user_uid),
+            _left_commands_step(
+                user_uid,
+                {"cli_closed": False, "cli_starts": True, "sign_in": f"{SIGN_IN_ENV}={login_dir}"},
+            )
+            if sign_in_open
+            else _reap_step(user_uid),
             stale,
             user_uid=user_uid,
             user_gid=user_gid,

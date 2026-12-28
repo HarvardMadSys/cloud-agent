@@ -206,6 +206,11 @@ is interrupted, apply the revision again, which drops an invalid index and
 builds it anew. The control plane being replaced serves on this revision. The
 downgrade refuses nothing: it builds the thirteen again and drops the four.
 
+`0189_more_foreign_key_indexes` adds five more, for sandbox checkpoints,
+removed containers, sandbox incidents, environment actions and Forks. It
+changes no row, is built and run again in the same way, and the control plane
+being replaced serves on it. The downgrade drops the five.
+
 ### Imported notes wait for their owner's approval
 
 `0161_pending_native_memories` lets a memory's status be `pending`: a memory

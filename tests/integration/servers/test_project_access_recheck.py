@@ -9,6 +9,7 @@ import pytest_asyncio
 from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.api import environments
+from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY as _CLOSES
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -54,3 +55,22 @@ async def test_the_environment_of_the_workspace_is_not_touched(
     )
 
     assert refused.status_code == 403, refused.text
+
+
+async def test_a_host_closes_folders_once_it_says_that_it_can(
+    api: Api, chat: dict[str, Any]
+) -> None:
+    host = await api.pool.fetchval("SELECT host FROM agent_runner_hosts LIMIT 1")
+
+    async def can() -> bool:
+        return await api.store.sandbox.host_advertises(host=host, capability=_CLOSES)
+
+    await api.pool.execute(
+        "UPDATE agent_runner_hosts SET capabilities = capabilities - $1", _CLOSES
+    )
+    assert not await can()
+    await api.pool.execute(
+        "UPDATE agent_runner_hosts SET capabilities = capabilities || to_jsonb($1::text)", _CLOSES
+    )
+    assert await can()
+    assert not await api.store.sandbox.host_advertises(host="gone", capability=_CLOSES)

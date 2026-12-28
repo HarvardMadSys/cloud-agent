@@ -7,11 +7,17 @@ claim only.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.launch import LaunchPlanError, check_launch, declared_secret_names
+from cloud_agent.mcp.launch import (
+    LaunchPlanError,
+    check_launch,
+    declared_secret_names,
+    plain_args,
+)
 from cloud_agent.mcp.models import (
     AuthKind,
     ConnectionErrorKind,
@@ -122,6 +128,8 @@ def sandbox_mcp_server(connection: McpConnection, alias: str) -> SandboxMcpServe
     try:
         if launch is None:
             raise LaunchPlanError("no launch")
+        # As a save writes it, so a launch saved before that still starts.
+        launch = replace(launch, args=plain_args(launch.command, launch.args))
         check_launch(launch)
         return SandboxMcpServer.model_validate(
             {

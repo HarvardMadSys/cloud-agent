@@ -369,6 +369,14 @@
             "title": "Environment Runs",
             "type": "integer"
           },
+          "left_on_removed_hosts": {
+            "description": "What removed servers may still hold, which erasure does not wait for.",
+            "items": {
+              "$ref": "#/components/schemas/LeftOnRemovedHost"
+            },
+            "title": "Left On Removed Hosts",
+            "type": "array"
+          },
           "live_sandboxes": {
             "description": "Running sandboxes whose every chat is its own.",
             "title": "Live Sandboxes",
@@ -456,6 +464,7 @@
           "unsettled_environment_runs",
           "retained_archives",
           "retained_snapshots",
+          "left_on_removed_hosts",
           "team_environments",
           "termination_open"
         ],
@@ -1421,6 +1430,26 @@
             "title": "Latest Turn State",
             "type": "string"
           },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
+          },
           "repo": {
             "anyOf": [
               {
@@ -1611,6 +1640,26 @@
             "title": "Latest Turn State",
             "type": "string"
           },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
+          },
           "repo": {
             "anyOf": [
               {
@@ -1716,6 +1765,26 @@
               "type": "string"
             },
             "title": "Physical Hosts",
+            "type": "array"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
             "type": "array"
           },
           "reasoning_effort": {
@@ -1912,6 +1981,26 @@
               "type": "string"
             },
             "title": "Physical Hosts",
+            "type": "array"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
             "type": "array"
           },
           "reasoning_effort": {
@@ -2456,6 +2545,26 @@
               }
             ],
             "title": "Physical Host"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
           },
           "repo": {
             "anyOf": [
@@ -5948,12 +6057,14 @@
             "type": "string"
           },
           "reason": {
-            "description": "unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out.",
+            "description": "unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. no_access: GitHub no longer lets the owner work on the project's repository there. access_unconfirmed: GitHub could not say whether it does.",
             "enum": [
               "unreadable",
               "no_commit",
               "no_repository",
-              "too_slow"
+              "too_slow",
+              "no_access",
+              "access_unconfirmed"
             ],
             "title": "Reason",
             "type": "string"
@@ -10845,7 +10956,7 @@
         "type": "object"
       },
       "AgentWorkspaceEntry": {
-        "description": "One safe child in an agent job's read-only workspace browser.",
+        "description": "One safe child in an agent job's read-only workspace browser.\n\n``omitted_reason`` on a folder is ``no_access`` or ``access_unconfirmed``: it holds a repository\nof the project that is closed to the owner now, and opening it is refused with the details.",
         "properties": {
           "binary": {
             "default": false,
@@ -12732,6 +12843,8 @@
         "properties": {
           "count": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
             "title": "Count",
             "type": "integer"
           },
@@ -17943,6 +18056,71 @@
         "title": "EnableConnectionRequest",
         "type": "object"
       },
+      "EndedFileRestore": {
+        "description": "A restore as the host that did it reports it.",
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state it replaced, while that is saved.",
+            "title": "Before"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that go back to their earlier contents."
+          },
+          "error": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z_]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped half way.",
+            "title": "Error"
+          },
+          "goes": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that were made since, and are deleted."
+          },
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          },
+          "left_alone": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that stay as they are, because they could not be saved or replaced."
+          },
+          "returns": {
+            "$ref": "#/components/schemas/ChangedFiles",
+            "description": "Files that were deleted since, and come back."
+          },
+          "unequal": {
+            "description": "Files that something kept writing to.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unequal",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "EndedFileRestore",
+        "type": "object"
+      },
       "EnvironmentAction": {
         "additionalProperties": false,
         "description": "A stable named command executed through the owner terminal surface.",
@@ -18927,7 +19105,7 @@
         "type": "object"
       },
       "EraseAccountResponse": {
-        "description": "An erased account, the Agent rows removed per table, and the objects left in storage.",
+        "description": "An erased account, the Agent rows removed per table, and what is left in storage and on servers.",
         "properties": {
           "account": {
             "$ref": "#/components/schemas/AccountEntry"
@@ -18953,6 +19131,14 @@
               "type": "string"
             },
             "title": "Handed Environments",
+            "type": "array"
+          },
+          "left_on_removed_hosts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LeftOnRemovedHost"
+            },
+            "title": "Left On Removed Hosts",
             "type": "array"
           },
           "retained_archives": {
@@ -21937,6 +22123,20 @@
             "title": "Server Secrets",
             "type": "object"
           },
+          "servers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servers"
+          },
           "text": {
             "minLength": 1,
             "title": "Text",
@@ -22491,6 +22691,60 @@
           "global_revision"
         ],
         "title": "LatestEnvironmentTest",
+        "type": "object"
+      },
+      "LeftContainer": {
+        "description": "A sandbox or an environment run left on a removed server, and its container there.",
+        "properties": {
+          "container_name": {
+            "title": "Container Name",
+            "type": "string"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "container_name",
+          "generation"
+        ],
+        "title": "LeftContainer",
+        "type": "object"
+      },
+      "LeftOnRemovedHost": {
+        "description": "What a server removed from the pool may still hold, which cannot be deleted from here.",
+        "properties": {
+          "environment_runs": {
+            "items": {
+              "$ref": "#/components/schemas/LeftContainer"
+            },
+            "title": "Environment Runs",
+            "type": "array"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "sandboxes": {
+            "items": {
+              "$ref": "#/components/schemas/LeftContainer"
+            },
+            "title": "Sandboxes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "sandboxes",
+          "environment_runs"
+        ],
+        "title": "LeftOnRemovedHost",
         "type": "object"
       },
       "ListAgentRunnerHostsResponse": {
@@ -35800,6 +36054,14 @@
             ],
             "title": "Files Point Reason"
           },
+          "files_restores": {
+            "items": {
+              "$ref": "#/components/schemas/EndedFileRestore"
+            },
+            "maxItems": 32,
+            "title": "Files Restores",
+            "type": "array"
+          },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
@@ -45460,7 +45722,7 @@
     },
     "/v1/admin/accounts/{account_id}/erase": {
       "post": {
-        "description": "Erase a deleted account and all its Agent data; its id typed out again confirms it.\n\nSandbox deletion archives and environment snapshots stay in the bucket; their keys come\nback for the operator.",
+        "description": "Erase a deleted account and all its Agent data; its id typed out again confirms it.\n\nSandbox deletion archives and environment snapshots stay in the bucket; their keys come\nback for the operator, with what servers removed from the pool may still hold.",
         "operationId": "erase_account_v1_admin_accounts__account_id__erase_post",
         "parameters": [
           {

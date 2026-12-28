@@ -12,6 +12,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
     _build_app,
+    _claim_body,
     _create_job,
 )
 from tests.support.start_fences import fenced
@@ -61,7 +62,10 @@ class _Restores:
         if restore_id not in self.asked_twice:
             del self.rows[restore_id]
 
-    async def finish(self, *, restore_id: str, told: bool, **done: Any) -> Any:
+    async def finish(self, *, restore_id: str, thread_id: str, told: bool, **done: Any) -> Any:
+        assert thread_id
+        if self.rows[restore_id]["finished_at"]:
+            return self.rows[restore_id]
         self.rows[restore_id] |= {**done, "finished_at": datetime.now(UTC)}
         if told:
             self.told.append(restore_id)
@@ -242,6 +246,42 @@ async def test_an_unanswered_restore_is_not_done_after_something_else_was(page: 
     assert len(page.host.calls) == 1
 
 
+async def test_a_later_restore_brings_the_end_of_an_unanswered_one(page: _Page) -> None:
+    page.host.answer = SandboxManagerError(503, "no answer", answered=False)
+    await page.restore()
+    page.host.answer = {**_DONE, "ended_restores": [{"id": _REQUEST, **_DONE, "before": POINT}]}
+    assert (await page.restore("request-9876543210")).status_code == 200
+    later, earlier = await page.listed()
+    assert (earlier["id"], earlier["complete"], earlier["reversible"]) == (_REQUEST, True, True)
+    assert page.restores.rows[_REQUEST]["before_point"] == POINT
+    assert "ended_restores" not in page.restores.rows[later["id"]]["result"]
+    assert page.restores.told == [_REQUEST, later["id"]]
+
+
+async def test_the_next_run_brings_the_end_of_an_unanswered_restore(page: _Page) -> None:
+    page.host.answer = SandboxManagerError(503, "no answer", answered=False)
+    await page.restore()
+    # The stand-in workspace has too few fields for a claim's answer.
+    workspace = page.job.pop("thread_sandbox")
+    claimed = await page.client.post("/v1/agent/worker/claim", json=_claim_body())
+    page.job["thread_sandbox"] = workspace
+    admitted = await page.client.post(
+        f"/v1/agent/worker/jobs/{page.job_id}/sandbox/admit",
+        json={
+            "sandbox_generation": 1,
+            "activation_generation": 1,
+            "residency_generation": 1,
+            "files_point": POINT,
+            "files_restores": [{"id": _REQUEST, "before": BEFORE, **_CHANGES}],
+        },
+        headers={"Authorization": f"Bearer {claimed.json()['worker_token']}"},
+    )
+    assert admitted.status_code == 200, admitted.text
+    (row,) = await page.listed()
+    assert (row["complete"], row["reversible"], row["changes"]) == (True, True, _CHANGES)
+    assert page.restores.told == [_REQUEST]
+
+
 async def test_a_restore_that_was_cut_short_can_be_undone(page: _Page) -> None:
     page.host.answer = {"error": "no_space", "path": None, "before": BEFORE}
     cut = (await page.restore()).json()
@@ -263,6 +303,13 @@ async def test_what_cannot_be_asked(page: _Page) -> None:
     for answer in (await page.preview(), await page.restore()):
         assert answer.status_code == 404
     assert len(page.host.calls) == 1
+
+
+async def test_a_repeat_is_answered_while_the_next_run_works(page: _Page) -> None:
+    done = (await page.restore()).json()
+    page.store.thread_workspace_readiness[page.workspace_id] = False
+    again = await page.restore()
+    assert (again.status_code, again.json()) == (200, done)
 
 
 async def test_a_restore_waits_for_a_run_of_any_chat_of_the_files(page: _Page) -> None:

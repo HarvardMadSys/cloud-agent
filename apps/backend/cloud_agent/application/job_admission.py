@@ -27,7 +27,11 @@ from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFO
 from cloud_agent.settings import integer_setting
 from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import resolve_skills
-from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent.source_control.entitlement import (
+    RepoNotAllowed,
+    require_entitled_repo,
+    require_repositories,
+)
 from cloud_agent.source_control.github_app import CommitNotOnBranch
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
 from cloud_agent_shared.plugins import validate_sandbox_plugins
@@ -261,16 +265,19 @@ async def _admit_project(
     repos = list(project.get("repositories") or [])
     if not repos:
         raise _invalid("This project has no repositories configured.")
-    for item in repos:
-        try:
-            await require_entitled_repo(
-                item["repo"],
+    try:
+        await require_repositories(
+            [str(item["repo"]) for item in repos],
+            lambda repo: require_entitled_repo(
+                repo,
                 user["user_id"],
                 store=source_control,
                 app_credentials=app_credentials,
-            )
-        except RepoNotAllowed as exc:
-            raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
+            ),
+            project=str(project["name"]),
+        )
+    except RepoNotAllowed as exc:
+        raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
     return repos
 
 

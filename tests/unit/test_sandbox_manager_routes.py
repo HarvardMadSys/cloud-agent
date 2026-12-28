@@ -283,7 +283,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         (),
     ),
     ("GET", "/sandboxes", "list_chat_sandboxes", _ANY, None, ("thread_id",)),
-    ("GET", "/workspaces/{workspace_id}/files", "files", _ANY, None, ("path",)),
+    ("GET", "/workspaces/{workspace_id}/files", "files", _ANY, None, ("path", "closed")),
     # Added after this list was frozen: the end of a Fork that failed.
     (
         "POST",
@@ -295,9 +295,9 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     ),
     # Added after this list was frozen: a turn's screenshots, and an image past
     # the text preview's bound.
-    ("GET", "/workspaces/{workspace_id}/files/image", "file_image", _ANY, None, ("path",)),
+    ("GET", "/workspaces/{workspace_id}/files/image", "file_image", _ANY, None, ("path", "closed")),
     # Added after this list was frozen: a download past the preview's bound.
-    ("GET", "/workspaces/{workspace_id}/files/bytes", "file_bytes", _ANY, None, ("path",)),
+    ("GET", "/workspaces/{workspace_id}/files/bytes", "file_bytes", _ANY, None, ("path", "closed")),
     # Added after this list was frozen: a changed picture as it was.
     (
         "GET",
@@ -313,7 +313,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "artifact_images",
         _ANY,
         None,
-        ("since",),
+        ("since", "closed"),
     ),
     (
         "PUT",
@@ -321,7 +321,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "write_file",
         _ANY,
         "FileWriteRequest",
-        ("path",),
+        ("path", "closed"),
     ),
     # Added for undoing file changes.
     ("GET", "/workspaces/{workspace_id}/history/{point}", "compare_history", _ANY, None, ()),

@@ -31,7 +31,8 @@ import { useAdminView } from '../adminKept';
 import { turns } from '../reads/activity';
 import { serverTitle } from '../serverName';
 import { RowRoom, useRowSteps } from '../rowSteps';
-import { ago, number, timeTitle, repoName } from '../shared';
+import { ago, number, timeTitle } from '../shared';
+import { workplaceName, workplaceTitle } from '../workplace';
 import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
@@ -218,8 +219,8 @@ function TurnRowView({
             </span>
           )}
           {/* The repository gives way first, so a narrow table keeps titles. */}
-          <span className="min-w-0 shrink-[4] truncate" title={run.repo ?? 'Scratch'}>
-            {repoName(run.repo)}
+          <span className="min-w-0 shrink-[4] truncate" title={workplaceTitle(run)}>
+            {workplaceName(run)}
           </span>
         </span>
       </th>

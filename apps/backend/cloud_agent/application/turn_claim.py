@@ -51,6 +51,7 @@ from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
     require_entitled_repo,
+    require_repositories,
 )
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
@@ -58,7 +59,7 @@ from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from cloud_agent.domain.execution import ClaimRow
     from cloud_agent.ports import (
@@ -306,13 +307,16 @@ async def require_entitled_repository(
     The entitlement may have been withdrawn since the job was created.
     """
     try:
-        for repo in conversation_repositories(claim):
-            await require_entitled_repo(
+        await require_repositories(
+            conversation_repositories(claim),
+            lambda repo: require_entitled_repo(
                 repo,
                 claim["user_id"],
                 store=store.source_control,
                 app_credentials=app_credentials,
-            )
+            ),
+            project=claim.get("project_name"),
+        )
     except RepoAccessUnavailable as exc:
         raise await _hand_back(
             store, claim, Unavailable("source_control_unavailable", str(exc))
@@ -487,6 +491,8 @@ async def _task_prompt(
         else None
     )
     notes = await sandbox_notes(store.sandbox_incidents, claim)
+    # The chats of one workspace share its checkouts, on the branch of the chat that made it.
+    sandbox: Mapping[str, Any] = claim.get("thread_sandbox") or {}
     return claim_prompt(
         claim["task_prompt"],
         attachments=claim.get("attachments"),
@@ -498,5 +504,5 @@ async def _task_prompt(
         sandbox=notes,
         project_name=claim.get("project_name"),
         repositories=claim.get("thread_repositories"),
-        thread_id=str(claim["thread_id"]),
+        branch_thread_id=str(sandbox.get("origin_thread_id") or claim["thread_id"]),
     )

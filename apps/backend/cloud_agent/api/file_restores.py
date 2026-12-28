@@ -18,9 +18,10 @@ from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.workspace import (
     _require_mutable_workspace_ready,
+    _whole_workspace_sandbox_manager,
     _workspace_read_error,
-    _workspace_sandbox_manager,
 )
+from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.file_restores import (
@@ -142,7 +143,7 @@ async def preview_file_restore(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, reverses)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
     try:
         answer = await sandbox_manager.compare_files(_workspace_id(job), target.point)
     except SandboxManagerError as exc:
@@ -167,7 +168,14 @@ async def restore_files(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    # Before a repeat's answer as well: it names files, also of a repository closed since.
+    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
+    done = await job_store.file_restores.get(
+        restore_id=body.request_id, sandbox_id=str(_sandbox_id(job))
+    )
+    if done is not None and done["finished_at"] is not None and done["point"] == target.point:
+        # Whatever uses the files now does not matter to a repeat.
+        return _view(done)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
@@ -204,13 +212,11 @@ async def restore_files(
     if code == _EARLIER or (code and answer.get("before") is None):
         await restores.drop(restore_id=body.request_id)
         raise _refusal(answer)
-    finished = await restores.finish(
-        restore_id=body.request_id,
-        before_point=answer.get("before"),
-        result=answer,
-        told=bool(code)
-        or any((answer.get(what) or {}).get("count") for what in ("returns", "changes", "goes")),
-    )
+    thread_id = str(job["thread_id"])
+    # Those before it may have ended without an answer.
+    for earlier in answer.get("ended_restores") or ():
+        await record_ended_restore(restores, earlier["id"], earlier, thread_id=thread_id)
+    finished = await record_ended_restore(restores, body.request_id, answer, thread_id=thread_id)
     logger.info(
         "files_restored",
         extra={"event": "files_restored", "job_id": job_id, "restore_id": body.request_id},

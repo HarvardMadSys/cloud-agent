@@ -129,6 +129,12 @@ class _App:
     ) -> None:
         pass
 
+    def recently_verified_repository(self, user_id, installation_ids, repo):
+        return False
+
+    def remember_verified_repository(self, user_id, installation_ids, repo):
+        pass
+
     def cached_moved_repository(self, user_id, installation_ids, repo):
         return None
 

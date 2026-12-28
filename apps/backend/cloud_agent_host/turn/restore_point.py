@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.local_settings import host_setting
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 
 logger = logging.getLogger(__name__)
@@ -23,6 +25,8 @@ class RestorePoint(NamedTuple):
 
     point: str | None
     reason: str | None
+    #: Restores of these files whose end the control plane may not know.
+    restores: Sequence[dict[str, Any]] = ()
 
 
 class RestorePointRequest:
@@ -57,7 +61,9 @@ class RestorePointRequest:
                 changed=not attempt.reused_workspace or attempt.imported_base is not None,
                 most_points=self._most_points,
             )
-            self._answer = RestorePoint(answer.get("point"), answer.get("reason"))
+            self._answer = RestorePoint(
+                answer.get("point"), answer.get("reason"), answer.get("restores", ())
+            )
         except SandboxManagerError as exc:
             # What a lost lease or a missing sandbox means for the turn, its next request says.
             logger.warning("restore_point_missed: %s", exc)

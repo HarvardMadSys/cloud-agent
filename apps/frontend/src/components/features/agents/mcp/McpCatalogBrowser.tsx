@@ -5,14 +5,9 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { SearchField } from '@/components/ui/SearchField';
-import { McpImportStep } from './McpImportStep';
+import { McpImportStep, type McpAdded } from './McpImportStep';
 import { McpServerIcon } from './McpServerIcon';
-import {
-  listMcpCatalog,
-  type McpCatalogApi,
-  type McpCatalogEntryApi,
-  type McpConnectionApi,
-} from '@/lib/api/mcp';
+import { listMcpCatalog, type McpCatalogApi, type McpCatalogEntryApi } from '@/lib/api/mcp';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { useLocale, useT } from '@/components/providers';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
@@ -74,7 +69,7 @@ export function McpCatalogBrowser({
 }: {
   fallback: ReactNode;
   disabled?: boolean;
-  onAdded: (connections: McpConnectionApi[]) => void;
+  onAdded: McpAdded;
   onBusyChange: (busy: boolean) => void;
 }) {
   const t = useT();

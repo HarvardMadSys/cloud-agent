@@ -64,8 +64,10 @@ from cloud_agent_host.member_setup.member_homes import (
     UNTRUSTED_COLLECTION_EXIT,
     close_member_home_step,
     member_home,
+    member_key,
     member_state_dir,
     member_tmpdir,
+    remove_member_homes,
 )
 from cloud_agent_host.member_setup.member_preparation import (
     MemberPreparation,
@@ -117,6 +119,8 @@ MEMBER_CLI_UMASK = 0o002
 PLATFORM_STATE_DIR = "/home/agent/.freeinference-platform"
 #: The most a native Fork's journal holds, a Codex one's rollout inventory included.
 FORK_JOURNAL_MAX_BYTES = codex_member.INVENTORY_MAX_BYTES + 64 * 1024
+#: Seconds for each step of forgetting a Fork: whoever ends one waits for the answer.
+_FORGET_S = 5
 #: The journal read's exit status for a path that is not a regular file.
 _JOURNAL_NOT_A_FILE = 3
 
@@ -190,6 +194,9 @@ class ResidentLaunch:
     # Whether the deployment keeps the sign-in. Told apart from ``kept_login``, which is left out
     # after a sign-in in this chat: what the owner reads depends on it.
     keeps_sign_in: bool = False
+    # Whether the process only makes a fork, on the connection of the turn forked from. The chat
+    # itself may run on another one, so its history stays as it is. Decided on the host.
+    only_forks: bool = False
 
     def __post_init__(self) -> None:
         if not self.thread_id or not self.runtime_id or not self.model:
@@ -381,15 +388,21 @@ class ResidentTransportFactory:
         self._manager = manager
 
     def open(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline: float | None = None
+        self,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        deadline: float | None = None,
+        sign_in_open: bool = False,
     ) -> ResidentTransport[DialectRuntime]:
         """Start and probe a runtime's persistent transport.
 
         A CLI that has not answered by ``deadline``, on the monotonic clock, is killed;
-        without one, a start has the time the runner waits for one.
+        without one, a start has the time the runner waits for one. With ``sign_in_open``,
+        the sign-in that the chat's owner has open in the Terminal outlives the start.
         """
         with SideSteps() as side:
-            return self._open(spec, launch, deadline=deadline, side=side)
+            return self._open(spec, launch, deadline=deadline, side=side, sign_in_open=sign_in_open)
 
     def _open(
         self,
@@ -398,6 +411,7 @@ class ResidentTransportFactory:
         *,
         deadline: float | None,
         side: SideSteps,
+        sign_in_open: bool,
     ) -> ResidentTransport[DialectRuntime]:
         if deadline is None:
             deadline = resident_start_deadline(plugins=bool(launch.plugins))
@@ -408,7 +422,9 @@ class ResidentTransportFactory:
         runtime_id = launch.runtime_id
         driver = get_driver(runtime_id)
         state_dir = member_state_dir(launch)
-        preparation, member_processes_reaped = self._member_preparation(spec, launch, state_dir)
+        preparation, member_processes_reaped = self._member_preparation(
+            spec, launch, state_dir, sign_in_open=sign_in_open
+        )
         sandbox_served = self._prepare_before_launch(spec, launch, side)
         login_failed = threading.Event()
         context = self._launch_context(
@@ -422,6 +438,7 @@ class ResidentTransportFactory:
             sandbox_served=sandbox_served,
             side=side,
             login_failed=login_failed,
+            sign_in_open=sign_in_open,
         )
         if launch.plugins:
             # Every installer finds its slot reaped, its home prepared and an earlier launch's
@@ -464,7 +481,7 @@ class ResidentTransportFactory:
             raise
 
     def _member_preparation(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch, state_dir: str
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, state_dir: str, *, sign_in_open: bool
     ) -> tuple[MemberPreparation, bool]:
         """Queue what the member's own UID does before its CLI starts, in that order.
 
@@ -486,6 +503,7 @@ class ResidentTransportFactory:
                 user_gid=self._manager.backend.gid,
                 login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                 batch=preparation,
+                sign_in_open=sign_in_open,
             )
         preparation.add(
             close_member_home_step(launch.slot_id),
@@ -712,6 +730,7 @@ class ResidentTransportFactory:
         sandbox_served: bool = False,
         side: SideSteps | None = None,
         login_failed: threading.Event | None = None,
+        sign_in_open: bool = False,
     ) -> LaunchContext:
         """Build the launch seam one member's CLI starts through.
 
@@ -753,7 +772,10 @@ class ResidentTransportFactory:
                         user_gid=self._manager.backend.gid,
                         login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                         batch=preparation,
+                        sign_in_open=sign_in_open,
                     )
+                # After the reap: an earlier CLI must not write to the history meanwhile.
+                steps.prepare_history(self._manager, launch, state_dir or "", preparation)
                 preparation.run()
                 if side is not None:
                     side.finish()
@@ -847,6 +869,7 @@ class ResidentTransportFactory:
             ),
             member_config_dir=steps.config_dir(launch),
             model_context_length=launch.inference_context_length,
+            forks_on=launch.inference_source if launch.only_forks else "",
             platform_instructions=instructions,
             keeps_sign_in=launch.keeps_sign_in,
             member_login_dir=(
@@ -919,6 +942,33 @@ class ResidentTransportFactory:
             spec, operation_id, {**expected, "state": "ready", "target_session_id": child_id}
         )
         return child_id
+
+    def forget_fork(self, spec: ChatSandboxSpec, operation_id: str, target_thread_id: str) -> None:
+        """Remove what a Fork left for its child in the source's sandbox, where it has no use.
+
+        For one whose child has a sandbox of its own, or that has ended. The journal goes first: it
+        promises the child's home to a repeated request.
+        """
+        if spec.runtime_id not in PRIVATE_MEMBER_STATE_ROOTS:
+            return
+        path = f"{PLATFORM_STATE_DIR}/session-forks/{self._journal_key(operation_id)}.json"
+        removed = self._manager.exec_capture(
+            spec,
+            ["rm", "-f", "--", path],
+            workdir="/",
+            timeout_s=_FORGET_S,
+            user_uid=self._manager.backend.uid,
+            user_gid=self._manager.backend.gid,
+        )
+        if removed.returncode != 0:
+            raise DriverError("native fork journal could not be removed")
+        child = member_key(target_thread_id)
+        remove_member_homes(self._manager, spec, lambda key: key == child, timeout_s=_FORGET_S)
+
+    def remove_other_homes(self, spec: ChatSandboxSpec, thread_id: str) -> None:
+        """Remove the provider homes of other chats that a copied sandbox came with."""
+        own = member_key(thread_id)
+        remove_member_homes(self._manager, spec, lambda key: key != own, timeout_s=60)
 
     @staticmethod
     def _check_fork_request(
