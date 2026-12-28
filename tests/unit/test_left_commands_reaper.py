@@ -432,7 +432,15 @@ def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):
         "baseline": sorted(_identities(_RESIDENT | orphan)),
     }
 
-    for request in (turn, {**turn, "started_too": True}, census, {"cli_closed": True}):
+    cli_ended = {**census, "resident": [], "baseline": []}
+
+    for request in (
+        turn,
+        {**turn, "started_too": True},
+        census,
+        cli_ended,
+        {"cli_closed": True},
+    ):
         body = io.BytesIO(json.dumps(request).encode())
         monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
         assert reaper.main(["-c", "11001"]) == 0
@@ -441,6 +449,7 @@ def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):
         {*_RESIDENT, *sign_in},
         {*_RESIDENT, *command, *sign_in},
         {*_RESIDENT, *orphan, *sign_in},
+        {*sign_in},
         {*_RESIDENT, *command, *sign_in},
     ]
 

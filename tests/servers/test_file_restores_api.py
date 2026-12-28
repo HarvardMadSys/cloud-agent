@@ -84,12 +84,14 @@ class _Host:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.answer: dict[str, Any] | SandboxManagerError = _DONE
+        self.unreachable: SandboxManagerError | None = None
 
     def with_start_fence(self, count_start: Any):
         return fenced(self, count_start)
 
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]):
-        return None
+        if self.unreachable is not None:
+            raise self.unreachable
 
     def _answered(self, *call: str) -> dict[str, Any]:
         self.calls.append(call)
@@ -310,6 +312,15 @@ async def test_a_repeat_is_answered_while_the_next_run_works(page: _Page) -> Non
     page.store.thread_workspace_readiness[page.workspace_id] = False
     again = await page.restore()
     assert (again.status_code, again.json()) == (200, done)
+
+
+async def test_a_repeat_is_answered_while_the_server_cannot_be_reached(page: _Page) -> None:
+    done = (await page.restore()).json()
+    page.host.unreachable = SandboxManagerError(503, "no answer", answered=False)
+    again = await page.restore()
+    assert (again.status_code, again.json()) == (200, done)
+    assert (await page.restore("request-of-another-restore")).status_code == 503
+    assert [call[0] for call in page.host.calls] == ["restore"]
 
 
 async def test_a_restore_waits_for_a_run_of_any_chat_of_the_files(page: _Page) -> None:

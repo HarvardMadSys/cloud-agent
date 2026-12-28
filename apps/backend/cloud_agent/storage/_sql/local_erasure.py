@@ -43,6 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from cloud_agent.domain.accounts import listed
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
     lock_team_environment_snapshots,
@@ -199,16 +200,6 @@ ORDER BY id
 """
 
 
-#: How many ids a refusal names before it only counts the rest.
-_LISTED_MAX = 5
-
-
-def _listed(values: list[str]) -> str:
-    shown = ", ".join(values[:_LISTED_MAX])
-    more = len(values) - _LISTED_MAX
-    return shown + (f" and {more} more" if more > 0 else "")
-
-
 async def require_hosts_clean(conn: Any, account_id: str) -> None:
     """Refuse while a host still has to clean up one of the account's environment runs.
 
@@ -219,8 +210,8 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
     if runs:
         hosts = sorted({row["host"] for row in runs if row["host"]})
         raise ErasureBlocked(
-            f"Environment runs {_listed([row['id'] for row in runs])} still wait for "
-            + (f"host {_listed(hosts)} " if hosts else "a host ")
+            f"Environment runs {listed([row['id'] for row in runs])} still wait for "
+            + (f"host {listed(hosts)} " if hosts else "a host ")
             + "to clean them up. Erase once the host has reported them clean; a host that "
             "is offline does so when it reconnects.",
             "agent_environment_runs",
@@ -229,7 +220,7 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
     actions = await conn.fetch(LIVE_ACTION_RUNS_SQL, account_id)
     if actions:
         raise ErasureBlocked(
-            f"Environment actions {_listed([row['id'] for row in actions])} are still "
+            f"Environment actions {listed([row['id'] for row in actions])} are still "
             "running. Erase once they have stopped.",
             "agent_environment_action_runs",
             code="host_cleanup_pending",
@@ -260,7 +251,7 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
     shared = [f"{row['name']} ({row['id']})" for row in owned if row["shared"]]
     if shared:
         raise ErasureBlocked(
-            f"The account owns teams other members still use: {_listed(shared)}. Hand each "
+            f"The account owns teams other members still use: {listed(shared)}. Hand each "
             "to one of its members first (Admin → Accounts → this account → Teams it owns).",
             "agent_teams",
             code="team_transfer_required",
