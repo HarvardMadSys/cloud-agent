@@ -5391,11 +5391,14 @@ text may quote Docker, the host or the agent's CLI, so the run does not record
 it. Before the agent has the message, such a failure is recorded as
 `sandbox could not be prepared for this message` or
 `agent could not be started for this message`. Later ones are recorded as
-`sandbox failed: the response could not be finished` or
-`shared live chat failed unexpectedly`. Admin pages name each kind. The host
-logs the cause as `run failed`, with the stage, the job's ID and known Secrets
-masked. Reasons written for the owner keep their text, such as a sign-in the
-agent needs or a repository over the import limit.
+`sandbox failed: the response could not be finished`,
+`sandbox service stopped responding before the response finished` or
+`shared live chat failed unexpectedly`. The second of these three means that the
+runner lost its connection to the sandbox manager, for example because that was
+restarted, or got no answer. Admin pages name each kind. The host logs the cause
+as `run failed`, with the stage, the job's ID and known Secrets masked. Reasons
+written for the owner keep their text, such as a sign-in the agent needs or a
+repository over the import limit.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no

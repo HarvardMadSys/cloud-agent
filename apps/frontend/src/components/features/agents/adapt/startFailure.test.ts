@@ -24,4 +24,12 @@ describe('a message whose sandbox or agent did not start', () => {
   ])('says that the agent never received it: %s', (detail, shown) => {
     expect(ownerFailureMessage(detail)).toBe(shown);
   });
+
+  it('says what became of a response whose sandbox service stopped responding', () => {
+    expect(
+      ownerFailureMessage('sandbox service stopped responding before the response finished'),
+    ).toBe(
+      'The sandbox service stopped responding, so this response could not finish. Send the message again in a new task.',
+    );
+  });
 });

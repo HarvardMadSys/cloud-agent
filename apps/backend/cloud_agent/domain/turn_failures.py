@@ -20,6 +20,7 @@ TurnFailureReason = Literal[
     "site_misconfigured",
     "sign_in_required",
     "sandbox_failed",
+    "sandbox_service_silent",
     "sandbox_not_prepared",
     "sandbox_processes_full",
     "sandbox_disk_full",
@@ -51,6 +52,10 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("sandbox_processes_full", r"^sandbox has no process left for this message$"),
     ("sandbox_disk_full", r"^sandbox has no disk space left for this message$"),
     ("agent_not_started", r"^agent could not be started for this message$"),
+    (
+        "sandbox_service_silent",
+        r"^sandbox service stopped responding before the response finished$",
+    ),
     ("host_error", r"^shared live chat failed unexpectedly"),
     ("timed_out", r"^shared Agent CLI turn exceeded its execution timeout"),
     ("site_misconfigured", r"^Site misconfigured: "),
