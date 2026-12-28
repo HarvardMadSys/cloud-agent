@@ -2,6 +2,7 @@ export const conversationEn = {
   'conversation.state.queued': 'Queued',
   'conversation.state.running': 'Running',
   'conversation.state.idle': 'Idle',
+  'conversation.state.review': 'Waiting for your answer',
   'conversation.state.failed': 'Failed',
   'conversation.state.done': 'Done',
   'conversation.state.stopped': 'Stopped',

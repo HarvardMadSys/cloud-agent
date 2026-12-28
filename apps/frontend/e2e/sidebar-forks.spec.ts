@@ -96,7 +96,7 @@ test('a fold hides the family, shows its running fork, and outlasts a reload', a
   await page.goto('/other');
   const fold = chevron(page, 'source');
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
-  await expect(row(page, 'source')).toHaveAccessibleDescription(/^Done/);
+  await expect(row(page, 'source')).toHaveAccessibleDescription(/^Unread result\. Done/);
   await row(page, 'source').focus();
   await page.keyboard.press('Tab');
   await expect(fold).toBeFocused();
@@ -105,9 +105,9 @@ test('a fold hides the family, shows its running fork, and outlasts a reload', a
   await expect.poll(() => order(page)).toEqual(['source', 'other']);
   await expect(page).toHaveURL(/\/other$/);
   await expect(row(page, 'source')).toHaveAccessibleDescription(
-    /^A fork is running\. A fork has an unread result\. This task: Done/,
+    /^A fork is running\. A fork has an unread result\. This task: Unread result\. Done/,
   );
-  await expect(row(page, 'source').getByTitle('A fork has an unread result')).toBeVisible();
+  await expect(row(page, 'source').getByRole('img')).toHaveAttribute('data-mark', 'unread');
 
   await page.reload();
   await expect(fold).toHaveAttribute('aria-expanded', 'false');

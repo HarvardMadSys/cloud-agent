@@ -1,8 +1,8 @@
 import type { RunState } from './runState';
 
 /**
- * The colour of a run's state wherever it is drawn: the task header's status pill and the sidebar
- * row's icon.
+ * The colour of a run's state in the task header's status pill. A sidebar row's mark takes the same
+ * ones for what waits or failed, and keeps running quiet (`ConversationStatusIcon`).
  */
 type StateTone = 'live' | 'success' | 'warning' | 'error' | 'quiet';
 

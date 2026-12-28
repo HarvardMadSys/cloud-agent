@@ -35,24 +35,35 @@ latest turn. One button beside the **Projects** heading, **Search and filter
 tasks**, opens the search field. **View options**, the list's grouping and
 order, sits beside the field. While the view is not the default one the button
 is drawn in the foreground ink, so a choice in effect shows while the field is
-closed. A completed turn shows an unread dot until it is opened. Read
+closed. A completed turn counts as unread until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
-Each row starts with an icon for the conversation's state: a blue dot in a
-ring that pulses while it runs (and holds still under reduced motion), a clock
-while it is queued, a green check when its latest turn is done, an amber stop
-button (a square in a ring) when it was stopped, a red cross when it failed,
-an amber exclamation mark in a ring while its latest turn waits for its
-owner's sign-in, and a dash when it is idle. No state is drawn as a plain dot
-or square, which would read as the unread dot. The icon's label names the state and when the
-conversation last moved, such as "Stopped · 14h ago". It shows as a tooltip
-when a mouse rests on the icon, and screen readers read it as the row link's
-description (`ConversationStatusIcon.tsx`). The row of the conversation the
-task page shows reads the page's turn while the list has no later one, so the
-row's icon and the page show a run's end at the same time (`shownRun.ts`).
-Once the list has read that turn's end, its reading wins, so a page whose
-stream stalled does not keep the row marked as running.
+Each row has at most one mark, between its title and its time: the first of
+these that holds.
+
+| Mark | Meaning |
+|---|---|
+| Amber, an exclamation mark | The run waits for its owner: an answer to a question, or a sign-in |
+| Grey, turning | Running |
+| Grey, a clock's hands | Queued |
+| Red, a cross | The latest turn failed |
+| Blue, a check | An unread result |
+
+All are one 14px circle with one line in it, in the 1.2px outline of the
+sidebar's other icons (`StatusGlyph.tsx`). A mark has a colour where the owner
+has something to do or read, and is grey while the task goes on by itself.
+Each has its own line, so none depends on colour alone. A turn that is done
+has no mark once it is read, and one that was stopped has none, since they ask
+for nothing. The mark's
+label says the rest: whether the result is unread, the state and when the
+conversation last moved, such as "Unread result. Done · 3m ago". Screen
+readers read it as the row link's description, with or without a mark, and it
+is the second line of the row's tooltip (`ConversationStatusIcon.tsx`). The
+row of the conversation the task page shows reads the page's turn while the
+list has no later one, so the row's mark and the page show a run's end at the
+same time (`shownRun.ts`). Once the list has read that turn's end, its reading
+wins, so a page whose stream stalled does not keep the row marked as running.
 
 A run starting leaves the sidebar as the reader left it. An owner who turns on
 **Fold the task list when a run starts** (**My settings → Task list**, off by
@@ -180,22 +191,22 @@ drop on any row of a family goes beside that family.
 A row with forks has a chevron after its title that folds them. Families are
 open until folded, and the choice is kept with the rest of the sidebar's
 layout. Opening a conversation unfolds the families it is in, once: folded
-again while it stays open, they stay so. While folded, the
-row's status mark shows a hidden fork that waits for an answer, runs or is
-queued, and its unread dot also stands for a hidden fork with a result to read,
-one that failed or waits for a sign-in among them. The label says both and adds
-the row's own state. A project's first 15
-rows, and each 15 that **Show more** adds, are the rows drawn: a nested fork
-counts as one and a folded one as none. The chevron keeps one place, clear of
-the buttons that show on hover. In a list narrower than 240px a row with forks
-shows only More on hover and leaves its time to the status's label
-(`ForkChevron.tsx`).
+again while it stays open, they stay so. While folded, the row's mark counts
+its hidden forks too. One that waits for an answer or a sign-in comes first.
+The row's own run or place in the queue is next, drawn as running when a fork
+runs, then a new failure or an unread result, its own or a fork's, then a fork that runs or is
+queued, and last the row's own failure once it is read. The label says all of
+it and adds the row's own state. A project's first 15 rows, and each 15 that
+**Show more** adds, are the rows drawn: a nested fork counts as one and a
+folded one as none. The chevron keeps one place, clear of the buttons that
+show on hover. In a list narrower than 240px a row with forks shows only More
+on hover and leaves its time to the status's label (`ForkChevron.tsx`).
 
 ### Deleting a conversation
 
 A row's actions are Pin (or Unpin), Archive and More, whose menu holds the
 same two and permanent deletion. With a mouse, the three buttons appear on
-hover or focus over the row's time and unread dot, which keep their places
+hover or focus over the row's mark and time, which keep their places
 hidden, so the title keeps its width and fades out where it runs under them.
 Pin and Archive are for the pointer only and are not tab stops: the keyboard
 reaches both through More, so a row stays two tab stops, or three with a
@@ -699,7 +710,7 @@ its start to its end once it has ended. A turn that ended because its agent
 was not signed in to its owner's own plan reads **Waiting for sign-in** while
 it is still the conversation's latest turn, as its sidebar row does: signing
 in is the owner's next step, and the turn's card offers it. While the agent waits for an answer to a
-question it reads **Needs review**, as the row does. Its dot has the colour of the sidebar row's icon
+question it reads **Needs review**. Its dot has the colour of the state
 (blue while the run is under way, green when done, amber when stopped or waiting for a sign-in or an
 answer, red when failed, grey while queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,

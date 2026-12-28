@@ -7,7 +7,7 @@ import { contrast, NON_TEXT, THEMES, themeColor } from '@/styles/colorTestSuppor
 import { RunStatusPill } from './job-detail/RunStatusPill';
 import { runState } from './runState';
 import { RUN_STATE_TONES, TONE_FILL } from './stateTones';
-import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
+import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 
 afterEach(cleanup);
@@ -25,14 +25,14 @@ function colour(element: Element | null): string | undefined {
 }
 
 it.each([
-  ['done', 'idle', undefined, 'Done', 'Done', 'status-success'],
-  ['cancelled', 'idle', undefined, 'Stopped', 'Stopped', 'status-warning'],
+  ['done', 'idle', undefined, 'Done', null, 'status-success'],
+  ['cancelled', 'idle', undefined, 'Stopped', null, 'status-warning'],
   ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error'],
   ['running', 'running', undefined, 'Setting up', 'Running', 'status-info'],
   ['running', 'running', 'Thinking', 'Thinking', 'Running', 'status-info'],
   ['queued', 'queued', undefined, 'Queued', 'Queued', 'muted'],
 ] as const)(
-  'colours a %s turn (%s, %s) alike in the header’s pill and the sidebar’s icon',
+  'colours a %s turn (%s, %s) in the header’s pill, and in the sidebar only what asks for its owner',
   (state, conversationState, liveNote, pillLabel, iconLabel, expected) => {
     const job = {
       ...turn,
@@ -44,21 +44,20 @@ it.each([
     render(
       <LocaleProvider>
         <RunStatusPill job={job} run={runState(job, { latest: true })} />
-        <ConversationStatusIcon job={job} />
+        <RowMark job={job} />
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
     expect(pill).toHaveTextContent(pillLabel);
-    const icon = screen.getByRole('img', { name: iconLabel });
     expect(colour(pill.firstElementChild)).toBe(expected);
-    expect(colour(icon.querySelector('svg'))).toBe(expected);
-    // The pill also pulses while the turn is queued, since its time counts then; the sidebar's
-    // clock does not.
-    const running = state === 'running';
-    expect(pill.firstElementChild!.classList.contains('ui-pulse')).toBe(
-      running || state === 'queued',
-    );
-    expect(icon.classList.contains('ui-pulse')).toBe(running);
+    const working = state === 'running' || state === 'queued';
+    expect(pill.firstElementChild!.classList.contains('ui-pulse')).toBe(working);
+    if (!iconLabel) {
+      expect(screen.queryByRole('img')).not.toBeInTheDocument();
+      return;
+    }
+    const icon = screen.getByRole('img', { name: iconLabel });
+    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(working ? 'muted' : expected);
   },
 );
 
@@ -72,7 +71,7 @@ it('names and colours a running turn that waits for a sign-in alike in both', ()
   render(
     <LocaleProvider>
       <RunStatusPill job={job} run={runState(job, { latest: true })} />
-      <ConversationStatusIcon job={job} />
+      <RowMark job={job} />
     </LocaleProvider>,
   );
   const pill = screen.getByRole('group', { name: 'Run status' });
@@ -99,7 +98,7 @@ it.each([
     render(
       <LocaleProvider>
         <RunStatusPill job={job} run={runState(job, { latest: true })} />
-        <ConversationStatusIcon job={job} />
+        <RowMark job={job} />
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
@@ -108,7 +107,6 @@ it.each([
     expect(colour(pill.firstElementChild)).toBe(expected);
     expect(colour(icon.querySelector('svg'))).toBe(expected);
     expect(pill.firstElementChild!.classList.contains('ui-pulse')).toBe(false);
-    expect(icon.classList.contains('ui-pulse')).toBe(false);
   },
 );
 
@@ -139,7 +137,7 @@ it.each([
     render(
       <LocaleProvider>
         <RunStatusPill job={job} run={runState(job, { latest: job === second })} />
-        <ConversationStatusIcon job={second} />
+        <RowMark job={second} />
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });

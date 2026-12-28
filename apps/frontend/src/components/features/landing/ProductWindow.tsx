@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { StatusGlyph } from '@/components/ui/StatusGlyph';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
   AGENT_IDS,
@@ -33,7 +34,6 @@ import {
   SearchIcon,
   SendIcon,
   SlidersIcon,
-  TaskMark,
   TodosIcon,
 } from './ProductWindowIcons';
 import {
@@ -148,8 +148,7 @@ function ListedTasks({ tasks }: { tasks: ListedTask[] }) {
       {tasks.map((task) => (
         <span key={task.title} className={styles.task}>
           <span>{t(task.title)}</span>
-          <TaskMark running={false} className={styles.taskDone} />
-          <span className={styles.dot} data-on={task.unread === true} />
+          {task.unread ? <StatusGlyph mark="unread" /> : null}
         </span>
       ))}
     </>
@@ -168,7 +167,7 @@ function Project({ name }: { name: string }) {
 /**
  * The app's task list: its name, New task, the projects and their tasks, and
  * under them the archive and the account. A task joins the list when it is
- * sent.
+ * sent. As in the app a row has one mark at most: at work, or a result to read.
  */
 function Sidebar({ frame, example }: WindowProps) {
   const t = useT();
@@ -193,7 +192,7 @@ function Sidebar({ frame, example }: WindowProps) {
       <Project name="web" />
       <span className={`${styles.task} ${styles.taskHere}`} data-in={frame.sent}>
         <span>{example.title}</span>
-        <TaskMark running={running} className={running ? styles.taskRunning : styles.taskDone} />
+        {running ? <StatusGlyph mark="running" /> : null}
       </span>
       <ListedTasks tasks={WEB_TASKS} />
       <Project name="simulator" />
