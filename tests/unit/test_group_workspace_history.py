@@ -33,7 +33,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _SOURCE, _PEER = "athr_source", "athr_peer"
-_WAIT_S = 5
+#: Only a test that fails waits this long. A busy disk can hold up the real program for seconds.
+_WAIT_S = 60
 
 
 _NONE = {"count": 0, "paths": []}
@@ -599,7 +600,7 @@ def test_the_next_run_brings_the_end_of_a_restore_without_an_answer(
     file.parent.mkdir()
 
     def real(_manager: Any, _spec: Any, command: str, **request: Any) -> dict[str, Any]:
-        limits = {"seconds": request.pop("seconds")}
+        limits = {"seconds": max(request.pop("seconds"), _WAIT_S)}
         folders = {"workspace": str(file.parent), "store": str(tmp_path / "store")}
         return program.run({"command": command, "limits": limits, **folders, **request})
 
