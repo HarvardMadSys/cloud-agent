@@ -13,6 +13,8 @@ export interface ForkParent {
   anchorJobId: string;
   turnNo: number;
   title?: string;
+  /** The sandbox that task works in, once it is known. */
+  sandboxId?: string;
   /** `missing`: that task was deleted. */
   state: 'loading' | 'ready' | 'missing' | 'failed';
 }

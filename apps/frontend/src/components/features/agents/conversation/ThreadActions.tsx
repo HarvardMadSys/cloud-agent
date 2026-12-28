@@ -16,6 +16,7 @@ import {
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
+import type { ForkKind } from '../fork/forkKinds';
 import { ForkMenuItem } from '../fork/ForkMenuItem';
 import { saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
@@ -31,15 +32,15 @@ const ACTION_FAILED = {
 export function ThreadActions({
   job,
   forkBlocked,
-  forking,
+  making,
   onFork,
   onRename,
   onEnvironment,
 }: {
   job: AgentJob;
   forkBlocked: TranslationKey | null;
-  forking: boolean;
-  onFork: () => void;
+  making: ForkKind | null;
+  onFork: (kind: 'fork' | 'join') => void;
   onRename: (title: string) => void;
   onEnvironment?: () => void;
 }) {
@@ -101,7 +102,7 @@ export function ThreadActions({
     },
     triggerRef: trigger,
     menuRef: menu,
-    placement: { gap: 4, width: 192, maxWidth: 240, preferredHeight: 220, maxHeight: 400 },
+    placement: { gap: 4, width: 216, maxWidth: 240, preferredHeight: 220, maxHeight: 400 },
   });
 
   async function saveTitle() {
@@ -206,15 +207,19 @@ export function ThreadActions({
           >
             {t(pinned ? 'taskActions.unpin' : 'taskActions.pin')}
           </button>
-          <ForkMenuItem
-            blocked={forkBlocked}
-            forking={forking}
-            busy={busy}
-            onSelect={() => {
-              close();
-              onFork();
-            }}
-          />
+          {(['fork', 'join'] as const).map((kind) => (
+            <ForkMenuItem
+              key={kind}
+              kind={kind}
+              blocked={forkBlocked}
+              making={making}
+              busy={busy}
+              onSelect={() => {
+                close();
+                onFork(kind);
+              }}
+            />
+          ))}
           <button
             role="menuitem"
             tabIndex={-1}

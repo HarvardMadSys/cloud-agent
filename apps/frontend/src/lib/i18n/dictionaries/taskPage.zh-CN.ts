@@ -178,6 +178,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'taskActions.pin': '置顶',
   'taskActions.unpin': '取消置顶',
   'taskActions.fork': 'Fork',
+  'taskActions.join': '在此工作区新建对话',
   'taskActions.downloadLog': '下载日志',
   'taskActions.downloadLogStarted': '已开始下载：{file}',
   'taskActions.downloadingLog': '下载中…',

@@ -93,7 +93,12 @@ export function useForkLineage({
         if (!cancelled)
           setRead({
             anchorJobId,
-            parent: { anchorJobId, title: row.title ?? undefined, state: 'ready' },
+            parent: {
+              anchorJobId,
+              title: row.title ?? undefined,
+              sandboxId: row.sandbox_id ?? undefined,
+              state: 'ready',
+            },
           });
       },
       (cause: unknown) => {

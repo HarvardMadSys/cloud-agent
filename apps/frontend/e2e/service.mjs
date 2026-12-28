@@ -440,14 +440,16 @@ export function createFixture() {
       }
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
       const source = state.jobs.get(api.split('/')[4]);
+      const own = (await body(req)).workspace === 'own';
+      const id = `fork-${state.forks.length + 1}`;
       const value = {
-        ...job(`fork-${state.forks.length + 1}`, source.task_prompt),
+        ...job(id, source.task_prompt),
         title: `${source.title} (fork)`,
         turn_no: source.turn_no,
         forked_from_job_id: source.id,
         fork_anchor_job_id: source.id,
-        files_saved: source.files_saved,
-        created_at: new Date().toISOString(),
+        sandbox_id: own ? `workspace-of-${id}` : source.sandbox_id,
+        fork_files: own ? 'then' : null,
       };
       state.jobs.set(value.id, value);
       state.forks.push(value.id);

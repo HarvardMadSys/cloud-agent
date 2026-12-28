@@ -74,7 +74,7 @@ function header(
         job={shown}
         title={title}
         forkBlocked="fork.blocked.workspace"
-        forking={false}
+        making={null}
         onFork={vi.fn()}
         onRename={vi.fn()}
         presentation={{ mode: 'standard', defaultMode: 'standard', taskOnly: false }}

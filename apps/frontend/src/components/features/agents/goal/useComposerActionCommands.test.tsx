@@ -93,7 +93,7 @@ it('lists each command with a line that says what it does', () => {
     'GoalSet or view the goal for a long-running task',
     'StopStop the current run',
     'RetrySend your last message again as a new run',
-    'ForkStart a new task from this run that shares its workspace',
+    'ForkStart a new task from this run with its own copy of the files',
     'ModelChoose the model for your next message',
     'DiffOpen Changes, the diff of this task’s whole workspace',
     'ExportDownload the task log',

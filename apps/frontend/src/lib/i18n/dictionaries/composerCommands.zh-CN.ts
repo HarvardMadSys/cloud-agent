@@ -9,7 +9,7 @@ export const composerCommandsZhCN: Record<keyof typeof composerCommandsEn, strin
   'commands.retry': '重试',
   'commands.retryHint': '把你的上一条消息再发送一次，作为新的运行',
   'commands.fork': 'Fork',
-  'commands.forkHint': '从这次运行开始一个新任务，与它共用工作区',
+  'commands.forkHint': '从这次运行开始一个新任务，并复制一份文件',
   'commands.model': '模型',
   'commands.modelHint': '选择下一条消息使用的模型',
   'commands.diff': '差异',

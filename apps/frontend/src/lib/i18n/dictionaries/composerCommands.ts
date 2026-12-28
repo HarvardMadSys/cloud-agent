@@ -7,7 +7,7 @@ export const composerCommandsEn = {
   'commands.retry': 'Retry',
   'commands.retryHint': 'Send your last message again as a new run',
   'commands.fork': 'Fork',
-  'commands.forkHint': 'Start a new task from this run that shares its workspace',
+  'commands.forkHint': 'Start a new task from this run with its own copy of the files',
   'commands.model': 'Model',
   'commands.modelHint': 'Choose the model for your next message',
   'commands.diff': 'Diff',

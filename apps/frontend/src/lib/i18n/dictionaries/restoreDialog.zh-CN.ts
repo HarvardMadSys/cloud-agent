@@ -35,9 +35,6 @@ export const restoreDialogZhCN: Record<keyof typeof restoreDialogEn, string> = {
   'restore.leftAlone.other': '{count} 个文件保持不变，因为无法保存或替换',
   'restore.more': '以及另外 {count} 个',
   'restore.confirm': '恢复文件',
-  'restore.withRewind': '同时把文件恢复到第 {turn} 次运行之前',
-  'restore.confirmRewind': '恢复并编辑',
-  'restore.partlyStopped': '只恢复了部分文件，因此没有回退任务。请查看剩下的更改。',
   'restore.restoring': '正在恢复…',
   'restore.close': '关闭',
 };

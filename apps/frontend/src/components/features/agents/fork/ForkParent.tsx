@@ -35,14 +35,11 @@ export function ForkParentLink({ className = '' }: { className?: string }) {
   );
 }
 
-/**
- * A fork copies no files, so a change in either task shows in both. `shared`: the fork still has
- * that workspace.
- */
-export function SharedWorkspaceBadge({ shared }: { shared: boolean }) {
+/** On a task that was made to work on the same files as the one it came from. */
+export function SharedWorkspaceBadge({ sandboxId }: { sandboxId?: string | null }) {
   const t = useT();
   const parent = useForkParent();
-  if (!parent || !shared) return null;
+  if (!parent || !sandboxId || parent.sandboxId !== sandboxId) return null;
   const detail = parent.title
     ? t('fork.sharedWorkspaceTitle', { title: parent.title })
     : t('fork.sharedWorkspaceTitleAnother');

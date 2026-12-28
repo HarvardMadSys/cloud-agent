@@ -188,6 +188,7 @@ export const taskPageEn = english({
   'taskActions.pin': 'Pin',
   'taskActions.unpin': 'Unpin',
   'taskActions.fork': 'Fork',
+  'taskActions.join': 'New chat in this workspace',
   'taskActions.downloadLog': 'Download log',
   'taskActions.downloadLogStarted': 'Download started: {file}',
   'taskActions.downloadingLog': 'Downloading…',

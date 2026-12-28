@@ -174,10 +174,12 @@ describe('the card of a stopped run', () => {
     render(<JobDetail userId="alice" job={stoppedRun()} />);
     fireEvent.click(within(card()).getByRole('button', { name: 'Fork from run 1' }));
     const dialog = screen.getByRole('dialog', { name: 'Fork this task?' });
-    expect(dialog).toHaveTextContent('Both tasks share one workspace');
+    expect(dialog).toHaveTextContent('its own copy of the files');
     expect(forkAgentJob).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fork' }));
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
+    await waitFor(() =>
+      expect(forkAgentJob).toHaveBeenCalledWith('ajob_1', { workspace: 'own', rewind: false }),
+    );
   });
 
   it('keeps the fork unavailable, with the page’s reason, while a run goes in the workspace', async () => {

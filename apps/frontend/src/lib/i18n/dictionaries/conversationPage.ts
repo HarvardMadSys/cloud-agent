@@ -15,15 +15,32 @@ export const conversationPageEn = {
   'fork.dialog.forkBody': 'A new task continues this conversation from that point.',
   'fork.dialog.rewindBody':
     'A new task continues from before this message, with the message in its box to edit and send.',
+  'fork.dialog.ownFiles':
+    'It gets its own copy of the files, as they were at that point. This task stays as it is.',
+  'fork.dialog.ownFilesNow': 'It gets its own copy of the files. This task stays as it is.',
+  'fork.dialog.filesNow':
+    'The files of that point were not saved, so they are copied as they are now.',
+  'fork.dialog.aboutName': 'what is copied',
+  'fork.dialog.aboutCopied':
+    'Changes that are not committed are copied, and so are installed packages, as they are now. The new task gets its own Git branch.',
+  'fork.dialog.aboutLeft': 'Running programs and open terminals are not copied.',
+  'fork.dialog.joinTitle': 'Start a new chat in this workspace?',
+  'fork.dialog.joinBody':
+    'It continues this conversation and works on the same files as this task.',
   'fork.dialog.shared':
     'Both tasks share one workspace, so a change in either shows in both, and runs in both at once can overwrite each other’s edits.',
-  'fork.dialog.rewindFiles': 'Rewinding does not undo file changes.',
   'fork.dialog.cancel': 'Cancel',
   'fork.dialog.confirmFork': 'Fork',
   'fork.dialog.confirmRewind': 'Fork and edit',
+  'fork.dialog.confirmJoin': 'Start chat',
   'fork.creating': 'Creating fork…',
+  'fork.creatingChat': 'Starting chat…',
   'fork.ready': 'Fork created',
+  'fork.readyOtherFiles':
+    'Fork created. The files of that point are no longer saved, so it has them as they are now.',
   'fork.open': 'Open fork',
+  'fork.readyChat': 'Chat started',
+  'fork.openChat': 'Open chat',
   'fork.wait': 'A fork is being created. Wait for it to finish.',
   'fork.sharedWorkspace': 'Shared workspace',
   'fork.sharedWorkspaceTitle':

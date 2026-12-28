@@ -25,23 +25,18 @@ export interface Restore {
   busy: boolean;
   error: string | null;
   confirm: () => void;
-  /** Make the next yes a request of its own, to what the files are then. */
-  renew: () => void;
 }
 
 /** Compares what a restore would do to the files, and does it on a yes. */
 export function useRestore({
   request,
   idle,
-  whole = false,
   onDone,
   onSettled,
 }: {
   request: RestoreRequest;
   /** While true, nothing is compared. */
   idle: boolean;
-  /** Whether a restore of only some files is a failure. */
-  whole?: boolean;
   /** The files are restored, and the owner still looks at this. */
   onDone: () => void;
   /** A restore ended, or its answer did not come. */
@@ -56,10 +51,11 @@ export function useRestore({
   const [unread, setUnread] = useState<Message | null>(null);
   const [reads, setReads] = useState(0);
   const describe = useCallback((cause: unknown) => say(t, failure(cause, 'restore.failed')), [t]);
-  const { busy, error, run, clear } = useAction(describe);
+  const { busy, error, run } = useAction(describe);
 
   const mounted = useMountedRef();
 
+  // Makes the next yes a request of its own, to what the files are then.
   function renew() {
     id.current = crypto.randomUUID();
     unanswered.current = false;
@@ -73,13 +69,7 @@ export function useRestore({
           const known = await listFileRestores(jobId);
           if (known.some((row) => row.id === id.current && row.finished_at)) renew();
         }
-        const restored = await restoreFiles(jobId, id.current, reverses);
-        if (whole && !restored.complete) {
-          renew();
-          const partly = new APIError('files_partly_restored', '', 409);
-          partly.wording = 'restore.partlyStopped';
-          throw partly;
-        }
+        await restoreFiles(jobId, id.current, reverses);
       } catch (cause) {
         const refused = cause instanceof APIError && (cause.statusCode ?? 500) < 500;
         if (!refused) unanswered.current = true;
@@ -135,9 +125,5 @@ export function useRestore({
     busy: Boolean(busy),
     error,
     confirm: () => void confirm(changes),
-    renew: () => {
-      renew();
-      clear();
-    },
   };
 }

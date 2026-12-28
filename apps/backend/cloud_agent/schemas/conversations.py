@@ -32,7 +32,8 @@ class AgentForkRequest(BaseModel):
     #: "(fork of run N)", so the two do not look alike in the task list.
     rewind: bool = False
     workspace: Literal["own", "shared"] = Field(
-        "own",
+        # What a page that was open before there were copies says of its Fork.
+        "shared",
         description="``own`` gives the new chat a copy of the files, as they were after the forked "
         "turn if they were saved then. ``shared`` lets it work on the same files as its source, "
         "as a side chat always does.",
