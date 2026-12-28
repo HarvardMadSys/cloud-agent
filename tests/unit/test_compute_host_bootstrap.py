@@ -1477,6 +1477,28 @@ def test_a_release_names_an_identity_file_it_cannot_read(tmp_path, monkeypatch, 
     assert inventory["blocked_reasons"] == ["deployment_identity_unreadable"]
 
 
+def test_a_release_passes_over_an_identity_file_that_was_never_put_in_place(
+    tmp_path, monkeypatch, capsys
+):
+    """A first deployment that was cut off there has started nothing."""
+    root = tmp_path / "no-deploy-yet"
+    root.mkdir()
+    (root / ".compute-identity.json.new").write_text('{"host": "h')
+
+    assert _quiesce(tmp_path, monkeypatch, capsys, Docker(), root=root) == {
+        "quiesced": True,
+        "probes_removed": 0,
+    }
+    assert _run_inventory(tmp_path, monkeypatch, capsys)["blocked_reasons"] == []
+
+    # Beside other files it says nothing about whose they are.
+    (root / "docker-compose.yml").touch()
+    assert _quiesce(tmp_path, monkeypatch, capsys, Docker(), root=root) == {
+        "quiesced": False,
+        "reason": "deployment_identity_conflict",
+    }
+
+
 async def test_a_release_is_not_repeated_for_an_identity_file_it_cannot_read(tmp_path):
     _, profile, _, _ = setup(tmp_path)
     transport = AsyncMock()

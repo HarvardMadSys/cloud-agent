@@ -853,6 +853,23 @@ def test_a_docker_that_keeps_refusing_does_not_keep_the_host_on_its_node(
     assert machine.active == {"docker": False, "containerd": False}
 
 
+@pytest.mark.parametrize("text", ["", '{"host": "h', "\xff"], ids=["empty", "half", "binary"])
+def test_neither_a_stop_nor_a_wipe_goes_on_with_an_identity_file_it_cannot_read(
+    tmp_path, machine, monkeypatch, capsys, text
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_bytes(text.encode("latin-1"))
+    params = {"root": str(root), "project": "x", "identity": IDENTITY}
+    before = list(machine.calls)
+    for script, done in ((_STOP, "stopped"), (_WIPE, "wiped")):
+        assert run_remote(script, params, monkeypatch, capsys) == {
+            done: False,
+            "reason": "deployment_identity_unreadable",
+        }
+    assert machine.calls == before
+
+
 def test_stop_refuses_another_deployment(tmp_path, machine, monkeypatch, capsys):
     root = tmp_path / "deploy"
     root.mkdir()

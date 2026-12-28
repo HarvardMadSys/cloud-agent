@@ -36,6 +36,7 @@ from cloud_agent.application.compute_setup import load_control_plane_host_releas
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import (
     ComputeRefusal,
+    bootstrap_reasons,
     discard_request_id,
     fingerprint,
     refused_for_capacity,
@@ -1160,11 +1161,12 @@ class ComputeRotation:
     async def _defer_cleanup(self, operation: dict[str, Any], host: str, code: str) -> None:
         """Keep serving on the new node while cleanup retries from its checkpoint."""
         await self.steps.alert(operation, "compute_rotation_cleanup_failed", host=host, reason=code)
+        reasons = bootstrap_reasons([code]) or [{"code": code, "message": "Cleanup needs a retry."}]
         await self.steps.wait(
             operation,
             "cleaning_up",
             "The Host is serving on its new node; retrying cleanup of the old node.",
-            result={"blocked_reasons": [{"code": code, "message": "Cleanup needs a retry."}]},
+            result={"blocked_reasons": reasons},
         )
 
     # ---- rolling back ----------------------------------------------------

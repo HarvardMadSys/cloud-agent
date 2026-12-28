@@ -7,7 +7,22 @@ deployments of the same root, by the lock and the turn file of ``_DEPLOY``.
 
 from __future__ import annotations
 
-_STOP = r"""
+# Why the node does not hold exactly this deployment, or None. A file that cannot be read proves no
+# owner, so nothing is stopped or deleted then either.
+_EXACT_DEPLOYMENT = r"""
+def refused_deployment(marker, identity):
+    if not marker.is_file() or marker.is_symlink():
+        return 'deployment_identity_conflict'
+    try:
+        stored = json.loads(marker.read_text())
+    except ValueError:
+        return 'deployment_identity_unreadable'
+    return None if stored == identity else 'deployment_identity_conflict'
+"""
+
+_STOP = (
+    _EXACT_DEPLOYMENT
+    + r"""
 import fcntl, json, subprocess, sys, time, uuid
 from pathlib import Path
 params = json.loads(sys.argv[1])
@@ -16,8 +31,9 @@ marker = root / '.compute-identity.json'
 def refuse(reason):
     print(json.dumps({'stopped': False, 'reason': reason}))
     raise SystemExit(0)
-if not marker.is_file() or marker.is_symlink() or json.loads(marker.read_text()) != params['identity']:
-    refuse('deployment_identity_conflict')
+refused = refused_deployment(marker, params['identity'])
+if refused:
+    refuse(refused)
 lock_path = root.parent / ('.' + root.name + '.compute-lock')
 latest = root.parent / ('.' + root.name + '.compute-latest')
 if lock_path.is_symlink() or latest.is_symlink():
@@ -130,14 +146,18 @@ with open(lock_path, 'a') as lock:
         refuse('host_stop_failed')
     print(json.dumps({'stopped': True, 'reason': None, **answer}))
 """
+)
 
-_WIPE = r"""
+_WIPE = (
+    _EXACT_DEPLOYMENT
+    + r"""
 import json, shutil, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 marker = Path(params['root']) / '.compute-identity.json'
-if not marker.is_file() or marker.is_symlink() or json.loads(marker.read_text()) != params['identity']:
-    print(json.dumps({'wiped': False, 'reason': 'deployment_identity_conflict'}))
+refused = refused_deployment(marker, params['identity'])
+if refused:
+    print(json.dumps({'wiped': False, 'reason': refused}))
     raise SystemExit(0)
 quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
 subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], **quiet)
@@ -153,3 +173,4 @@ if state.exists() and not state.is_symlink():
 started = subprocess.run(['systemctl', 'start', 'containerd', 'docker'], **quiet).returncode == 0
 print(json.dumps({'wiped': removed and started}))
 """
+)

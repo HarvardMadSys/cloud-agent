@@ -14,7 +14,8 @@ from __future__ import annotations
 # commits its release to the file before the control plane has seen the Host serve it, so
 # a release that asked for the recorded one could never give back a node whose update did
 # not finish. ``_STOP``, ``_WIPE`` and the check of a transfer's target ask for the exact
-# file.
+# file. A deployment that was cut off before it put its file in place left it as ``.new``, and
+# nothing else.
 _SAME_DEPLOYMENT = r"""
 def deployment_identity_matches(stored, identity):
     # The release stamp may advance for this same owner. Every other field,
@@ -28,7 +29,7 @@ def another_deployment(root, identity):
     # Why this node is not this deployment's, or None. A file that cannot be read proves no
     # owner. It has a reason of its own, because repeating the command does not help.
     marker = root / '.compute-identity.json'
-    if not root.exists() or not any(root.iterdir()):
+    if not root.exists() or all(path.name == marker.name + '.new' for path in root.iterdir()):
         return None
     if not marker.is_file() or marker.is_symlink():
         return 'deployment_identity_conflict'
