@@ -759,6 +759,13 @@ apply it again. The downgrade drops the columns.
 Hosts and the control plane can be updated in either order. Until a host runs this
 release, a turn that is only starting at such a change can still lose its chat.
 
+### An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start
+
+The control plane and its relays do not start when `AGENT_EGRESS_PROTECTED_CIDRS`
+holds anything but valid IPv4 blocks, such as `10.0.0.0/33` or an IPv6 block. They used to
+start and refuse every model provider, MCP server and alert webhook. `deploy.sh`
+names the value and stops before it replaces the running services.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

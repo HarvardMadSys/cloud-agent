@@ -30,6 +30,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     probe_sandbox_manager,
     refuses_credential,
 )
+from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability,
@@ -693,6 +694,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.timeout_seconds <= 0 or args.interval_seconds <= 0:
         parser.error("timeouts must be positive")
+    try:
+        protected_cidrs()
+    except SandboxNetworkError as exc:
+        # The target API refuses to start with it, so nothing may be replaced.
+        print(f"[deploy-readiness] ERROR: {exc}", file=sys.stderr)
+        return 1
     return (
         0
         if asyncio.run(
