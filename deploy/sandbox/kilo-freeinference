@@ -24,6 +24,10 @@ MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
 #: token, not an error.
 _ENV_REFERENCE = "{env:" + MCP_TOKEN_ENV + "}"
 
+#: Asks again for a shorter answer when the provider refuses the length of one. An older image
+#: does not hold it.
+OUTPUT_LIMIT = Path("/usr/local/libexec/output-limit.ts")
+
 #: Would corrupt the config text the token is substituted into. Today's tokens
 #: are base64url and contain neither.
 _UNSAFE_IN_TOKEN = ('"', "\\")
@@ -213,6 +217,9 @@ def main() -> None:
             "DO_NOT_TRACK": "1",
         }
     )
+    if OUTPUT_LIMIT.exists():
+        # The one variable at which a compiled Bun program loads a file ahead of its own.
+        os.environ["BUN_INSPECT_PRELOAD"] = str(OUTPUT_LIMIT)
     os.execvp("kilo", ["kilo", *sys.argv[1:]])
 
 

@@ -1,0 +1,77 @@
+// Lets a CLI go on when its provider refuses the longest answer the CLI asks for: the model
+// gives none that long, or takes the limit only by its newer name. OpenCode, Kilo and pi have
+// no setting for either, and then fail at every message.
+//
+// A request is changed only after the provider refused it, and the same model's later ones
+// once an answer has proved the change. The wordings are those of `refusals.py` in
+// `cloud_agent_shared/protocol_compat`, which does this for Claude Code.
+//
+// OpenCode and Kilo have the Bun runtime load this ahead of the CLI, by the variable
+// `BUN_INSPECT_PRELOAD`. pi loads it as an extension. Their wrappers see to both.
+delete process.env.BUN_INSPECT_PRELOAD // or the agent's own Bun programs would load it too
+
+type Change = { name?: "max_completion_tokens"; most?: number }
+
+const LONGEST_ANSWER = [
+  /\bmax_(?:completion_)?tokens is too large: \d+\. this model supports at most (\d+) completion tokens/,
+  /\bmax_tokens: \d+ > (\d+), which is the maximum allowed number of output tokens/,
+  /\brange of max_(?:completion_)?tokens (?:is|should be) \[1,\s*(\d+)\]/,
+  /\bmax_(?:completion_)?tokens must be less than or equal to (\d+), the maximum value/,
+]
+const OTHER_NAME =
+  /\bmax_tokens is not supported with this model\. use max_completion_tokens instead/
+
+/** What a refusal shows how to change, or nothing. */
+function changeFor(refusal: string, body: any): Change | undefined {
+  // Taken from the text as it came: the quotes of a name are escaped in JSON, or not there.
+  const text = refusal.slice(0, 10_000).replace(/[\\`'"]/g, "").toLowerCase()
+  if (body.max_tokens != null && OTHER_NAME.test(text)) return { name: "max_completion_tokens" }
+  for (const sentence of LONGEST_ANSWER) {
+    const most = Number(sentence.exec(text)?.[1])
+    if (most > 0 && most < (body.max_completion_tokens ?? body.max_tokens)) return { most }
+  }
+}
+
+function changed(body: any, { name, most }: Change): any {
+  const { max_tokens, max_completion_tokens, ...rest } = body
+  const asked = max_completion_tokens ?? max_tokens
+  if (asked == null) return body
+  const field = name ?? (max_tokens == null ? "max_completion_tokens" : "max_tokens")
+  return { ...rest, [field]: Math.min(asked, most ?? asked) }
+}
+
+function requestOf(url: unknown, init: any): any {
+  if (typeof init?.body !== "string") return
+  if (!/\/chat\/completions(?:\?|$)/.test(String(url))) return
+  try {
+    const body = JSON.parse(init.body)
+    return (body.max_completion_tokens ?? body.max_tokens) == null ? undefined : body
+  } catch {
+    return
+  }
+}
+
+const proved = new Map<string, Change>()
+const send = globalThis.fetch
+
+const fetchWithin = async (url: any, init?: any): Promise<Response> => {
+  const body = requestOf(url, init)
+  if (!body) return send(url, init)
+  const model = `${url} ${body.model}`
+  let change = proved.get(model)
+  for (;;) {
+    const sent = change ? changed(body, change) : body
+    const response = await send(url, change ? { ...init, body: JSON.stringify(sent) } : init)
+    if (response.ok && change) proved.set(model, change)
+    if (response.status !== 400 && response.status !== 422) return response
+    const next = changeFor(await response.clone().text().catch(() => ""), sent)
+    if (!next) return response
+    // Ends: the name changes once, and the limit only falls.
+    change = { ...change, ...next }
+  }
+}
+
+globalThis.fetch = Object.assign(fetchWithin, send) as typeof fetch
+
+/** pi takes a file without one for a broken extension. */
+export default function (): void {}
