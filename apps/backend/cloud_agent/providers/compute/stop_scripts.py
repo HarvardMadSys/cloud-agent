@@ -68,6 +68,7 @@ def not_clean():
 answer = {} if not unclean.exists() else {'clean': False}
 def once(*args):
     return subprocess.run(['docker', *args], capture_output=True, text=True)
+refused_stops = set()
 def docker(*args):
     # Docker may refuse once. A daemon that keeps refusing is stopped below all the same:
     # the chats on it have to leave this node. The answer then says that the end was not clean.
@@ -77,7 +78,10 @@ def docker(*args):
         if result.returncode == 0:
             return result.stdout.split()
         # A stop that used its grace period is not repeated: there is no time for a second one.
-        if wait is None or time.monotonic() - began > 10:
+        if time.monotonic() - began > 10:
+            break
+        if wait is None:
+            refused_stops.update(args if args[0] == 'stop' else ())
             break
         time.sleep(wait)
         go_on()
@@ -124,16 +128,24 @@ with open(lock_path, 'a') as lock:
         # `docker stop` succeeds as well when it had to kill the container at the end. Also asked
         # when an earlier stop ended it, or when it had failed by itself.
         ended = docker('ps', '-a', '-q', *compose('sandbox-manager'))
-        states = once('inspect', '--format', '{{.State.ExitCode}} {{.State.OOMKilled}}', *ended).stdout if ended else ''
-        if any(state.startswith('137 ') or state.endswith(' true') for state in states.splitlines()):
-            not_clean()
+        if ended:
+            asked = once('inspect', '--format', '{{.State.ExitCode}} {{.State.OOMKilled}}', *ended)
+            if asked.returncode or any(state.startswith('137 ') or state.endswith(' true') for state in asked.stdout.splitlines()):
+                not_clean()
         # Explicitly stopped containers stay stopped when a daemon starts again,
         # including on the node that receives this state. The CLI stops them in
         # parallel, each with its own configured grace period. The two above had theirs: a second
-        # one could outlast the connection. What is left of them ends with Docker below.
+        # one could outlast the connection.
         others = [name for name in running() if name not in runner + sandbox_manager]
         if others:
             docker('stop', *others)
+        go_on()
+        # Containers whose stop Docker refused end with it below, but would start again with it,
+        # because it never took them for stopped. One that used its grace period was taken so.
+        left = [name for name in running() if name in refused_stops]
+        if left:
+            not_clean()
+            once('stop', '-t', '5', *left)
         go_on()
     subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], **quiet)
     active = any(subprocess.run(['systemctl', 'is-active', '--quiet', unit], **quiet).returncode == 0

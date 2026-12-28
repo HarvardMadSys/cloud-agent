@@ -30,12 +30,13 @@ IDENTITY = {"allocation_id": "a", "node_id": "n", "host": "h", "deployment_sha":
 DOCKER = r"""#!/bin/bash
 [ -e $M/active ] || exit 1
 case "$1" in
-inspect) cat $M/state 2>/dev/null || echo "0 false"; exit 0;;
+inspect) [ -e $M/no-inspect ] && exit 1; cat $M/state 2>/dev/null || echo "0 false"; exit 0;;
 ps) ended=; [ "$2" = -a ] && ended=$(ls -d $M/ended/* 2>/dev/null)
     for f in $M/c/* $ended; do [ -e "$f" ] || continue; name=${f##*/}
       case "$*" in *service=*) [[ "$*" == *service=${name%%.*}* ]] && echo $name;; *) echo $name;; esac
     done; exit 0;;
-stop) shift; [ "$1" = -t ] && shift 2
+stop) if [ -s $M/refusals ]; then sed -i 1d $M/refusals; echo "Error" >&2; exit 1; fi
+      shift; [ "$1" = -t ] && shift 2
       for name in "$@"; do
         if [[ $name == sandbox-manager.* ]]; then
           touch $M/draining
@@ -244,6 +245,25 @@ def test_a_sandbox_manager_that_was_killed_is_reported_until_the_host_starts_aga
     (node.state / "active").touch()
     assert answer(node.deploy())["ready"]
     assert answer(node.stop()) == {"stopped": True, "reason": None}
+
+
+def test_a_sandbox_manager_whose_end_cannot_be_read_is_not_taken_for_a_clean_one(node):
+    node.serve()
+    (node.state / "drained").touch()
+    (node.state / "no-inspect").touch()
+
+    assert answer(node.stop()) == {"stopped": True, "reason": None, "clean": False}
+
+
+def test_a_runner_that_docker_refused_to_stop_does_not_start_again_with_docker(node):
+    """`restart: unless-stopped` starts what was running when Docker itself was stopped."""
+    node.serve()
+    (node.state / "drained").touch()
+    # Every try for the runner; the other containers are stopped.
+    (node.state / "refusals").write_text("refused\n" * 3)
+
+    assert answer(node.stop()) == {"stopped": True, "reason": None, "clean": False}
+    assert (node.state / "ended/runner.old").exists()
 
 
 def test_a_repeated_stop_reports_what_happened_to_the_one_it_replaces(node):
