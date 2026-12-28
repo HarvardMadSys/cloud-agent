@@ -1,0 +1,141 @@
+"""How the runner ends a turn whose agent was cut short, and when the chat goes on after it."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from tests.unit.test_agent_runner import _run_shared_boundary_case
+
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.turn import (
+    group_reservation,
+    shared_live_attempt,
+    turn_stream,
+)
+from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED_GUIDANCE
+from cloud_agent_shared.runtime_catalog import registered_runtimes, runtime_resumes_interrupted
+
+_KEPT = {"context_status": "restored"}
+
+
+def _cut_short(monkeypatch, *, code=1, runtime="codex", found="same-container", kept=_KEPT, **more):
+    """Run one admitted turn whose agent ended without a result; ``found`` is what Docker has."""
+    extra = more.pop("configure", None)
+
+    def configure(control, supervisor, finish):
+        manager = group_reservation.ChatSandboxManager(None)
+        if isinstance(found, Exception):
+            manager.inspect.side_effect = found
+        else:
+            manager.inspect.return_value = found and SimpleNamespace(container_id=found)
+        control.abandon_chat_sandbox.return_value = kept
+        if extra is not None:
+            extra(control, supervisor, finish)
+
+    return _run_shared_boundary_case(monkeypatch, code, None, runtime, configure=configure, **more)
+
+
+def test_only_the_agents_tested_for_it_go_on():
+    assert [name for name in registered_runtimes() if runtime_resumes_interrupted(name)] == [
+        "claude-code",
+        "codex",
+        "kilo",
+        "opencode",
+        "pi",
+    ]
+
+
+@pytest.mark.parametrize("found", ["same-container", SandboxError("Docker did not answer")])
+def test_the_chat_goes_on_after_a_turn_that_was_cut_short(monkeypatch, found):
+    result, control, supervisor, finish = _cut_short(monkeypatch, found=found)
+
+    assert result == 1
+    released = supervisor.abandon_shared.call_args.kwargs
+    assert (released["lost"], released["interrupted_job_id"]) == (False, "ajob_1")
+    sent = control.abandon_chat_sandbox.call_args.kwargs
+    assert (sent["lost"], sent["interrupted"]) == (True, True)
+    expected = f"{RUN_INTERRUPTED_GUIDANCE} (agent exited 1: API error)"
+    assert finish.call_args.args[:2] == ("failed", expected)
+
+
+def test_a_stop_that_cut_the_agent_short_says_so(monkeypatch):
+    """The control plane keeps the detail of the report over the one of the end."""
+    result, control, _supervisor, finish = _cut_short(monkeypatch, code=130)
+
+    assert result == 0
+    assert control.abandon_chat_sandbox.call_args.kwargs["detail"] == RUN_INTERRUPTED_GUIDANCE
+    assert finish.call_args.args[0] == "cancelled"
+
+
+@pytest.mark.parametrize("found", [None, "another-container"])
+def test_a_chat_whose_container_is_gone_is_lost(monkeypatch, found):
+    _result, control, supervisor, finish = _cut_short(monkeypatch, found=found)
+
+    assert supervisor.abandon_shared.call_args.kwargs["lost"] is True
+    assert "interrupted" not in control.abandon_chat_sandbox.call_args.kwargs
+    assert finish.call_args.args[:2] == ("failed", "agent exited 1: API error")
+
+
+@pytest.mark.parametrize("kept", [{"context_status": "lost"}, {}])
+def test_nothing_says_the_chat_goes_on_if_the_control_plane_gave_it_up(monkeypatch, kept):
+    """As an older control plane does, and one that finds the lease expired."""
+    _result, _control, _supervisor, finish = _cut_short(monkeypatch, kept=kept)
+
+    assert finish.call_args.args[:2] == ("failed", "agent exited 1: API error")
+
+
+def test_a_first_turn_that_was_cut_short_is_lost(monkeypatch):
+    def configure(control, _supervisor, _finish):
+        reserve = control.reserve_chat_sandbox.side_effect
+        control.reserve_chat_sandbox.side_effect = lambda seed: {
+            **reserve(seed),
+            "last_settled_job_id": None,
+            "native_session_id": None,
+        }
+        monkeypatch.setattr(shared_live_attempt._SharedLiveAttempt, "_prepare_workspace", Mock())
+
+    _result, control, _supervisor, _finish = _cut_short(monkeypatch, configure=configure)
+
+    assert "interrupted" not in control.abandon_chat_sandbox.call_args.kwargs
+
+
+def test_a_sandbox_manager_that_restarted_before_the_settlement(monkeypatch):
+    """It no longer knows the turn, whose result had arrived."""
+
+    def configure(_control, supervisor, _finish):
+        supervisor.settle_shared.side_effect = shared_live_attempt.SandboxManagerError(
+            409, "activation lease is stale"
+        )
+
+    result, control, _supervisor, finish = _cut_short(monkeypatch, code=0, configure=configure)
+
+    assert result == 2
+    assert control.abandon_chat_sandbox.call_args.kwargs["interrupted"] is True
+    assert finish.call_args.args[1].startswith(RUN_INTERRUPTED_GUIDANCE)
+
+
+def test_the_report_is_sent_again_while_the_control_plane_restarts(monkeypatch):
+    monkeypatch.setattr(turn_stream.time, "sleep", lambda _seconds: None)
+
+    def configure(control, _supervisor, _finish):
+        control.abandon_chat_sandbox.side_effect = [
+            shared_live_attempt.httpx.ConnectError("connection refused"),
+            _KEPT,
+        ]
+
+    _result, control, _supervisor, finish = _cut_short(monkeypatch, configure=configure)
+
+    assert control.abandon_chat_sandbox.call_count == 2
+    assert finish.call_args.args[1].startswith(RUN_INTERRUPTED_GUIDANCE)
+
+
+def test_an_agent_that_answers_from_another_session_loses_the_chat(monkeypatch):
+    def configure(_control, supervisor, _finish):
+        supervisor.settle_shared.side_effect = None
+        supervisor.settle_shared.return_value = {"native_session_id": "another-session"}
+
+    _result, control, _supervisor, _finish = _cut_short(monkeypatch, code=0, configure=configure)
+
+    assert "interrupted" not in control.abandon_chat_sandbox.call_args.kwargs

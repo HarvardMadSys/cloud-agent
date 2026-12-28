@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.driver_errors import (
     AgentChoiceRefused,
-    NativeSessionGone,
     QuestionWriteRefused,
     StaleActivationWrite,
+    session_gone,
 )
 from cloud_agent_host.drivers import (
     DriverError,
@@ -284,7 +284,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
             raise self._signed_out()
         if method in _RESUMES and self.runtime.session_gone(_mapping(error)):
-            raise NativeSessionGone(f"{self.runtime.agent} no longer has this chat's session")
+            raise session_gone(self.runtime.agent)
         # Masked here: the sandbox manager answers with this error's text, and may cut it again.
         masked = SecretRedactor(self._context.secrets)
         message = masked.head(_error_text(error), _ERROR_MESSAGE_CHARS)

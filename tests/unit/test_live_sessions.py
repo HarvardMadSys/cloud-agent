@@ -8,13 +8,14 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess, pi_answer
 
-from cloud_agent_host.driver_errors import ForkPointTooFar, ForkPointUnknown
+from cloud_agent_host.driver_errors import ForkPointTooFar, ForkPointUnknown, NativeSessionGone
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
     TURN_FAILED,
@@ -29,6 +30,7 @@ from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
     GrokRuntime,
+    KiloRuntime,
     OpencodeRuntime,
     PiRuntime,
     SubscriptionBaseUrl,
@@ -548,7 +550,7 @@ def test_claude_rejects_a_different_root_session_before_accepting_its_output(tmp
     )
     process.feed = _turn_lines(dict(record, session_id="unexpected-new-session"))
     turn = session.start_turn(TurnInput(prompt="Continue our task", model="deepseek-v4-flash"))
-    with pytest.raises(DriverError, match="different native session"):
+    with pytest.raises(NativeSessionGone, match="no longer has this chat's session"):
         list(turn.iter_events())
     assert session.runtime.session_id != "unexpected-new-session"
 
@@ -1015,9 +1017,93 @@ def test_codex_refuses_a_resume_answered_with_another_thread(tmp_path):
     )
     session = driver_for(CodexRuntime()).launch_resident_live(context, session_id="thread-prev")
 
-    with pytest.raises(DriverError, match="different native thread"):
+    with pytest.raises(NativeSessionGone, match="no longer has this chat's session"):
         session.ensure_started(model="gpt", reasoning_effort=None)
     assert session.runtime.session_id is None
+
+
+@pytest.mark.parametrize(
+    ("message", "gone"),
+    [
+        (
+            "failed to resolve rollout path `/agent-state/x.jsonl`: file does not exist",
+            True,
+        ),
+        ("no rollout found for thread id thread-prev", True),
+        ("failed to read rollout: permission denied", False),
+    ],
+)
+def test_codex_gives_a_chat_up_only_when_its_thread_is_gone(tmp_path, message, gone):
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines(
+        {"id": "initialize-1", "result": {"userAgent": "codex"}},
+        {"id": "thread-2", "error": {"code": -32600, "message": message}},
+    )
+    session = driver_for(CodexRuntime()).launch_resident_live(context, session_id="thread-prev")
+
+    with pytest.raises(DriverError) as refused:
+        session.ensure_started(model="gpt", reasoning_effort=None)
+    assert isinstance(refused.value, NativeSessionGone) is gone
+
+
+@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+@pytest.mark.parametrize(
+    ("missing", "gone"),
+    [
+        ("GET /session/ses_prev returned 404", True),
+        ("GET /session/ses_prev returned 500", False),
+        ("GET /config returned 404", False),
+    ],
+)
+def test_an_http_agent_gives_a_chat_up_only_when_its_session_is_gone(
+    tmp_path, runtime, missing, gone
+):
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "fatal", "detail": f"{missing}: Not found"})
+    session = driver_for(runtime()).launch_resident_live(context, session_id="ses_prev")
+
+    with pytest.raises(DriverError) as refused:
+        session.ensure_started(model="gpt", reasoning_effort=None)
+    assert isinstance(refused.value, NativeSessionGone) is gone
+
+
+@pytest.mark.parametrize(
+    ("said", "gone"),
+    [("No session found matching 'prev'", True), ("cannot read models.json", False)],
+)
+def test_pi_gives_a_chat_up_only_when_its_session_is_gone(tmp_path, monkeypatch, said, gone):
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    session = driver_for(PiRuntime()).launch_resident_live(context, session_id="prev")
+    monkeypatch.setattr(
+        session,
+        "_command",
+        Mock(side_effect=DriverError(f"resident process exited unexpectedly (1): {said}")),
+    )
+
+    with pytest.raises(DriverError) as refused:
+        session.ensure_started(model="m", reasoning_effort=None)
+    assert isinstance(refused.value, NativeSessionGone) is gone
+
+
+def test_claude_that_finds_no_conversation_gives_the_chat_up(tmp_path):
+    process = _LiveProcess()
+    context, _ = _live(process, tmp_path)
+    session = driver_for(ClaudeCodeRuntime()).launch_resident_live(context, session_id="prev")
+    process.feed = _turn_lines(
+        {
+            "type": "result",
+            "subtype": "error_during_execution",
+            "is_error": True,
+            "session_id": "prev",
+            "errors": ["No conversation found with session ID: prev"],
+        }
+    )
+    turn = session.start_turn(TurnInput(prompt="Go on", model="deepseek-v4-flash"))
+    with pytest.raises(NativeSessionGone, match="Start a new task"):
+        list(turn.lines())
 
 
 def test_codex_mutable_tool_updates_emit_one_tool_use(tmp_path):

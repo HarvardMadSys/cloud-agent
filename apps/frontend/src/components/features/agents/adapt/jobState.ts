@@ -110,6 +110,21 @@ function limitText(seconds: number): string {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
+/** The run was cut short, and the chat goes on: `cloud_agent_shared/interrupted_runs.py`. */
+const RUN_INTERRUPTED =
+  /^([\s\S]*?)\s*This run was interrupted\.(?:[\s\S]*?go on\. \(([\s\S]+?)\)?$)?/;
+
+/** What an interrupted run says, after why the platform stopped it and before why it broke off. */
+function interruptedMessage(before: string, reason: string | undefined): string {
+  return [
+    before,
+    'This run was interrupted. The agent may have worked on for a while, and commands it started may go on until your next message. It may not remember your message or its last steps. Check the files, then send a message to go on.',
+    reason ? `Reason: ${ownerFailureMessage(reason)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /**
  * The runner's reasons in `turn/run_failure.py`. The agent received the message only with the
  * last one, whose task can't continue.
@@ -140,6 +155,8 @@ const RUNNER_FAILURES = new Map([
 /** Translate infrastructure failures only; task errors stay as they are. */
 export function ownerFailureMessage(detail: string): string {
   if (SCRIPT_FAILED.test(detail)) return scriptFailureMessage(detail) ?? detail;
+  const interrupted = RUN_INTERRUPTED.exec(detail);
+  if (interrupted) return interruptedMessage(interrupted[1], interrupted[2]);
   const reported = /^agent reported an error: ([\s\S]+)$/.exec(detail);
   if (reported) return reported[1].trim();
   if (/^sandbox failed: /.test(detail)) {

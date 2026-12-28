@@ -169,7 +169,7 @@ def test_shared_live_attestation_refuses_a_non_container_backend(monkeypatch):
 
 def test_resume_requires_the_exact_native_session():
     assert (
-        shared_live_attempt._verified_native_session_id(
+        shared_live_attempt.verified_native_session_id(
             previous_session_id="native-one",
             observed_session_id="native-one",
             has_context=True,
@@ -177,7 +177,7 @@ def test_resume_requires_the_exact_native_session():
         == "native-one"
     )
     with pytest.raises(SandboxError, match="resumed a different native session"):
-        shared_live_attempt._verified_native_session_id(
+        shared_live_attempt.verified_native_session_id(
             previous_session_id="native-one",
             observed_session_id="native-two",
             has_context=True,
@@ -186,7 +186,7 @@ def test_resume_requires_the_exact_native_session():
 
 def test_first_turn_requires_a_native_session_locator():
     with pytest.raises(SandboxError, match="without a native session locator"):
-        shared_live_attempt._verified_native_session_id(
+        shared_live_attempt.verified_native_session_id(
             previous_session_id=None,
             observed_session_id=None,
             has_context=False,

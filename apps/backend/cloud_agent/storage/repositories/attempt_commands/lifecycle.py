@@ -24,7 +24,7 @@ from cloud_agent.storage._sql.jobs import (
 )
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import (
-    STOP_REASON_FIRST,
+    ended_detail,
     release_due_residencies,
     say_chat_lost,
 )
@@ -201,8 +201,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             f"""
             UPDATE agent_jobs j
             SET state = $4,
-                detail = CASE WHEN $4 = 'cancelled' THEN {STOP_REASON_FIRST.format(detail="$5")}
-                              ELSE COALESCE($5, j.detail) END,
+                detail = {ended_detail("$4", "$5")},
                 base_sha = COALESCE(j.base_sha, $7),
                 updated_at = NOW()
             WHERE j.id = $1

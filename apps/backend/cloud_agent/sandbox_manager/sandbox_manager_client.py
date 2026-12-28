@@ -1093,7 +1093,7 @@ class SandboxManagerClient:
         operation_id: str,
         source_native_session_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int,
+        latest_native_turn_no: int | None,
         target_thread_id: str,
         target_slot_id: int,
         source_launch: dict[str, Any],

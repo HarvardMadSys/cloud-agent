@@ -10,6 +10,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     claude_member_config_dir,
 )
 from cloud_agent_host.container.sandbox import SANDBOX_PATH
+from cloud_agent_host.driver_errors import ForkPointUnknown
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.member_setup.member_homes import prepare_member_cli_home
@@ -119,7 +120,9 @@ class ClaudeMember(MemberLaunch):
         # Claude's result can precede the asynchronous transcript write: EOF and reap the
         # settled source before the helper reads its historical boundary.
         source.close()
-        return fork_session(manager, spec, source_id, source.launch, source_native_turn_no)
+        return fork_session(
+            manager, spec, source_id, source.launch, source_native_turn_no, latest_native_turn_no
+        )
 
 
 def prepare_member_state(
@@ -145,18 +148,28 @@ def prepare_member_state(
     )
 
 
+#: How the fork helper ends when the history does not hold the prompts it has to.
+_FORK_POINT_UNKNOWN = 3
+
+
 def fork_session(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
     source_id: str,
     source_launch: ResidentLaunch,
     source_native_turn_no: int,
+    latest_native_turn_no: int | None = None,
 ) -> str:
     """Write a child of ``source_id`` at its turn, as the source member; return its id."""
     uid = MEMBER_UID_BASE + source_launch.slot_id
     result = manager.exec_capture(
         spec,
-        ["claude-session-fork", source_id, str(source_native_turn_no)],
+        [
+            "claude-session-fork",
+            source_id,
+            str(source_native_turn_no),
+            *([] if latest_native_turn_no is None else [str(latest_native_turn_no)]),
+        ],
         env={
             "HOME": f"/home/agent-member-{source_launch.slot_id}",
             "CLAUDE_CONFIG_DIR": claude_member_config_dir(
@@ -172,6 +185,8 @@ def fork_session(
         user_uid=uid,
         user_gid=manager.backend.gid,
     )
+    if result.returncode == _FORK_POINT_UNKNOWN:
+        raise ForkPointUnknown
     if result.returncode != 0:
         raise DriverError(
             "Claude native fork failed: " + result.stderr.decode("utf-8", "replace")[:500]

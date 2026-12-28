@@ -23,6 +23,7 @@ from cloud_agent.storage._sql.sandbox import (
     member_turn_running,
     quiet_idle_deadline,
 )
+from cloud_agent_shared.interrupted_runs import MAX_INTERRUPTED_IN_A_ROW, RUN_INTERRUPTED
 
 #: A beat extends nothing for a local owner whose access has ended; the host
 #: then closes the member, whether or not the termination pass reached it.
@@ -362,6 +363,39 @@ SETTLE_THREAD_SANDBOX_MEMBERS_SQL = f"""
                   AND {leased_attempt_sql("$2", "$3")}
                   AND a.job_id = $7
                 RETURNING m.sandbox_id
+                """
+
+#: Ends an admitted turn whose agent was cut short, in a chat that an earlier turn left with a
+#: session. The turn is recorded as settled: the reaper then never queues it again.
+INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL = f"""
+                UPDATE agent_thread_sandbox_memberships m
+                SET active_attempt_id = NULL, last_settled_job_id = a.job_id,
+                    context_status = 'restored', resident_state = 'restarting',
+                    last_error = $6, updated_at = NOW()
+                FROM agent_sandboxes g, agent_attempts a
+                WHERE m.thread_id = $1 AND g.id = m.sandbox_id
+                  AND g.generation = $4 AND g.container_id IS NOT NULL
+                  AND {UNDELETED_GROUP_SQL}
+                  AND g.state IN {sql_list(GroupState.RUNNING, GroupState.STARTING, GroupState.STOPPING, GroupState.STOPPED)}
+                  AND m.activation_generation = $5
+                  AND m.active_attempt_id = $2
+                  AND m.admitted_job_id = a.job_id
+                  AND m.last_settled_job_id IS NOT NULL
+                  AND m.native_session_id ~ '[^[:space:]]'
+                  AND m.native_state = 'ready' AND m.context_status <> 'lost'
+                  AND {leased_attempt_sql("$2", "$3")}
+                  AND (
+                      SELECT COUNT(*) FILTER (
+                          WHERE POSITION('{RUN_INTERRUPTED}' IN COALESCE(latest.detail, '')) > 0
+                      )
+                      FROM (
+                          SELECT j.detail FROM agent_jobs j
+                          WHERE j.thread_id = $1 AND j.id <> a.job_id
+                            AND j.native_turn_no IS NOT NULL
+                          ORDER BY j.turn_no DESC LIMIT {MAX_INTERRUPTED_IN_A_ROW}
+                      ) latest
+                  ) < {MAX_INTERRUPTED_IN_A_ROW}
+                RETURNING m.sandbox_id, a.job_id
                 """
 
 SETTLE_THREAD_SANDBOX_GROUP_SQL = f"""

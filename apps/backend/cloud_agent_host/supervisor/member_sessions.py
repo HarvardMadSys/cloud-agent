@@ -21,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     SandboxActionFacts,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.driver_errors import session_gone
 from cloud_agent_host.drivers import (
     CommandsLeft,
     DialectRuntime,
@@ -1079,7 +1080,7 @@ class MemberSessions:
         if not settled_session_id:
             raise SandboxError("resident transport did not report a native session id")
         if member.native_session_id and settled_session_id != member.native_session_id:
-            raise SandboxError("resident transport settled a different native session")
+            raise session_gone(transport.launch.runtime_id)
         return settled_session_id
 
     @staticmethod
@@ -1107,10 +1108,13 @@ class MemberSessions:
         *,
         lost: bool,
         residency: tuple[str, int] | None = None,
+        interrupted_job_id: str | None = None,
     ) -> SharedSessionDescriptor:
         """Release one failed member; restart/lose it without killing siblings.
 
         ``residency`` releases the lease only while it still names that residency.
+        ``interrupted_job_id`` is a run the control plane counts as settled though it was cut
+        short: a checkpoint that did not name it would not let the sandbox move.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
@@ -1145,6 +1149,7 @@ class MemberSessions:
                 member.lose()
             else:
                 member.resident_state = "restarting" if member.native_session_id else "stopped"
+                member.last_settled_job_id = interrupted_job_id or member.last_settled_job_id
             self._state.arm_idle_if_quiescent(group)
             descriptor = self._state.descriptor(group, member)
         if transport is not None:
@@ -1385,7 +1390,7 @@ class MemberSessions:
         if launch.native_session_id and observed and observed != launch.native_session_id:
             with contextlib.suppress(Exception):
                 transport.close()
-            raise SandboxError("resident transport resumed a different native session")
+            raise session_gone(launch.runtime_id)
         if launch.residency_generation <= 0:
             with contextlib.suppress(Exception):
                 transport.close()

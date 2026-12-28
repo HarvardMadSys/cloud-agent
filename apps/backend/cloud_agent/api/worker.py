@@ -935,7 +935,7 @@ async def worker_abandon_thread_sandbox(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
-    """Release a failed activation; ambiguous admission becomes LOST."""
+    """Release a failed activation; ambiguous admission becomes LOST unless it can go on."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -945,6 +945,7 @@ async def worker_abandon_thread_sandbox(
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         lost=body.lost,
+        interrupted=body.interrupted,
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
         checkpoint_valid=body.checkpoint_valid,

@@ -33,9 +33,6 @@ class MemberLaunch:
     #: Whether a native fork moves the live process itself onto the child, so the source is
     #: closed before the files the fork wrote are shared.
     fork_moves_process: ClassVar[bool] = False
-    #: Whether the live session refuses a native fork when its history does not hold as many
-    #: prompts as the chat's turns have numbers.
-    fork_checks_count: ClassVar[bool] = False
     #: Whether the launch gives the CLI the hooks that mark each tool call's boundaries, so a
     #: turn outside Kata reads the marks back from the sandbox's file.
     marks_tool_calls: ClassVar[bool] = False
@@ -165,19 +162,18 @@ class MemberLaunch:
     ) -> str:
         """Ask the CLI for the fork's child session; return its id. By default, the live session.
 
-        ``latest_native_turn_no`` is the source's highest number, or None from an older control
-        plane.
+        ``latest_native_turn_no`` is how many prompts the source's history has to hold, or None
+        if the control plane does not ask for the count.
         """
         fork = getattr(source.session, "fork_native", None)
         if fork is None:
             raise DriverError(f"runtime {source.launch.runtime_id!r} has no live native fork")
-        count = {"latest_native_turn_no": latest_native_turn_no} if self.fork_checks_count else {}
         return str(
             fork(
                 source_session_id=source_id,
                 operation_id=operation_id,
                 source_native_turn_no=source_native_turn_no,
-                **count,
+                latest_native_turn_no=latest_native_turn_no,
             )
             or ""
         )

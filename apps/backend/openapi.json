@@ -2204,6 +2204,7 @@
               "sandbox_not_restored",
               "finalization_expired",
               "server_lost",
+              "interrupted",
               "unrecognized",
               "not_recorded"
             ],
@@ -36044,6 +36045,12 @@
             "title": "Idle Timeout Seconds",
             "type": "number"
           },
+          "interrupted": {
+            "default": false,
+            "description": "With lost: the agent can go on from its saved session, so the chat is lost only if no earlier turn settled.",
+            "title": "Interrupted",
+            "type": "boolean"
+          },
           "lost": {
             "title": "Lost",
             "type": "boolean"
@@ -61506,7 +61513,7 @@
     },
     "/v1/agent/worker/jobs/{job_id}/sandbox/abandon": {
       "post": {
-        "description": "Release a failed activation; ambiguous admission becomes LOST.",
+        "description": "Release a failed activation; ambiguous admission becomes LOST unless it can go on.",
         "operationId": "worker_abandon_thread_sandbox_v1_agent_worker_jobs__job_id__sandbox_abandon_post",
         "parameters": [
           {

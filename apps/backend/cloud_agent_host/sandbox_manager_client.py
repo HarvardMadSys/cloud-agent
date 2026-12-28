@@ -785,12 +785,18 @@ class SandboxManagerClient:
             timeout=10.0,
         )
 
-    def abandon_shared(self, thread_id: str, *, token: str, lost: bool) -> dict[str, Any]:
+    def abandon_shared(
+        self, thread_id: str, *, token: str, lost: bool, interrupted_job_id: str | None = None
+    ) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
         return self._shared_request(
             thread_id,
             "abandon",
-            _body(SharedAbandonRequest.model_construct(token=token, lost=lost)),
+            _body(
+                SharedAbandonRequest.model_construct(
+                    token=token, lost=lost, interrupted_job_id=interrupted_job_id
+                )
+            ),
         )
 
     def stop_shared_idle(

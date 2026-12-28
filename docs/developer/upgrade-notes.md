@@ -55,6 +55,15 @@ Validating the new `CHECK` reads the table once while holding its lock, which
 the revision waits at most five seconds for. The downgrade accepts `migration`
 again.
 
+### Interrupted runs: the control plane first, then the hosts
+
+A chat now goes on after an [interrupted run](operations.md#interrupted-runs).
+Update the control plane first, then the hosts. An updated host under the older
+control plane ends such a chat as LOST, as before, but that control plane also
+has it compare prompts at every Fork, and it refuses Forks of ordinary chats
+whose history it cannot tell apart. An older host under the updated control
+plane goes on as before.
+
 ### Hosts no longer hold an S3 credential
 
 The control plane now signs each archive request a host makes

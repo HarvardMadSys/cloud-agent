@@ -3382,13 +3382,33 @@ follow-up gets `sandbox_context_lost`. The reaper waits at most 5 seconds per
 member for the host's sandbox manager, so an unresponsive host does not hold up
 other hosts.
 
+#### Interrupted runs
+
+A run can break off while its runner still holds the lease: the CLI or the
+container was killed, the sandbox manager restarted, or a Stop or the time limit
+found a CLI that no longer answered. The turn then fails, or ends as stopped, and
+its prompt is never sent again. The chat keeps its session, and its next message
+starts a new CLI on it, if an earlier turn has settled, the container is the same
+and the agent is Claude Code, Codex, OpenCode, Kilo or Pi. Otherwise the context
+is LOST, and so it is when the three runs before were interrupted too, or when
+the agent answers that it no longer has the session.
+
+The turn's detail contains `This run was interrupted.`, whatever ends the turn
+after the report. An agent can go on in the sandbox when its sandbox manager
+dies, and call the model again, until the manager is back: as it starts, it stops
+every sandbox that still runs, and so ends the processes of all its chats. After
+any other interruption, what the run started can go on until the next message,
+which ends it first. The agent may lack that run's message or last steps. Waiting
+messages are held, and a goal is paused. A later Fork of the chat is refused at a
+message that the agent's own history does not tell apart.
+
 #### Safety watchdogs
 
 These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 7200 s | One agent turn, which is interrupted and fails. The chat goes on with the next message if the CLI ended the turn itself; otherwise its context is LOST |
+| `AGENT_TIMEOUT_S` | 7200 s | One agent turn, which is interrupted and fails. The chat goes on with the next message if the CLI ended the turn itself; otherwise it is an [interrupted run](#interrupted-runs) |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |
@@ -4548,7 +4568,7 @@ accepted risks.
   closes nothing. A turn that is running on such a process is stopped first, as by
   its owner's Stop, and says why. Its process closes when the turn has ended, so
   the chat takes the next message. A turn that has not ended after 30 seconds loses
-  its process, and its chat is lost. The same holds when an account's Agent access
+  its process, as an [interrupted run](#interrupted-runs) does. The same holds when an account's Agent access
   ends, and for a chat deleted during a turn.
 - **Deleted connections.** Deleting a connection erases its key from the
   database, but does not revoke it at the provider.

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
-from cloud_agent_host.driver_errors import UnreadableLine
+from cloud_agent_host.driver_errors import UnreadableLine, session_gone
 from cloud_agent_host.drivers import (
     CommandsLeft,
     DriverError,
@@ -220,6 +220,15 @@ def _login_refused(record: dict[str, Any]) -> Literal["over", "refused"] | None:
     return "refused" if status == 401 else None
 
 
+def _conversation_gone(record: dict[str, Any]) -> bool:
+    """Whether a result says that the CLI found no file of the session it was to resume."""
+    errors = record.get("errors")
+    return record.get("type") == "result" and any(
+        str(error).startswith("No conversation found with session ID")
+        for error in (errors if isinstance(errors, list) else [])
+    )
+
+
 class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     """One turn on a resident process: borrows the shared stdout, ends as ``claude -p`` would."""
 
@@ -277,13 +286,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         # The wire record, since the runtime deduplicates what it reports.
         record = self._background.read(line)[0]
         if record is not None and not record.get("parent_tool_use_id"):
-            session_id = record.get("session_id")
-            observed = session_id.strip() if isinstance(session_id, str) else ""
-            expected = self._runtime.session_id or self._session._resume_session_id
-            if observed and expected and observed != expected:
-                # Before the normalizer overwrites its saved id or exposes another session's
-                # answer.
-                raise DriverError("Claude reported a different native session")
+            self._require_session(record)
         if record is not None:
             if record.get("type") == "user" and record.get("isReplay"):
                 # The CLI echoing a user message it just read.
@@ -318,6 +321,20 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             if record.get("type") == "result":
                 event = self._result_event(event)
         return event
+
+    def _require_session(self, record: dict[str, Any]) -> None:
+        """Refuse an answer from another session than the chat's, or that its file is gone.
+
+        It comes before the normalizer overwrites its saved id or exposes the answer.
+        """
+        resumed = self._session._resume_session_id
+        session_id = record.get("session_id")
+        observed = session_id.strip() if isinstance(session_id, str) else ""
+        expected = self._runtime.session_id or resumed
+        if (observed and expected and observed != expected) or (
+            resumed and _conversation_gone(record)
+        ):
+            raise session_gone(self._runtime.name)
 
     def _result_event(self, event: HarnessEvent) -> HarnessEvent:
         """``event`` of a result, with what this turn knows about it."""

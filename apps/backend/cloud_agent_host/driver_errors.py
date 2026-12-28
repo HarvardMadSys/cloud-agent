@@ -25,6 +25,23 @@ class NativeSessionGone(DriverError):
     """
 
 
+_AGENTS = {
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "kilo": "Kilo",
+    "opencode": "OpenCode",
+    "pi": "Pi",
+}
+
+
+def session_gone(agent: str) -> NativeSessionGone:
+    """The refusal of an agent that has lost the chat's session, or answers from another."""
+    return NativeSessionGone(
+        f"{_AGENTS.get(agent, agent)} no longer has this chat's session, so this chat cannot go "
+        "on. Start a new task."
+    )
+
+
 class ForkPointTooFar(DriverError):
     """The agent's history is too long to find the turn a Fork starts from in time.
 
@@ -60,3 +77,17 @@ class StaleActivationWrite(DriverError):
 
 class QuestionWriteRefused(DriverError):
     """A queued native answer lost its exact question authority before admission."""
+
+
+def place_in_history(native_turn_no: int, *, prompts: int, numbered: int) -> int:
+    """Where turn ``native_turn_no`` is in a history of ``prompts`` prompts.
+
+    ``numbered`` is the chat's highest number. A history with another count lacks a prompt that
+    has a number, or holds one that has none. Nothing tells where, so only the turn that ends it
+    can be found: any other raises :class:`ForkPointUnknown`.
+    """
+    if prompts == numbered:
+        return native_turn_no
+    if native_turn_no == numbered > prompts > 0:
+        return prompts
+    raise ForkPointUnknown

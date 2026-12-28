@@ -26,3 +26,18 @@ describe('a turn that reached its time limit', () => {
     );
   });
 });
+
+describe('a run that was cut short in a chat that goes on', () => {
+  const told =
+    "This run was interrupted. The agent may have worked on for a while, and commands it started may go on until your next message. Your message or the run's last steps may be missing from its memory. Check the files, then send a message to go on.";
+  const shown =
+    'This run was interrupted. The agent may have worked on for a while, and commands it started may go on until your next message. It may not remember your message or its last steps. Check the files, then send a message to go on.';
+
+  it.each([
+    [told, shown],
+    [`Your model was removed. ${told}`, `Your model was removed. ${shown}`],
+    [`${told} (agent reported an error: overloaded (529))`, `${shown} Reason: overloaded (529)`],
+  ])('says what may be missing and how to go on: %s', (detail, expected) => {
+    expect(ownerFailureMessage(detail)).toBe(expected);
+  });
+});

@@ -9,6 +9,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import OutputPump, pump_process
+from cloud_agent_host.driver_errors import place_in_history, session_gone
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -23,6 +24,7 @@ from cloud_agent_host.runtimes.pi.fork_point import (
     TURNS_COMMAND,
     end_of_turn,
     has_numbers,
+    highest_turn,
     read_entries,
 )
 from cloud_agent_host.runtimes.pi.turn import PiTurn
@@ -77,14 +79,21 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         assert self._process is not None and self._lines is not None
         self._stdout = pump_process(self._process, self._lines, name="pi-resident-output")
         self._lines = self._pumped_lines(self._stdout)
-        response, state = self._command("state", {"type": "get_state"})
+        try:
+            response, state = self._command("state", {"type": "get_state"})
+        except DriverError as exc:
+            # pi says so on stderr, and exits (0.73.1).
+            missing = f"No session found matching '{self._resume_session_id}'"
+            if self._resume_session_id and missing in str(exc):
+                raise session_gone(self.runtime.name) from exc
+            raise
         if response.get("success") is not True:
             raise DriverError(f"pi get_state failed: {response.get('error')}")
         session_id = state.get("sessionId")
         if not session_id:
             raise DriverError("pi get_state returned no session id")
         if self._resume_session_id and session_id != self._resume_session_id:
-            raise DriverError("pi resumed a different native session")
+            raise session_gone(self.runtime.name)
         if self._context.base_env.get(PLUGIN_PATHS_ENV):
             self._look_for_numbers()
         self.runtime.session_id = str(session_id)
@@ -352,17 +361,21 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         source_session_id: str,
         operation_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None = None,
     ) -> str:
-        """Fork Pi before the next prompt, or clone at the current leaf."""
+        """Fork Pi before the next prompt, or clone at the current leaf.
+
+        Refused if the session does not hold ``latest_native_turn_no`` prompts.
+        """
         if source_session_id != self.runtime.session_id:
             raise DriverError("pi fork source no longer matches the live session")
         if source_native_turn_no < 1:
             raise DriverError("pi fork turn must be positive")
 
         if self._plugins:
-            self._fork_at_number(operation_id, source_native_turn_no)
+            self._fork_at_number(operation_id, source_native_turn_no, latest_native_turn_no)
         else:
-            self._fork_at_message(operation_id, source_native_turn_no)
+            self._fork_at_message(operation_id, source_native_turn_no, latest_native_turn_no)
 
         _state, data = self._command(f"fork-state-{operation_id}", {"type": "get_state"})
         child_id = data.get("sessionId")
@@ -371,10 +384,12 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         self.runtime.session_id = child_id
         return child_id
 
-    def _fork_at_message(self, operation_id: str, turn_no: int) -> None:
+    def _fork_at_message(self, operation_id: str, turn_no: int, numbered: int | None) -> None:
         """Move pi to a copy up to turn ``turn_no``: without plugins, each has one user message."""
         listed, data = self._command(f"fork-list-{operation_id}", {"type": "get_fork_messages"})
         messages = data.get("messages")
+        if numbered is not None and isinstance(messages, list):
+            turn_no = place_in_history(turn_no, prompts=len(messages), numbered=numbered)
         if not isinstance(messages, list) or turn_no > len(messages):
             detail = listed.get("error") if listed.get("success") is not True else None
             raise DriverError(
@@ -398,7 +413,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if forked.get("command") != command["type"] or data.get("cancelled") is not False:
             raise DriverError(f"pi native fork failed: {forked.get('error') or data}")
 
-    def _fork_at_number(self, operation_id: str, turn_no: int) -> None:
+    def _fork_at_number(self, operation_id: str, turn_no: int, numbered: int | None) -> None:
         """Move pi to a copy that ends where turn ``turn_no`` did, by the turns' own numbers.
 
         A chat from before turns were numbered is forked by its messages if no plugin has a
@@ -411,11 +426,15 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if session is not None and session.get("id") == self.runtime.session_id:
             lost = _LOST_NUMBERS.get(self.runtime.session_id)
             if has_numbers(session):
+                if numbered is not None:
+                    turn_no = place_in_history(
+                        turn_no, prompts=highest_turn(session), numbered=numbered
+                    )
                 entry_id = None if lost else end_of_turn(session, turn_no)
             elif lost != _LOST_NEW and self._extension_commands(
                 f"fork-commands-{operation_id}"
             ) == [(TURNS_COMMAND, adapter.PI_MCP_BRIDGE)]:
-                self._fork_at_message(operation_id, turn_no)
+                self._fork_at_message(operation_id, turn_no, numbered)
                 return
         if entry_id is None:
             raise DriverError(

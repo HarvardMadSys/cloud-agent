@@ -65,6 +65,8 @@ from cloud_agent_host.turn.group_reservation import (
     reserve_group,
     shared_group_manifest,
 )
+from cloud_agent_host.turn.interrupted_turn import can_go_on, tell_control_plane
+from cloud_agent_host.turn.native_session import AnotherSession, verified_native_session_id
 from cloud_agent_host.turn.restore_point import RestorePointRequest
 from cloud_agent_host.turn.run_failure import (
     AGENT_NOT_STARTED,
@@ -172,29 +174,6 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
         "that version again from the admin Settings page so this host downloads it, "
         "or choose another version there."
     )
-
-
-def _verified_native_session_id(
-    *,
-    previous_session_id: str | None,
-    observed_session_id: str | None,
-    has_context: bool,
-) -> str:
-    """Return the CLI's session locator only when native continuity was proved.
-
-    Some CLIs recover from an invalid ``resume`` by creating a fresh session,
-    which would silently lose the chat's context.
-    """
-    observed = str(observed_session_id or "").strip()
-    if not observed:
-        raise SandboxError("Agent CLI completed without a native session locator")
-    previous = str(previous_session_id or "").strip()
-    if has_context and observed != previous:
-        raise SandboxError(
-            "Agent CLI resumed a different native session "
-            f"(expected {previous!r}, observed {observed!r})"
-        )
-    return observed
 
 
 def _classify_startup_path(container_action: str, resident_action: str) -> str:
@@ -1160,6 +1139,7 @@ class _SharedLiveAttempt:
         """End a turn the sandbox manager did not settle; ``None`` for one it did."""
         if outcome.settled_stop or outcome.settled_timeout:
             return None
+        self.context_invalid = outcome.session_gone
         if outcome.exit_code == 130:
             self.failure_detail = "cancelled by owner after shared-session admission"
             self._abandon_before_finish(lost=True, detail=self.failure_detail)
@@ -1186,22 +1166,27 @@ class _SharedLiveAttempt:
         self.stage = _stage(self.measurement, "settlement")
         self._give_kept_login(supervisor, token)
         give_native_memories(job, supervisor, self.control, token)
-        local_settle = _retry_lifecycle_receipt(
-            "supervisor_settlement_retry",
-            job.job_id,
-            lambda: supervisor.settle_shared(
-                job.thread_id,
-                token=token,
-                job_id=job.job_id,
-                context_status=self.context_status,
-            ),
-            heart=self.heart,
-        )
-        settled_session_id = _verified_native_session_id(
-            previous_session_id=self.native_session_id,
-            observed_session_id=local_settle.get("native_session_id"),
-            has_context=self.has_context,
-        )
+        try:
+            local_settle = _retry_lifecycle_receipt(
+                "supervisor_settlement_retry",
+                job.job_id,
+                lambda: supervisor.settle_shared(
+                    job.thread_id,
+                    token=token,
+                    job_id=job.job_id,
+                    context_status=self.context_status,
+                ),
+                heart=self.heart,
+            )
+            settled_session_id = verified_native_session_id(
+                previous_session_id=self.native_session_id,
+                observed_session_id=local_settle.get("native_session_id"),
+                has_context=self.has_context,
+            )
+        except (AnotherSession, SandboxManagerError) as exc:
+            # The agent answered from another session, so this chat's own is not to be trusted.
+            self.context_invalid = isinstance(exc, AnotherSession) or exc.status_code == 410
+            raise
         self.locally_settled = True
         _retry_control_receipt(
             "control_settlement_retry",
@@ -1256,7 +1241,7 @@ class _SharedLiveAttempt:
     def _fail(self, detail: str, *, lost: bool, code: int = 1) -> int:
         self.failure_detail = detail
         self._abandon_before_finish(lost=lost, detail=detail)
-        self._finish_decided("failed", detail, self.base_sha)
+        self._finish_decided("failed", self.failure_detail, self.base_sha)
         return code
 
     def _end_failed(self, exc: Exception) -> int:
@@ -1386,6 +1371,7 @@ class _SharedLiveAttempt:
         """Release the activation; the group as the control plane left it, ``{}`` if unknown."""
         if self.abandoned or self.settled:
             return {}
+        goes_on = lost and can_go_on(self)
         if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
             prepared_workspace.leave_from(self)  # still under the lease
         if (
@@ -1402,7 +1388,10 @@ class _SharedLiveAttempt:
                     )
             try:
                 self.supervisor.abandon_shared(
-                    self.job.thread_id, token=self.lease_token, lost=lost
+                    self.job.thread_id,
+                    token=self.lease_token,
+                    lost=lost and not goes_on,
+                    **({"interrupted_job_id": self.job.job_id} if goes_on else {}),
                 )
             except Exception as exc:
                 _log_control_failure("supervisor_abandon", self.job.job_id, exc)
@@ -1410,28 +1399,7 @@ class _SharedLiveAttempt:
             self._make_room()
         self.abandoned = True
 
-        def abandon() -> dict[str, Any]:
-            return self.control.abandon_chat_sandbox(
-                sandbox_generation=self.spec.generation,
-                activation_generation=self.activation_generation,
-                lost=lost,
-                detail=detail,
-                idle_timeout_seconds=self.idle_timeout_s,
-                checkpoint_valid=self.checkpoint_valid,
-            )
-
-        try:
-            if self.turn_admitted:
-                group = abandon()
-            else:
-                # The chat goes on only if this, or the end of the turn, lands under the lease.
-                group = _retry_control_receipt(
-                    "sandbox_abandon_retry", self.job.job_id, abandon, heart=self.heart
-                )
-        except Exception as exc:
-            _log_control_failure("sandbox_abandon", self.job.job_id, exc)
-            return {}
-        return group if isinstance(group, dict) else {}
+        return tell_control_plane(self, lost=lost, goes_on=goes_on, detail=detail)
 
     def _report_failure(self) -> None:
         """End the turn as failed, or as cancelled once its owner asked it to stop."""

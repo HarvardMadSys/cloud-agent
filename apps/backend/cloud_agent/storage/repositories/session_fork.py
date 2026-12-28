@@ -41,6 +41,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.goals import new_goal_id
+from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 
 if TYPE_CHECKING:
@@ -1344,6 +1345,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # From the native settlement, not the job's final state: a lease may expire between the
             # two, and later turns must still resolve to the provider's ordinal.
             result["source_native_turn_no"] = int(source["native_turn_no"] or 0)
+            # Whether a run was cut short, whose prompt the history may lack.
+            result["interrupted_run"] = await conn.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM agent_jobs "
+                "WHERE thread_id = $1 AND POSITION($2 IN detail) > 0)",
+                operation["source_thread_id"],
+                RUN_INTERRUPTED,
+            )
             # The CLI's history has to hold as many prompts, or the number finds another turn.
             result["latest_native_turn_no"] = await conn.fetchval(
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
