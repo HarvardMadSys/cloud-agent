@@ -747,7 +747,8 @@ only then has those servers delete it. One that does not confirm it refuses the
 erasure with `host_cleanup_pending`, which names it: erase again once it is online,
 or remove it from the pool if it will not return. A container still running is not
 deleted: the refusal names it, to be stopped on its server first. A server that
-confirmed holding nothing is not asked again while the account stays closed.
+confirmed holding nothing is asked again only if the sandbox was on it again since,
+as after the account was reopened.
 
 A server removed from the pool is never asked again, so erasure does not wait for
 it. The files it still holds cannot be deleted from here. The panel, before and

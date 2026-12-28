@@ -46,14 +46,37 @@ _MACHINE_GONE = """EXISTS (
     WHERE gone.host = held.host AND gone_machine.observed_state IN ('terminated', 'absent')
 )"""
 
-#: A host confirmed holding no container of the sandbox: it counts until the account is reopened.
+#: A host confirmed holding no container of the sandbox.
 _NO_COPY = "erasure_copy_absent"
+
+#: Host ``held.host`` deleted its container of sandbox ``g``, or confirmed holding none, and the
+#: sandbox was not there again since. Only a turn places a sandbox on a host, so one that ended
+#: before the answer placed it there before the answer. A checkpoint taken there says the same, and
+#: keeps the host's name when the turns lose it.
+_CLEARED = f"""EXISTS (
+    SELECT 1 FROM (
+        SELECT r.removed_at AS at FROM agent_superseded_container_removals r
+        WHERE r.sandbox_id = g.id AND r.host = held.host AND r.removed_at IS NOT NULL
+        UNION ALL
+        SELECT e.created_at FROM agent_sandbox_events e
+        WHERE e.sandbox_id = g.id AND e.event_type = '{_NO_COPY}'
+          AND e.details->>'host' = held.host
+    ) AS answer
+    WHERE NOT EXISTS (
+        SELECT 1 FROM agent_thread_sandbox_memberships m
+        JOIN agent_attempts a ON a.thread_id = m.thread_id
+        WHERE m.sandbox_id = g.id AND a.host_id = held.host
+          AND (a.finished_at IS NULL OR a.finished_at >= answer.at)
+    ) AND NOT EXISTS (
+        SELECT 1 FROM agent_sandbox_checkpoints c
+        WHERE c.sandbox_id = g.id AND c.host = held.host AND c.recorded_at >= answer.at
+    )
+)"""
 
 #: Each host that may hold a container of the account's sandboxes, once per sandbox. A sandbox was
 #: on a host that recorded a checkpoint of it, that ran a turn of one of its conversations, or that
 #: was asked to remove its container. Left out are the host that deleted the sandbox or proved
-#: having none, one that confirmed such a removal, one that confirmed holding nothing since the
-#: account was closed, and machines that are gone.
+#: having none, one that confirmed holding nothing any more, and machines that are gone.
 _HOLDERS_SQL = f"""
 SELECT held.host, g.id, g.container_name, g.generation,
        held.host = g.host AND g.deletion_state <> {DeletionState.DELETED.sql} AS undeleted,
@@ -74,15 +97,7 @@ WHERE g.user_id = $1
                            WHERE e.sandbox_id = g.id AND e.event_type = 'deletion_completed'
                              AND e.details->>'container_absent' = 'true')))
   AND (held.host = g.host AND g.deletion_state <> {DeletionState.DELETED.sql}
-       OR NOT ({_MACHINE_GONE}
-               OR EXISTS (SELECT 1 FROM agent_superseded_container_removals r
-                          WHERE r.sandbox_id = g.id AND r.host = held.host
-                            AND r.removed_at IS NOT NULL)
-               OR EXISTS (SELECT 1 FROM agent_sandbox_events e
-                          JOIN agent_local_accounts closed ON closed.id = g.user_id
-                          WHERE e.sandbox_id = g.id AND e.event_type = '{_NO_COPY}'
-                            AND e.details->>'host' = held.host
-                            AND closed.status = 'deleted' AND e.created_at > closed.deleted_at)))
+       OR NOT ({_MACHINE_GONE} OR {_CLEARED}))
 ORDER BY held.host, g.id
 """
 _LEFT_RUNS_SQL = f"""

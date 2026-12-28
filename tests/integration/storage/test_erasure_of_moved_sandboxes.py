@@ -236,28 +236,66 @@ async def test_a_server_with_a_running_and_an_undeleted_copy_is_told_as_both(
     assert "running-4 on runner-a and 2 more. Stop them" in str(refused.value)
 
 
-async def test_a_server_is_asked_again_once_the_account_was_reopened(job_pool, job_store, servers):
-    """While it was open, its sandbox may have moved back to a server that had held nothing."""
+async def _turn_on(pool, host: str) -> None:
+    """A turn after this moment, which places the sandbox on ``host``, leaves a copy there."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET host_id = $1, started_at = NOW(), finished_at = NOW() "
+            "WHERE id = (SELECT max(id) FROM agent_attempts)",
+            host,
+        )
+
+
+@pytest.mark.parametrize("back", ["turn", "checkpoint"])
+@pytest.mark.parametrize("answer", ["removed", "nothing-held"])
+async def test_an_answer_counts_until_the_sandbox_was_on_the_server_again(
+    job_pool, job_store, servers, answer, back
+):
+    """An erasure was refused after B had answered, and the account was reopened."""
     await _moved_from_a_to_b_to_c(job_pool, job_store, servers)
     await _close(job_store)
     await _remove(job_pool, "runner-c")
     servers.silent = {"runner-a"}
+    copies = _own(servers, "runner-b")
+    if answer == "nothing-held":
+        servers.held["runner-b"] = []
     with pytest.raises(AccountTransitionRefused):
         await _erase(job_store)
     async with job_pool.acquire() as conn:
-        before = await conn.fetchval("SELECT deleted_at FROM agent_local_accounts")
-        # B never had to delete anything: only its answer is on record.
-        await conn.execute("DELETE FROM agent_superseded_container_removals")
+        closed_at = await conn.fetchval("SELECT deleted_at FROM agent_local_accounts")
+        removed = await conn.fetchval("SELECT count(*) FROM agent_superseded_container_removals")
+    assert removed == (answer == "removed")
+
+    async def asked() -> list[str]:
+        impact = await job_store.admin_account_impact.account_impact(OWNER)
+        return impact["hosts_to_clear"]
 
     await act(job_store, OWNER, "resume")
+    # It stayed where it was.
+    assert await asked() == ["runner-a"]
+
+    if back == "turn":
+        await _turn_on(job_pool, "runner-b")
+    else:
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO agent_sandbox_checkpoints SELECT (jsonb_populate_record(c, "
+                "jsonb_build_object('id', repeat('d', 32), 'generation', 4, 'recorded_at', NOW(), "
+                "'object_key', c.object_key || '-d'))).* FROM agent_sandbox_checkpoints c "
+                "WHERE c.host = 'runner-b'"
+            )
     await _close(job_store)
-    impact = await job_store.admin_account_impact.account_impact(OWNER)
-    assert impact["hosts_to_clear"] == ["runner-a", "runner-b"]
-    # An answer from before the reopening that is written down late does not count either.
+    assert await asked() == ["runner-a", "runner-b"]
+    # An answer from before the reopening that is written down late does not count.
     await job_store.local_accounts.record_no_copies(
-        account_id=OWNER, closed_at=before, host="runner-b", sandboxes=[SANDBOX]
+        account_id=OWNER, closed_at=closed_at, host="runner-b", sandboxes=[SANDBOX]
     )
-    assert await job_store.admin_account_impact.account_impact(OWNER) == impact
+    assert await asked() == ["runner-a", "runner-b"]
+
+    servers.silent = set()
+    servers.held["runner-b"] = [{**copies[0], "container_id": "newer", "generation": 4}]
+    assert (await _erase(job_store)).account.erased_at is not None
+    assert not _own(servers, "runner-b")
 
 
 async def test_an_erasure_the_rows_refuse_deletes_no_copy(job_pool, job_store, servers):

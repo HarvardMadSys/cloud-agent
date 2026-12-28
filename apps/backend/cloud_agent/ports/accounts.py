@@ -814,8 +814,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     ) -> None:
         """Note that ``host`` confirmed holding no container of the account's ``sandboxes``.
 
-        Erasure does not ask it about them again. Counts only while the account stays closed since
-        ``closed_at``: a sandbox of a reopened account may move to the host again.
+        Erasure does not ask it about them again until they were on it again. Does nothing once the
+        account was reopened after ``closed_at``: a sandbox may have moved there after the answer.
         """
         ...
 

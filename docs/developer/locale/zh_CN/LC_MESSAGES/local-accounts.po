@@ -2125,9 +2125,9 @@ msgstr ""
 
 #: ../developer/local-accounts.md
 msgid ""
-"A sandbox that moved to another server may have left its container on each server it was on. Erasure first checks that every row of the account can be erased, and only then has those servers delete it. One that does not confirm it refuses the erasure with `host_cleanup_pending`, which names it: erase again once it is online, or remove it from the pool if it will not return. A container still running is not deleted: the refusal names it, to be stopped on its server first. A server that confirmed holding nothing is not asked again while the account stays closed."
+"A sandbox that moved to another server may have left its container on each server it was on. Erasure first checks that every row of the account can be erased, and only then has those servers delete it. One that does not confirm it refuses the erasure with `host_cleanup_pending`, which names it: erase again once it is online, or remove it from the pool if it will not return. A container still running is not deleted: the refusal names it, to be stopped on its server first. A server that confirmed holding nothing is asked again only if the sandbox was on it again since, as after the account was reopened."
 msgstr ""
-"移动到其他服务器的沙箱，可能在它待过的每台服务器上都留下了容器。擦除会先检查账号的每一行数据都可以擦除，然后才让这些服务器删除它。未确认删除的服务器会使擦除以 `host_cleanup_pending` 被拒绝，并列出该服务器：请在它上线后再次擦除；如果它不会再回来，请将它从资源池移除。仍在运行的容器不会被删除：拒绝信息会列出它，请先在其服务器上停止它。已确认没有任何副本的服务器，在账号保持关闭期间不会再被询问。"
+"移动到其他服务器的沙箱，可能在它待过的每台服务器上都留下了容器。擦除会先检查账号的每一行数据都可以擦除，然后才让这些服务器删除它。未确认删除的服务器会使擦除以 `host_cleanup_pending` 被拒绝，并列出该服务器：请在它上线后再次擦除；如果它不会再回来，请将它从资源池移除。仍在运行的容器不会被删除：拒绝信息会列出它，请先在其服务器上停止它。已确认没有任何副本的服务器，只有在沙箱此后又到过该服务器时（例如账号重新开放之后）才会再被询问。"
 
 #: ../developer/local-accounts.md
 msgid ""
