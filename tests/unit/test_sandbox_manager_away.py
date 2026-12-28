@@ -182,12 +182,15 @@ def test_an_admission_without_an_answer_is_left_to_the_control_plane(monkeypatch
     assert set(reasons) == ({CONTROL_PLANE_UNAVAILABLE} if answer == "lost" else set())
 
 
-def test_a_message_goes_back_when_its_restore_point_finds_a_restarted_sandbox_manager(monkeypatch):
+@pytest.mark.parametrize(
+    "error", [_FORGOTTEN, _REFUSED, SandboxManagerError(503, MANAGER_NOT_READY)]
+)
+def test_a_message_goes_back_when_its_restore_point_finds_no_sandbox_manager(monkeypatch, error):
     """Admitted, it would fail at its prompt, and a new chat would lose its context for nothing."""
     monkeypatch.setenv("AGENT_RESTORE_POINTS_PER_SANDBOX", "20")
 
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
-        supervisor.restore_point.side_effect = _FORGOTTEN
+        supervisor.restore_point.side_effect = error
 
     result, control, _supervisor, finish = _run_shared_boundary_case(
         monkeypatch, 0, None, "claude-code", configure=configure
