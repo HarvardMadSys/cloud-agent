@@ -143,8 +143,9 @@ class WorkspaceHistory:
                 "capture",
                 seconds=CAPTURE_S if history.begun else FIRST_CAPTURE_S,
                 expected_container_id=container_id,
-                most_bytes=_most_bytes(group.spec.disk_limit_mib),
+                most_bytes=most_bytes(group.spec.disk_limit_mib),
                 most_points=most_points,
+                copied_at=history.copied_at,
             )
         except HistoryError as exc:
             reason = exc.code
@@ -289,6 +290,7 @@ class WorkspaceHistory:
                     expected_container_id=container_id,
                     point=point,
                     id=request_id,
+                    copied_at=group.history.copied_at,
                 )
             except SandboxError as exc:
                 raise HistoryError("not_started", "the restore could not be run") from exc
@@ -310,11 +312,13 @@ def held_still(
     thread_id: str,
     *,
     start_seq: int | None,
+    own_token: str | None = None,
 ) -> Iterator[tuple[_Group, str]]:
     """The member's group and its container, running, with nothing in it changing the workspace.
 
     Refused while a member runs a turn. Terminals and services stop meanwhile and go on afterwards.
     Raises ``not_started`` when they could not be stopped, before the caller did anything.
+    ``own_token`` is a request of the caller's own that uses the workspace.
     """
     with state.lock:
         group, _member = state.member(thread_id)
@@ -337,7 +341,11 @@ def held_still(
         slots = [member.resident_slot_id for member in group.members.values()]
         try:
             state.wait_while_locked(
-                lambda: "the workspace is still in use" if group.operation_tokens else None,
+                lambda: (
+                    "the workspace is still in use"
+                    if group.operation_tokens.keys() - {own_token}
+                    else None
+                ),
                 deadline=time.monotonic() + DRAIN_S,
             )
         except BaseException:
@@ -398,7 +406,7 @@ def _runs_beside(group: _Group, member: _Member | None) -> bool:
     )
 
 
-def _most_bytes(disk_limit_mib: int) -> int:
+def most_bytes(disk_limit_mib: int) -> int:
     """The room a history may take; a sandbox without a limit of its own has none to share."""
     if disk_limit_mib <= 0:
         return MOST_BYTES

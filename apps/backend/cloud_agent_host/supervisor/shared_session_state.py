@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.resident_transport import ResidentTransport
     from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
     from cloud_agent_host.supervisor.unresumed_writers import UnresumedWriters
+    from cloud_agent_host.supervisor.workspace_copy import CopyReceipt
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus, ResidentState
 
 
@@ -235,6 +236,8 @@ class _Group:
     unresumed_writers: UnresumedWriters | None = None
     fork_mutex: threading.Lock = field(default_factory=threading.Lock, repr=False)
     history: GroupHistory = field(default_factory=GroupHistory)
+    #: For a sandbox this host made for a fork, what it answered once that was complete.
+    copy: CopyReceipt | None = None
 
     @property
     def lifecycle(self) -> GroupLifecycle:

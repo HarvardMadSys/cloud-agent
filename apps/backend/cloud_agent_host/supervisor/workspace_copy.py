@@ -1,0 +1,341 @@
+"""Give a forked chat a sandbox of its own: a new container with a copy of the files.
+
+The original is held still while its files are read, so the copy is of one moment. The new container
+is made from the plain sandbox image. Agents have no root, so everything they can have changed and
+that a chat needs lies in :data:`SHARED_FOLDERS` and in the chat's own home.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Literal
+
+from cloud_agent_host.archive.sandbox_archives import free_scratch_bytes
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_STATE_DIR,
+    CHAT_UPLOADS_DIR,
+    CHAT_WORKDIR,
+    MEMBER_UID_BASE,
+)
+from cloud_agent_host.container.sandbox import SANDBOX_HOME, SandboxError
+from cloud_agent_host.member_setup.history_program import run_history
+from cloud_agent_host.member_setup.member_homes import member_home
+from cloud_agent_host.member_setup.tree_copy import copy_tree
+from cloud_agent_host.supervisor.workspace_history import RESTORE_S, held_still, most_bytes
+from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.git.branches import branch_name_for
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+    from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
+    from cloud_agent_host.supervisor.group_registration import GroupRegistration
+    from cloud_agent_host.supervisor.shared_session_state import (
+        SharedMemberManifest,
+        SharedSessionState,
+        _Group,
+    )
+
+logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+#: What every chat of a sandbox uses. The host's own state in :data:`SANDBOX_HOME` includes the
+#: workspace history. Logins are on tmpfs, so no copy holds one.
+SHARED_FOLDERS = (CHAT_WORKDIR, CHAT_STATE_DIR, SANDBOX_HOME, CHAT_UPLOADS_DIR)
+#: Seconds for saving the files and for copying them, during which the original waits.
+CAPTURE_S = 10.0
+COPY_S = 90.0
+_DOCKER_S = 60.0
+
+# Moves each checked out repository from the original chat's branch to the new one's, and changes no
+# file. Run as the new chat's own user, since the repository's configuration is the agents'.
+_BRANCH = """
+for directory in /workspace /workspace/*; do
+  [ -e "$directory/.git" ] || continue
+  cd "$directory" || exit 1
+  [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$1" ] || continue
+  if git rev-parse -q --verify HEAD >/dev/null; then
+    git update-ref "refs/heads/$2" HEAD || exit 1
+  fi
+  git symbolic-ref HEAD "refs/heads/$2" || exit 1
+done
+"""
+_GIT_ENV = {
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "safe.directory",
+    "GIT_CONFIG_VALUE_0": "*",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}
+
+
+@dataclass(frozen=True)
+class CopyRequest:
+    """The sandbox a forked chat gets."""
+
+    sandbox_id: str
+    #: The start fence its row in the control plane begins with.
+    start_seq: int
+    #: The restore point its files go to; as they are now without one.
+    point: str | None = None
+    #: How many points a sandbox keeps; 0 when an admin turned them off.
+    most_points: int = 0
+
+
+@dataclass(frozen=True)
+class CopyReceipt:
+    """The sandbox that was made."""
+
+    sandbox_id: str
+    container_id: str
+    container_name: str
+    #: Whether its files are those of the point that was asked for, or as they were just now.
+    files: Literal["point", "now"]
+
+
+class WorkspaceCopies:
+    """Makes and removes the sandboxes of forked chats."""
+
+    def __init__(
+        self,
+        state: SharedSessionState,
+        *,
+        lifecycle: GroupLifecycleController,
+        registration: GroupRegistration,
+        program: Callable[..., dict[str, Any]] = run_history,
+        copy: Callable[..., None] = copy_tree,
+    ) -> None:
+        self._state = state
+        self._manager = state.manager
+        self._lifecycle = lifecycle
+        self._registration = registration
+        self._program = program
+        self._copy = copy
+
+    @staticmethod
+    def spec(
+        source: ChatSandboxSpec, chat: SharedMemberManifest, sandbox_id: str
+    ) -> ChatSandboxSpec:
+        """The new sandbox: the original's image and limits, with ``chat`` as its first chat."""
+        return replace(
+            source,
+            thread_id=chat.thread_id,
+            sandbox_id=sandbox_id,
+            generation=1,
+            labels={},
+            origin_slot_id=chat.resident_slot_id or 0,
+        )
+
+    def made(self, thread_id: str, sandbox_id: str) -> _Group | None:
+        """The complete sandbox ``sandbox_id``, if this host made it for ``thread_id``."""
+        with self._state.lock:
+            group = self._state.members.get(thread_id)
+            if group is None or group.spec.sandbox_id != sandbox_id:
+                return None
+            # One found after a restart of this host is not known to be complete.
+            return None if group.copy is None else group
+
+    def make(
+        self,
+        source: _Group,
+        source_thread_id: str,
+        chat: SharedMemberManifest,
+        request: CopyRequest,
+        *,
+        own_token: str,
+        start_seq: int | None,
+    ) -> CopyReceipt:
+        """Make ``chat`` a running sandbox with the files of ``source``, or leave nothing.
+
+        ``own_token`` is the caller's own use of the original, which holding it still does not wait
+        for, and ``start_seq`` the fence its start was counted under.
+        """
+        spec = self.spec(source.spec, chat, request.sandbox_id)
+        self.remove(spec.thread_id, spec.sandbox_id)
+        began = time.monotonic()
+        try:
+            self._require_room(source.inspection.container_id)
+            self._registration.register_manifest(spec, [chat])
+            with self._state.lock:
+                group, _member = self._state.member(chat.thread_id)
+            with held_still(
+                self._state,
+                self._lifecycle,
+                source_thread_id,
+                start_seq=start_seq,
+                own_token=own_token,
+            ) as (_, container_id):
+                held_at = time.monotonic()
+                saved = self._save(source, container_id, request.most_points)
+                setup = self._manager.read_environment_setup_marker(
+                    source.spec, expected_container_id=container_id
+                )
+                self._copy_folders(container_id, group, chat.resident_slot_id or 0)
+                # From here on the copy is nobody's but this method's until its container starts.
+                copied_at = time.time_ns() if saved else None
+            held_s = time.monotonic() - held_at
+            self._lifecycle.ensure_running(group, start_seq=request.start_seq)
+            if setup is not None:
+                self._manager.write_environment_setup_marker(
+                    spec, setup, expected_container_id=group.inspection.container_id
+                )
+            with self._state.lock:
+                group.history.copied_at = copied_at
+            restored = self._restore(group, request)
+            self._own_branch(source.spec, group, chat.resident_slot_id or 0)
+        except BaseException as exc:
+            self.remove(spec.thread_id, spec.sandbox_id)
+            if isinstance(exc, HistoryError):
+                raise SandboxError(f"the copied files could not be put back: {exc}") from exc
+            raise
+        logger.info(
+            "workspace_copied: sandbox_id=%s from=%s held=%.2f seconds=%.2f restored=%s",
+            spec.sandbox_id,
+            source.spec.sandbox_id,
+            held_s,
+            time.monotonic() - began,
+            restored,
+            extra={"event": "workspace_copied"},
+        )
+        return CopyReceipt(
+            sandbox_id=group.spec.sandbox_id,
+            container_id=group.inspection.container_id,
+            container_name=group.spec.container_name,
+            files="point" if restored else "now",
+        )
+
+    def remove(self, thread_id: str, sandbox_id: str) -> None:
+        """Remove a new sandbox whose fork failed, whatever there is of it."""
+        with self._state.lock:
+            # Listed as being created, so that no reconciliation takes the container for a chat's.
+            self._state.creating.add(sandbox_id)
+            group = self._state.groups.pop(sandbox_id, None)
+            members = [] if group is None else list(group.members.values())
+            for member in members:
+                if self._state.members.get(member.thread_id) is group:
+                    self._state.members.pop(member.thread_id)
+        try:
+            for member in members:
+                if member.transport is not None:
+                    with suppress(Exception):
+                        member.transport.close()
+            if group is not None:
+                self._manager.exact.proven.forget(group.spec)
+            self._manager.remove_unfinished(thread_id, sandbox_id)
+        finally:
+            with self._state.lock:
+                self._state.creating.discard(sandbox_id)
+                self._state.condition.notify_all()
+
+    # --- steps ---
+
+    def _require_room(self, container_id: str) -> None:
+        """Refuse a copy the disk has no room for: a full one would stop every chat's work."""
+        printed = self._manager.exact.run(
+            [
+                self._manager.backend.docker_binary, "container", "inspect", "--size",
+                "--format", "{{.SizeRw}}", container_id,
+            ],
+            timeout=_DOCKER_S,
+        )  # fmt: skip
+        size = printed.stdout.strip()
+        if printed.returncode or not size.isdecimal():
+            raise SandboxError("Docker did not say how large the sandbox is")
+        if free_scratch_bytes() < int(size):
+            raise SandboxError("the server has no room for a copy of these files")
+
+    def _save(self, source: _Group, container_id: str, most_points: int) -> bool:
+        """Save the original's files as they are copied; whether the history now knows them all."""
+        if not most_points:
+            return False
+        try:
+            answer = self._program(
+                self._manager,
+                source.spec,
+                "capture",
+                seconds=CAPTURE_S,
+                expected_container_id=container_id,
+                most_bytes=most_bytes(source.spec.disk_limit_mib),
+                most_points=most_points,
+            )
+        except (HistoryError, SandboxError) as exc:
+            logger.warning(
+                "workspace_copy_not_saved: sandbox_id=%s %s", source.spec.sandbox_id, exc
+            )
+            return False
+        with self._state.lock:
+            source.history.saved(answer["point"], source.history.uses, container_id)
+        return True
+
+    def _copy_folders(self, container_id: str, group: _Group, slot_id: int) -> None:
+        # One after the other: Docker locks both containers while it copies.
+        deadline = time.monotonic() + COPY_S
+        for folder in (*SHARED_FOLDERS, member_home(slot_id)):
+            self._copy(
+                self._manager,
+                source_id=container_id,
+                source=folder,
+                target_id=group.inspection.container_id,
+                target=folder.rpartition("/")[0] or "/",
+                what="the files of the original",
+                timeout_s=max(1.0, deadline - time.monotonic()),
+                keep_owner=True,
+            )
+
+    def _restore(self, group: _Group, request: CopyRequest) -> bool:
+        """Put the copy's files back to the point asked for; False if that is no longer kept."""
+        if request.point is None:
+            return False
+        history = group.history
+        try:
+            self._program(
+                self._manager,
+                group.spec,
+                "restore",
+                seconds=RESTORE_S,
+                expected_container_id=group.inspection.container_id,
+                point=request.point,
+                id=request.sandbox_id,
+                copied_at=history.copied_at,
+            )
+        except HistoryError as exc:
+            if exc.code != "unknown_point":
+                raise
+            return False
+        with self._state.lock:
+            # It knows the copy's own files now.
+            history.copied_at = None
+        return True
+
+    def _own_branch(self, source: ChatSandboxSpec, group: _Group, slot_id: int) -> None:
+        """Move the copy to the new chat's Git branch, where it was on the original's."""
+        try:
+            done = self._manager.exec_capture(
+                group.spec,
+                [
+                    "/bin/sh", "-c", _BRANCH, "sh",
+                    branch_name_for(source.thread_id), branch_name_for(group.spec.thread_id),
+                ],
+                env=_GIT_ENV,
+                workdir="/",
+                timeout_s=30,
+                user_uid=MEMBER_UID_BASE + slot_id,
+                user_gid=self._manager.backend.gid,
+            )  # fmt: skip
+            failure = (
+                done.stderr.decode("utf-8", "replace").strip()[-300:] if done.returncode else None
+            )
+        except SandboxError as exc:
+            failure = str(exc)
+        with self._state.lock:
+            group.history.use()
+        if failure is not None:
+            # A repository the agents broke; the chat goes on with it as it is.
+            logger.warning(
+                "workspace_copy_branch_kept: sandbox_id=%s %s", group.spec.sandbox_id, failure
+            )

@@ -427,7 +427,7 @@ def test_a_killed_copy_reader_is_reaped(monkeypatch) -> None:
         exact=SimpleNamespace(
             require=lambda _spec: SimpleNamespace(container_id="c1"),
             run=lambda *_args, **_kwargs: done,
-            run_bytes=lambda *_args, **_kwargs: done,
+            run_bytes=lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, b"", b""),
         ),
         exec_capture=lambda *_args, **_kwargs: done,
     )

@@ -48,6 +48,8 @@ CHAT_DISK_LIMIT_LABEL = "org.freeinference.chat-disk-limit-mib"
 CHAT_STOP_TIMEOUT_LABEL = "org.freeinference.chat-stop-timeout-seconds"
 CHAT_SHARED_LABEL = "org.freeinference.chat-shared-live"
 CHAT_RESIDENT_CAPACITY_LABEL = "org.freeinference.chat-resident-slot-capacity"
+#: The slot of the chat the container is named after; without the label it is 0.
+CHAT_ORIGIN_SLOT_LABEL = "org.freeinference.chat-origin-slot"
 #: Marks a disposable preflight probe with its creation time (Unix seconds); it is never adopted.
 CHAT_PROBE_LABEL = "org.freeinference.chat-probe-created"
 CHAT_NETWORK_LABEL = "org.freeinference.chat-sandbox-network"
@@ -71,6 +73,7 @@ OWNED_LABELS = frozenset(
         CHAT_STOP_TIMEOUT_LABEL,
         CHAT_SHARED_LABEL,
         CHAT_RESIDENT_CAPACITY_LABEL,
+        CHAT_ORIGIN_SLOT_LABEL,
     }
 )
 
@@ -218,6 +221,9 @@ class ChatSandboxSpec:
     stop_timeout_s: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S
     resident_slot_capacity: int = DEFAULT_RESIDENT_SLOTS
     labels: dict[str, str] = field(default_factory=dict)
+    #: The slot of ``thread_id``. Not part of the identity: most requests that name a group do not
+    #: say it.
+    origin_slot_id: int = field(default=0, compare=False)
 
     def __post_init__(self) -> None:
         for name, value, limit in (
@@ -283,6 +289,8 @@ class ChatSandboxSpec:
             labels[CHAT_DISK_LIMIT_LABEL] = str(self.disk_limit_mib)
         labels[CHAT_SHARED_LABEL] = "true"
         labels[CHAT_RESIDENT_CAPACITY_LABEL] = str(self.resident_slot_capacity)
+        if self.origin_slot_id:
+            labels[CHAT_ORIGIN_SLOT_LABEL] = str(self.origin_slot_id)
         labels.update(self.labels)
         return labels
 
@@ -315,6 +323,7 @@ class ChatSandboxSpec:
             disk_limit_mib=int(labels.get(CHAT_DISK_LIMIT_LABEL, "0")),
             stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
             resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
+            origin_slot_id=int(labels.get(CHAT_ORIGIN_SLOT_LABEL, "0")),
             labels=extra_labels,
         )
 
