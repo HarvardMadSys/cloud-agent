@@ -37,7 +37,7 @@ SELECT g.id, g.generation, 'incident.{FILES_RESTORED_KIND}', 'system',
        jsonb_build_object(
            'incident_id', '{FILES_RESTORED_KIND}:' || $2::text,
            'scope', 'sandbox',
-           'observed_at', to_char(r.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS+00:00')
+           'observed_at', to_char(r.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US+00:00')
        ) || $3::jsonb
 FROM agent_file_restores r JOIN agent_sandboxes g ON g.id = r.sandbox_id
 WHERE r.id = $1
