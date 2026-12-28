@@ -75,6 +75,28 @@ async def test_a_settled_terminal_resume_retries_until_the_sandbox_manager_confi
     )
 
 
+@pytest.mark.parametrize("step", ["register_shared_sandbox", "resume_settled_terminals"])
+@pytest.mark.parametrize(("status", "ended"), [(404, True), (410, True), (503, False)])
+async def test_a_workspace_its_manager_no_longer_holds_has_nothing_to_resume(
+    monkeypatch, store: SimpleNamespace, step: str, status: int, ended: bool
+) -> None:
+    """An update of the host archives its groups, and their terminals end with it."""
+    failed = SandboxManagerError(status, "shared chat workspace is not materialized")
+    manager = SimpleNamespace(
+        register_shared_sandbox=AsyncMock(return_value={"ok": True}),
+        resume_settled_terminals=AsyncMock(),
+    )
+    getattr(manager, step).side_effect = failed
+    monkeypatch.setattr(
+        "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
+        Mock(return_value=manager),
+    )
+
+    await _reconcile_settled_terminals(store, cursor=ReplayCursor())
+
+    assert store.mark_terminal_resume_complete.await_count == ended
+
+
 async def test_a_pass_over_an_unreachable_host_logs_one_line_for_each_chat(
     monkeypatch, store: SimpleNamespace
 ) -> None:

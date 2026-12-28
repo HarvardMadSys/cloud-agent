@@ -33,6 +33,8 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTIONS,
     LISTED_MODELS_HEADER,
     LOADING_ACQUIRE_TIMEOUT_S,
+    MANAGER_NOT_READY,
+    MANAGER_STOPPING,
     OWNER_READABLE_HEADER,
     SIGN_IN_REQUIRED_HEADER,
     resident_start_timeout_s,
@@ -82,6 +84,8 @@ class SharedTurnStream:
 #: How long a request with minutes to wait for its answer has to reach the sandbox manager, which
 #: is on the same host.
 _CONNECT_TIMEOUT_S = 10.0
+#: How long the sandbox manager has to say that it serves chats.
+_READY_TIMEOUT_S = 5.0
 #: How long a turn waits for its full sandbox to stop.
 _FULL_STOP_TIMEOUT_S = 60.0
 
@@ -109,6 +113,13 @@ class SandboxManagerError(RuntimeError):
 
     def __str__(self) -> str:
         return self.message
+
+    @property
+    def not_served(self) -> bool:
+        """The manager was not reached, its connection broke, or it says that it serves no chat."""
+        if isinstance(self.__cause__, httpx.TransportError):
+            return not self.timed_out
+        return self.status_code == 503 and self.message in (MANAGER_NOT_READY, MANAGER_STOPPING)
 
 
 #: Where a FastAPI validation error says a field came from; dropped from the field path.
@@ -235,6 +246,20 @@ class SandboxManagerClient:
             headers={"X-Agent-Workspace-Token": token},
             limits=_SANDBOX_MANAGER_LIMITS,
         )
+
+    def ready(self) -> bool:
+        """Whether the sandbox manager answers and serves chats; a refusal is an answer."""
+        try:
+            response = self._client.get(f"{self._base_url}/health", timeout=_READY_TIMEOUT_S)
+        except httpx.HTTPError:
+            return False
+        if response.is_error:
+            return response.status_code != 503
+        try:
+            archives = response.json().get("sandbox_archives") or {}
+            return archives.get("supervisor_ready") is not False
+        except (AttributeError, ValueError):
+            return True
 
     def prepare_environment(
         self,

@@ -22,13 +22,16 @@ async def resume_settled_terminal(
     """Resume one settled workspace and report whether its owner confirmed it.
 
     No sandbox manager is a failure: clearing the durable marker without reaching
-    the owner would turn a routing fault into silent state loss.
+    the owner would turn a routing fault into silent state loss. A workspace its
+    manager no longer holds has no terminal left to resume.
     """
     if sandbox_manager is None:
         return False
     try:
         await sandbox_manager.resume_settled_terminals(workspace_id, job_id=job_id)
-    except SandboxManagerError:
+    except SandboxManagerError as exc:
+        if exc.workspace_gone:
+            return True
         logger.warning(
             "agent_terminal_settled_resume_failed",
             exc_info=True,
