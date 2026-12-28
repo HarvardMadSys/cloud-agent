@@ -1072,12 +1072,14 @@ def test_a_restore_that_began_to_change_files_is_not_stopped_by_the_time(
     sandbox.write("a", "2")
     real = restoring._apply
 
-    def slow(workspace: tree.Workspace, *args: Any) -> None:
-        time.sleep(0.6)
+    def late(workspace: tree.Workspace, *args: Any) -> None:
+        # An hour passes, on the clock that the limit goes by.
+        clock = SimpleNamespace(monotonic=lambda: time.monotonic() + 3600)
+        monkeypatch.setattr(tree, "time", clock)
         real(workspace, *args)
 
-    monkeypatch.setattr(restoring, "_apply", slow)
-    sandbox.run("restore", point=point, limits={"seconds": 0.5})
+    monkeypatch.setattr(restoring, "_apply", late)
+    sandbox.run("restore", point=point, limits={"seconds": 60})
     assert sandbox.state() == before
 
 
