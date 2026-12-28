@@ -1448,6 +1448,18 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         page = sorted(rows, key=lambda row: row["id"])[:limit]
         return stream_events(page), len(page) == limit
 
+    async def list_shown_thread_events_after(
+        self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500
+    ) -> tuple[list[dict[str, Any]], bool, int] | None:
+        """The whole page: only the database's read leaves pieces out."""
+        page = await self.list_thread_events_after(
+            job_id=job_id, user_id=user_id, after_id=after_id, limit=limit
+        )
+        if page is None:
+            return None
+        events, more = page
+        return events, more, events[-1]["id"] if events else after_id
+
     async def job_turn_telemetry(
         self, *, job_id: str, attempt_id: int | None = None
     ) -> dict[str, Any] | None:
@@ -1888,6 +1900,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         detail: str | None = None,
         base_sha: str | None = None,
         goal_envelope: Any | None = None,
+        terminals_left: bool = False,
     ) -> bool:
         job = self.jobs.get(job_id)
         if job is None or not self._fenced(attempt_id, lease_generation):
@@ -1903,7 +1916,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             job["goal_report_reason"] = goal_envelope.reason
             job["goal_report_detail"] = goal_envelope.detail
         if to_state in {"succeeded", "failed", "cancelled"}:
-            job["terminal_resume_pending"] = False
+            job["terminal_resume_pending"] = terminals_left
         job["detail"] = detail
         # As the store: fill in a missing base, never overwrite a pinned one.
         if base_sha and not job.get("base_sha"):

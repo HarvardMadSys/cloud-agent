@@ -12,6 +12,8 @@ export interface ShownTask {
   events: AgentThreadEventApi[];
   /** Where the next read of its events resumes (`resumeAfter`). */
   after: number;
+  /** Whether it has every streamed piece of its answers (`listAgentThreadEvents`). */
+  whole?: boolean;
   /** Whether `events` has every event of the turn. */
   ended: boolean;
   /** The whole prompts of its turns, by job id: `thread` has previews of long ones. */

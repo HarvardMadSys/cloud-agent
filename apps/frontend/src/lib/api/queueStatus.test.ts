@@ -19,6 +19,7 @@ describe('queue status reads', () => {
       {
         stalled: null,
         at_running_turn_cap: false,
+        waits_for_server_update: false,
         waits_for_disk_space: false,
         sandbox_restore_failed: false,
       },

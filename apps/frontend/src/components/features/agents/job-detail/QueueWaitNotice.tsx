@@ -12,6 +12,7 @@ export const QUEUE_STATUS_POLL_MS = 30_000;
 const NOTHING_KNOWN: OwnerQueueStatus = {
   stalled: null,
   at_running_turn_cap: false,
+  waits_for_server_update: false,
   waits_for_disk_space: false,
   waits_for_sandbox_storage: false,
   sandbox_restore_failed: false,
@@ -38,6 +39,7 @@ function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
 const STALL_TEXT = {
   execution_unconfigured: 'jobPage.queueStall.executionUnconfigured',
   queued_without_host: 'jobPage.queueStall.noHost',
+  server_update: 'jobPage.queueStall.serverUpdate',
   queue_not_starting: 'jobPage.queueStall.notStarting',
   disk_full: 'jobPage.queueStall.diskFull',
   storage_low: 'jobPage.queueStall.storageLow',
@@ -45,6 +47,7 @@ const STALL_TEXT = {
 } as const;
 
 function stallOf(status: OwnerQueueStatus): keyof typeof STALL_TEXT | null {
+  if (status.waits_for_server_update) return 'server_update';
   if (status.stalled) return status.stalled;
   if (status.waits_for_sandbox_storage) return 'storage_low';
   if (status.sandbox_restore_failed) return 'restore_failed';

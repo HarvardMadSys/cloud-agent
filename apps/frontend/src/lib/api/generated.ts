@@ -4455,6 +4455,8 @@ export interface ApiSchemas {
     waits_for_disk_space: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
+    /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
+    waits_for_server_update: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {
