@@ -13,6 +13,7 @@ import { AccountName } from '../accountNames';
 import { TableOutline } from '../outlines';
 import { HostName } from '../serverNames';
 import { BUTTON } from '../shared';
+import { workplaceName, workplaceTitle } from '../workplace';
 import type { SandboxSort, SandboxSortKey } from './inventory';
 import { finiteMetric } from '@/lib/metricFormat';
 
@@ -187,7 +188,7 @@ function SandboxIdentity({
         {sandbox.title ?? sandbox.origin_thread_id}
       </button>
       <span className={`${SMALL} truncate`}>
-        <span title={sandbox.repo ?? 'Scratch'}>{sandbox.repo ?? 'Scratch'}</span>
+        <span title={workplaceTitle(sandbox)}>{sandbox.repo ?? workplaceName(sandbox)}</span>
         {' · '}
         <span className="font-mono" title={container}>
           {sandbox.id}
