@@ -1187,7 +1187,9 @@ remaining containers and daemons. It copies the final changes, transfers the
 database binding, and starts and verifies the replacement. The records of
 checkpoints that this stop left unfinished or unreported are copied too, and the
 replacement stores and reports them. So are first archives that wait for their upload
-and deletions whose archive was already sent. The Host credential is not copied. Claims
+and deletions whose archive was already sent. They go to the replacement's system
+disk. If they do not fit there, the move blocks with `replacement_disk_full` before the
+Host is stopped. The Host credential is not copied. Claims
 resume only after the takeover is recorded.
 
 Before the takeover, a failure restores the source. If the connection was lost while the

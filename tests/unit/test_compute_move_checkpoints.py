@@ -18,7 +18,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from cloud_agent.providers.compute.transfer_scripts import _PUSH, _TRANSFER_RECEIVE
+from cloud_agent.providers.compute.transfer_scripts import _ARCHIVE_ROOM, _PUSH, _TRANSFER_RECEIVE
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.archive.sandbox_deletion_backup import (
     ArchiveIdentity,
@@ -73,6 +73,14 @@ class Servers:
 
     def store(self, server: Path) -> SandboxCheckpointStore:
         return SandboxCheckpointStore(self.state(server) / "sandbox-archives/checkpoints")
+
+    def room(self, server: Path) -> dict:
+        script = _ARCHIVE_ROOM.replace("/var/lib", str(server))
+        params = json.dumps({"host": HOST})
+        done = subprocess.run(
+            [sys.executable, "-c", script, params], capture_output=True, check=True, timeout=60
+        )
+        return json.loads(done.stdout)
 
     def push(self, *, final: bool) -> dict:
         # The target's paths go over the wire; the script's own are the source's.
@@ -241,21 +249,49 @@ def _deletion(servers: Servers, *files: str) -> Path:
     [
         ((*SENT, *ARCHIVE), 1),
         ((*SENT, "commit.json"), 1),
+        ((*SENT, "commit.json", *ARCHIVE), 1),
         ((*SENT, "commit.json", "deleted.json"), 0),
     ],
-    ids=["sent", "being-removed", "removed-but-not-answered"],
+    ids=["sent", "being-removed", "being-removed-with-its-archive", "removed-but-not-answered"],
 )
 def test_a_deletion_whose_archive_was_sent_is_finished_on_the_new_server(servers, files, removals):
     moved = _deletion(servers, *files)
 
     assert servers.push(final=True)["copied"] is True
 
-    # With the archive, if it is still there: S3 may not have put its parts together.
-    assert {path.name for path in moved.iterdir()} == set(files)
+    # With the archive until its removal is authorized: S3 may not have put its parts together.
+    left = set(ARCHIVE) if "commit.json" in files else set()
+    assert {path.name for path in moved.iterdir()} == set(files) - left
     supervisor = MagicMock()
     service = SandboxDeletionBackupService(supervisor, state_dir=moved.parent)
     assert service.commit(IDENTITY, sha256="a" * 64, size_bytes=5)["deleted"] is True
     assert supervisor.commit_archive.call_count == removals
+
+
+def test_a_stuck_removal_does_not_bring_its_archive_along_or_keep_an_earlier_copy(servers):
+    moved = _deletion(servers, *SENT, *ARCHIVE)
+    assert servers.push(final=True)["copied"] is True
+    assert set(ARCHIVE) <= {path.name for path in moved.iterdir()}
+    _deletion(servers, *SENT, "commit.json", *ARCHIVE)
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert {path.name for path in moved.iterdir()} == {*SENT, "commit.json"}
+
+
+def test_the_room_is_that_of_what_the_final_copy_takes(servers):
+    small = servers.room(servers.source)["needed"]
+    moved = _deletion(servers, *SENT, *ARCHIVE)
+    archive = servers.state(servers.source) / "sandbox-archives" / moved.name / ARCHIVE[1]
+    archive.write_bytes(os.urandom(3_000_000))
+    assert servers.room(servers.source)["needed"] - small >= 3_000_000
+    # Its removal is authorized: the archive stays behind.
+    (archive.parent / "commit.json").write_text("{}")
+    assert servers.room(servers.source)["needed"] - small < 1_000_000
+
+    empty = servers.room(servers.target)
+    assert empty["needed"] == 0
+    assert empty["free"] > 0
 
 
 def test_a_deletion_whose_archive_was_not_sent_is_packed_again_on_the_new_server(servers):

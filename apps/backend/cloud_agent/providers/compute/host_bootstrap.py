@@ -22,6 +22,7 @@ from dotenv import dotenv_values
 
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
+    ArchiveRoom,
     BootstrapResult,
     HostInventory,
     PreflightResult,
@@ -35,6 +36,7 @@ from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
 from cloud_agent.providers.compute.ssh import known_hosts_line
 from cloud_agent.providers.compute.stop_scripts import _STOP, _WIPE
 from cloud_agent.providers.compute.transfer_scripts import (
+    _ARCHIVE_ROOM,
     _AUTHORIZE_TRANSFER,
     _PUSH,
     _REVOKE_TRANSFER_TARGET,
@@ -1306,6 +1308,14 @@ class SshHostBootstrap:
             seconds=round(time.monotonic() - started, 1),
             streams=int(result.get("streams", 1)),
         )
+
+    async def archive_room(
+        self, source: NodeObservation, target: NodeObservation, *, host: str
+    ) -> ArchiveRoom:
+        """What the final copy writes to the target's system disk, and what is free there."""
+        there = await self._run(source, _ARCHIVE_ROOM, {"host": host}, timeout=60)
+        here = await self._run(target, _ARCHIVE_ROOM, {"host": host}, timeout=60)
+        return ArchiveRoom(needed_bytes=int(there["needed"]), free_bytes=int(here["free"]))
 
     async def revoke_transfer(
         self, source: NodeObservation | None, target: NodeObservation | None

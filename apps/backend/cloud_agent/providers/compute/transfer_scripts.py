@@ -116,6 +116,46 @@ _REVOKE_TRANSFER_TARGET = (
     'mv "$f.ca" "$f"; chmod 600 "$f"'
 )
 
+# What the final copy takes of the Host's archives, below /var/lib. Reads ``params['host']``.
+# The control plane may still ask about an archive that was sent, up to the answer that its
+# container is gone. One that was not sent is packed again on the target. Once its removal is
+# authorized only the receipts are read, so the archive itself is left behind.
+_MOVED_ARCHIVES = r"""
+def moved_archives(host):
+    top = 'cloud-agent/' + host + '/sandbox-archives'
+    sent = sorted(path.parent for path in Path('/var/lib', top).glob('*/upload.json'))
+    left = [path / name for path in sent if (path / 'commit.json').exists() for name in ('archive.head', 'container-rootfs.tar')]
+    return top, sent, left
+"""
+
+# Runs as root on both servers: what the final copy will write below cloud-agent, and what is
+# free there. That directory is on the system disk, also where the data disk holds the chats.
+_ARCHIVE_ROOM = (
+    r"""
+import json, os, sys
+from pathlib import Path
+params = json.loads(sys.argv[1])
+"""
+    + _MOVED_ARCHIVES
+    + r"""
+top, sent, left = moved_archives(params['host'])
+needed = 0
+for root in [Path('/var/lib', top, name) for name in ('checkpoints', 'initial-uploads')] + sent:
+    for directory, _, names in os.walk(root):
+        for path in (Path(directory, name) for name in names):
+            if path not in left:
+                try:
+                    needed += path.lstat().st_blocks * 512
+                except FileNotFoundError:
+                    pass
+place = Path('/var/lib', top)
+while not place.exists():
+    place = place.parent
+disk = os.statvfs(place)
+print(json.dumps({'needed': needed, 'free': disk.f_bavail * disk.f_frsize}))
+"""
+)
+
 # Runs as root on the source. The large directories of many independent
 # entries (snapshots and content blobs) are spread over parallel streams; one
 # more stream carries everything else. -x keeps each stream on the data disk:
@@ -128,10 +168,14 @@ _REVOKE_TRANSFER_TARGET = (
 # was sent. They go with the containers, whose ids and start times they name.
 # Only these are named, below /var/lib, which the key already receives into;
 # the credential stays on the source.
-_PUSH = r"""
+_PUSH = (
+    r"""
 import json, os, re, subprocess, sys, tempfile, threading
 from pathlib import Path
 params = json.loads(sys.argv[1])
+"""
+    + _MOVED_ARCHIVES
+    + r"""
 work = Path('/var/lib/cloud-agent-transfer')
 known = work / 'known_hosts'
 known.write_bytes(sys.stdin.buffer.read())
@@ -191,23 +235,23 @@ for command in cleanup:
 # path component). The job leaves out the large directories' contents, so
 # it is short.
 run(jobs.pop(0))
-archives = '/cloud-agent/' + params['host'] + '/sandbox-archives'
 if final:
+    top, sent, left = moved_archives(params['host'])
+    archives = '/' + top
     # -R creates the directories above on the target, and copies nothing else in them.
     # An interrupted write leaves a temporary file. It means nothing, and would block the
     # release of the target.
     for name, unfinished in (('/checkpoints', '.*.tmp'), ('/initial-uploads', '.staging-*')):
         if os.path.isdir('/var/lib' + archives + name):
             jobs.append(['rsync', '-a', '-R', *common, '--exclude=' + unfinished, '/var/lib/.' + archives + name, destination + '/var/lib/'])
-    # The control plane may still ask about an archive that was sent, up to the answer that its
-    # container is gone. One that was not sent is packed again on the target.
-    sent = sorted(str(path.parent.relative_to('/var/lib')) for path in Path('/var/lib' + archives).glob('*/upload.json'))
     if sent:
         listing = tempfile.NamedTemporaryFile('w', dir=work, delete=False)
-        listing.write('\n'.join(sent) + '\n')
+        listing.write('\n'.join(str(path.relative_to('/var/lib')) for path in sent) + '\n')
         listing.close()
         lists.append(listing.name)
-        jobs.append(['rsync', '-a', '-r', *common, '--exclude=.receipt-*', '--files-from=' + listing.name, '/var/lib/', destination + '/var/lib/'])
+        # H hides a file here only, so --delete still removes one an earlier copy brought.
+        hidden = ['--filter=H /' + str(path.relative_to('/var/lib')) for path in left]
+        jobs.append(['rsync', '-a', '-r', *common, '--exclude=.receipt-*', *hidden, '--files-from=' + listing.name, '/var/lib/', destination + '/var/lib/'])
 pending = list(jobs)
 def worker():
     while True:
@@ -234,3 +278,4 @@ for result in results:
         total += int(match.group(1).replace(',', ''))
 print(json.dumps({'copied': copied, 'bytes': total, 'streams': len(threads)}))
 """
+)

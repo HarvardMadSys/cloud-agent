@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
+from cloud_agent.application.compute_archive_room import archives_fit
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
 from cloud_agent.application.compute_release import (
@@ -412,7 +413,11 @@ class ComputeRotation:
             ):
                 await self._pause_claims(operation, allocation, slot)
             candidate = await self._prepared_candidate(operation, allocation, slot)
-            if candidate is None or not await self._drained(operation, allocation, slot):
+            if (
+                candidate is None
+                or not await self._drained(operation, allocation, slot)
+                or not await archives_fit(self, operation, allocation, slot, candidate)
+            ):
                 return
             try:
                 await self._refresh_copy(operation, allocation, slot, candidate)

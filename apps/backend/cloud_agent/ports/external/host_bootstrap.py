@@ -163,6 +163,13 @@ class TransferResult(ComputeValue):
     streams: int = 1
 
 
+class ArchiveRoom(ComputeValue):
+    """Whether the archives a move copies last fit on the target's system disk."""
+
+    needed_bytes: int
+    free_bytes: int
+
+
 class PreflightResult(ComputeValue):
     """Machine identity and supported-platform checks before installation."""
 
@@ -347,6 +354,12 @@ class HostBootstrap(Protocol):
         ``final`` runs on a stopped source, deletes what it no longer has, and
         copies the checkpoints its stopped sandboxes still owe.
         """
+        ...
+
+    async def archive_room(
+        self, source: NodeObservation, target: NodeObservation, *, host: str
+    ) -> ArchiveRoom:
+        """What the final copy writes to the target's system disk, and what is free there."""
         ...
 
     async def revoke_transfer(

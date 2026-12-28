@@ -30,6 +30,7 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
 )
 from cloud_agent.ports.external.host_bootstrap import (
+    ArchiveRoom,
     BootstrapResult,
     DeploymentProfile,
     HostInventory,
@@ -215,6 +216,7 @@ class FakeNodes:
         self.hosts = hosts
         self.calls: list[tuple[str, str]] = []
         self.fail_final_copy = False
+        self.room = ArchiveRoom(needed_bytes=0, free_bytes=0)
         self.fail_start_on: set[str] = set()
         self.stopped: set[str] = set()
         #: Nodes whose Docker does not run, and nodes that hold stopped sandboxes.
@@ -290,6 +292,9 @@ class FakeNodes:
         if source.display_name in self.holding:
             self.holding.add(target.display_name)
         return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
+
+    async def archive_room(self, source, target, *, host):
+        return self.room
 
     async def revoke_transfer(self, source, target):
         origin, end = (node.display_name if node else "gone" for node in (source, target))
