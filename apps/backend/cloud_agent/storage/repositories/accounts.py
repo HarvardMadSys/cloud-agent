@@ -35,6 +35,7 @@ from cloud_agent.ports.accounts import (
     PasswordLogin,
 )
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
+from cloud_agent.storage._sql.erasure_leftovers import require_holders_settled
 from cloud_agent.storage._sql.local_accounts import (
     ACCESS_ENDED_SQL,
     ACCOUNT_COLUMNS,
@@ -53,6 +54,7 @@ from cloud_agent.storage._sql.local_erasure import (
     ErasureBlocked,
     erase_owner_rows,
     require_hosts_clean,
+    require_sandboxes_deleted,
     retained_archives,
     retained_snapshots,
     settle_teams,
@@ -64,7 +66,7 @@ from cloud_agent.storage.repositories.account_sessions import SessionsMixin
 from cloud_agent.storage.repositories.account_teams import TeamsMixin
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Collection
     from datetime import datetime
 
     from cloud_agent.domain.accounts import AdmissionEdit
@@ -775,6 +777,7 @@ class PostgresLocalAccountRepository(
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
+        cleared: Collection[tuple[str, str]] = (),
     ) -> ErasureResult:
         try:
             async with self._pool.acquire() as conn, conn.transaction():
@@ -784,6 +787,8 @@ class PostgresLocalAccountRepository(
                 teams = await settle_teams(conn, account_id)
                 retained = await retained_archives(conn, account_id)
                 snapshots = await retained_snapshots(conn, account_id)
+                await require_sandboxes_deleted(conn, account_id)
+                left = await require_holders_settled(conn, account_id, cleared)
                 deleted = await erase_owner_rows(conn, account_id)
                 await self._erase_identity(conn, account_id)
                 await write_audit(
@@ -797,6 +802,7 @@ class PostgresLocalAccountRepository(
                         "rows": deleted,
                         "retained_archives": retained,
                         "retained_snapshots": snapshots,
+                        "left_on_removed_hosts": left,
                         **teams,
                     },
                 )
@@ -805,6 +811,7 @@ class PostgresLocalAccountRepository(
                     deleted=deleted,
                     retained_archives=retained,
                     retained_snapshots=snapshots,
+                    left_on_removed_hosts=left,
                     deleted_teams=teams["deleted_teams"],
                     handed_environments=teams["handed_environments"],
                 )

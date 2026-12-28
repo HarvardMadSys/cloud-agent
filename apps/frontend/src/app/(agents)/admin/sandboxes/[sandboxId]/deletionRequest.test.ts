@@ -16,6 +16,8 @@ function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
     origin_thread_id: 'thread-one',
     title: null,
     repo: null,
+    project_name: null,
+    project_repositories: [],
     user_id: 'owner-one',
     host: 'host-one',
     container_id: 'container-one',

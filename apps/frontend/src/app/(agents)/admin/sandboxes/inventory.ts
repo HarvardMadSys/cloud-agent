@@ -110,6 +110,9 @@ export function selectSandboxes(
       sandbox.origin_thread_id,
       sandbox.title,
       sandbox.repo,
+      sandbox.project_name,
+      // Missing from an API that is older than this page, during a deployment.
+      ...(sandbox.project_repositories ?? []),
       sandbox.user_id,
       ...(names.owner?.(sandbox.user_id) ?? []),
       sandbox.host,

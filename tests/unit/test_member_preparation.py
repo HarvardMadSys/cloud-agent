@@ -591,6 +591,7 @@ def _name(argv: list[str]) -> str:
         ("member home is not this member", "closed"),
         ("Claude history path is not a directory", "claude-home"),
         (".freeinference-member-state-v1", "home"),
+        (".cloud-agent-model-connection", "history"),
         ("mkdir -m 3770", "collections"),
         ('cat > "$temporary"', "inference-env"),
     ):
@@ -738,7 +739,7 @@ def driver(monkeypatch):
         # Claude reaps before its home, as it always has; the hook merge follows.
         ("claude-code", ["reap", "stale", "closed", "claude-home", "hooks"]),
         # The others prepared their home at open, and reaped at the spawn.
-        ("codex", ["closed", "home", "reap", "stale"]),
+        ("codex", ["closed", "home", "reap", "stale", "history"]),
         ("pi", ["closed", "reap", "stale"]),
     ],
 )
@@ -813,12 +814,12 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
     factory.open(_SPEC, launch)
 
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
-    hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
+    after = {"claude-code": ["hooks"], "codex": ["history"], "pi": []}[runtime_id]
     assert _launched(guest) == [
         ("runner", ["reap", "stale", "closed", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
-        *hooks,
+        *(("exec", name, MEMBER_UID_BASE + 1) for name in after),
         ("exec", "inference-env", MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
@@ -884,7 +885,7 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
         factory.open(_SPEC, _launch("codex"))
 
     assert _launched(guest) == [
-        ("runner", ["closed", "home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        ("runner", ["closed", "home", "reap", "stale", "history"], MEMBER_UID_BASE + 1),
     ]
 
 
