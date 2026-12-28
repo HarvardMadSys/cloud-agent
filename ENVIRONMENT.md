@@ -53,7 +53,7 @@ each, readable only by the user that needs it. The Compose `keys` service
 | A settings root that differs from the stored one | Stops the start: the stored root may be the only copy of the key every saved secret needs. |
 | Already stored | Keeps it. |
 | Missing, and the bundled database volume holds no database | Generates it. |
-| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning: the control plane then reports the key as missing setup. |
+| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning here: on a database without saved settings the control plane then does not start, and names the key. |
 
 Each control-plane process fills these variables from their files when the
 environment leaves them unset, so `docker compose exec` and `docker compose run`

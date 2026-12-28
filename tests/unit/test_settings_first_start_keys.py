@@ -110,9 +110,25 @@ async def test_an_existing_row_is_never_given_a_key(monkeypatch) -> None:
     assert all(settings.text_setting(key) == "" for key in _KEYS)
 
 
-async def test_without_a_settings_root_nothing_is_generated(monkeypatch) -> None:
-    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
+@pytest.mark.parametrize("root", ["", "too-short"])
+async def test_a_first_start_without_a_settings_root_stores_nothing(monkeypatch, root) -> None:
+    """So the next start, with the key the error names, is still the first and gets its keys."""
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", root)
     repository = Repository()
+
+    with pytest.raises(settings.SettingsEncryptionError, match="AGENT_SETTINGS_ENCRYPTION_KEY"):
+        await settings.initialize_settings(repository)
+
+    assert repository.seeds == 0
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", _ROOT)
+    await settings.initialize_settings(repository)
+    model_connection_cipher()
+
+
+async def test_a_saved_row_without_a_settings_root_names_the_root_as_missing(monkeypatch) -> None:
+    row = settings.initial_settings()
+    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
+    repository = Repository(revision=7, values=row)
 
     await settings.initialize_settings(repository)
 

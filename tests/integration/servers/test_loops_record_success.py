@@ -4,26 +4,28 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from typing import TYPE_CHECKING
 
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from tests.support.db import db_config
-from tests.support.migrations import apply_migrations
 
 from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS, lifespan
 from cloud_agent.domain.loop_passes import PassRecord
 from cloud_agent.mcp.catalog import McpCatalog
 
+if TYPE_CHECKING:
+    import asyncpg
+
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def test_every_loop_takes_the_recorder_of_its_successes(
-    monkeypatch: pytest.MonkeyPatch,
+    db: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One that did not would look as if it had failed since the start, and raise the alert."""
     config = db_config()
-    apply_migrations(config)
     where = f"{config['host']}:{config['port']}/{config['database']}"
     for name, value in (
         ("AGENT_DATABASE_URL", f"postgresql://{config['user']}:{config['password']}@{where}"),
