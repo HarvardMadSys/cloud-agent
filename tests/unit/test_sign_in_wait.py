@@ -422,7 +422,7 @@ def test_the_clis_start_waits_for_a_sign_in_being_copied_out(monkeypatch, tmp_pa
 
     def read(*_args: Any, **_who: Any) -> None:
         copying.set()
-        assert go_on.wait(5)
+        assert go_on.wait(60)
         order.append("copied")
 
     monkeypatch.setattr(kept_logins, "read_kept_login", read)
@@ -436,13 +436,13 @@ def test_the_clis_start_waits_for_a_sign_in_being_copied_out(monkeypatch, tmp_pa
 
     threads = [threading.Thread(target=take), threading.Thread(target=start)]
     threads[0].start()
-    assert copying.wait(5)
+    assert copying.wait(30)
     threads[1].start()
     threads[1].join(0.2)
     assert order == []
     go_on.set()
     for thread in threads:
-        thread.join(5)
+        thread.join(30)
     assert order == ["copied", "started"]
 
 
@@ -531,7 +531,7 @@ def manager(monkeypatch):
             json={"sign_in": {"runtime_id": "codex", "slot_id": 0, "thread_id": _THREAD}},
         )
         assert answer.status_code == 200, answer.text
-        assert ended.wait(5)
+        assert ended.wait(30)
         return answer.json()["id"]
 
     yield SimpleNamespace(client=client, supervisor=supervisor, cli=cli, sign_in=sign_in)

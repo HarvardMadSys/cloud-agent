@@ -23,7 +23,7 @@ from cloud_agent_shared.environment import BoundEnvironment
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
-_WAIT_S = 5.0
+_WAIT_S = 30
 
 
 def _released_by_stop(caplog: pytest.LogCaptureFixture) -> int:

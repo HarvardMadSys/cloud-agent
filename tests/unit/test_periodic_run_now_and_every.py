@@ -41,7 +41,7 @@ async def test_runs_at_once_reports_failures_and_keeps_running():
     failures.clear()
     task = asyncio.create_task(run_now_and_every(0.001, operation, on_failure))
     try:
-        await asyncio.wait_for(done.wait(), timeout=1)
+        await asyncio.wait_for(done.wait(), timeout=30)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

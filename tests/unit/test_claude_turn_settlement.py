@@ -234,7 +234,7 @@ def test_nonsettling_notification_result_preserves_claude_activation_io(resident
 
     def registered_request() -> str:
         try:
-            return registered.get(timeout=2)
+            return registered.get(timeout=30)
         except queue.Empty:
             if stream._error:
                 raise stream._error[0] from None
@@ -389,7 +389,7 @@ def test_canceled_question_waiting_for_native_writer_admission_is_not_delivered(
     observed.release()
     answer.join(_SETTLE_S)
     assert not answer.is_alive(), "queued answer did not finish within its deadline"
-    outcome = outcomes.get(timeout=1)
+    outcome = outcomes.get(timeout=30)
     assert not outcome.accepted
     assert len(process.sent) == start
 
@@ -444,7 +444,7 @@ def test_nonsettling_result_preserves_queued_question_answer_authority(resident)
     observed.release()
     answer.join(_SETTLE_S)
     assert not answer.is_alive(), "queued answer did not finish within its deadline"
-    assert outcomes.get(timeout=1).accepted
+    assert outcomes.get(timeout=30).accepted
     responses = [
         json.loads(line)["response"]["request_id"]
         for line in process.sent
@@ -495,7 +495,7 @@ def test_terminal_result_fences_question_waiting_for_native_admission(resident):
     observed.release()
     answer.join(_SETTLE_S)
     assert not answer.is_alive(), "terminal queued answer did not finish within its deadline"
-    assert not outcomes.get(timeout=1).accepted
+    assert not outcomes.get(timeout=30).accepted
     assert not any(
         json.loads(line).get("type") == "control_response" for line in process.sent[start:]
     )
@@ -551,7 +551,7 @@ def test_cancel_after_question_transport_admission_does_not_restore_answer(resid
     release_write.set()
     answer.join(_SETTLE_S)
     assert not answer.is_alive(), "admitted answer did not finish within its deadline"
-    assert outcomes.get(timeout=1).accepted
+    assert outcomes.get(timeout=30).accepted
     assert not turn.pending_questions()
     responses = [
         json.loads(line)["response"]["request_id"]

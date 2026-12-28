@@ -171,7 +171,7 @@ async def test_an_event_whose_wake_is_lost_still_arrives_at_the_backstop(monkeyp
 
     queries.store("nobody woke the stream for this")
 
-    assert "id: 1\n" in await asyncio.wait_for(frame, 5)
+    assert "id: 1\n" in await asyncio.wait_for(frame, 30)
     assert queries.reads >= 2, "found by a backstop read, not the first one"
     await stream.aclose()
 

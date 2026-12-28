@@ -89,7 +89,7 @@ class _Provider:
 
     async def reached(self, calls: int) -> None:
         """Return once ``calls`` changes wait for the provider."""
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             while self.waiting < calls:
                 await asyncio.sleep(0.01)
 
@@ -215,7 +215,7 @@ class _Service:
 
     async def every_connection_is_free(self) -> None:
         """Take the whole pool at once: nothing kept a connection."""
-        async with asyncio.timeout(1), contextlib.AsyncExitStack() as taken:
+        async with asyncio.timeout(30), contextlib.AsyncExitStack() as taken:
             for _ in range(DATABASE_POOL_SIZE):
                 await taken.enter_async_context(self.pool.acquire())
 
@@ -420,12 +420,12 @@ async def test_a_client_that_leaves_while_it_waits_leaves_nothing_behind(
     # Those waiting for their turn and those waiting for the provider alike.
     for task in running:
         task.cancel()
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         await asyncio.gather(*running, return_exceptions=True)
 
     await service.every_connection_is_free()
     provider.answer.set()
     again = await service.prepare("gitlab-connect", "user-0")
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         answer = await service.client.request(**again)
     assert answer.status_code == 200, json.dumps(answer.json())

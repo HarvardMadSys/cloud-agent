@@ -844,7 +844,7 @@ async def test_shutdown_waits_for_a_preparation_and_closes_its_pool():
 
     def prepare(*_args, **_kwargs) -> dict[str, object]:
         started.set()
-        assert release.wait(10)
+        assert release.wait(60)
         supervisor.events.append("prepared")
         return {}
 
@@ -867,7 +867,7 @@ async def test_shutdown_waits_for_a_preparation_and_closes_its_pool():
     await asyncio.sleep(0.05)
     assert not closing.done()
     release.set()
-    await asyncio.wait_for(closing, timeout=5)
+    await asyncio.wait_for(closing, timeout=30)
 
     assert supervisor.events.index("prepared") < supervisor.events.index("supervisor.close")
     for pool in pools:

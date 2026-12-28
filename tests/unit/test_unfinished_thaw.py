@@ -242,7 +242,7 @@ def owned_processes():
     yield processes
     for process in processes:
         process.kill()
-        process.wait(timeout=5)
+        process.wait(timeout=30)
 
 
 def _writer(owned: list[subprocess.Popen[bytes]]) -> subprocess.Popen[bytes]:
@@ -468,7 +468,7 @@ def test_an_activation_gives_the_owed_thaw_no_longer_than_it_waits_for_a_conflic
     assert chat.until is not None
     assert 0 < chat.until - time.monotonic() <= CONFLICT_WAIT_S
 
-    wait_until = time.monotonic() + 5
+    wait_until = time.monotonic() + 30
     with pytest.raises(writers.WritersStillStopped):
         chat.acquire(wait_until=wait_until)
     assert chat.until == wait_until

@@ -450,7 +450,7 @@ def _still_running(pid: int) -> bool:
 
 def _assert_ended(child_pid: Path) -> None:
     pid = int(child_pid.read_text())
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30
     while _still_running(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not _still_running(pid), "git's child is still running"

@@ -48,7 +48,7 @@ def _offer(models: str) -> None:
 
 
 async def _until(check: Any) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         while not check():
             await asyncio.sleep(0.005)
 

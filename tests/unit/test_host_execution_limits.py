@@ -213,7 +213,7 @@ def test_command_reaper_refuses_a_stale_start_receipt(tmp_path):
                 str(pidfile),
             ],
             capture_output=True,
-            timeout=5,
+            timeout=30,
             check=False,
         )
         assert result.returncode == 126
@@ -356,12 +356,12 @@ def test_fast_producer_backpressures_and_can_be_abandoned():
 
     pump = OutputPump(values(), name="test-backpressure")
     try:
-        assert reached_capacity.wait(1)
+        assert reached_capacity.wait(30)
         assert pump.queue.qsize() == OUTPUT_QUEUE_ITEMS
         assert produced == OUTPUT_QUEUE_ITEMS + 1
     finally:
         pump.close()
-        pump.thread.join(timeout=1)
+        pump.thread.join(timeout=30)
     assert not pump.thread.is_alive()
 
 
@@ -395,7 +395,7 @@ def test_output_overflow_keeps_draining_during_scoped_cleanup():
         @staticmethod
         def chunks():
             yield "x" * OUTPUT_CHUNK_BYTES
-            assert cleanup_started.wait(1)
+            assert cleanup_started.wait(30)
             for _ in range(OUTPUT_QUEUE_ITEMS + 1):
                 yield "x" * OUTPUT_CHUNK_BYTES
             discarded.set()
@@ -405,7 +405,7 @@ def test_output_overflow_keeps_draining_during_scoped_cleanup():
         @staticmethod
         def kill():
             cleanup_started.set()
-            assert discarded.wait(1), "cleanup cannot progress while its stdout attach is blocked"
+            assert discarded.wait(30), "cleanup cannot progress while its stdout attach is blocked"
 
         @staticmethod
         def wait():

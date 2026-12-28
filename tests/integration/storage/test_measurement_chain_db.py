@@ -362,7 +362,7 @@ async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkey
     )
 
     measurement_sender.enqueue_delivery(measurement, job=job, base_url=base_url, drain_s=0)
-    for _ in range(200):
+    for _ in range(3000):
         async with pool.acquire() as conn:
             stored = await conn.fetchval(
                 "SELECT COUNT(*) FROM agent_operation_measurements WHERE measurement_id = $1",

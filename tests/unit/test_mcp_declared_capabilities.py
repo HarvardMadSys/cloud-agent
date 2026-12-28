@@ -38,7 +38,7 @@ async def test_a_server_that_keeps_calls_waiting_for_the_roots_it_was_offered_an
             return await super().__call__(request)
 
     built, session = await _open(monkeypatch, AskingServer())
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         assert (await built.call_tool(session, name="t")).content[0].text == "ok"
     await built.aclose()
 

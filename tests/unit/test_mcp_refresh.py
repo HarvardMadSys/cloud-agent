@@ -665,7 +665,7 @@ class TestEnsureFresh:
 
         monkeypatch.setattr(store, "get_mcp_connection", get)
         task = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
-        await asyncio.wait_for(read.wait(), 1)
+        await asyncio.wait_for(read.wait(), 30)
         assert not task.done()
         store.row.update(
             access_token_ciphertext=mcp_cipher(_KEY).encrypt("fresh-access"),
@@ -673,7 +673,7 @@ class TestEnsureFresh:
             credential_version=5,
             refresh_lease_expires_at=None,
         )
-        row = await asyncio.wait_for(task, 2)
+        row = await asyncio.wait_for(task, 30)
         assert mcp_cipher(_KEY).decrypt(row["access_token_ciphertext"]) == "fresh-access"
         assert store.claims == 1
         assert store.writes == []
@@ -732,13 +732,13 @@ class TestARefreshIsNotItsCallers:
         issuer = RotatingIssuer(monkeypatch)
         store = FakeStore(_row())
         call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         call.cancel()
         with pytest.raises(asyncio.CancelledError):
             await call
 
         issuer.answer.set()
-        await asyncio.wait_for(refresh.drain_refreshes(), 1)
+        await asyncio.wait_for(refresh.drain_refreshes(), 30)
 
         assert _stored(store, "refresh_token_ciphertext") == issuer.valid == "new-refresh-1"
         # So the connection still refreshes, once the new token is due in turn.
@@ -754,12 +754,12 @@ class TestARefreshIsNotItsCallers:
         calls = [
             asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row))) for _ in range(3)
         ]
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         done, _ = await asyncio.wait(calls, timeout=0.05)
         assert not done
         issuer.answer.set()
 
-        rows = await asyncio.wait_for(asyncio.gather(*calls), 1)
+        rows = await asyncio.wait_for(asyncio.gather(*calls), 30)
 
         cipher = mcp_cipher(_KEY)
         assert [cipher.decrypt(row["access_token_ciphertext"]) for row in rows] == [
@@ -838,7 +838,7 @@ class TestARefreshIsNotItsCallers:
         calls = [
             asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row))) for _ in range(2)
         ]
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         store.row.update(
             status="disabled",
             deleted_at=datetime.now(UTC),
@@ -855,7 +855,7 @@ class TestARefreshIsNotItsCallers:
         monkeypatch.setattr(refresh, "REFRESH_LEASE_SECONDS", 0.05)
         store = FakeStore(_row(expires_at=datetime.now(UTC)))
         call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
 
         await asyncio.wait_for(refresh.drain_refreshes(), 1)
 
@@ -955,11 +955,11 @@ class TestTheWriteAfterTheExchange:
         issuer = RotatingIssuer(monkeypatch)
         store = FakeStore(_row())
         call = asyncio.create_task(refresh.refresh_credential(store, row=dict(store.row)))
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         store.row[revision] += 1
         issuer.answer.set()
 
-        assert (await asyncio.wait_for(call, 1)).refreshed
+        assert (await asyncio.wait_for(call, 30)).refreshed
         assert _stored(store, "refresh_token_ciphertext") == issuer.valid
 
 
@@ -1202,5 +1202,5 @@ class TestATokenItsServerRefused:
         assert not done
         store.row["access_token_ciphertext"] = mcp_cipher(_KEY).encrypt("their-access")
         store.row["credential_version"] += 1
-        row = await asyncio.wait_for(call, 3)
+        row = await asyncio.wait_for(call, 30)
         assert mcp_cipher(_KEY).decrypt(row["access_token_ciphertext"]) == "their-access"

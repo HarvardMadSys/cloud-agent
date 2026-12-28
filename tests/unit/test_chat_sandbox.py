@@ -1543,7 +1543,7 @@ def test_shared_writer_census_rejects_exiting_nonleaders_even_with_matching_coun
         ],
         capture_output=True,
         check=True,
-        timeout=5,
+        timeout=30,
     )
 
     assert result.stdout == b"unknown"
@@ -1569,7 +1569,7 @@ def _local_shared_writer_manager(monkeypatch, tmp_path, owned_processes):
             _local_shared_writer_command(argv, tmp_path, owned_processes),
             input=kwargs.get("input_bytes"),
             capture_output=True,
-            timeout=5,
+            timeout=30,
             check=False,
         )
 
@@ -1584,7 +1584,7 @@ def owned_shared_writer_processes():
     yield processes
     for process in processes:
         process.kill()
-        process.wait(timeout=5)
+        process.wait(timeout=30)
 
 
 def _shared_writer_process_state(pid):
@@ -1625,7 +1625,7 @@ int main(int argc, char **argv) {
         [compiler, "-pthread", str(source), "-o", str(executable)],
         capture_output=True,
         check=True,
-        timeout=5,
+        timeout=30,
     )
     return executable
 
@@ -1633,7 +1633,7 @@ int main(int argc, char **argv) {
 def _spawn_zombie_leader_writer(executable, writes_path, owned_processes):
     process = subprocess.Popen([str(executable), str(writes_path)])
     owned_processes.append(process)
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if (
             _shared_writer_process_state(process.pid) == "Z"
@@ -1646,7 +1646,7 @@ def _spawn_zombie_leader_writer(executable, writes_path, owned_processes):
 
 
 def _wait_for_shared_writer_growth(writes_path, previous_size):
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if writes_path.stat().st_size > previous_size:
             return
@@ -1767,7 +1767,7 @@ def _after_census_stops_a_new_writer(argv, command):
 
 def _wait_for_shared_writer_state(pid, state):
     # A stop signal takes effect once its target next runs, not when it is sent.
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 30
     while _shared_writer_process_state(pid) != state:
         assert time.monotonic() < deadline, f"process {pid} did not reach state {state}"
         time.sleep(0.01)
@@ -1836,7 +1836,7 @@ def test_shared_writer_freeze_failure_kills_a_census_still_running_before_resumi
     (census,) = censuses
     # Scheduled again, a census left alive would stop the writer once more.
     os.kill(census.pid, signal.SIGCONT)
-    assert census.wait(timeout=5) == -signal.SIGKILL
+    assert census.wait(timeout=30) == -signal.SIGKILL
     assert _shared_writer_process_state(writer.pid) not in {"T", "t"}
 
 

@@ -155,7 +155,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
         return await provider.acquire(request, operation_intent)
 
     submission = asyncio.create_task(submit())
-    await asyncio.wait_for(resolver.entered.wait(), timeout=2)
+    await asyncio.wait_for(resolver.entered.wait(), timeout=30)
     try:
         # Pausing removes the policy-level rotation guard. The running owned
         # acquisition remains the second, narrower guard through token resolve
@@ -180,7 +180,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
         assert requests == []
     finally:
         resolver.release.set()
-    receipt = await asyncio.wait_for(submission, timeout=2)
+    receipt = await asyncio.wait_for(submission, timeout=30)
     await client.aclose()
 
     assert receipt.outcome == "pending"

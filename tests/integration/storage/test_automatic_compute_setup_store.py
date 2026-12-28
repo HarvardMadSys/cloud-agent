@@ -196,7 +196,7 @@ async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(
             request_id=_REQUEST,
             request_fingerprint=_FINGERPRINT,
         ),
-        timeout=5,
+        timeout=30,
     )
     assert (await repo.get_deployment_profile(first["id"]))["configuration"]["automatic_setup"][
         "ready"

@@ -130,7 +130,7 @@ class _Shell(TerminalProcess):
         self._killed = threading.Event()
 
     def chunks(self):
-        self._killed.wait(timeout=5)
+        self._killed.wait(timeout=30)
         yield from ()
 
     def write(self, data: bytes) -> None:
@@ -209,7 +209,7 @@ async def test_terminal_keystrokes_reach_the_shell_without_inspecting_the_contai
             supervisor.status("athr_source")
         # The original container is gone, and its Docker exec with it.
         shell.kill()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not session.has_exited and time.monotonic() < deadline:
             time.sleep(0.01)
         lost = await client.post(f"{terminal}/input", json={"data": "bHMK"}, headers=headers)

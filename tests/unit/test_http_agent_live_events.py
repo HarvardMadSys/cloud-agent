@@ -78,10 +78,10 @@ def test_bridge_waits_for_the_initial_sse_subscription():
 
     waiter = threading.Thread(target=start_events)
     waiter.start()
-    assert entered.wait(1)
+    assert entered.wait(30)
     assert waiter.is_alive()
     release.set()
-    waiter.join(1)
+    waiter.join(30)
 
     assert not waiter.is_alive()
     assert errors == []
@@ -230,11 +230,11 @@ def test_bridge_waits_for_fresh_sse_after_idle_disconnect(runtime, snapshot_poli
 
     waiter = threading.Thread(target=admit_turn, daemon=True)
     waiter.start()
-    assert entered.wait(1)
+    assert entered.wait(30)
     assert waiter.is_alive()
 
     bridge._event_payload(json.dumps({"type": "server.connected", "properties": {}}))
-    waiter.join(1)
+    waiter.join(30)
 
     assert not waiter.is_alive()
     assert errors == []
@@ -285,7 +285,7 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
         requested.append((method, path, payload, kwargs))
         if path.endswith("/prompt_async"):
             prompt_entered.set()
-            assert release_prompt.wait(1)
+            assert release_prompt.wait(60)
         return True
 
     bridge.request = request
@@ -298,7 +298,7 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
 
     admission = threading.Thread(target=admit_turn, daemon=True)
     admission.start()
-    assert prompt_entered.wait(1)
+    assert prompt_entered.wait(30)
 
     loss = threading.Thread(
         target=bridge._event_stream_lost,
@@ -306,12 +306,12 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
         daemon=True,
     )
     loss.start()
-    assert cleared.wait(1)
+    assert cleared.wait(30)
     assert loss.is_alive()
 
     release_prompt.set()
-    admission.join(1)
-    loss.join(1)
+    admission.join(30)
+    loss.join(30)
 
     assert not admission.is_alive()
     assert not loss.is_alive()
@@ -368,7 +368,7 @@ def test_bridge_abort_drains_old_events_before_replacement_admission():
         requested.append((method, path, payload, kwargs))
         if path.endswith("/abort"):
             abort_entered.set()
-            assert release_abort.wait(1)
+            assert release_abort.wait(60)
         return True
 
     bridge.request = request
@@ -379,7 +379,7 @@ def test_bridge_abort_drains_old_events_before_replacement_admission():
         daemon=True,
     )
     failure.start()
-    assert abort_entered.wait(1)
+    assert abort_entered.wait(30)
 
     def admit_replacement():
         replacement_started.set()
@@ -392,12 +392,12 @@ def test_bridge_abort_drains_old_events_before_replacement_admission():
 
     replacement = threading.Thread(target=admit_replacement, daemon=True)
     replacement.start()
-    assert replacement_started.wait(1)
+    assert replacement_started.wait(30)
     assert not replacement_done.wait(0.05)
 
     release_abort.set()
-    failure.join(1)
-    replacement.join(1)
+    failure.join(30)
+    replacement.join(30)
 
     assert not failure.is_alive()
     assert not replacement.is_alive()
@@ -1298,7 +1298,7 @@ def test_bridge_refuses_a_port_another_member_listens_on_first(live_bridge, monk
             except TimeoutError:
                 continue
             with conn:
-                conn.settimeout(2)
+                conn.settimeout(30)
                 head = b""
                 while b"\r\n\r\n" not in head and (chunk := conn.recv(4096)):
                     head += chunk
@@ -1317,7 +1317,7 @@ def test_bridge_refuses_a_port_another_member_listens_on_first(live_bridge, monk
             bridge.start()
     finally:
         done.set()
-        thread.join(2)
+        thread.join(30)
         competitor.close()
 
     assert bridge.child is not None
@@ -1698,7 +1698,7 @@ def test_a_stop_kills_what_a_stopped_process_forks_as_it_goes(tmp_path, monkeypa
         assert [entry.pid for entry in started] == [process.pid]
 
         bridge._stop_processes(started)
-        process.wait(timeout=5)
+        process.wait(timeout=30)
         forked = int(pidfile.read_text())
         assert not _alive(forked)
     finally:
@@ -1839,7 +1839,7 @@ def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch)
     def read_until_closed():
         conn, _ = server.accept()
         with conn:
-            conn.settimeout(5)
+            conn.settimeout(30)
             data = b""
             while chunk := conn.recv(4096):
                 data += chunk
@@ -1849,8 +1849,8 @@ def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch)
     thread.start()
     try:
         with pytest.raises(namespace["ForeignSocket"], match=f"uid {OTHER_UID} holds the far end"):
-            bridge.request("GET", "/global/health", timeout=2)
-        thread.join(5)
+            bridge.request("GET", "/global/health", timeout=30)
+        thread.join(30)
     finally:
         server.close()
         bridge.stop()

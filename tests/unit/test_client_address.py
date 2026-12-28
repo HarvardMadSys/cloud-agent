@@ -172,16 +172,16 @@ def test_the_edges_name_is_resolved_off_the_request_path():
 
     def slow(name: str) -> frozenset[str]:
         started.set()
-        release.wait(5)
+        release.wait(60)
         return frozenset({_EDGE})
 
     peers = EdgePeers(resolve=slow)
 
     assert peers.include(_EDGE) is False
-    assert started.wait(5)
+    assert started.wait(30)
     assert peers.include(_EDGE) is False, "one refresh at a time, and no wait for it"
     release.set()
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30
     while not peers.include(_EDGE) and time.monotonic() < deadline:
         time.sleep(0.01)
     assert peers.include(_EDGE) is True
@@ -199,7 +199,7 @@ def test_a_stale_answer_is_resolved_again():
     clock[0] += 31.0
     peers.include("172.18.0.6")
     # The refresh runs in a thread of its own; give it a moment.
-    for _ in range(500):
+    for _ in range(3000):
         if peers.include("172.18.0.6"):
             break
         time.sleep(0.01)

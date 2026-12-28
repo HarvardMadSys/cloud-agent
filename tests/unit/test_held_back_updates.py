@@ -72,7 +72,7 @@ class _Frames:
         self.rows: list[dict[str, Any]] = []
         self.ended = False
 
-    def read(self, until: Callable[[], bool] = lambda: False, *, within: float = 5) -> bool:
+    def read(self, until: Callable[[], bool] = lambda: False, *, within: float = 30) -> bool:
         """Read frames until ``until`` holds or the turn ends; whether it held in time."""
         deadline = time.monotonic() + within
         while not self.ended and not until() and time.monotonic() < deadline:

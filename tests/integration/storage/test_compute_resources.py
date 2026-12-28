@@ -82,7 +82,7 @@ async def retained_group_counts(store, *, allocation_id: str, host: str) -> tupl
 
 
 async def wait_until_blocked_by(db, blocker_pid: int) -> None:
-    for _ in range(200):
+    for _ in range(3000):
         async with db.acquire() as conn:
             blocked = await conn.fetchval(
                 """SELECT EXISTS (

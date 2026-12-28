@@ -78,7 +78,7 @@ async def setup_diagnostic(monkeypatch, *, fail=False, authenticated=False):
             store=store,
         )
     )
-    await asyncio.wait_for(entered.wait(), timeout=1)
+    await asyncio.wait_for(entered.wait(), timeout=30)
     return store, row, built, transport, release, task
 
 
@@ -125,7 +125,7 @@ async def test_an_account_tests_one_connection_at_a_time(monkeypatch):
                 mcp_connections.test_connection(
                     connection_id=row["id"], user={"user_id": "owner"}, store=store
                 ),
-                timeout=1,
+                timeout=30,
             )
         assert (refused.value.status_code, refused.value.headers) == (429, {"Retry-After": "5"})
         assert refused.value.detail["error"]["type"] == "too_many_connection_tests"

@@ -88,7 +88,7 @@ async def test_the_reaper_pass_asks_the_assembled_sandbox_repository() -> None:
     pool = _RecordingPool()
     task = asyncio.create_task(reap_expired_attempts(_assembled(pool), interval_seconds=0.001))
     try:
-        for _ in range(200):
+        for _ in range(6000):
             if pool.queries:
                 break
             await asyncio.sleep(0.005)

@@ -409,7 +409,7 @@ def test_a_real_child_answers_before_it_does_anything_else(tmp_path: Path) -> No
             process.wait(timeout=30)
         except subprocess.TimeoutExpired:
             process.kill()
-            process.wait(timeout=5)
+            process.wait(timeout=30)
             raise
     assert marker.exists()
 

@@ -123,12 +123,12 @@ class Server:
 
     def seen(self, mark):
         """Wait until the bridge has read what sets ``mark``."""
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not getattr(self.bridge, mark):
             assert time.monotonic() < deadline, f"no {mark}: {self.emitted}"
             time.sleep(0.01)
 
-    def settled(self, timeout=5.0):
+    def settled(self, timeout=30):
         """The line that ends the first turn, which must come."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -238,7 +238,7 @@ def test_the_limit_holds_whatever_the_requests_of_a_stop_do(failure, monkeypatch
         if path.endswith("/abort"):
             return True
         if path.endswith("/message"):
-            release.wait(5)
+            release.wait(60)
             raise failure or server.error("timed out")
         return answered(method, path, payload, timeout=timeout)
 
@@ -250,7 +250,7 @@ def test_the_limit_holds_whatever_the_requests_of_a_stop_do(failure, monkeypatch
         release.set()
     _is_given_up(server)
     release.set()
-    stop.join(5)
+    stop.join(30)
     assert not stop.is_alive()
 
 

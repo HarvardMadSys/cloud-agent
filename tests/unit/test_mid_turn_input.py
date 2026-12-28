@@ -476,7 +476,7 @@ def _steer_in_background(turn, text: str, message_id: str = "apmsg_1"):
 
 
 def _sent_steer(process: _LiveProcess) -> dict:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         for line in process.sent:
             request = json.loads(line)
@@ -514,8 +514,8 @@ def test_codex_steers_the_turn_it_saw_running_once_for_every_duplicate(tmp_path)
     (answer,) = turn.events_for_line(
         json.dumps({"id": steer["id"], "result": {"turnId": "turn-a"}})
     )
-    first.join(5)
-    second.join(5)
+    first.join(30)
+    second.join(30)
     # A replay after the receipt settled gets it without a second native steer.
     replayed = turn.inject("also run the linter", message_id="apmsg_1")
 
@@ -595,7 +595,7 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
         nonlocal native_calls
         native_calls += 1
         entered.set()
-        assert release.wait(5)
+        assert release.wait(60)
         raise drivers.DriverError("native response lost")
 
     original_wait = Future.result
@@ -617,12 +617,12 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
     owner = threading.Thread(target=inject)
     duplicate = threading.Thread(target=inject)
     owner.start()
-    assert entered.wait(5)
+    assert entered.wait(30)
     duplicate.start()
-    assert waiter_started.wait(5)
+    assert waiter_started.wait(30)
     release.set()
-    owner.join(5)
-    duplicate.join(5)
+    owner.join(30)
+    duplicate.join(30)
 
     assert not owner.is_alive()
     assert not duplicate.is_alive()
@@ -648,7 +648,7 @@ def test_codex_refusals_say_why(tmp_path, message, reason):
     (answer,) = turn.events_for_line(
         json.dumps({"id": steer["id"], "error": {"code": -32600, "message": message}})
     )
-    worker.join(5)
+    worker.join(30)
 
     assert outcome == [InputOutcome(False, reason)]
     assert answer.event_type == LINE

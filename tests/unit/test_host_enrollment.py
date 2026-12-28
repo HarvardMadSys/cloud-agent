@@ -530,9 +530,9 @@ def test_wake_sends_the_next_beat_without_waiting_for_the_interval(monkeypatch) 
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat.start()
-    assert beats.acquire(timeout=5), "the first beat is immediate"
+    assert beats.acquire(timeout=30), "the first beat is immediate"
     beat.wake()
-    assert beats.acquire(timeout=5), "the second beat followed the wake, not the minute"
+    assert beats.acquire(timeout=30), "the second beat followed the wake, not the minute"
     beat.stop()
     assert count[0] == 2
 

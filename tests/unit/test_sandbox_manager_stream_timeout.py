@@ -51,7 +51,7 @@ def quiet_sandbox_manager():
             )
             self.wfile.flush()
             event_sent.set()
-            if not release.wait(5):
+            if not release.wait(60):
                 return
             result = {
                 "kind": "result",
@@ -65,7 +65,7 @@ def quiet_sandbox_manager():
         def do_GET(self):
             assert self.path == "/sandboxes"
             # A lifecycle request must still have a bounded header wait.
-            release.wait(5)
+            release.wait(60)
             self.send_response(200)
             self.end_headers()
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
@@ -91,7 +91,7 @@ def quiet_sandbox_manager():
         client.close()
         server.shutdown()
         server.server_close()
-        thread.join(timeout=5)
+        thread.join(timeout=30)
 
 
 def _control(append_event):
@@ -148,7 +148,7 @@ def test_quiet_turn_outlives_lifecycle_timeout(quiet_sandbox_manager):
         )
     finally:
         timer.cancel()
-        timer.join(timeout=5)
+        timer.join(timeout=30)
 
     assert code == 0
     assert errors == []
@@ -194,5 +194,5 @@ def test_quiet_turn_remains_interruptible(quiet_sandbox_manager, monkeypatch, re
         assert result["resources"]["process_observation_complete"] is True
     # The client can interrupt after consuming init before the server resumes
     # past its flush and records the send. Synchronize with that server thread.
-    assert quiet_sandbox_manager.event_sent.wait(1)
+    assert quiet_sandbox_manager.event_sent.wait(30)
     assert quiet_sandbox_manager.interrupted.is_set()

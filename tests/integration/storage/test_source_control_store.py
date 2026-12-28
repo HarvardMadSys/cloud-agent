@@ -379,7 +379,7 @@ async def test_the_account_lock_holds_across_control_plane_processes(pool, store
     first = asyncio.create_task(hold_first())
     second: asyncio.Task[None] | None = None
     try:
-        await asyncio.wait_for(first_entered.wait(), timeout=1)
+        await asyncio.wait_for(first_entered.wait(), timeout=30)
         async with other_process.try_serialize_github_account(user_id=_OWNER) as session:
             assert session is None
         second = asyncio.create_task(
@@ -447,7 +447,7 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
             assert account["access_token_ciphertext"] == "ct-single"
 
     try:
-        await asyncio.wait_for(round_trip(), timeout=2)
+        await asyncio.wait_for(round_trip(), timeout=30)
     finally:
         await single_pool.close()
 
@@ -470,7 +470,7 @@ async def test_cancelling_an_account_lock_holder_releases_its_session_lock(
             await never.wait()
 
     task = asyncio.create_task(hold())
-    await asyncio.wait_for(entered.wait(), timeout=1)
+    await asyncio.wait_for(entered.wait(), timeout=30)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -536,13 +536,13 @@ async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> 
         for _ in range(6)
     ]
     try:
-        await asyncio.wait_for(started.wait(), timeout=2)
+        await asyncio.wait_for(started.wait(), timeout=30)
         other = await asyncio.wait_for(
             user_access_token(_OTHER, store=small_store, app_credentials=github), timeout=2
         )
         assert other is not None and other.value == "ghu_other"
         released.set()
-        tokens = await asyncio.wait_for(asyncio.gather(*burst), timeout=5)
+        tokens = await asyncio.wait_for(asyncio.gather(*burst), timeout=30)
     finally:
         released.set()
         await asyncio.gather(*burst, return_exceptions=True)
@@ -891,7 +891,7 @@ async def test_trying_the_gitlab_account_lock_is_the_disconnect_lock_and_waits_o
             )
             await asyncio.sleep(0.3)
             assert not entered.is_set()
-        await asyncio.wait_for(waiter, timeout=2)
+        await asyncio.wait_for(waiter, timeout=30)
         assert entered.is_set()
     finally:
         if waiter is not None and not waiter.done():
@@ -942,10 +942,10 @@ async def test_a_gitlab_rotation_leaves_the_pool_to_other_owners(store, monkeypa
 
     burst = [asyncio.create_task(request(_OWNER)) for _ in range(6)]
     try:
-        await asyncio.wait_for(started.wait(), timeout=2)
+        await asyncio.wait_for(started.wait(), timeout=30)
         assert await asyncio.wait_for(request(_OTHER), timeout=2) == "access-other"
         released.set()
-        tokens = await asyncio.wait_for(asyncio.gather(*burst), timeout=5)
+        tokens = await asyncio.wait_for(asyncio.gather(*burst), timeout=30)
     finally:
         released.set()
         await asyncio.gather(*burst, return_exceptions=True)

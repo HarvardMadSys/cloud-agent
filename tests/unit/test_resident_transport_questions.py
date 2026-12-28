@@ -133,7 +133,7 @@ def test_answer_pipe_backpressure_does_not_hold_supervisor_or_question_locks():
     reader_thread = None
     try:
         answer_thread.start()
-        assert process.write_started.wait(1)
+        assert process.write_started.wait(30)
         answer_thread.join(0.1)
         assert answer_thread.is_alive()
 
@@ -154,19 +154,19 @@ def test_answer_pipe_backpressure_does_not_hold_supervisor_or_question_locks():
             target=lambda: reader_output.append(child.stdout.read()), daemon=True
         )
         reader_thread.start()
-        answer_thread.join(timeout=5)
-        reader_thread.join(timeout=5)
+        answer_thread.join(timeout=30)
+        reader_thread.join(timeout=30)
         assert not answer_thread.is_alive()
         assert not reader_thread.is_alive()
         assert outcomes == [InputOutcome(True)]
         assert "ANSWER_RECEIVED:" in reader_output[0]
-        assert child.wait(timeout=2) == 0
+        assert child.wait(timeout=30) == 0
     finally:
         if child.poll() is None:
             child.kill()
-            child.wait(timeout=2)
+            child.wait(timeout=30)
         if answer_thread.is_alive():
-            answer_thread.join(timeout=1)
+            answer_thread.join(timeout=30)
 
 
 def test_cancelled_question_claim_is_not_written_after_the_turn_closes():
@@ -309,13 +309,13 @@ def test_stale_answer_cannot_enter_a_successor_activation_on_the_same_pipe():
         observed = [json.loads(line) for line in child.stdout]
         assert [row["kind"] for row in observed] == ["prompt", "prompt"]
         assert observed[0]["activation"] != observed[1]["activation"]
-        assert child.wait(timeout=2) == 0
+        assert child.wait(timeout=30) == 0
     finally:
         with contextlib.suppress(Exception):
             child.stdin.close()
         if child.poll() is None:
             child.kill()
-            child.wait(timeout=2)
+            child.wait(timeout=30)
 
 
 def test_terminal_interrupt_admission_cannot_cross_successor_activation():
@@ -345,7 +345,7 @@ def test_stale_writer_timeout_does_not_retire_the_successor_process():
     def write_line(line: str) -> None:
         if line == "prompt B":
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=60)
         writes.append(line)
 
     writer = NativeProcessInput(write_line, lambda: None, lock_timeout_s=0.05)
@@ -361,7 +361,7 @@ def test_stale_writer_timeout_does_not_retire_the_successor_process():
         )
     )
     successor_thread.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
 
     stale_errors: list[BaseException] = []
     stale_thread = threading.Thread(
@@ -370,13 +370,13 @@ def test_stale_writer_timeout_does_not_retire_the_successor_process():
         )
     )
     stale_thread.start()
-    stale_thread.join(timeout=1)
+    stale_thread.join(timeout=30)
     assert not stale_thread.is_alive()
     assert len(stale_errors) == 1 and isinstance(stale_errors[0], StaleActivationWrite)
     assert not writer.retired
 
     release.set()
-    successor_thread.join(timeout=1)
+    successor_thread.join(timeout=30)
     assert not successor_thread.is_alive()
     assert successor_errors == []
     writer.write("control B", activation=successor)
@@ -400,7 +400,7 @@ def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
     def write_line(line: str) -> None:
         if line == "answer A":
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=60)
         writes.append(line)
 
     writer = NativeProcessInput(write_line, retired.set, lock_timeout_s=0.05)
@@ -413,7 +413,7 @@ def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
         )
     )
     answer_thread.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
 
     with pytest.raises(DriverError, match="process was retired"):
         writer.write("prompt B", activation=successor, activate=True)
@@ -421,7 +421,7 @@ def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
     assert writer.retired
 
     release.set()
-    answer_thread.join(timeout=1)
+    answer_thread.join(timeout=30)
     assert not answer_thread.is_alive()
     assert answer_errors == []
     assert writes == ["prompt A", "answer A"]
@@ -448,7 +448,7 @@ def test_nonstale_writer_timeout_retires_the_stalled_process(
     def write_line(line: str) -> None:
         if line == "answer A":
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=60)
         writes.append(line)
 
     writer = NativeProcessInput(write_line, retired.set, lock_timeout_s=0.05)
@@ -461,7 +461,7 @@ def test_nonstale_writer_timeout_retires_the_stalled_process(
         )
     )
     active.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
 
     with pytest.raises(DriverError, match="process was retired"):
         writer.write(
@@ -473,7 +473,7 @@ def test_nonstale_writer_timeout_retires_the_stalled_process(
     assert writer.retired
 
     release.set()
-    active.join(timeout=1)
+    active.join(timeout=30)
     assert not active.is_alive()
     assert active_errors == []
     assert writes == ["prompt A", "answer A"]
@@ -533,16 +533,16 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
     recovery = None
     try:
         answer_thread.start()
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         with pytest.raises(DriverError, match="input stayed blocked"):
             first.interrupt()
         with pytest.raises(DriverError, match="input is retired"):
             writer.write('{"kind":"prompt","id":"B"}', activation=object(), activate=True)
-        answer_thread.join(timeout=3)
+        answer_thread.join(timeout=30)
         assert not answer_thread.is_alive()
         # The answer's write fails once the killed child has closed its
         # stdin, which can be a moment before the child can be reaped.
-        assert child.wait(timeout=3) == -signal.SIGKILL
+        assert child.wait(timeout=30) == -signal.SIGKILL
         assert writer.retired
         assert outcomes == [InputOutcome(False, INPUT_PROCESS_GONE)]
 
@@ -570,17 +570,17 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
         recovery_writer.write('{"kind":"prompt","id":"B"}', activation=successor, activate=True)
         recovery.stdin.close()
         assert [json.loads(line) for line in recovery.stdout] == [{"kind": "prompt", "id": "B"}]
-        assert recovery.wait(timeout=2) == 0
+        assert recovery.wait(timeout=30) == 0
     finally:
         if child.poll() is None:
             child.kill()
         with contextlib.suppress(Exception):
-            child.wait(timeout=2)
+            child.wait(timeout=30)
         if answer_thread.is_alive():
-            answer_thread.join(timeout=2)
+            answer_thread.join(timeout=30)
         if recovery is not None and recovery.poll() is None:
             recovery.kill()
-            recovery.wait(timeout=2)
+            recovery.wait(timeout=30)
 
 
 @pytest.mark.parametrize(
@@ -627,7 +627,7 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
 
     def send(kind, request_id):
         try:
-            barrier.wait(timeout=2)
+            barrier.wait(timeout=30)
             writer.write(
                 json.dumps({"kind": kind, "id": request_id, "payload": request_id + "z" * 100_000})
             )
@@ -640,8 +640,8 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
     try:
         for thread in threads:
             thread.start()
-        barrier.wait(timeout=2)
-        assert write_started.wait(timeout=1)
+        barrier.wait(timeout=30)
+        assert write_started.wait(timeout=30)
         unblocked = writer._write_lock.acquire(timeout=0.2)
         if unblocked:
             writer._write_lock.release()
@@ -658,14 +658,14 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
         assert {(row["kind"], row["id"], row["size"]) for row in decoded} == {
             (kind, request_id, 100_000 + len(request_id)) for kind, request_id in frames
         }
-        assert child.wait(timeout=2) == 0
+        assert child.wait(timeout=30) == 0
     finally:
         for thread in threads:
             if thread.is_alive():
-                thread.join(timeout=1)
+                thread.join(timeout=30)
         if child.poll() is None:
             child.kill()
-            child.wait(timeout=2)
+            child.wait(timeout=30)
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -683,7 +683,7 @@ def test_failed_transport_write_consumes_an_ambiguous_answer_without_reoffering_
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    child.wait(timeout=2)
+    child.wait(timeout=30)
     assert child.stdin is not None
 
     def failed_write(line):

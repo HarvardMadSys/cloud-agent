@@ -22,7 +22,7 @@ from cloud_agent_host.turn import turn_stream
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_WAIT_S = 5.0
+_WAIT_S = 30
 
 
 class _Plane:

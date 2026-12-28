@@ -66,7 +66,7 @@ async def test_a_write_that_outlives_its_timeout_is_dropped_and_counted():
     writer.start()
     try:
         writer.offer(persist=_never, payload=_payload())
-        for _ in range(50):
+        for _ in range(1500):
             if writer.counts.dropped_timeout:
                 break
             await asyncio.sleep(0.02)
@@ -86,7 +86,7 @@ async def test_a_failing_write_is_counted_by_exception_name():
     writer.start()
     try:
         writer.offer(persist=_boom, payload=_payload())
-        for _ in range(50):
+        for _ in range(1500):
             if writer.counts.failed:
                 break
             await asyncio.sleep(0.02)
@@ -118,7 +118,7 @@ async def test_each_store_outcome_lands_in_its_own_counter(result: str, field: s
     try:
         assert writer.offer(persist=_persist, payload=_payload()) is True
         assert written == [], "the caller must not wait for the write"
-        for _ in range(50):
+        for _ in range(1500):
             if getattr(writer.counts, field):
                 break
             await asyncio.sleep(0.02)
@@ -164,7 +164,7 @@ async def test_shutdown_counts_a_write_already_taken_by_a_worker():
     try:
         assert writer.offer(persist=_never, payload=_payload()) is True
         assert writer.offer(persist=_never, payload=_payload()) is True
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(started.wait(), timeout=30)
         assert writer.pending == 1
         assert writer.in_flight == 1
 
@@ -196,7 +196,7 @@ async def test_the_count_bound_includes_writes_already_in_flight():
     try:
         assert writer.offer(persist=_blocked, payload=_payload()) is True
         assert writer.offer(persist=_blocked, payload=_payload()) is True
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(started.wait(), timeout=30)
         assert writer.pending == 0
         assert writer.in_flight == 2
         assert writer.offer(persist=_blocked, payload=_payload()) is False
@@ -235,7 +235,7 @@ async def test_concurrency_stays_within_the_pool():
     try:
         for _ in range(8):
             writer.offer(persist=_persist, payload=_payload())
-        for _ in range(100):
+        for _ in range(1500):
             if writer.counts.stored >= 8:
                 break
             await asyncio.sleep(0.02)

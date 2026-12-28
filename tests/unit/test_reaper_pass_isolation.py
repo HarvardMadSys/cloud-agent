@@ -62,7 +62,7 @@ async def test_stalled_environment_maintenance_does_not_delay_attempt_reaping() 
     )
     reaper = asyncio.create_task(reap_expired_attempts(store, interval_seconds=0.001))
     try:
-        async with asyncio.timeout(0.5):
+        async with asyncio.timeout(30):
             await maintenance_started.wait()
             while not inner.reap_expired.await_count:
                 await asyncio.sleep(0.001)

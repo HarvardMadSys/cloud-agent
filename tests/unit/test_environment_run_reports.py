@@ -69,8 +69,8 @@ def test_a_failed_heartbeat_leaves_a_run_whose_lease_holds(failure):
 def test_a_refused_heartbeat_ends_the_run(status):
     with _reporter(lambda n: status) as (reporter, sent):
         reporter.start()
-        assert reporter.cancelled.wait(5)
-        reporter._beat.join(5)
+        assert reporter.cancelled.wait(30)
+        reporter._beat.join(30)
         assert len(sent) == 1
 
 

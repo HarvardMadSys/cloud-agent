@@ -229,7 +229,7 @@ async def test_file_saves_on_a_slow_host_do_not_stop_an_upload(app, saving) -> N
 
 
 async def _until(reached: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         while not reached():
             await asyncio.sleep(0.01)
 

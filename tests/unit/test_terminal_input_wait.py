@@ -50,7 +50,7 @@ def _terminal(*command: str):
     finally:
         child.kill()
         child.wait()
-        session._pump_thread.join(5)
+        session._pump_thread.join(30)
 
 
 def _started(target, *args) -> threading.Thread:

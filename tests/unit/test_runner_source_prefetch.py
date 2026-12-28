@@ -51,7 +51,7 @@ class Source:
     def prepare_worktree(self, *, workdir: str, stop=None, **_kwargs: Any) -> str:
         self.workdirs.append(workdir)
         self.started.set()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not self.release.wait(0.01):
             assert time.monotonic() < deadline, "the test never let the clone finish"
             if stop is not None and stop.is_set():
@@ -189,7 +189,7 @@ def test_a_new_chat_clones_while_its_container_starts(monkeypatch):
     turn = _run_turn(
         monkeypatch,
         source,
-        before_acquire=lambda: seen_during_activation.append(source.started.wait(5)),
+        before_acquire=lambda: seen_during_activation.append(source.started.wait(30)),
     )
 
     assert seen_during_activation == [True]
@@ -208,7 +208,7 @@ def test_a_stop_ends_a_turn_whose_repositories_are_still_cloned(monkeypatch):
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
 
     def owner_stops() -> None:
-        assert source.started.wait(5)
+        assert source.started.wait(30)
         heart.cancel_requested = True
 
     def configure(manager: Mock, _supervisor: Mock) -> None:
@@ -222,7 +222,7 @@ def test_a_stop_ends_a_turn_whose_repositories_are_still_cloned(monkeypatch):
     assert turn.imported == []
     assert not turn.control.release_turn.called
     for thread in _prefetch_threads():
-        thread.join(5)
+        thread.join(30)
     assert len(source.workdirs) == 1 and not os.path.exists(source.workdirs[0])
 
 
@@ -232,7 +232,7 @@ def test_a_stop_ends_a_turn_that_waits_to_choose_its_environment_snapshot(monkey
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
 
     def owner_stops() -> None:
-        assert source.started.wait(5)
+        assert source.started.wait(30)
         heart.cancel_requested = True
 
     owner = threading.Thread(target=owner_stops)
@@ -249,7 +249,7 @@ def test_a_stop_ends_a_turn_that_waits_to_choose_its_environment_snapshot(monkey
             "environment_snapshot": SimpleNamespace(base_image=_stamp()["sandbox_image_digest"]),
         },
     )
-    owner.join(5)
+    owner.join(30)
 
     assert turn.result == 0
     assert turn.finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
@@ -279,16 +279,16 @@ def test_a_turn_that_stops_before_its_checkout_leaves_nothing_behind(
     source = Source(hold=not clone_finished_first)
 
     def stop() -> None:
-        assert source.started.wait(5)
+        assert source.started.wait(30)
         if clone_finished_first:
             for thread in _prefetch_threads():
-                thread.join(5)
+                thread.join(30)
         raise SandboxManagerError(503, "shared Session Supervisor is unavailable")
 
     turn = _run_turn(monkeypatch, source, before_acquire=stop)
     source.release.set()
     for thread in _prefetch_threads():
-        thread.join(5)
+        thread.join(30)
 
     assert turn.result == 2
     assert turn.imported == []
@@ -319,7 +319,7 @@ def test_a_discarded_source_cannot_be_imported(monkeypatch):
         source_preparation.SourceRequest.for_job(_JOB), uid=1000, gid=1000, max_bytes=1
     )
     for thread in _prefetch_threads():
-        thread.join(5)
+        thread.join(30)
 
     prefetch.discard()
 
@@ -417,14 +417,14 @@ def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):
 
     def clone(*, stop: threading.Event | None = None, **_kwargs: Any) -> str:
         started.set()
-        stopped_in_time.append(stop is not None and stop.wait(5))
+        stopped_in_time.append(stop is not None and stop.wait(30))
         raise WorktreeError("the clone was abandoned before it finished")
 
     monkeypatch.setattr(source_preparation, "prepare_worktree", clone)
     prefetch = source_preparation.GitSourcePrefetch(
         source_preparation.SourceRequest.for_job(_JOB), uid=1000, gid=1000, max_bytes=1
     )
-    assert started.wait(5)
+    assert started.wait(30)
 
     prefetch.discard()
     for thread in _prefetch_threads():

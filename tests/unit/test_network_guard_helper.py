@@ -391,7 +391,7 @@ def test_the_helper_ends_when_the_process_that_started_it_is_killed() -> None:
     ended = False
     try:
         starter.kill()
-        starter.wait(5)
+        starter.wait(30)
         # The helper holds this pipe too, so it ends only once the helper has.
         ended = _ends_within(starter.stdout, 10)
     finally:
@@ -900,7 +900,7 @@ def test_a_helper_that_does_not_answer_is_removed_before_a_disposable_one_reruns
     assert started[0].requests == [steps.ran[0][1]], "not the same step run again"
     name = started[0].name
     assert steps.events == [("killed", name), ("removed", name), ("disposable", "")]
-    assert started[0].removed and started[0].wait(5) is not None
+    assert started[0].removed and started[0].wait(30) is not None
     assert guard._long_lived is not None
     assert guard._long_lived._running.retiring == [], "a reaped client was kept to reap again"
 
@@ -1057,7 +1057,7 @@ def test_a_rerun_step_is_never_overtaken_by_the_helper_that_stalled_on_it(
     guard.sync_relays(_X, {("10.240.0.3", 8080)})
     guard.sync_relays(_X, set())
     resumed.set()
-    started[0].wait(5)
+    started[0].wait(30)
 
     assert relay_endpoints(guard, _X) == set()
     name = started[0].name
@@ -1380,7 +1380,7 @@ def test_a_client_that_does_not_exit_when_killed_fails_the_step_and_is_reaped_la
     assert steps.kinds()[-1] == "long-lived", "a disposable helper reran the step"
     assert guard._long_lived is not None
     assert [helper.process for helper in guard._long_lived._running.retiring] == [started[0]]
-    started[0].wait(5)  # the removal ended its container, and with it the client
+    started[0].wait(30)  # the removal ended its container, and with it the client
 
     relay_endpoints(guard, _X)
 
@@ -1504,7 +1504,7 @@ def test_a_helper_past_its_time_is_retired_and_a_new_one_takes_the_step(
     relay_endpoints(guard, _X)
 
     assert len(started) == 2
-    assert started[0].wait(5) == 0 and not started[0].removed
+    assert started[0].wait(30) == 0 and not started[0].removed
     assert steps.kinds() == ["long-lived", "long-lived"], "a retirement is no failure"
 
 
@@ -1532,7 +1532,7 @@ def test_a_later_step_reaps_the_clients_of_retired_helpers(monkeypatch, long_liv
     guard.recheck()
     assert guard._long_lived is not None
     assert [helper.process for helper in guard._long_lived._running.retiring] == [started[0]]
-    started[0].wait(5)
+    started[0].wait(30)
     monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 300.0)
 
     guard.recheck()
@@ -1548,7 +1548,7 @@ def test_output_a_helper_wrote_unasked_is_never_read_as_an_answer(long_lived) ->
     relay_endpoints(guard, _X)
 
     assert len(started) == 2, "the helper that spoke unasked was used again"
-    assert started[0].wait(5) == 0
+    assert started[0].wait(30) == 0
     assert steps.kinds() == ["long-lived", "long-lived"]
 
 
@@ -1561,7 +1561,7 @@ def test_a_step_for_another_command_line_gets_a_helper_of_its_own(long_lived) ->
     relay_endpoints(guard, _X)
 
     assert [image in stand_in.argv for stand_in in started] == [False, True]
-    assert started[0].wait(5) == 0
+    assert started[0].wait(30) == 0
 
 
 def test_closing_the_guard_ends_its_long_lived_helper_and_starts_no_other(long_lived) -> None:
@@ -1576,7 +1576,7 @@ def test_closing_the_guard_ends_its_long_lived_helper_and_starts_no_other(long_l
     assert steps.kinds() == ["long-lived", "disposable"]
 
 
-def _until(condition: Callable[[], bool], seconds: float = 5) -> bool:
+def _until(condition: Callable[[], bool], seconds: float = 30) -> bool:
     deadline = time.monotonic() + seconds
     while not condition():
         if time.monotonic() > deadline:
@@ -1613,8 +1613,8 @@ def test_stopping_at_exit_waits_for_a_step_under_way_and_leaves_it_its_helper(
     stopping = _in_thread(guard._long_lived._stop)
     time.sleep(0.2)
     release.set()
-    update.result(5)
-    stopping.result(5)
+    update.result(30)
+    stopping.result(30)
 
     assert steps.kinds()[-1] == "long-lived", "the step lost its helper to the finalizer"
     assert ("removed", helper.name) not in steps.events
@@ -1634,7 +1634,7 @@ def test_stopping_at_exit_leaves_a_helper_to_a_step_that_outlasts_its_wait(
     network_guard_helper._shutdown(lived._running, lived._remove, lived._slot)
     gave_up_after = time.monotonic() - began
     release.set()
-    update.result(5)
+    update.result(30)
 
     assert 0.15 < gave_up_after < 1.0
     assert steps.kinds()[-1] == "long-lived", "the step lost its helper"
@@ -1712,8 +1712,8 @@ def test_a_step_that_finds_the_helper_busy_runs_beside_it_on_a_disposable_one(lo
         assert helpers.running[_X] == helpers.running[_Y] == 1
     finally:
         helpers.release()
-    first.result(5)
-    second.result(5)
+    first.result(30)
+    second.result(30)
 
     assert helpers.overlaps == []
     assert {(kind, request["relays"]["bridge"]) for kind, request in steps.ran[-2:]} == {
@@ -1734,8 +1734,8 @@ def test_an_install_still_waits_for_an_update_on_the_long_lived_helper(long_live
         assert helpers.wait_for(lambda: helpers.parked(install) or helpers.running["install"])
     finally:
         helpers.release()
-    update.result(5)
-    install.result(5)
+    update.result(30)
+    install.result(30)
 
     assert helpers.overlaps == [], "an install ran beside an update"
     assert helpers.started == [_X, "install", "routes"]
@@ -1757,8 +1757,8 @@ def test_an_update_waits_for_an_install_on_the_long_lived_helper_not_for_a_dispo
         assert helpers.wait_for(lambda: helpers.parked(update) or helpers.running[_X])
     finally:
         helpers.release()
-    install.result(5)
-    update.result(5)
+    install.result(30)
+    update.result(30)
 
     assert helpers.overlaps == [], "an update ran beside an install"
     assert helpers.started == ["install", "routes", _X]

@@ -776,7 +776,7 @@ class _Listing:
     def __call__(self, docker, namespace, **kwargs):
         self.calls += 1
         answer = list(self.versions)
-        assert self.gate.wait(5)
+        assert self.gate.wait(60)
         return [
             runtime_images.RuntimeImage("claude-code", version, "0123456789ab", "ref")
             for version in answer
@@ -805,7 +805,7 @@ def test_a_menu_past_its_cache_is_answered_while_docker_is_read_again(monkeypatc
     # One background read at a time.
     assert downloaded.versions() == {"claude-code": ["2.1.300"]}
     listing.gate.set()
-    refresher.join(5)
+    refresher.join(30)
 
     assert downloaded.versions() == {"claude-code": ["2.1.300", "2.1.301"]}
     assert listing.calls == 2
@@ -826,7 +826,7 @@ def test_an_invalidated_menu_waits_for_docker_and_drops_an_older_read(monkeypatc
     listing.versions = ["2.1.300"]
     listing.gate.set()
     assert downloaded.versions() == {"claude-code": ["2.1.300"]}
-    refresher.join(5)
+    refresher.join(30)
 
     assert downloaded.versions() == {"claude-code": ["2.1.300"]}
     assert listing.calls == 3

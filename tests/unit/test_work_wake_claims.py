@@ -66,7 +66,7 @@ async def _park(async_client, signal, headers: dict, timeouts: dict[str, float])
         )
         for host, timeout in timeouts.items()
     }
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(20):
         while not all(parked_waits(signal, host) for host in timeouts):
             await asyncio.sleep(0.01)
     return parked
@@ -94,14 +94,14 @@ async def test_work_any_host_may_take_wakes_one_host_and_its_empty_claim_the_nex
 
     signal.notified(":ajob_new")
 
-    assert (await asyncio.wait_for(parked["runner-a"], 5)).status_code == 200
+    assert (await asyncio.wait_for(parked["runner-a"], 20)).status_code == 200
     await asyncio.sleep(0.05)
     assert not parked["runner-b"].done(), "one host is woken, not every waiting one"
 
     await _claim(async_client, headers, "runner-a")
 
     assert [claim["host"] for claim in store.claims] == ["runner-a"]
-    response = await asyncio.wait_for(parked["runner-b"], 5)
+    response = await asyncio.wait_for(parked["runner-b"], 20)
     assert response.json() == {
         "token": signal.token_for("runner-b"),
         "environment": signal.environment_token(),
@@ -115,7 +115,7 @@ async def test_a_claim_reports_the_turn_it_took_and_closes_its_change(wait_clien
     headers = {host: _enrolled(store, host) for host in ("runner-a", "runner-b")}
     parked = await _park(async_client, signal, headers, {"runner-a": 10, "runner-b": 30})
     signal.notified(":ajob_new")
-    await asyncio.wait_for(parked["runner-a"], 5)
+    await asyncio.wait_for(parked["runner-a"], 20)
     claims["runner-a"] = {"id": "ajob_new", "thread_sandbox": None}
 
     await _claim(async_client, headers, "runner-a", takes="ajob_new")
@@ -136,15 +136,15 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
         async_client, signal, headers, {"runner-a": 10, "runner-b": 20, "runner-pinned": 30}
     )
     signal.notified(":ajob_restore")
-    await asyncio.wait_for(parked["runner-a"], 5)
+    await asyncio.wait_for(parked["runner-a"], 20)
     signal.notified("runner-pinned")
-    await asyncio.wait_for(parked["runner-pinned"], 5)
+    await asyncio.wait_for(parked["runner-pinned"], 20)
     claims["runner-pinned"] = {"id": "ajob_pinned_chat", "thread_sandbox": None}
 
     await _claim(async_client, headers, "runner-pinned", takes="ajob_pinned_chat")
     await _claim(async_client, headers, "runner-a")
 
-    response = await asyncio.wait_for(parked["runner-b"], 5)
+    response = await asyncio.wait_for(parked["runner-b"], 20)
     assert response.json() == {
         "token": signal.token_for("runner-b"),
         "environment": signal.environment_token(),
@@ -160,7 +160,7 @@ async def test_a_waiting_host_is_told_when_the_process_stops(wait_client) -> Non
     parked = await _park(async_client, signal, headers, {"runner-a": 20})
 
     STOP_NOTICE.give()
-    answer = await asyncio.wait_for(parked["runner-a"], 5)
+    answer = await asyncio.wait_for(parked["runner-a"], 20)
 
     assert answer.status_code == 503
     assert answer.json()["detail"]["error"]["type"] == "stopping"

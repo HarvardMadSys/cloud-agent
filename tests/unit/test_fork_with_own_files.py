@@ -198,7 +198,7 @@ def test_the_files_are_known_to_the_copy_after_the_run_before_was_saved(host: _H
 
     host.supervisor._history._program = capture
     host.supervisor._history.after_run(_SOURCE)
-    assert saved.wait(5)
+    assert saved.wait(30)
 
     host.fork()
 

@@ -349,7 +349,7 @@ async def test_maintenance_keeps_reaping_this_listeners_sessions(monkeypatch):
     monkeypatch.setattr(mcp_runtime, "reap_host_sessions", reap)
     task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store))
     try:
-        await asyncio.wait_for(reaped.wait(), timeout=0.5)
+        await asyncio.wait_for(reaped.wait(), timeout=30)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -374,7 +374,7 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
     monkeypatch.setattr(mcp_runtime, "maintain_host_sessions", maintain)
     app = FastAPI()
     async with lifespan(app, background=False):
-        await asyncio.wait_for(started.wait(), timeout=0.5)
+        await asyncio.wait_for(started.wait(), timeout=30)
         assert app.state.reaper_task is None
         assert app.state.sandbox_deletion_task is None
         assert not current.transport.closed

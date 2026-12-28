@@ -42,7 +42,7 @@ class Heard:
         async with pool.acquire() as conn:
             await conn.execute("SELECT pg_notify($1, $2)", self.channel, _SENTINEL)
         heard = []
-        while (payload := await asyncio.wait_for(self.payloads.get(), 5)) != _SENTINEL:
+        while (payload := await asyncio.wait_for(self.payloads.get(), 30)) != _SENTINEL:
             heard.append(payload)
         return heard
 

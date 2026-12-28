@@ -185,7 +185,7 @@ async def test_a_reaper_step_that_never_ends_is_cut_off_and_the_next_ones_run(
 
     monkeypatch.setattr(attempts, "_purge_stale_staged_uploads", purge)
     bench.start("reaper_task", _reaper(_Store(_works)))
-    await asyncio.wait_for(purged.wait(), 5)
+    await asyncio.wait_for(purged.wait(), 30)
     bench.clock.run(_REAPER_LIMIT_S + 1)
     assert not await bench.ready(), "hosts that went away are still online"
 

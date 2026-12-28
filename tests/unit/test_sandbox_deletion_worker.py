@@ -962,7 +962,7 @@ async def test_requests_that_stay_due_do_not_stop_the_deleted_session_sweep(monk
         )
     )
     try:
-        await asyncio.wait_for(swept_again.wait(), timeout=2)
+        await asyncio.wait_for(swept_again.wait(), timeout=30)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

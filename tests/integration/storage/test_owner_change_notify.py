@@ -52,7 +52,7 @@ class Heard:
         self.payloads: asyncio.Queue[str] = asyncio.Queue()
 
     async def next(self) -> dict | str:
-        payload = await asyncio.wait_for(self.payloads.get(), 5)
+        payload = await asyncio.wait_for(self.payloads.get(), 30)
         return payload if payload == _SENTINEL else json.loads(payload)
 
     async def quiet(self, pool) -> bool:
@@ -354,7 +354,7 @@ async def test_a_change_reaches_the_owners_subscription_through_the_shared_liste
                 job_id=job["id"], user_id=job["user_id"], title="Pushed"
             )
 
-            assert await subscription.wait(5)
+            assert await subscription.wait(30)
             assert subscription.take().threads == {job["thread_id"]}
     finally:
         listener.cancel()

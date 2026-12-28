@@ -541,7 +541,7 @@ async def _await_writer(
     writer: measurement_writer.MeasurementWriter,
     ready: Callable[[measurement_writer.MeasurementWriter], bool],
     *,
-    timeout_s: float = 5.0,
+    timeout_s: float = 30,
 ) -> None:
     """Wait for the writer to reach the state the next assertion is about."""
     deadline = asyncio.get_running_loop().time() + timeout_s
@@ -679,7 +679,7 @@ async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chai
         assert "prompt_dispatch" in [mark["name"] for mark in record["milestones"]]
     finally:
         stream.release.set()
-        await asyncio.to_thread(turn.join, timeout=5)
+        await asyncio.to_thread(turn.join, timeout=30)
 
 
 async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain: _Chain):

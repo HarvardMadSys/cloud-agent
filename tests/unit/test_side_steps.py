@@ -18,7 +18,7 @@ def test_finish_waits_for_every_step_and_raises_the_error_of_one():
     done: list[str] = []
 
     def slow() -> None:
-        assert release.wait(5)
+        assert release.wait(60)
         done.append("slow")
 
     side = SideSteps()

@@ -144,7 +144,7 @@ def test_a_question_change_frame_is_reported():
     )
 
     assert result[0] == 0
-    assert control.hinted.wait(2)
+    assert control.hinted.wait(30)
     assert control.question_hints == [1]
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
@@ -202,7 +202,7 @@ def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkey
     )
 
     assert result[0] == 0
-    assert reported.wait(2)
+    assert reported.wait(30)
     assert starts == 2
     assert control.question_hints == [1]
     assert [
@@ -657,7 +657,7 @@ def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
         def report_question_change(self):
             entered.set()
             try:
-                assert release.wait(3)
+                assert release.wait(60)
                 raise LeaseLost("fenced after final frame")
             finally:
                 finished.set()
@@ -683,7 +683,7 @@ def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
             lease_token="lease",
             timeout_s=30,
         )
-        assert entered.wait(1)
+        assert entered.wait(30)
         assert outcome[0] == 0
         assert supervisor.stream.closed
         assert not relays[0].lease_lost

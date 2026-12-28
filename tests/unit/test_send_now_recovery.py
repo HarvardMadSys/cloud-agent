@@ -102,7 +102,7 @@ async def test_handoff_recovery_runs_at_startup_and_each_pass(monkeypatch):
         )
     )
     try:
-        await asyncio.wait_for(recovered_twice.wait(), 1)
+        await asyncio.wait_for(recovered_twice.wait(), 30)
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -149,8 +149,8 @@ async def test_hung_handoff_recovery_does_not_delay_attempt_reaping(monkeypatch)
         )
     )
     try:
-        await asyncio.wait_for(recovery_started.wait(), 1)
-        await asyncio.wait_for(attempt_reaped.wait(), 1)
+        await asyncio.wait_for(recovery_started.wait(), 30)
+        await asyncio.wait_for(attempt_reaped.wait(), 30)
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

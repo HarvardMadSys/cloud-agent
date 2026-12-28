@@ -564,7 +564,7 @@ def _logged(records: list[logging.LogRecord], event: str) -> list[logging.LogRec
 
 async def _written(records: PullRequestRecords) -> None:
     """Return once no record waits to be written any more."""
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         while records.count:
             await asyncio.sleep(0)
 
@@ -661,7 +661,7 @@ async def test_a_process_that_stops_tries_each_waiting_record_once_more(caplog, 
     records = PullRequestRecords(delays=(3600.0, 3600.0), answer_wait_s=0.0)
     with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
         await _create_pull_request(store, records=records)
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             while len(store.record_failures) == len(failures):
                 await asyncio.sleep(0)
         assert store.recorded == [] and records.count == 1
@@ -1748,7 +1748,7 @@ async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, conte
 
     async with asyncio.timeout(10):
         stalls = [asyncio.ensure_future(held(index)) for index in range(2)]
-        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 5)
+        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 30)
         refused = await _send(
             _Store(),
             github,

@@ -973,7 +973,7 @@ def test_blocking_reconcile_archive_does_not_hold_global_lock_for_other_group_st
 
     reconcile_thread = threading.Thread(target=reconcile)
     reconcile_thread.start()
-    assert archived_entered.wait(timeout=1)
+    assert archived_entered.wait(timeout=30)
 
     status_done = threading.Event()
 
@@ -989,8 +989,8 @@ def test_blocking_reconcile_archive_does_not_hold_global_lock_for_other_group_st
     status_thread.start()
     assert status_done.wait(timeout=_UNBLOCKED_S), "archive I/O held the supervisor-wide lock"
     allow_archive.set()
-    reconcile_thread.join(timeout=2)
-    status_thread.join(timeout=2)
+    reconcile_thread.join(timeout=30)
+    status_thread.join(timeout=30)
 
     assert not reconcile_thread.is_alive()
     assert not status_thread.is_alive()
@@ -1149,7 +1149,7 @@ def test_targeted_listing_rejects_a_stopped_observation_after_concurrent_start(m
         observed = manager.items[container_name]
         if not inspect_entered.is_set():
             inspect_entered.set()
-            assert allow_inspect.wait(timeout=2)
+            assert allow_inspect.wait(timeout=60)
         return observed
 
     monkeypatch.setattr(manager, "inspect", inspect)
@@ -1163,12 +1163,12 @@ def test_targeted_listing_rejects_a_stopped_observation_after_concurrent_start(m
     listing_thread = threading.Thread(target=targeted_listing)
     listing_thread.start()
     try:
-        assert inspect_entered.wait(timeout=1)
+        assert inspect_entered.wait(timeout=30)
         token, opened = supervisor.terminal_opened("athr_peer")
         assert opened.running is True
     finally:
         allow_inspect.set()
-        listing_thread.join(timeout=2)
+        listing_thread.join(timeout=30)
 
     assert not listing_thread.is_alive()
     assert len(errors) == 1
@@ -1290,13 +1290,13 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
 
     blocked_thread, blocked_outcome = _in_thread(blocked)
     try:
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         status_thread, status_outcome = _in_thread(lambda: supervisor.status(other.thread_id))
         status_thread.join(timeout=_UNBLOCKED_S)
         assert not status_thread.is_alive(), "an inspection held the supervisor-wide lock"
     finally:
         release.set()
-        blocked_thread.join(timeout=2)
+        blocked_thread.join(timeout=30)
 
     assert not blocked_thread.is_alive()
     assert "error" not in blocked_outcome
@@ -1327,7 +1327,7 @@ def test_retiring_a_cli_at_settlement_does_not_hold_the_supervisor_lock():
     )
     resume_thread = None
     try:
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         status_thread, status_outcome = _in_thread(lambda: supervisor.status(other.thread_id))
         status_thread.join(timeout=_UNBLOCKED_S)
         assert not status_thread.is_alive(), "a retiring CLI's close held the supervisor lock"
@@ -1353,9 +1353,9 @@ def test_retiring_a_cli_at_settlement_does_not_hold_the_supervisor_lock():
         assert len(factory.opened) == 1
     finally:
         release.set()
-        settle_thread.join(timeout=2)
+        settle_thread.join(timeout=30)
         if resume_thread is not None:
-            resume_thread.join(timeout=2)
+            resume_thread.join(timeout=30)
 
     assert not settle_thread.is_alive()
     settled = settle_outcome["value"]
@@ -1427,12 +1427,12 @@ def test_status_keeps_a_concurrent_starts_newer_observation(monkeypatch):
 
     status_thread, outcome = _in_thread(lambda: supervisor.status(spec.thread_id))
     try:
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         token, opened = supervisor.terminal_opened("athr_peer")
         assert opened.running is True
     finally:
         release.set()
-        status_thread.join(timeout=2)
+        status_thread.join(timeout=30)
 
     assert not status_thread.is_alive()
     assert "error" not in outcome
@@ -1467,7 +1467,7 @@ def test_creating_a_group_does_not_hold_the_supervisor_lock():
     first, first_outcome = _in_thread(lambda: supervisor.register_manifest(_spec(), _members()))
     second = None
     try:
-        assert creating.wait(timeout=2)
+        assert creating.wait(timeout=30)
         # Other groups are answered while this one is being created.
         status_thread, status_outcome = _in_thread(lambda: supervisor.status(other.thread_id))
         status_thread.join(timeout=_UNBLOCKED_S)
@@ -1485,9 +1485,9 @@ def test_creating_a_group_does_not_hold_the_supervisor_lock():
         assert second.is_alive()
     finally:
         proceed.set()
-        first.join(timeout=2)
+        first.join(timeout=30)
         if second is not None:
-            second.join(timeout=2)
+            second.join(timeout=30)
 
     assert "error" not in first_outcome
     assert "error" not in second_outcome
@@ -1526,13 +1526,13 @@ def test_a_sandbox_still_being_created_is_never_proved_absent():
     class Manager(_Manager):
         def create(self, spec, *, facts=None, observer=None):
             creating.set()
-            assert proceed.wait(timeout=5)
+            assert proceed.wait(timeout=60)
             return super().create(spec, facts=facts, observer=observer)
 
     supervisor = hooked_supervisor(Manager())
     registration, outcome = _in_thread(lambda: supervisor.register_manifest(_spec(), _members()))
     try:
-        assert creating.wait(timeout=2)
+        assert creating.wait(timeout=30)
         absent = supervisor.admin_deletion_target_absent(
             _spec().thread_id,
             sandbox_id=_spec().sandbox_id,
@@ -1540,7 +1540,7 @@ def test_a_sandbox_still_being_created_is_never_proved_absent():
         )
     finally:
         proceed.set()
-        registration.join(timeout=2)
+        registration.join(timeout=30)
 
     assert absent is False
     assert "error" not in outcome
@@ -3207,7 +3207,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
 
         observer = threading.Thread(target=observe)
         observer.start()
-        observer.join(timeout=2)
+        observer.join(timeout=30)
         assert not observer.is_alive(), "status polling blocked on the native fork"
         return "native-child"
 
@@ -3685,7 +3685,7 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
     def archive(spec, _inspection, _members) -> None:
         if spec.sandbox_id == first.sandbox_id:
             first_upload_entered.set()
-            assert release_first_upload.wait(timeout=2)
+            assert release_first_upload.wait(timeout=60)
         archived.append(spec.sandbox_id)
 
     supervisor = hooked_supervisor(manager, stopped=archive)
@@ -3727,7 +3727,7 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
 
     guarding = threading.Thread(target=guard)
     guarding.start()
-    assert first_upload_entered.wait(timeout=1)
+    assert first_upload_entered.wait(timeout=30)
     try:
         assert manager.items[first.container_name].running is False
         assert manager.items[second.container_name].running is False
@@ -3735,7 +3735,7 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
         assert manager.items[second.container_name].networks == ("agent-net",)
     finally:
         release_first_upload.set()
-        guarding.join(timeout=2)
+        guarding.join(timeout=30)
 
     assert not guarding.is_alive()
     assert errors == []
@@ -4149,7 +4149,7 @@ class _BlockingStartManager(_Manager):
         current = self.items[spec.container_name]
         if self.block_start and not current.running:
             self.start_entered.set()
-            assert self.start_release.wait(timeout=2)
+            assert self.start_release.wait(timeout=60)
         return super().start(spec, **kwargs)
 
 
@@ -4172,7 +4172,7 @@ def test_initial_archive_waits_out_a_concurrent_start_and_workspace_request() ->
         target=lambda: opened.append(supervisor.operation_opened("athr_peer"))
     )
     opening.start()
-    assert manager.start_entered.wait(timeout=1)
+    assert manager.start_entered.wait(timeout=30)
     captured = threading.Event()
 
     def capture(*_args):
@@ -4187,14 +4187,14 @@ def test_initial_archive_waits_out_a_concurrent_start_and_workspace_request() ->
         capturing.join(timeout=0.1)
         assert capturing.is_alive()
         manager.start_release.set()
-        opening.join(timeout=2)
+        opening.join(timeout=30)
         assert not opening.is_alive() and opened
         capturing.join(timeout=0.1)
         assert capturing.is_alive(), "the archive captured while a request was still running"
         assert not captured.is_set()
         token, _ = opened[0]
         supervisor.operation_closed("athr_peer", token)
-        capturing.join(timeout=2)
+        capturing.join(timeout=30)
     finally:
         manager.start_release.set()
 

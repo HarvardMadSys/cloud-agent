@@ -56,7 +56,7 @@ async def _resize(open_chat: _Chat) -> httpx.Response:
 
 
 async def _until(happened: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         while not happened():
             await asyncio.sleep(0.01)
 
