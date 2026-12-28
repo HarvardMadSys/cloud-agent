@@ -363,8 +363,12 @@ class MemberExecMixin(GuestRootExec):
         user_gid: int,
         login_dir: str,
         batch: MemberPreparation | None = None,
+        sign_in_open: bool = False,
     ) -> None:
         """Kill unattached live CLI trees in exactly one private member slot.
+
+        With ``sign_in_open`` a sign-in in the Terminal stays: the launching chat's owner has one
+        open. Without, one in the slot can only be an earlier chat's.
 
         Also drops what an earlier launch in the slot left: its owner inference credentials, and
         every vendor login but ``login_dir``, the launching chat's own. A slot freed by a deleted
@@ -399,7 +403,9 @@ class MemberExecMixin(GuestRootExec):
         member_preparation.run_member_steps(
             self,
             spec,
-            _reap_step(user_uid),
+            _left_commands_step(user_uid, {"cli_closed": False, "cli_starts": True})
+            if sign_in_open
+            else _reap_step(user_uid),
             stale,
             user_uid=user_uid,
             user_gid=user_gid,

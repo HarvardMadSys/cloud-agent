@@ -24,7 +24,10 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
-from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
+from cloud_agent_host.container.chat_sandbox_members import (
+    MEMBER_REAPER_TARGET,
+    left_commands_reaper_source,
+)
 from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
@@ -577,6 +580,8 @@ def _name(argv: list[str]) -> str:
     script = argv[argv.index("-c") + 1] if "-c" in argv else ""
     if MEMBER_REAPER_TARGET in argv:
         return "reap"
+    if script == left_commands_reaper_source():
+        return "reap-but-sign-in"
     if script == TOOL_HOOKS_SCRIPT:
         return "hooks"
     for marker, name in (
@@ -742,6 +747,20 @@ def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runti
         ("runner", queue, MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
+
+
+@pytest.mark.parametrize("runtime_id", ["claude-code", "codex"])
+def test_a_launch_beside_an_open_sign_in_leaves_it_open(driver, runtime_id):
+    """Its owner is signing in in the Terminal: the start ends the slot's other processes."""
+    guest = _Guest()
+
+    ResidentTransportFactory(_manager(guest)).open(_SPEC, _launch(runtime_id), sign_in_open=True)
+
+    runner, spawn = _launched(guest)
+    assert "reap" not in runner[1]
+    assert runner[1].count("reap-but-sign-in") == 1
+    assert runner[1].index("stale") == runner[1].index("reap-but-sign-in") + 1
+    assert spawn[0] == "spawn"
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "pi"])

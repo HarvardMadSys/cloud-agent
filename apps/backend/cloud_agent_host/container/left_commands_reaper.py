@@ -15,6 +15,8 @@ background has anyway: it runs as the same member, and ends with the CLI.
 A sign-in that the owner has open in the Terminal stays too, whenever it was opened. The host starts
 it on a terminal, and starts nothing else as a member that way (:func:`open_sign_ins`).
 
+Before a new CLI starts the program can end all of its predecessor's processes but such a sign-in.
+
 A command outlives a CLI that is killed. Once the CLI has closed, the same program ends whatever it
 left: every process of the member that is not under an exec of the host's.
 """
@@ -247,6 +249,14 @@ def main(argv: list[str]) -> int:
         if request["cli_closed"] is True:
             require_under_the_host(os.getuid())
             keep = under_the_host
+        elif request.get("cli_starts") is True:
+            # The steps that prepare the member run in one exec, this program among them.
+            own = read_process(os.getppid(), os.getuid())
+            runner = {os.getppid()} if own is not None else set()
+
+            def keep(processes: dict[int, Process]) -> set[int]:
+                return runner | open_sign_ins(processes, resident=set())
+
         else:
             baseline = {(int(pid), int(started)) for pid, started in request["baseline"]}
             resident = {(int(pid), int(started)) for pid, started in request["resident"]}

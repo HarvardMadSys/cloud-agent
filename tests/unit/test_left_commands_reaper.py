@@ -50,6 +50,7 @@ def signals(monkeypatch) -> list[tuple[int, signal.Signals]]:
         SimpleNamespace(
             kill=lambda pid, sig: sent.append((pid, sig)),
             getpid=os.getpid,
+            getppid=lambda: _RUNNER,
             getuid=lambda: 11001,
             listdir=lambda _path: [],
             stat=os.stat,
@@ -359,6 +360,30 @@ def test_the_program_reaps_nothing_on_a_request_it_cannot_read(monkeypatch, requ
     )
 
     assert reaper.main(["-c", "11001"]) == 45
+
+
+def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkeypatch):
+    """The steps of a launch run in one exec: this program ends neither them nor the sign-in."""
+    left = {50: Process(500, _CLI, 50), 60: Process(600, _INIT, 60)}
+    sign_in = {30: Process(300, _OUTSIDE, 30, _TERMINAL), 31: Process(310, 30, 30, _TERMINAL)}
+    runner = {_RUNNER: Process(900, _OUTSIDE, _RUNNER)}
+    # A terminal the agent opened is none of the owner's.
+    agents_terminal = {70: Process(700, _INIT, 70, _TERMINAL)}
+    table = {**_RESIDENT, **left, **sign_in, **runner, **agents_terminal}
+    kept: list[set[int]] = []
+    monkeypatch.setattr(
+        reaper,
+        "Reaper",
+        lambda _uid, keep: SimpleNamespace(reap=lambda: kept.append(keep(dict(table)))),
+    )
+    body = b'{"cli_closed": false, "cli_starts": true}'
+    # In an exec of its own the program's parent is outside the sandbox.
+    for parent in (runner[_RUNNER], None):
+        monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid, found=parent: found)
+        monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body)))
+        assert reaper.main(["-c", "11001"]) == 0
+
+    assert kept == [{*sign_in, _RUNNER}, {*sign_in}]
 
 
 def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):

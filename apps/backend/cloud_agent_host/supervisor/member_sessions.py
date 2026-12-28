@@ -1364,7 +1364,9 @@ class MemberSessions:
             with contextlib.suppress(Exception):
                 current.close()
         with substage(observer, "cli_spawn"):
-            transport = self._transport_factory.open(group.spec, launch, deadline=deadline)
+            transport = self._transport_factory.open(
+                group.spec, launch, deadline=deadline, sign_in_open=member.open_sign_ins > 0
+            )
         self._refuse_unfenced_process(transport, launch)
         with self._state.lock:
             launch_invalid = (
