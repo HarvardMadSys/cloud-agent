@@ -39,6 +39,22 @@ class ExecutionQueries(Protocol):
         """
         ...
 
+    async def list_shown_thread_events_after(
+        self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500
+    ) -> tuple[list[dict[str, Any]], bool, int] | None:
+        """Page the same events without the answer pieces that a complete message replaced.
+
+        Left out are streamed pieces of turns that have ended, when the message that holds their
+        whole text is in the log. The first piece with text stays, and so does one that another
+        event of the attempt follows, so that everything drawn from the log keeps its place and
+        its time. The pieces of an answer that never completed all stay, and so do those of one
+        whose message is not in the same page.
+
+        :returns: The events, whether more may follow, and the event to read on after, which can
+            be one that was left out. ``None`` as :meth:`list_thread_events_after`.
+        """
+        ...
+
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
         """Return the thread id and its incrementally persisted summary.
 
