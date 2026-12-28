@@ -47,7 +47,7 @@ export const sidebarEn = {
   'sidebar.forkRunning': 'A fork is running',
   'sidebar.forkQueued': 'A fork is queued',
   'sidebar.forkUnread': 'A fork has an unread result',
-  'sidebar.forkStatusThen': '{forks}. {rest}',
+  'sidebar.statusThen': '{first}. {rest}',
   'sidebar.ownStatus': 'This task: {own}',
   'sidebar.noJobs': 'No tasks yet.',
   'sidebar.resize': 'Resize task list',

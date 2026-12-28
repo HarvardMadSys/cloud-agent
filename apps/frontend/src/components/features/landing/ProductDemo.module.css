@@ -396,7 +396,7 @@
   color: rgb(var(--ui-muted));
 }
 
-/* A task: its name, then how it stands and whether it has something unread. */
+/* A task: its name, then the one mark of how it stands, if it has one. */
 .task {
   position: relative;
   display: flex;
@@ -441,28 +441,25 @@
   opacity: 0;
 }
 
-.taskDone {
-  flex: none;
-  color: rgb(var(--ui-status-success));
-}
-
-/* At work, in the app's ring with a dot. */
+/* At work, in the app's turning ring. */
 .taskRunning {
+  width: 10px;
+  height: 10px;
   flex: none;
-  color: rgb(var(--ui-status-info));
-}
-
-.dot {
-  width: 5px;
-  height: 5px;
-  flex: none;
+  border: 1.5px solid rgb(var(--ui-muted));
+  border-top-color: transparent;
   border-radius: 999px;
-  background: transparent;
-  transition: background-color 0.3s ease;
+  animation: spin 1s linear infinite;
 }
 
-.dot[data-on='true'] {
-  background: rgb(var(--ui-accent));
+/* A result to read, centred under the ring. */
+.taskUnread {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin: 0 1.5px;
+  border-radius: 999px;
+  background: rgb(var(--ui-status-info));
 }
 
 .sideFoot {
@@ -2071,6 +2068,7 @@ button.tab:hover {
   .liveDot,
   .caret,
   .checksSpin,
+  .taskRunning,
   .rewriteSpin,
   .rewrite[data-state='done'] .rewriteApplied,
   .terminal > div {

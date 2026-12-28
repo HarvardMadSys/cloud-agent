@@ -58,7 +58,8 @@ test('the sidebar’s rows share their edges and marks, and a row stays tinted u
   await page.route('**/api/v1/agent/conversations?*', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
-    for (const row of body.conversations) if (row.job.id === 'other') row.job.state = 'cancelled';
+    for (const { job } of body.conversations)
+      if (job.id === 'other') Object.assign(job, { state: 'failed', conversation_state: 'failed' });
     await route.fulfill({ response, json: body });
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -67,12 +68,13 @@ test('the sidebar’s rows share their edges and marks, and a row stays tinted u
   const row = sidebar.getByRole('link', { name: /^Other conversation/ });
   await expect(row).toBeVisible();
 
-  // The stopped ring is 6px and the check 10px; their centers are in one column.
-  const center = async (name: RegExp) => {
-    const box = (await sidebar.getByRole('img', { name }).locator('svg').boundingBox())!;
+  // The unread dot is smaller than the failed cross; their centers are in one column.
+  const center = async (mark: string) => {
+    const drawing = sidebar.locator(`[data-mark="${mark}"] svg > *`);
+    const box = (await drawing.boundingBox())!;
     return box.x + box.width / 2;
   };
-  expect(await center(/^Stopped/)).toBe(await center(/^Done/));
+  expect(await center('unread')).toBeCloseTo(await center('failed'), 1);
 
   const wrapper = row.locator('..');
   await row.hover({ position: { x: 40, y: 10 } });

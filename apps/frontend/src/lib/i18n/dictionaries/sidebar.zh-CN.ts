@@ -49,7 +49,7 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.forkRunning': '有 Fork 正在运行',
   'sidebar.forkQueued': '有 Fork 正在排队',
   'sidebar.forkUnread': '有 Fork 的结果未读',
-  'sidebar.forkStatusThen': '{forks}。{rest}',
+  'sidebar.statusThen': '{first}。{rest}',
   'sidebar.ownStatus': '本任务：{own}',
   'sidebar.noJobs': '还没有任务。',
   'sidebar.resize': '调整任务列表宽度',

@@ -70,131 +70,89 @@ describe('literal search highlighting', () => {
 });
 
 describe('conversation status in sidebar rows', () => {
+  const shownRow = (job: Partial<AgentJob>, isUnread = false, activeKey: string | null = null) =>
+    render(
+      <TaskRow
+        row={{
+          key: OPEN_ROW,
+          job: { ...JOB, ...job },
+          jobIds: [JOB.id],
+          archived: false,
+          lastActivityAt: null,
+        }}
+        activeKey={activeKey}
+        isUnread={() => isUnread}
+        onRead={vi.fn()}
+        archiving={null}
+        pinning={null}
+        deleting={null}
+        onArchive={vi.fn()}
+        onSetPinned={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+  const marks = () => screen.queryAllByRole('img').map((mark) => mark.dataset.mark);
+
   it.each([
-    ['failed', 'failed', 'Failed'],
-    ['cancelled', 'idle', 'Stopped'],
-    ['done', 'idle', 'Done'],
-    ['needs_review', 'idle', 'Done'],
-    ['running', 'idle', 'Idle'],
-    ['cancelled', 'running', 'Running'],
-    ['done', 'queued', 'Queued'],
+    ['failed', 'failed', 'Failed', 'failed', 'failed'],
+    ['cancelled', 'idle', 'Stopped', undefined, 'unread'],
+    ['done', 'idle', 'Done', undefined, 'unread'],
+    ['needs_review', 'idle', 'Done', undefined, 'unread'],
+    ['running', 'idle', 'Idle', undefined, 'unread'],
+    ['cancelled', 'running', 'Running', 'running', 'running'],
+    ['done', 'queued', 'Queued', 'queued', 'queued'],
   ] as const)(
-    'shows %s in a %s chat as %s and preserves unread',
-    (state, conversationState, label) => {
-      const inProgress = label === 'Running' || label === 'Queued';
-      render(
-        <TaskRow
-          row={{
-            key: 'conversation-1',
-            job: { ...JOB, state, conversationState },
-            jobIds: [JOB.id],
-            archived: false,
-            lastActivityAt: null,
-          }}
-          activeKey={null}
-          isUnread={() => true}
-          onRead={vi.fn()}
-          archiving={null}
-          pinning={null}
-          deleting={null}
-          onArchive={vi.fn()}
-          onSetPinned={vi.fn()}
-          onDelete={vi.fn()}
-        />,
-      );
-      if (label === 'Idle') {
-        expect(screen.queryByRole('img')).not.toBeInTheDocument();
-        expect(screen.getByText(label)).toHaveClass('sr-only');
-        expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(label);
-      } else {
-        expect(screen.getByLabelText(label)).toHaveAttribute('title', label);
-        if (label === 'Running') expect(screen.getByLabelText(label)).toHaveClass('ui-pulse');
-        else expect(screen.getByLabelText(label)).not.toHaveClass('ui-pulse');
-      }
-      if (inProgress) expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
-      else expect(screen.getByLabelText('Unread result')).toBeInTheDocument();
+    'gives %s in a %s chat (%s) at most one mark, read or not, and says the rest in words',
+    (state, conversationState, label, read, unread) => {
+      const view = shownRow({ state, conversationState });
+      const link = () => screen.getByRole('link', { name: JOB.title });
+      expect(marks()).toEqual(read ? [read] : []);
+      expect(link()).toHaveAccessibleDescription(label);
+      expect(link().title).toBe(`owner/repo · ${JOB.title}\n${label}`);
+      view.unmount();
+
+      shownRow({ state, conversationState }, true);
+      const inProgress = conversationState === 'running' || conversationState === 'queued';
+      const words = inProgress ? label : `Unread result. ${label}`;
+      expect(marks()).toEqual([unread]);
+      expect(link()).toHaveAccessibleDescription(words);
+      expect(link().title).toBe(`owner/repo · ${JOB.title}\n${words}`);
     },
   );
 
-  it('draws every state that has a mark differently, and reads each with its row', () => {
-    const states = [
-      ['cancelled', 'idle'],
-      ['failed', 'failed'],
-      ['running', 'running'],
-      ['done', 'queued'],
-    ] as const;
-    const drawn = states.map(([state, conversationState]) => {
-      const { unmount } = render(
-        <TaskRow
-          row={{
-            key: `conversation-${state}-${conversationState}`,
-            job: { ...JOB, title: `Task ${state}`, state, conversationState },
-            jobIds: [JOB.id],
-            archived: false,
-            lastActivityAt: null,
-          }}
-          activeKey={null}
-          isUnread={() => false}
-          onRead={vi.fn()}
-          archiving={null}
-          pinning={null}
-          deleting={null}
-          onArchive={vi.fn()}
-          onSetPinned={vi.fn()}
-          onDelete={vi.fn()}
-        />,
-      );
-      const link = screen.getByRole('link', { name: `Task ${state}` });
-      const icon = screen.getByRole('img');
-      expect(link).toHaveAccessibleDescription(icon.getAttribute('aria-label') ?? '');
-      // The unread mark is a filled dot. A state drawn as a filled dot or
-      // square (stopped, queued) read as one, so every glyph is drawn in
-      // lines: a stopped run is a hollow ring.
-      const filled = [icon, ...icon.querySelectorAll('*')].filter((element) =>
-        /(^|\s)bg-/.test(element.getAttribute('class') ?? ''),
-      );
-      expect(filled).toEqual([]);
-      const html = icon.outerHTML.replace(/ id="[^"]*"| aria-label="[^"]*"| title="[^"]*"/g, '');
-      unmount();
-      return html;
-    });
-    expect(new Set(drawn).size).toBe(states.length);
+  it('has no mark for the finished task that is open, which is being read', () => {
+    shownRow({ state: 'done', conversationState: 'idle' }, true, OPEN_ROW);
+    expect(marks()).toEqual([]);
+    expect(screen.getByRole('link')).toHaveAccessibleDescription('Done');
   });
 
-  it.each([
-    ['cancelled', 'idle', 'Stopped', 'text-status-warning'],
-    ['failed', 'failed', 'Failed', 'text-status-error'],
-    ['running', 'running', 'Running', 'text-status-info'],
-    ['done', 'queued', 'Queued', 'text-muted'],
-  ] as const)(
-    'colours a %s turn in a %s chat (%s) by its state',
-    (state, conversationState, label, colour) => {
-      render(
-        <TaskRow
-          row={{
-            key: 'conversation-1',
-            job: { ...JOB, state, conversationState },
-            jobIds: [JOB.id],
-            archived: false,
-            lastActivityAt: null,
-          }}
-          activeKey={null}
-          isUnread={() => false}
-          onRead={vi.fn()}
-          archiving={null}
-          pinning={null}
-          deleting={null}
-          onArchive={vi.fn()}
-          onSetPinned={vi.fn()}
-          onDelete={vi.fn()}
-        />,
-      );
-      const icon = screen.getByRole('img', { name: label });
-      expect(icon.querySelector('svg')).toHaveClass(colour);
-      if (label === 'Running') expect(icon).toHaveClass('motion-reduce:animate-none');
-      else expect(icon.className).not.toMatch(/animate-/);
-    },
-  );
+  it('draws every mark with its own shape, and colours only those that ask for the owner', () => {
+    const cases = [
+      [{ state: 'running', conversationState: 'running', signInWait: true }, 'text-status-warning'],
+      [{ state: 'failed', conversationState: 'failed' }, 'text-status-error'],
+      [{ state: 'done', conversationState: 'idle' }, 'text-status-info'],
+      [{ state: 'running', conversationState: 'running' }, 'text-muted'],
+      [{ state: 'done', conversationState: 'queued' }, 'text-muted'],
+    ] as const;
+    const shapes = cases.map(([job, colour]) => {
+      const { unmount } = shownRow(job, true);
+      const drawing = screen.getByRole('img').firstElementChild!.firstElementChild!;
+      expect(drawing).toHaveClass(colour);
+      const shape = drawing.outerHTML.replaceAll(colour, '');
+      unmount();
+      return shape;
+    });
+    expect(new Set(shapes).size).toBe(cases.length);
+  });
+
+  it('turns only while a task runs, and holds still under reduced motion', () => {
+    shownRow({ state: 'running', conversationState: 'running' });
+    const turning = screen.getByRole('img').querySelector('.animate-spin');
+    expect(turning).toHaveClass('motion-reduce:animate-none');
+    cleanup();
+    shownRow({ state: 'done', conversationState: 'queued' });
+    expect(screen.getByRole('img').querySelector('.animate-spin')).toBeNull();
+  });
 
   describe('with the time the conversation last moved', () => {
     const NOW = Date.parse('2026-12-20T12:00:00Z');
@@ -206,7 +164,7 @@ describe('conversation status in sidebar rows', () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    it('marks a done turn with a green check, read with its row, state and time', () => {
+    it('has no mark for a done turn that was read, and still says its state and time', () => {
       render(
         <TaskRow
           row={{
@@ -227,8 +185,7 @@ describe('conversation status in sidebar rows', () => {
           onDelete={vi.fn()}
         />,
       );
-      const mark = screen.getByRole('img', { name: 'Done · 3m ago' });
-      expect(mark.querySelector('svg')).toHaveClass('text-status-success');
+      expect(screen.queryByRole('img')).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(
         'Done · 3m ago',
       );
@@ -327,8 +284,8 @@ describe('where a row keeps its marks', () => {
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
   it('puts the mark of a turn after the title and before the time', () => {
-    render(<TaskRow row={row({ state: 'cancelled', conversationState: 'idle' })} {...actions} />);
-    const mark = screen.getByRole('img', { name: /^Stopped/ });
+    render(<TaskRow row={row({ state: 'failed', conversationState: 'failed' })} {...actions} />);
+    const mark = screen.getByRole('img', { name: /^Failed/ });
     expect(order(screen.getByText(JOB.title), mark)).toBe(true);
     expect(order(mark, screen.getByText('3h'))).toBe(true);
   });
@@ -338,12 +295,9 @@ describe('where a row keeps its marks', () => {
     expect(screen.getByText('3h')).toHaveClass('min-w-7', 'text-right', 'tabular-nums');
   });
 
-  it('draws a stopped run as a small hollow ring and steps its title back', () => {
+  it('steps the title of a stopped run back, and gives it no mark', () => {
     const view = render(<TaskRow row={row({ state: 'cancelled' })} {...actions} />);
-    const ring = screen.getByRole('img', { name: /^Stopped/ }).firstElementChild!;
-    expect(ring).toHaveClass('text-status-warning');
-    expect([...ring.children].map((child) => child.tagName)).toEqual(['circle']);
-    expect(ring.firstElementChild).not.toHaveAttribute('fill');
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: JOB.title })).toHaveClass('text-muted');
 
     view.rerender(<TaskRow row={row({ state: 'done' })} {...actions} />);
@@ -395,8 +349,10 @@ describe('sessions waiting for human review', () => {
     expect(marker).toBeVisible();
     expect(marker).toHaveTextContent('Needs review');
     expect(marker).toHaveAttribute('title', reason);
+    expect(screen.getByRole('img')).toHaveAttribute('data-mark', 'needsYou');
+    expect(screen.getByRole('link', { name: JOB.title })).toHaveAccessibleDescription(reason);
     expect(screen.getByRole('link', { name: JOB.title })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Unread result/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: JOB.title }));
     expect(onRead).toHaveBeenCalledWith(row);
@@ -406,7 +362,7 @@ describe('sessions waiting for human review', () => {
     mocks.review.mockReturnValue(false);
     rerender(<TaskRow {...props} isUnread={() => false} />);
     expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Running')).toHaveClass('ui-pulse');
+    expect(screen.getByLabelText('Running')).toHaveAttribute('data-mark', 'running');
   });
 });
 
@@ -627,14 +583,11 @@ describe('a row’s title and time under its buttons', () => {
     const link = screen.getByRole('link', { name: JOB.title });
     expect(link.className).not.toMatch(/group-(hover|focus-within):pr-/);
     expect(link).toHaveClass('pr-2', 'max-md:pr-12', '[@media(pointer:coarse)]:pr-12');
-    // The time and the unread dot are hidden in place, so the title beside
-    // them does not move.
+    // The time is hidden in place, so the title beside it does not move.
     const time = screen.getByText('2h');
-    for (const meta of [time, screen.getByLabelText('Unread result')]) {
-      expect(meta.className).toMatch(/group-hover:invisible/);
-      expect(meta.className).toMatch(/group-focus-within:invisible/);
-      expect(meta.className).not.toMatch(/group-(hover|focus-within):hidden/);
-    }
+    expect(time.className).toMatch(/group-hover:invisible/);
+    expect(time.className).toMatch(/group-focus-within:invisible/);
+    expect(time.className).not.toMatch(/group-(hover|focus-within):hidden/);
     // What runs under the three buttons fades out rather than ending at their
     // edge: clear for the 80 px they cover, solid 16 px further in.
     const content = time.parentElement!;

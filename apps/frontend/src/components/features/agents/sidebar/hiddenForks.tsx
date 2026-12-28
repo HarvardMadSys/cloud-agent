@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { isActiveConversationState } from '../conversationJob';
 import { runWaitsForSignIn } from '../runState';
-import { ConversationStatusIcon } from './ConversationStatusIcon';
+import type { ForksStatus } from './ConversationStatusIcon';
+import type { ShownRun } from '../shownRun';
 import type { TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 
-type OwnStatus = Omit<ComponentProps<typeof ConversationStatusIcon>, 'forks'>;
+interface OwnRun {
+  job: ShownRun;
+  /** The run waits for an answer to a question. */
+  review?: boolean;
+}
 
 /** Whether a fork that the row's fold hides has a result to read. The open one is being read. */
 export function hiddenUnread(
@@ -18,19 +23,15 @@ export function hiddenUnread(
 }
 
 /**
- * A row's status mark. While the row hides forks that are at work, it shows theirs: one that waits
- * for an answer before one that waits for a sign-in, then one that runs, which gives way to the
- * row's own wait for a sign-in, and last one that is queued, which gives way to the row's own run.
+ * What the forks a row hides are at work on, for the row's mark and its words: one that waits for
+ * an answer before one that waits for a sign-in, then one that runs, which gives way to the row's
+ * own wait, and last one that is queued, which gives way to the row's own run. `reads` draws
+ * nothing and has to be rendered: it follows the forks' questions.
  */
-export function FamilyStatusIcon({ tree, ...own }: OwnStatus & { tree: TreeRow | undefined }) {
-  const active = (tree?.hidden ?? []).filter((fork) =>
-    isActiveConversationState(fork.job.conversationState),
-  );
-  if (!active.length) return <ConversationStatusIcon {...own} />;
-  return <ActiveForksStatus active={active} own={own} />;
-}
-
-function ActiveForksStatus({ active, own }: { active: SidebarConversation[]; own: OwnStatus }) {
+export function useHiddenForks(
+  tree: TreeRow | undefined,
+  own: OwnRun,
+): { forks: ForksStatus | undefined; reads: ReactNode } {
   const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
   const report = useCallback((key: string, waits: boolean) => {
     setWaiting((old) => {
@@ -41,24 +42,24 @@ function ActiveForksStatus({ active, own }: { active: SidebarConversation[]; own
       return next;
     });
   }, []);
-  return (
-    <>
-      {active.map((fork) => (
-        <ForkReview key={fork.key} fork={fork} onChange={report} />
-      ))}
-      <ConversationStatusIcon {...own} forks={forksStatus(active, waiting, own)} />
-    </>
+  const active = (tree?.hidden ?? []).filter((fork) =>
+    isActiveConversationState(fork.job.conversationState),
   );
+  if (!active.length) return { forks: undefined, reads: null };
+  return {
+    forks: forksStatus(active, waiting, own),
+    reads: active.map((fork) => <ForkReview key={fork.key} fork={fork} onChange={report} />),
+  };
 }
 
 function forksStatus(
   active: SidebarConversation[],
   waiting: ReadonlySet<string>,
-  own: OwnStatus,
-): ComponentProps<typeof ConversationStatusIcon>['forks'] {
+  own: OwnRun,
+): ForksStatus | undefined {
   if (active.some((fork) => waiting.has(fork.key))) return 'review';
   if (active.some((fork) => runWaitsForSignIn(fork.job))) return 'signIn';
-  if (runWaitsForSignIn(own.job)) return undefined;
+  if (own.review || runWaitsForSignIn(own.job)) return undefined;
   if (active.some((fork) => fork.job.conversationState === 'running')) return 'running';
   return isActiveConversationState(own.job.conversationState) ? undefined : 'queued';
 }

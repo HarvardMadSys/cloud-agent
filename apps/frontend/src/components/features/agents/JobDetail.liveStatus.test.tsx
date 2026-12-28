@@ -166,14 +166,15 @@ describe('the end of a run', () => {
     expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
     expect(screen.queryByText('In progress')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Stop/ })).toBeInTheDocument();
-    const sidebarIcon = screen.getByRole('img', { name: 'Running' });
+    expect(screen.getByRole('img', { name: 'Running' })).toBeInTheDocument();
 
     rerender(page('succeeded'));
     expect(pill()).toHaveTextContent(/^Done/);
     expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
-    expect(sidebarIcon).toHaveAccessibleName('Done');
+    expect(screen.queryByRole('img', { name: 'Running' })).not.toBeInTheDocument();
+    expect(screen.getByText('Done', { selector: '.sr-only' })).toBeInTheDocument();
   });
 
   it('keeps startup detail out of completed follow-ups and preserves their output', () => {

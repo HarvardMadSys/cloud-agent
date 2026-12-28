@@ -31,6 +31,11 @@ afterEach(() => {
 });
 
 const icon = () => screen.getByRole('img');
+/** A turn that is done has no mark, only its words. */
+const expectDone = () => {
+  expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  expect(screen.getByText('Done')).toBeInTheDocument();
+};
 
 describe('the open conversation’s sidebar icon', () => {
   it('shows the page’s turn while the page shows it, and its own list’s after', () => {
@@ -38,7 +43,7 @@ describe('the open conversation’s sidebar icon', () => {
     expect(icon()).toHaveAccessibleName('Running');
 
     const withdraw = show({ ...listed, state: 'needs_review', conversationState: 'idle' });
-    expect(icon()).toHaveAccessibleName('Done');
+    expectDone();
 
     withdraw();
     expect(icon()).toHaveAccessibleName('Running');
@@ -60,7 +65,7 @@ describe('the open conversation’s sidebar icon', () => {
         job={{ ...listed, state: 'needs_review', conversationState: 'idle' }}
       />,
     );
-    expect(icon()).toHaveAccessibleName('Done');
+    expectDone();
     rerender(
       <ConversationStatusIcon job={{ ...listed, state: 'failed', conversationState: 'failed' }} />,
     );
@@ -79,7 +84,7 @@ describe('the open conversation’s sidebar icon', () => {
     render(
       <ConversationStatusIcon job={{ ...listed, state: 'done', conversationState: 'idle' }} />,
     );
-    expect(icon()).toHaveAccessibleName('Done');
+    expectDone();
     show({ ...listed, id: 'turn-3', turnNo: 3, state: 'queued', conversationState: 'queued' });
     expect(icon()).toHaveAccessibleName('Queued');
   });

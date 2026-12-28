@@ -15,7 +15,7 @@ export function SessionReviewBadge({
       role="status"
       aria-label={reason}
       title={reason}
-      className={`font-medium text-amber-700 dark:text-amber-300 ${className}`}
+      className={`font-medium text-status-warning ${className}`}
     >
       {t('sidebar.needsReview')}
     </span>
