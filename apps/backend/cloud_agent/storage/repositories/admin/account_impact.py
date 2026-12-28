@@ -19,6 +19,7 @@ from cloud_agent.storage._sql.local_erasure import (
     RETAINED_ARCHIVES_SQL,
     RETAINED_SNAPSHOTS_SQL,
     UNDELETED_SANDBOXES_SQL,
+    left_on_removed_hosts,
 )
 from cloud_agent.storage.repositories.owner_work import OWNED_LIVE_GROUPS_SQL
 
@@ -116,6 +117,7 @@ class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
             teams = await conn.fetchrow(_TEAMS_SQL, account_id)
             found["teams_alone"] = int(teams["teams_alone"])
             found["teams_shared"] = int(teams["teams_shared"])
+            found["left_on_removed_hosts"] = await left_on_removed_hosts(conn, account_id)
             found["termination_open"] = bool(await conn.fetchval(TERMINATION_OPEN_SQL, account_id))
         return found
 

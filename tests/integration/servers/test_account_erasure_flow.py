@@ -10,6 +10,7 @@ later. A second account did all the same and must keep every row.
 from __future__ import annotations
 
 import base64
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,6 +25,7 @@ from tests.support.teams import join, new_team
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.api.deps import get_owner_directory
+from cloud_agent.domain.accounts import AccountTransitionRefused
 from cloud_agent.storage._sql.local_erasure import (
     THREAD_KEYED_TABLES,
     _references,
@@ -201,3 +203,99 @@ async def test_an_account_that_used_everything_is_erased_and_another_keeps_every
         table: rows - others[table] for table, rows in left.items() if rows - others[table]
     } == {}
     assert {table: rows - left[table] for table, rows in others.items() if rows - left[table]} == {}
+
+
+async def _erase(api: Api, owner: str) -> Any:
+    return await api.store.local_accounts.erase_account(
+        account_id=owner, actor_id="admin-token", actor_account_id=None, admin_ip="t"
+    )
+
+
+async def _chat_and_unclean_run(api: Api, monkeypatch) -> tuple[str, dict[str, Any]]:
+    """An account whose sandbox and ended environment run only their server can clean up."""
+    owner = await make_account(api.store, "left@example.org", admission="approved")
+    monkeypatch.setattr(queue, "_OWNER", owner)
+    api.connection = await verified_connection(api.store, owner, models=(MODEL,))
+    job = await api.create(model=MODEL)
+    await api.run(job)
+    async with api.pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_environment_runs (id, user_id, repo, base_sha, binding_id, host, "
+            "state) SELECT 'run-left', $1, 'o/r', 'sha', t.environment_binding_id, $2, 'failed' "
+            "FROM agent_threads t WHERE t.id = $3",
+            owner,
+            queue._HOST,
+            job["thread_id"],
+        )
+        sandbox = await conn.fetchrow(
+            "SELECT id, container_name FROM agent_sandboxes WHERE user_id = $1", owner
+        )
+    await act(api.store, owner, "delete")
+    await finish_termination(api.store, owner)
+    return owner, dict(sandbox)
+
+
+async def test_what_a_removed_server_still_holds_is_named_and_does_not_stop_an_erasure(
+    api: Api, monkeypatch
+):
+    owner, sandbox = await _chat_and_unclean_run(api, monkeypatch)
+    # Nobody can delete it: the sandbox still counts as running, and nobody answers for it.
+    assert await api.store.host_pool.remove_host(host=queue._HOST, allow_unmoved=True) == "ok"
+    assert await request_delete(api.store, sandbox["id"], discard=True) == "not_stopped"
+    left = [{"host": queue._HOST, "sandboxes": [sandbox], "environment_runs": ["run-left"]}]
+    impact = await api.store.admin_account_impact.account_impact(owner)
+    assert impact["left_on_removed_hosts"] == left
+    assert impact["sandboxes"] == impact["unsettled_environment_runs"] == 0
+
+    result = await _erase(api, owner)
+
+    assert result.left_on_removed_hosts == left
+    async with api.pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT count(*) FROM agent_sandboxes")
+        audited = await conn.fetchval(
+            "SELECT details->'left_on_removed_hosts' FROM agent_admin_audit_log "
+            "WHERE target_user_id = $1 AND action = 'agent.local_account.erase'",
+            owner,
+        )
+    assert json.loads(audited) == left
+
+
+async def test_an_erasure_waits_for_a_server_that_is_only_offline(api: Api, monkeypatch):
+    owner, sandbox = await _chat_and_unclean_run(api, monkeypatch)
+    async with api.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET status = 'offline', "
+            "last_heartbeat_at = NOW() - INTERVAL '30 days'"
+        )
+    impact = await api.store.admin_account_impact.account_impact(owner)
+    assert impact["left_on_removed_hosts"] == []
+    assert impact["sandboxes"] == impact["unsettled_environment_runs"] == 1
+    with pytest.raises(AccountTransitionRefused) as run:
+        await _erase(api, owner)
+    assert run.value.code == "host_cleanup_pending"
+    async with api.pool.acquire() as conn:
+        await conn.execute("UPDATE agent_environment_runs SET cleanup_complete = TRUE")
+    with pytest.raises(AccountTransitionRefused) as held:
+        await _erase(api, owner)
+    assert held.value.code == "erase_blocked"
+    async with api.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT id FROM agent_sandboxes") == sandbox["id"]
+
+
+async def test_an_erasure_waits_for_a_deletion_a_removed_server_is_still_answering(
+    api: Api, monkeypatch
+):
+    owner, sandbox = await _chat_and_unclean_run(api, monkeypatch)
+    assert await api.store.host_pool.remove_host(host=queue._HOST, allow_unmoved=True) == "ok"
+    async with api.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET deletion_claim_expires_at = NOW() + INTERVAL '1 minute'"
+        )
+    with pytest.raises(AccountTransitionRefused) as held:
+        await _erase(api, owner)
+    assert held.value.code == "erase_blocked"
+    async with api.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET deletion_claim_expires_at = NOW() - INTERVAL '1 minute'"
+        )
+    assert (await _erase(api, owner)).left_on_removed_hosts[0]["sandboxes"] == [sandbox]

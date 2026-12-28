@@ -21,7 +21,9 @@ What runs outside the database is the caller's precondition: the account is
 deleted, its termination acknowledged, none of its turns queued, running or
 resident, every sandbox it owns already deleted, and every environment run of
 it cleaned up by its host (:func:`require_hosts_clean`): a host learns what to
-clean only from those rows. Sandbox deletion archives and environment snapshots
+clean only from those rows. A host removed from the pool is never asked again, so
+erasure does not wait for it: what it may still hold is returned for the operator
+(:func:`left_on_removed_hosts`). Sandbox deletion archives and environment snapshots
 are objects in the bucket whose rows go; their keys are returned for the operator.
 
 **Teams** (:func:`settle_teams`) are shared, so the walk does not reach them
@@ -39,13 +41,17 @@ They name an erased account, which nothing can resolve to a person again.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.sandbox_group import DeletionState
+from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
     lock_team_environment_snapshots,
 )
+from cloud_agent.storage._sql.hosts import REMOVED_HOST_SQL
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 #: Tables erased by the account flow itself, not by this walk.
 _SKIP_PREFIX = "agent_local_"
@@ -176,13 +182,16 @@ async def _delete(
         walk.deleted[table] = walk.deleted.get(table, 0) + count
 
 
+#: Environment runs that ended without the cleanup only their host can report.
+_UNCLEANED_RUN = "host IS NOT NULL AND NOT cleanup_complete AND state IN ('failed', 'cancelled')"
+_ON_REMOVED_HOST = REMOVED_HOST_SQL.format(host="r.host")
 #: Environment runs a host has not let go of yet: still queued or running, or
-#: stopped without the cleanup only that host can report. The account's impact
+#: ended and to be cleaned up by a host that is in the pool. The account's impact
 #: read counts the rows of these pre-checks too.
-HOST_UNSETTLED_RUNS_SQL = """
-SELECT id, host FROM agent_environment_runs
+HOST_UNSETTLED_RUNS_SQL = f"""
+SELECT id, host FROM agent_environment_runs r
 WHERE user_id = $1 AND (state IN ('queued', 'running')
-    OR (host IS NOT NULL AND NOT cleanup_complete AND state IN ('failed', 'cancelled')))
+    OR ({_UNCLEANED_RUN} AND NOT {_ON_REMOVED_HOST}))
 ORDER BY id
 """
 LIVE_ACTION_RUNS_SQL = """
@@ -342,21 +351,67 @@ async def _release_team_environments(conn: Any, account_id: str) -> None:
     )
 
 
-#: The account's sandboxes not yet deleted: a host may still hold each one.
+#: Sandbox ``g`` has a container on a host that was removed from the pool, so nothing can delete
+#: it from here. One without a container, or that lives in its checkpoint, is deleted without a host.
+_LEFT_ON_REMOVED_HOST = f"""(
+    g.container_id IS NOT NULL AND g.state <> {GroupState.COLD.sql}
+    AND (g.deletion_claim_expires_at IS NULL OR g.deletion_claim_expires_at <= clock_timestamp())
+    AND {REMOVED_HOST_SQL.format(host="g.host")}
+)"""
+_UNDELETED = f"g.user_id = $1 AND g.deletion_state <> {DeletionState.DELETED.sql}"
+
+#: The account's sandboxes not yet deleted, which a host still holds and can delete.
 UNDELETED_SANDBOXES_SQL = (
-    "SELECT id FROM agent_sandboxes WHERE user_id = $1 "
-    f"AND deletion_state <> {DeletionState.DELETED.sql}"
+    f"SELECT g.id FROM agent_sandboxes g WHERE {_UNDELETED} AND NOT {_LEFT_ON_REMOVED_HOST}"
 )
 
+#: What hosts removed from the pool may still hold of the account. The container's name goes along:
+#: it is all that names the sandbox on its host, and it cannot be worked out once the chat is gone.
+LEFT_ON_REMOVED_HOSTS_SQL = f"""
+SELECT g.host, g.id, g.container_name FROM agent_sandboxes g
+WHERE {_UNDELETED} AND {_LEFT_ON_REMOVED_HOST}
+UNION ALL
+SELECT r.host, r.id, NULL FROM agent_environment_runs r
+WHERE r.user_id = $1 AND {_UNCLEANED_RUN} AND {_ON_REMOVED_HOST}
+ORDER BY host, id
+"""
 
-async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
+
+async def left_on_removed_hosts(conn: Any, account_id: str) -> list[dict[str, Any]]:
+    """What each removed host may still hold: ``host``, ``sandboxes`` and ``environment_runs``.
+
+    A sandbox is its ``id`` and the ``container_name`` it has on the host.
+    """
+    hosts: dict[str, dict[str, Any]] = {}
+    for row in await conn.fetch(LEFT_ON_REMOVED_HOSTS_SQL, account_id):
+        held = hosts.setdefault(
+            row["host"], {"host": row["host"], "sandboxes": [], "environment_runs": []}
+        )
+        if row["container_name"] is None:
+            held["environment_runs"].append(row["id"])
+        else:
+            held["sandboxes"].append({"id": row["id"], "container_name": row["container_name"]})
+    return list(hosts.values())
+
+
+async def erase_owner_rows(
+    conn: Any, account_id: str, left: Sequence[dict[str, Any]] = ()
+) -> dict[str, int]:
     """Delete every row of the account's Agent data; rows deleted per table.
+
+    ``left`` is what :func:`left_on_removed_hosts` answered. A sandbox that it does not name is
+    never deleted unrecorded, whatever happened to its host since.
 
     Raises:
         ErasureBlocked: A row to delete belongs to another owner, or the
-            account still holds a sandbox that is not deleted.
+            account still holds a sandbox that is neither deleted nor in ``left``.
     """
-    if await conn.fetchval(f"SELECT EXISTS ({UNDELETED_SANDBOXES_SQL})", account_id):
+    named = [sandbox["id"] for held in left for sandbox in held["sandboxes"]]
+    if await conn.fetchval(
+        f"SELECT EXISTS (SELECT 1 FROM agent_sandboxes g WHERE {_UNDELETED} AND g.id <> ALL($2))",
+        account_id,
+        named,
+    ):
         raise ErasureBlocked(
             "Delete the account's sandboxes first (Admin → Sandboxes); a host still holds them.",
             "agent_sandboxes",

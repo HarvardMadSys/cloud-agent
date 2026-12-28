@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountAction } from '@/lib/api/accounts';
 import { getAccountImpact, type AccountImpact } from '@/lib/api/accountAdmin';
+import type { ApiSchemas } from '@/lib/api/generated';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
@@ -88,6 +89,25 @@ function line(t: Translator, impact: AccountImpact, entry: Count): Line {
   return { text: t(key, { count }), blocks: !!entry.blocks && count > 0 };
 }
 
+/** What each removed server may still hold of the account: the server, and the ids left there. */
+export function leftOnRemovedHosts(
+  t: Translator,
+  left: ApiSchemas['LeftOnRemovedHost'][],
+): string[] {
+  return left.map(({ host, sandboxes, environment_runs: runs }) =>
+    [
+      t('adminAccounts.leftOnHost.server', { host }),
+      sandboxes.length > 0 &&
+        t('adminAccounts.leftOnHost.sandboxes', {
+          ids: sandboxes.map((left) => `${left.id} (${left.container_name})`).join(', '),
+        }),
+      runs.length > 0 && t('adminAccounts.leftOnHost.runs', { ids: runs.join(', ') }),
+    ]
+      .filter(Boolean)
+      .join(' '),
+  );
+}
+
 /** Erasure waits for the account's work: its turns, then the termination pass. */
 function workLine(t: Translator, impact: AccountImpact): Line {
   const turns = impact.running_turns + impact.queued_turns;
@@ -110,8 +130,17 @@ export function impactLines(
   impact: AccountImpact,
   action: AccountAction | 'erase',
 ): Line[] {
-  if (action === 'erase')
-    return [workLine(t, impact), ...ERASING.map((entry) => line(t, impact, entry))];
+  if (action === 'erase') {
+    const left = leftOnRemovedHosts(t, impact.left_on_removed_hosts);
+    return [
+      workLine(t, impact),
+      ...ERASING.map((entry) => line(t, impact, entry)),
+      ...(left.length > 0 ? left : [t('adminAccounts.leftOnHost.none')]).map((text) => ({
+        text,
+        blocks: false,
+      })),
+    ];
+  }
   const ending = action === 'revoke' ? ENDING : [...ENDING, SIGN_OUT];
   return [...ending, ...TEAMS].map((entry) => line(t, impact, entry));
 }
@@ -202,7 +231,10 @@ export function ImpactList({
       <p className="text-xs font-medium text-secondary">{title}</p>
       <ul aria-label={title} className="list-disc space-y-0.5 pl-5 text-sm">
         {impactLines(t, impact, action).map(({ text, blocks }) => (
-          <li key={text} className={blocks ? 'font-medium text-status-warning' : undefined}>
+          <li
+            key={text}
+            className={`break-words ${blocks ? 'font-medium text-status-warning' : ''}`}
+          >
             {text}
           </li>
         ))}

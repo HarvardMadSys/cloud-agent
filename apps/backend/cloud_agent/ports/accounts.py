@@ -132,6 +132,9 @@ class ErasureResult:
     retained_archives: list[str]
     #: Its environment snapshots' objects, which no host learns to delete any more.
     retained_snapshots: list[str] = field(default_factory=list)
+    #: What hosts removed from the pool may still hold, which nothing can delete from here: ``host``,
+    #: ``sandboxes`` and ``environment_runs`` of each.
+    left_on_removed_hosts: list[dict[str, Any]] = field(default_factory=list)
     #: Teams it owned alone, deleted with it, and team environments it made,
     #: now its team owner's.
     deleted_teams: list[str] = field(default_factory=list)
@@ -778,7 +781,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
         Refused (``erase_blocked``) until the account is deleted, its
         termination is acknowledged, none of its turns is queued, running or
-        resident and every sandbox it owns is deleted, or when erasing would
+        resident and every sandbox it owns is deleted, or left on a host that
+        was removed from the pool, or when erasing would
         touch another owner's row; (``host_cleanup_pending``) while a host
         still has to clean up one of its environment runs; and
         (``team_transfer_required``) while it owns a team other members use.

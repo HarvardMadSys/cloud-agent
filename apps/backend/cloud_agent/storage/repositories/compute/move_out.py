@@ -104,7 +104,8 @@ _ABORTED_DELETIONS_SQL = """
 """
 
 #: The sandboxes whose rows an erasure deleted, with the last generation of each. An erasure is
-#: refused until every sandbox of the account is deleted, and the audit trail keeps that. The rows of
+#: refused until every sandbox of the account is deleted, and the audit trail keeps that. One left
+#: on a removed server is not listed: its files are still there. The rows of
 #: the servers a sandbox had moved away from are gone too, so this lists it for every Host.
 _ERASED_SANDBOXES_SQL = """
     SELECT l.details->>'sandbox_id' AS sandbox_id,

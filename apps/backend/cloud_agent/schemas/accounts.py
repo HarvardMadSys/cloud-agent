@@ -494,6 +494,21 @@ class ConnectedCredentialsResponse(BaseModel):
     credentials: list[ConnectedCredential]
 
 
+class LeftSandbox(BaseModel):
+    """A sandbox left on a removed server, and the name of its container there."""
+
+    id: str
+    container_name: str
+
+
+class LeftOnRemovedHost(BaseModel):
+    """What a server removed from the pool may still hold, which cannot be deleted from here."""
+
+    host: str
+    sandboxes: list[LeftSandbox]
+    environment_runs: list[str]
+
+
 class AccountImpactResponse(BaseModel):
     """What ending the account's access, or erasing it, would reach now; it changes nothing."""
 
@@ -513,6 +528,9 @@ class AccountImpactResponse(BaseModel):
     retained_archives: int = Field(description="Archives that stay in storage after erasure.")
     retained_snapshots: int = Field(
         description="Environment snapshots that stay in storage after erasure."
+    )
+    left_on_removed_hosts: list[LeftOnRemovedHost] = Field(
+        description="What removed servers may still hold, which erasure does not wait for."
     )
     team_environments: int = Field(description="Team environments it made, which erasure keeps.")
     termination_open: bool = Field(description="An earlier action is still stopping its work.")
@@ -633,12 +651,13 @@ class BroadcastDetailResponse(BaseModel):
 
 
 class EraseAccountResponse(BaseModel):
-    """An erased account, the Agent rows removed per table, and the objects left in storage."""
+    """An erased account, the Agent rows removed per table, and what is left in storage and on servers."""
 
     account: AccountEntry
     deleted: dict[str, int]
     retained_archives: list[str]
     retained_snapshots: list[str]
+    left_on_removed_hosts: list[LeftOnRemovedHost] = []
     deleted_teams: list[str] = []
     handed_environments: list[str] = []
 

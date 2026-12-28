@@ -62,6 +62,7 @@ const NO_IMPACT: admin.AccountImpact = {
   unsettled_environment_runs: 0,
   retained_archives: 0,
   retained_snapshots: 0,
+  left_on_removed_hosts: [],
   team_environments: 0,
   termination_open: false,
 };
@@ -127,6 +128,13 @@ describe('account decisions', () => {
       deleted: { agent_jobs: 3, agent_threads: 1 },
       retained_archives: ['sandbox-archives/x'],
       retained_snapshots: [],
+      left_on_removed_hosts: [
+        {
+          host: 'gpu-3',
+          sandboxes: [{ id: 'asbx_1', container_name: 'chat-1' }],
+          environment_runs: [],
+        },
+      ],
     });
     const done = vi.fn();
     render(
@@ -146,6 +154,11 @@ describe('account decisions', () => {
     fireEvent.change(typed, { target: { value: base.id } });
     fireEvent.click(erase);
     expect(await screen.findByText(/Erased 4 rows/)).toHaveTextContent('1 sandbox archive');
+    expect(
+      screen.getByText(
+        /The removed server gpu-3 may still hold files.* Sandboxes: asbx_1 \(chat-1\)\./,
+      ),
+    ).toBeInTheDocument();
     expect(admin.eraseAccount).toHaveBeenCalledWith(base.id, base.id);
     expect(done).toHaveBeenCalled();
   });
