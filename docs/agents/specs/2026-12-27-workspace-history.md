@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-27.
 - **Status**: Implemented, and off until an admin sets how many points a sandbox keeps. The program is `cloud_agent_host/workspace_history`, the host's part `supervisor/workspace_history.py`.
-- **Not covered here**: a fork with files of its own. It needs a second sandbox, so it is a design of its own.
+- **Not covered here**: a fork with files of its own ([its design](2026-12-28-fork-with-own-files.md)).
 
 ## Decision
 
@@ -121,9 +121,7 @@ Each turn keeps the name of its point, or the reason it has none, from its first
 
 ## Edit & rewind
 
-The dialog has a choice to restore the files too, off at first. They go to the point of the run that follows the last one the new conversation keeps, so a failed run in between is undone as well.
-
-The page restores first and forks after, with the two requests that exist. If the restore is refused, nothing was done. If the fork then fails, the conversation shows the restore with *Put back*. In the other order the new agent would be told of a restore to the very files it remembers.
+A rewind gives the new task a copy of the files of that point and leaves this one's alone ([design](2026-12-28-fork-with-own-files.md)). For one day its dialog had a checkbox instead, which restored the shared files first.
 
 ## Limits
 

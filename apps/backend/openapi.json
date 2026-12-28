@@ -19636,7 +19636,7 @@
         "type": "object"
       },
       "FileRestore": {
-        "description": "One restore of the files that a chat shares with its forks.",
+        "description": "One restore of the files of a chat's workspace.",
         "properties": {
           "changes": {
             "$ref": "#/components/schemas/FileChanges"
@@ -49543,7 +49543,7 @@
         ]
       },
       "post": {
-        "description": "Put the files back to before this turn, once no agent works on them.\n\nIt covers every change since, those of the chat's forks and of its owner included.",
+        "description": "Put the files back to before this turn, once no agent works on them.\n\nIt covers every change since, those of other chats in the workspace and of its owner included.",
         "operationId": "restore_files_v1_agent_jobs__job_id__files_restore_post",
         "parameters": [
           {
@@ -49612,7 +49612,7 @@
     },
     "/v1/agent/jobs/{job_id}/files/restores": {
       "get": {
-        "description": "The restores of the files this chat shares with its forks.",
+        "description": "The restores of the files in this chat's workspace.",
         "operationId": "list_file_restores_v1_agent_jobs__job_id__files_restores_get",
         "parameters": [
           {

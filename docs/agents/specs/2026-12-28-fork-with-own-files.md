@@ -1,7 +1,7 @@
 # A fork with files of its own
 
 - **Date**: 2026-12-28.
-- **Status**: In progress.
+- **Status**: Built.
 - **Replaces**: the shared workspace of *Fork* and *Edit & rewind*, and the checkbox that restored the shared files on a rewind.
 
 ## Decision
@@ -27,7 +27,17 @@ Measured under Kata, for a project of 9,000 files:
 | `tar` inside both sandboxes | 9.8 s | Every file crosses the VM boundary twice |
 | **`docker cp` between the containers** | 1.8–2.2 s | Runs on the host. 7.3 s for 30,000 files |
 
-`docker cp` kept owners, permissions, hard links, symbolic links and FIFOs. It keeps the whole seconds of file times.
+`docker cp` keeps permissions, hard links, symbolic links and FIFOs, and the whole seconds of file times. It keeps owners only without `-a`: with it, everything belongs to the container's own user.
+
+The whole fork by the real host code, with real sandboxes:
+
+| Sandbox | Files | The original waits | Whole fork |
+|---|---:|---:|---:|
+| Kata | 9,000 | 5 s | 9–10 s |
+| Kata | 30,000 | 10–11 s | 15–17 s |
+| runc, on a server whose CI jobs ran | 9,000 | 4–10 s | 7–13 s |
+
+Under Kata, starting the second VM takes 1.8 s of that, and stopping and resuming the original's programs 1.3 s.
 
 Agents and environment scripts have no root, so what they can change lies in a few folders. The new container is made from the plain sandbox image, and these are copied:
 
@@ -36,7 +46,7 @@ Agents and environment scripts have no root, so what they can change lies in a f
 | `/workspace` | The files, `.git` and installed packages and tools |
 | `/agent-state` | The agents' sessions |
 | `/home/agent` | The host's own state and the saved files of the workspace history |
-| `/uploads` | Uploaded files |
+| `/uploads` | Uploaded files. It exists only once there is one |
 | `/home/agent-member-<slot>` | The new chat's own home |
 
 Not copied: the other chats' homes, logins, `/tmp`, the browser's profile, running programs, and Rust toolchains added beside the image's. Of the host's marks only the one of a finished environment setup is made again. The archive marks name the container they are about, so a copied one would be refused.
@@ -48,12 +58,14 @@ The host does all of it in the one request that forks:
 1. Fork the agent's session inside the original sandbox, as before. The new session gets a slot of its own there, free again afterwards.
 2. Create the new container, stopped.
 3. Hold the original still: no run, and terminals and services stopped. This is the step a restore of the files already uses.
-4. Save its files as a restore point, and copy the folders.
+4. Save its files as a restore point, if restore points are on, and copy the folders.
 5. Let the original go on.
 6. Start the new container. Put `/workspace` back to the wanted point, and move it to the new task's Git branch if it is on the original's.
 7. Start the new chat's agent there, which proves that its session works.
 
-The control plane then writes the new sandbox and moves the chat to it, in the transaction that already completes a fork.
+The control plane writes the new sandbox's row before it asks the host, in the transaction that starts a fork, with the original's host, image and limits. The new chat belongs to it from the start. The answer completes the row with its container. No table changed for this.
+
+A request that names no `workspace` still shares, because that is what the dialog of a page opened before this change says. The web app always names it.
 
 Another chat may be running in the original sandbox. The fork is then refused, because the copy could catch its files half-written.
 
@@ -63,7 +75,8 @@ Every copied file has a new inode and new times, so the history would read them 
 
 ## When something fails
 
-- The new container is removed, and the original goes on. The control plane keeps asking the host to end a failed fork until it answers, so a container left by a crash is removed too.
+- The new container is removed, and the original goes on. The row of the new sandbox is marked lost.
+- The control plane keeps asking the host to end a fork whose answer was lost, as it did before. If the host does not answer in time, the fork fails with a deleted chat, and the pass that removes the sandboxes of deleted chats removes the container.
 - A container is labelled with its first chat's slot. A restarted host reads it there. It used to assume slot 0.
 - A server that has no room for new sandboxes, or an older version of the host, refuses the fork before anything is made.
 

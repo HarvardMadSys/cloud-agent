@@ -3284,7 +3284,7 @@ export interface ApiSchemas {
     operations?: ApiSchemas['FileOperation'][];
     total: number;
   };
-  /** One restore of the files that a chat shares with its forks. */
+  /** One restore of the files of a chat's workspace. */
   FileRestore: {
     changes?: ApiSchemas['FileChanges'];
     /** Whether every file is as it was then, but for those left alone. */

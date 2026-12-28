@@ -123,13 +123,15 @@ memory, clear a scope, or turn a scope off.
 
 ## More features
 
-- **Fork.** Branch a chat into a second chat. It shares the workspace and runs
-  in parallel with its own process and credentials. Chats on your own
+- **Fork.** Branch a chat into a second chat from any reply. It gets its own
+  copy of the files and runs in parallel in a sandbox of its own, so neither
+  chat changes the other's work. **New chat in this workspace** starts a second
+  chat on the same files instead. Chats on your own
   subscription cannot be forked yet, because a fork would need its own
   sign-in. Grok Build, Muse Code, and Antigravity speak ACP, which has no
   fork.
 
-  ![A fork shares the chat's container and /workspace, with its own CLI process, native session and credentials](.github/readme/fork.svg)
+  ![A fork gets its own container with a copy of /workspace, its own CLI process, native session and credentials](.github/readme/fork.svg)
 
 - **Pull requests.** Ask in the chat. The agent commits, pushes a branch, and
   opens the pull request as you. Its git and `gh` reach GitHub through a

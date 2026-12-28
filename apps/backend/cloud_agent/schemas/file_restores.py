@@ -44,7 +44,7 @@ class FileRestoreRequest(BaseModel):
 
 
 class FileRestore(BaseModel):
-    """One restore of the files that a chat shares with its forks."""
+    """One restore of the files of a chat's workspace."""
 
     id: str
     #: The turn whose start the files went back to, or, for one that undoes another restore, that
