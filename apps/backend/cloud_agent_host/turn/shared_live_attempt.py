@@ -46,6 +46,7 @@ from cloud_agent_host.service.attempt_lease import (
     Heartbeater,
     _retry_control_receipt,
     _retry_lifecycle_receipt,
+    send_finish,
 )
 from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
@@ -1424,42 +1425,36 @@ class _SharedLiveAttempt:
         return group if isinstance(group, dict) else {}
 
     def _report_failure(self) -> None:
+        """End the turn as failed, or as cancelled once its owner asked it to stop."""
         # Telemetry never gates the authoritative transition. Masked before it
         # is cut, so the cut splits no value.
         detail = self.control.redactor.head(
             self.failure_detail or "shared live execution failed", 1000
         )
-        try:
-            self.control.append_event(NormalizedEvent("error", {"text": detail}))
-        except Exception as exc:
-            _log_control_failure("error_event", self.job.job_id, exc)
-        try:
-            self.finish_attempt("failed", detail)
-        except Exception as exc:
-            _log_control_failure("finish", self.job.job_id, exc)
+        if not self.heart.cancel_requested:
+            try:
+                self.control.append_event(NormalizedEvent("error", {"text": detail}))
+                self.control.flush()  # the answer says whether a Stop was asked for
+            except Exception as exc:
+                _log_control_failure("error_event", self.job.job_id, exc)
+
+        def finish() -> None:
+            # Asked at each try: a Stop may arrive while the control plane refuses.
+            if self.heart.cancel_requested:
+                self.finish_attempt("cancelled", "cancelled by owner")
+            else:
+                self.finish_attempt("failed", detail)
+
+        with contextlib.suppress(LeaseLost):  # logged; nothing is left to end
+            send_finish(self.job.job_id, finish, heart=self.heart)
 
     def _finish_decided(self, state: str, detail: str, base_sha: str | None) -> None:
-        # An exhausted retry is logged and left to the lease reaper, which ends
-        # the job from what is already settled or abandoned and never replays an
-        # admitted prompt. A fence refusing a retry (LeaseLost) is usually the
-        # earlier try having landed.
-        try:
-            _retry_lifecycle_receipt(
-                "finish_retry",
-                self.job.job_id,
-                lambda: self.finish_attempt(
-                    state,
-                    detail,
-                    base_sha=base_sha,
-                    **(
-                        {"repository_bases": self.repository_bases} if self.repository_bases else {}
-                    ),
-                ),
-            )
-        except LeaseLost:
-            raise
-        except Exception as exc:
-            _log_control_failure("finish", self.job.job_id, exc)
+        bases = {"repository_bases": self.repository_bases} if self.repository_bases else {}
+        send_finish(
+            self.job.job_id,
+            lambda: self.finish_attempt(state, detail, base_sha=base_sha, **bases),
+            heart=self.heart,
+        )
 
     def _refused_for_a_stop(self) -> bool:
         """End the turn as cancelled if a Stop, not a lost lease, is why a call was refused.
