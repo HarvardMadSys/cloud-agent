@@ -19911,6 +19911,12 @@
           "turn_no": {
             "title": "Turn No",
             "type": "integer"
+          },
+          "unknown": {
+            "default": false,
+            "description": "Whether it ended without anyone knowing what it did to the files.",
+            "title": "Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20632,6 +20638,29 @@
           "action"
         ],
         "title": "HeadArchiveObject",
+        "type": "object"
+      },
+      "HeardFileRestores": {
+        "description": "The time that the restores a host names cover, in microseconds.\n\nIt does no other that was asked for up to ``until``, and did none asked for after ``since``.",
+        "properties": {
+          "since": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Since",
+            "type": "integer"
+          },
+          "until": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Until",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "until"
+        ],
+        "title": "HeardFileRestores",
         "type": "object"
       },
       "HeartbeatMember": {
@@ -36113,6 +36142,16 @@
             "title": "Files Restores",
             "type": "array"
           },
+          "files_restores_heard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeardFileRestores"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
@@ -36799,6 +36838,17 @@
                 "type": "null"
               }
             ]
+          },
+          "restores_asked_until": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Restores Asked Until",
+            "type": "integer"
+          },
+          "restores_unanswered": {
+            "default": false,
+            "title": "Restores Unanswered",
+            "type": "boolean"
           },
           "runtime_id": {
             "title": "Runtime Id",

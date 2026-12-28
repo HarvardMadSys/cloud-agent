@@ -90,8 +90,19 @@ class _Staged(NamedTuple):
     file: str
 
 
-def restore(store: Store, workspace: Workspace, point_id: str, request_id: str = "") -> Restored:
+def restore(
+    store: Store,
+    workspace: Workspace,
+    point_id: str,
+    request_id: str = "",
+    *,
+    asked_at: int = 0,
+    container_id: str = "",
+) -> Restored:
     """Save the present state as a point, then make the workspace equal to ``point_id``.
+
+    Refused when a run or a restore asked for after ``asked_at`` came first, as a request may that
+    was held up on its way.
 
     A ``request_id`` that names an earlier restore is answered with what that one did. If it was
     given up half way, that is its answer: done anew, its point before would be of the mix.
@@ -105,6 +116,11 @@ def restore(store: Store, workspace: Workspace, point_id: str, request_id: str =
             raise HistoryError(
                 "unfinished_restore", "the restore was given up half way", before=earlier.before
             )
+    if asked_at:
+        if asked_at <= ended.heard(store).until:
+            raise HistoryError("outdated", "the files were used since this was asked for")
+        ended.hear(store, asked_at - 1, container_id)
+        ended.ask(store, request_id, asked_at)
     target = store.point(point_id).root
     present = Reading(store, workspace, Saving.LINK).run()
     before = store.add_point(present).id

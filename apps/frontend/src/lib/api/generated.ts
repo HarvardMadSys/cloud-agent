@@ -3349,6 +3349,8 @@ export interface ApiSchemas {
     reversible?: boolean;
     thread_id: string;
     turn_no: number;
+    /** Whether it ended without anyone knowing what it did to the files. */
+    unknown?: boolean;
   };
   /** The restores of a chat's files, newest first. */
   FileRestoreList: {
@@ -3488,6 +3490,15 @@ export interface ApiSchemas {
     action: 'head_object';
     /** The object's key, under the archive prefix. */
     key: string;
+  };
+  /**
+   * The time that the restores a host names cover, in microseconds.
+   *
+   * It does no other that was asked for up to ``until``, and did none asked for after ``since``.
+   */
+  HeardFileRestores: {
+    since: number;
+    until: number;
   };
   /** What a host heartbeat carries of one listed member: only what the control plane reads. */
   HeartbeatMember: {
@@ -6316,6 +6327,7 @@ export interface ApiSchemas {
     files_point?: string | null;
     files_point_reason?: string | null;
     files_restores?: ApiSchemas['EndedFileRestore'][];
+    files_restores_heard?: ApiSchemas['HeardFileRestores'] | null;
     residency_generation: number;
     sandbox_generation: number;
   };
@@ -6417,6 +6429,8 @@ export interface ApiSchemas {
     resident_slot_id?: number | null;
     resident_state?: 'stopped' | 'starting' | 'live' | 'restarting' | 'lost';
     restore?: ApiSchemas['WorkerSandboxRestore'] | null;
+    restores_asked_until?: number;
+    restores_unanswered?: boolean;
     runtime_id: string;
     runtime_version?: string | null;
     sandbox_id: string;

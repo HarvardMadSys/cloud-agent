@@ -223,6 +223,14 @@ it('compares before it sends a restore again whose answer never came', async () 
   expect(restoreFiles).toHaveBeenCalledExactlyOnceWith('ajob_1', 'lost', null);
 });
 
+it('still says that nobody knows what became of a restore that nobody waits for', async () => {
+  const given = { complete: false, reversible: false, unknown: true };
+  vi.mocked(listFileRestores).mockResolvedValue([fileRestore(given)]);
+  render(page());
+  expect(await screen.findByText(/It is not known whether/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+});
+
 it('learns by itself what became of one that left nothing to do', async () => {
   vi.mocked(listFileRestores).mockResolvedValue([LOST]);
   vi.mocked(previewFileRestore).mockResolvedValue(fileChanges());

@@ -12,7 +12,14 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any, cast, override
 
-from cloud_agent.ports.file_restores import BegunRestore, FileRestoreRepository, FileRestoreRow
+from cloud_agent.ports.file_restores import (
+    NOT_DONE,
+    UNKNOWN,
+    AskedRestores,
+    BegunRestore,
+    FileRestoreRepository,
+    FileRestoreRow,
+)
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 
@@ -30,6 +37,9 @@ SELECT r.id, r.sandbox_id, r.thread_id, r.job_id, j.turn_no, r.reverses, r.point
 FROM agent_file_restores r
 JOIN agent_jobs j ON j.id = r.job_id
 """
+
+#: ``requested_at`` as :func:`.ports.file_restores.asked_at` counts it.
+_ASKED_AT_SQL = "(EXTRACT(EPOCH FROM r.requested_at) * 1000000)::bigint"
 
 _TELL_SQL = f"""
 INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source, details)
@@ -134,6 +144,41 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
         return BegunRestore(_row(row), bool(outdated))
 
     @override
+    async def asked_so_far(self, *, sandbox_id: str) -> AskedRestores:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT (EXTRACT(EPOCH FROM now()) * 1000000)::bigint AS until,
+                       EXISTS (
+                           SELECT FROM agent_file_restores
+                           WHERE sandbox_id = $1 AND finished_at IS NULL
+                       ) AS unanswered
+                """,
+                sandbox_id,
+            )
+        return AskedRestores(row["until"], row["unanswered"])
+
+    @override
+    async def close_unanswered(self, *, thread_id: str, since: int, until: int) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                f"""
+                UPDATE agent_file_restores r
+                SET finished_at = clock_timestamp(), result = jsonb_build_object(
+                    'error', CASE WHEN {_ASKED_AT_SQL} > $2 THEN $4::text ELSE $5::text END
+                )
+                FROM agent_thread_sandbox_memberships m
+                WHERE m.thread_id = $1 AND m.sandbox_id = r.sandbox_id AND r.finished_at IS NULL
+                  AND {_ASKED_AT_SQL} <= $3
+                """,
+                thread_id,
+                since,
+                until,
+                NOT_DONE,
+                UNKNOWN,
+            )
+
+    @override
     async def drop(self, *, restore_id: str) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
@@ -197,8 +242,10 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
     async def newest(self, *, sandbox_id: str, limit: int) -> list[FileRestoreRow]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"{_READ_SQL} WHERE r.sandbox_id = $1 ORDER BY r.requested_at DESC, r.id LIMIT $2",
+                f"{_READ_SQL} WHERE r.sandbox_id = $1 AND r.result->>'error' IS DISTINCT FROM $3 "
+                "ORDER BY r.requested_at DESC, r.id LIMIT $2",
                 sandbox_id,
                 limit,
+                NOT_DONE,
             )
         return [_row(row) for row in rows]

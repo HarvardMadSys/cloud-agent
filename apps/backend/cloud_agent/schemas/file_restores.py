@@ -49,6 +49,16 @@ class EndedFileRestore(FileChanges):
     )
 
 
+class HeardFileRestores(BaseModel):
+    """The time that the restores a host names cover, in microseconds.
+
+    It does no other that was asked for up to ``until``, and did none asked for after ``since``.
+    """
+
+    since: DbBigint = Field(..., ge=0)
+    until: DbBigint = Field(..., ge=0)
+
+
 class FileRestoreRequest(BaseModel):
     """Put the files back. A request sent again under the same id is not done again."""
 
@@ -73,6 +83,9 @@ class FileRestore(BaseModel):
     requested_at: datetime
     finished_at: datetime | None = Field(
         None, description="Null while it goes on, and when its answer never came."
+    )
+    unknown: bool = Field(
+        False, description="Whether it ended without anyone knowing what it did to the files."
     )
     complete: bool = Field(
         False, description="Whether every file is as it was then, but for those left alone."

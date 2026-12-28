@@ -306,7 +306,11 @@ class WorkspaceRoutes:
             with supervised(SandboxError, ValueError, safe_detail=workspace_error_detail):
                 return history_answer(
                     lambda: owner.history.restore_point(
-                        workspace_id, point, request_id=body.request_id, start_seq=start_seq
+                        workspace_id,
+                        point,
+                        request_id=body.request_id,
+                        asked_at=body.asked_at,
+                        start_seq=start_seq,
                     )
                 )
 

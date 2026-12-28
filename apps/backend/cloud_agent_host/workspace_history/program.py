@@ -69,7 +69,14 @@ def _compare(store: Store, workspace: Workspace, request: dict[str, Any]) -> dic
 
 
 def _restore(store: Store, workspace: Workspace, request: dict[str, Any]) -> dict[str, Any]:
-    done = restore(store, workspace, request["point"], request.get("id", ""))
+    done = restore(
+        store,
+        workspace,
+        request["point"],
+        request.get("id", ""),
+        asked_at=request.get("asked_at", 0),
+        container_id=request.get("container_id", ""),
+    )
     _set_room_aside(store)
     return _done(done)
 
@@ -125,11 +132,13 @@ def _run_once(request: dict[str, Any]) -> dict[str, Any]:
             # A restore that was cut short comes first: until then the workspace is a mix.
             store.require_time = workspace.require_time
             finished = finish_pending(store, workspace, request.get("id", ""))
-            ended.confirm(store, request.get("confirmed", []))
+            if request["command"] == "capture":
+                ended.hear(store, request.get("asked_until", 0), request.get("container_id", ""))
             answer = _COMMANDS[request["command"]](store, workspace, request)
             if request["command"] in ("capture", "restore"):
                 # Those before this one, whose requests may never have been answered.
-                answer["ended_restores"] = ended.unconfirmed(store, but=request.get("id", ""))
+                answer["ended_restores"] = ended.told(store, but=request.get("id", ""))
+                answer["heard"] = ended.covered(store)
         finally:
             workspace.close()
     finally:
