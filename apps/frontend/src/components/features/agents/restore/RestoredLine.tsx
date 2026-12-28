@@ -7,12 +7,13 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { FileRestoreApi } from '@/lib/api/agents/fileRestores';
 import '@/lib/i18n/dictionaries/restoreDialog';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import type { RestoreRequest } from './restoredFiles';
+import type { RestoreKind, RestoreRequest } from './restoredFiles';
+import { repeatableRestore, restoreKinds, undoableRestore } from './reversals';
 import type { FileRestores } from './useFileRestores';
 
-function words(restore: FileRestoreApi, page: FileRestores): TranslationKey {
+function words(restore: FileRestoreApi, kind: RestoreKind, page: FileRestores): TranslationKey {
   if (!restore.finished_at) return 'restore.unanswered';
-  if (page.kinds.get(restore.id) === 'undo') {
+  if (kind === 'undo') {
     return restore.complete ? 'restore.undone' : 'restore.partlyUndone';
   }
   if (!restore.complete) return 'restore.partly';
@@ -20,13 +21,16 @@ function words(restore: FileRestoreApi, page: FileRestores): TranslationKey {
 }
 
 /** What the restore's line offers: to send it again, or to reverse it. */
-function request(restore: FileRestoreApi, page: FileRestores): RestoreRequest | null {
+function request(
+  restore: FileRestoreApi,
+  kind: RestoreKind,
+  page: FileRestores,
+): RestoreRequest | null {
   const { id, reverses, turn_no: turn } = restore;
-  const kind = page.kinds.get(id) ?? 'restore';
-  if (page.repeatable === id) {
+  if (repeatableRestore(page.rows, page.restores) === id) {
     return { kind, id, jobId: reverses ? page.jobId : restore.job_id, turn, reverses, sent: true };
   }
-  if (page.undoable !== id) return null;
+  if (undoableRestore(page.restores) !== id) return null;
   return {
     kind: kind === 'undo' ? 'again' : 'undo',
     id: crypto.randomUUID(),
@@ -40,14 +44,16 @@ function request(restore: FileRestoreApi, page: FileRestores): RestoreRequest | 
 export function RestoredLine({ restore, page }: { restore: FileRestoreApi; page: FileRestores }) {
   const t = useT();
   const line = useRef<HTMLDivElement>(null);
-  const { undoable, justDone } = page;
+  const { restores, justDone } = page;
+  const kind = restoreKinds(restores).get(restore.id) ?? 'restore';
+  const undoable = undoableRestore(restores) === restore.id;
   useEffect(() => {
-    if (undoable !== restore.id || !justDone.current) return;
+    if (!undoable || !justDone.current) return;
     justDone.current = false;
     // The button that was pressed is gone, and focus with it.
     if (document.activeElement === document.body) line.current?.querySelector('button')?.focus();
-  }, [undoable, justDone, restore.id]);
-  const asks = page.blocked === null ? request(restore, page) : null;
+  }, [undoable, justDone]);
+  const asks = page.blocked === null ? request(restore, kind, page) : null;
   const label = asks?.sent
     ? 'common.retry'
     : asks?.kind === 'again'
@@ -59,7 +65,7 @@ export function RestoredLine({ restore, page }: { restore: FileRestoreApi; page:
         layout="inline"
         tone="quiet"
         className="text-xs"
-        message={`${t(words(restore, page), { turn: restore.turn_no })}.`}
+        message={`${t(words(restore, kind, page), { turn: restore.turn_no })}.`}
         {...(asks ? { label: t(label), onRetry: () => page.ask(asks) } : null)}
       />
     </div>

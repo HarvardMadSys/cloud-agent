@@ -40,6 +40,10 @@ export const restoreDialogEn = english({
     '{count} files will stay as they are, because they cannot be saved or replaced',
   'restore.more': 'and {count} more',
   'restore.confirm': 'Restore files',
+  'restore.withRewind': 'Also restore the files to before run {turn}',
+  'restore.confirmRewind': 'Restore and edit',
+  'restore.partlyStopped':
+    'Only some files were restored, so the task was not rewound. Look at what is left.',
   'restore.restoring': 'Restoring…',
   'restore.close': 'Close',
 });
