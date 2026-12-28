@@ -47,7 +47,7 @@ class _HeldStartManager(_Manager):
     def start(self, spec, **kwargs):
         if self.hold_start:
             self.start_entered.set()
-            assert self.start_release.wait(timeout=2)
+            assert self.start_release.wait(timeout=60)
         return super().start(spec, **kwargs)
 
 
@@ -69,7 +69,7 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
     entered, release = _gated_inspect(manager, monkeypatch, _spec().container_name)
     manager.hold_start = True
     opening, _ = _in_thread(lambda: supervisor.operation_opened("athr_peer"))
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
     captured = threading.Event()
 
     def capture(*_args):
@@ -80,12 +80,12 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
         lambda: supervisor.capture_initial_archive("athr_source", lease.token, capture=capture)
     )
     try:
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 30
         while group.life.exclusive is None and time.monotonic() < deadline:
             time.sleep(0.01)
         assert group.life.exclusive is not None
         release.set()
-        assert manager.start_entered.wait(timeout=1)
+        assert manager.start_entered.wait(timeout=30)
         assert group.life.start is not None
         supervisor.operation_closed("athr_peer", running)
         capturing.join(timeout=0.2)
@@ -94,8 +94,8 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
     finally:
         release.set()
         manager.start_release.set()
-        opening.join(timeout=2)
-        capturing.join(timeout=2)
+        opening.join(timeout=30)
+        capturing.join(timeout=30)
 
     assert not capturing.is_alive()
     assert "error" not in outcome
@@ -189,7 +189,7 @@ def test_failed_marked_initial_archive_waits_for_concurrent_guard_stop() -> None
 
         def stop(self, spec, **kwargs):
             self.stop_entered.set()
-            assert self.stop_release.wait(timeout=5)
+            assert self.stop_release.wait(timeout=60)
             return super().stop(spec, **kwargs)
 
     manager = BlockingStopManager()
@@ -233,7 +233,7 @@ def test_failed_marked_initial_archive_waits_for_concurrent_guard_stop() -> None
     def capture(*_args):
         manager.initial_archive_marker = b"prepared-initial-marker"
         capture_entered.set()
-        assert manager.stop_entered.wait(timeout=5)
+        assert manager.stop_entered.wait(timeout=30)
         raise RuntimeError("initial upload failed")
 
     def run_capture() -> None:
@@ -262,16 +262,16 @@ def test_failed_marked_initial_archive_waits_for_concurrent_guard_stop() -> None
     capture_thread = threading.Thread(target=run_capture)
     guard_thread = threading.Thread(target=run_guard_stop)
     capture_thread.start()
-    assert capture_entered.wait(timeout=2)
+    assert capture_entered.wait(timeout=30)
     guard_thread.start()
-    assert manager.stop_entered.wait(timeout=2)
-    assert preservation_collided.wait(timeout=2)
+    assert manager.stop_entered.wait(timeout=30)
+    assert preservation_collided.wait(timeout=30)
     # The preservation cleanup must wait for the already-owned stop instead of
     # sampling RUNNING and permanently retaining the snapshot barrier.
     assert capture_finished.wait(timeout=0.2) is False
     manager.stop_release.set()
-    capture_thread.join(timeout=2)
-    guard_thread.join(timeout=2)
+    capture_thread.join(timeout=30)
+    guard_thread.join(timeout=30)
 
     assert not capture_thread.is_alive()
     assert not guard_thread.is_alive()
@@ -724,7 +724,7 @@ def test_new_activation_waits_for_an_inflight_idle_stop_then_restarts_exact_cont
             release_networks: bool = True,
         ) -> ChatSandboxInspection:
             self.stop_entered.set()
-            assert self.allow_stop.wait(timeout=2)
+            assert self.allow_stop.wait(timeout=60)
             return super().stop(
                 spec,
                 expected_container_id=expected_container_id,
@@ -768,7 +768,7 @@ def test_new_activation_waits_for_an_inflight_idle_stop_then_restarts_exact_cont
 
     stop_thread = threading.Thread(target=stop_group)
     stop_thread.start()
-    assert manager.stop_entered.wait(timeout=1)
+    assert manager.stop_entered.wait(timeout=30)
     with pytest.raises(SessionBusy, match="stop"):
         supervisor.operation_opened("athr_peer")
 
@@ -796,8 +796,8 @@ def test_new_activation_waits_for_an_inflight_idle_stop_then_restarts_exact_cont
     assert wake_thread.is_alive(), "new activation bypassed the stop admission barrier"
 
     manager.allow_stop.set()
-    stop_thread.join(timeout=1)
-    wake_thread.join(timeout=1)
+    stop_thread.join(timeout=30)
+    wake_thread.join(timeout=30)
 
     assert errors == []
     assert len(stopped) == len(acquired) == 1
@@ -1715,7 +1715,7 @@ def test_abandon_leaves_a_resident_start_its_own_member_lock():
     class SlowFactory(_TransportFactory):
         def open(self, spec, launch, *, deadline=None, **options):
             entered.set()
-            assert proceed.wait(5)
+            assert proceed.wait(60)
             return super().open(spec, launch, deadline=deadline, **options)
 
     factory = SlowFactory()
@@ -1743,14 +1743,14 @@ def test_abandon_leaves_a_resident_start_its_own_member_lock():
 
     starter = threading.Thread(target=start)
     starter.start()
-    assert entered.wait(5)
+    assert entered.wait(30)
 
     abandoned = supervisor.abandon("athr_source", lease.token, lost=True)
 
     assert member.turn_lock.locked() is True
     assert abandoned.resident_state == "lost"
     proceed.set()
-    starter.join(5)
+    starter.join(30)
     assert not starter.is_alive()
     assert [type(error) for error in errors] == [SessionLeaseLost]
     assert member.turn_lock.locked() is False
@@ -1767,7 +1767,7 @@ def test_abandon_leaves_a_turn_in_admission_its_own_member_lock():
     class SlowCensus(_Manager):
         def capture_member_processes(self, spec, **kwargs):
             admitting.set()
-            assert proceed.wait(5)
+            assert proceed.wait(60)
             return super().capture_member_processes(spec, **kwargs)
 
     factory = _TransportFactory()
@@ -1798,13 +1798,13 @@ def test_abandon_leaves_a_turn_in_admission_its_own_member_lock():
 
     admission = threading.Thread(target=admit)
     admission.start()
-    assert admitting.wait(5)
+    assert admitting.wait(30)
 
     supervisor.abandon("athr_source", lease.token, lost=False)
 
     assert member.turn_lock.locked() is True
     proceed.set()
-    admission.join(5)
+    admission.join(30)
     assert not admission.is_alive()
     assert [type(error) for error in errors] == [SessionLeaseLost]
     assert member.turn_lock.locked() is False

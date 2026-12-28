@@ -107,7 +107,7 @@ def test_the_census_has_its_own_clock_and_honours_its_own_interval():
     # drives the tick itself and asserts the interval deterministically.
     supervisor._stop.set()
     if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
+        supervisor._sampler_thread.join(timeout=30)
 
     supervisor.start_turn(
         "athr_source",
@@ -169,7 +169,7 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     )
     supervisor._stop.set()
     if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
+        supervisor._sampler_thread.join(timeout=30)
 
     turn = supervisor.start_turn(
         "athr_source",

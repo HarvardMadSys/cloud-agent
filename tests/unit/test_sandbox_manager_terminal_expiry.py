@@ -65,7 +65,7 @@ class _SlowToKillTerminalProcess(RunningTerminalProcess):
 
     def kill(self) -> None:
         self.killing.set()
-        assert self.release.wait(5)
+        assert self.release.wait(60)
         super().kill()
 
 

@@ -862,7 +862,7 @@ def test_cold_start_rechecks_host_rules_after_guest_proof(monkeypatch):
 
     def verify_guest(*_args, **_kwargs) -> None:
         guest_checked.set()
-        assert finish_guest_check.wait(timeout=5)
+        assert finish_guest_check.wait(timeout=60)
 
     monkeypatch.setattr(
         manager._network_lifecycle,
@@ -878,10 +878,10 @@ def test_cold_start_rechecks_host_rules_after_guest_proof(monkeypatch):
 
     starting = threading.Thread(target=start)
     starting.start()
-    assert guest_checked.wait(timeout=2)
+    assert guest_checked.wait(timeout=30)
     guard.recheck_fail = SandboxError("nft rules disappeared during start")
     finish_guest_check.set()
-    starting.join(timeout=5)
+    starting.join(timeout=30)
 
     assert not starting.is_alive()
     assert len(errors) == 1

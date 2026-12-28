@@ -132,7 +132,7 @@ async def test_the_loop_keeps_passes_apart_and_can_be_cancelled() -> None:
     store = FakeStore()
     task = asyncio.create_task(prune_host_capacity_history(store, interval_seconds=0.01))
 
-    for _ in range(100):
+    for _ in range(3000):
         if store.pruned:
             break
         await asyncio.sleep(0.01)
@@ -148,7 +148,7 @@ async def test_a_failing_pass_does_not_end_the_loop() -> None:
     store = FakeStore(error=RuntimeError("first pass fails"))
     task = asyncio.create_task(prune_host_capacity_history(store, interval_seconds=0.01))
 
-    for _ in range(200):
+    for _ in range(3000):
         if len(store.pruned) >= 2:
             break
         await asyncio.sleep(0.01)

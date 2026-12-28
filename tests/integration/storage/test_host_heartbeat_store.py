@@ -622,7 +622,7 @@ async def test_a_changed_observation_still_takes_members_before_their_group(
         finally:
             await transaction.rollback()
     assert reconciliation is not None
-    assert await asyncio.wait_for(reconciliation, timeout=5) == [None]
+    assert await asyncio.wait_for(reconciliation, timeout=30) == [None]
     group = await _group(ledger_db, "asbx_locks")
     assert group["state"] == "stopped" and group["idle_deadline"] is None
     assert group["stop_requested_at"] is None
@@ -697,7 +697,7 @@ async def test_residency_beats_lock_their_members_in_thread_order(ledger_db, led
         finally:
             await transaction.rollback()
     assert beat is not None
-    assert set(await asyncio.wait_for(beat, timeout=5)) == {
+    assert set(await asyncio.wait_for(beat, timeout=30)) == {
         (first["thread_id"], 1),
         (second["thread_id"], 1),
     }

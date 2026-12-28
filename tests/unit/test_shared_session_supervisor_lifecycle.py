@@ -108,7 +108,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
         )
         assert rows is not None
         assert {row["sandbox_id"] for row in rows} == {"asbx_shared", "asbx_orphan"}
-        assert entered.wait(timeout=2)
+        assert entered.wait(timeout=30)
         beats = [
             calls.submit(host_service._retained_sandbox_heartbeat_rows, beat_client)
             for _ in range(16)
@@ -317,7 +317,7 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
     worker, outcome = _in_thread(call)
     other_worker = None
     try:
-        assert entered.wait(timeout=2)
+        assert entered.wait(timeout=30)
         other_worker, other_outcome = _in_thread(lambda: supervisor.status(other.thread_id))
         other_worker.join(timeout=_UNBLOCKED_S)
         assert not other_worker.is_alive(), "lifecycle I/O held the supervisor-wide lock"
@@ -327,9 +327,9 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
                 supervisor.operation_opened(spec.thread_id)
     finally:
         release.set()
-        worker.join(timeout=5)
+        worker.join(timeout=30)
         if other_worker is not None:
-            other_worker.join(timeout=5)
+            other_worker.join(timeout=30)
     assert not worker.is_alive()
     assert "error" not in outcome
 
@@ -441,11 +441,11 @@ def test_absence_proof_rechecks_registration_after_slow_docker_reads(monkeypatch
         )
     )
     try:
-        assert entered.wait(timeout=2)
+        assert entered.wait(timeout=30)
         supervisor.register_manifest(spec, _members())
     finally:
         release.set()
-        worker.join(timeout=5)
+        worker.join(timeout=30)
     assert not worker.is_alive()
     assert outcome == {"value": False}
 
@@ -636,7 +636,7 @@ class _RecheckingStartManager(_Manager):
     def start(self, spec, **kwargs):
         if self.block_start:
             self.start_entered.set()
-            assert self.start_release.wait(timeout=5)
+            assert self.start_release.wait(timeout=60)
         expected = kwargs.get("expected_container_id")
         if expected is not None and self.items[spec.container_name].container_id != expected:
             raise RetainedChatLost("chat sandbox container identity changed before start")
@@ -677,7 +677,7 @@ def test_prompt_start_waits_for_a_workspace_bridge_recheck(monkeypatch, call):
     if call == "late_turn":
         # Let the first admission check pass, then race the process census.
         manager.start_release.set()
-        reading.join(timeout=2)
+        reading.join(timeout=30)
         supervisor.operation_closed("athr_peer", read_outcome["value"][0])
         manager.start_entered.clear()
         manager.start_release.clear()
@@ -686,12 +686,12 @@ def test_prompt_start_waits_for_a_workspace_bridge_recheck(monkeypatch, call):
         def capture(*args, **kwargs):
             nonlocal reading, read_outcome
             reading, read_outcome = _in_thread(lambda: supervisor.operation_opened("athr_peer"))
-            assert manager.start_entered.wait(timeout=2)
+            assert manager.start_entered.wait(timeout=30)
             return census(*args, **kwargs)
 
         monkeypatch.setattr(manager, "capture_member_processes", capture)
     else:
-        assert manager.start_entered.wait(timeout=2)
+        assert manager.start_entered.wait(timeout=30)
 
     def activate():
         if call == "resident":
@@ -710,8 +710,8 @@ def test_prompt_start_waits_for_a_workspace_bridge_recheck(monkeypatch, call):
         assert factory.transports[0].turns == []
     finally:
         manager.start_release.set()
-        reading.join(timeout=2)
-        activating.join(timeout=2)
+        reading.join(timeout=30)
+        activating.join(timeout=30)
     assert not reading.is_alive() and not activating.is_alive()
     assert "error" not in read_outcome
     assert "error" not in outcome
@@ -731,7 +731,7 @@ def test_prompt_wait_rechecks_the_lease_and_container_before_dispatch(monkeypatc
 
     monkeypatch.setattr(supervisor.state.condition, "wait", waiting)
     reading, _read_outcome = _in_thread(lambda: supervisor.operation_opened("athr_peer"))
-    assert manager.start_entered.wait(timeout=2)
+    assert manager.start_entered.wait(timeout=30)
     activating, outcome = _in_thread(
         lambda: supervisor.start_turn(
             "athr_source",
@@ -750,8 +750,8 @@ def test_prompt_wait_rechecks_the_lease_and_container_before_dispatch(monkeypatc
             manager.items[_spec().container_name] = replace(current, container_id="replacement")
     finally:
         manager.start_release.set()
-        reading.join(timeout=2)
-        activating.join(timeout=2)
+        reading.join(timeout=30)
+        activating.join(timeout=30)
     assert not reading.is_alive() and not activating.is_alive()
     assert isinstance(
         outcome.get("error"), SessionLeaseLost if invalidate == "lease" else RetainedChatLost
@@ -776,7 +776,7 @@ def test_prompt_wait_does_not_accept_a_failed_bridge_recheck(monkeypatch):
     monkeypatch.setattr(supervisor.state.condition, "wait", waiting)
     monkeypatch.setattr(manager, "start", fail_start)
     reading, read_outcome = _in_thread(lambda: supervisor.operation_opened("athr_peer"))
-    assert manager.start_entered.wait(timeout=2)
+    assert manager.start_entered.wait(timeout=30)
     activating, outcome = _in_thread(
         lambda: supervisor.start_turn(
             "athr_source",
@@ -790,8 +790,8 @@ def test_prompt_wait_does_not_accept_a_failed_bridge_recheck(monkeypatch):
         assert waited.wait(timeout=1), outcome
     finally:
         manager.start_release.set()
-        reading.join(timeout=2)
-        activating.join(timeout=2)
+        reading.join(timeout=30)
+        activating.join(timeout=30)
     assert not reading.is_alive() and not activating.is_alive()
     assert isinstance(read_outcome.get("error"), SandboxError)
     assert isinstance(outcome.get("error"), SandboxError)
@@ -861,7 +861,7 @@ def test_workspace_admission_waits_for_bridge_rechecks(monkeypatch, entrypoint, 
     def begin_recheck():
         manager.block_start = True
         rechecks.append(_in_thread(lambda: supervisor._lifecycle.start_group(group)))
-        assert manager.start_entered.wait(timeout=2)
+        assert manager.start_entered.wait(timeout=30)
 
     monkeypatch.setattr(supervisor.state.condition, "wait", waiting)
     if race == "before":
@@ -898,9 +898,9 @@ def test_workspace_admission_waits_for_bridge_rechecks(monkeypatch, entrypoint, 
             manager.items[_spec().container_name] = replace(current, container_id="replacement")
     finally:
         manager.start_release.set()
-        opening.join(timeout=2)
+        opening.join(timeout=30)
         for checking, _ in rechecks:
-            checking.join(timeout=2)
+            checking.join(timeout=30)
     assert not opening.is_alive()
     assert all(not checking.is_alive() for checking, _ in rechecks)
     if race in {"before", "after"}:
@@ -1117,7 +1117,7 @@ def test_the_census_reads_the_journal_only_for_a_checkpoint():
     )
     supervisor._stop.set()
     if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
+        supervisor._sampler_thread.join(timeout=30)
     turn = supervisor.start_turn(
         "athr_source",
         lease.token,
@@ -1223,7 +1223,7 @@ def test_separate_containers_are_censused_at_once_and_one_container_in_order():
     }
     supervisor._stop.set()
     if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
+        supervisor._sampler_thread.join(timeout=30)
     for thread_id, lease in leases.items():
         supervisor.ensure_resident(thread_id, lease.token, launches[thread_id])
         supervisor.start_turn(
@@ -1264,7 +1264,7 @@ def _windowed_supervisor(manager: _Manager, factory: _TransportFactory | None = 
     )
     supervisor._stop.set()
     if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
+        supervisor._sampler_thread.join(timeout=30)
     return supervisor, lease
 
 

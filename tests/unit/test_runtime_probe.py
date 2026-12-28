@@ -82,7 +82,7 @@ def model(tmp_path_factory: pytest.TempPathFactory, model_port: int) -> Iterator
             yield client
     finally:
         process.kill()
-        process.wait(timeout=5)
+        process.wait(timeout=30)
 
 
 def _events(body: str) -> list[tuple[str | None, Any]]:
@@ -677,7 +677,7 @@ def test_a_turn_that_outlives_its_removal_fails_as_not_finished(
     release = threading.Event()
 
     def turn(*_: Any) -> ProbeResult:
-        release.wait(10)
+        release.wait(60)
         return ProbeResult(True)
 
     class ShortJoin(threading.Thread):

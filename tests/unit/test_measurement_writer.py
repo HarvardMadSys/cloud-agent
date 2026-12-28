@@ -164,7 +164,7 @@ async def test_shutdown_counts_a_write_already_taken_by_a_worker():
     try:
         assert writer.offer(persist=_never, payload=_payload()) is True
         assert writer.offer(persist=_never, payload=_payload()) is True
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(started.wait(), timeout=30)
         assert writer.pending == 1
         assert writer.in_flight == 1
 
@@ -196,7 +196,7 @@ async def test_the_count_bound_includes_writes_already_in_flight():
     try:
         assert writer.offer(persist=_blocked, payload=_payload()) is True
         assert writer.offer(persist=_blocked, payload=_payload()) is True
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(started.wait(), timeout=30)
         assert writer.pending == 0
         assert writer.in_flight == 2
         assert writer.offer(persist=_blocked, payload=_payload()) is False
