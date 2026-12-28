@@ -28,12 +28,17 @@ export function endsEvents(page: AgentThreadEventsPage, after = 0): boolean {
   return !page.has_more || page.next_cursor <= after;
 }
 
+/**
+ * A page of the conversation's log. Without `whole` it lacks the streamed pieces of answers whose
+ * complete message is in it, which change nothing that is drawn but the lists of stored records.
+ */
 export async function listAgentThreadEvents(
   jobId: string,
   after = 0,
   signal?: AbortSignal,
+  whole = false,
 ): Promise<AgentThreadEventsPage> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${PAGE}`;
+  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${PAGE}${whole ? '' : '&replaced_pieces=false'}`;
   return signal ? requestJson(path, { signal }) : requestJson(path);
 }
 
@@ -44,12 +49,15 @@ export async function listAllAgentThreadEvents(
     signal,
     onPage,
     first,
+    whole = true,
   }: {
     /** The caller already holds the thread up to this event id. */
     after?: number;
     /** The page after `after`, already being read. Read again here if that fails. */
     first?: Promise<AgentThreadEventsPage>;
     signal?: AbortSignal;
+    /** As for `listAgentThreadEvents`. */
+    whole?: boolean;
     /** In ascending id order. */
     onPage?: (page: AgentThreadEventApi[]) => void;
   } = {},
@@ -59,7 +67,7 @@ export async function listAllAgentThreadEvents(
   let ahead = first;
   for (;;) {
     signal?.throwIfAborted();
-    const read = () => listAgentThreadEvents(jobId, cursor, signal);
+    const read = () => listAgentThreadEvents(jobId, cursor, signal, whole);
     const page = await (ahead ? ahead.catch(read) : read());
     ahead = undefined;
     signal?.throwIfAborted();

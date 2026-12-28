@@ -57,7 +57,7 @@ function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentRead
       prompts: new Map(),
       standing: 'read',
     };
-  const { job, thread, events, after, ended, prompts, gitMetadata } = shown;
+  const { job, thread, events, after, whole, ended, prompts, gitMetadata } = shown;
   const own = events.filter((event) => event.job_id === job.id);
   return {
     jobId: job.id,
@@ -65,7 +65,7 @@ function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentRead
     thread,
     read: { jobId: job.id, reads, thread },
     seen: new Map(own.map((event) => [event.id, event])),
-    heldLog: { threadId: thread.thread_id, reads, events, after },
+    heldLog: { threadId: thread.thread_id, reads, events, after, whole },
     // The log is whole, so every turn is drawn from its events and none from its stored previews.
     loaded: { jobId: job.id, reads, cursor: own.at(-1)?.id ?? 0, ended },
     prompts: new Map(prompts),
@@ -117,6 +117,7 @@ function keepable(
     thread,
     events,
     after: heldLog.after,
+    whole: heldLog.whole,
     ended: loaded.ended,
     prompts,
     gitMetadata: gitMetadata ?? undefined,
