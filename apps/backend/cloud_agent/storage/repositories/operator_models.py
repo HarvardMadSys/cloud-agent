@@ -34,8 +34,8 @@ _PRICES = "input_price, output_price, cache_read_price, cache_write_price"
 #: What an edit may change without a verification: none of these makes the connection reach a new
 #: endpoint or list a model it has no facts for.
 _UNVERIFIED = frozenset({"name", "models", "enabled"})
-#: What a verified edit may change. Enabling is applied after its commit.
-_VERIFIED = frozenset({"name", "models", "base_url", "api_key_ciphertext"})
+#: What a verified edit may change.
+_VERIFIED = _UNVERIFIED | {"base_url", "api_key_ciphertext"}
 _ARRAY_COLUMNS = frozenset({"models"})
 #: Today, as the usage table counts it.
 _TODAY = "(clock_timestamp() AT TIME ZONE 'UTC')::date"
@@ -303,6 +303,8 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
             assignments.append("key_refused_at = NULL")
         if "base_url" in changes:
             assignments.append("credential_revision = credential_revision + 1")
+        elif "enabled" in changes:
+            assignments.append(_revision_after(placeholders["enabled"]))
         if "models" in changes:
             assignments.append(_listed_notes("model_notes", placeholders["models"]))
         async with self._pool.acquire() as conn, conn.transaction():
@@ -600,6 +602,14 @@ class PostgresOperatorModelRepository(OperatorModelRepository):
                 raise ChargeOutcomeUnknown(str(exc)) from exc
 
 
+def _revision_after(enabled: str) -> str:
+    """The assignment that raises ``credential_revision`` when ``enabled`` turns a connection off."""
+    return (
+        "credential_revision = credential_revision + "
+        f"CASE WHEN enabled AND NOT {enabled} THEN 1 ELSE 0 END"
+    )
+
+
 def _unverified_assignments(changes: dict[str, Any], args: list[Any]) -> list[str]:
     """The ``SET`` list of an edit that needs no verification, judged against the stored row."""
     placeholders: dict[str, str] = {}
@@ -609,10 +619,7 @@ def _unverified_assignments(changes: dict[str, Any], args: list[Any]) -> list[st
         placeholders[column] = _placeholder(column, len(args))
         assignments.append(f"{column} = {placeholders[column]}")
     if "enabled" in changes:
-        assignments.append(
-            "credential_revision = credential_revision + "
-            f"CASE WHEN enabled AND NOT {placeholders['enabled']} THEN 1 ELSE 0 END"
-        )
+        assignments.append(_revision_after(placeholders["enabled"]))
     if "models" in changes:
         assignments.append(
             "model_checks = (SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) "

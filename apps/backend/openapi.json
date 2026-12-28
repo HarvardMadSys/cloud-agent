@@ -16267,6 +16267,7 @@
           "account_label": {
             "anyOf": [
               {
+                "maxLength": 120,
                 "type": "string"
               },
               {
@@ -16277,6 +16278,7 @@
           },
           "auth_kind": {
             "default": "none",
+            "maxLength": 64,
             "title": "Auth Kind",
             "type": "string"
           },
@@ -16290,6 +16292,7 @@
           "header_name": {
             "anyOf": [
               {
+                "maxLength": 256,
                 "type": "string"
               },
               {
@@ -16301,6 +16304,7 @@
           "header_scheme": {
             "anyOf": [
               {
+                "maxLength": 256,
                 "type": "string"
               },
               {
@@ -16329,12 +16333,14 @@
           },
           "location": {
             "default": "remote",
+            "maxLength": 64,
             "title": "Location",
             "type": "string"
           },
           "secret": {
             "anyOf": [
               {
+                "maxLength": 8192,
                 "type": "string"
               },
               {
@@ -16346,6 +16352,7 @@
           "template": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -16356,12 +16363,14 @@
           },
           "transport": {
             "default": "streamable-http",
+            "maxLength": 64,
             "title": "Transport",
             "type": "string"
           },
           "url": {
             "anyOf": [
               {
+                "maxLength": 2048,
                 "type": "string"
               },
               {
@@ -29135,6 +29144,7 @@
           "header_name": {
             "anyOf": [
               {
+                "maxLength": 256,
                 "type": "string"
               },
               {
@@ -29146,6 +29156,7 @@
           "header_scheme": {
             "anyOf": [
               {
+                "maxLength": 256,
                 "type": "string"
               },
               {
@@ -29160,6 +29171,7 @@
             "type": "boolean"
           },
           "secret": {
+            "maxLength": 8192,
             "minLength": 1,
             "title": "Secret",
             "type": "string"
@@ -32804,6 +32816,7 @@
           "account_label": {
             "anyOf": [
               {
+                "maxLength": 120,
                 "type": "string"
               },
               {
@@ -32815,6 +32828,7 @@
           "auth_kind": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -32863,6 +32877,7 @@
           "url": {
             "anyOf": [
               {
+                "maxLength": 2048,
                 "type": "string"
               },
               {

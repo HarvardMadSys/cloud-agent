@@ -415,7 +415,7 @@ host never applies an older one over a newer one.
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_ssh_servers` | One owner SSH server: address, port and user, the platform's Ed25519 key pair, the confirmed host key and, during a key rotation, the pending pair. Deleting a server archives it and erases both private keys. | `baseline/connections.py` |
-| `agent_ssh_server_events` | The append-only history of a server: created, scanned, verified, enabled or disabled for a chat, rekeyed and so on. The hourly check limit counts these. | `baseline/connections.py` |
+| `agent_ssh_server_events` | The history of a server: created, scanned, verified, enabled or disabled for a chat, rekeyed and so on. A check is added as failed before it dials, and then says how it ended. The hourly check limit counts these. | `baseline/connections.py` |
 | `agent_ssh_thread_bindings` | Whether one owner SSH server is on for one chat. Turning it off keeps the row, and a Fork copies its source's rows. | `baseline/connections.py` |
 
 ### MCP servers

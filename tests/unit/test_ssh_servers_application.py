@@ -242,6 +242,39 @@ async def test_a_failed_login_is_named_not_quoted(monkeypatch, stderr, error) ->
     assert caught.value.error == error
 
 
+@pytest.mark.parametrize(
+    ("protected", "error"),
+    [
+        ("93.184.216.0/24", "not_public"),
+        ("not-a-range", "failed"),
+        # Another range leaves the server reachable.
+        ("198.51.100.0/24", None),
+    ],
+)
+async def test_a_login_check_holds_a_stored_address_to_the_ranges_protected_now(
+    monkeypatch, protected, error
+) -> None:
+    monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", protected)
+    _public, private = app.generate_key_pair("c")
+    calls = _runner(monkeypatch)
+    login = app.check_login(
+        ipv4="93.184.216.34",
+        port=22,
+        username="ubuntu",
+        host_key_type="ssh-ed25519",
+        host_key=_HOST_KEY,
+        private_key=private,
+    )
+    if error is None:
+        await login
+        assert len(calls) == 1
+        return
+    with pytest.raises(CheckFailed) as caught:
+        await login
+    assert caught.value.error == error
+    assert calls == []
+
+
 def test_the_install_command_appends_exactly_the_public_key() -> None:
     public, _private = app.generate_key_pair("cloud-agent:gpu-12345678")
     command = app.install_command(public)

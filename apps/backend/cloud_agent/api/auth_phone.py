@@ -69,6 +69,9 @@ router = APIRouter(
 )
 
 
+#: Captcha checks an address gets for each code it may ask for: some fail before one passes.
+_CAPTCHA_CHECKS_PER_CODE = 3
+
 #: Why a phone sign-in failed, as the event log records it.
 _FAILURES: dict[type[Exception], str] = {
     InvalidPhoneCode: "invalid_code",
@@ -112,6 +115,16 @@ async def enforce_code_checks(request: Request, phone: str) -> bool:
     return True
 
 
+async def _captcha_quota(request: Request) -> None:
+    """Count one captcha check per address, apart from the codes so that a failed one costs none.
+
+    A request without an address of its own is not counted: in a shared window, one caller could
+    keep everyone from a code without ever passing the captcha.
+    """
+    checks = _CAPTCHA_CHECKS_PER_CODE * integer_setting("accounts.sms_send_per_ip_hour")
+    await enforce_rate_limits(request, address_windows(request, ("phone_captcha_ip", HOUR, checks)))
+
+
 async def _send_quota(request: Request) -> None:
     """Count one code request per address; a number's own limits count when it is reserved."""
     await enforce_rate_limits(
@@ -146,6 +159,7 @@ async def send_phone_code(
         raise typed_error(403, "signup_disabled", "Sign-up is not open on this deployment.")
     account = await _code_account(request, body.purpose)
     phone = normalize_phone(body.phone)
+    await _captcha_quota(request)
     if not await verify_captcha(body.turnstile_token, get_client_ip(request)):
         raise typed_error(400, "captcha_failed", "Captcha verification failed.")
     await _send_quota(request)

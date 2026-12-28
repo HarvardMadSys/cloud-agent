@@ -28,7 +28,7 @@ export const mcpServiceEn = english({
   'mcpService.startsWithChat':
     'This server starts with a chat. Its tools appear here once a chat has used it.',
   'mcpService.commandRefused':
-    'This command can no longer run in a chat: pin an exact npx or uvx package.',
+    'This command can no longer run in a chat. Edit and save it to see what to change.',
   'mcpService.clientRequired':
     "this server does not support automatic client registration. Provide a client id for it in the connection's auth settings.",
   'mcpService.clientAndSecretRequired':

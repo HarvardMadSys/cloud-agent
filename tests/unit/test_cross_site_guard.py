@@ -37,6 +37,7 @@ async def client():
     app = FastAPI()
     app.add_middleware(CrossSiteWriteGuard)
 
+    @app.post("/admin/agent/pgadmin/{path:path}")
     @app.api_route("/write", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     async def write() -> dict[str, bool]:
         return {"ok": True}
@@ -97,19 +98,27 @@ async def test_the_configured_web_origin_passes_from_a_sibling_host(client):
     assert response.status_code == 200
 
 
-async def test_the_pgadmin_public_origin_passes(client, monkeypatch):
+@pytest.mark.parametrize(
+    ("path", "status"),
+    [
+        ("/admin/agent/pgadmin/sqleditor/query_tool/start/1", 200),
+        ("/write", 403),
+        ("/admin/agent/pgadmin-status", 403),
+    ],
+)
+async def test_the_pgadmin_public_origin_writes_only_to_pgadmin(client, monkeypatch, path, status):
     monkeypatch.setenv(
         "AGENT_PGADMIN_PUBLIC_URL", "https://db.example.org:8443/api/admin/agent/pgadmin"
     )
     response = await client.post(
-        "/write",
+        path,
         headers={
             **_session(),
             "Sec-Fetch-Site": "same-site",
             "Origin": "https://db.example.org:8443",
         },
     )
-    assert response.status_code == 200
+    assert response.status_code == status
 
 
 @pytest.mark.parametrize(

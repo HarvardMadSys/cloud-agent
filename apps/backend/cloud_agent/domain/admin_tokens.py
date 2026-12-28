@@ -35,11 +35,14 @@ READS = frozenset({"GET", "HEAD"})
 # the app matches: every scope reads any admin route outside NEVER, and writes only what WRITES
 # lists. docs/developer/local-accounts.md lists them.
 
-#: Route families no named token reaches, by path-template prefix: account administration, mail, the
-#: tokens themselves, pgAdmin (it opens the database as its owner) and what people wrote.
+#: Route families no named token reaches, by path-template prefix: account administration, mail,
+#: lists of accounts by email (teams, who used a provided model), the tokens themselves, pgAdmin (it
+#: opens the database as its owner) and what people wrote.
 NEVER: tuple[str, ...] = (
     "/v1/admin/accounts",
     "/v1/admin/account-mail",
+    "/admin/agent/teams",
+    "/admin/agent/operator-model-connections/{connection_id}/usage",
     "/admin/agent/admin-tokens",
     "/admin/agent/pgadmin",
     "/admin/agent/conversations",

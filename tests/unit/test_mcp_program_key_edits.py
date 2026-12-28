@@ -216,11 +216,11 @@ def test_a_different_package_is_not_given_the_stored_keys() -> None:
         # Another runner.
         {"command": "uvx", "args": ["search-mcp==1.0.0"]},
         # npx installs the package and runs another command with it.
-        {"args": ["-y", "--package", "@scope/search-mcp@1.0.0", "--call", "node other-program.js"]},
+        {"args": ["-y", "--package", "@scope/search-mcp@1.0.0", "other-program"]},
         # The same package, given another argument after it.
         {"args": ["-y", "@scope/search-mcp@1.0.0", "--script", "other.js"]},
     ],
-    ids=["runner", "npx-call", "trailing-argument"],
+    ids=["runner", "npx-command", "trailing-argument"],
 )
 def test_changing_any_argument_but_the_release_is_a_different_program(
     change: dict[str, Any],

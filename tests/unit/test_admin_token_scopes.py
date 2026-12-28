@@ -4,13 +4,14 @@ The rule names routes by method and path template. A route that is renamed or
 removed would leave a rule naming nothing, and a token that used to reach it
 would quietly stop working, or a family meant to be out of reach would quietly
 come back in. So this walks the application ``create_app`` serves and checks
-that every route the rule names is one it serves, behind the admin gate.
+that every route the rule names is one it serves, behind the admin gate, and
+that no other read answers with an account's email or name.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.routing import APIRoute
@@ -24,6 +25,9 @@ from cloud_agent.domain.admin_tokens import (
     allows,
     never_reached,
 )
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 
 def _walk(entries: list[Any]) -> list[Any]:
@@ -48,16 +52,21 @@ def _gated(route: Any) -> bool:
 
 
 @pytest.fixture(scope="module")
-def admin_routes() -> set[tuple[str, str]]:
-    """Every (method, path template) the served application guards with the admin gate."""
+def served() -> FastAPI:
+    """The application as it is served."""
     from cloud_agent.app import create_app
 
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv("ADMIN_TOKEN", raising=False)
-        app = create_app()
+        return create_app()
+
+
+@pytest.fixture(scope="module")
+def admin_routes(served) -> set[tuple[str, str]]:
+    """Every (method, path template) the served application guards with the admin gate."""
     return {
         (method, route.path)
-        for route in _walk(app.router.routes)
+        for route in _walk(served.router.routes)
         if _gated(route)
         for method in route.methods
     }
@@ -110,12 +119,82 @@ def test_account_administration_is_among_the_served_routes_refused(admin_routes)
         ("GET", "/v1/admin/accounts"),
         ("GET", "/v1/admin/accounts/{account_id}/impact"),
         ("GET", "/v1/admin/accounts/provider-links"),
+        ("GET", "/admin/agent/teams"),
+        ("GET", "/admin/agent/teams/{team_id}"),
+        ("GET", "/admin/agent/teams/{team_id}/audit-events"),
+        ("GET", "/admin/agent/operator-model-connections/{connection_id}/usage"),
         ("POST", "/admin/agent/admin-tokens"),
         ("POST", "/admin/agent/admin-tokens/{token_id}/revoke"),
         ("GET", "/admin/agent/admin-tokens"),
     ):
         assert route in admin_routes, route
         assert not any(allows(scope, *route) for scope in WRITES), route
+
+
+#: The response fields that hold an account's email or name.
+_ACCOUNT_NAME_FIELDS = frozenset(
+    {
+        "email",
+        "login_name",
+        "phone",
+        "user_name",
+        "display_name",
+        "actor_label",
+        "subject_label",
+        "target_label",
+        "owner_label",
+    }
+)
+
+#: Reads open to a token although they name an account: the audit trail's rows, and the
+#: administrator who added a cloud account or SSH key, which the ``servers`` scope lists to use.
+_READS_THAT_NAME_ACCOUNTS = frozenset(
+    {"/admin/agent/audit-log", "/admin/agent/overview", "/admin/agent/compute-connections"}
+)
+
+#: Reads whose response model declares no fields, looked through by hand: none looks an account up.
+#: The settings show only the addresses an administrator saved there.
+_READS_WITHOUT_DECLARED_FIELDS = frozenset(
+    {
+        "/admin/agent/compute-autoscaling/cloudlab",
+        "/admin/agent/compute-deployment-profiles",
+        "/admin/agent/settings",
+    }
+)
+
+
+def _declared_fields(node: Any, schemas: dict[str, Any], seen: set[str]) -> set[str]:
+    """Every property name a response's schema declares, at any depth."""
+    if isinstance(node, list):
+        return set().union(*(_declared_fields(item, schemas, seen) for item in node))
+    if not isinstance(node, dict):
+        return set()
+    properties = node.get("properties")
+    found = set(properties) if isinstance(properties, dict) else set()
+    reference = node.get("$ref")
+    if isinstance(reference, str) and reference not in seen:
+        seen.add(reference)
+        found |= _declared_fields(schemas[reference.rsplit("/", 1)[1]], schemas, seen)
+    return found.union(*(_declared_fields(value, schemas, seen) for value in node.values()))
+
+
+def test_a_read_that_names_accounts_is_out_of_reach_or_listed(served, admin_routes) -> None:
+    """A read added later that answers with emails or names is put out of reach, or this fails."""
+    document = served.openapi()
+    schemas = document["components"]["schemas"]
+    naming, undeclared = set(), set()
+    for method, path in admin_routes:
+        if method != "GET" or never_reached(path):
+            continue
+        fields = _declared_fields(
+            document["paths"][path]["get"]["responses"]["200"], schemas, set()
+        )
+        if not fields:
+            undeclared.add(path)
+        elif fields & _ACCOUNT_NAME_FIELDS:
+            naming.add(path)
+    assert naming == _READS_THAT_NAME_ACCOUNTS
+    assert undeclared == _READS_WITHOUT_DECLARED_FIELDS
 
 
 def test_every_scope_reads_outside_the_families_out_of_reach(admin_routes) -> None:

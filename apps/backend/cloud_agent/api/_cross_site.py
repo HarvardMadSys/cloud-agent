@@ -6,7 +6,7 @@ Go's ``net/http.CrossOriginProtection`` uses:
 
 - A safe method passes, except the GETs that change state (:data:`STATE_CHANGING_GETS`).
 - ``Sec-Fetch-Site: same-origin`` or ``none`` passes; any other value only with an
-  ``Origin`` this deployment serves its web app or pgAdmin from.
+  ``Origin`` this deployment serves its web app from or, on pgAdmin's own paths, pgAdmin.
 - Without it (an older browser, or plain HTTP), ``Origin`` must be one of those or
   the request's own ``Host``.
 - With neither header the request did not come from a page, and passes.
@@ -32,6 +32,7 @@ from cloud_agent.accounts.config import (
     LOCAL_SESSION_COOKIE_INSECURE,
     session_cookie_is_secure,
 )
+from cloud_agent.api.admin_database import PGADMIN_PATH
 from cloud_agent.api.errors import error_response
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
@@ -57,8 +58,8 @@ STATE_CHANGING_GETS = re.compile(
 #: ``Sec-Fetch-Site`` values that name this origin, or no page at all.
 _FIRST_PARTY = frozenset({"same-origin", "none"})
 
-#: Read per request: both are saved settings.
-_TRUSTED_ORIGIN_SETTINGS = ("AGENT_WEB_BASE_URL", "AGENT_PGADMIN_PUBLIC_URL")
+#: The proxy's paths, the only ones pgAdmin's pages write to.
+_PGADMIN_PREFIX = f"{PGADMIN_PATH}/"
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
@@ -84,25 +85,26 @@ def _origin(url: str) -> str | None:
     return f"{parts.scheme}://{host}"
 
 
-def trusted_origins() -> set[str]:
-    """Return the origins this deployment's own pages are served from."""
-    origins = set()
-    for name in _TRUSTED_ORIGIN_SETTINGS:
-        origin = _origin(setting_env(name) or "")
-        if origin is not None:
-            origins.add(origin)
-    return origins
+def trusted_origins(path: str) -> set[str]:
+    """The origins of this deployment's pages that write to ``path``.
+
+    Read per request: both are saved settings.
+    """
+    saved = [setting_env("AGENT_WEB_BASE_URL")]
+    if path.startswith(_PGADMIN_PREFIX):
+        saved.append(setting_env("AGENT_PGADMIN_PUBLIC_URL"))
+    return {origin for url in saved if (origin := _origin(url or "")) is not None}
 
 
-def first_party(headers: Headers) -> bool:
-    """Whether a browser request came from this deployment's own pages, or no browser sent it."""
+def first_party(headers: Headers, path: str) -> bool:
+    """Whether a request to ``path`` came from a page that may write there, or from no browser."""
     site = headers.get("sec-fetch-site", "").strip().lower()
     if site in _FIRST_PARTY:
         return True
     origin = headers.get("origin", "").strip()
     if not site and not origin:
         return True
-    if origin and _origin(origin) in trusted_origins():
+    if origin and _origin(origin) in trusted_origins(path):
         return True
     if site or not origin:
         return False
@@ -142,8 +144,9 @@ class CrossSiteWriteGuard:
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        checked = str(scope.get("path", "")).startswith(_ALWAYS_CHECKED_PREFIX)
-        if (not checked and not _carries_session(headers)) or first_party(headers):
+        path = str(scope.get("path", ""))
+        checked = path.startswith(_ALWAYS_CHECKED_PREFIX)
+        if (not checked and not _carries_session(headers)) or first_party(headers, path):
             await self.app(scope, receive, send)
             return
         logger.warning(
@@ -151,7 +154,7 @@ class CrossSiteWriteGuard:
             extra={
                 "event": "agent_cross_site_request_refused",
                 "method": scope["method"],
-                "path": scope.get("path", ""),
+                "path": path,
                 "fetch_site": headers.get("sec-fetch-site", "") or "absent",
             },
         )

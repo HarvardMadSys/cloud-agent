@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpcore
 import pytest
 from tests.support.storage import AllCapabilities
 
@@ -300,3 +301,67 @@ class TestSandboxManagerProbe:
             "h1", "http://sandbox_manager:8092"
         ) == ("control plane has no signing key for sandbox manager credentials")
         assert calls["n"] == 0
+
+
+class _Stream:
+    """One opened connection, whose far end is ``peer``."""
+
+    def __init__(self, peer: tuple[Any, ...] | None) -> None:
+        self.peer = peer
+        self.closed = False
+
+    def get_extra_info(self, info: str) -> Any:
+        return self.peer if info == "server_addr" else None
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize(
+    ("peer", "served"),
+    [
+        (("172.30.0.1", 19092), True),
+        (("127.0.0.1", 8092), True),
+        (("169.254.169.254", 80), False),
+        (("::ffff:169.254.169.254", 80, 0, 0), False),
+        (("fe80::1%eth0", 80, 0, 2), False),
+        (None, False),
+    ],
+)
+async def test_a_managers_name_is_held_to_the_address_it_resolves_to(monkeypatch, peer, served):
+    """A name says nothing about where it leads, so the open connection is checked."""
+    stream = _Stream(peer)
+    dialled: list[tuple[str, int]] = []
+
+    class Resolver(httpcore.AsyncNetworkBackend):
+        async def connect_tcp(self, host, port, **_: Any):
+            dialled.append((host, port))
+            return stream
+
+    backend = sandbox_manager_routing._ManagerNetworkBackend(Resolver())
+    if served:
+        assert await backend.connect_tcp("manager.example", 8092, timeout=1.0) is stream
+    else:
+        with pytest.raises(httpcore.ConnectError):
+            await backend.connect_tcp("manager.example", 8092, timeout=1.0)
+    assert dialled == [("manager.example", 8092)]
+    assert stream.closed is not served
+
+
+async def test_every_managers_pool_checks_its_connections_and_uses_no_proxy(monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    diallers: list[type] = []
+    build = sandbox_manager_routing.transport_dialling_with
+
+    def record(dialler: type, **options: Any) -> Any:
+        diallers.append(dialler)
+        return build(dialler, **options)
+
+    monkeypatch.setattr(sandbox_manager_routing, "transport_dialling_with", record)
+    client = sandbox_manager_routing.sandbox_manager_for_host(
+        {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"}
+    )
+    assert client is not None
+    assert diallers == [sandbox_manager_routing._ManagerNetworkBackend]
+    assert not client._client._mounts
+    await sandbox_manager_routing.close_sandbox_manager_clients()

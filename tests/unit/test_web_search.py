@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 from datetime import date
 from typing import Any
@@ -546,6 +547,30 @@ async def test_search_stops_streaming_after_the_response_limit(
             await web_search.search({"query": "anything"}, client=client)
 
     assert caught.value.kind == "response_too_large"
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+async def test_search_asks_for_an_uncompressed_answer_and_reads_either(
+    monkeypatch: pytest.MonkeyPatch, compressed: bool
+) -> None:
+    _configure(monkeypatch, serper_key="configured-key")
+    asked: list[str | None] = []
+    answer = json.dumps({"organic": [{"title": "T", "link": "https://example.com/1"}]}).encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers.get("accept-encoding"))
+        if not compressed:
+            return httpx.Response(200, stream=httpx.ByteStream(answer))
+        return httpx.Response(
+            200,
+            headers={"content-encoding": "gzip"},
+            stream=httpx.ByteStream(gzip.compress(answer)),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await web_search.search({"query": "anything"}, client=client)
+    assert [item["link"] for item in result["organic"]] == ["https://example.com/1"]
+    assert asked == ["identity"]
 
 
 async def test_search_rejects_a_key_reflected_in_an_allowed_provider_field(

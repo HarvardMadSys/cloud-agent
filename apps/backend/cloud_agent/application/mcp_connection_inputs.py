@@ -27,6 +27,7 @@ from cloud_agent.mcp.models import (
 )
 from cloud_agent.mcp.net_policy import EndpointRejected, policy_from_environment, validate_endpoint
 from cloud_agent.mcp.registry import mcp_cipher
+from cloud_agent_shared.sandbox_mcp import MAX_SECRET_BYTES
 
 if TYPE_CHECKING:
     from cloud_agent.ports import McpConnectionRepository
@@ -238,6 +239,10 @@ def sealed_launch_spec(
     sealing = {name: secrets[name] for name in wanted if name in secrets}
     if refusal := sandbox.short_key_refusal(location, sealing):
         raise _invalid(f"{label}: {refusal}" if label else refusal)
+    for name, value in sealing.items():
+        if "\0" in value or len(value.encode()) > MAX_SECRET_BYTES:  # as the claim and the host do
+            refusal = f"Secret {name} must be at most {MAX_SECRET_BYTES} bytes, without NUL"
+            raise _invalid(f"{label}: {refusal}" if label else refusal)
     try:
         cipher = mcp_cipher()
     except CredentialCipherError as exc:

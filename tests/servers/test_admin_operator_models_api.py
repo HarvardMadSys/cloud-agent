@@ -110,7 +110,7 @@ class _Repository:
     async def commit_verified_operator_update(
         self, *, connection_id, expected, changes, model_checks
     ):
-        assert set(changes) <= {"name", "models", "base_url", "api_key_ciphertext"}, changes
+        assert set(changes) <= {"name", "models", "enabled", "base_url", "api_key_ciphertext"}
         if self.moved_during_verification:
             return None
         row = self.rows[connection_id]
@@ -118,7 +118,7 @@ class _Repository:
         endpoint = "base_url" in changes or "api_key_ciphertext" in changes
         if endpoint:
             row["config_revision"] += 1
-        if "base_url" in changes:
+        if "base_url" in changes or (changes.get("enabled") is False and row["enabled"]):
             row["credential_revision"] += 1
         if "api_key_ciphertext" in changes:
             row["key_refused_at"] = None

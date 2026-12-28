@@ -526,7 +526,14 @@ def test_pr_workflow_has_only_read_permissions_and_no_privileged_event_trigger()
         assert "secrets." not in json.dumps(job.get("services", {})), name
         for step in job["steps"]:
             if "secrets." in json.dumps(step):
-                assert step.get("if") == "github.event_name != 'pull_request'", name
+                condition = str(step.get("if"))
+                if name == "artifacts":
+                    # Its login also asks for a reviewed branch; `kata`'s job does.
+                    condition = condition.removesuffix(
+                        " && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')"
+                    )
+                    assert condition != step["if"], "the login names no branch"
+                assert condition == "github.event_name != 'pull_request'", name
 
 
 #: Every workflow this repository runs, publication and synchronisation included.

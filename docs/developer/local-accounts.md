@@ -193,9 +193,15 @@ no named token reaches with any method:
 | --- | --- |
 | `/v1/admin/accounts` | Account administration: approve, reject, revoke, suspend, restore, close, erase, administrator and team changes, notes, sign-in events, sign-up domains, what an action would reach and the accounts linked at an issuer |
 | `/v1/admin/account-mail` | Mail to accounts |
+| `/admin/agent/teams` | Each team's people, by name and email |
+| `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
 | `/admin/agent/admin-tokens` | The tokens themselves |
 | `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
 | `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+
+Three reads that stay open name accounts as the audit trail recorded them: the
+Audit log, the Overview's recent actions, and who added each cloud account and
+SSH key.
 
 The writes each scope allows:
 
@@ -631,6 +637,11 @@ A sign-up counts toward the limits per email only once it would mail that
 address: after the terms, the captcha, the address and the password are
 accepted. The limits per address come first, so they also bound the captcha
 checks.
+
+A phone-code request counts before its captcha is checked, in a window of its
+own: three times the codes its address may ask for in an hour. That bounds the
+captcha checks, and a failed one uses up none of the address's codes. A request
+without an address of its own has no such window either.
 
 A code request refused by its 60-second wait uses up nothing of the number's
 hourly and daily limits. One past the wait counts whether or not a code is

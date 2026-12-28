@@ -211,6 +211,28 @@ async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are
     assert disabled is not None and disabled["credential_revision"] == 3
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "base_url", "raised"),
+    [(True, False, False, 1), (False, True, False, 0), (True, False, True, 1)],
+)
+async def test_a_verified_edit_turns_a_connection_on_or_off_in_the_same_write(
+    models, before, after, base_url, raised
+) -> None:
+    row = await (_enabled(models) if before else _create(models))
+    updated = await models.commit_verified_operator_update(
+        connection_id=_ID,
+        expected=row,
+        changes={
+            "enabled": after,
+            "api_key_ciphertext": "new-ciphertext",
+            **({"base_url": "https://other.example/v1"} if base_url else {}),
+        },
+        model_checks={"m1": _SUPPORTED, "m2": _SUPPORTED},
+    )
+    assert updated is not None and updated["enabled"] is after
+    assert updated["credential_revision"] == row["credential_revision"] + raised
+
+
 @pytest.mark.parametrize("second", ["create", "edit"])
 async def test_saves_at_the_same_time_list_a_model_once(models, credential_db, second) -> None:
     def create(letter: str):
