@@ -394,7 +394,12 @@ _NO_ROOM_AT = {
     [
         ("open", 47, "workspace has no room for this file; it was not changed"),
         ("reserve", 47, "workspace has no room for this file; it was not changed"),
-        ("write", 48, "workspace ran out of room while writing this file; it may be incomplete"),
+        ("write", 47, "workspace has no room for this file; it was not changed"),
+        (
+            "write in place",
+            48,
+            "workspace ran out of room while writing this file; it may be incomplete",
+        ),
     ],
 )
 def test_retained_writer_names_a_full_workspace_wherever_room_runs_out(
@@ -402,12 +407,14 @@ def test_retained_writer_names_a_full_workspace_wherever_room_runs_out(
 ):
     target = tmp_path / "note.txt"
     target.write_text("original content\n")
+    if stage == "write in place":
+        os.link(target, tmp_path / "same.txt")
 
     refused = subprocess.run(
         [
             sys.executable,
             "-c",
-            _NO_ROOM_AT[stage] + _WRITE_PROGRAM,
+            _NO_ROOM_AT[stage.removesuffix(" in place")] + _WRITE_PROGRAM,
             str(tmp_path),
             "note.txt",
             "1000",
@@ -422,12 +429,16 @@ def test_retained_writer_names_a_full_workspace_wherever_room_runs_out(
     assert (error.status_code, error.message) == (507, message)
     if returncode == 47:
         assert target.read_text() == "original content\n"
+        assert os.listdir(tmp_path) == ["note.txt"]
 
 
-def test_retained_writer_replaces_in_place_and_keeps_the_files_inode_and_mode(tmp_path):
+@pytest.mark.parametrize("in_place", [False, True], ids=["one name", "two names"])
+def test_retained_writer_keeps_the_files_mode_and_its_other_names(tmp_path, in_place):
     target = tmp_path / "run.sh"
     target.write_text("#!/bin/sh\necho a much longer original script\n")
     target.chmod(0o755)
+    if in_place:
+        os.link(target, tmp_path / "same.sh")
     before = target.stat()
 
     written = subprocess.run(
@@ -440,7 +451,9 @@ def test_retained_writer_replaces_in_place_and_keeps_the_files_inode_and_mode(tm
     after = target.stat()
     assert written.returncode == 0
     assert target.read_text() == "#!/bin/sh\necho short\n"
-    assert (after.st_ino, stat.S_IMODE(after.st_mode)) == (before.st_ino, 0o755)
+    assert stat.S_IMODE(after.st_mode) == 0o755
+    assert (after.st_ino == before.st_ino) is in_place
+    assert sorted(os.listdir(tmp_path)) == (["run.sh", "same.sh"] if in_place else ["run.sh"])
 
 
 #: Makes the kernel refuse ``fallocate``, as it does where the filesystem has none (NFSv3), so that
@@ -493,7 +506,9 @@ _FIFO_SWAPPED_IN_AFTER_THE_CHECK = (
     "def _stat_before_the_swap(path, *args, **kwargs):\n"
     "    found = _stat(path, *args, **kwargs)\n"
     "    if stat.S_ISFIFO(found.st_mode):\n"
-    "        return os.stat_result((stat.S_IFREG | 0o664,) + tuple(found)[1:])\n"
+    "        nanoseconds = {'st_mtime_ns': found.st_mtime_ns}\n"
+    "        regular = (stat.S_IFREG | 0o664,) + tuple(found)[1:]\n"
+    "        return os.stat_result(regular, nanoseconds)\n"
     "    return found\n"
     "os.stat = _stat_before_the_swap\n"
 )

@@ -8,9 +8,13 @@ argv/stdin, never interpolated into code or a shell command.
 from __future__ import annotations
 
 import contextlib
+import secrets
+import signal
+import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.guest_json import load_guest_json
@@ -18,6 +22,7 @@ from cloud_agent_host.manager_api.workspace_commands import log_command_failure
 from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Sequence
 
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
@@ -515,16 +520,30 @@ print(json.dumps({"images": images[:max_images], "truncated": truncated},
 )
 
 
+#: How a save's program ends when it is not saved yet: its answer names the user who has to save, that
+#: user cannot reach the folder, the file has to be written in place, someone wrote since the try
+#: before, or the time was over. A code, since an answer that got lost must not pass for a save.
+_BY_OWNER, _OUT_OF_REACH, _IN_PLACE, _CHANGED, _TOO_LATE = 60, 61, 62, 63, 64
+#: Its one answer comes in one write: from a command whose input has ended, Kata passes on only the
+#: first.
 _WRITE_PROGRAM = (
     _CLOSED_FOLDERS
     + _REFUSALS
     + r"""
-import errno, json, os, stat, sys
+import errno, json, os, stat, sys, time
 
 # savers: the users whose files the owner's save may change (_savers).
 # expected: empty, or the file that a save as its own user has to find.
+# temporary: the name of the new file beside the old one.
+# step: empty; "settle" only tells how a save ended whose own command did not say; "in place" saves
+#   as this user and into the file itself.
+# before: empty, or what the save was first asked to replace (state).
+# seconds: how long after its start the save may still change the file.
+began = time.monotonic()
 root_path, relative, max_raw, *rest = sys.argv[1:]
-savers, expected, *names = rest or ("", "")
+savers, expected, temporary, step, before, seconds, *names = rest or (
+    "", "", ".cloud-agent-save-", "", "", "60"
+)
 closed = identities(root_path, names)
 max_bytes = int(max_raw)
 # Fork siblings use distinct UIDs and one shared GID, so every owner-authored
@@ -550,6 +569,24 @@ def refuse_change(info):
 def named(info):
     return "%d:%d" % identity(info)
 
+def state(info):
+    # A file as its last writer left it.
+    if info is None:
+        return "none"
+    return "%s:%d:%d" % (named(info), info.st_size, info.st_mtime_ns)
+
+def answer(**values):
+    # Once at most (_WRITE_PROGRAM).
+    print(json.dumps(values), flush=True)
+
+def still_wanted(info):
+    # Right before the first change. A command that was stopped for a while goes on too late.
+    if time.monotonic() - began > float(seconds):
+        raise SystemExit(64)
+    # Someone may have written since a try that was killed.
+    if before and state(info) != before:
+        raise SystemExit(63)
+
 def open_readable(parent_fd):
     fd = os.open(
         parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd
@@ -557,20 +594,134 @@ def open_readable(parent_fd):
     opened.append(fd)
     return fd, os.fstat(fd)
 
+def may_save(info):
+    return str(info.st_uid) in savers.split(",") and info.st_mode & stat.S_IWUSR
+
+def remove(name, parent_fd):
+    try:
+        os.unlink(name, dir_fd=parent_fd)
+    except OSError:
+        pass
+
+def remove_abandoned(parent_fd):
+    # What a save left behind whose sandbox ended before anyone could tidy up.
+    for name in os.listdir(parent_fd):
+        if name.startswith(".cloud-agent-save-"):
+            info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode) and info.st_mtime < time.time() - 600:
+                remove(name, parent_fd)
+
+def write(fd):
+    offset = 0
+    while offset < len(raw):
+        written = os.pwrite(fd, memoryview(raw)[offset:], offset)
+        if written <= 0:
+            raise SystemExit(49)
+        offset += written
+
+def attributes(fd):
+    # The kernel ends a file's capabilities at a write.
+    try:
+        names = os.listxattr(fd)
+    except OSError:
+        return {}
+    return {name: os.getxattr(fd, name) for name in names if name != "security.capability"}
+
+def resembles(fd, parent_fd, existing):
+    # Gives the new file what the old one has besides its content; whether all of it could be.
+    old_fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+    opened.append(old_fd)
+    old = os.fstat(old_fd)
+    if not stat.S_ISREG(old.st_mode):
+        raise SystemExit(49)
+    if identity(old) != identity(existing):
+        raise SystemExit(42)
+    if os.fstat(fd).st_gid != existing.st_gid:
+        os.fchown(fd, -1, existing.st_gid)
+    wanted, given = attributes(old_fd), attributes(fd)
+    for name in given.keys() - wanted.keys():
+        os.removexattr(fd, name)
+    for name, value in wanted.items():
+        if given.get(name) != value:
+            os.setxattr(fd, name, value)
+    # A write by a user ends set-user-ID and set-group-ID too.
+    mode = stat.S_IMODE(existing.st_mode) & 0o1777
+    os.fchmod(fd, mode)
+    info = os.fstat(fd)
+    return (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (
+        existing.st_uid, existing.st_gid, mode
+    )
+
+def save_beside(parent_fd, existing):
+    # Writes a new file beside the old one and gives it the name, so that the name always leads to
+    # the whole old content or the whole new one. False when only the old file itself will do.
+    if existing is not None and existing.st_nlink > 1:
+        return False
+    try:
+        remove_abandoned(parent_fd)
+    except OSError:
+        pass
+    try:
+        fd = os.open(
+            temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent_fd
+        )
+    except OSError as exc:
+        if exc.errno in no_room:
+            raise SystemExit(47)
+        if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            return False
+        refuse("The file could not be saved, and it was not changed. Save it again.")
+    opened.append(fd)
+    # For the try after this one, if this one is killed.
+    answer(state=state(existing), in_place=False)
+    try:
+        write(fd)
+        if existing is None:
+            os.fchmod(fd, create_mode)
+        elif not resembles(fd, parent_fd, existing):
+            raise SystemExit(62)
+        # NFS can say only here that it had no room.
+        os.fsync(fd)
+        if existing is None:
+            still_wanted(None)
+            # Never in place of a file that came to be meanwhile.
+            os.link(temporary, parts[-1], src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            return True
+        now = os.stat(parts[-1], dir_fd=parent_fd, follow_symlinks=False)
+        if identity(now) != identity(existing) or now.st_nlink > 1:
+            raise SystemExit(42)
+        still_wanted(now)
+        os.rename(temporary, parts[-1], src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        return True
+    except (FileExistsError, FileNotFoundError):
+        raise SystemExit(42)
+    except OSError as exc:
+        raise SystemExit(47 if exc.errno in no_room else 62)
+    finally:
+        remove(temporary, parent_fd)
+
+def settle(parent_fd, existing):
+    # Whether the name leads to the content that was to be saved. Nothing of the save is left.
+    remove(temporary, parent_fd)
+    saved = False
+    if existing is not None and stat.S_ISREG(existing.st_mode) and existing.st_size == len(raw):
+        fd, _ = open_readable(parent_fd)
+        with open(fd, "rb", closefd=False) as handle:
+            saved = handle.read(len(raw) + 1) == raw
+    answer(saved=saved, state=state(existing))
+    raise SystemExit(0)
+
 def hand_over(parent_fd, existing):
-    # This user may not write the file. The user it belongs to may, if it is one of savers.
+    # The user that the file belongs to saves it, if it is one of savers. This one may not write
+    # it, or could only replace it by a file of its own.
     try:
         _, info = open_readable(parent_fd)
     except OSError:
         refuse(private("file", existing, "rw"))
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or str(info.st_uid) not in savers.split(",")
-        or not info.st_mode & stat.S_IWUSR
-    ):
+    if not stat.S_ISREG(info.st_mode) or not may_save(info):
         refuse_change(info)
-    print(json.dumps({"owner": info.st_uid, "file": named(info)}))
-    raise SystemExit(0)
+    answer(owner=info.st_uid, file=named(info))
+    raise SystemExit(60)
 
 try:
     parent_fd = os.open(root_path, os.O_RDONLY | os.O_DIRECTORY)
@@ -587,6 +738,8 @@ try:
             info = os.stat(part, dir_fd=parent_fd, follow_symlinks=False)
             if identity(info) in closed:
                 raise SystemExit(45)
+            if expected:
+                raise SystemExit(61)
             refuse(private("folder", info, "rwx"))
         except OSError:
             raise SystemExit(40)
@@ -602,10 +755,27 @@ try:
         refuse(private("folder", os.fstat(parent_fd), "rwx"))
     except OSError:
         raise SystemExit(49)
+    if step == "settle":
+        settle(parent_fd, existing)
+    if before and state(existing) != before:
+        raise SystemExit(63)
     if expected and existing is None:
         raise SystemExit(42)
     if existing is not None and not stat.S_ISREG(existing.st_mode):
         raise SystemExit(49)
+    if expected:
+        # By the name that is about to be replaced, and below by what was opened.
+        if named(existing) != expected or existing.st_uid != os.getuid():
+            raise SystemExit(42)
+    elif existing is not None and existing.st_uid != os.getuid():
+        if existing.st_nlink == 1 and may_save(existing) and step != "in place":
+            hand_over(parent_fd, existing)
+    # A rename asks for no permission on the file it replaces.
+    own = existing is not None and existing.st_uid == os.getuid()
+    if step != "in place" and (existing is None or own and existing.st_mode & stat.S_IWUSR):
+        if save_beside(parent_fd, existing):
+            raise SystemExit(0)
+    # In place, for a file with another name, or one in a folder that takes no new file.
     # No O_TRUNC: the old content stays until the new content has room.
     # O_NONBLOCK keeps a FIFO swapped in since the check from blocking the
     # open, and O_EXCL makes a file this program creates one it may remove.
@@ -613,6 +783,7 @@ try:
     # reads the file to find which blocks to write.
     flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
     if existing is None:
+        still_wanted(None)
         flags |= os.O_EXCL
     try:
         if expected:
@@ -628,7 +799,7 @@ try:
             refuse(
                 refusal("folder", os.fstat(parent_fd), "do not let you make files in it", "rwx")
             )
-        if expected:
+        if expected or step == "in place":
             refuse_change(existing)
         hand_over(parent_fd, existing)
     except OSError as exc:
@@ -637,6 +808,10 @@ try:
     original = os.fstat(file_fd)
     if not stat.S_ISREG(original.st_mode):
         raise SystemExit(49)
+    if existing is not None:
+        still_wanted(original)
+    # Said before the first change: a command that ends early leaves this file partly written.
+    answer(state=state(existing), in_place=True)
     # Reserve the new content's blocks before overwriting any old byte, so a
     # full disk or quota leaves the file exactly as it was. NFS can report
     # either only once the reservation is flushed.
@@ -653,14 +828,8 @@ try:
         except OSError:
             pass
         raise SystemExit(47 if exc.errno in no_room else 49)
-    view = memoryview(raw)
-    offset = 0
     try:
-        while offset < len(raw):
-            written = os.pwrite(file_fd, view[offset:], offset)
-            if written <= 0:
-                raise SystemExit(49)
-            offset += written
+        write(file_fd)
         os.ftruncate(file_fd, len(raw))
         os.fsync(file_fd)
     except OSError as exc:
@@ -722,18 +891,31 @@ def _listed(uids: tuple[int, ...]) -> str:
     return ",".join(map(str, uids))
 
 
+_EXEC_S = 60.0
+#: What Docker, or a shell, answers for a command that a signal ended.
+_KILLED = (-signal.SIGKILL, -signal.SIGTERM, 128 + signal.SIGKILL, 128 + signal.SIGTERM)
+
+
 def _run_program(
     backend: RetainedChatBackend, program: str, *args: str, **options: Any
 ) -> dict[str, Any] | None:
     """Run a helper program; its JSON object, or ``None`` when it printed nothing."""
-    result = backend.manager.exec_capture(
+    return _payload(_execute(backend, program, *args, **options))
+
+
+def _execute(
+    backend: RetainedChatBackend, program: str, *args: str, **options: Any
+) -> subprocess.CompletedProcess[bytes]:
+    return backend.manager.exec_capture(
         backend.spec,
         ["/usr/bin/python3", "-I", "-c", program, CHAT_WORKDIR, *args],
         # From / with -I, no repository-controlled module can be imported.
         workdir="/",
-        timeout_s=60,
-        **options,
+        **{"timeout_s": _EXEC_S, **options},
     )
+
+
+def _payload(result: subprocess.CompletedProcess[bytes]) -> dict[str, Any] | None:
     if result.returncode != 0:
         raise _error_from_result(result.returncode, result.stdout, result.stderr)
     if not result.stdout:
@@ -753,6 +935,7 @@ def read_retained_file(
     max_directory_entries: int,
     observer: StageObserver | None = None,
     closed: Sequence[str] = (),
+    timeout_s: float = _EXEC_S,
 ) -> dict[str, Any]:
     """Read one normalized path without following a repository symlink.
 
@@ -769,6 +952,7 @@ def read_retained_file(
         _listed(_savers(backend)),
         *closed,
         observer=observer,
+        timeout_s=timeout_s,
         max_stdout_bytes=_read_reply_limit(
             relative,
             max_preview_bytes=max_preview_bytes,
@@ -846,40 +1030,218 @@ def write_retained_file(
     max_preview_bytes: int,
     max_directory_entries: int,
     closed: Sequence[str] = (),
+    until: float | None = None,
 ) -> dict[str, Any]:
-    """Replace one UTF-8 file's content in place, keeping its inode, mode and owner.
+    """Replace one UTF-8 file's content; its owner, mode, attributes and other names stay.
 
-    A full disk or quota answers 507 and leaves the file as it was; on copy-on-write storage
-    room can still run out during the overwrite, which answers 507 saying so. Not atomic: a
-    concurrent reader can see a part-written file.
+    The new content goes into a file beside the old one, which then takes its name: a command that
+    is killed, or a full disk (507), leaves the old file whole. The file is a new one to a program
+    that watches or holds the old one, as after a save in most editors. It is written in place when
+    it has another name (a hard link), or when nobody may make a file in its folder. Then it can be
+    left partly written, and the error says so.
 
-    The programs run as the sandbox's own user, which shares only a group with the agents. A
-    file that this user may read and not write, because a tool gave it a mode of its own, is
-    written as the user it belongs to (:func:`_savers`), if that one may write it.
+    The programs run as the sandbox's own user, which shares only a group with the agents. A file
+    of one of them, or of the environment's scripts, is saved as the user it belongs to
+    (:func:`_savers`), if that one may write it: only that user can make a file of its own.
+
+    Nothing is written after ``until``, a monotonic time. The caller runs one save of a sandbox at a
+    time: two that write one file in place would mix.
     """
     encoded = content.encode("utf-8")
     if len(encoded) > max_write_bytes:
         raise RetainedWorkspaceError(413, "file exceeds the workspace write limit")
-    savers = _savers(backend)
-    arguments = (_WRITE_PROGRAM, relative, str(max_write_bytes), _listed(savers))
-    owned = _run_program(backend, *arguments, "", *closed, input_bytes=encoded)
-    if owned is not None:
-        owner, file = owned.get("owner"), owned.get("file")
-        if owner not in savers or not isinstance(file, str) or not file:
-            raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
-        _run_program(
+    until = time.monotonic() + SAVE_S if until is None else until
+    _save(_Save(backend, relative, encoded, max_write_bytes, closed, until))
+    try:
+        return read_retained_file(
             backend,
-            *arguments,
-            file,
-            *closed,
-            input_bytes=encoded,
-            user_uid=owner,
-            user_gid=backend.manager.backend.gid,
+            relative,
+            max_preview_bytes=max_preview_bytes,
+            max_directory_entries=max_directory_entries,
+            closed=closed,
+            timeout_s=max(_SETTLE_S, until - time.monotonic()),
         )
-    return read_retained_file(
-        backend,
-        relative,
-        max_preview_bytes=max_preview_bytes,
-        max_directory_entries=max_directory_entries,
-        closed=closed,
+    except SandboxError as exc:
+        if not _ended_early(exc):
+            raise
+        # The sandbox ended after the save, which is what this has to answer.
+        shown = len(encoded) <= max_preview_bytes
+        return {
+            "path": relative,
+            "kind": "file",
+            "content": content if shown else None,
+            "size": len(encoded),
+            "truncated": not shown,
+            "omitted_reason": None if shown else "too_large",
+            "writable": shown,
+            "source": "workspace",
+        }
+
+
+#: How long a save may take in all, from its request on: the control plane waits half a minute.
+SAVE_S = 24.0
+#: What a save needs at least to begin, and how much of its time is kept to find out how it ended.
+_BEGIN_S = 8.0
+_SETTLE_S = 4.0
+_SAVE_TRIES = 3
+#: What ends an agent's processes looks for them more than once.
+_SAVE_AGAIN_S = 0.2
+NOT_BEGUN = (
+    "The sandbox was busy for too long, and the file was not saved. Wait a moment and save it "
+    "again."
+)
+_CUT = "The save was interrupted, and the file was not changed. Save it again."
+_CUT_IN_PLACE = (
+    "The save was interrupted, and the file may be incomplete. Save it again before you close it."
+)
+_UNCONFIRMED = "The save was not confirmed. Open the file again to see whether it was saved."
+
+
+class _Interrupted(Exception):
+    """A save's command ended without its result, killed or cut off from its sandbox."""
+
+
+def _ended_early(exc: SandboxError) -> bool:
+    """Whether a command failed for no reason of its own, so that what it did is not known."""
+    return type(exc) in (SandboxError, SandboxNotRunning) or (
+        isinstance(exc, RetainedWorkspaceError) and exc.status_code == 502
     )
+
+
+class _Save:
+    """One save of a file, whose commands a Stop or a turn's end can kill."""
+
+    def __init__(
+        self,
+        backend: RetainedChatBackend,
+        relative: str,
+        encoded: bytes,
+        max_write_bytes: int,
+        closed: Sequence[str],
+        until: float,
+    ) -> None:
+        self._backend = backend
+        self._encoded = encoded
+        self._savers = _savers(backend)
+        self._arguments = (relative, str(max_write_bytes), _listed(self._savers))
+        self._closed = closed
+        self.until = until
+        self._temporary = self._only_over = ""
+        #: The user whose command ran last: only that one can surely remove what it left.
+        self._user: dict[str, int] = {}
+        #: The file as the first command found it, once one said so.
+        self.before = ""
+        #: Whether a command began to change the file itself.
+        self.in_place = False
+
+    def _run(
+        self, step: str, *, expected: str = "", timeout_s: float
+    ) -> tuple[int, dict[str, Any]]:
+        result = _execute(
+            self._backend,
+            _WRITE_PROGRAM,
+            *self._arguments,
+            expected,
+            self._temporary,
+            step,
+            self._only_over,
+            str(timeout_s),
+            *self._closed,
+            input_bytes=self._encoded,
+            # A command that is late says so itself.
+            timeout_s=timeout_s + 1,
+            **self._user,
+        )
+        said: dict[str, Any] = {}
+        with contextlib.suppress(ValueError):
+            answer = load_guest_json(result.stdout.decode("utf-8") or "{}")
+            said = answer if isinstance(answer, dict) else {}
+        if step != "settle" and isinstance(said.get("state"), str):
+            self.before = self.before or said["state"]
+            self.in_place = said.get("in_place") is True
+        if result.returncode in _KILLED:
+            raise _Interrupted
+        if result.returncode in (0, _BY_OWNER, _OUT_OF_REACH, _IN_PLACE):
+            return result.returncode, said
+        if result.returncode == _CHANGED:
+            raise RetainedWorkspaceError(503, _UNCONFIRMED)
+        if result.returncode == _TOO_LATE:
+            raise RetainedWorkspaceError(503, _CUT)
+        raise _error_from_result(result.returncode, result.stdout, result.stderr)
+
+    def _write(self, step: str = "", *, expected: str = "") -> tuple[int, dict[str, Any]]:
+        left = self.until - _SETTLE_S - time.monotonic()
+        return self._run(step, expected=expected, timeout_s=max(1.0, left))
+
+    def once(self) -> None:
+        """Save as the sandbox's own user or, where it says so, as the file's.
+
+        After a try that was killed, only over the file as that one found it.
+        """
+        self._temporary = f".cloud-agent-save-{secrets.token_hex(8)}"
+        self._only_over = self.before
+        self._user = {}
+        expected = ""
+        ended, said = self._write()
+        if ended == _BY_OWNER:
+            owner, file = said.get("owner"), said.get("file")
+            if owner not in self._savers or not isinstance(file, str) or not file:
+                raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
+            expected = file
+            self._user = {"user_uid": owner, "user_gid": self._backend.manager.backend.gid}
+            ended, _ = self._write(expected=expected)
+        if ended == _OUT_OF_REACH:
+            self._user, expected = {}, ""
+        if ended in (_OUT_OF_REACH, _IN_PLACE):
+            ended, _ = self._write("in place", expected=expected)
+        if ended:
+            raise RetainedWorkspaceError(502, "retained workspace operation failed")
+
+    def settled(self) -> bool:
+        """Whether the file has the new content; the error that is true of it otherwise.
+
+        Removes what else the try left. False says that the file is as it was before the save.
+        """
+        for tried in range(_SAVE_TRIES):
+            if tried == _SAVE_TRIES - 1:
+                self._user = {}
+            try:
+                _, found = self._run("settle", timeout_s=_SETTLE_S)
+                break
+            except _Interrupted:
+                time.sleep(_SAVE_AGAIN_S)
+            except SandboxError as exc:
+                raise RetainedWorkspaceError(503, _UNCONFIRMED) from exc
+        else:
+            raise RetainedWorkspaceError(503, _UNCONFIRMED)
+        if found.get("saved") is True:
+            return True
+        # A try that said nothing had not looked at the file yet, so it changed nothing.
+        self.before = self.before or str(found.get("state") or "")
+        if found.get("state") != self.before:
+            raise RetainedWorkspaceError(503, _CUT_IN_PLACE if self.in_place else _UNCONFIRMED)
+        return False
+
+
+def _save(save: _Save) -> None:
+    """Save, again if the command was killed, and say what is true of the file if it fails."""
+    for _ in range(_SAVE_TRIES):
+        if save.until - time.monotonic() < _BEGIN_S:
+            break
+        try:
+            save.once()
+            return
+        except _Interrupted:
+            if save.settled():
+                return
+        except RetainedWorkspaceError:
+            raise
+        except SandboxNotRunning as exc:
+            raise RetainedWorkspaceError(503, _UNCONFIRMED) from exc
+        except SandboxError as exc:
+            # Out of time. Without its temporary file the command cannot save any more.
+            if save.settled():
+                return
+            raise RetainedWorkspaceError(503, _UNCONFIRMED) from exc
+        time.sleep(_SAVE_AGAIN_S)
+    raise RetainedWorkspaceError(503, _CUT if save.before else NOT_BEGUN)

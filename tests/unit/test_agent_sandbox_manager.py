@@ -1485,7 +1485,7 @@ async def test_admin_file_limits_reach_the_retained_workspace_reader_and_writer(
 
     def write(_backend, relative, _content, **kwargs):
         kwargs.pop("observer", None)
-        seen.append(kwargs)
+        seen.append({name: value for name, value in kwargs.items() if name != "until"})
         return {"path": relative, "kind": "file", "content": "saved"}
 
     monkeypatch.setattr("cloud_agent_host.manager_api.workspaces.read_retained_file", read)

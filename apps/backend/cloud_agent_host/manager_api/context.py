@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import secrets
 import threading
@@ -28,7 +29,7 @@ from cloud_agent_host.driver_errors import (
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
-from cloud_agent_host.retained_workspace import RetainedWorkspaceError
+from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
@@ -76,6 +77,8 @@ logger = get_logger("cloud_agent_host.sandbox_manager")
 
 _Result = TypeVar("_Result")
 
+#: How long a file save waits for the one before it in its sandbox.
+SAVE_WAIT_S = 10.0
 #: What an owner reads in place of a terminal, workspace or fork failure's own text.
 TERMINAL_UNAVAILABLE = "terminal is unavailable"
 WORKSPACE_UNAVAILABLE = "workspace is unavailable"
@@ -350,6 +353,8 @@ class ManagerContext:
     #: loop's default executor.
     preparation_pool: ThreadPoolExecutor
     step_gate: WorkspaceGate
+    #: One file save of a sandbox at a time.
+    save_gate: WorkspaceGate
     #: A turn's own steps, and reads of the host's containers. Docker can take half a minute to give
     #: up on one container; on the loop's default executor a few of them would hold up Stop and the
     #: health check.
@@ -472,6 +477,36 @@ class ManagerContext:
         """
         async with self.owner_gate.enter(places):
             return await self.endpoint_calls.run_on(self.owner_pool, function, *args, **kwargs)
+
+    async def owner_save(
+        self,
+        workspace_id: str,
+        save: Callable[[RetainedChatBackend, float], dict[str, Any]],
+        *,
+        start_seq: int | None = None,
+    ) -> dict[str, Any]:
+        """Run ``save`` when no other of its sandbox runs, with the time it has to end by.
+
+        A waiting one holds no thread and none of the workspace's places, and is refused once it has
+        waited too long: the page that asked gives up, and must not find its save done later.
+        """
+        until = time.monotonic() + SAVE_S
+        scope = await self.endpoint_calls.run(self.keystroke_scope, workspace_id)
+        limit = asyncio.timeout(SAVE_WAIT_S)
+        try:
+            async with limit, self.save_gate.enter(scope):
+                limit.reschedule(None)
+                return await self.owner_request(
+                    workspace_id,
+                    self.retained_operation,
+                    workspace_id,
+                    lambda retained, _call: save(retained, until),
+                    start_seq=start_seq,
+                )
+        except TimeoutError as exc:
+            if not limit.expired():
+                raise
+            raise HTTPException(status_code=503, detail=NOT_BEGUN) from exc
 
     async def ordered_step(
         self, order: str, function: Callable[..., _Result], /, *args: Any, **kwargs: Any
