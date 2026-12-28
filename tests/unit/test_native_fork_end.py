@@ -48,7 +48,9 @@ def test_a_request_that_arrives_after_the_end_of_its_fork_starts_nothing(
 ) -> None:
     supervisor, forks = host
 
-    assert supervisor.end_fork("late", target_thread_id="athr_child")
+    assert supervisor.end_fork(
+        "late", source_thread_id="athr_source", target_thread_id="athr_child"
+    )
 
     with pytest.raises(SessionLeaseLost, match="this native session fork has ended"):
         supervisor.fork_native("athr_source", operation_id="late", **_FORK)
@@ -76,6 +78,38 @@ def test_a_child_that_has_a_turn_is_not_ended(
         expected_container_id="container-shared",
     )
 
-    assert not supervisor.end_fork("made", target_thread_id="athr_child")
+    assert not supervisor.end_fork(
+        "made", source_thread_id="athr_source", target_thread_id="athr_child"
+    )
 
     assert supervisor.owns("athr_child")
+
+
+def test_the_end_of_a_fork_removes_the_copy_of_the_session_it_left(
+    host: tuple[SharedChatSessionSupervisor, list[str]],
+) -> None:
+    supervisor, _forks = host
+    supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+        expected_container_id="container-shared",
+    )
+
+    ended = supervisor.end_fork(
+        "failed", source_thread_id="athr_source", target_thread_id="athr_child"
+    )
+
+    assert ended
+    factory: Any = supervisor._forks._transport_factory
+    assert factory.cleared == [(_spec().sandbox_id, "failed", "athr_child")]
+
+    # Files that vanish while another Fork copies them would fail it.
+    with supervisor._state.members["athr_source"].fork_mutex:
+        assert supervisor.end_fork(
+            "failed", source_thread_id="athr_source", target_thread_id="athr_child"
+        )
+    assert len(factory.cleared) == 1

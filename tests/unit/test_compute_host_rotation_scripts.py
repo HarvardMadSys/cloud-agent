@@ -675,6 +675,110 @@ def test_a_command_docker_refused_once_is_repeated_and_the_stop_stays_clean(
     ]
 
 
+def test_a_stop_that_used_its_grace_period_is_not_repeated(tmp_path, machine, monkeypatch, capsys):
+    """Three of them would take longer than the connection may last."""
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
+    machine.sandbox_manager = ["sandbox-manager-1"]
+    machine.containers = ["sandbox-manager-1"]
+    passed = [0.0]
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    monkeypatch.setattr("time.monotonic", lambda: passed[0])
+    slow = []
+
+    def run(args, **kwargs):
+        if args[:4] == ["docker", "stop", "-t", "600"]:
+            slow.append(args)
+            passed[0] += 600
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    result = run_remote(_STOP, _stop_params(root), monkeypatch, capsys)
+    assert len(slow) == 1
+    assert result == {"stopped": True, "reason": None, "clean": False}
+
+
+def test_a_container_that_ended_by_itself_leaves_a_clean_stop(
+    tmp_path, machine, monkeypatch, capsys
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
+    machine.containers = ["gone"]
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+    def run(args, **kwargs):
+        if args == ["docker", "stop", "gone"]:
+            machine.containers = []
+            return subprocess.CompletedProcess(args, 1, "", "No such container")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    assert run_remote(_STOP, _stop_params(root), monkeypatch, capsys) == {
+        "stopped": True,
+        "reason": None,
+    }
+
+
+def _apt(machine, monkeypatch, answers):
+    """Let ``apt-get update`` give ``answers`` in turn, and time pass only while waiting."""
+    passed = [0.0]
+    monkeypatch.setattr("time.monotonic", lambda: passed[0])
+    monkeypatch.setattr("time.sleep", lambda seconds: passed.__setitem__(0, passed[0] + seconds))
+
+    def run(args, **kwargs):
+        if args == ["apt-get", "update"]:
+            machine.calls.append(args)
+            code, text = answers.pop(0) if len(answers) > 1 else answers[0]
+            return subprocess.CompletedProcess(args, code, "", text)
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    return passed
+
+
+LOCKED = (100, "E: Unable to lock directory /var/lib/apt/lists/")
+
+
+def test_a_machine_that_updates_itself_is_waited_for(tmp_path, machine, monkeypatch, capsys):
+    passed = _apt(machine, monkeypatch, [LOCKED, LOCKED, (0, "")])
+    result = run_remote(
+        _DEPLOY,
+        deploy_params(tmp_path / "deploy", activate=False),
+        monkeypatch,
+        capsys,
+        stdin=payload(),
+    )
+    assert result["ready"], result
+    assert passed[0] > 0
+    install = next(call for call in machine.calls if call[:2] == ["apt-get", "install"])
+    assert "DPkg::Lock::Timeout=300" in install
+    # An installation that a restart cut short is finished first.
+    assert machine.calls.index(["dpkg", "--configure", "-a"]) < machine.calls.index(install)
+
+
+@pytest.mark.parametrize(
+    ("answer", "tries"),
+    [((100, "E: Failed to fetch"), 1), (LOCKED, 62)],
+    ids=["no-network", "locked-for-good"],
+)
+def test_package_lists_that_cannot_be_read_end_the_setup(
+    tmp_path, machine, monkeypatch, capsys, answer, tries
+):
+    _apt(machine, monkeypatch, [answer])
+    result = run_remote(
+        _DEPLOY,
+        deploy_params(tmp_path / "deploy", activate=False),
+        monkeypatch,
+        capsys,
+        stdin=payload(),
+    )
+    assert result["blocked_reasons"] == ["prerequisites_update_failed"]
+    assert machine.calls.count(["apt-get", "update"]) == tries
+
+
 def test_a_docker_that_keeps_refusing_does_not_keep_the_host_on_its_node(
     tmp_path, machine, monkeypatch, capsys
 ):
@@ -689,7 +793,11 @@ def test_a_docker_that_keeps_refusing_does_not_keep_the_host_on_its_node(
         return machine.run(args, **kwargs)
 
     monkeypatch.setattr("subprocess.run", run)
-    assert run_remote(_STOP, _stop_params(root), monkeypatch, capsys)["stopped"]
+    assert run_remote(_STOP, _stop_params(root), monkeypatch, capsys) == {
+        "stopped": True,
+        "reason": None,
+        "clean": False,
+    }
     assert machine.active == {"docker": False, "containerd": False}
 
 
@@ -907,6 +1015,16 @@ async def test_stop_bounds_the_sandbox_manager_drain_inside_its_ssh_deadline():
     ]
     # The runner's 60-second stop comes before the sandbox manager's drain.
     assert drain > 0 and drain + 60 < transport.run.call_args.kwargs["timeout"]
+
+
+@pytest.mark.parametrize("clean", [None, False])
+async def test_a_stop_that_docker_refused_is_logged(caplog, clean):
+    transport = AsyncMock()
+    answer = {"stopped": True, "reason": None} | ({} if clean is None else {"clean": clean})
+    transport.run.return_value = json.dumps(answer)
+    await SshHostBootstrap(transport=transport, resolver=AsyncMock()).stop(SOURCE, PROFILE, INTENT)
+    logged = [record for record in caplog.records if "stopped_without_docker" in record.message]
+    assert len(logged) == (0 if clean is None else 1)
 
 
 async def test_stop_and_wipe_map_remote_refusals():
