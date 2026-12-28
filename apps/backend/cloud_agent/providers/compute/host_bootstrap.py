@@ -33,6 +33,7 @@ from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
 from cloud_agent.providers.compute.ssh import known_hosts_line
+from cloud_agent.providers.compute.stop_scripts import _STOP, _WIPE
 from cloud_agent.providers.compute.transfer_scripts import (
     _AUTHORIZE_TRANSFER,
     _PUSH,
@@ -620,6 +621,9 @@ with open(lock_path, 'a') as lock:
         commit_identity()
         print(json.dumps({'ready': True, 'blocked_reasons': []}))
         raise SystemExit(0)
+    # A stop waits only so long for the lock, and nothing may start after it.
+    if latest.read_text() != turn:
+        blocked('deployment_superseded')
     # A node that received another node's state starts with its daemons stopped.
     run('docker_start_failed', ['systemctl', 'start', 'containerd', 'docker'])
     if params.get('reenroll'):
@@ -1149,7 +1153,7 @@ class SshHostBootstrap:
             )
         archive = await self._archive(profile, intent, enrollment_token, bundle=bundle)
         result = await self._run(
-            node, _DEPLOY, params, stdin=archive, timeout=profile.timeout_seconds
+            node, _DEPLOY, params, stdin=archive, timeout=profile.deploy_seconds
         )
         advertising = result.get("advertising")
         return BootstrapResult(
@@ -1222,6 +1226,7 @@ class SshHostBootstrap:
         params = {
             **self._params(profile, intent),
             "sandbox_manager_drain_seconds": _SANDBOX_MANAGER_DRAIN_SECONDS,
+            "lock_wait_seconds": _STOP_LOCK_WAIT_SECONDS,
         }
         result = await self._run(node, _STOP, params, timeout=_STOP_TIMEOUT_SECONDS)
         if result.get("stopped") is not True:
@@ -1338,75 +1343,10 @@ _TRANSFER_STREAMS = 6
 _TRANSFER_TIMEOUT_SECONDS = 4 * 3600
 
 # The sandbox manager's drain must end early enough inside the stop's SSH deadline to
-# leave time for the runner, the remaining containers and the daemons.
-_STOP_TIMEOUT_SECONDS = 900
+# leave time for the lock, the runner, the remaining containers and the daemons.
+_STOP_TIMEOUT_SECONDS = 1020
+#: How long a stop waits for a deployment whose connection was lost.
+_STOP_LOCK_WAIT_SECONDS = 120
 #: The runner's own 60 second stop grace, with room for Docker around it.
 _QUIESCE_TIMEOUT_SECONDS = 180
 _SANDBOX_MANAGER_DRAIN_SECONDS = 600
-
-
-_STOP = r"""
-import json, subprocess, sys
-from pathlib import Path
-params = json.loads(sys.argv[1])
-marker = Path(params['root']) / '.compute-identity.json'
-if not marker.is_file() or marker.is_symlink() or json.loads(marker.read_text()) != params['identity']:
-    print(json.dumps({'stopped': False, 'reason': 'deployment_identity_conflict'}))
-    raise SystemExit(0)
-quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
-def running(*filters):
-    result = subprocess.run(['docker', 'ps', '-q', *filters], capture_output=True, text=True)
-    return result.stdout.split() if result.returncode == 0 else []
-def service(name):
-    return running('--filter', 'label=com.docker.compose.project=' + params['project'],
-                   '--filter', 'label=com.docker.compose.service=' + name)
-if subprocess.run(['systemctl', 'is-active', '--quiet', 'docker'], **quiet).returncode == 0:
-    # The runner first: nothing may claim or resume while the state is moving.
-    runner = service('runner')
-    if runner:
-        subprocess.run(['docker', 'stop', '-t', '60', *runner], **quiet)
-    # Then the sandbox manager, alone: its shutdown stops each running sandbox cleanly.
-    # While lifecycle archives are enabled, the next node's sandbox manager quarantines
-    # a sandbox that Docker stopped behind the sandbox manager's back.
-    sandbox_manager = service('sandbox-manager')
-    if sandbox_manager:
-        drain = str(params['sandbox_manager_drain_seconds'])
-        subprocess.run(['docker', 'stop', '-t', drain, *sandbox_manager], **quiet)
-    # Explicitly stopped containers stay stopped when a daemon starts again,
-    # including on the node that receives this state. The CLI stops them in
-    # parallel, each with its own configured grace period.
-    others = running()
-    if others:
-        subprocess.run(['docker', 'stop', *others], **quiet)
-subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], **quiet)
-active = any(subprocess.run(['systemctl', 'is-active', '--quiet', unit], **quiet).returncode == 0
-             for unit in ('docker', 'containerd'))
-# Match the process name, not the command line: this script's own text
-# names the shim too. Kata and runc shims share the truncated name.
-shims = subprocess.run(['pgrep', '-x', 'containerd-shim'], **quiet).returncode == 0
-ok = not active and not shims
-print(json.dumps({'stopped': ok, 'reason': None if ok else 'host_stop_failed'}))
-"""
-
-_WIPE = r"""
-import json, shutil, subprocess, sys
-from pathlib import Path
-params = json.loads(sys.argv[1])
-marker = Path(params['root']) / '.compute-identity.json'
-if not marker.is_file() or marker.is_symlink() or json.loads(marker.read_text()) != params['identity']:
-    print(json.dumps({'wiped': False, 'reason': 'deployment_identity_conflict'}))
-    raise SystemExit(0)
-quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
-subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], **quiet)
-removed = all(
-    subprocess.run(['find', path, '-xdev', '-mindepth', '1', '-delete'], **quiet).returncode == 0
-    for path in ('/var/lib/docker', '/var/lib/containerd')
-    if Path(path).is_dir()
-)
-state = Path('/var/lib/cloud-agent') / params['identity']['host']
-if state.exists() and not state.is_symlink():
-    shutil.rmtree(state)
-# Release reads an empty, running daemon as proof that nothing is retained.
-started = subprocess.run(['systemctl', 'start', 'containerd', 'docker'], **quiet).returncode == 0
-print(json.dumps({'wiped': removed and started}))
-"""

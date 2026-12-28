@@ -67,6 +67,11 @@ def validate_sandbox_storage_path(value: str) -> str:
     return value
 
 
+#: How long a stop whose connection was lost may still hold the node: the grace periods of the
+#: runner, the sandbox manager and the other containers.
+STOP_ALLOWANCE_SECONDS = 900
+
+
 class DeploymentProfile(ComputeValue):
     """A deployment profile registered in Admin; selected by the control plane or an explicit ID.
 
@@ -91,6 +96,11 @@ class DeploymentProfile(ComputeValue):
     data_mount: str | None = Field(default=None, pattern=r"^/[a-zA-Z0-9/_-]+$")
     # A per-Host creation value takes precedence over the profile's mount.
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)
+
+    @property
+    def deploy_seconds(self) -> int:
+        """The longest a deployment takes, with the end of a stop it may have to wait for."""
+        return self.timeout_seconds + STOP_ALLOWANCE_SECONDS
 
     @field_validator("sandbox_storage_path")
     @classmethod

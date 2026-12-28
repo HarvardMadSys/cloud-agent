@@ -566,12 +566,37 @@ def test_only_explicit_reenrollment_discards_the_persisted_credential(
     assert start < machine.calls.index(["bash", "deploy/host/sandbox_host.sh", "up"])
 
 
+def test_a_deployment_that_a_stop_overtook_does_not_start_docker_again(
+    tmp_path, machine, monkeypatch, capsys
+):
+    """A stop goes on without the lock once it waited long enough for a slow deployment."""
+
+    def run(args, **kwargs):
+        if args == ["systemctl", "daemon-reload"]:
+            (tmp_path / ".deploy.compute-latest").write_text("a stop")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    machine.active = {"docker": False, "containerd": False}
+    result = run_remote(
+        _DEPLOY,
+        deploy_params(tmp_path / "deploy", install=False),
+        monkeypatch,
+        capsys,
+        stdin=payload(),
+    )
+    assert result == {"ready": False, "blocked_reasons": ["deployment_superseded"]}
+    assert machine.active == {"docker": False, "containerd": False}
+    assert ["bash", "deploy/host/sandbox_host.sh", "up"] not in machine.calls
+
+
 def _stop_params(root: pathlib.Path) -> dict:
     return {
         "root": str(root),
         "project": "ca-nodea",
         "identity": IDENTITY,
         "sandbox_manager_drain_seconds": 600,
+        "lock_wait_seconds": 1,
     }
 
 
@@ -619,6 +644,53 @@ def test_stop_still_halts_sandboxes_the_sandbox_manager_left_running(
     assert result == {"stopped": True, "reason": None}
     assert ["docker", "stop", "chat-1", "tunnel-1"] in machine.calls
     assert machine.containers == []
+
+
+@pytest.mark.parametrize("refused", ["ps", "stop"])
+def test_a_command_docker_refused_once_is_repeated_and_the_stop_stays_clean(
+    tmp_path, machine, monkeypatch, capsys, refused
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
+    machine.sandbox_manager = ["sandbox-manager-1"]
+    machine.sandbox_manager_stops = ["chat-1"]
+    machine.containers = ["chat-1", "sandbox-manager-1"]
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+    refusals = []
+
+    def run(args, **kwargs):
+        about = "label=com.docker.compose.service=sandbox-manager" if refused == "ps" else "600"
+        if args[:2] == ["docker", refused] and about in args and not refusals:
+            refusals.append(args)
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    assert run_remote(_STOP, _stop_params(root), monkeypatch, capsys)["stopped"]
+    assert refusals
+    # Never the sandbox itself: only the sandbox manager stops it cleanly.
+    assert [call for call in machine.calls if call[:2] == ["docker", "stop"]] == [
+        ["docker", "stop", "-t", "600", "sandbox-manager-1"]
+    ]
+
+
+def test_a_docker_that_keeps_refusing_does_not_keep_the_host_on_its_node(
+    tmp_path, machine, monkeypatch, capsys
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+
+    def run(args, **kwargs):
+        if args[0] == "docker":
+            return subprocess.CompletedProcess(args, 1, "", "")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    assert run_remote(_STOP, _stop_params(root), monkeypatch, capsys)["stopped"]
+    assert machine.active == {"docker": False, "containerd": False}
 
 
 def test_stop_refuses_another_deployment(tmp_path, machine, monkeypatch, capsys):

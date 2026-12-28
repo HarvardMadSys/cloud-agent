@@ -974,7 +974,7 @@ class ComputeRotation:
         if not result.get("target_started"):
             token, _ = await HostCommands(self.host_pool).enroll_token(
                 host=slot["host"],
-                ttl_seconds=max(900, profile.timeout_seconds + 300),
+                ttl_seconds=profile.deploy_seconds + 300,
                 actor="compute-rotation",
             )
             issued = _now()
@@ -1242,7 +1242,7 @@ class ComputeRotation:
                 if rollback.get("reenroll"):
                     issued, _ = await HostCommands(self.host_pool).enroll_token(
                         host=slot["host"],
-                        ttl_seconds=max(900, source_profile.timeout_seconds + 300),
+                        ttl_seconds=source_profile.deploy_seconds + 300,
                         actor="compute-rotation",
                     )
                     token = SecretStr(issued)

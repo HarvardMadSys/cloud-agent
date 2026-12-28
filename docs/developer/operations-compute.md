@@ -1189,7 +1189,9 @@ checkpoints that this stop left unfinished or unreported are copied too, and the
 replacement stores and reports them; the Host credential is not copied. Claims
 resume only after the takeover is recorded.
 
-Before the takeover, a failure restores the source. If the replacement cannot
+Before the takeover, a failure restores the source. If the connection was lost while the
+source stopped, its restart waits until the grace period that is running there ends,
+and the rest of that stop is dropped. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source
 restart that loses SSH or times out is retried for ten minutes; one that still
 fails, or any unexpected error after the source began stopping, blocks with the
