@@ -449,7 +449,7 @@ async def test_an_opened_terminals_stream_ends_once_its_owner_is_not_admitted(
     _use(monkeypatch, sandbox_manager)
     asked: list[str] = []
 
-    def refusing_guard(_request: Any, user_id: str):
+    def refusing_guard(_request: Any, user_id: str, *_also: Any):
         asked.append(user_id)
 
         async def admitted() -> bool:
@@ -476,19 +476,21 @@ async def test_a_terminals_stream_ends_once_its_owner_left_the_environments_team
 ):
     """The shell holds the team's values, so its output is a former member's no longer."""
     binding = "bound"
-    job = {"environment_binding_id": binding}
+    job = {"environment_binding_id": binding, "thread_id": "athr_1"}
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
     asked: list[Any] = []
+    monkeypatch.setattr(agent_workspace, "require_terminal_repositories", AsyncMock())
     monkeypatch.setattr(
         agent_workspace, "owner_stream_guard", lambda _request, _user, *also: asked.append(also)
     )
     user = {"user_id": _OWNER}
-    agent_workspace._terminal_stream_guard(None, user, {}, store)  # type: ignore[arg-type]
-    agent_workspace._terminal_stream_guard(None, user, job, store)  # type: ignore[arg-type]
-    without_team, (still_member,) = asked
-    assert without_team == ()
+    for bound in ({"thread_id": "athr_2"}, job):
+        agent_workspace._terminal_stream_guard(request, user, bound, store, None)  # type: ignore[arg-type]
+    (without_team,), (still_member,) = asked
     assert await still_member() is True
     store.revoked_team_bindings = {binding}  # type: ignore[attr-defined]
     assert await still_member() is False
+    assert await without_team() is True
 
 
 class _Connected:

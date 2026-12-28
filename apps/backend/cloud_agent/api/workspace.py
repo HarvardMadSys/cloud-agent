@@ -38,6 +38,11 @@ from cloud_agent.api._owner_auth import (
     require_agent_owner,
 )
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
+from cloud_agent.api._terminal_access import (
+    TerminalAccess,
+    require_terminal_repositories,
+    terminal_access,
+)
 from cloud_agent.api._workspace_access import (
     _TERMINAL_ID_PATTERN,
     _fenced_sandbox_manager,
@@ -95,6 +100,7 @@ from cloud_agent.schemas.workspace import (
     AgentWorkspaceResponse,
     AgentWorkspaceWriteRequest,
 )
+from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.subscriptions import subscription_runtime
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
@@ -182,9 +188,9 @@ async def _terminal_owner_workspace(
 ) -> tuple[JobRow, Any]:
     """Authorize one terminal operation and return its private sandbox manager.
 
-    Creating or attaching rechecks repository entitlement; once attached, the opaque terminal id
-    is a short-lived capability scoped to the job owner, so input does not enumerate GitHub
-    installations per keystroke. Delete skips it so a revoked owner can always clean up. On a
+    Creating or attaching rechecks repository entitlement. Once attached, the stream and the input
+    recheck it about once a minute (:class:`TerminalAccess`), so that input does not enumerate
+    GitHub installations per keystroke. Delete skips it so a revoked owner can always clean up. On a
     team's environment the shell holds the team's values, so every operation but the kill also
     rechecks the membership that bound them (``recheck_team_access``).
 
@@ -278,8 +284,9 @@ async def _terminal_control(
     require_ready: bool,
     call: Callable[[SandboxManagerClient, str], Awaitable[dict[str, Any]]],
     recheck_team_access: bool = True,
+    access: TerminalAccess | None = None,
 ) -> dict[str, Any]:
-    """Send an attached terminal its input, a resize or its kill.
+    """Send an attached terminal its input, a resize or its kill, which passes no ``access``.
 
     The browser sends about one per keystroke, so one owner-scoped read and a direct call to the
     manager; ownership and readiness refuse as in :func:`_terminal_owner_workspace`, which takes
@@ -298,6 +305,17 @@ async def _terminal_control(
         )
     if require_ready and not route.workspace_ready:
         raise _workspace_not_ready()
+    if access is not None and route.thread_id is not None:
+
+        async def check() -> None:
+            await require_terminal_repositories(
+                job=await _owned_job(job_store.conversation_queries, job_id, user),
+                user=user,
+                store=job_store,
+                app_credentials=app_credentials,
+            )
+
+        await access.recheck(str(user["user_id"]), route.thread_id, check)
     sandbox_manager = _terminal_control_manager(route)
     if sandbox_manager is not None and route.thread_id is not None:
         try:
@@ -906,22 +924,41 @@ _SSE_FRAME_END = b"\n\n"
 
 
 def _terminal_stream_guard(
-    request: Request, user: dict[str, Any], job: JobRow, store: _WorkspaceStorage | None
+    request: Request,
+    user: dict[str, Any],
+    job: JobRow,
+    store: _WorkspaceStorage | None,
+    app_credentials: Any | None,
 ) -> Callable[[], Awaitable[bool]]:
-    """An owner stream's check that also ends once the team whose values the shell holds is left."""
+    """An owner stream's check that also ends once what the shell reaches is lost.
+
+    That is a repository of the chat, or the team whose values the shell holds.
+    """
     user_id = str(user["user_id"])
     binding_id = job.get("environment_binding_id")
-    if not binding_id:
-        return owner_stream_guard(request, user_id)
 
-    async def binding_held() -> bool:
+    async def repositories() -> None:
+        await require_terminal_repositories(
+            job=job, user=user, store=store, app_credentials=app_credentials
+        )
+
+    async def still_held() -> bool:
         try:
-            await require_store(store).environments.require_binding_access(user_id, str(binding_id))
-        except (EnvironmentAccessRevoked, EnvironmentNotFound):
+            if binding_id:
+                await require_store(store).environments.require_binding_access(
+                    user_id, str(binding_id)
+                )
+            await terminal_access(request).recheck(user_id, _workspace_id(job), repositories)
+        except (
+            EnvironmentAccessRevoked,
+            EnvironmentNotFound,
+            HTTPException,
+            RepoAccessUnavailable,
+        ):
             return False
         return True
 
-    return owner_stream_guard(request, user_id, binding_held)
+    return owner_stream_guard(request, user_id, still_held)
 
 
 async def _relay_terminal_stream(
@@ -1057,7 +1094,7 @@ async def stream_agent_job_terminal(
     )
     return StreamingResponse(
         _relay_terminal_stream(
-            upstream, request, _terminal_stream_guard(request, user, job, store)
+            upstream, request, _terminal_stream_guard(request, user, job, store, app_credentials)
         ),
         media_type="text/event-stream",
         headers=headers,
@@ -1134,7 +1171,7 @@ async def open_agent_job_terminal(
         _relay_terminal_stream(
             upstream,
             request,
-            _terminal_stream_guard(request, user, job, store),
+            _terminal_stream_guard(request, user, job, store, app_credentials),
             first=_session_frame(session),
         ),
         media_type="text/event-stream",
@@ -1153,6 +1190,7 @@ async def write_agent_job_terminal_input(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    access: TerminalAccess = Depends(terminal_access),
 ) -> AgentTerminalSessionResponse:
     """Write bounded base64 input to an active interactive terminal."""
     return AgentTerminalSessionResponse(
@@ -1161,6 +1199,7 @@ async def write_agent_job_terminal_input(
             user=user,
             store=store,
             app_credentials=app_credentials,
+            access=access,
             require_ready=True,
             call=lambda sandbox_manager, workspace_id: sandbox_manager.terminal_input(
                 workspace_id, terminal_id, data=body.data
@@ -1180,6 +1219,7 @@ async def resize_agent_job_terminal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
+    access: TerminalAccess = Depends(terminal_access),
 ) -> AgentTerminalSessionResponse:
     """Resize an active interactive terminal."""
     return AgentTerminalSessionResponse(
@@ -1188,6 +1228,7 @@ async def resize_agent_job_terminal(
             user=user,
             store=store,
             app_credentials=app_credentials,
+            access=access,
             require_ready=True,
             call=lambda sandbox_manager, workspace_id: sandbox_manager.resize_terminal(
                 workspace_id, terminal_id, rows=body.rows, cols=body.cols

@@ -809,6 +809,13 @@ the check is not checked again for 15 seconds. Only a host that advertises
 `closed-repositories-v1` can close one folder. Until a host is upgraded, a
 refused repository closes the whole workspace of a chat there.
 
+**Open terminals.** An open terminal is checked again about once a minute. Once
+GitHub refuses a repository of the chat, also when the chat has only one, input
+is refused, the stream ends and the chat's terminals are closed. While GitHub
+does not answer, an open terminal goes on for 15 minutes after the last check
+that passed. When the owner has to reconnect GitHub, input is refused but the
+terminals are kept until their usual time limits.
+
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
 App revokes the platform's installation access.

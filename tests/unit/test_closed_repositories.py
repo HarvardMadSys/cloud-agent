@@ -252,6 +252,31 @@ def _borrowed_objects_under_a_quoted_name(workspace: Path) -> None:
     (workspace / "api/.git/objects/info/alternates").write_text(f'{workspace}/a"b/.git/objects\n')
 
 
+def _linked_objects(workspace: Path, *, through: Path | None = None) -> None:
+    """The repository, with its objects at links to the other one's."""
+    api, web = workspace / "api/.git", workspace / "web/.git"
+    for store in (web / "objects").iterdir():
+        at = (through or api / "objects") / store.name
+        if at.is_dir():
+            at.rename(at.with_name(f"own-{at.name}"))
+        at.symlink_to(store)
+    (api / "refs/heads/main").write_text(_git("rev-parse", "HEAD", cwd=workspace / "web"))
+
+
+def _linked_objects_through_a_folder(workspace: Path) -> None:
+    (workspace / "store").mkdir()
+    _linked_objects(workspace, through=workspace / "store")
+    (workspace / "api/.git/objects").rename(workspace / "old")
+    (workspace / "api/.git/objects").symlink_to("../../store")
+
+
+def _linked_object(workspace: Path) -> None:
+    held = _git("rev-parse", "HEAD:main.txt", cwd=workspace / "web")
+    at = workspace / "api/.git/objects" / held[:2]
+    at.mkdir(exist_ok=True)
+    (at / held[2:]).symlink_to(workspace / "web/.git/objects" / held[:2] / held[2:])
+
+
 def _separate_git_folder(workspace: Path) -> None:
     _git("init", "-q", "--separate-git-dir", str(workspace / "store"), cwd=workspace / "web")
     (workspace / "api" / ".git").rename(workspace / "old")
@@ -275,6 +300,9 @@ def _linked_checkout(workspace: Path) -> None:
         _borrowed_objects_unended,
         _borrowed_objects_of_a_borrower,
         _borrowed_objects_under_a_quoted_name,
+        _linked_objects,
+        _linked_objects_through_a_folder,
+        _linked_object,
         _separate_git_folder,
         _linked_checkout,
     ],
