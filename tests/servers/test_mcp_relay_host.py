@@ -1148,6 +1148,16 @@ class TestBuiltInWebSearch:
         assert "Brave Search" in tool["description"]
         assert "Parallel Search" in tool["description"]
 
+    async def test_a_listing_offers_only_what_the_selected_provider_takes(
+        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+        monkeypatch.setattr(agent_mcp_router.web_search, "selected_provider", lambda: "parallel")
+
+        listing = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        tool = next(item for item in _result(listing)["tools"] if item["name"] == "web_search")
+        assert "language" not in tool["inputSchema"]["properties"]
+
     async def test_search_call_uses_the_platform_dispatch_not_a_user_connection(
         self,
         client: AsyncClient,

@@ -77,6 +77,11 @@ in the source's group, since a copy could catch a file half written, and with
 `workspace_copy_unavailable` where the host takes no new sandboxes or is older
 than this ([Fork compatibility](operations.md#fork-compatibility-and-turn-ordering)).
 
+Codex, OpenCode and Kilo keep each chat's session in a private folder, so the
+host first makes the new chat's folder in the source's container. It removes that
+folder there once the files are copied, or when it ends a failed Fork, and the
+new container keeps no other chat's folder.
+
 If any step fails, the host removes the new container and the source goes on.
 The new group's row is then `lost`, and the pass over the groups of deleted
 chats takes it, together with a container that a host which stopped answering
