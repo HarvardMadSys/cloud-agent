@@ -51,6 +51,7 @@ from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
     require_entitled_repo,
+    require_repositories,
 )
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
@@ -306,13 +307,16 @@ async def require_entitled_repository(
     The entitlement may have been withdrawn since the job was created.
     """
     try:
-        for repo in conversation_repositories(claim):
-            await require_entitled_repo(
+        await require_repositories(
+            conversation_repositories(claim),
+            lambda repo: require_entitled_repo(
                 repo,
                 claim["user_id"],
                 store=store.source_control,
                 app_credentials=app_credentials,
-            )
+            ),
+            project=claim.get("project_name"),
+        )
     except RepoAccessUnavailable as exc:
         raise await _hand_back(
             store, claim, Unavailable("source_control_unavailable", str(exc))

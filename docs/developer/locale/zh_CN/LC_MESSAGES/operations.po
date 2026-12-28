@@ -1852,6 +1852,23 @@ msgstr ""
 
 #: ../developer/operations.md:801
 msgid ""
+"**Projects.** A chat of a named project works in several repositories, "
+"each in its own folder. A new message, a claim and a goal need all of "
+"them. When GitHub refuses one, or cannot answer for it, only that "
+"repository's folder closes: opening it or a file in it answers the "
+"reason, and the **Changes** view lists it as not shown. The sandbox host "
+"decides where a path leads, so a link into the closed folder is refused "
+"too. Terminals, the workspace download and restoring files reach every "
+"file, so they need every repository. A repository that passed the check is"
+" not checked again for 15 seconds."
+msgstr ""
+"**项目**。命名项目的对话在多个仓库中工作，每个仓库有自己的文件夹。发送新消息、领取任务和目标都需要全部仓库的权限。如果 GitHub "
+"拒绝其中一个仓库，或暂时无法答复，只关闭这个仓库的文件夹：打开它或其中的文件时会给出原因，**Changes** "
+"视图把它列为未显示。路径实际指向哪里由沙箱主机判断，因此指向已关闭文件夹的链接同样会被拒绝。终端、工作区下载和恢复文件会接触到所有文件，所以需要全部仓库的权限。仓库通过检查后，15 "
+"秒内不再重复检查。"
+
+#: ../developer/operations.md:811
+msgid ""
 "**Disconnecting.** **Disconnect GitHub** under Integrations deletes the "
 "account, token and grants and asks GitHub to withdraw the authorization. "
 "Uninstalling the App revokes the platform's installation access."

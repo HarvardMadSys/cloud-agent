@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from typing import Literal
+
+#: Why a repository of a project is closed to its owner now: GitHub no longer lets them work on it, or
+#: could not say.
+ClosedReason = Literal["no_access", "access_unconfirmed"]
+#: The sandbox manager's answer for a path that leads into a closed repository.
+CLOSED_REPOSITORY_STATUS = 423
 
 
 class WorkspacePathError(ValueError):

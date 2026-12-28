@@ -14,8 +14,11 @@ from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.manager_api.workspace_commands import log_command_failure
+from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_shared.operation_profiling import StageObserver
 
@@ -29,10 +32,36 @@ class RetainedWorkspaceError(SandboxError):
         self.message = message
 
 
-_READ_PROGRAM = r"""
+#: The head of each program below: ``within_closed`` says whether an opened folder is one of the
+#: closed repositories' folders. The programs follow no link, so a path leads into such a folder
+#: only through a folder they open, whatever name it has. A closed folder that was itself made a link
+#: is the one the link leads to.
+_CLOSED_FOLDERS = r"""
+import os
+
+def identities(root_path, names):
+    found = set()
+    for name in names:
+        try:
+            info = os.stat(os.path.join(root_path, name))
+        except OSError:
+            continue
+        found.add((info.st_dev, info.st_ino))
+    return found
+
+def within_closed(fd):
+    info = os.fstat(fd)
+    return (info.st_dev, info.st_ino) in closed
+"""
+
+_READ_PROGRAM = (
+    _CLOSED_FOLDERS
+    + r"""
 import base64, json, os, stat, sys
 
-root_path, relative, max_raw, entries_raw, *mode = sys.argv[1:]
+root_path, relative, max_raw, entries_raw, *rest = sys.argv[1:]
+mode = rest[:1]
+closed = identities(root_path, rest[1:])
 max_bytes = int(max_raw)
 max_entries = int(entries_raw)
 # "images": answer only a passive raster image, under its own larger bound.
@@ -65,6 +94,8 @@ try:
         except OSError:
             fail(40, "workspace path crosses an invalid directory")
         opened.append(parent_fd)
+        if within_closed(parent_fd):
+            fail(45, "workspace path is in a repository that is closed")
     name = parts[-1] if parts else None
     try:
         info = os.fstat(parent_fd) if name is None else os.stat(
@@ -95,6 +126,8 @@ try:
             fail(49, "workspace directory cannot be read")
         if directory_fd != parent_fd:
             opened.append(directory_fd)
+        if within_closed(directory_fd):
+            fail(45, "workspace path is in a repository that is closed")
         children = []
         omitted = False
         try:
@@ -226,6 +259,7 @@ finally:
         except OSError:
             pass
 """
+)
 
 
 #: Where agents and their browser tools save screenshots (CLOUD_AGENT_ARTIFACTS_DIR).
@@ -242,10 +276,13 @@ _IMAGE_REPLY_BYTES = 4 * (IMAGE_MAX_BYTES // 3 + 1) + _REPLY_FIELDS_BYTES
 ARTIFACT_IMAGES_MAX = 200
 ARTIFACT_SCAN_MAX = 5000
 
-_IMAGES_PROGRAM = r"""
+_IMAGES_PROGRAM = (
+    _CLOSED_FOLDERS
+    + r"""
 import json, os, stat, sys
 
-root_path, artifacts, since_raw, max_raw, scan_raw = sys.argv[1:]
+root_path, artifacts, since_raw, max_raw, scan_raw, *names = sys.argv[1:]
+closed = identities(root_path, names)
 since = float(since_raw)
 max_images = int(max_raw)
 max_scan = int(scan_raw)
@@ -256,6 +293,8 @@ truncated = False
 
 def walk(directory_fd, prefix, depth):
     global scanned, truncated
+    if within_closed(directory_fd):
+        return
     try:
         names = sorted(os.listdir(directory_fd))
     except OSError:
@@ -308,12 +347,16 @@ if len(images) > max_images:
 print(json.dumps({"images": images[:max_images], "truncated": truncated},
                  ensure_ascii=False, separators=(",", ":")))
 """
+)
 
 
-_WRITE_PROGRAM = r"""
+_WRITE_PROGRAM = (
+    _CLOSED_FOLDERS
+    + r"""
 import errno, os, stat, sys
 
-root_path, relative, max_raw = sys.argv[1:]
+root_path, relative, max_raw, *names = sys.argv[1:]
+closed = identities(root_path, names)
 max_bytes = int(max_raw)
 # Fork siblings use distinct UIDs and one shared GID, so every owner-authored
 # file must remain writable by the whole chat group.
@@ -340,6 +383,8 @@ try:
         except OSError:
             raise SystemExit(40)
         opened.append(parent_fd)
+        if within_closed(parent_fd):
+            raise SystemExit(45)
     try:
         existing = os.stat(parts[-1], dir_fd=parent_fd, follow_symlinks=False)
     except FileNotFoundError:
@@ -403,6 +448,7 @@ finally:
         except OSError:
             pass
 """
+)
 
 
 def _read_reply_limit(relative: str, *, max_preview_bytes: int, max_directory_entries: int) -> int:
@@ -421,6 +467,7 @@ def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> Retaine
         40: (400, "workspace path crosses an invalid directory"),
         43: (413, "file exceeds the workspace write limit"),
         44: (404, "workspace path does not exist"),
+        45: (CLOSED_REPOSITORY_STATUS, "workspace path is in a repository that is closed"),
         47: (507, "workspace has no room for this file; it was not changed"),
         48: (507, "workspace ran out of room while writing this file; it may be incomplete"),
         49: (409, "workspace path cannot be accessed"),
@@ -466,14 +513,21 @@ def read_retained_file(
     max_preview_bytes: int,
     max_directory_entries: int,
     observer: StageObserver | None = None,
+    closed: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Read one normalized path without following a repository symlink."""
+    """Read one normalized path without following a repository symlink.
+
+    ``closed`` here and below names the folders of repositories that the owner may not read now. A
+    path that leads into one is refused.
+    """
     payload = _run_program(
         backend,
         _READ_PROGRAM,
         relative,
         str(max_preview_bytes),
         str(max_directory_entries),
+        "",
+        *closed,
         observer=observer,
         max_stdout_bytes=_read_reply_limit(
             relative,
@@ -486,7 +540,9 @@ def read_retained_file(
     return payload
 
 
-def _read_whole(backend: RetainedChatBackend, relative: str, mode: str) -> dict[str, Any]:
+def _read_whole(
+    backend: RetainedChatBackend, relative: str, mode: str, closed: Sequence[str]
+) -> dict[str, Any]:
     payload = _run_program(
         backend,
         _READ_PROGRAM,
@@ -494,6 +550,7 @@ def _read_whole(backend: RetainedChatBackend, relative: str, mode: str) -> dict[
         str(IMAGE_MAX_BYTES),
         "1",
         mode,
+        *closed,
         max_stdout_bytes=_IMAGE_REPLY_BYTES,
     )
     if payload is None or payload.get("kind") not in {"file", "symlink"}:
@@ -501,20 +558,26 @@ def _read_whole(backend: RetainedChatBackend, relative: str, mode: str) -> dict[
     return payload
 
 
-def read_retained_image(backend: RetainedChatBackend, relative: str) -> dict[str, Any]:
+def read_retained_image(
+    backend: RetainedChatBackend, relative: str, *, closed: Sequence[str] = ()
+) -> dict[str, Any]:
     """Read one PNG, JPEG, GIF or WebP file, up to :data:`IMAGE_MAX_BYTES`.
 
     A file that is not one of those formats, by its bytes, answers no content.
     """
-    return _read_whole(backend, relative, "images")
+    return _read_whole(backend, relative, "images", closed)
 
 
-def read_retained_bytes(backend: RetainedChatBackend, relative: str) -> dict[str, Any]:
+def read_retained_bytes(
+    backend: RetainedChatBackend, relative: str, *, closed: Sequence[str] = ()
+) -> dict[str, Any]:
     """Read one file of any kind as base64, up to :data:`IMAGE_MAX_BYTES`."""
-    return _read_whole(backend, relative, "bytes")
+    return _read_whole(backend, relative, "bytes", closed)
 
 
-def list_retained_images(backend: RetainedChatBackend, *, since: float) -> dict[str, Any]:
+def list_retained_images(
+    backend: RetainedChatBackend, *, since: float, closed: Sequence[str] = ()
+) -> dict[str, Any]:
     """The images under the artifacts directory modified at or after ``since``, newest first.
 
     ``since`` is a Unix time; ``truncated`` says a bound was reached.
@@ -526,6 +589,7 @@ def list_retained_images(backend: RetainedChatBackend, *, since: float) -> dict[
         repr(float(since)),
         str(ARTIFACT_IMAGES_MAX),
         str(ARTIFACT_SCAN_MAX),
+        *closed,
     )
     if payload is None or not isinstance(payload.get("images"), list):
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
@@ -540,6 +604,7 @@ def write_retained_file(
     max_write_bytes: int,
     max_preview_bytes: int,
     max_directory_entries: int,
+    closed: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Replace one UTF-8 file's content in place, keeping its inode, mode and owner.
 
@@ -550,10 +615,13 @@ def write_retained_file(
     encoded = content.encode("utf-8")
     if len(encoded) > max_write_bytes:
         raise RetainedWorkspaceError(413, "file exceeds the workspace write limit")
-    _run_program(backend, _WRITE_PROGRAM, relative, str(max_write_bytes), input_bytes=encoded)
+    _run_program(
+        backend, _WRITE_PROGRAM, relative, str(max_write_bytes), *closed, input_bytes=encoded
+    )
     return read_retained_file(
         backend,
         relative,
         max_preview_bytes=max_preview_bytes,
         max_directory_entries=max_directory_entries,
+        closed=closed,
     )

@@ -984,8 +984,8 @@ export interface ApiSchemas {
     mount_path?: string | null;
     /** A directory's ends with a slash. */
     path: string;
-    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. */
-    reason: 'unreadable' | 'no_commit' | 'no_repository' | 'too_slow';
+    /** unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. no_access: GitHub no longer lets the owner work on the project's repository there. access_unconfirmed: GitHub could not say whether it does. */
+    reason: 'unreadable' | 'no_commit' | 'no_repository' | 'too_slow' | 'no_access' | 'access_unconfirmed';
     repo?: string | null;
   };
   /** Per-repository metadata summary in a multi-repository Named Project workspace. */
@@ -1766,7 +1766,12 @@ export interface ApiSchemas {
   AgentTrajectoryTimingResponse: {
     jobs: ApiSchemas['AgentTrajectoryJobTiming'][];
   };
-  /** One safe child in an agent job's read-only workspace browser. */
+  /**
+   * One safe child in an agent job's read-only workspace browser.
+   *
+   * ``omitted_reason`` on a folder is ``no_access`` or ``access_unconfirmed``: it holds a repository
+   * of the project that is closed to the owner now, and opening it is refused with the details.
+   */
   AgentWorkspaceEntry: {
     binary?: boolean;
     kind: 'file' | 'directory' | 'symlink';

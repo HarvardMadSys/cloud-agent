@@ -1,0 +1,147 @@
+"""Which of a conversation's repositories its owner may still see in the workspace.
+
+A project's conversation has several, each in its own folder. One that GitHub no longer lets the
+owner work on closes that folder and leaves the others open. What reaches every file at once, a
+terminal, the whole download or a restore, needs all of them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent.api.errors import typed_error
+from cloud_agent.domain.projects import conversation_repositories
+from cloud_agent.source_control.entitlement import (
+    RepoAccessUnavailable,
+    RepoNotAllowed,
+    RepoRenamed,
+    project_refusal,
+    refused_repositories,
+    require_entitled_repo,
+)
+from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from cloud_agent.domain.execution import JobRow
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+    from cloud_agent_shared.workspace_browser import ClosedReason
+
+_Refusal = RepoNotAllowed | RepoAccessUnavailable
+
+
+def _reason(refusal: _Refusal) -> ClosedReason:
+    return "access_unconfirmed" if isinstance(refusal, RepoAccessUnavailable) else "no_access"
+
+
+def _raise(refusal: _Refusal, project: str | None, before: str = "") -> None:
+    """Answer a refusal: 503 for one that a retry may pass, else 403 with what the owner can do."""
+    if isinstance(refusal, RepoAccessUnavailable):
+        raise refusal
+    message = f"{before}{project_refusal(refusal, project)}"
+    raise typed_error(403, "repo_not_allowed", message) from refusal
+
+
+def _first(refusals: Mapping[str, _Refusal]) -> _Refusal:
+    """The refusal to tell: a settled one before one that a retry may pass."""
+    settled = (exc for exc in refusals.values() if isinstance(exc, RepoNotAllowed))
+    return next(settled, None) or next(iter(refusals.values()))
+
+
+@dataclass(frozen=True)
+class WorkspaceRepositories:
+    """The repositories of one workspace, and the refusal of each that is closed, by its folder."""
+
+    entries: list[dict[str, Any]]
+    closed: dict[str, _Refusal]
+    project: str | None
+
+    def require_open(self, path: str) -> None:
+        """Refuse a path in a closed repository's folder, with that repository's own message."""
+        refusal = self.closed.get(path.split("/", 1)[0])
+        if refusal is not None:
+            _raise(refusal, self.project)
+
+    def require_led_open(self, exc: SandboxManagerError) -> None:
+        """Answer the host's refusal of a path that led into a closed repository's folder."""
+        if self.closed and exc.status_code == CLOSED_REPOSITORY_STATUS:
+            _raise(_first(self.closed), self.project)
+
+    @property
+    def closed_folders(self) -> dict[str, list[str]]:
+        """What a file request tells the host, which finds where a path leads."""
+        return {"closed": list(self.closed)} if self.closed else {}
+
+    @property
+    def git_mounts(self) -> list[dict[str, Any]] | None:
+        """What a Git request tells the host of the project's repositories."""
+        return [
+            {**entry, "closed": _reason(self.closed[entry["mount_path"]])}
+            if entry["mount_path"] in self.closed
+            else entry
+            for entry in self.entries
+        ] or None
+
+    def mark_closed(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Say in the listing of the workspace's own folder which repositories are closed."""
+        if not self.closed or body.get("path") or not body.get("entries"):
+            return body
+        entries = [
+            {**entry, "omitted_reason": _reason(self.closed[entry["path"]])}
+            if entry["path"] in self.closed
+            else entry
+            for entry in body["entries"]
+        ]
+        return {**body, "entries": entries}
+
+
+async def _refusals(
+    *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
+) -> dict[str, _Refusal]:
+    """The refused repositories.
+
+    One renamed or moved since the chat started is not refused to an owner who may still push to
+    it: a workspace operation asks GitHub for nothing by name.
+    """
+    refused = await refused_repositories(
+        conversation_repositories(job),
+        lambda repo: require_entitled_repo(
+            repo, user["user_id"], store=store.source_control, app_credentials=app_credentials
+        ),
+    )
+    return {repo: exc for repo, exc in refused.items() if not isinstance(exc, RepoRenamed)}
+
+
+async def open_repositories(
+    *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
+) -> WorkspaceRepositories:
+    """Recheck which of the workspace's repositories the owner may still access, at least one."""
+    refused = await _refusals(job=job, user=user, store=store, app_credentials=app_credentials)
+    project = job.get("project_name")
+    if refused and len(refused) == len(conversation_repositories(job)):
+        _raise(_first(refused), project)
+    entries = [dict(entry) for entry in job.get("thread_repositories") or []]
+    closed = {
+        str(entry["mount_path"]): refused[entry["repo"]]
+        for entry in entries
+        if entry["repo"] in refused
+    }
+    return WorkspaceRepositories(entries, closed, project)
+
+
+async def require_every_repository(
+    *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
+) -> None:
+    """Recheck every repository, for what shows the whole workspace at once."""
+    refused = await _refusals(job=job, user=user, store=store, app_credentials=app_credentials)
+    if not refused:
+        return
+    before = (
+        "Terminals, the workspace download and restoring files reach every repository of this chat's "
+        "project, and one of them is closed to you. "
+        if len(conversation_repositories(job)) > 1
+        else ""
+    )
+    _raise(_first(refused), job.get("project_name"), before)

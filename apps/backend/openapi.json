@@ -5948,12 +5948,14 @@
             "type": "string"
           },
           "reason": {
-            "description": "unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out.",
+            "description": "unreadable: only the user that owns it may read it. no_commit: it is a repository of its own without a commit. no_repository: Git cannot compare the project's repository there, or its folder is gone. too_slow: the time to read the project's repositories ran out. no_access: GitHub no longer lets the owner work on the project's repository there. access_unconfirmed: GitHub could not say whether it does.",
             "enum": [
               "unreadable",
               "no_commit",
               "no_repository",
-              "too_slow"
+              "too_slow",
+              "no_access",
+              "access_unconfirmed"
             ],
             "title": "Reason",
             "type": "string"
@@ -10845,7 +10847,7 @@
         "type": "object"
       },
       "AgentWorkspaceEntry": {
-        "description": "One safe child in an agent job's read-only workspace browser.",
+        "description": "One safe child in an agent job's read-only workspace browser.\n\n``omitted_reason`` on a folder is ``no_access`` or ``access_unconfirmed``: it holds a repository\nof the project that is closed to the owner now, and opening it is refused with the details.",
         "properties": {
           "binary": {
             "default": false,

@@ -798,6 +798,15 @@ Nothing else follows the redirect: the allowlist, the installation tokens and th
 GitHub relay all go by name. A repository created later under the old name is
 checked for itself.
 
+**Projects.** A chat of a named project works in several repositories, each in
+its own folder. A new message, a claim and a goal need all of them. When GitHub
+refuses one, or cannot answer for it, only that repository's folder closes:
+opening it or a file in it answers the reason, and the **Changes** view lists it
+as not shown. The sandbox host decides where a path leads, so a link into the
+closed folder is refused too. Terminals, the workspace download and restoring
+files reach every file, so they need every repository. A repository that passed
+the check is not checked again for 15 seconds.
+
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
 App revokes the platform's installation access.

@@ -216,6 +216,7 @@ _STATE_CHANGING = [
 #: What each of those routes calls that changes state.
 _STARTS_OR_RECORDS = (
     "_sandbox_manager_for_job",
+    "_whole_workspace_sandbox_manager",
     "_workspace_sandbox_manager",
     "_terminal_owner_workspace",
     "_agent_job_git_workspace",

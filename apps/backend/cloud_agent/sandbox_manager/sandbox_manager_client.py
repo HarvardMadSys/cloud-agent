@@ -131,6 +131,11 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
     }
 
 
+def _closed_folders(closed: Sequence[str]) -> dict[str, str]:
+    """The query parameter that names the closed repositories' folders, if there are any."""
+    return {"closed": json.dumps(list(closed), separators=(",", ":"))} if closed else {}
+
+
 @dataclass
 class SandboxManagerError(RuntimeError):
     """A bounded, owner-safe failure returned by the internal sandbox manager."""
@@ -489,47 +494,72 @@ class SandboxManagerClient:
         return {**self._headers, PROFILING_CONTEXT_HEADER: encoded}
 
     async def files(
-        self, workspace_id: str, path: str, *, profiling: Mapping[str, Any] | None = None
+        self,
+        workspace_id: str,
+        path: str,
+        *,
+        profiling: Mapping[str, Any] | None = None,
+        closed: Sequence[str] = (),
     ) -> dict[str, Any]:
-        """Read one file or directory from a live workspace."""
+        """Read one file or directory from a live workspace.
+
+        ``closed`` here and below names the folders of repositories closed to the owner now. The
+        host refuses a path that leads into one.
+        """
         return await self._request(
             "GET",
             workspace_id,
             "files",
-            params={"path": path},
+            params={"path": path, **_closed_folders(closed)},
             headers=self._profiling_headers(profiling),
             places=workspace_id,
         )
 
-    async def file_image(self, workspace_id: str, path: str) -> dict[str, Any]:
+    async def file_image(
+        self, workspace_id: str, path: str, *, closed: Sequence[str] = ()
+    ) -> dict[str, Any]:
         """Read one image file from a live workspace, under the image bound."""
         return await self._request(
-            "GET", workspace_id, "files/image", params={"path": path}, places=workspace_id
+            "GET",
+            workspace_id,
+            "files/image",
+            params={"path": path, **_closed_folders(closed)},
+            places=workspace_id,
         )
 
-    async def file_bytes(self, workspace_id: str, path: str) -> dict[str, Any]:
+    async def file_bytes(
+        self, workspace_id: str, path: str, *, closed: Sequence[str] = ()
+    ) -> dict[str, Any]:
         """Read one file of any kind from a live workspace, under the image bound."""
         return await self._request(
-            "GET", workspace_id, "files/bytes", params={"path": path}, places=workspace_id
+            "GET",
+            workspace_id,
+            "files/bytes",
+            params={"path": path, **_closed_folders(closed)},
+            places=workspace_id,
         )
 
-    async def artifact_images(self, workspace_id: str, since: float) -> dict[str, Any]:
+    async def artifact_images(
+        self, workspace_id: str, since: float, *, closed: Sequence[str] = ()
+    ) -> dict[str, Any]:
         """List the images saved under the workspace's artifacts directory since ``since``."""
         return await self._request(
             "GET",
             workspace_id,
             "artifacts/images",
-            params={"since": repr(float(since))},
+            params={"since": repr(float(since)), **_closed_folders(closed)},
             places=workspace_id,
         )
 
-    async def write_file(self, workspace_id: str, path: str, content: str) -> dict[str, Any]:
+    async def write_file(
+        self, workspace_id: str, path: str, content: str, *, closed: Sequence[str] = ()
+    ) -> dict[str, Any]:
         """Replace one UTF-8 file in a live workspace."""
         return await self._request(
             "PUT",
             workspace_id,
             "files",
-            params={"path": path},
+            params={"path": path, **_closed_folders(closed)},
             json={"content": content},
             places=workspace_id,
         )
@@ -813,6 +843,7 @@ class SandboxManagerClient:
                     "repo": m["repo"],
                     "mount_path": m["mount_path"],
                     "base_sha": m.get("base_sha"),
+                    **({"closed": m["closed"]} if m.get("closed") else {}),
                 }
                 for m in mounts
             ],

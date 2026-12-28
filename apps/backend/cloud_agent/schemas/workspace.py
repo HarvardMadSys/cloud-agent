@@ -10,7 +10,11 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class AgentWorkspaceEntry(BaseModel):
-    """One safe child in an agent job's read-only workspace browser."""
+    """One safe child in an agent job's read-only workspace browser.
+
+    ``omitted_reason`` on a folder is ``no_access`` or ``access_unconfirmed``: it holds a repository
+    of the project that is closed to the owner now, and opening it is refused with the details.
+    """
 
     name: str
     path: str
@@ -193,11 +197,14 @@ class AgentGitLeftOut(BaseModel):
     """A path whose changes the patch cannot hold."""
 
     path: str = Field(description="A directory's ends with a slash.")
-    reason: Literal["unreadable", "no_commit", "no_repository", "too_slow"] = Field(
+    reason: Literal[
+        "unreadable", "no_commit", "no_repository", "too_slow", "no_access", "access_unconfirmed"
+    ] = Field(
         description="unreadable: only the user that owns it may read it. no_commit: it is a "
         "repository of its own without a commit. no_repository: Git cannot compare the "
         "project's repository there, or its folder is gone. too_slow: the time to read the "
-        "project's repositories ran out."
+        "project's repositories ran out. no_access: GitHub no longer lets the owner work on the "
+        "project's repository there. access_unconfirmed: GitHub could not say whether it does."
     )
     repo: str | None = Field(None, exclude_if=lambda value: value is None)
     mount_path: str | None = Field(None, exclude_if=lambda value: value is None)

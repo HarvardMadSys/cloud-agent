@@ -18,8 +18,8 @@ from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.workspace import (
     _require_mutable_workspace_ready,
+    _whole_workspace_sandbox_manager,
     _workspace_read_error,
-    _workspace_sandbox_manager,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -138,7 +138,7 @@ async def preview_file_restore(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, reverses)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
     try:
         answer = await sandbox_manager.compare_files(_workspace_id(job), target.point)
     except SandboxManagerError as exc:
@@ -163,7 +163,7 @@ async def restore_files(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
-    sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
+    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores

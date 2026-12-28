@@ -348,6 +348,9 @@ export const taskPageEn = english({
   'gitPanel.leftOut.no_commit': 'A Git repository without a commit',
   'gitPanel.leftOut.no_repository': 'Git cannot compare this repository, or its folder is gone',
   'gitPanel.leftOut.too_slow': 'Reading the repositories took too long',
+  'gitPanel.leftOut.no_access': 'You can no longer work on this repository on GitHub',
+  'gitPanel.leftOut.access_unconfirmed':
+    'GitHub could not confirm that you may open this repository. Try again in a moment',
   'gitPanel.leftOut.more': 'And {count} more',
   'gitPanel.showDiff': 'Show the diff',
   'gitPanel.noPreview': 'This path has no preview. The diff view shows its change.',
