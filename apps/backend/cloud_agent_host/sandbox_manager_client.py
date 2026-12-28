@@ -27,6 +27,7 @@ from cloud_agent_host.manager_api.models import (
 )
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
+    CONFLICT_ACTIVATION_UNKNOWN,
     CONFLICT_HEADER,
     CONFLICTS,
     CONTAINER_ACTION_HEADER,
@@ -120,6 +121,11 @@ class SandboxManagerError(RuntimeError):
         if isinstance(self.__cause__, httpx.TransportError):
             return not self.timed_out
         return self.status_code == 503 and self.message in (MANAGER_NOT_READY, MANAGER_STOPPING)
+
+    @property
+    def activation_unknown(self) -> bool:
+        """The manager restarted since the activation, and serves chats but does not know it."""
+        return self.conflict == CONFLICT_ACTIVATION_UNKNOWN
 
 
 #: Where a FastAPI validation error says a field came from; dropped from the field path.

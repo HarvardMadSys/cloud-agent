@@ -84,9 +84,10 @@ def unserved(
     """The hand-back of a turn that failed before its prompt because its sandbox manager was away.
 
     ``None`` for a failure of its own. One that does not say which it is, such as a timeout or an
-    error of Docker, counts as the manager's if that gives no answer now.
+    error of Docker, counts as the manager's if that gives no answer now. A manager that restarted
+    since the turn's acquire answers, but knows nothing of its activation.
     """
-    if (isinstance(exc, SandboxManagerError) and exc.not_served) or (
+    if (isinstance(exc, SandboxManagerError) and (exc.not_served or exc.activation_unknown)) or (
         isinstance(exc, httpx.TransportError) and not isinstance(exc, httpx.TimeoutException)
     ):
         away = True
