@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.virtual_clock import VirtualClockLoop
 
 from cloud_agent.application import model_connection_check, model_connection_save
 from cloud_agent.application.model_connection_check import (
@@ -607,24 +608,6 @@ async def test_a_save_verifies_more_models_once_the_provider_takes_the_first(
     assert model_connection_check.MOST_MODELS_AT_ONCE == 8
 
 
-class _VirtualClockLoop(asyncio.SelectorEventLoop):
-    """An event loop whose waits take no real time, so a check may last as long as a real one."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._virtual = 0.0
-        select = self._selector.select
-
-        def skip(timeout: float | None = None) -> Any:
-            self._virtual += timeout or 0.0
-            return select(0)
-
-        self._selector.select = skip
-
-    def time(self) -> float:
-        return self._virtual
-
-
 def _save(
     monkeypatch,
     *,
@@ -677,7 +660,7 @@ def _save(
         ]
         return found, asyncio.get_running_loop().time()
 
-    with asyncio.Runner(loop_factory=_VirtualClockLoop) as runner:
+    with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
         return runner.run(save())
 
 

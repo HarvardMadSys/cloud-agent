@@ -21,6 +21,7 @@ const REASONS: Readonly<Record<string, TranslationKey>> = {
   supported: 'connections.reason.supported',
   blocked_address: 'connections.reason.blocked_address',
   unreachable: 'connections.reason.unreachable',
+  too_slow: 'connections.reason.too_slow',
   tls: 'connections.reason.tls',
   redirected: 'connections.reason.redirected',
   auth: 'connections.reason.auth',
