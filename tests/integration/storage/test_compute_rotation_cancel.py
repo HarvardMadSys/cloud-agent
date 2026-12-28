@@ -61,7 +61,7 @@ async def move(host_pool_db, host_pool_store, hosts, monkeypatch) -> Cancel:
 @pytest.mark.parametrize("state", ["blocked", "waiting"])
 @pytest.mark.parametrize("ago", [timedelta(seconds=5), timedelta(hours=1)], ids=["just", "long"])
 @pytest.mark.parametrize("removed", [False, True], ids=["in-the-pool", "removed"])
-@pytest.mark.parametrize("machine", ["silent", "emptied"])
+@pytest.mark.parametrize("machine", ["silent", "emptied", "another-container"])
 async def test_a_server_that_does_not_show_its_files_makes_a_cancel_ask(
     move, state, ago, removed, machine
 ):
@@ -71,6 +71,9 @@ async def test_a_server_that_does_not_show_its_files_makes_a_cancel_ask(
     await move.machine_ends(machine)
     if machine == "emptied":
         move.r.nodes.holding.discard("first-node")
+    if machine == "another-container":
+        # One that a self-test left, or a chat that is deleted.
+        move.r.nodes.container_ids = ("container-left",)
     if removed:
         await move.remove("forced")
     assert await move.shown_reason() is None

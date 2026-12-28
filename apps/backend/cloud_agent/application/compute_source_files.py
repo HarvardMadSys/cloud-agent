@@ -47,7 +47,7 @@ async def source_holds_files(
     operation: dict[str, Any],
     allocation: dict[str, Any],
 ) -> bool:
-    """Ask the old server over SSH: it lists a container for each sandbox recorded on it."""
+    """Ask the old server over SSH: it lists the container of each sandbox recorded on it."""
     slot = operation["result"]["slot"]
     node = next(node for node in allocation["nodes"] if node["id"] == slot["node_id"])
     recorded = await repository.recorded_containers(host=slot["host"])
@@ -59,4 +59,4 @@ async def source_holds_files(
         )
     except (ProviderError, ComputeSecretError):
         return False
-    return found.complete and found.retained_containers >= recorded
+    return found.complete and recorded <= set(found.container_ids)

@@ -1392,6 +1392,7 @@ def test_a_node_whose_docker_a_move_stopped_is_not_taken_for_an_empty_one(
     assert _quiesce(tmp_path, monkeypatch, capsys, started)["quiesced"] is True
     result = _run_inventory(tmp_path, monkeypatch, capsys, docker=started)
     assert result["retained_containers"] == 1
+    assert result["container_ids"] == ["chat"]
     assert result["blocked_reasons"] == ["retained_containers_present"]
     assert set(started.containers) == {"runner-1", "chat"}
 

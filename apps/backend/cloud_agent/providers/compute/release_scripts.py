@@ -104,7 +104,7 @@ import hashlib, json, re, shutil, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
-result = {'complete': False, 'retained_containers': 0, 'unknown_containers': 0, 'orphan_state': False, 'blocked_reasons': []}
+result = {'complete': False, 'retained_containers': 0, 'container_ids': [], 'unknown_containers': 0, 'orphan_state': False, 'blocked_reasons': []}
 refused = another_deployment(root, params['identity'])
 if refused:
     result['blocked_reasons'].append(refused)
@@ -128,6 +128,7 @@ else:
             containers.add(labels['id'])
             if labels['sandbox'] == 'true':
                 result['retained_containers'] += 1
+                result['container_ids'].append(labels['id'])
             elif labels['project'] != project:
                 result['unknown_containers'] += 1
         networks = output(['docker', 'network', 'ls', '-q', '--filter', 'label=org.freeinference.chat-sandbox-network=true'])

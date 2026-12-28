@@ -201,6 +201,8 @@ class HostInventory(ComputeValue):
 
     complete: bool
     retained_containers: int = 0
+    #: The ids of those containers.
+    container_ids: tuple[str, ...] = ()
     unknown_containers: int = 0
     orphan_state: bool = False
     blocked_reasons: tuple[str, ...] = ()

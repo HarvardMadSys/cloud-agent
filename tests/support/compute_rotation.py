@@ -223,6 +223,8 @@ class FakeNodes:
         #: Nodes whose Docker does not run, and nodes that hold stopped sandboxes.
         self.docker_stopped: set[str] = set()
         self.holding: set[str] = set()
+        #: The sandboxes on a node of ``holding``.
+        self.container_ids: tuple[str, ...] = ("container-sandbox",)
 
     def start_docker(self, name: str) -> None:
         """An administrator starts Docker, which starts none of the containers it was stopped with."""
@@ -263,7 +265,8 @@ class FakeNodes:
         if node.display_name in self.holding:
             return HostInventory(
                 complete=True,
-                retained_containers=1,
+                retained_containers=len(self.container_ids),
+                container_ids=self.container_ids,
                 blocked_reasons=("retained_containers_present",),
             )
         return HostInventory(complete=True)

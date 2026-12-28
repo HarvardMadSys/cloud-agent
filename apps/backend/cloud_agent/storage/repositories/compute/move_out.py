@@ -367,16 +367,15 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
         return True
 
     @override
-    async def recorded_containers(self, *, host: str) -> int:
+    async def recorded_containers(self, *, host: str) -> set[str]:
         async with self._pool.acquire() as conn:
-            return int(
-                await conn.fetchval(
-                    f"""SELECT count(*) FROM agent_sandboxes g
-                    WHERE g.host=$1 AND g.container_id IS NOT NULL AND {UNDELETED_GROUP_SQL}
-                      AND g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING)}""",
-                    host,
-                )
+            rows = await conn.fetch(
+                f"""SELECT g.container_id FROM agent_sandboxes g
+                WHERE g.host=$1 AND g.container_id IS NOT NULL AND {UNDELETED_GROUP_SQL}
+                  AND g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING)}""",
+                host,
             )
+        return {row["container_id"] for row in rows}
 
     @override
     async def running_attempts(self, *, host: str) -> int:

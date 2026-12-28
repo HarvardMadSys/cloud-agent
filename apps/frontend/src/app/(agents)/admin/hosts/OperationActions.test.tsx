@@ -60,7 +60,7 @@ describe('the actions of an operation', () => {
 
   it.each([
     ['source_ended_copy_kept', 'The old server has ended.'],
-    ['source_silent_copy_kept', 'The old server’s Host did not answer when the move last checked.'],
+    ['source_silent_copy_kept', 'The old server did not answer, or no longer lists every sandbox.'],
   ] as const)('names the copy that a cancel deletes after %s', async (reason, why) => {
     const cancelled = move({ state: 'cancelled', allowed_actions: [] });
     vi.mocked(api.cancelMoveAndDeleteCopy).mockResolvedValue({ operation: cancelled });

@@ -1199,8 +1199,9 @@ resume only after the takeover is recorded. A Host that is draining stays draini
 on its new node. Removing the Host before it was stopped ends the move as cancelled
 and releases the replacement; a later removal is finished after the move. If the
 replacement already holds a copy, the control plane first asks the old server over SSH
-whether it still has the sandboxes. Without that answer it keeps the replacement and
-blocks (`source_silent_copy_kept`).
+whether it still has the container of each sandbox. If the old server does not answer or
+one is missing, it keeps the replacement and blocks (`source_silent_copy_kept`). **Retry**
+asks again; **Cancel**, with confirmation, is the way out when the containers are gone.
 
 Before the takeover, a failure restores the source. If the connection was lost while the
 source stopped, its restart waits until the grace period that is running there ends,
@@ -1246,7 +1247,7 @@ cancel from a page read before the move blocked is refused with
 reason when the move blocks again with another code. A move that blocks with
 another code while the source Host is silent carries it too. Without a reason,
 **Cancel** asks the source server over SSH first, once the replacement holds a copy.
-If that server does not list its sandboxes, nothing is cancelled and the operation
+If that server does not list all its sandboxes, nothing is cancelled and the operation
 carries `source_silent_copy_kept` from then on. The reason goes
 away when the replacement is given up, or when the move runs again and the
 source Host answers.

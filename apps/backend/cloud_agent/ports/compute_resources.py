@@ -698,10 +698,10 @@ class ComputeResourceRepository(Protocol):
         """Count the turns a Host is executing now."""
         ...
 
-    async def recorded_containers(self, *, host: str) -> int:
-        """Count the containers of undeleted sandboxes that only this Host holds.
+    async def recorded_containers(self, *, host: str) -> set[str]:
+        """The ids of the containers of undeleted sandboxes that only this Host holds.
 
-        Those of sandboxes recorded as lost count too.
+        Those of sandboxes recorded as lost are among them.
         """
         ...
 

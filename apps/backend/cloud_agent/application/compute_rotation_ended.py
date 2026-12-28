@@ -171,11 +171,12 @@ class EndedSource:
                     operation,
                     result["slot"],
                     SOURCE_SILENT_COPY_KEPT,
-                    "The Host was removed, but its old server does not show that it still has the "
-                    "Host's files. The replacement may hold the last copy and is kept. Retry once "
-                    "the old server answers over SSH. Unless renewal is on, the replacement's "
-                    "lease ends and the copy ends with it. Cancelling the move releases the "
-                    "replacement and deletes that copy.",
+                    "The Host was removed, and its old server does not answer or no longer lists "
+                    "every sandbox. The replacement may hold the last copy of the files and is "
+                    "kept. Retry once the old server answers. If the move stops here again, take "
+                    "what you need from the replacement and cancel the move: that releases the "
+                    "replacement and deletes that copy. Unless renewal is on, the replacement's "
+                    "lease ends and the copy ends with it.",
                     last_copy=_last_copy(current, SOURCE_SILENT_COPY_KEPT),
                 )
                 return True
