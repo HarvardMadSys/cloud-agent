@@ -1193,7 +1193,7 @@ Before the takeover, a failure restores the source. If the connection was lost w
 source stopped, its restart waits until the grace period that is running there ends,
 and the rest of that stop is dropped. If the replacement cannot
 be confirmed stopped, claims stay paused and the operation blocks. A source
-restart that loses SSH or times out is retried for ten minutes; one that still
+restart that loses SSH or times out is retried for 25 minutes; one that still
 fails, or any unexpected error after the source began stopping, blocks with the
 urgent `compute_rotation_failed` alert and keeps claims paused. An unexpected
 error before the stop blocks and resumes claims. Cancellation works until the
