@@ -131,9 +131,11 @@ async def test_restart_during_rollback_retries_starting_the_original_node(
     assert r.nodes.calls.count(("deploy", "first-node")) == 2
 
 
-@pytest.mark.parametrize("code", ["result_unknown"])
+@pytest.mark.parametrize(
+    "took", [timedelta(0), timedelta(minutes=14)], ids=["at-once", "after-waiting-for-a-stop"]
+)
 async def test_a_lost_connection_restarting_the_original_node_is_retried(
-    host_pool_db, host_pool_store, hosts, monkeypatch, code
+    host_pool_db, host_pool_store, hosts, monkeypatch, took
 ):
     r = await rig(host_pool_store, hosts, monkeypatch)
     source, _ = await ready_slot(r, host_pool_db)
@@ -141,11 +143,16 @@ async def test_a_lost_connection_restarting_the_original_node_is_retried(
     original = r.nodes.deploy
     failed = False
 
+    real_now = compute_rotation._now
+    # The clock jumps to the right time once the connection breaks.
+    monkeypatch.setattr(compute_rotation, "_now", lambda: real_now() - took)
+
     async def deploy(node, *args, **kwargs):
         nonlocal failed
         if node.display_name == "first-node" and not failed:
             failed = True
-            raise ProviderError(code, "The SSH session broke")
+            monkeypatch.setattr(compute_rotation, "_now", real_now)
+            raise ProviderError("result_unknown", "The SSH session broke")
         return await original(node, *args, **kwargs)
 
     monkeypatch.setattr(r.nodes, "deploy", deploy)
@@ -183,7 +190,7 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
         if attempts == 2:
             # A connection that stays down outlasts the retry window.
             monkeypatch.setattr(
-                compute_rotation, "_now", lambda: real_now() + timedelta(minutes=11)
+                compute_rotation, "_now", lambda: real_now() + timedelta(minutes=26)
             )
         raise ProviderError(code, "SSH verification or remote deployment step failed")
 

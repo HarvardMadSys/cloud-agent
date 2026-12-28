@@ -9,7 +9,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
@@ -97,9 +97,17 @@ BOOTSTRAP_REASONS = {
     "deployment_identity_conflict": (
         "The node already holds a different deployment. Inspect the node; a retry will not replace it."
     ),
+    "deployment_identity_unreadable": (
+        "The file that says whose deployment the node holds cannot be read. Inspect "
+        ".compute-identity.json in the deployment directory; a retry will not repair it."
+    ),
     "deployment_superseded": "A newer deployment of this Host started before this one could.",
     "unsafe_deployment_path": (
         "The deployment directory on the node is a link or unsafe path. Repair it before retrying."
+    ),
+    "host_disk_full": (
+        "The disk of the node is full, so the Host could not be installed or updated. Free "
+        "some space on it."
     ),
     "invalid_deployment_archive": (
         "The deployment bundle contains an unsafe entry. Fix the deployment profile before retrying."
@@ -111,6 +119,10 @@ BOOTSTRAP_REASONS = {
     "host_deployment_failed": "The Host deployment recipe failed.",
     "host_readiness_failed": "The deployed Host did not pass its readiness checks.",
 }
+
+
+#: Of those: a write failed for lack of space. An update tries again by itself.
+HOST_DISK_FULL: Final = "host_disk_full"
 
 
 def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:

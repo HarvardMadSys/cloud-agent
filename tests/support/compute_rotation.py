@@ -219,6 +219,7 @@ class FakeNodes:
         self.room = ArchiveRoom(needed_bytes=0, free_bytes=0)
         self.fail_start_on: set[str] = set()
         self.stopped: set[str] = set()
+        self.enrolled: set[str] = set()
         #: Nodes whose Docker does not run, and nodes that hold stopped sandboxes.
         self.docker_stopped: set[str] = set()
         self.holding: set[str] = set()
@@ -237,12 +238,14 @@ class FakeNodes:
                 deployment_sha=profile.deployment_sha,
                 blocked_reasons=("host_deployment_failed",),
             )
-        await self.hosts.register_host(
-            host=intent.host,
-            credential_hash=hash_secret("credential-" + node.display_name),
-            slots_total=2,
-        )
-        await self.hosts.record_host_heartbeat(host=intent.host)
+        # As a runner does: it enrolls only on a node that keeps no credential.
+        credential = hash_secret("credential-" + node.display_name)
+        if token is not None and (reenroll or node.display_name not in self.enrolled):
+            await self.hosts.register_host(
+                host=intent.host, credential_hash=credential, slots_total=2
+            )
+            self.enrolled.add(node.display_name)
+        await self.hosts.record_host_heartbeat(host=intent.host, credential_hash=credential)
         self.stopped.discard(node.display_name)
         self.docker_stopped.discard(node.display_name)
         return BootstrapResult(ready=True, host=intent.host, deployment_sha=profile.deployment_sha)

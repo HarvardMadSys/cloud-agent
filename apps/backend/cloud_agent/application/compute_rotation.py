@@ -44,6 +44,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import NodeObservation, ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
+    STOP_ALLOWANCE_SECONDS,
     BootstrapIntent,
     DeploymentProfile,
     default_namespace,
@@ -72,6 +73,9 @@ _DRAIN_MARGIN = timedelta(minutes=30)
 # Alert urgently if turns still run this close to expiry; an active turn is never killed.
 _LATE_DRAIN = timedelta(minutes=20)
 _VERIFY_TIMEOUT = timedelta(minutes=10)
+# How long the original node is restarted over a connection that fails. The first try may have to
+# wait there for the end of a stop.
+_RESTART_TIMEOUT = _VERIFY_TIMEOUT + timedelta(seconds=STOP_ALLOWANCE_SECONDS)
 # SSH failures that say nothing about the node's state: a restart is retried.
 _TRANSIENT_SSH = {"result_unknown", "ssh_connection_failed"}
 _CLOCK_TOLERANCE = timedelta(seconds=2)
@@ -399,6 +403,8 @@ class ComputeRotation:
         if allocation.get("observed_state") in ENDED and not result.get("final_copied"):
             await self.ended_source.settle(operation)
             return
+        if await self.ended_source.host_removed(operation, allocation):
+            return
         slot = result.get("slot") or await self._begin(operation, allocation)
         if slot is None:
             return
@@ -421,6 +427,8 @@ class ComputeRotation:
                 return
             try:
                 await self._refresh_copy(operation, allocation, slot, candidate)
+                if await self.ended_source.host_removed(operation, allocation):
+                    return
                 # The stop may take effect even when SSH reports a failure.
                 await self.steps.checkpoint(operation, "stopping_source", {"source_stopping": True})
                 await self.bootstrap.stop(*self._source(operation, allocation, slot))
@@ -976,6 +984,10 @@ class ComputeRotation:
         slot = result["slot"]
         candidate = await self.steps.allocation(result["candidate"]["id"])
         target, profile, intent = self._target(operation, candidate)
+        if result.get("target_started") and await self.ended_source.credential_revoked(slot):
+            again = {"target_started": False, "reenroll_target": True}
+            await self.steps.checkpoint(operation, "starting_target", again)
+            result = operation["result"]
         if not result.get("target_started"):
             token, _ = await HostCommands(self.host_pool).enroll_token(
                 host=slot["host"],
@@ -1047,7 +1059,7 @@ class ComputeRotation:
         if (
             not readiness.ready
             or row is None
-            or row.get("status") != "online"
+            or row.get("status") not in ("online", "draining")
             or not row.get("enrolled")
             or heartbeat is None
             # The heartbeat carries the database's clock, ``since`` this process's.
@@ -1242,6 +1254,8 @@ class ComputeRotation:
                 operation, "rolling_back", {"rebound": False, "rollback": rollback}
             )
         if result.get("source_stopping") or result.get("source_stopped"):
+            if await self.ended_source.credential_revoked(slot):
+                rollback.update(reenroll=True, restart_completed=False)
             if not rollback.get("restart_completed"):
                 token: SecretStr | None = None
                 if rollback.get("reenroll"):
@@ -1271,7 +1285,7 @@ class ComputeRotation:
                     # a while (the restart is idempotent); anything else needs a person.
                     since = _moment(rollback["restart_since"]) or _now()
                     if (exc.retryable or exc.code in _TRANSIENT_SSH) and (
-                        _now() - since <= _VERIFY_TIMEOUT
+                        _now() - since <= _RESTART_TIMEOUT
                     ):
                         await self.steps.wait(
                             operation,
@@ -1398,12 +1412,7 @@ class ComputeRotation:
         # It never ran its Host, so its node scope needs no review.
         observation = await self.reconciler.release.delete_by_identity(operation, allocation, ref)
         if observation.state != "terminated":
-            await self.steps.wait(
-                operation,
-                "confirming_release",
-                "Waiting for the provider to confirm the replacement node ended.",
-                result={"external_pending": True},
-            )
+            await self.reconciler.release.confirming(operation, allocation, ref)
             return
         await self.reconciler.save_observation(operation, allocation, observation)
         await self.reconciler.release.released(

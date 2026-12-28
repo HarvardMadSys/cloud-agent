@@ -21,6 +21,7 @@ from cloud_agent.storage._sql.compute_admission import (
 )
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
+    CHANGING_NODE_SQL,
     COVERED_GROUP_SQL,
     HOST_RETAINED_GROUP,
     cancel_enroll_tokens,
@@ -50,13 +51,13 @@ if TYPE_CHECKING:
 #: A removal that moves groups out still waits on host ``h``: for a group that
 #: can still move, or for the administrator's word on one that never will.
 _REMOVAL_WAITS_SQL = (
-    "h.removal_moves_out AND ("
+    CHANGING_NODE_SQL.format(host="h.host") + " OR (h.removal_moves_out AND ("
     "EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.host = h.host AND "
     + MOVABLE_GROUP_SQL
     + ") OR (NOT h.removal_leaves_unmoved AND "
     "EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.host = h.host AND "
     + UNMOVABLE_GROUP_SQL
-    + ")))"
+    + "))))"
 )
 
 
@@ -67,7 +68,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
     async def set_host_status(self, *, host: str, status: str, force: bool = False) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
-                "SELECT status, drain_fence_active FROM agent_runner_hosts "
+                "SELECT status, drain_fence_active, credential_hash, removal_requested_at, "
+                f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node FROM agent_runner_hosts "
                 "WHERE host = $1 FOR UPDATE",
                 host,
             )
@@ -79,7 +81,13 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                     return "ok"
                 if not force:
                     return "fenced"
-            if not transition_allowed(current, status):
+            # A forced removal during a move leaves a draining Host without its credential.
+            removed = row["credential_hash"] is None and row["removal_requested_at"] is not None
+            # In a move, `enrolling` lasts for moments of a Host that is already in service.
+            pauses = row["changing_node"] and (current, status) == (HOST_ENROLLING, HOST_DRAINING)
+            if not (transition_allowed(current, status) or pauses) or (
+                removed and status == HOST_ONLINE
+            ):
                 return "invalid"
             await conn.execute(
                 "UPDATE agent_runner_hosts SET status = $2, drain_fence_token = NULL, "
@@ -220,6 +228,30 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             )
         return previous
 
+    @staticmethod
+    async def _remove_now(conn: Any, host: str, *, changing_node: bool) -> None:
+        """End the Host's credential, and keep the removal pending while a move needs the Host.
+
+        The move enrolls it once more, on its way out, and the removal is finished after that.
+        """
+        await revoke_host_credentials(conn, [host])
+        if changing_node:
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET status = $2, removal_requested_at = NOW(), "
+                "removal_moves_out = FALSE WHERE host = $1",
+                host,
+                HOST_DRAINING,
+            )
+
+    @staticmethod
+    def _may_drain(row: Any) -> bool:
+        """Whether a removal may wait on this Host: in a move also before its first heartbeat."""
+        return (
+            row["changing_node"]
+            or row["status"] == HOST_DRAINING
+            or transition_allowed(row["status"], HOST_DRAINING)
+        )
+
     @override
     async def remove_host(
         self, *, host: str, force: bool = False, allow_unmoved: bool = False
@@ -241,7 +273,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
-                f"{slots_beside_turns('$1')} AS beside_turns "
+                f"{slots_beside_turns('$1')} AS beside_turns, "
+                f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
                 "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
             )
@@ -250,7 +283,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             if row["drain_fence_active"] and not force:
                 return "fenced"
             if force:
-                await revoke_host_credentials(conn, [host])
+                await self._remove_now(conn, host, changing_node=row["changing_node"])
                 return "ok"
             # Covered stopped groups move on revocation; movable ones must first stop into a
             # checkpoint; unmovable ones would stay here.
@@ -274,7 +307,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                     host,
                     leaves_unmoved,
                 )
-                await cancel_enroll_tokens(conn, [host])
+                if not row["changing_node"]:
+                    await cancel_enroll_tokens(conn, [host])
                 return "moving_out"
             # A running turn may leave a group here that this count did not see: one it is
             # restoring, or a covered one it claimed before. An environment run or a sign-in leaves
@@ -289,12 +323,13 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                     return "no_move_target"
                 if groups["unmovable"]:
                     return "cannot_move"
-            if not (running or moving):
+            # Its node is being replaced: the move needs the credential, and the removal
+            # finishes after it.
+            after_move = row["changing_node"] and row["status"] != HOST_DISABLED
+            if not (running or moving or after_move):
                 await revoke_host_credentials(conn, [host])
                 return "ok"
-            if row["status"] != HOST_DRAINING and not transition_allowed(
-                row["status"], HOST_DRAINING
-            ):
+            if not self._may_drain(row):
                 return "busy"
             await conn.execute(
                 "UPDATE agent_runner_hosts SET status = $2, "
@@ -305,7 +340,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 moving,
                 leaves_unmoved,
             )
-            await cancel_enroll_tokens(conn, [host])
+            if not after_move:  # The token in use then enrolls it as it is here: on its way out.
+                await cancel_enroll_tokens(conn, [host])
             return "moving_out" if moving else "draining"
 
     @override
