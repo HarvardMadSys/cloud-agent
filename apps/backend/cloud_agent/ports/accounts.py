@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from contextlib import AbstractAsyncContextManager
-    from datetime import datetime
+    from datetime import datetime, timedelta
     from typing import Any
 
     from cloud_agent.domain.accounts import AccountRecord, AdmissionEdit
@@ -108,6 +108,19 @@ class EmailBinding:
     account_id: str
     previous_email: str | None
     email: str
+
+
+@dataclass(frozen=True)
+class TerminationAttempt:
+    """A cleanup attempt that was just counted on its termination record."""
+
+    revision: int
+    #: How the attempt before it ended, ``None`` for the first.
+    last_outcome: str | None
+    #: Since the record was opened, or opened again after it was closed.
+    open_for: timedelta
+    #: Since the operator was last told that it stays open, ``None`` for never.
+    reported_for: timedelta | None
 
 
 @dataclass(frozen=True)
@@ -827,18 +840,25 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
-        """Revocations whose cleanup is not yet acknowledged, as ``(account, generation)``.
+        """Cleanups not yet acknowledged that are due again, as ``(account, generation)``.
 
-        Never attempted first, then the longest since their last attempt, so one that
-        keeps failing takes its turn behind the others.
+        One open for more than ten minutes is due less and less often, down to every ten
+        minutes; reopening it makes it due at once. Never attempted first, then the longest
+        since their last attempt, so one that keeps failing takes its turn behind the others.
         """
         ...
 
-    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
-        """Count one cleanup attempt before it starts; the record's current revision.
+    async def begin_termination_attempt(
+        self, *, account_id: str, generation: int
+    ) -> TerminationAttempt | None:
+        """Count one cleanup attempt before it starts; ``None`` without such a record.
 
         Counted at the start, so an attempt that hangs, fails or is cut off counts too.
         """
+        ...
+
+    async def note_termination_reported(self, *, account_id: str, generation: int) -> None:
+        """Note that the operator was told now that this record stays open."""
         ...
 
     async def record_termination_attempt(

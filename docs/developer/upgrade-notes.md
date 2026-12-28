@@ -777,6 +777,39 @@ apply it again. The downgrade drops the columns.
 Hosts and the control plane can be updated in either order. Until a host runs this
 release, a turn that is only starting at such a change can still lose its chat.
 
+### Ending an account's work reports a server that does not answer
+
+A server whose address is refused no longer counts as done when an account loses
+its access. The account's cleanup waits for it, and the operator is
+told after ten minutes ([stopping an account's
+work](local-accounts.md#stopping-an-accounts-work)).
+
+`0190_termination_reported` adds a nullable column to
+`agent_local_access_terminations`. The control plane being replaced serves on the
+revision. The downgrade drops the column.
+
+### An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start
+
+The control plane and its relays do not start when `AGENT_EGRESS_PROTECTED_CIDRS`
+holds anything but valid IPv4 blocks, such as `10.0.0.0/33` or an IPv6 block. They used to
+start and refuse every model provider, MCP server and alert webhook. `deploy.sh`
+names the value and stops before it migrates the database.
+
+Check the value before you update, on the control-plane machine, in the
+deployment's directory. The command works on an earlier release too, and changes
+nothing:
+
+```bash
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+  -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
+  python -c 'import ipaddress, os, re
+for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
+    if block: print(block, flush=True); ipaddress.IPv4Network(block)'
+```
+
+It prints each block. An error follows the first block it cannot read. If your
+deployment has a private Compose override, add it with a second `-f`.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

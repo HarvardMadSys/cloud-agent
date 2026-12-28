@@ -64,6 +64,13 @@ SELECT EXISTS (SELECT 1 FROM agent_local_access_terminations
                WHERE account_id = $1 AND completed_at IS NULL)
 """
 
+#: Whether an open termination record may be tried again. Every pass tries one opened in the last
+#: ten minutes; an older one waits a tenth of the time it has been open, at most ten minutes.
+TERMINATION_DUE_SQL = """(
+    last_attempt_at IS NULL OR last_attempt_at < created_at + INTERVAL '10 minutes'
+    OR last_attempt_at + LEAST((last_attempt_at - created_at) / 10, INTERVAL '10 minutes') <= NOW()
+)"""
+
 #: An account without Agent use, by the shared access view.
 ACCESS_ENDED_SQL = "NOT x.has_use"
 
