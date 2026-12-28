@@ -742,9 +742,11 @@ environment runs, or one of its environment actions is still running; an
 offline host does so when it reconnects.
 
 A sandbox that moved to another server may have left its container on each server
-it was on. Once nothing else is in the way, erasure has those servers delete it. One
-that does not confirm it refuses the erasure with `host_cleanup_pending`, which names
-it: erase again once it is online, or remove it from the pool if it will not return.
+it was on. Erasure first checks that every row of the account can be erased, and
+only then has those servers delete it. One that does not confirm it refuses the
+erasure with `host_cleanup_pending`, which names it: erase again once it is online,
+or remove it from the pool if it will not return. A container still running is not
+deleted: the refusal names it, to be stopped on its server first.
 
 A server removed from the pool is never asked again, so erasure does not wait for
 it. The files it still holds cannot be deleted from here. The panel, before and
@@ -812,7 +814,8 @@ environment runs waiting for their host to clean up, environment actions still
 running, and teams other members use. It also lists what erasure settles: the
 teams the account owns alone, which are deleted, the team environments it made,
 which stay with their teams, the sandbox archives and environment
-snapshots that stay in the bucket, and the files that stay on removed servers.
+snapshots that stay in the bucket, the servers that delete copies moved sandboxes
+left there, and the files that stay on removed servers.
 The counts are read again after a team is handed over or an erasure is refused,
 and every 5 seconds while the account's work is still being stopped (turns,
 the termination pass, running sandboxes, host cleanup or environment actions),

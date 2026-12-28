@@ -805,7 +805,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         fresh row records the erasure.
 
         Raises:
-            SandboxCopiesHeld: Only containers that moved sandboxes left are in the way.
+            SandboxCopiesHeld: Only containers that moved sandboxes left are in the way: every
+                row could be erased, and none was.
             AccountTransitionRefused: The codes above.
         """
         ...

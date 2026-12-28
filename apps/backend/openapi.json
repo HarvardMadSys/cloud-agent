@@ -369,6 +369,14 @@
             "title": "Environment Runs",
             "type": "integer"
           },
+          "hosts_to_clear": {
+            "description": "Servers erasure has delete the containers that moved sandboxes left there.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts To Clear",
+            "type": "array"
+          },
           "left_on_removed_hosts": {
             "description": "What removed servers may still hold, which erasure does not wait for.",
             "items": {
@@ -464,6 +472,7 @@
           "unsettled_environment_runs",
           "retained_archives",
           "retained_snapshots",
+          "hosts_to_clear",
           "left_on_removed_hosts",
           "team_environments",
           "termination_open"

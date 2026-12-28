@@ -8,9 +8,9 @@ erasure passes over it and names it, with the containers to delete there.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.accounts import SandboxCopiesHeld
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.storage._sql.hosts import REMOVED_HOST_SQL
 from cloud_agent_shared.shared_protocol import chat_container_name, environment_run_ids
@@ -51,6 +51,7 @@ _MACHINE_GONE = """EXISTS (
 #: having none, one that confirmed such a removal, and machines that are gone.
 _HOLDERS_SQL = f"""
 SELECT held.host, g.id, g.container_name, g.generation,
+       held.host = g.host AND g.deletion_state <> {DeletionState.DELETED.sql} AS undeleted,
        {REMOVED_HOST_SQL.format(host="held.host")} AS removed
 FROM agent_sandboxes g
 CROSS JOIN LATERAL (
@@ -81,35 +82,32 @@ ORDER BY r.host, r.id
 """
 
 
-async def left_on_removed_hosts(conn: Any, account_id: str) -> list[dict[str, Any]]:
-    """What each removed host may still hold: ``host``, ``sandboxes`` and ``environment_runs``.
+@dataclass(frozen=True)
+class Holders:
+    """The hosts that may still hold containers of an account."""
 
-    Each sandbox and run is its ``id``, its ``generation`` and the ``container_name`` it has on the
-    host, which cannot be worked out from the sandbox's id once the conversation is gone.
+    #: The sandboxes each host in the pool is to be asked about, by host.
+    asked: dict[str, list[str]]
+    #: What each removed host may hold: ``host``, ``sandboxes`` and ``environment_runs``. Each
+    #: sandbox and run is its ``id``, its ``generation`` and the ``container_name`` it has on the
+    #: host, which cannot be worked out from the sandbox's id once the conversation is gone.
+    left: list[dict[str, Any]]
+
+
+async def account_holders(
+    conn: Any, account_id: str, cleared: Collection[tuple[str, str]] = ()
+) -> Holders:
+    """The hosts that may still hold something of the account.
+
+    ``cleared`` is each host and sandbox that the host confirmed holding nothing of. A sandbox not
+    yet deleted on a host in the pool is not counted there: it is to be deleted first.
     """
     rows = await conn.fetch(_HOLDERS_SQL, account_id)
-    return await _left(conn, account_id, [row for row in rows if row["removed"]])
-
-
-async def require_holders_settled(
-    conn: Any, account_id: str, cleared: Collection[tuple[str, str]]
-) -> list[dict[str, Any]]:
-    """What :func:`left_on_removed_hosts` answers, once no other host holds anything.
-
-    ``cleared`` is each host and sandbox that the host confirmed holding nothing of. The caller has
-    refused already while a sandbox is undeleted on a host in the pool.
-
-    Raises:
-        SandboxCopiesHeld: The hosts still to ask, by host.
-    """
-    rows = await conn.fetch(_HOLDERS_SQL, account_id)
-    waiting: dict[str, list[str]] = {}
+    asked: dict[str, list[str]] = {}
     for row in rows:
-        if not row["removed"] and (row["host"], row["id"]) not in cleared:
-            waiting.setdefault(row["host"], []).append(row["id"])
-    if waiting:
-        raise SandboxCopiesHeld(waiting)
-    return await _left(conn, account_id, [row for row in rows if row["removed"]])
+        if not (row["removed"] or row["undeleted"] or (row["host"], row["id"]) in cleared):
+            asked.setdefault(row["host"], []).append(row["id"])
+    return Holders(asked, await _left(conn, account_id, [row for row in rows if row["removed"]]))
 
 
 async def _left(conn: Any, account_id: str, sandboxes: list[Any]) -> list[dict[str, Any]]:

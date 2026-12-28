@@ -148,6 +148,7 @@ async def test_every_server_a_sandbox_was_on_is_cleared_or_named(
     impact = await job_store.admin_account_impact.account_impact(OWNER)
     result = await _erase(job_store)
 
+    assert impact["hosts_to_clear"] == [host for host in HOSTS[:2] if host not in removed]
     assert [held["host"] for held in result.left_on_removed_hosts] == list(removed)
     assert impact["left_on_removed_hosts"] == result.left_on_removed_hosts
     for held in result.left_on_removed_hosts:
@@ -205,7 +206,34 @@ async def test_a_running_copy_and_a_refused_erasure_delete_nothing(job_pool, job
     servers.held["runner-a"][0]["running"] = True
     with pytest.raises(AccountTransitionRefused) as refused:
         await _erase(job_store)
-    assert "runner-a" in str(refused.value) and _own(servers, "runner-a")
+    assert refused.value.code == "host_cleanup_pending" and _own(servers, "runner-a")
+    # The server is online and answered: what is left to do is to stop the container there.
+    assert "still running: runner-a (container-ru)" in str(refused.value)
+    assert "online" not in str(refused.value)
+
+    servers.held["runner-a"][0]["running"] = False
+    assert (await _erase(job_store)).account.erased_at is not None
+
+
+async def test_an_erasure_the_rows_refuse_deletes_no_copy(job_pool, job_store, servers):
+    """The sandbox was lost with the server it was on, so a copy it left is all there is of it."""
+    await _moved_from_a_to_b_to_c(job_pool, job_store, servers, state="lost")
+    await _close(job_store)
+    await _remove(job_pool, "runner-c")
+    async with job_pool.acquire() as conn:
+        # Another owner's row that needs one of the account's, as a later feature may have.
+        await conn.execute(
+            "CREATE TABLE agent_tmp_borrow (user_id TEXT NOT NULL, "
+            "job_id TEXT REFERENCES agent_jobs (id))"
+        )
+        try:
+            await conn.execute("INSERT INTO agent_tmp_borrow SELECT 'other', id FROM agent_jobs")
+            with pytest.raises(AccountTransitionRefused) as refused:
+                await _erase(job_store)
+        finally:
+            await conn.execute("DROP TABLE agent_tmp_borrow")
+    assert refused.value.code == "erase_blocked"
+    assert servers.asked == [] and _own(servers, "runner-a") and _own(servers, "runner-b")
 
 
 async def test_the_copy_of_a_lost_sandbox_goes_only_with_its_closed_account(

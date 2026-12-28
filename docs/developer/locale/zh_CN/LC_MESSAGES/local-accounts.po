@@ -2125,9 +2125,9 @@ msgstr ""
 
 #: ../developer/local-accounts.md
 msgid ""
-"A sandbox that moved to another server may have left its container on each server it was on. Once nothing else is in the way, erasure has those servers delete it. One that does not confirm it refuses the erasure with `host_cleanup_pending`, which names it: erase again once it is online, or remove it from the pool if it will not return."
+"A sandbox that moved to another server may have left its container on each server it was on. Erasure first checks that every row of the account can be erased, and only then has those servers delete it. One that does not confirm it refuses the erasure with `host_cleanup_pending`, which names it: erase again once it is online, or remove it from the pool if it will not return. A container still running is not deleted: the refusal names it, to be stopped on its server first."
 msgstr ""
-"移动到其他服务器的沙箱，可能在它待过的每台服务器上都留下了容器。当没有其他阻碍时，擦除会让这些服务器删除它。未确认删除的服务器会使擦除以 `host_cleanup_pending` 被拒绝，并列出该服务器：请在它上线后再次擦除；如果它不会再回来，请将它从资源池移除。"
+"移动到其他服务器的沙箱，可能在它待过的每台服务器上都留下了容器。擦除会先检查账号的每一行数据都可以擦除，然后才让这些服务器删除它。未确认删除的服务器会使擦除以 `host_cleanup_pending` 被拒绝，并列出该服务器：请在它上线后再次擦除；如果它不会再回来，请将它从资源池移除。仍在运行的容器不会被删除：拒绝信息会列出它，请先在其服务器上停止它。"
 
 #: ../developer/local-accounts.md
 msgid ""
@@ -2300,9 +2300,9 @@ msgstr ""
 
 #: ../developer/local-accounts.md
 msgid ""
-"**Erase account** lists what erasure still waits for, marked: turns not yet stopped, a termination pass not yet finished, sandboxes not deleted, environment runs waiting for their host to clean up, environment actions still running, and teams other members use. It also lists what erasure settles: the teams the account owns alone, which are deleted, the team environments it made, which stay with their teams, the sandbox archives and environment snapshots that stay in the bucket, and the files that stay on removed servers. The counts are read again after a team is handed over or an erasure is refused, and every 5 seconds while the account's work is still being stopped (turns, the termination pass, running sandboxes, host cleanup or environment actions), until nothing of it is left or the panel closes. Both reads write nothing, and each action checks again when it applies."
+"**Erase account** lists what erasure still waits for, marked: turns not yet stopped, a termination pass not yet finished, sandboxes not deleted, environment runs waiting for their host to clean up, environment actions still running, and teams other members use. It also lists what erasure settles: the teams the account owns alone, which are deleted, the team environments it made, which stay with their teams, the sandbox archives and environment snapshots that stay in the bucket, the servers that delete copies moved sandboxes left there, and the files that stay on removed servers. The counts are read again after a team is handed over or an erasure is refused, and every 5 seconds while the account's work is still being stopped (turns, the termination pass, running sandboxes, host cleanup or environment actions), until nothing of it is left or the panel closes. Both reads write nothing, and each action checks again when it applies."
 msgstr ""
-"**Erase account** 会列出擦除仍在等待的内容，并加以标记：尚未停止的轮次、尚未完成的终止流程、尚未删除的沙箱、等待主机清理的环境运行、仍在运行的环境操作，以及其他成员仍在使用的团队。它还会列出擦除会如何处理其余内容：该账号单独拥有的团队会被删除，它创建的团队环境保留在所属团队中，沙箱归档和环境快照保留在存储桶中，已移除服务器上的文件留在原处。移交团队或擦除被拒绝之后，会重新读取这些数量；账号的工作仍在停止时（轮次、终止流程、运行中的沙箱、主机清理或环境操作），每 5 秒重新读取一次，直到这些都已结束或面板关闭。两种读取都不写入任何内容，每个操作在执行时都会再次检查。"
+"**Erase account** 会列出擦除仍在等待的内容，并加以标记：尚未停止的轮次、尚未完成的终止流程、尚未删除的沙箱、等待主机清理的环境运行、仍在运行的环境操作，以及其他成员仍在使用的团队。它还会列出擦除会如何处理其余内容：该账号单独拥有的团队会被删除，它创建的团队环境保留在所属团队中，沙箱归档和环境快照保留在存储桶中，哪些服务器会删除沙箱移动时留下的副本，已移除服务器上的文件留在原处。移交团队或擦除被拒绝之后，会重新读取这些数量；账号的工作仍在停止时（轮次、终止流程、运行中的沙箱、主机清理或环境操作），每 5 秒重新读取一次，直到这些都已结束或面板关闭。两种读取都不写入任何内容，每个操作在执行时都会再次检查。"
 
 #: ../developer/local-accounts.md:798
 msgid ""

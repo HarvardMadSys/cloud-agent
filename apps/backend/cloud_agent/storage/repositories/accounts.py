@@ -20,6 +20,7 @@ from cloud_agent.domain.accounts import (
     AccountTransitionRefused,
     AccountVersionConflict,
     IdentifierTaken,
+    SandboxCopiesHeld,
     permissions_for,
     plan_admin_action,
     plan_self_deletion,
@@ -35,7 +36,7 @@ from cloud_agent.ports.accounts import (
     PasswordLogin,
 )
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
-from cloud_agent.storage._sql.erasure_leftovers import require_holders_settled
+from cloud_agent.storage._sql.erasure_leftovers import account_holders
 from cloud_agent.storage._sql.local_accounts import (
     ACCESS_ENDED_SQL,
     ACCOUNT_COLUMNS,
@@ -788,9 +789,13 @@ class PostgresLocalAccountRepository(
                 retained = await retained_archives(conn, account_id)
                 snapshots = await retained_snapshots(conn, account_id)
                 await require_sandboxes_deleted(conn, account_id)
-                left = await require_holders_settled(conn, account_id, cleared)
+                holders = await account_holders(conn, account_id, cleared)
                 deleted = await erase_owner_rows(conn, account_id)
                 await self._erase_identity(conn, account_id)
+                if holders.asked:
+                    # The rows can go, so the containers may be deleted; this erasure is undone.
+                    await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                    raise SandboxCopiesHeld(holders.asked)
                 await write_audit(
                     conn,
                     action="agent.local_account.erase",
@@ -802,7 +807,7 @@ class PostgresLocalAccountRepository(
                         "rows": deleted,
                         "retained_archives": retained,
                         "retained_snapshots": snapshots,
-                        "left_on_removed_hosts": left,
+                        "left_on_removed_hosts": holders.left,
                         **teams,
                     },
                 )
@@ -811,7 +816,7 @@ class PostgresLocalAccountRepository(
                     deleted=deleted,
                     retained_archives=retained,
                     retained_snapshots=snapshots,
-                    left_on_removed_hosts=left,
+                    left_on_removed_hosts=holders.left,
                     deleted_teams=teams["deleted_teams"],
                     handed_environments=teams["handed_environments"],
                 )
