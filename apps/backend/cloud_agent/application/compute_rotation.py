@@ -1397,12 +1397,7 @@ class ComputeRotation:
         # It never ran its Host, so its node scope needs no review.
         observation = await self.reconciler.release.delete_by_identity(operation, allocation, ref)
         if observation.state != "terminated":
-            await self.steps.wait(
-                operation,
-                "confirming_release",
-                "Waiting for the provider to confirm the replacement node ended.",
-                result={"external_pending": True},
-            )
+            await self.reconciler.release.confirming(operation, allocation, ref)
             return
         await self.reconciler.save_observation(operation, allocation, observation)
         await self.reconciler.release.released(
