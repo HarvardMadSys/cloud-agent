@@ -15,11 +15,11 @@ const MARKS: Record<StatusMark, [className: string, line: string]> = {
  * is grey while the task goes on by itself, and turns while the task runs. Say what it means in
  * words beside it.
  */
-export function StatusGlyph({ mark, size = 'h-3.5 w-3.5' }: { mark: StatusMark; size?: string }) {
+export function StatusGlyph({ mark }: { mark: StatusMark }) {
   const [className, line] = MARKS[mark];
   return (
     <svg
-      className={`shrink-0 ${size} ${className}`}
+      className={`h-3.5 w-3.5 shrink-0 ${className}`}
       viewBox="0 0 14 14"
       fill="none"
       stroke="currentColor"

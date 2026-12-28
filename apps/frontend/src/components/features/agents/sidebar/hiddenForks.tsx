@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { isActiveConversationState } from '../conversationJob';
 import { runWaitsForSignIn } from '../runState';
-import type { ForksStatus, ForksUnread } from './ConversationStatusIcon';
+import { rowStatus, type ForksStatus, type ForksUnread } from './ConversationStatusIcon';
 import type { ShownRun } from '../shownRun';
 import type { TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
@@ -13,15 +13,20 @@ interface OwnRun {
   review?: boolean;
 }
 
-/** The result to read of a fork that the row's fold hides. The open one is being read. */
+/**
+ * What a fork that the row's fold hides has to read: a failure, or else a result. The open one is
+ * being read, and one that was stopped or waits for a sign-in has no result, as on its own row.
+ */
 export function hiddenUnread(
   tree: TreeRow | undefined,
   activeKey: string | null,
   isUnread: (row: SidebarConversation) => boolean,
 ): ForksUnread | undefined {
-  const unread = (tree?.hidden ?? []).filter((fork) => fork.key !== activeKey && isUnread(fork));
-  if (unread.some((fork) => fork.job.conversationState === 'failed')) return 'failed';
-  return unread.length ? 'unread' : undefined;
+  const ended = (tree?.hidden ?? [])
+    .filter((fork) => fork.key !== activeKey && isUnread(fork))
+    .map((fork) => rowStatus(fork.job));
+  if (ended.includes('failed')) return 'failed';
+  return ended.includes('done') ? 'unread' : undefined;
 }
 
 /**
@@ -44,12 +49,11 @@ export function useHiddenForks(
       return next;
     });
   }, []);
-  const active = (tree?.hidden ?? []).filter((fork) =>
-    isActiveConversationState(fork.job.conversationState),
-  );
-  if (!active.length) return { forks: undefined, reads: null };
+  const hidden = tree?.hidden ?? [];
+  const active = hidden.filter((fork) => isActiveConversationState(fork.job.conversationState));
+  const signIn = hidden.some((fork) => rowStatus(fork.job) === 'signIn');
   return {
-    forks: forksStatus(active, waiting, own),
+    forks: forksStatus(active, waiting, signIn, own),
     reads: active.map((fork) => <ForkReview key={fork.key} fork={fork} onChange={report} />),
   };
 }
@@ -57,11 +61,12 @@ export function useHiddenForks(
 function forksStatus(
   active: SidebarConversation[],
   waiting: ReadonlySet<string>,
+  signIn: boolean,
   own: OwnRun,
 ): ForksStatus | undefined {
   if (active.some((fork) => waiting.has(fork.key))) return 'review';
-  if (active.some((fork) => runWaitsForSignIn(fork.job))) return 'signIn';
-  if (own.review || runWaitsForSignIn(own.job)) return undefined;
+  if (signIn) return 'signIn';
+  if (!active.length || own.review || runWaitsForSignIn(own.job)) return undefined;
   if (active.some((fork) => fork.job.conversationState === 'running')) return 'running';
   return isActiveConversationState(own.job.conversationState) ? undefined : 'queued';
 }

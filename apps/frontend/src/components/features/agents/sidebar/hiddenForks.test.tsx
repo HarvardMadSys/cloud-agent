@@ -23,7 +23,7 @@ vi.mock('./useSessionReview', () => ({
 import { RowMark } from '@/test/rowMark';
 import { hiddenUnread, useHiddenForks } from './hiddenForks';
 import { forkTree, type TreeRow } from './sidebarTree';
-import { conversationRow } from './useConversationList';
+import { conversationRow, type SidebarConversation } from './useConversationList';
 
 afterEach(cleanup);
 
@@ -46,6 +46,7 @@ function row(
   from: string | null,
   state: 'idle' | 'running' | 'queued' | 'failed',
   waits = false,
+  ended: Parameters<typeof jobRow>[0] = {},
 ) {
   return conversationRow({
     job: jobRow({
@@ -55,6 +56,7 @@ function row(
       state: state === 'idle' ? 'succeeded' : state,
       conversation_state: state,
       waiting_for_sign_in: waits,
+      ...ended,
     }),
     title: id,
     archived: false,
@@ -161,7 +163,27 @@ it('tells a hidden fork’s failure from a result, and leaves out the open fork 
   expect(hiddenUnread(tree, null, () => false)).toBeUndefined();
 });
 
+it('shows a hidden fork that ended for want of a sign-in as waiting, read or not, and a stopped one not at all', () => {
+  const folded = (fork: SidebarConversation) => forkTree([root, fork], { folded: ['root'] })[0];
+  const signIn = folded(
+    row('one', 'root', 'failed', false, {
+      detail: 'Sign in first. (subscription_sign_in_required)',
+    }),
+  );
+  expect(hiddenUnread(signIn, null, () => true)).toBeUndefined();
+  render(<FamilyMark tree={signIn} job={root.job} />);
+  expect(screen.getByRole('img')).toHaveAttribute('data-mark', 'needsYou');
+  expect(screen.getByRole('img')).toHaveAccessibleName(/^A fork is waiting for sign-in/);
+  const stopped = folded(row('two', 'root', 'idle', false, { state: 'cancelled' }));
+  expect(hiddenUnread(stopped, null, () => true)).toBeUndefined();
+});
+
 it('fades a mark in only where it takes another’s place', () => {
+  // Read receipts arrive after the list, so a mark may come late to a row that had none.
+  const late = render(<FamilyMark tree={undefined} job={root.job} />);
+  late.rerender(<FamilyMark tree={undefined} job={root.job} unread />);
+  expect(late.container.querySelector('.ui-icon-in')).toBeNull();
+  late.unmount();
   const { container, rerender } = render(<FamilyMark tree={undefined} job={root.job} unread />);
   expect(container.querySelector('.ui-icon-in')).toBeNull();
   const running = row('root', null, 'running');

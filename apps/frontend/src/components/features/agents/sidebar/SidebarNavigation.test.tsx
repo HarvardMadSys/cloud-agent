@@ -690,7 +690,7 @@ describe('sidebar navigation interactions', () => {
     expect(screen.getAllByTitle('owner/empty')).toHaveLength(1);
     expect(JSON.parse(localStorage.getItem(prefKey)!).addedProjects).toEqual(['owner/empty']);
   });
-  it('marks a running chat as running and clears completion unread dots when opened', async () => {
+  it('marks a running chat as running and clears the mark of a result when opened', async () => {
     const running = conversation('a');
     Object.assign(running.job, { state: 'running', conversation_state: 'running' });
     api.list.mockResolvedValue({ conversations: [running, base[1]], next_cursor: null });

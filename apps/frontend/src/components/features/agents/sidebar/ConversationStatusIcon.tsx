@@ -31,7 +31,7 @@ type StatusJob = Pick<ShownRun, 'state' | 'conversationState' | 'failureCause' |
  * The conversation's activity and, for one at rest, how its latest turn ended. `needs_review` is
  * done as well, and waiting for the owner's sign-in is not a failure.
  */
-function rowStatus(job: StatusJob): RowStatus {
+export function rowStatus(job: StatusJob): RowStatus {
   if (runWaitsForSignIn(job) || waitsForSignIn(job, true)) return 'signIn';
   if (job.conversationState !== 'idle') return job.conversationState;
   if (job.state === 'cancelled') return 'stopped';
@@ -103,8 +103,8 @@ export function ConversationStatusIcon({
   label: string;
 }) {
   // A mark that takes another's place arrives; those a list opens with are just there.
-  const seen = useRef(new Set<StatusMark | null>()).current;
-  seen.add(mark);
+  const seen = useRef(new Set<StatusMark>()).current;
+  if (mark) seen.add(mark);
   if (!mark) {
     return (
       <span id={id} className="sr-only">

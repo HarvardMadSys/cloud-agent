@@ -148,7 +148,7 @@ function ListedTasks({ tasks }: { tasks: ListedTask[] }) {
       {tasks.map((task) => (
         <span key={task.title} className={styles.task}>
           <span>{t(task.title)}</span>
-          {task.unread ? <StatusGlyph mark="unread" size="h-3 w-3" /> : null}
+          {task.unread ? <StatusGlyph mark="unread" /> : null}
         </span>
       ))}
     </>
@@ -192,7 +192,7 @@ function Sidebar({ frame, example }: WindowProps) {
       <Project name="web" />
       <span className={`${styles.task} ${styles.taskHere}`} data-in={frame.sent}>
         <span>{example.title}</span>
-        {running ? <StatusGlyph mark="running" size="h-3 w-3" /> : null}
+        {running ? <StatusGlyph mark="running" /> : null}
       </span>
       <ListedTasks tasks={WEB_TASKS} />
       <Project name="simulator" />
