@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from cloud_agent_host.workspace_history.guest_files import HistoryError, flush
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Collection, Iterable, Iterator
 
 #: From this size on, contents are a file of their own.
 LARGE = 256 * 1024
@@ -603,7 +603,10 @@ class Store:
         return int(row[0]) if row else 0
 
     def trim(self, *, most_points: int, most_bytes: int, keep: str | None = None) -> bool:
-        """Drop the oldest points beyond the limits; false if the newest is too large by itself.
+        """Drop points beyond the limits; false if the newest is too large by itself.
+
+        The oldest go first, except that a point too large to stay beside the newest goes before
+        them: they would all go for its sake, and then it as well.
 
         A quarter more points than the limit are let pass, so that not every capture has to look
         for contents nothing uses. The point ``keep`` stays and is not counted: it costs no other
@@ -613,17 +616,39 @@ class Store:
         dropped = len(points) - most_points if len(points) > most_points * 5 // 4 else 0
         if self.size() > most_bytes and self._size_of(points[-1:]) > most_bytes:
             return False
+        too_large: set[str] | None = None
         while True:
-            if dropped:
-                self.forget(point.id for point in points[:dropped] if point.id != keep)
+            if dropped or too_large:
+                gone = {point.id for point in points[:dropped]} | (too_large or set())
+                self.forget(gone - {keep})
                 self.collect()
             if self.size() <= most_bytes:
                 return True
             if keep is not None:
-                counted = [point for point in points[dropped:] if point.id != keep]
+                counted = [point for point in self.points() if point.id != keep]
                 if self._size_of(counted) <= most_bytes:
                     return True
+            if too_large is None:
+                too_large = self._too_large(points[dropped:-1], points[-1], most_bytes)
+                if too_large:
+                    continue
             dropped += 1
+
+    def _too_large(self, points: list[Point], newest: Point, most_bytes: int) -> set[str]:
+        """Those of ``points`` that would exceed ``most_bytes`` with only the ``newest`` beside."""
+        with _database_errors():
+            sizes = dict(self._database.execute("select hash, size from content").fetchall())
+        folders, contents = self._used_by([newest])
+        room = most_bytes - sum(sizes.get(content, 0) for content in contents)
+        return {
+            point.id
+            for point in points
+            if sum(
+                sizes.get(content, 0)
+                for content in self._used_by([point], beside=folders)[1] - contents
+            )
+            > room
+        }
 
     def _size_of(self, points: Iterable[Point]) -> int:
         _, contents = self._used_by(points)
@@ -631,14 +656,16 @@ class Store:
             rows = self._database.execute("select hash, size from content").fetchall()
         return sum(size for content, size in rows if content in contents)
 
-    def _used_by(self, points: Iterable[Point]) -> tuple[set[bytes], set[bytes]]:
-        """The folders and the contents that ``points`` need."""
+    def _used_by(
+        self, points: Iterable[Point], beside: Collection[bytes] = ()
+    ) -> tuple[set[bytes], set[bytes]]:
+        """The folders and the contents that ``points`` need, without the folders ``beside``."""
         folders: set[bytes] = set()
         contents: set[bytes] = set()
         waiting = [point.root for point in points]
         while waiting:
             digest = waiting.pop()
-            if digest in folders:
+            if digest in folders or digest in beside:
                 continue
             folders.add(digest)
             for entry in self.folder(digest).values():
@@ -647,6 +674,10 @@ class Store:
                 elif entry.kind == FILE:
                     contents.add(entry.value)
         return folders, contents
+
+    def contents_of(self, root: bytes) -> set[bytes]:
+        """The contents of the files in the tree ``root``."""
+        return self._used_by([Point("", root)])[1]
 
     def collect(self) -> None:
         """Delete contents and folders that no point uses, and give their room back."""

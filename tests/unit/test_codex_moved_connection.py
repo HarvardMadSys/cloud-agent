@@ -34,9 +34,14 @@ from cloud_agent_host.member_setup.member_preparation import (
     MemberStep,
 )
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.runtimes.codex import moved_connection
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_host.runtimes.codex.member import CodexMember
-from cloud_agent_host.runtimes.codex.moved_connection import CLEAN_HISTORY_SCRIPT, REFUSED_TEXT
+from cloud_agent_host.runtimes.codex.moved_connection import (
+    CLEAN_HISTORY_SCRIPT,
+    REFUSED_TEXT,
+    refused_argv,
+)
 from cloud_agent_host.runtimes.live import driver_for
 
 if TYPE_CHECKING:
@@ -244,6 +249,87 @@ def test_a_cleaning_that_fails_leaves_the_chat_and_is_tried_again(home: _Home):
     assert home.history.read_bytes() == before
 
     obstacle.rmdir()
+    home.prepare(_SECOND)
+    assert _SECRET not in home.history.read_text()
+
+
+def _stuck_file(home: _Home) -> Path:
+    """Another history file, larger than the thread's, whose cleaned copy cannot be written."""
+    stuck = home.history.with_name("rollout-0.jsonl")
+    stuck.write_bytes(home.history.read_bytes() * 2)
+    stuck.with_name(stuck.name + ".cleaning").mkdir()
+    return stuck
+
+
+def test_a_new_try_at_one_file_leaves_what_the_connection_wrote_since(home: _Home):
+    home.write(*_WORK, _COMPACTED)
+    stuck = _stuck_file(home)
+    home.prepare(_SECOND)
+    assert _SECRET not in home.history.read_text()
+    replaced = home.history.with_name(home.history.name + ".summary-replaced")
+    replaced.unlink()
+
+    # The second connection shortens the chat, and then its process ends.
+    before = home.write(*home.records(), *_WORK, _COMPACTED)
+    home.prepare(_SECOND)
+    assert home.history.read_bytes() == before and not replaced.exists()
+
+    # It did try the other file again.
+    stuck.with_name(stuck.name + ".cleaning").rmdir()
+    home.prepare(_SECOND)
+    assert _SECRET not in stuck.read_text()
+    assert home.history.read_bytes() == before and not replaced.exists()
+    assert not list(home.path.glob(".cloud-agent-uncleaned*"))
+
+
+def test_a_late_cleaning_keeps_the_newer_part_of_the_same_file(home: _Home):
+    home.write(*_WORK, _COMPACTED)
+    obstacle = home.history.with_name(home.history.name + ".cleaning")
+    obstacle.mkdir()
+    home.prepare(_SECOND)
+    home.write(*home.records(), *_WORK, _COMPACTED)
+    obstacle.rmdir()
+
+    home.prepare(_SECOND)
+
+    records = home.records()
+    assert records[-1] == _COMPACTED and records[-len(_WORK) - 1 : -1] == _WORK
+    assert _SECRET not in json.dumps(records[: -len(_WORK) - 1])
+    assert not home.history.with_name(home.history.name + ".summary-replaced").exists()
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_a_refusal_or_another_move_cleans_every_file_again(home: _Home, refused):
+    home.write(*_WORK)
+    _stuck_file(home)
+    home.prepare(_SECOND)
+    home.write(*home.records(), *_WORK)
+    if refused:
+        subprocess.run(refused_argv(str(home.path)), check=True)
+    home.prepare(_SECOND if refused else _FIRST)
+    assert _SECRET not in home.history.read_text()
+
+
+def test_a_cleaning_that_takes_too_long_goes_on_with_what_is_left(home: _Home, monkeypatch):
+    monkeypatch.setattr(moved_connection, "_CLEANING_TIMEOUT_S", 1)
+    home.write(*_WORK)
+    obstacle = _stuck_file(home).with_name("rollout-0.jsonl.cleaning")
+    obstacle.rmdir()
+    os.mkfifo(obstacle)  # Opening it waits for a reader.
+    home.prepare(_SECOND)
+    assert _SECRET not in home.history.read_text()
+    before = home.write(*home.records(), *_WORK)
+    home.prepare(_SECOND)
+    assert home.history.read_bytes() == before
+
+
+def test_a_home_that_cannot_name_the_files_left_is_cleaned_whole_again(home: _Home):
+    home.write(*_WORK)
+    blocked = home.path / ".cloud-agent-uncleaned-history.new"
+    blocked.mkdir()
+    home.prepare(_SECOND)
+    assert (home.path / ".cloud-agent-model-connection").read_text() == _FIRST
+    blocked.rmdir()
     home.prepare(_SECOND)
     assert _SECRET not in home.history.read_text()
 
@@ -584,7 +670,7 @@ def test_a_file_that_cannot_be_cleaned_does_not_keep_the_others(chats, capsys):
     assert _SECRET not in history.read_text() and _SECRET in stuck.read_text()
     said = capsys.readouterr().err
     assert "codex history not cleaned" in said and "rollout-0.jsonl: IsADirectoryError" in said
-    # The home still names the other connection, so the next process tries again.
+    # The home names the file, so the next process tries it again.
     obstacle.rmdir()
     chats.supervisor.state.member("athr_source")[1].transport.close()
     assert chats.open(then) == "resume"

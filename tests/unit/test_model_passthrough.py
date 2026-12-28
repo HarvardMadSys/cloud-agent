@@ -473,6 +473,20 @@ def test_a_kept_connection_serves_the_request_after_any_whole_answer(
     assert len(provider.requests) == 3 and provider.connections == 1
 
 
+def test_the_answer_after_interim_ones_is_the_one_relayed(meter, provider):
+    def interim_first(handler: BaseHTTPRequestHandler) -> None:
+        handler.wfile.write(b"HTTP/1.1 102 Processing\r\n\r\n")
+        handler.wfile.write(b"HTTP/1.1 103 Early Hints\r\nlink: </a>\r\n\r\n")
+        provider.stream(handler)
+
+    provider.respond = interim_first
+    connection = http.client.HTTPConnection("127.0.0.1", meter, timeout=10)
+    for _ in range(2):
+        response, body = _post(connection, "/provider.example/v1/messages", _body())
+        assert (response.status, response.getheader("link"), body) == (200, None, _SSE)
+    assert len(provider.requests) == 2 and provider.connections == 1
+
+
 def test_a_redirect_on_the_origins_path_leads_back_through_the_meter(meter, provider):
     def moved(handler: BaseHTTPRequestHandler) -> None:
         if handler.path != "/v1/messages":

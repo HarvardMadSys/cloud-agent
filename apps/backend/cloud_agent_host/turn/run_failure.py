@@ -37,6 +37,10 @@ AGENT_NOT_STARTED = "agent could not be started for this message"
 SANDBOX_PROCESSES_FULL = "sandbox has no process left for this message"
 SANDBOX_DISK_FULL = "sandbox has no disk space left for this message"
 SANDBOX_FAILED = "sandbox failed: the response could not be finished"
+SERVER_AWAY = (
+    "The server could not run this message: its sandbox service gave no answer for 15 minutes. "
+    "Send the message again."
+)
 UNEXPECTED = "shared live chat failed unexpectedly"
 
 #: Errors raised in this process whose whole message is written for the owner.

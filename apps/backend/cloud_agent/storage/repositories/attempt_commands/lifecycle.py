@@ -89,6 +89,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         detail: str | None = None,
         base_sha: str | None = None,
         goal_envelope: GoalReportEnvelope | None = None,
+        terminals_left: bool = False,
     ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
             # Attempt, conversation, jobs: the terminal sweep below can pause this
@@ -174,8 +175,9 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 if finished is not None:
                     await release_host_slot(conn, finished["host_id"])
                 await conn.execute(
-                    "UPDATE agent_jobs SET terminal_resume_pending = FALSE WHERE id = $1",
+                    "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
                     job_id,
+                    terminals_left,
                 )
                 if not context_lost:
                     await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)

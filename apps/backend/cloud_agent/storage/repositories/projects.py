@@ -238,9 +238,11 @@ class PostgresProjectRepository(ProjectRepository):
         trimmed = trimmed_project_name(name)
         try:
             async with self._pool.acquire() as conn, conn.transaction():
+                # Not ``FOR UPDATE``: a Fork that holds a sandbox's marker reads this row for the
+                # foreign key of its conversation, while a rename waits for the marker.
                 existing = await conn.fetchrow(
                     "SELECT revision, deleted_at, name FROM agent_projects "
-                    "WHERE id = $1 AND user_id = $2 FOR UPDATE",
+                    "WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE",
                     project_id,
                     user_id,
                 )
