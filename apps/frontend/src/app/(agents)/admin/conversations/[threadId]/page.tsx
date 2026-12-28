@@ -25,10 +25,11 @@ import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { session } from '../../reads/activity';
-import { DETAIL_COLUMN, DETAIL_LINK, EMPTY_VALUE, FINE_PRINT, DetailLines } from '../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
 import { AdminRequired, Time, TimeWithUtc } from '../../shared';
+import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -174,7 +175,7 @@ function SessionFacts({ conversation }: { conversation: AdminConversationDetail[
         <AccountName id={conversation.user_id} />
       </Fact>
       <Fact label="Repository">
-        {conversation.repo ?? <span className={EMPTY_VALUE}>None (Scratch)</span>}
+        <WorkplaceFact of={conversation} />
       </Fact>
       <Fact label="Created">
         <TimeWithUtc value={conversation.created_at} />

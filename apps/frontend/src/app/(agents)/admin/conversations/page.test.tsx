@@ -79,6 +79,8 @@ function conversation(overrides: Partial<AdminConversationMatch> = {}): AdminCon
     title: 'Fix login',
     user_id: 'owner',
     repo: 'org/repo',
+    project_name: null,
+    project_repositories: [],
     created_at: since,
     last_activity_at: until,
     archived_at: null,
@@ -108,6 +110,8 @@ function detail(): AdminConversationDetail {
       turn_no: number,
       user_id: 'owner',
       repo: 'org/repo',
+      project_name: null,
+      project_repositories: [],
       runtime: 'claude-code',
       model: number === 3 ? 'model-b' : 'model-a',
       reasoning_effort: null,
@@ -264,6 +268,24 @@ describe('session navigation', () => {
     render(<Detail />);
     await screen.findByRole('heading', { name: 'Fix login' });
     expect(screen.getByText('None (Scratch)')).toBeInTheDocument();
+  });
+
+  it("names a project's session after the project, with its repositories", async () => {
+    const project = conversation({
+      repo: null,
+      project_name: 'Checkout',
+      project_repositories: ['org/api', 'org/web'],
+    });
+    vi.mocked(getAdminConversations).mockResolvedValue(page([project]));
+    render(<List />);
+    expect(await screen.findByText('Checkout')).toHaveAttribute(
+      'title',
+      'Project Checkout: org/api, org/web',
+    );
+    cleanup();
+    vi.mocked(getAdminConversation).mockResolvedValue({ ...detail(), conversation: project });
+    render(<Detail />);
+    expect(await screen.findByText('Project Checkout: org/api, org/web')).toBeInTheDocument();
   });
 
   it('heads a session with its title and its ID once, which a button copies', async () => {

@@ -27,6 +27,7 @@ from cloud_agent.ports.admin_queries import (
     UsageQueryTooLarge,
     UsageQueryUnavailable,
 )
+from cloud_agent.storage._sql.admin_workplace import works_in_sql
 from cloud_agent.storage._sql.attempt_rollups import (
     STALE_STATE_SQL,
     RefreshedRollups,
@@ -53,11 +54,11 @@ _JOB_COLUMNS = """
     j.id, j.user_id, j.thread_id, j.model, j.runtime, t.repo, j.state, j.created_at
 """
 
-_FILTERS_SQL = """
+_FILTERS_SQL = f"""
       AND ($3::text IS NULL OR j.user_id = $3)
       AND ($4::text IS NULL OR j.model = $4)
       AND ($5::text IS NULL OR j.runtime = $5)
-      AND ($6::text IS NULL OR t.repo = $6)
+      AND {works_in_sql("$6")}
 """
 
 #: The runs created in ``[$1, $2)`` and matching filters ``$3`` to ``$6``, without a Fork's

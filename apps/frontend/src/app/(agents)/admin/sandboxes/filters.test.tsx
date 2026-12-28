@@ -62,6 +62,8 @@ function sandbox(id: string, overrides: Partial<AdminSandbox> = {}): AdminSandbo
     origin_thread_id: `thread/${id}`,
     title: `Session ${id}`,
     repo: `org/${id}`,
+    project_name: null,
+    project_repositories: [],
     user_id: `owner-${id}`,
     host: 'host-one',
     container_id: `${id}-container-id`,

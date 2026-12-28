@@ -259,6 +259,10 @@ export interface ApiSchemas {
     latest_runtime: string;
     latest_turn_no: number;
     latest_turn_state: string;
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     repo: string | null;
     state: string;
     thread_id: string;
@@ -291,6 +295,10 @@ export interface ApiSchemas {
     latest_runtime: string;
     latest_turn_no: number;
     latest_turn_state: string;
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     repo: string | null;
     state: string;
     thread_id: string;
@@ -309,6 +317,10 @@ export interface ApiSchemas {
     model: string;
     /** Distinct physical host labels, falling back to runner IDs when unreported. */
     physical_hosts?: string[];
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     reasoning_effort?: string | null;
     repo: string | null;
     /** Compact resources of this run; null when no attempt has them. */
@@ -347,6 +359,10 @@ export interface ApiSchemas {
     model: string;
     /** Distinct physical host labels, falling back to runner IDs when unreported. */
     physical_hosts?: string[];
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     reasoning_effort?: string | null;
     repo: string | null;
     /** Compact resources of this run; null when no attempt has them. */
@@ -420,6 +436,10 @@ export interface ApiSchemas {
     memory_limit: string;
     origin_thread_id: string;
     physical_host?: string | null;
+    /** The project the chat works in; null outside of one. */
+    project_name?: string | null;
+    /** The project's repositories, as the chat has them. */
+    project_repositories?: string[];
     repo: string | null;
     resident_slot_capacity?: number;
     resource_usage?: ApiSchemas['AdminSandboxResourceUsage'] | null;

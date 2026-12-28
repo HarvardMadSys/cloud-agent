@@ -110,6 +110,8 @@ export function selectSandboxes(
       sandbox.origin_thread_id,
       sandbox.title,
       sandbox.repo,
+      sandbox.project_name,
+      ...sandbox.project_repositories,
       sandbox.user_id,
       ...(names.owner?.(sandbox.user_id) ?? []),
       sandbox.host,
