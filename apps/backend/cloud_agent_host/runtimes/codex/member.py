@@ -12,6 +12,7 @@ from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
     member_state_dir,
 )
+from cloud_agent_host.runtimes.codex.moved_connection import connection_steps
 from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
@@ -36,6 +37,9 @@ class CodexMember(MemberLaunch):
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
     ) -> tuple[str, ...]:
+        name_connection, arguments = connection_steps(
+            launch.inference_source, resumes=bool(launch.native_session_id)
+        )
         script = (
             'set -eu; source="$1"; target="$2"; trusted="$3"; '
             'marker="$target/.freeinference-member-state-v1"; '
@@ -45,10 +49,10 @@ class CodexMember(MemberLaunch):
             '    cp -- "$source/config.toml" "$target/config.toml"; '
             "  fi; "
             '  mkdir -p -- "$target/tmp" "$target/.tmp"; : > "$marker"; '
-            "fi"
+            "fi; shift 3; " + name_connection
         )
         trusted = str(manager.backend.uid)
-        return ("/bin/sh", "-c", script, "sh", CHAT_STATE_DIR, state_dir, trusted)
+        return ("/bin/sh", "-c", script, "sh", CHAT_STATE_DIR, state_dir, trusted, *arguments)
 
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:

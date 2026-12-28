@@ -74,6 +74,7 @@ const SESSION_PHASES: ReadonlySet<string> = new Set([
   'compaction_summary',
   'compaction_aborted',
   'compact_boundary',
+  'summary_replaced',
   'background_task_ended',
   'result',
 ]);

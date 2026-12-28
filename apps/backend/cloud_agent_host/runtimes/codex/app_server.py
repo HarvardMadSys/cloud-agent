@@ -141,9 +141,10 @@ _TOTAL_COUNTS = {**_CALL_COUNTS, "totalTokens": "total_tokens"}
 #: Prints the latest total in a Codex history file, where Codex reads it for a resumed thread.
 #: Also the model, if the last thing that happened was that Codex shortened the thread, or found
 #: it too long for that: a turn with no message of the owner's. A quoted word inside a message is
-#: escaped there, so the searches pass over it.
+#: escaped there, so the searches pass over it. A file beside the history says that the thread's
+#: summary was replaced (:mod:`.moved_connection`). It is removed, so that it says so once.
 HISTORY_SCRIPT = r"""
-import json, mmap, sys
+import json, mmap, os, sys
 
 total = shortened_on = None
 with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text:
@@ -170,7 +171,13 @@ with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.AC
                 shortened_on = payload_at(model)["model"]
             except (KeyError, RecursionError, TypeError, ValueError):
                 pass
-print(json.dumps({"total": total, "shortened_on": shortened_on}))
+found = {"total": total, "shortened_on": shortened_on}
+try:
+    os.unlink(sys.argv[1] + ".summary-replaced")
+    found["summary_replaced"] = True
+except OSError:
+    pass
+print(json.dumps(found))
 """
 
 

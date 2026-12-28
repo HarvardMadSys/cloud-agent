@@ -56,6 +56,11 @@ from cloud_agent_host.runtimes.codex.app_server import (
     message_turns,
     read_history,
 )
+from cloud_agent_host.runtimes.codex.moved_connection import (
+    REFUSED_TEXT,
+    is_unreadable_history,
+    refused_argv,
+)
 from cloud_agent_host.runtimes.codex.open_reasoning import OpenReasoning
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, require, unreadable
 from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED, shortened_payload
@@ -140,7 +145,8 @@ def _turn_error_event(
 ) -> HarnessEvent | None:
     """The error that fails the turn; a retried one, or a subagent's, stays raw.
 
-    For a thread that is full, and while the host has it shortened, the turn's end says why.
+    For a thread that is full or that the provider cannot read, and while the host has it
+    shortened, the turn's end says why.
     ``by_itself`` says that Codex was shortening it of its own accord.
     """
     if note.params.get("willRetry") is True or note.owner:
@@ -148,7 +154,7 @@ def _turn_error_event(
     error = _mapping(note.params.get("error"))
     if not error.get("message"):
         return None
-    if shortening or is_full_context(error):
+    if shortening or is_full_context(error) or is_unreadable_history(error):
         return HarnessEvent(LINE, raw_line=note.line)
     text = (OWN_SHORTENING_FAILED_TEXT if by_itself else "") + codex_error_text(error)
     return HarnessEvent(
@@ -381,8 +387,19 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._just_shortened = False
         #: Whether Codex is shortening the thread in the middle of a message's turn.
         self._shortens_by_itself = False
-        #: What the owner reads at the end of a turn that found the thread full.
+        #: What the owner reads at the end of a turn that found the thread full or unreadable.
         self._full_context: HarnessEvent | None = None
+        #: The request that has the home name no connection, once a turn's history was refused,
+        #: and that refusal.
+        self._disowning: tuple[str, dict[str, Any]] | None = None
+        #: Whether the summary of the resumed thread was replaced, until the owner is told.
+        self._summary_replaced = False
+
+    def take_opening_events(self) -> list[HarnessEvent]:
+        """Also say, once, that the agent goes on without the summary of its earlier work."""
+        replaced, self._summary_replaced = self._summary_replaced, False
+        told = [HarnessEvent(LIFECYCLE, {"phase": "summary_replaced"})] if replaced else []
+        return [*super().take_opening_events(), *told]
 
     def turn_lines(self, turn: JsonResidentTurn[CodexRuntime]) -> Iterator[str]:
         """Yield the turn's lines, and the end of each reasoning item a translated answer left open."""
@@ -501,6 +518,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             if status.get("error") or not serving:
                 raise DriverError("Codex could not initialize the session MCP relay")
 
+    @property
+    def _home(self) -> str:
+        """The member's Codex home, as the sandbox names it."""
+        return str(self._context.session_state_dir or self._context.state_dir)
+
     def _read_history(self, thread_id: str, history: str) -> None:
         """Have Codex print what its own answer leaves out of a resumed thread.
 
@@ -516,6 +538,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         done = _mapping(self._call("history", "command/exec", params).get("result"))
         found = read_history(done.get("stdout"))
         self._usage.resumed(thread_id, found.get("total"))
+        self._summary_replaced = found.get("summary_replaced") is True
         # Another model may shorten it further.
         self._just_shortened = found.get("shortened_on") == self._model
 
@@ -558,6 +581,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         shortening = self._shortening if self._shortens(turn) else None
         if shortening is not None and self._shortening_failed(value, shortening):
             return True, True, True
+        if self._disowning is not None and value.get("id") == self._disowning[0]:
+            self._end_disowning(value)
+            return True, True, True
         require(value, "method", str)
         self._note_answered(value)
         if value.get("method") == "item/tool/requestUserInput":
@@ -579,7 +605,41 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         full = status == "failed" and is_full_context(completed.get("error"))
         if full and self._makes_room(completed["error"], turn):
             return False, False, False
+        if status == "failed" and self._disowns_history(_mapping(completed.get("error")), turn):
+            return False, False, False
         return True, status not in {"completed", "interrupted"}, True
+
+    def _disowns_history(self, error: dict[str, Any], turn: JsonResidentTurn[CodexRuntime]) -> bool:
+        """Whether the home now says that this connection cannot read the thread's history.
+
+        Codex keeps the history in memory, so the process ends with the turn. The launch for the
+        next message cleans the files.
+        """
+        if not is_unreadable_history(error):
+            return False
+        request_id = self._request_id("disown")
+        params = {
+            "command": refused_argv(self._home),
+            "timeoutMs": LAST_TOTAL_TIMEOUT_MS,
+            "sandboxPolicy": {"type": "dangerFullAccess"},
+        }
+        try:
+            self._write_json(
+                {"id": request_id, "method": "command/exec", "params": params}, activation=turn
+            )
+        except DriverError:  # The process is gone, or the turn was stopped.
+            self._report_full(codex_error_text(error), error)
+            return False
+        self._disowning = (request_id, error)
+        self.retire_after_turn = True
+        return True
+
+    def _end_disowning(self, answer: dict[str, Any]) -> None:
+        """Say at the turn's end what the next message will do."""
+        assert self._disowning is not None
+        error, self._disowning = self._disowning[1], None
+        done = _mapping(answer.get("result")).get("exitCode") == 0
+        self._report_full(REFUSED_TEXT if done else codex_error_text(error), error)
 
     def _shortens(self, turn: JsonResidentTurn[CodexRuntime]) -> bool:
         return self._shortening is not None and self._shortening.turn is turn
