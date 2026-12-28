@@ -9,6 +9,7 @@ import { adminSandboxHref } from '../adminLinks';
 import { ServerName } from '../serverName';
 import { EMPTY_VALUE, DETAIL_LINK as LINK, ID_LINK } from '../console';
 import { TimeWithUtc } from '../shared';
+import { WorkplaceFact } from '../workplace';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -39,7 +40,7 @@ export function TurnFacts({
   const { run } = detail;
   const facts: [string, ReactNode][] = [
     ['User', <AccountName key="user" id={run.user_id} />],
-    ['Repository', run.repo ?? none('None (Scratch)')],
+    ['Repository', <WorkplaceFact key="repository" of={run} />],
     ['Agent', run.runtime],
     ['Model', run.model],
     ['Effort', run.reasoning_effort || 'Auto'],

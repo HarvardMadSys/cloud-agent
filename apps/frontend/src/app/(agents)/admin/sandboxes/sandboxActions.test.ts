@@ -89,6 +89,8 @@ function sandboxDetail(overrides: Partial<AdminSandbox>, detail: Case['detail'])
       origin_thread_id: 'thread-one',
       title: 'Fix login',
       repo: 'org/repo',
+      project_name: null,
+      project_repositories: [],
       user_id: 'owner-one',
       host: 'host-one',
       host_status: 'online',
