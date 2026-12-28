@@ -55,17 +55,23 @@ _DOCKER_S = 60.0
 
 # Moves each checked out repository from the original chat's branch to the new one's, and changes no
 # file. Run as the new chat's own user, since the repository's configuration is the agents'. One that
-# Git cannot move is left as it is, and the others are moved all the same. A stopped rebase names the
-# branch it goes back to. Nothing runs in the new sandbox yet, so a lock on HEAD is a leftover.
+# Git cannot move is left as it is, and the others are moved all the same. A stopped rebase and a
+# bisect name the branch they go back to, in a file that only the original's agent may be able to
+# write, so it is replaced. Nothing runs in the new sandbox yet, so a lock is a leftover.
 _BRANCH = """
 kept=0
 from=refs/heads/$1
 to=refs/heads/$2
+umask 002
+goes_back() {
+  [ -f "$1" ] && [ "$(cat "$1")" = "$2" ] || return 0
+  git update-ref "$to" "$from" && printf '%s\\n' "$3" > "$1.new" && mv -f "$1.new" "$1"
+}
 for directory in /workspace /workspace/*; do
   [ -e "$directory/.git" ] || continue
   (
     cd "$directory" && state=$(git rev-parse --absolute-git-dir) || exit 1
-    rm -f "$state/HEAD.lock"
+    rm -f "$state/HEAD.lock" "$state/index.lock"
     branch=$(git symbolic-ref -q HEAD) || [ $? -eq 1 ] || exit 1
     if [ "$branch" = "$from" ]; then
       if git rev-parse -q --verify HEAD >/dev/null; then
@@ -73,10 +79,9 @@ for directory in /workspace /workspace/*; do
       fi
       git symbolic-ref HEAD "$to" || exit 1
     fi
-    for returns in "$state/rebase-merge/head-name" "$state/rebase-apply/head-name"; do
-      [ -f "$returns" ] && [ "$(cat "$returns")" = "$from" ] || continue
-      git update-ref "$to" "$from" && printf '%s\\n' "$to" > "$returns" || exit 1
-    done
+    goes_back "$state/rebase-merge/head-name" "$from" "$to" &&
+      goes_back "$state/rebase-apply/head-name" "$from" "$to" &&
+      goes_back "$state/BISECT_START" "$1" "$2"
   ) || kept=1
 done
 exit $kept
