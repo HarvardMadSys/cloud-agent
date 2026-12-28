@@ -27,6 +27,7 @@ from cloud_agent.ports.admin_queries import (
     UsageQueryTooLarge,
     UsageQueryUnavailable,
 )
+from cloud_agent.storage._sql.admin_workplace import works_in_sql
 from cloud_agent.storage._sql.attempt_rollups import (
     STALE_STATE_SQL,
     RefreshedRollups,
@@ -53,11 +54,11 @@ _JOB_COLUMNS = """
     j.id, j.user_id, j.thread_id, j.model, j.runtime, t.repo, j.state, j.created_at
 """
 
-_FILTERS_SQL = """
+_FILTERS_SQL = f"""
       AND ($3::text IS NULL OR j.user_id = $3)
       AND ($4::text IS NULL OR j.model = $4)
       AND ($5::text IS NULL OR j.runtime = $5)
-      AND ($6::text IS NULL OR t.repo = $6)
+      AND {works_in_sql("$6")}
 """
 
 #: The runs created in ``[$1, $2)`` and matching filters ``$3`` to ``$6``, without a Fork's
@@ -185,7 +186,8 @@ _RUN_SUMS_SQL = f"""
            COUNT(*) FILTER (WHERE reports > 0 AND reports < attempts AND ended) AS partial,
            SUM(reports) AS reports,
            {", ".join(f"SUM({m}) AS {m}, SUM({m}_known) AS {m}_known" for m in _METRICS_SQL)},
-           ARRAY_AGG(id) FILTER (WHERE stale) AS stale_ids
+           CASE WHEN GROUPING(user_id, model, day) = 7
+                THEN ARRAY_AGG(id) FILTER (WHERE stale) END AS stale_ids
     FROM runs
     GROUP BY GROUPING SETS ((stale), (stale, user_id), (stale, model), (stale, day))
 """
@@ -222,6 +224,10 @@ _PROVIDED_COST_SQL = """
 
 #: Rollups stored in one statement: encoding them holds the event loop for some milliseconds.
 _STORED_AT_ONCE = 500
+_STORE_WAIT_S = 5.0
+#: Runs whose usage is reduced and stored before the next ones, and before the deadline is
+#: checked again. What a read reduced since then is lost when it ends early.
+_REDUCED_AT_ONCE = 500
 #: The smallest batch a batched read shrinks to before refusing.
 MIN_BATCH_RUNS = 100
 
@@ -364,38 +370,38 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         max_runs: int,
         max_attempts: int,
         deadline: float,
-    ) -> AsyncIterator[RunSumsPart]:
-        refreshed = RefreshedRollups()
+    ) -> AsyncGenerator[RunSumsPart]:
         try:
             async with read_view(self._pool) as conn:
                 sums, stale_ids = await self._current_sums(
                     conn, (since, until, user_id, model, runtime, repo), deadline=deadline
                 )
                 yield sums, [], []
-                if stale_ids:
+                size = min(max_runs, _REDUCED_AT_ONCE)
+                for start in range(0, len(stale_ids), size):
+                    refreshed = RefreshedRollups()
                     async with aclosing(
                         self._batches(
                             conn,
                             refreshed,
                             since=since,
                             until=until,
-                            job_ids=stale_ids,
-                            max_runs=max_runs,
+                            job_ids=stale_ids[start : start + size],
+                            max_runs=size,
                             max_attempts=max_attempts,
                             deadline=deadline,
                         )
                     ) as batches:
                         async for cohort, rows in batches:
+                            # Before the batch is handed over: its reader may stop there, and the
+                            # next read then has less to reduce.
+                            await self._keep_rollups(refreshed.targets, refreshed.rollups)
+                            refreshed.targets, refreshed.rollups = [], []
                             yield [], cohort, rows
+        except (UsageQueryTooLarge, UsageQueryUnavailable):
+            raise
         except Exception as error:
-            # Kept, so that the next read has less to reduce and can end in time.
-            if refreshed.targets:
-                await self._keep_rollups(refreshed.targets, refreshed.rollups)
-            if isinstance(error, UsageQueryTooLarge | UsageQueryUnavailable):
-                raise
             raise UsageQueryUnavailable from error
-        if refreshed.targets:
-            await self._keep_rollups(refreshed.targets, refreshed.rollups)
 
     async def _current_sums(
         self, conn: asyncpg.Connection, selection: tuple[Any, ...], *, deadline: float
@@ -420,12 +426,7 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         await conn.execute("SELECT set_config('statement_timeout', $1, TRUE)", timeout)
         return (
             [_sums_row(row) for row in rows if not row["stale"]],
-            [
-                job_id
-                for row in rows
-                if row["stale"] and row["level"] == "all"
-                for job_id in row["stale_ids"]
-            ],
+            [job_id for row in rows for job_id in row["stale_ids"] or ()],
         )
 
     @override
@@ -463,9 +464,12 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         self, stale: list[dict[str, Any]], rollups: list[AttemptStatsRollup]
     ) -> None:
         """Store the rollups this read reduced; a failure only costs the next read."""
+        if not stale:
+            return
         reduced = {rollup.attempt_id: rollup for rollup in rollups}
         try:
-            async with self._pool.acquire() as conn:
+            # The read may hold a connection of its own, so it does not wait long for a second.
+            async with self._pool.acquire(timeout=_STORE_WAIT_S) as conn:
                 for start in range(0, len(stale), _STORED_AT_ONCE):
                     targets = stale[start : start + _STORED_AT_ONCE]
                     await store_attempt_rollups(

@@ -89,8 +89,14 @@ class AdminSandbox(BaseModel):
     generation: int = Field(1, ge=1)
     origin_thread_id: str
     title: str | None = None
-    #: Null for a temporary workspace.
+    #: Null for a temporary workspace and for a chat of a project.
     repo: str | None
+    project_name: str | None = Field(
+        default=None, description="The project the chat works in; null outside of one."
+    )
+    project_repositories: list[str] = Field(
+        default_factory=list, description="The project's repositories, as the chat has them."
+    )
     user_id: str
     host: str
     container_id: str | None = None

@@ -48,7 +48,8 @@ class WorkspaceTerminal extends SimpleTerminalProcess {
 
   async start() {
     try {
-      const { terminal, stream } = await openAgentTerminal(this.jobId, this.initial);
+      const asked = this.initial;
+      const { terminal, stream } = await openAgentTerminal(this.jobId, asked);
       this.terminalId = terminal.id;
       if (this.connection.signal.aborted) {
         // It was closed while it opened.
@@ -57,6 +58,9 @@ class WorkspaceTerminal extends SimpleTerminalProcess {
         return undefined;
       }
       void this.follow(terminal.id, stream);
+      // What was typed and how the panel changed while it opened.
+      if (this.initial !== asked) this.resize(this.initial.cols, this.initial.rows);
+      void this.send();
       return undefined;
     } catch (cause) {
       // Its shell was started all the same.

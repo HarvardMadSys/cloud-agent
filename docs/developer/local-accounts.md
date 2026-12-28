@@ -741,6 +741,21 @@ runs and hosts, while a host still has to clean up one of the account's
 environment runs, or one of its environment actions is still running; an
 offline host does so when it reconnects.
 
+A sandbox that moved to another server may have left its container on each server
+it was on. Once nothing else is in the way, erasure has those servers delete it. One
+that does not confirm it refuses the erasure with `host_cleanup_pending`, which names
+it: erase again once it is online, or remove it from the pool if it will not return.
+
+A server removed from the pool is never asked again, so erasure does not wait for
+it. The files it still holds cannot be deleted from here. The panel, before and
+after the erasure, and the erasure's audit row (`left_on_removed_hosts`) name each
+such server, with the containers of the sandboxes that were on it and of the
+environment runs it never reported clean. Delete those containers on the server, or
+wipe its disk, to finish the erasure. Wipe a removed server before enrolling it
+again: the control plane no longer knows the containers of an erased account and
+does not delete them. A server whose machine the provider confirmed gone is not
+named while its record is kept.
+
 Teams are settled first. A team the account owns alone is deleted. A team
 other members still use refuses erasure (`team_transfer_required`) until an
 administrator hands it to a member from the account's review panel, choosing
@@ -778,7 +793,7 @@ opens this table:
 | Can sign in | Yes, to see the decision and apply again | No; shown the suspension message | No; signed out and taken off every browser | No, never again |
 | Agent access | Withdrawn, administrator too | Withdrawn, administrator too | Withdrawn, administrator too | None; the account is gone |
 | Running work | Stopped | Stopped | Stopped | Must have stopped first |
-| Data kept | Yes | Yes | Yes | No; only the audit log, sandbox archives and environment snapshots stay |
+| Data kept | Yes | Yes | Yes | No; only the audit log, sandbox archives, environment snapshots and files on removed servers stay |
 | Undone by | Approve access again | Restore account, then approve access | Reopen account, then approve access | Nothing: it cannot be undone |
 
 The confirmation of **Withdraw access**, **Suspend account** and **Close
@@ -796,8 +811,8 @@ stopped, a termination pass not yet finished, sandboxes not deleted,
 environment runs waiting for their host to clean up, environment actions still
 running, and teams other members use. It also lists what erasure settles: the
 teams the account owns alone, which are deleted, the team environments it made,
-which stay with their teams, and the sandbox archives and environment
-snapshots that stay in the bucket.
+which stay with their teams, the sandbox archives and environment
+snapshots that stay in the bucket, and the files that stay on removed servers.
 The counts are read again after a team is handed over or an erasure is refused,
 and every 5 seconds while the account's work is still being stopped (turns,
 the termination pass, running sandboxes, host cleanup or environment actions),

@@ -436,6 +436,7 @@ describe('lifecycle', () => {
     'workspace_preparing',
     'workspace_ready',
     'compact_boundary',
+    'summary_replaced',
     'result',
     'cancelled_by_owner',
   ])('keeps the known phase %j with its time', (phase) => {

@@ -88,8 +88,9 @@ def observed(*, state="ready", expires=NOW + timedelta(hours=4)):
         observed_at=NOW,
         expires_at=expires,
         lease_known=True,
-        nodes=(NODE,),
-        scope_complete=True,
+        # CloudLab lists every node only while the experiment is ready.
+        nodes=(NODE,) if state == "ready" else (),
+        scope_complete=state in {"ready", "terminated"},
     )
 
 
