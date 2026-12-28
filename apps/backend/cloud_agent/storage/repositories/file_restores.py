@@ -37,9 +37,10 @@ SELECT g.id, g.generation, 'incident.{FILES_RESTORED_KIND}', 'system',
        jsonb_build_object(
            'incident_id', '{FILES_RESTORED_KIND}:' || $2::text,
            'scope', 'sandbox',
-           'observed_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS+00:00')
+           'observed_at', to_char(r.requested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS+00:00')
        ) || $3::jsonb
-FROM agent_sandboxes g WHERE g.id = $1
+FROM agent_file_restores r JOIN agent_sandboxes g ON g.id = r.sandbox_id
+WHERE r.id = $1
 ON CONFLICT (sandbox_id, (details->>'incident_id'))
     WHERE starts_with(event_type, 'incident.') DO NOTHING
 """
@@ -62,9 +63,9 @@ FROM agent_file_restores r WHERE r.id = $1
 """
 
 
-async def _tell(conn: Any, sandbox_id: str, note_id: str, details: Mapping[str, Any]) -> None:
-    """Once per ``note_id``."""
-    await conn.execute(_TELL_SQL, sandbox_id, note_id, json.dumps(details))
+async def _tell(conn: Any, restore_id: str, note_id: str, details: Mapping[str, Any]) -> None:
+    """Once per ``note_id``, as of when the restore was asked for."""
+    await conn.execute(_TELL_SQL, restore_id, note_id, json.dumps(details))
 
 
 def _row(record: Any) -> FileRestoreRow:
@@ -124,7 +125,7 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
             if asks == 1:
                 await _tell(
                     conn,
-                    sandbox_id,
+                    restore_id,
                     f"{restore_id}:{uuid.uuid4().hex}",
                     {"outcome": "unknown", "restore_id": restore_id},
                 )
@@ -148,23 +149,40 @@ class PostgresFileRestoreRepository(FileRestoreRepository):
 
     @override
     async def finish(
-        self, *, restore_id: str, before_point: str | None, result: Mapping[str, Any], told: bool
+        self,
+        *,
+        restore_id: str,
+        thread_id: str,
+        before_point: str | None,
+        result: Mapping[str, Any],
+        told: bool,
     ) -> FileRestoreRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            sandbox_id = await conn.fetchval(
+            finished = await conn.fetchval(
                 """
-                UPDATE agent_file_restores
-                SET before_point = $2, result = $3::jsonb, finished_at = clock_timestamp()
-                WHERE id = $1 AND finished_at IS NULL
-                RETURNING sandbox_id
+                UPDATE agent_file_restores r
+                SET before_point = $3, result = $4::jsonb, finished_at = clock_timestamp()
+                FROM agent_thread_sandbox_memberships m
+                WHERE r.id = $1 AND r.finished_at IS NULL
+                  AND m.thread_id = $2 AND m.sandbox_id = r.sandbox_id
+                RETURNING r.id
                 """,
                 restore_id,
+                thread_id,
                 before_point,
                 json.dumps(result),
             )
-            if sandbox_id is not None and told:
-                await _tell(conn, sandbox_id, restore_id, _changed(result))
-            row = await conn.fetchrow(f"{_READ_SQL} WHERE r.id = $1", restore_id)
+            if finished is not None and told:
+                await _tell(conn, restore_id, restore_id, _changed(result))
+            row = await conn.fetchrow(
+                f"""
+                {_READ_SQL}
+                JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = r.sandbox_id
+                WHERE r.id = $1 AND m.thread_id = $2
+                """,
+                restore_id,
+                thread_id,
+            )
         return None if row is None else _row(row)
 
     @override

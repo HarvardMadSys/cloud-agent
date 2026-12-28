@@ -677,6 +677,16 @@ class ComputeResourceRepository(Protocol):
         """
         ...
 
+    async def authorize_erased_removals(
+        self, *, host: str, containers: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Record that ``host`` is to remove these containers of closed accounts' sandboxes.
+
+        Of ``containers``, those :data:`~cloud_agent.storage._sql.hosts.ERASED_COPY_SQL` allows,
+        with the ``request_id`` to send. A repeat answers the same ones.
+        """
+        ...
+
     async def record_superseded_removal(self, *, request_id: str) -> None:
         """Record that the Host confirmed an authorized removal."""
         ...

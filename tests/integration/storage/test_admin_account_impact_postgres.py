@@ -34,6 +34,7 @@ _NOTHING = {
     "unsettled_environment_runs": 0,
     "retained_archives": 0,
     "retained_snapshots": 0,
+    "left_on_removed_hosts": [],
     "team_environments": 0,
     "termination_open": False,
 }
@@ -64,6 +65,11 @@ async def _turn(storage: Any, pool: Any, owner: str, state: str) -> dict[str, An
 async def _sandbox(
     conn: Any, sandbox_id: str, owner: str, thread_id: str, *, state: str = "running"
 ) -> None:
+    # A server of the pool, which can still delete the sandbox.
+    await conn.execute(
+        "INSERT INTO agent_runner_hosts (host, status) VALUES ('runner-one', 'online') "
+        "ON CONFLICT DO NOTHING"
+    )
     await conn.execute(
         """INSERT INTO agent_sandboxes
            (id, user_id, origin_thread_id, host, container_id, container_name, runtime_id,

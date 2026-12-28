@@ -1699,7 +1699,10 @@ Chrome DevTools presets drive that browser.
   installs another package, reads options from a file or runs a command is
   refused. An import pins a bare name, or a tag such as `latest`, to the release
   the public registry names at that moment (`cloud_agent/mcp/package_pins.py`); a
-  range or an unknown package is refused.
+  range or an unknown package is refused. A pasted server that cannot run is named
+  with the reason, and the others of the same configuration can be added. One that
+  the account already has, with the same name and target, is left out and keeps its
+  stored key.
 - **Credentials.** Keys pasted with it are sealed at rest and named
   `secret://NAME`, and `${NAME}` is filled from the chat's environment. The host
   hands both only to the slot's runner, in
@@ -5017,10 +5020,10 @@ it, and Meta's written permission comes first.
    own, by SHA-256, and the host replaces only one of those, or a sign-in made
    before the owner's last one, so a claim made before the chat signed in or
    refreshed never puts an older login back. While a sign-in is open in the
-   chat's **Terminal** tab the agent keeps its process, because a new one would
-   end the sign-in, and the end of a turn leaves the sign-in open. A shell in the
-   tab runs as another user, and a new process of the agent leaves it and its
-   commands running.
+   chat's **Terminal** tab the agent keeps its process, since the new login would
+   need another one. The end of a turn and a new process of the agent leave the
+   sign-in open. A shell in the tab runs as another user, and both leave it and
+   its commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -5049,8 +5052,8 @@ that one file.
 that runs as the chat's member during a turn (the agent's own commands, or code
 and instructions it meets) can read it and send it out, as with an owner's own
 key ([accepted owner key exposure](#mcp-prerequisite-and-accepted-owner-key-exposure)).
-A sign-in terminal and a turn of the same chat share the member: a new CLI
-start ends a sign-in still in progress.
+A sign-in terminal and a turn of the same chat share the member, so what runs
+during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory

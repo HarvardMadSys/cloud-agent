@@ -67,10 +67,10 @@ class _Processes(StandInTransportFactory):
         self.broken: set[str] = set()
 
     @override
-    def open(self, spec, launch, *, deadline=None):
+    def open(self, spec, launch, *, deadline=None, **options):
         if launch.thread_id in self.broken:
             raise DriverError("the CLI did not start")
-        return super().open(spec, launch, deadline=deadline)
+        return super().open(spec, launch, deadline=deadline, **options)
 
 
 class _ProcessDied(Exception):

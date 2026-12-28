@@ -753,3 +753,29 @@ def test_admin_registry_and_tool_schema_are_safe() -> None:
         "year",
     ]
     assert definition["inputSchema"]["additionalProperties"] is False
+
+
+@pytest.mark.parametrize("provider", ["serper", "brave", "parallel"])
+def test_the_selected_provider_takes_what_the_tool_is_offered_with(
+    monkeypatch: pytest.MonkeyPatch, provider: web_search.Provider
+) -> None:
+    _configure(monkeypatch, provider=provider, **{f"{provider}_key": "a-key"})
+    schema = web_search.tool_definition()["inputSchema"]
+    language = schema["properties"].get("language")
+
+    assert (language is None) == (provider == "parallel")
+    for code in (language or {}).get("enum", ["en-us"] if language else []):
+        web_search.validate({"query": "q", "language": code}, provider=provider)
+    longest = {"query": "q" * schema["properties"]["query"]["maxLength"]}
+    web_search.validate(longest, provider=provider)
+    with pytest.raises(web_search.WebSearchInputError):
+        web_search.validate({"query": longest["query"] + "q"}, provider=provider)
+
+
+def test_the_shared_definition_is_not_changed_by_a_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure(monkeypatch, provider="parallel", parallel_key="a-key")
+    web_search.tool_definition()
+    assert "language" in web_search.TOOL_DEFINITION["inputSchema"]["properties"]
+    assert web_search.TOOL_DEFINITION["inputSchema"]["properties"]["query"]["maxLength"] == 600
