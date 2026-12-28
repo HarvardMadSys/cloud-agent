@@ -803,3 +803,19 @@ class RuntimeDownloads:
         )
         for ref in candidates.stdout.split():
             self._docker_run(["rmi", ref])
+        # The image of a fetched version has no tag, and Docker 29 lists those only when asked.
+        # It took the label from its container; a version that is kept has it empty.
+        fetched = self._docker_run(
+            [
+                "image",
+                "ls",
+                "--quiet",
+                "--no-trunc",
+                "--filter",
+                "dangling=true",
+                "--filter",
+                f"label={WORK_LABEL}={self._namespace}",
+            ]
+        )
+        for image in fetched.stdout.split():
+            self._docker_run(["rmi", image])

@@ -89,6 +89,8 @@ class FakeDocker:
         self.refuse_committed_create = False
         #: Every image ``commit`` made, tagged or not, in order.
         self.committed: list[str] = []
+        #: Every image ID ``rmi`` deleted.
+        self.deleted: set[str] = set()
         self.containers: dict[str, list[str]] = {}
         self.leftover_containers: list[str] = []
         #: Labels by container and by image ID, inherited the way Docker does:
@@ -132,9 +134,12 @@ class FakeDocker:
         if args[:2] == ["image", "ls"]:
             wanted = self._wanted(args)
             if "--quiet" in args:
+                tagged = set(self.images.values())
+                # Docker 29 lists an image without a tag only when asked.
+                untagged = set(self.committed) - tagged - self.deleted
                 found = {
                     image
-                    for image in self.images.values()
+                    for image in (untagged if "dangling=true" in args else tagged)
                     if all(self._matches(self.labels.get(image, {}), label) for label in wanted)
                 }
                 return self._done("\n".join(sorted(found)))
@@ -196,7 +201,10 @@ class FakeDocker:
             )
             if in_use or args[1] in self.refuse_rmi:
                 return self._done("", 1, "conflict: unable to remove repository reference")
-            self.images.pop(args[1], None)
+            # By ID or by tag; the image goes with its last tag.
+            image = self.images.pop(args[1], args[1])
+            if image not in self.images.values():
+                self.deleted.add(image)
             return self._done("")
         if verb == "rm":
             self.removed.add(args[-1])
@@ -567,6 +575,44 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
 
     assert ["rm", "-f", "dead1"] in docker.calls and ["rm", "-f", "dead2"] in docker.calls
     assert not any("-candidate:" in ref for ref in docker.images)
+
+
+class _Killed(BaseException):
+    """The process is gone: nothing runs after this, no ``finally`` block either."""
+
+
+def test_a_restarted_runner_leaves_no_image_wherever_the_download_was_stopped(monkeypatch):
+    points = 0
+    for kill_at in range(1, 60):
+        fake = FakeDocker()
+        dead = False
+
+        def run(argv, _fake=fake, _at=kill_at, **kwargs):
+            nonlocal dead
+            dead = dead or len(_fake.calls) >= _at
+            if dead:
+                raise _Killed
+            return _fake(argv, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", run)
+        killed = _downloads()
+        killed.apply([_target()])
+        try:
+            killed._reconcile()
+        except _Killed:
+            points += 1
+        else:
+            break
+
+        monkeypatch.setattr(subprocess, "run", fake)
+        _downloads()._remove_leftovers()
+
+        left = set(fake.committed) - fake.deleted
+        # A version that was already kept stays.
+        kept = {image for ref, image in fake.images.items() if "-candidate:" not in ref} - {BASE}
+        assert left == kept, f"stopped after {fake.calls[kill_at - 1]}"
+        assert fake.images[IMAGE] == BASE
+    assert points > 10
 
 
 def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
