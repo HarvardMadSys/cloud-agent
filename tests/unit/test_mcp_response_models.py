@@ -216,7 +216,7 @@ def test_an_import_preview_is_sent_as_the_drafts_summarize_it() -> None:
         )
     assert response.status_code == 200
     result = asyncio.run(pin_import(config_import.parse_import(_PASTE)))
-    result = inputs.without_unusable_keys(result, {})
+    result = inputs.without_unusable(result, {}, [])
     drafts = [draft.summary() for draft in result.drafts]
     assert {draft["location"] for draft in drafts} == {"remote", "sandbox"}
     assert any(draft["package"] for draft in drafts) and any(draft["secrets"] for draft in drafts)

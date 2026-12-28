@@ -74,7 +74,7 @@ _OPTIONS = {
         package=frozenset({"-p", "--package"}),
         flags=frozenset(
             {"-y", "--yes", "-q", "--quiet", "-s", "--silent", "--prefer-online"}
-            | {"--prefer-offline", "--ignore-scripts", "--no-install", "--no-audit", "--no-fund"}
+            | {"--prefer-offline", "--ignore-scripts"}
         ),
         valued=frozenset({"--loglevel", "--registry"}),
     ),
@@ -91,6 +91,10 @@ _OPTIONS = {
         ),
     ),
 }
+#: ``npx`` reads each as an option that takes a value, so it would take the package or the server's
+#: next option with it. The gateway turns npm's audit and funding notes off itself, and a package is
+#: always installed.
+_DROPPED = {"npx": frozenset({"--no-install", "--no-audit", "--no-fund"}), "uvx": frozenset()}
 #: npm's options for one scope or one registry host, which hold that name themselves.
 _NPM_SCOPE = re.compile(r"--@[^=/\s]+:registry=.+")
 _NPM_CREDENTIAL = re.compile(NPM_CREDENTIAL_PATTERN)
@@ -158,15 +162,16 @@ def check_launch(spec: LaunchSpec) -> None:
             "sandbox that holds your credentials.",
             kind="unpinned_package",
         )
+    example = f"{package}{'==' if spec.command == 'uvx' else '@'}1.2.3"
     if not is_exact_release(version):
         raise LaunchPlanError(
-            f"pin {package!r} to an exact release (for example {package}@1.2.3), not {version!r}",
+            f"pin {package!r} to an exact release (for example {example}), not {version!r}",
             kind="unpinned_package",
         )
     if not _REFERENCE[spec.command].fullmatch(reference):
-        example = "name==1.2.3" if spec.command == "uvx" else "name@1.2.3"
+        form = "name==1.2.3" if spec.command == "uvx" else "name@1.2.3"
         raise LaunchPlanError(
-            f"name the package {spec.command} runs as {example}, not {reference!r}",
+            f"name the package {spec.command} runs as {form}, not {reference!r}",
             kind="unpinned_package",
         )
 
@@ -215,6 +220,31 @@ def key_in_an_argument(spec: LaunchSpec) -> str | None:
         if named:
             return named[0]
     return None
+
+
+def plain_args(command: str, args: Sequence[str]) -> tuple[str, ...]:
+    """``args`` with the runner's own options written the way :func:`check_launch` takes them.
+
+    ``--package=name`` becomes two arguments, and the ``npx`` options that would take the argument
+    after them are left out. The package, its command and what follows are returned as they are.
+    """
+    if command not in _OPTIONS:
+        return tuple(args)
+    options = _OPTIONS[command]
+    plain: list[str] = []
+    at = 0
+    while at < len(args) and args[at].startswith("-") and args[at] != "--":
+        name, has_value, value = args[at].partition("=")
+        if args[at] in options.package | options.valued:
+            plain += args[at : at + 2]
+            at += 2
+            continue
+        if name in options.package and name.startswith("--") and has_value:
+            plain += [name, value]
+        elif args[at] not in _DROPPED[command]:
+            plain.append(args[at])
+        at += 1
+    return (*plain, *args[at:])
 
 
 def package_index(command: str, args: Sequence[str]) -> int | None:
@@ -273,13 +303,29 @@ def declared_secret_names(env: Mapping[str, str]) -> list[str]:
 def _program(spec: Mapping[str, Any]) -> tuple[str, ...]:
     """What an edit must leave alone for a program to keep its keys: all but the package's release."""
     command = str(spec.get("command") or "")
-    args = tuple(str(arg) for arg in spec.get("args") or ())
+    args = plain_args(command, [str(arg) for arg in spec.get("args") or ()])
     with suppress(LaunchPlanError):
         index = package_index(command, args) if command in SANDBOX_MCP_COMMANDS else None
         if index is not None:
             package = split_package_reference(args[index])[0]
             return (command, *args[:index], package, *args[index + 1 :])
     return (command, *args)
+
+
+def same_server(launch: Mapping[str, Any], stored: Mapping[str, Any]) -> bool:
+    """Whether two launches start one server: the same program with the same settings.
+
+    Neither the package's release nor a key's value is compared.
+    """
+    env, other = launch.get("env") or {}, stored.get("env") or {}
+    return (
+        _program(launch) == _program(stored)
+        and env.keys() == other.keys()
+        and all(
+            value == other[name] or SECRET_PREFIX in (value + other[name])
+            for name, value in env.items()
+        )
+    )
 
 
 def edited_secret_env(

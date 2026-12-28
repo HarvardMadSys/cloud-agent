@@ -49,6 +49,7 @@ describe('mcp api', () => {
         save: true,
         locations: { files: 'sandbox' },
         server_secrets: { files: { TOKEN: 'secret' } },
+        servers: ['files'],
       }),
     });
   });
