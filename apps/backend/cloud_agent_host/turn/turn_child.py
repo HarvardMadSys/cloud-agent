@@ -13,6 +13,7 @@ from cloud_agent_host.claimed_job import (
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
     SandboxBackend,
+    SandboxError,
     build_backend_from_env,
 )
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
@@ -20,7 +21,12 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_DRAIN_S
 from cloud_agent_host.runtime_qualification import VERDICT_KEY, adopt_verdict
 from cloud_agent_host.runtimes import get_runtime
-from cloud_agent_host.service.attempt_lease import HEARTBEAT_INTERVAL_S, Heartbeater
+from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
+from cloud_agent_host.service.attempt_lease import (
+    HEARTBEAT_INTERVAL_S,
+    Heartbeater,
+    send_failure,
+)
 from cloud_agent_host.service.host_runtime import (
     HANDOVER_ACCEPTED,
     HANDOVER_DECLINED,
@@ -32,6 +38,7 @@ from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
 from cloud_agent_host.service.turn_launch import handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
+from cloud_agent_host.turn.startup_requests import fails_instead, release_to_queue, unserved
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import (
     HOST_SETTINGS_BY_KEY,
@@ -70,15 +77,15 @@ def run_turn(
     lease_ttl = host_setting("lease_ttl_s", host_settings)
     heart = Heartbeater(control, ttl=lease_ttl, interval=HEARTBEAT_INTERVAL_S)
     try:
+        heart.start()
         try:
             runtime = get_runtime(job.runtime)
         except KeyError as exc:
             operation_profiling.finish(
                 measurement, outcome="failed", failure_stage="runtime_lookup"
             )
-            control.finish("failed", str(exc))
+            send_failure(job.job_id, control.finish, str(exc), heart=heart)
             return 2
-        heart.start()
         return _run_shared_live_attempt(
             runtime=runtime,
             job=job,
@@ -97,10 +104,10 @@ def run_turn(
         # Preparation before the shared handler failed: report a terminal
         # outcome before renewal stops, or the attempt reads as a lost lease.
         _log_control_failure("attempt_dispatch", job.job_id, exc)
-        try:
-            control.finish("failed", f"attempt dispatch failed ({type(exc).__name__})")
-        except Exception as finish_exc:
-            _log_control_failure("finish", job.job_id, finish_exc)
+        if _returned_to_queue(exc, job, control, heart):
+            return 0
+        failure = f"attempt dispatch failed ({type(exc).__name__})"
+        send_failure(job.job_id, control.finish, failure, heart=heart)
         return 2
     finally:
         # For an attempt refused before the shared handler started.
@@ -110,6 +117,22 @@ def run_turn(
         # A bounded sweep for a record the turn ended before queueing. A slow or
         # unreachable control plane must not hold this process open.
         enqueue_delivery(measurement, job=job, base_url=base_url, drain_s=DELIVERY_DRAIN_S)
+
+
+def _returned_to_queue(
+    exc: Exception, job: ClaimedJob, control: ControlPlane, heart: Heartbeater
+) -> bool:
+    """Hand a turn back that failed before its sandbox because the sandbox manager was away."""
+    if control.admission_asked:
+        return False
+    try:
+        with contextlib.closing(sandbox_manager_from_env()) as manager:
+            back = unserved(exc, job, manager)
+    except SandboxError:
+        return False  # this host has none
+    if back is None or fails_instead(job, back):
+        return False
+    return release_to_queue(control, job, back.reason, heart=heart)
 
 
 def _turn_host_settings(raw: Any) -> dict[str, float]:

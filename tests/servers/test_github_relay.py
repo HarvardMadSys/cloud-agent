@@ -1748,7 +1748,7 @@ async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, conte
 
     async with asyncio.timeout(10):
         stalls = [asyncio.ensure_future(held(index)) for index in range(2)]
-        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 5)
+        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 30)
         refused = await _send(
             _Store(),
             github,

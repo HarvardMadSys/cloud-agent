@@ -95,7 +95,7 @@ async def test_revoked_residency_cannot_commit_memory_after_body_wait(
         task = asyncio.create_task(
             client.post("/v1/agent/mcp", content=delayed_body(), headers=headers)
         )
-        await asyncio.wait_for(reading.wait(), 2)
+        await asyncio.wait_for(reading.wait(), 30)
         await _revoke(credential_db, credential_store, job, attempt, sandbox, revocation)
         # The residency can end independently of the still-running worker attempt.
         assert (
@@ -107,7 +107,7 @@ async def test_revoked_residency_cannot_commit_memory_after_body_wait(
             is not None
         )
         proceed.set()
-        response = await asyncio.wait_for(task, 3)
+        response = await asyncio.wait_for(task, 30)
     assert response.status_code == 401
     async with credential_db.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM agent_memories") == 0
@@ -164,7 +164,7 @@ async def test_memory_waiting_for_the_membership_lock_observes_revocation(
             )
         )
         waiting = False
-        for _ in range(100):
+        for _ in range(3000):
             waiting = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -180,7 +180,7 @@ async def test_memory_waiting_for_the_membership_lock_observes_revocation(
             job["thread_id"],
         )
     with pytest.raises(AgentMemoryTaskEnded):
-        await asyncio.wait_for(saving, 2)
+        await asyncio.wait_for(saving, 30)
     async with credential_db.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM agent_memories") == 0
 

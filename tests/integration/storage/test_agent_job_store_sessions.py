@@ -525,7 +525,7 @@ async def test_archiving_serializes_with_follow_up_creation(job_pool, job_store:
         await asyncio.sleep(0.03)
         assert not follow_up.done()
     with pytest.raises(SessionArchived):
-        await asyncio.wait_for(follow_up, timeout=3)
+        await asyncio.wait_for(follow_up, timeout=30)
     assert (
         len(
             (

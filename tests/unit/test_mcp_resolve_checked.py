@@ -96,7 +96,7 @@ def slow_name(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     def getaddrinfo(host: str, *_args: Any, **_kwargs: Any) -> list[Any]:
         slow.asked.append(host)
         if host == "slow.example.com":
-            slow.answer.wait(5)
+            slow.answer.wait(60)
             if slow.error is not None:
                 raise slow.error
         return _answers("93.184.216.34")

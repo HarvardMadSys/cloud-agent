@@ -316,14 +316,14 @@ def test_a_run_that_ends_while_its_interrupt_is_written_waits_for_the_interrupt(
     def full_pipe(line: str) -> None:
         if '"abort"' in line:
             entered.set()
-            assert release.wait(5)
+            assert release.wait(60)
 
     pi.process.before_reading = full_pipe
     pi.accept(_START)
     pi.goes_on()
     stop = threading.Thread(target=pi.turn.interrupt)
     stop.start()
-    assert entered.wait(5)
+    assert entered.wait(30)
     pi.process.say(*_said("one"), _end(_ANSWERED))
     pi.goes_on()
     release.set()

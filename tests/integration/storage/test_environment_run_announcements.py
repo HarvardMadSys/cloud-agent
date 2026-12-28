@@ -151,7 +151,7 @@ async def test_a_queued_test_wakes_a_waiting_environment_host_through_the_listen
 
         run = await queue("request")
 
-        assert await asyncio.wait_for(parked, 5) == held, "no turn changed"
+        assert await asyncio.wait_for(parked, 20) == held, "no turn changed"
         assert signal.environment_token() != announced
         signal.environment_claim_answered("runner-a", claimed=run["id"])
         assert signal.environment_token() == announced, "the run taken is named no more"

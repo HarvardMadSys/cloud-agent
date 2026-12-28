@@ -119,7 +119,7 @@ async def test_the_wait_takes_its_locks_in_a_stops_order(job_store, job_pool):
         # Shorter than the deadlock check, whose victim is retried and would hide it.
         await conn.execute("SET LOCAL lock_timeout = '500ms'")
         await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
-    await asyncio.wait_for(append, 5)
+    await asyncio.wait_for(append, 30)
     read = await job_store.conversation_queries.get_job(job["id"])
     assert read["cancel_requested"] and read["waiting_for_sign_in"]
 

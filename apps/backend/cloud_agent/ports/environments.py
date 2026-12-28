@@ -258,7 +258,10 @@ class EnvironmentWorkspaceRepository(Protocol):
     async def create_environment_action_run(
         self, user_id: str, thread_id: str, binding_id: str, action_id: str, key: str
     ) -> dict[str, Any]:
-        """Reserve an idempotent owner operation in a retained workspace."""
+        """Reserve an idempotent owner operation in a retained workspace.
+
+        ``created`` is true in the answer to the call that made the run, and absent for a repeat.
+        """
         ...
 
     async def get_environment_action_run(self, user_id: str, run_id: str) -> dict[str, Any]:

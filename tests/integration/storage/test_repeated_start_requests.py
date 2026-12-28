@@ -227,11 +227,34 @@ async def test_a_claim_says_how_often_its_sandbox_manager_was_away(job_pool, job
         )
         async with job_pool.acquire() as conn:
             await conn.execute(
-                "UPDATE agent_job_events SET created_at = created_at - interval '5 minutes' "
+                "UPDATE agent_job_events SET created_at = created_at - interval '4 minutes' "
                 "WHERE job_id = $1",
                 claim["id"],
             )
         claim = await _claim(job_store)
         assert claim["unserved_attempts"] == before
 
-    assert claim["unserved_seconds"] == pytest.approx(900, abs=30)
+    assert claim["unserved_seconds"] == pytest.approx(720, abs=30)
+
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_job_events SET created_at = created_at - interval '1 hour' "
+            "WHERE job_id = $1",
+            claim["id"],
+        )
+    for before, seconds in ((3, 0), (4, 240)):  # a new absence, an hour after the last one
+        assert await job_store.attempt_commands.release_claim(
+            job_id=claim["id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            reason="sandbox_manager_unavailable",
+        )
+        claim = await _claim(job_store)
+        assert claim["unserved_attempts"] == before
+        assert claim["unserved_seconds"] == pytest.approx(seconds, abs=30)
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_job_events SET created_at = created_at - interval '4 minutes' "
+                "WHERE job_id = $1",
+                claim["id"],
+            )

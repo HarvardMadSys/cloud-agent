@@ -32,6 +32,7 @@ _FAILURE_ORDER = (
     "tls",
     "redirected",
     "unreachable",
+    "too_slow",
     "rate_limited",
     "upstream_error",
     "too_large",

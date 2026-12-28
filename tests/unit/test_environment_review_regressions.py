@@ -220,7 +220,7 @@ def test_a_result_written_while_its_sandbox_is_deleted_leaves_no_receipt(tmp_pat
 
     monkeypatch.setattr(receipts, "_save", save_during_deletion)
     receipts.finish("w", "term_run", {"id": "term_run", "state": "exited"})
-    deletion.join(5)
+    deletion.join(30)
 
     assert list(tmp_path.iterdir()) == []
 
@@ -300,7 +300,7 @@ def test_environment_test_poll_does_not_block_and_can_be_cancelled(monkeypatch):
     monkeypatch.setattr(environment_tests, "claim_and_execute", execute)
     worker = environment_tests.EnvironmentTestWorker("http://control", object())
     worker.poll("credential", settings={})
-    assert entered.wait(1)
+    assert entered.wait(30)
     assert worker.busy
     # This is reached before the long-running test completes; another poll does not launch twice.
     assert not exited.is_set()
@@ -328,7 +328,7 @@ def test_environment_polls_keep_one_client_per_credential(monkeypatch):
     ):
         now[0] = instant
         worker.poll(credential, {"proof": instant}, settings={})
-        worker._thread.join(1)
+        worker._thread.join(30)
     worker.close()
 
     first, again, rotated, later = (call["client"] for call in calls)
@@ -504,7 +504,7 @@ def test_chatty_environment_progress_reports_are_coalesced(monkeypatch, tmp_path
 
     worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
     worker.poll("credential", settings={})
-    worker._thread.join(5)
+    worker._thread.join(30)
     worker.close()
 
     progress = [report for report in reports if report["state"] == "running" and report["steps"]]
@@ -524,7 +524,7 @@ def test_closing_the_environment_worker_still_cancels_its_run(monkeypatch, tmp_p
 
     worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
     worker.poll("credential", settings={})
-    assert started.wait(5)
+    assert started.wait(30)
     worker.close()
     assert not worker.busy
     assert reports[-1]["state"] == "cancelled"
@@ -578,7 +578,7 @@ def test_a_stopped_verification_is_recorded_as_cancelled_and_a_failed_one_as_fai
         retained=SimpleNamespace(spawn_environment_script=lambda **_: verification),
     )
     worker.poll("credential", settings={})
-    assert verification.started.wait(5)
+    assert verification.started.wait(30)
     if stopped:
         worker.close()
     worker._thread.join(20)

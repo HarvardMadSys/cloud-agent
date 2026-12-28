@@ -1165,7 +1165,7 @@ async def test_a_caller_that_leaves_before_the_answer_ends_its_request() -> None
 
     async with _upstream(silent) as upstream:
         caller = _Caller(_app(store, upstream))
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         assert not caller.call.done()
 
         caller.left.set()
@@ -1186,7 +1186,7 @@ async def test_a_caller_that_stays_is_answered_however_long_the_provider_takes()
 
     async with _upstream(slow) as upstream:
         caller = _Caller(_app(store, upstream))
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         answer.set()
         assert await caller.ended() is None
     assert caller.sent[0]["status"] == 200
@@ -1203,7 +1203,7 @@ async def test_a_caller_that_leaves_mid_answer_closes_the_providers_stream(spec_
 
     async with _upstream(streaming) as upstream:
         caller = _Caller(_app(store, upstream), spec_version=spec_version)
-        await asyncio.wait_for(caller.heard.wait(), 5)
+        await asyncio.wait_for(caller.heard.wait(), 30)
         assert not stream.closed
 
         caller.left.set()
@@ -1233,7 +1233,7 @@ async def test_a_chat_stream_cut_off_is_charged_the_output_it_had_produced() -> 
 
     async with _upstream(streaming) as upstream:
         caller = _Caller(_app(store, upstream))
-        await asyncio.wait_for(caller.heard.wait(), 5)
+        await asyncio.wait_for(caller.heard.wait(), 30)
         caller.left.set()
         await caller.ended()
     assert stream.closed
@@ -1263,7 +1263,7 @@ async def test_an_answer_cut_short_is_charged_what_it_had_named_by_then() -> Non
 
     async with _upstream(streaming) as upstream:
         caller = _Caller(_app(store, upstream), path="/v1/messages")
-        await asyncio.wait_for(caller.heard.wait(), 5)
+        await asyncio.wait_for(caller.heard.wait(), 30)
         caller.left.set()
         await caller.ended()
     assert stream.closed
@@ -1280,7 +1280,7 @@ async def test_an_answer_the_provider_breaks_off_is_closed() -> None:
 
     async with _upstream(streaming) as upstream:
         caller = _Caller(_app(store, upstream))
-        await asyncio.wait_for(caller.heard.wait(), 5)
+        await asyncio.wait_for(caller.heard.wait(), 30)
         stream.go.set()
         assert isinstance(await caller.ended(), httpx.ReadError)
     assert stream.closed

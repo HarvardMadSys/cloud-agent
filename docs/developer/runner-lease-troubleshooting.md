@@ -139,9 +139,10 @@ the archive policy, or a step failed or timed out and the manager's health check
 gives no answer. Any other failure is the turn's own and is recorded. No host
 claims the turn for 30 seconds, a wait that doubles with each of these
 hand-backs up to four minutes. They count toward no other limit; 15 minutes
-after the first one the turn fails. The runner asks the health check
-before each claim and claims nothing while it gets no answer; the host then
-reports a launch error.
+after the first one the turn fails. A pause of more than ten minutes between two
+of them starts the 15 minutes again. The runner asks the health check before
+each claim and claims nothing while it gets no answer; the host then reports a
+launch error.
 
 Repeating a settlement returns the recorded boundary for the same live attempt
 and activation, without moving the workspace epoch or the native turn ordinal. A
