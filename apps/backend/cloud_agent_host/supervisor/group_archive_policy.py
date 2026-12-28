@@ -48,6 +48,20 @@ class GroupArchivePolicy(Protocol):
         """
         ...
 
+    def record_run(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        *,
+        start_seq: int | None,
+    ) -> bool:
+        """Keep what a checkpoint of this running container covers, for a manager that takes over.
+
+        ``False`` when it could not be written; it is then asked again.
+        """
+        ...
+
     def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Durably skip this lifecycle's archive."""
         ...
@@ -146,6 +160,17 @@ class ControllerArchivePolicy:
         self.controller.queue_final(
             spec, inspection, members, start_seq=start_seq, checkpoint_later=checkpoint_later
         )
+
+    def record_run(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        *,
+        start_seq: int | None,
+    ) -> bool:
+        """Have the controller record it as the checkpoint this run will owe."""
+        return self.controller.record_run(spec, inspection, members, start_seq=start_seq)
 
     def invalidate_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
         """Write the skipped-final marker."""

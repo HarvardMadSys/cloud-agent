@@ -82,6 +82,22 @@ class OwedCheckpoints:
         """Whether a retry is to take this container's checkpoint, or to say that none can."""
         return self.of(spec, inspection) is not None or self.unreadable(spec.sandbox_id)
 
+    def running(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        start_seq: int | None,
+    ) -> bool:
+        """Record what a container that runs will owe; ``False`` when it could not be written.
+
+        A run without a start fence owes nothing that could be used.
+        """
+        if start_seq is None:
+            self._store.owes_nothing(spec, inspection)
+            return True
+        return self._store.owe(spec, inspection, members, start_seq=start_seq, before_its_stop=True)
+
     def stopping(
         self,
         spec: ChatSandboxSpec,

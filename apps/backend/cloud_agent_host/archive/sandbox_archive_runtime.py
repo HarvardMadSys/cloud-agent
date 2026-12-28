@@ -646,6 +646,27 @@ class SandboxArchiveController:
         if slot is not None and slot.policy.checkpoints_enabled:
             capture.store.owe(spec, inspection, members, start_seq=start_seq)
 
+    def record_run(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        *,
+        start_seq: int | None,
+    ) -> bool:
+        """Record the checkpoint a running container will owe, in case this manager is killed.
+
+        Nothing to record counts as recorded; a policy that is turned on later asks again with
+        the next change, and with the stop at the latest.
+        """
+        if self._owed is None:
+            return True
+        with self._condition:
+            policy = self._policy
+        if policy is None or not policy.checkpoints_enabled:
+            return True
+        return self._owed.running(spec, inspection, members, start_seq)
+
     def prepare_markerless_final(
         self,
         spec: ChatSandboxSpec,
@@ -658,6 +679,9 @@ class SandboxArchiveController:
         enabled one an explicit ``skipped`` final. The policy lock is held through the durable
         write, so a concurrent enable cannot archive unknown history.
 
+        A checkpoint is still taken if a manager recorded what this run holds. It is the stopped
+        container itself, and so exactly what the chats would go on from here.
+
         ``False`` means no policy has been delivered yet, and the group must stay fenced.
         """
         with self._condition:
@@ -666,7 +690,7 @@ class SandboxArchiveController:
             if policy is None:
                 return False
             if policy.enabled:
-                self._write_skipped_final(spec, inspection, policy)
+                self._write_skipped_final(spec, inspection, policy, keeps_checkpoint=True)
             else:
                 self._prepare_final_marker(spec, inspection, stopped=not inspection.running)
             return True
@@ -704,8 +728,12 @@ class SandboxArchiveController:
         policy: SandboxArchivePolicy,
         *,
         too_large: SandboxError | None = None,
+        keeps_checkpoint: bool = False,
     ) -> None:
-        """Record that this exact lifecycle finishes without a final archive or a checkpoint."""
+        """Record that this exact lifecycle finishes without a final archive.
+
+        It gets no checkpoint either, unless ``keeps_checkpoint`` leaves one that is owed.
+        """
         marker = replace(
             _FinalArchiveMarker.create(
                 namespace=self._namespace,
@@ -725,7 +753,7 @@ class SandboxArchiveController:
             marker.encode(),
             expected_container_id=inspection.container_id,
         )
-        if self._owed is not None:
+        if self._owed is not None and not keeps_checkpoint:
             self._owed.settle(spec.sandbox_id)
         if too_large is not None:
             self._report_unarchived(
@@ -1053,7 +1081,7 @@ class SandboxArchiveController:
         marker = self._existing_final_marker(spec, inspection, stopped=True)
         if (
             marker is None
-            or marker.state != "uploaded"
+            or marker.state not in _COMPLETED_FINAL_STATES
             or self._receipt_start_seq(spec, inspection) == owed.start_seq
         ):
             self._owed.settle(spec.sandbox_id, owed)
