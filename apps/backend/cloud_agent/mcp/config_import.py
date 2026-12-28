@@ -95,6 +95,8 @@ _ENV_REFERENCE = re.compile(
 #: The references that a url, a command or an argument may hold; a bare ``$NAME`` is text there.
 _PLAIN_REFERENCE = re.compile(r"\$\{(?:(env|input):([^{}]+)|[A-Za-z_][A-Za-z0-9_]*)\}")
 _PATH_LIKE = re.compile(r"^(/|~[/\\]|[A-Za-z]:[\\/])")
+#: A path of two parts or more, which under a name such as ``PROJECT_PWD`` is no password.
+_FOLDER = re.compile(r"^(?:~|[A-Za-z]:)?[/\\][\w.-]+[/\\]")
 _PATH_FLAGS = frozenset({"--directory", "--cwd", "--root", "--workspace", "--path"})
 
 #: Schemes split off a pasted ``Authorization`` value; anything else stays one opaque value.
@@ -685,7 +687,9 @@ def _is_key(name: str, value: str) -> bool:
     """
     if len(value.strip()) < MIN_SECRET_CHARS:
         return bool(_SECRET_NAME.search(name)) and not is_plain_setting(name, value)
-    return _names_a_credential(name) or _CREDENTIAL_VALUE.search(value) is not None
+    if _SECRET_NAME.search(name) or _CREDENTIAL_VALUE.search(value):
+        return True
+    return bool(_MAYBE_SECRET_NAME.search(name)) and not _FOLDER.match(value)
 
 
 def _asks_for_key(raw: str, declared_inputs: Mapping[str, Any]) -> bool:

@@ -209,6 +209,8 @@ def _kept(name: str, value: Any) -> str:
         ("MCP_AUTH", "oauth", "plain", "plain"),
         ("X_AUTH", "none", "plain", "plain"),
         ("PWD", "/tmp", "plain", "plain"),
+        ("PROJECT_PWD", "/home/me/project", "plain", "plain"),
+        ("PROJECT_PWD", "C:\\Users\\me", "plain", "plain"),
         ("PWD", "/workspace/some/folder", "plain", "plain"),
         # A value that carries a credential, under any name.
         ("GREETING", _BEARER, "plain", "sealed"),
