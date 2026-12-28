@@ -11,6 +11,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.ports.admin_queries import AdminAccountImpactQueries
+from cloud_agent.storage._sql.erasure_leftovers import (
+    UNDELETED_SANDBOXES_SQL,
+    left_on_removed_hosts,
+)
 from cloud_agent.storage._sql.local_accounts import TERMINATION_OPEN_SQL
 from cloud_agent.storage._sql.local_erasure import (
     HOST_UNSETTLED_RUNS_SQL,
@@ -18,7 +22,6 @@ from cloud_agent.storage._sql.local_erasure import (
     OWNED_TEAMS_SQL,
     RETAINED_ARCHIVES_SQL,
     RETAINED_SNAPSHOTS_SQL,
-    UNDELETED_SANDBOXES_SQL,
 )
 from cloud_agent.storage.repositories.owner_work import OWNED_LIVE_GROUPS_SQL
 
@@ -116,6 +119,7 @@ class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
             teams = await conn.fetchrow(_TEAMS_SQL, account_id)
             found["teams_alone"] = int(teams["teams_alone"])
             found["teams_shared"] = int(teams["teams_shared"])
+            found["left_on_removed_hosts"] = await left_on_removed_hosts(conn, account_id)
             found["termination_open"] = bool(await conn.fetchval(TERMINATION_OPEN_SQL, account_id))
         return found
 

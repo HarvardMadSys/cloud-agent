@@ -120,6 +120,7 @@ class AdminAccountImpactQueries(Protocol):
         or running), ``environment_actions`` and ``sessions`` (live sign-ins).
         What erasure checks and settles: ``sandboxes`` not yet deleted,
         ``unsettled_environment_runs`` a host has yet to clean up,
+        ``left_on_removed_hosts`` with what removed hosts may still hold,
         ``retained_archives`` and ``retained_snapshots`` left in the bucket,
         ``team_environments`` it made in active teams, and the active teams it owns, ``teams_alone`` and ``teams_shared``.
         """

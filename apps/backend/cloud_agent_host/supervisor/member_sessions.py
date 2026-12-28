@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
+    from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMark
     from cloud_agent_host.resident_transport import (
@@ -602,11 +603,13 @@ class MemberSessions:
                 fences.close_unadmitted(self._manager, group.spec)
             member.turn_lock.release()
             raise
+        turn_container = self._container_now(group)
         held_inputs: list[PendingInput] = []
         with self._state.lock:
             admitted = self._turn_admissible_locked(fence, token, transport)
             if admitted:
                 member.current_turn = turn
+                member.turn_container = turn_container
                 held_inputs = self._take_held_inputs(thread_id, member.lease_owner)
                 member.activation_processes = fences.activation_processes
                 member.observer_cursor = fences.observer_cursor
@@ -621,6 +624,17 @@ class MemberSessions:
             # The caller reads the turn's stream only once this returns.
             turn.inject_before_stream(pending.text, message_id=pending.message_id)
         return turn
+
+    def _container_now(self, group: _Group) -> ChatSandboxInspection | None:
+        """The group's container as Docker has it now, or ``None`` if Docker does not say.
+
+        ``group.inspection`` may be older than the container's last start.
+        """
+        try:
+            return self._manager.inspect(group.spec.container_name)
+        except Exception:
+            # The turn has begun and must be admitted. Without this, only its CLI's stream ends it.
+            return None
 
     def _turn_admissible_locked(
         self, fence: Fence, token: str, transport: ResidentTransport[DialectRuntime]
