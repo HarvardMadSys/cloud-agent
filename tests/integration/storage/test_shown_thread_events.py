@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import random
 from pathlib import Path
@@ -81,8 +82,14 @@ class _Thread:
         return page[0]
 
     async def shown(self, after: int = 0, limit: int = 1000) -> list[dict[str, Any]]:
-        """Every page after an event, read as the web app reads them."""
-        events: list[dict[str, Any]] = []
+        """Every event after one, read page by page as the web app reads them."""
+        return [event for page, _ in await self.pages(after, limit) for event in page]
+
+    async def pages(
+        self, after: int = 0, limit: int = 1000
+    ) -> list[tuple[list[dict[str, Any]], int]]:
+        """Every page after an event, and the event that the next one is read after."""
+        pages: list[tuple[list[dict[str, Any]], int]] = []
         while True:
             page = await PostgresExecutionQueries(self.db).list_shown_thread_events_after(
                 job_id=self.turns[-1][0], user_id=_OWNER, after_id=after, limit=limit
@@ -90,9 +97,9 @@ class _Thread:
             assert page is not None
             found, more, cursor = page
             assert len(found) <= limit
-            events += found
+            pages.append((found, cursor))
             if not more:
-                return events
+                return pages
             assert cursor > after
             after = cursor
 
@@ -110,29 +117,46 @@ async def test_only_the_pieces_a_message_replaced_are_left_out(db) -> None:
     assert left_out == {case["about"]: case["left_out"] for case in _CASES}
 
 
-async def test_an_answer_completed_on_a_later_page_is_found(db, monkeypatch) -> None:
+async def test_an_answer_cut_by_the_end_of_a_page_keeps_its_pieces(db, monkeypatch) -> None:
+    """The page is drawn before the next one, which has the message, is there."""
     monkeypatch.setattr(thread_event_pages, "SCAN_EVENTS", 3)
     thread = await _Thread.create(db)
     pieces: list[Event] = [("raw", {**piece_of("a"), "delta": str(n)}) for n in range(1, 10)]
-    await thread.write(("succeeded", [*pieces, ("message", {"text": "all", "preview_id": "a"})]))
-    # Each look at three events keeps what it cannot judge: its first piece and its last.
-    assert [event["seq"] for event in await thread.shown()] == [1, 3, 4, 6, 7, 9, 10]
+    message: Event = ("message", {"text": "all", "preview_id": "a"})
+
+    async def pages(limit: int) -> list[list[int]]:
+        return [[event["seq"] for event in page] for page, _ in await thread.pages(limit=limit)]
+
+    await thread.write(("succeeded", [*pieces, message]))
+    assert await pages(10) == [[1, 10]]
+    assert await pages(4) == [[1, 2, 3, 4], [5, 10]]
+    # The message is the first event that the page has no room for.
+    call: Event = ("tool_use", {"id": "t", "name": "Bash", "input": {}})
+    await thread.write(("succeeded", [*pieces[:3], call, message]))
+    assert await pages(4) == [[1, 3, 4, 5]]
+    assert await pages(3) == [[1, 2, 3], [4, 5]]
 
 
 async def test_random_logs_lose_only_pieces_that_are_replaced(db, monkeypatch) -> None:
     thread = await _Thread.create(db)
     rnd = random.Random(7)
+    bounded_page = execution_queries._bounded_page
     dropped = 0
     for _ in range(40):
         states = [*rnd.choices(_STATES[:3], k=2), rnd.choice(_STATES)]
         await thread.write(*[(state, random_attempt(rnd)) for state in states])
         monkeypatch.setattr(thread_event_pages, "SCAN_EVENTS", rnd.choice([2, 5, 30, 1000]))
-        monkeypatch.setattr(execution_queries, "MAX_SCANS", rnd.choice([1, 3, 10]))
+        monkeypatch.setattr(thread_event_pages, "MAX_SCANS", rnd.choice([1, 3, 10]))
         whole = await thread.whole()
-        shown = await thread.shown(limit=rnd.choice([1, 4, 1000]))
+        max_bytes = rnd.choice([1, 300, 4_000_000])
+        page_of = functools.partial(bounded_page, max_bytes=max_bytes)
+        monkeypatch.setattr(execution_queries, "_bounded_page", page_of)
+        pages = await thread.pages(limit=rnd.choice([1, 4, 1000]))
+        shown = [event for page, _ in pages for event in page]
         after = rnd.choice(whole)["id"] if whole else 0
         rest = await thread.shown(after)
 
+        monkeypatch.setattr(execution_queries, "_bounded_page", bounded_page)
         ids = {event["id"] for event in shown}
         assert shown == [event for event in whole if event["id"] in ids]
         assert {event["id"] for event in rest} <= {e["id"] for e in whole if e["id"] > after}
@@ -145,11 +169,13 @@ async def test_random_logs_lose_only_pieces_that_are_replaced(db, monkeypatch) -
             dropped += 1
             payload = json.loads(event["payload_json"])
             assert payload["protocol"] == "reply-preview" and event["job_id"] in ended
+            # In the same page, so that a reader who has no more than that sees no gap.
+            page = next(page for page, cursor in pages if event["id"] <= cursor)
             assert any(
                 other["id"] > event["id"]
                 and other["attempt_id"] == event["attempt_id"]
                 and other["event_type"] == "message"
                 and json.loads(other["payload_json"]).get("preview_id") == payload["preview_id"]
-                for other in shown
+                for other in page
             )
     assert dropped > 0

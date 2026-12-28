@@ -356,7 +356,9 @@ pieces of ended turns that show nothing beside that message, and `next_cursor`
 can be an event that was left out. A task's page opens with this shorter log.
 When the Trajectory, a step's details or a run's details open, it reads the log
 again with every piece, because **Raw**, the copied records and the downloaded
-log list them. The pieces of an answer that never completed are always sent.
+log list them. The pieces of an answer that never completed are always sent. So
+are those of an answer whose message is not in the same page, because each page
+is drawn before the next one is read.
 
 ## New task
 

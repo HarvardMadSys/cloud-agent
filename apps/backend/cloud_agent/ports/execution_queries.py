@@ -47,7 +47,8 @@ class ExecutionQueries(Protocol):
         Left out are streamed pieces of turns that have ended, when the message that holds their
         whole text is in the log. The first piece with text stays, and so does one that another
         event of the attempt follows, so that everything drawn from the log keeps its place and
-        its time. The pieces of an answer that never completed all stay.
+        its time. The pieces of an answer that never completed all stay, and so do those of one
+        whose message is not in the same page.
 
         :returns: The events, whether more may follow, and the event to read on after, which can
             be one that was left out. ``None`` as :meth:`list_thread_events_after`.

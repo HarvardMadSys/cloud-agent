@@ -7,12 +7,9 @@ message is read, which are most of the log.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from cloud_agent.domain.execution import TERMINAL_STATES
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
 
 #: Picks ``page``, the ids of the first ``$3`` events of thread ``$1`` after event ``$2``.
 #:
@@ -91,7 +88,7 @@ _ANSWER_SQL = """
 
 _SCAN_SQL = f"""
     {THREAD_PAGE_SQL}
-    SELECT e.id, e.job_id, e.attempt_id,
+    SELECT e.id, e.attempt_id,
            piece.preview_id AS piece_of,
            piece.delta,
            CASE WHEN {_ANSWER_SQL} THEN e.payload->>'preview_id' END AS answer_of
@@ -109,18 +106,15 @@ _SCAN_SQL = f"""
     ORDER BY e.id
 """
 
-_LATER_ANSWERS_SQL = f"""
-    SELECT e.attempt_id, e.payload->>'preview_id' AS preview_id, MAX(e.id) AS id
-    FROM agent_job_events e
-    WHERE e.job_id = ANY($1::text[]) AND e.id > $2 AND {_ANSWER_SQL}
-    GROUP BY 1, 2
-"""
-
 _Answer = tuple[int, str]
 
 
 class ShownEvents:
-    """One page's search for the events that show something, from a cursor on."""
+    """One page's search for the events that show something, from a cursor on.
+
+    A piece is left out only from a page that has its message too: a page's reader may draw it
+    before it has the next one, and must not draw an answer with holes.
+    """
 
     def __init__(self, conn: Any, thread_id: str, after_id: int) -> None:
         """``after_id`` is the last event the reader has."""
@@ -130,71 +124,88 @@ class ShownEvents:
         self.cursor = after_id
         #: Whether events may follow the cursor.
         self.more = True
-        self._answers: dict[_Answer, int] = {}
-        #: The answers whose message was passed. A piece after it is its message's record.
-        self._complete: set[_Answer] = set()
-        self._searched: set[str] = set()
+        self._rows: list[Any] = []
+        #: The message of each piece left out.
+        self._left_out: dict[int, int] = {}
+        #: The messages whose pieces all stay.
+        self._whole: set[int] = set()
 
-    async def next_ids(self) -> list[int]:
-        """The ids to send of the next ``SCAN_EVENTS`` events."""
-        rows = await self._conn.fetch(
-            _SCAN_SQL, self._thread_id, self.cursor, SCAN_EVENTS, list(TERMINAL_STATES)
-        )
-        self.more = len(rows) == SCAN_EVENTS
-        if not rows:
-            return []
-        self.cursor = rows[-1]["id"]
-        await self._find_answers(rows)
-        return self._shown(rows)
+    async def find(self, limit: int) -> None:
+        """Look at the next events, until ``limit`` of them would be sent or many were seen."""
+        for _ in range(MAX_SCANS):
+            found = await self._conn.fetch(
+                _SCAN_SQL, self._thread_id, self.cursor, SCAN_EVENTS, list(TERMINAL_STATES)
+            )
+            self.more = len(found) == SCAN_EVENTS
+            if found:
+                self._rows += found
+                self.cursor = found[-1]["id"]
+                self._decide()
+            if not self.more or len(self._rows) - len(self._left_out) >= limit:
+                return
 
-    async def _find_answers(self, rows: Sequence[Any]) -> None:
-        """Learn where the answers of these pieces are complete, here or later in their turns."""
-        for row in rows:
-            if row["answer_of"] is not None:
-                self._answers[row["attempt_id"], row["answer_of"]] = row["id"]
-        jobs = {
-            row["job_id"]
-            for row in rows
-            if row["piece_of"] is not None
-            and self._answers.get((row["attempt_id"], row["piece_of"]), 0) < row["id"]
-        } - self._searched
-        if jobs:
-            self._searched |= jobs
-            for row in await self._conn.fetch(_LATER_ANSWERS_SQL, list(jobs), self.cursor):
-                self._answers[row["attempt_id"], row["preview_id"]] = row["id"]
+    def ids(self) -> list[int]:
+        """The ids to send of the events looked at."""
+        return [row["id"] for row in self._rows if row["id"] not in self._left_out]
 
-    def _shown(self, rows: Sequence[Any]) -> list[int]:
-        """The ids without the pieces that show nothing beside their complete message.
+    def keeps_answers_whole(self, last: int) -> bool:
+        """Whether a page that ends with event ``last`` has the message of every piece left out.
+
+        If not, the pieces of those answers now stay, and :meth:`ids` has more of them.
+        """
+        cut = {message for piece, message in self._left_out.items() if piece <= last < message}
+        if cut:
+            self._whole |= cut
+            self._decide()
+        return not cut
+
+    def _decide(self) -> None:
+        """Find the pieces that show nothing beside their complete message.
 
         The first piece with text stays, because the answer keeps the place it began at. So does a
         piece that another event of the attempt follows: the step of that event is timed from it.
-        What this read cannot tell, it keeps.
         """
         follower: dict[int, _Answer | None] = {}
-        latest: dict[int, int] = {}
-        for row in rows:
-            attempt = row["attempt_id"]
-            name = row["piece_of"] if row["piece_of"] is not None else row["answer_of"]
-            if attempt in latest:
-                follower[latest[attempt]] = None if name is None else (attempt, name)
-            latest[attempt] = row["id"]
+        message_of: dict[int, int] = {}
+        next_answer: dict[int, _Answer | None] = {}
+        next_message: dict[_Answer, int] = {}
+        for row in reversed(self._rows):
+            answer = _answer(row)
+            follower[row["id"]] = next_answer.get(row["attempt_id"])
+            next_answer[row["attempt_id"]] = answer
+            if answer is None:
+                continue
+            if row["piece_of"] is None:
+                next_message[answer] = row["id"]
+            elif answer in next_message:
+                message_of[row["id"]] = next_message[answer]
 
+        self._left_out = {}
         begun: set[_Answer] = set()
-        shown: list[int] = []
-        for row in rows:
-            if row["piece_of"] is not None:
-                answer = (row["attempt_id"], row["piece_of"])
-                if (
-                    answer in begun
-                    and answer not in self._complete
-                    and follower.get(row["id"]) == answer
-                    and self._answers.get(answer, 0) > row["id"]
-                ):
-                    continue
-                # JavaScript also trims this mark, and a row begins with text it does not trim.
-                if row["delta"].replace("\ufeff", "").strip():
-                    begun.add(answer)
-            elif row["answer_of"] is not None:
-                self._complete.add((row["attempt_id"], row["answer_of"]))
-            shown.append(row["id"])
-        return shown
+        #: The answers whose message was passed. A piece after it is its message's record.
+        complete: set[_Answer] = set()
+        for row in self._rows:
+            answer = _answer(row)
+            if answer is None:
+                continue
+            if row["piece_of"] is None:
+                complete.add(answer)
+                continue
+            message = message_of.get(row["id"])
+            if (
+                answer in begun
+                and answer not in complete
+                and follower[row["id"]] == answer
+                and message is not None
+                and message not in self._whole
+            ):
+                self._left_out[row["id"]] = message
+            # JavaScript also trims this mark, and a row begins with text it does not trim.
+            elif row["delta"].replace("\ufeff", "").strip():
+                begun.add(answer)
+
+
+def _answer(row: Any) -> _Answer | None:
+    """The answer that the event is a piece or the message of."""
+    name = row["answer_of"] if row["piece_of"] is None else row["piece_of"]
+    return None if name is None else (row["attempt_id"], name)

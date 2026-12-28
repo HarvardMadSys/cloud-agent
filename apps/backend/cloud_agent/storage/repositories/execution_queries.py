@@ -15,7 +15,7 @@ from cloud_agent.storage._sql.attempt_rollups import (
 )
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
-from cloud_agent.storage._sql.thread_event_pages import MAX_SCANS, THREAD_PAGE_SQL, ShownEvents
+from cloud_agent.storage._sql.thread_event_pages import THREAD_PAGE_SQL, ShownEvents
 
 if TYPE_CHECKING:
     from typing import Any
@@ -87,32 +87,23 @@ class PostgresExecutionQueries(ExecutionQueries):
         after_id: int = 0,
         limit: int = 500,
     ) -> tuple[list[dict[str, Any]], bool, int] | None:
-        rows: list[Any] = []
         async with self._pool.acquire() as conn:
             thread_id = await _owned_thread(conn, job_id, user_id)
             if thread_id is None:
                 return None
             search = ShownEvents(conn, thread_id, after_id)
-            size = 0
-            for _ in range(MAX_SCANS):
-                if ids := await search.next_ids():
-                    found, _ = await _bounded_page(
-                        conn,
-                        _EVENTS_BY_ID_SQL,
-                        ids,
-                        limit=limit - len(rows),
-                        max_bytes=EVENT_PAGE_BYTES - size,
-                    )
-                    rows.extend(found)
-                    size += sum(len((row["payload"] or "").encode()) for row in found)
-                    if len(rows) >= limit or size >= EVENT_PAGE_BYTES:
-                        last = rows[-1]["id"]
-                        if last < ids[-1]:
-                            return _thread_events(rows), True, last
-                        break
-                if not search.more:
-                    break
-        return _thread_events(rows), search.more, search.cursor
+            await search.find(limit)
+            # Ends: each time round, the pieces of one more answer stay.
+            while ids := search.ids():
+                if not search.keeps_answers_whole(ids[:limit][-1]):
+                    continue
+                rows, _ = await _bounded_page(conn, _EVENTS_BY_ID_SQL, ids, limit=limit)
+                last = rows[-1]["id"]
+                if last == ids[-1]:
+                    return _thread_events(rows), search.more, search.cursor
+                if search.keeps_answers_whole(last):
+                    return _thread_events(rows), True, last
+        return [], search.more, search.cursor
 
     @override
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
