@@ -72,3 +72,21 @@ async def test_replay_reads_same_current_owner_and_manifest_without_job_payload(
         await conn.execute("UPDATE agent_jobs SET state = 'queued' WHERE id = $1", job["id"])
     assert await job_store.sandbox.terminal_resume_page() == []
     assert not await job_store.sandbox.mark_terminal_resume_complete(job_id=job["id"])
+
+
+@pytest.mark.parametrize("left", [False, True])
+async def test_a_turn_that_ended_without_its_terminals_is_replayed(job_pool, job_store, left: bool):
+    job, claim, _sandbox = await _reserve_retained_chat(job_store)
+
+    assert await job_store.attempt_commands.transition(
+        job_id=job["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        from_states=("running",),
+        to_state="failed",
+        terminals_left=left,
+    )
+
+    page = await job_store.sandbox.terminal_resume_page()
+    assert [row["id"] for row in page] == ([job["id"]] if left else [])
+    assert await job_store.sandbox.mark_terminal_resume_complete(job_id=job["id"]) is left

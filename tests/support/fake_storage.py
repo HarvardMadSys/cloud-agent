@@ -1888,6 +1888,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         detail: str | None = None,
         base_sha: str | None = None,
         goal_envelope: Any | None = None,
+        terminals_left: bool = False,
     ) -> bool:
         job = self.jobs.get(job_id)
         if job is None or not self._fenced(attempt_id, lease_generation):
@@ -1903,7 +1904,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             job["goal_report_reason"] = goal_envelope.reason
             job["goal_report_detail"] = goal_envelope.detail
         if to_state in {"succeeded", "failed", "cancelled"}:
-            job["terminal_resume_pending"] = False
+            job["terminal_resume_pending"] = terminals_left
         job["detail"] = detail
         # As the store: fill in a missing base, never overwrite a pinned one.
         if base_sha and not job.get("base_sha"):
