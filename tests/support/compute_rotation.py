@@ -371,6 +371,7 @@ async def rig(store, hosts, monkeypatch):
         repo=repository,
         hosts=hosts,
         worker=ComputeResourceWorker(reconciler, autoscaler=AsyncMock()),
+        reconciler=reconciler,
         commands=commands,
         cloud=cloud,
         nodes=nodes,

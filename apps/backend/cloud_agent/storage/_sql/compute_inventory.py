@@ -148,6 +148,21 @@ async def load_scheduling_operations(
     return operations, lifecycle
 
 
+async def load_kept_moves(conn: Any, decode: RowDecoder) -> list[dict[str, Any]]:
+    """The blocked moves whose replacement is still there and may hold the last copy.
+
+    Also those whose old server has ended, which no operation history of a pass includes.
+    """
+    rows = await conn.fetch(
+        """SELECT o.* FROM agent_compute_operations o
+        JOIN agent_compute_allocations a ON a.id=o.result->'last_copy'->>'candidate'
+        WHERE o.kind='rotate' AND o.state='blocked' AND a.release_committed_at IS NULL
+          AND a.observed_state NOT IN ('terminated','absent')
+        ORDER BY o.id"""
+    )
+    return [decode(row) for row in rows]
+
+
 async def load_taken_as_gone(conn: Any, allocation_id: str | None = None) -> list[dict[str, Any]]:
     """What operations recorded under ``taken_as_gone`` and still look for: one row for each server.
 

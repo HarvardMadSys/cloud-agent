@@ -268,6 +268,9 @@ class ComputeReconciler:
         release = await load_host_release_for_allocations(
             snapshot.allocations, load_control_plane_host_release
         )
+        await self.rotation.ended_source.remind_of_kept(
+            snapshot.kept_moves, snapshot.allocations, now
+        )
         self._ended_tries = 0
         looked_for = await self.gone.queue_looks(snapshot, now)
         for row in snapshot.allocations:

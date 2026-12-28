@@ -1243,6 +1243,15 @@ provider may not have reported the end of the source server yet. **Retry** once 
 **Cancel**, with the same confirmation, to release the replacement and delete
 its copy.
 
+A source Host that answers may still have lost a container. So a failed replacement
+that may hold a copy is released only once the source server lists, over SSH, the
+container of each sandbox recorded on it. This also holds after a rollback. While one
+is missing, or the server does not answer, the move asks again every minute. After five
+tries it blocks (`source_silent_copy_kept`), and the message and the alert name the
+missing containers. **Retry** asks again; **Cancel** needs the same confirmation. A
+replacement that is kept may cost money, so the alert `compute_rotation_copy_kept` is
+sent once a day while a move is blocked with either code.
+
 For both codes the operation carries the reason as `cancel_acknowledgement`,
 and the API accepts a cancel only with that value as `acknowledged_reason`. A
 cancel from a page read before the move blocked is refused with

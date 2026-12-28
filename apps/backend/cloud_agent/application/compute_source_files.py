@@ -41,13 +41,16 @@ def bootstrap_intent(
     )
 
 
-async def source_holds_files(
+async def missing_containers(
     repository: ComputeResourceRepository,
     bootstrap: HostBootstrap,
     operation: dict[str, Any],
     allocation: dict[str, Any],
-) -> bool:
-    """Ask the old server over SSH: it lists the container of each sandbox recorded on it."""
+) -> set[str] | None:
+    """Ask the old server over SSH which sandboxes recorded on it have no container there.
+
+    None when it did not give a complete answer.
+    """
     slot = operation["result"]["slot"]
     node = next(node for node in allocation["nodes"] if node["id"] == slot["node_id"])
     recorded = await repository.recorded_containers(host=slot["host"])
@@ -58,5 +61,15 @@ async def source_holds_files(
             bootstrap_intent(operation, allocation, node),
         )
     except (ProviderError, ComputeSecretError):
-        return False
-    return found.complete and recorded <= set(found.container_ids)
+        return None
+    return recorded - set(found.container_ids) if found.complete else None
+
+
+async def source_holds_files(
+    repository: ComputeResourceRepository,
+    bootstrap: HostBootstrap,
+    operation: dict[str, Any],
+    allocation: dict[str, Any],
+) -> bool:
+    """Whether the old server lists the container of each sandbox recorded on it."""
+    return await missing_containers(repository, bootstrap, operation, allocation) == set()
