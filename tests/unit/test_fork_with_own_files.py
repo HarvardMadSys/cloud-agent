@@ -288,6 +288,28 @@ def test_a_copy_that_fails_leaves_the_original_as_it_was_and_nothing_else(
     assert host.groups == _BOTH
 
 
+def test_a_fork_leaves_no_second_copy_of_its_session(host: _Host) -> None:
+    host.fork()
+
+    factory: Any = host.supervisor._forks._transport_factory
+    # The copy of the files is made by then, so the new sandbox has the session.
+    assert factory.cleared == [("asbx_shared", "fork", _CHILD), (_OWN, "others", _CHILD)]
+
+
+def test_a_fork_is_made_although_its_leftovers_stay(
+    host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*_args: Any) -> None:
+        raise SandboxError("Docker failed")
+
+    for step in ("forget_fork", "remove_other_homes"):
+        monkeypatch.setattr(host.supervisor._forks._transport_factory, step, fails)
+
+    host.fork()
+
+    assert host.groups == _BOTH
+
+
 def test_a_cli_that_does_not_open_leaves_no_sandbox(
     host: _Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -364,11 +386,11 @@ def test_a_sandbox_left_by_a_host_that_stopped_half_way_is_made_anew(host: _Host
 def test_the_end_of_a_failed_fork_removes_its_sandbox(host: _Host) -> None:
     host.fork()
 
-    assert host.supervisor.end_fork("fork", target_thread_id=_CHILD)
+    assert host.supervisor.end_fork("fork", source_thread_id=_SOURCE, target_thread_id=_CHILD)
 
     assert host.groups == _ONLY_THE_ORIGINAL
     assert host.did[-1] == f"remove {_OWN}"
     with pytest.raises(SessionLeaseLost, match="has ended"):
         host.fork()
     # Asked again, as after an answer that was lost.
-    assert host.supervisor.end_fork("fork", target_thread_id=_CHILD)
+    assert host.supervisor.end_fork("fork", source_thread_id=_SOURCE, target_thread_id=_CHILD)
