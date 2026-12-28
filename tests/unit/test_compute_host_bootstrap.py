@@ -1409,6 +1409,55 @@ def test_quiesce_never_touches_another_deployment(tmp_path, monkeypatch, capsys)
     assert docker.changes == []
 
 
+@pytest.mark.parametrize(
+    ("change", "accepted"),
+    [
+        pytest.param({"deployment_sha": "f" * 40}, True, id="another-release"),
+        # A node given to another Host of ours, then every single field of that.
+        pytest.param(
+            {"allocation_id": "other", "node_id": "other", "host": "other"}, False, id="reused"
+        ),
+        pytest.param({"allocation_id": "other"}, False, id="allocation"),
+        pytest.param({"node_id": "other"}, False, id="node"),
+        pytest.param({"host": "other"}, False, id="host"),
+        pytest.param({"namespace": "ca-other"}, False, id="namespace"),
+        pytest.param({"namespace": None}, False, id="no-namespace"),
+        pytest.param({"sandbox_storage_path": "/other"}, False, id="storage"),
+    ],
+)
+def test_a_release_takes_the_node_with_any_release_of_the_same_host(
+    tmp_path, monkeypatch, capsys, change, accepted
+):
+    """An update writes its release on the node before the control plane records it."""
+    _, profile, _, _ = setup(tmp_path)
+    intent = INTENT.model_copy(update={"namespace": "ca-moved"})
+    params = {**SshHostBootstrap._params(profile, intent), "root": str(tmp_path / "deployed")}
+    assert params["identity"]["namespace"] == "ca-moved"
+    stored = {**params["identity"], **change}
+    (tmp_path / "deployed").mkdir()
+    (tmp_path / "deployed/.compute-identity.json").write_text(
+        json.dumps({key: value for key, value in stored.items() if value is not None})
+    )
+    docker = Docker(service("runner-1", "ca-moved", "runner"), probe("probe", "ca-moved"))
+    monkeypatch.setattr("sys.argv", ["remote", json.dumps(params)])
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/docker")
+    monkeypatch.setattr("subprocess.check_output", docker.check_output)
+    monkeypatch.setattr("subprocess.check_call", docker.check_call)
+
+    with pytest.raises(SystemExit):
+        exec(_QUIESCE, {})
+    quiesced = json.loads(capsys.readouterr().out)
+    exec(_INVENTORY, {})
+    inventory = json.loads(capsys.readouterr().out)
+
+    assert quiesced["quiesced"] is accepted
+    assert (docker.changes != []) is accepted
+    assert inventory["complete"] is accepted
+    conflicts = ["deployment_identity_conflict"] if not accepted else []
+    assert inventory["blocked_reasons"] == conflicts
+
+
 def test_inventory_reads_every_container_from_one_listing(tmp_path, monkeypatch, capsys):
     """A container that goes between two Docker calls cannot fail the read."""
     docker = Docker(
