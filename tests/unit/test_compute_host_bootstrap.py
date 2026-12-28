@@ -163,7 +163,7 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
     assert "one-time-enrollment" not in command and credential not in command
     assert "StrictHostKeyChecking=no" not in command
     assert "sandbox_host.sh" in command and "setup_kata_runtime.sh" in command
-    assert deploy_call.kwargs["timeout"] == profile.timeout_seconds
+    assert deploy_call.kwargs["timeout"] == profile.deploy_seconds
     with tarfile.open(fileobj=io.BytesIO(deploy_call.kwargs["stdin"]), mode="r:gz") as archive:
         env = dotenv_values(
             stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
