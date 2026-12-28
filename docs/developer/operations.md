@@ -803,11 +803,18 @@ its own folder. A new message, a claim and a goal need all of them. When GitHub
 refuses one, or cannot answer for it, only that repository's folder closes:
 opening it or a file in it answers the reason, and the **Changes** view lists it
 as not shown. The sandbox host decides where a path leads, so a link into the
-closed folder is refused too. Terminals, the workspace download and restoring
-files reach every file, so they need every repository. A repository that passed
+closed folder is refused too, and a renamed folder stays closed. Terminals, the
+workspace download and restoring files reach every file, so they need every repository. A repository that passed
 the check is not checked again for 15 seconds. Only a host that advertises
-`closed-repositories-v1` can close one folder. Until a host is upgraded, a
+`closed-repositories-v2` can close one folder. Until a host is upgraded, a
 refused repository closes the whole workspace of a chat there.
+
+**Open terminals.** An open terminal is checked again about once a minute. Once
+GitHub refuses a repository of the chat, also when the chat has only one, input
+is refused, the stream ends and the chat's terminals are closed. While GitHub
+does not answer, an open terminal goes on for 15 minutes after the last check
+that passed, also when the page connects to it again. When the owner has to reconnect GitHub, input is refused but the
+terminals are kept until their usual time limits.
 
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
@@ -1709,10 +1716,15 @@ Chrome DevTools presets drive that browser.
   `/run/agent-mcp-slots/<slot>/secrets.json`, which only that runner's user can
   read. Every process of the sandbox can read a server's arguments, so a sealed
   key is refused in one, and a Secret of the chat's environment belongs in an
-  environment value too. A sealed key shorter than 8 characters is refused,
-  because the runner masks only longer keys. An edit keeps the stored keys only
-  while the command and arguments stay the same apart from the package release;
-  any other change must send the keys again.
+  environment value too. Only a `--header` of `mcp-remote` may name a sealed key: that
+  server fills it from its own environment. Where an argument of a pasted server
+  names a readable value of its own environment, the import writes the value there.
+  It also seals a value that carries a credential, such as a `Bearer` token or an
+  address with a password, whatever its name is. A sealed key shorter than 8
+  characters is refused, because the runner masks only longer keys. An import keeps a
+  short setting such as `MAX_TOKENS` readable instead, and says so. An edit keeps the
+  stored keys only while the command and arguments stay the same apart from the
+  package release; any other change must send the keys again.
 - **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root and puts its own `cloud-agent-mcp` into a container whose
   image has another version. It starts that program as the MCP gateway,
