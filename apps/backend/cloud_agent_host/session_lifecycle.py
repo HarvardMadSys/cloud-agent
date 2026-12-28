@@ -38,7 +38,7 @@ class SessionChanged(SessionLeaseLost):
 
 
 class ActivationUnknown(SessionLeaseLost):
-    """The token is no activation of the chat: it was released, or this process started since.
+    """The token is no activation that this process gave out: it started since.
 
     Nothing was done for it, and a new activation may serve the same turn.
     """

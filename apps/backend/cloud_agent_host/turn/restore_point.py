@@ -30,14 +30,17 @@ class RestorePoint(NamedTuple):
 
 
 class RestorePointRequest:
-    """One turn's request for its point, on a thread of its own. It never fails the turn.
+    """One turn's request for its point, on a thread of its own.
 
+    It fails the turn only where the sandbox manager restarted and no longer knows its activation:
+    the prompt could not reach the agent either, but the turn would have been admitted by then.
     It is made once the turn's files are ready, and does nothing where an admin has points off.
     """
 
     def __init__(self, attempt: _SharedLiveAttempt) -> None:
         self._attempt = attempt
         self._answer: RestorePoint | None = None
+        self._forgotten: SandboxManagerError | None = None
         self._done = threading.Event()
         self._most_points = int(host_setting("restore_points_per_sandbox", attempt.settings))
         if not self._most_points:
@@ -65,8 +68,10 @@ class RestorePointRequest:
                 answer.get("point"), answer.get("reason"), answer.get("restores", ())
             )
         except SandboxManagerError as exc:
-            # What a lost lease or a missing sandbox means for the turn, its next request says.
+            # What another lost lease or a missing sandbox means for the turn, its next request says.
             logger.warning("restore_point_missed: %s", exc)
+            if exc.activation_unknown:
+                self._forgotten = exc
             self._answer = RestorePoint(None, "failed")
         except Exception:
             logger.exception("restore_point_missed")
@@ -75,8 +80,13 @@ class RestorePointRequest:
             self._done.set()
 
     def wait(self) -> RestorePoint | None:
-        """The answer; ``None`` where points are off, and for a turn that was stopped first."""
+        """The answer; ``None`` where points are off, and for a turn that was stopped first.
+
+        Raises the sandbox manager's refusal of an activation that it does not know.
+        """
         while not self._done.wait(_POLL_S):
             if self._attempt._cancelled():
                 return None
+        if self._forgotten is not None:
+            raise self._forgotten
         return self._answer

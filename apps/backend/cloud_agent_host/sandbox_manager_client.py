@@ -124,7 +124,7 @@ class SandboxManagerError(RuntimeError):
 
     @property
     def activation_unknown(self) -> bool:
-        """The manager serves chats but not this activation, most often because it restarted."""
+        """The manager restarted since the activation, and serves chats but does not know it."""
         return self.conflict == CONFLICT_ACTIVATION_UNKNOWN
 
 

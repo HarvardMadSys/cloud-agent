@@ -25,6 +25,7 @@ from cloud_agent_host.session_lifecycle import (
     MANAGER_NOT_READY,
     MANAGER_STOPPING,
     ActivationUnknown,
+    SessionLeaseLost,
 )
 from cloud_agent_host.turn import run_failure, shared_live_attempt, turn_child
 from cloud_agent_host.turn.startup_requests import (
@@ -181,6 +182,23 @@ def test_an_admission_without_an_answer_is_left_to_the_control_plane(monkeypatch
     assert set(reasons) == ({CONTROL_PLANE_UNAVAILABLE} if answer == "lost" else set())
 
 
+def test_a_message_goes_back_when_its_restore_point_finds_a_restarted_sandbox_manager(monkeypatch):
+    """Admitted, it would fail at its prompt, and a new chat would lose its context for nothing."""
+    monkeypatch.setenv("AGENT_RESTORE_POINTS_PER_SANDBOX", "20")
+
+    def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
+        supervisor.restore_point.side_effect = _FORGOTTEN
+
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    assert result == 0
+    control.admit_chat_turn.assert_not_called()
+    control.release_turn.assert_called_once_with("sandbox_manager_unavailable", retry_after_s=30)
+    finish.assert_not_called()
+
+
 def test_a_restore_that_never_reached_the_sandbox_manager_is_no_failed_restore(monkeypatch):
     """The control plane counts failed restores against the checkpoint."""
     turn = _restoring_turn(
@@ -307,3 +325,23 @@ def test_a_restarted_supervisor_says_that_it_does_not_know_an_activation(thread_
         restarted.ensure_resident(
             thread_id, lease.token, _launch(thread_id, native_session_id=None, slot=0)
         )
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_a_supervisor_that_released_an_activation_does_not_say_that_it_restarted(gone):
+    supervisor = hooked_supervisor(_Manager())
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=False,
+        manifest=_members(),
+    )
+    supervisor.abandon("athr_source", lease.token, lost=False)
+    if gone:
+        supervisor.state.members.pop("athr_source")
+
+    with pytest.raises(SessionLeaseLost) as refused:
+        supervisor.sign_in_wait("athr_source", lease.token)
+    assert not isinstance(refused.value, ActivationUnknown)
