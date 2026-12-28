@@ -172,8 +172,9 @@ msgstr "缺失，但已有数据库，或 `AGENT_DATABASE_URL` 指向别的数�
 #: ../developer/configuration.md:1
 msgid ""
 "Stops the start and names what to set. A missing settings root is only a "
-"warning: the control plane then reports the key as missing setup."
-msgstr "停止启动，并指出需要设置什么。缺少设置根密钥只记一条警告：控制平面随后会把这个密钥报告为尚未完成的设置。"
+"warning here: on a database without saved settings the control plane then "
+"does not start, and names the key."
+msgstr "停止启动，并指出需要设置什么。缺少设置根密钥在这里只记一条警告：如果数据库还没有保存的设置，控制平面随后不会启动，并指出这个密钥。"
 
 #: ../../ENVIRONMENT.md:59
 msgid ""
