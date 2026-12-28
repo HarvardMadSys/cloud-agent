@@ -14,9 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._workspace_access import _workspace_id
+from cloud_agent.api._workspace_repositories import require_every_repository
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.workspace import (
+    _owning_sandbox_manager,
     _require_mutable_workspace_ready,
     _whole_workspace_sandbox_manager,
     _workspace_read_error,
@@ -169,13 +171,16 @@ async def restore_files(
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
     # Before a repeat's answer as well: it names files, also of a repository closed since.
-    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
+    await require_every_repository(
+        job=job, user=user, store=job_store, app_credentials=app_credentials
+    )
     done = await job_store.file_restores.get(
         restore_id=body.request_id, sandbox_id=str(_sandbox_id(job))
     )
     if done is not None and done["finished_at"] is not None and done["point"] == target.point:
-        # Whatever uses the files now does not matter to a repeat.
+        # Whatever uses the files now, and whether their server answers, does not matter to a repeat.
         return _view(done)
+    sandbox_manager = await _owning_sandbox_manager(job_store, job)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
