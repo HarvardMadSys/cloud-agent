@@ -6,6 +6,9 @@ rather than race its replacement.
 
 from __future__ import annotations
 
+import contextlib
+import itertools
+import random
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -58,9 +61,17 @@ def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
     return False
 
 
-def _retry_lifecycle_receipt(operation: str, job_id: str, call: Callable[[], Any]) -> Any:
-    """Retry only idempotent lifecycle receipts, never prompt delivery."""
-    for attempt in range(3):
+def _retry_lifecycle_receipt(
+    operation: str, job_id: str, call: Callable[[], Any], *, heart: Heartbeater
+) -> Any:
+    """Retry only idempotent lifecycle receipts, never prompt delivery.
+
+    A sandbox manager that does not answer in time is busy and keeps the turn's session, so it is
+    asked for one lease length. One that cannot be reached has stopped, and its session is gone:
+    three tries.
+    """
+    started = time.monotonic()
+    for attempt in itertools.count(1):
         try:
             return call()
         except (httpx.TransportError, httpx.HTTPStatusError, SandboxManagerError) as exc:
@@ -71,8 +82,12 @@ def _retry_lifecycle_receipt(operation: str, job_id: str, call: Callable[[], Any
                 if isinstance(exc, SandboxManagerError)
                 else None
             )
-            if attempt == 2 or (status is not None and status not in _RECEIPT_RETRY_STATUSES):
+            slow = isinstance(exc, SandboxManagerError) and exc.timed_out
+            again = time.monotonic() - started < heart.ttl if slow else attempt < 3
+            if not again or (status is not None and status not in _RECEIPT_RETRY_STATUSES):
                 raise
+            if heart.lease_lost:
+                raise LeaseLost(f"lease lost while retrying {operation}") from exc
             _log_control_failure(operation, job_id, exc)
             time.sleep(_CONTROL_RETRY_INTERVAL_S)
     raise AssertionError("lifecycle retry exhausted without a result")
@@ -85,6 +100,7 @@ def _retry_control_receipt[Answer](
     *,
     heart: Heartbeater,
     ends_on_stop: bool = False,
+    spread: bool = False,
 ) -> Answer:
     """Retry a control-plane request that is safe to repeat, while the lease holds.
 
@@ -92,7 +108,8 @@ def _retry_control_receipt[Answer](
     admitted turn whose settlement it never saw is marked lost. A control plane
     that renews the lease but fails the receipt for a whole lease is given up on,
     and so, with ``ends_on_stop``, is a request whose turn the owner stops
-    meanwhile. Giving up raises the last failure.
+    meanwhile. Giving up raises the last failure. ``spread`` shortens each wait at
+    random, for a request that many turns of a host repeat at once.
     """
 
     def lease_lost(exc: Exception) -> bool:
@@ -101,6 +118,8 @@ def _retry_control_receipt[Answer](
         return False
 
     def pause(delay: float, exc: Exception) -> bool:
+        if spread:
+            delay *= random.uniform(0.5, 1.0)
         if not ends_on_stop:
             time.sleep(delay)
             return True
@@ -121,7 +140,7 @@ def _retry_control_receipt[Answer](
 
 
 def send_finish(job_id: str, finish: Callable[[], None], *, heart: Heartbeater) -> None:
-    """Send the end of a turn until it is stored, while the lease holds.
+    """Send the end of a turn until it is stored, for one lease after the first failure.
 
     The control plane may be restarting, or refuse while the sandbox manager is unavailable: one
     that restarted is ready only after the host's next heartbeat. A finish that is given up on is
@@ -129,15 +148,42 @@ def send_finish(job_id: str, finish: Callable[[], None], *, heart: Heartbeater) 
     never replays an admitted prompt. The fence refuses a repeated finish whose earlier try
     landed, so a turn ends once.
 
+    The lease is not extended past that time, so a turn whose end is refused for good shows as
+    running for one lease and not for two.
+
     Raises:
         LeaseLost: The lease is gone, or an earlier try had landed.
     """
+
+    def send() -> None:
+        try:
+            finish()
+        except httpx.HTTPError:
+            heart.let_lease_end()
+            raise
+
     try:
-        _retry_control_receipt("finish_retry", job_id, finish, heart=heart)
+        _retry_control_receipt("finish_retry", job_id, send, heart=heart, spread=True)
     except Exception as exc:
         _log_control_failure("finish", job_id, exc)
         if isinstance(exc, LeaseLost):
             raise
+
+
+def send_failure(
+    job_id: str, finish: Callable[[str, str], None], detail: str, *, heart: Heartbeater
+) -> None:
+    """End a turn as failed, or as cancelled once its owner asked it to stop."""
+
+    def end() -> None:
+        # Asked at each try: a Stop may arrive while the control plane refuses.
+        if heart.cancel_requested:
+            finish("cancelled", "cancelled by owner")
+        else:
+            finish("failed", detail)
+
+    with contextlib.suppress(LeaseLost):  # logged; nothing is left to end
+        send_finish(job_id, end, heart=heart)
 
 
 class Heartbeater:
@@ -150,6 +196,7 @@ class Heartbeater:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._cancel_requested = False
+        self._ends_at: float | None = None
         self.lease_lost = False
 
     @property
@@ -170,6 +217,19 @@ class Heartbeater:
         """How long each renewal extends the lease."""
         return self._ttl
 
+    def let_lease_end(self) -> None:
+        """Extend the lease to one length from the first call of this, and no further.
+
+        Renewals go on until then, because their answers tell of a Stop.
+        """
+        if self._ends_at is None:
+            self._ends_at = time.monotonic() + self._ttl
+
+    def _next_ttl(self) -> float:
+        """How long the next renewal may extend the lease; zero or less once it is to end."""
+        ends_at = self._ends_at
+        return self._ttl if ends_at is None else min(self._ttl, ends_at - time.monotonic())
+
     def start(self) -> None:
         """Begin heartbeating on a daemon thread."""
         self._thread = threading.Thread(target=self._run, daemon=True, name="agent-heartbeat")
@@ -188,8 +248,11 @@ class Heartbeater:
         last_success = time.monotonic()
         failures = 0
         while not self._stop.wait(delay):
+            ttl = self._next_ttl()
+            if ttl <= 0:
+                return
             try:
-                reply = self._control.heartbeat(self._ttl)
+                reply = self._control.heartbeat(ttl)
             except LeaseLost as exc:
                 _log_control_failure("heartbeat_fenced", self._control.job_id, exc)
                 self.lease_lost = True

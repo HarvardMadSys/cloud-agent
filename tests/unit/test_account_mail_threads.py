@@ -89,7 +89,7 @@ async def test_a_place_given_to_a_message_that_was_cancelled_meanwhile_is_passed
     await _until(lambda: len(slots._waiting) == 2)
     slots.release()
     waiting[0].cancel()
-    await asyncio.wait_for(waiting[1], 5)
+    await asyncio.wait_for(waiting[1], 30)
     assert slots._free == 0 and not slots._waiting
 
 

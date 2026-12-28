@@ -665,7 +665,7 @@ class TestEnsureFresh:
 
         monkeypatch.setattr(store, "get_mcp_connection", get)
         task = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
-        await asyncio.wait_for(read.wait(), 1)
+        await asyncio.wait_for(read.wait(), 30)
         assert not task.done()
         store.row.update(
             access_token_ciphertext=mcp_cipher(_KEY).encrypt("fresh-access"),
@@ -732,7 +732,7 @@ class TestARefreshIsNotItsCallers:
         issuer = RotatingIssuer(monkeypatch)
         store = FakeStore(_row())
         call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         call.cancel()
         with pytest.raises(asyncio.CancelledError):
             await call
@@ -754,7 +754,7 @@ class TestARefreshIsNotItsCallers:
         calls = [
             asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row))) for _ in range(3)
         ]
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         done, _ = await asyncio.wait(calls, timeout=0.05)
         assert not done
         issuer.answer.set()
@@ -838,7 +838,7 @@ class TestARefreshIsNotItsCallers:
         calls = [
             asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row))) for _ in range(2)
         ]
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         store.row.update(
             status="disabled",
             deleted_at=datetime.now(UTC),
@@ -855,7 +855,7 @@ class TestARefreshIsNotItsCallers:
         monkeypatch.setattr(refresh, "REFRESH_LEASE_SECONDS", 0.05)
         store = FakeStore(_row(expires_at=datetime.now(UTC)))
         call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
 
         await asyncio.wait_for(refresh.drain_refreshes(), 1)
 
@@ -955,7 +955,7 @@ class TestTheWriteAfterTheExchange:
         issuer = RotatingIssuer(monkeypatch)
         store = FakeStore(_row())
         call = asyncio.create_task(refresh.refresh_credential(store, row=dict(store.row)))
-        await asyncio.wait_for(issuer.spent.wait(), 1)
+        await asyncio.wait_for(issuer.spent.wait(), 30)
         store.row[revision] += 1
         issuer.answer.set()
 

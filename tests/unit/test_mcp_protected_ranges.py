@@ -9,11 +9,14 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from cloud_agent.api import mcp_authorization
 from cloud_agent.api.ssh_servers import _address
 from cloud_agent.application.model_connection_check import CheckStop, guard_base_url
 from cloud_agent.application.ssh_servers import CheckFailed, resolve_public_ipv4
+from cloud_agent.bootstrap import lifespan as lifespan_module
+from cloud_agent.deployment import deploy_readiness
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import net_policy, oauth, oauth_authorization
 from cloud_agent.mcp.host import McpHost
@@ -60,6 +63,37 @@ def test_the_hosts_parser_reads_the_blocks_for_the_control_plane(protected) -> N
 def test_a_value_that_does_not_parse_is_refused_whole_never_read_in_part(value: str) -> None:
     with pytest.raises(SandboxNetworkError, match="AGENT_EGRESS_PROTECTED_CIDRS"):
         protected_cidrs({"AGENT_EGRESS_PROTECTED_CIDRS": f"93.184.216.0/24, {value}"})
+
+
+# -- the start ------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("background", [True, False], ids=["control-plane", "relay"])
+async def test_nothing_starts_with_a_value_that_does_not_parse(
+    monkeypatch: pytest.MonkeyPatch, unreadable, background: bool
+) -> None:
+    async def no_database(_dsn: str) -> None:
+        raise AssertionError("the database was opened")
+
+    monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(lifespan_module, "create_database_pool", no_database)
+
+    with pytest.raises(SandboxNetworkError, match="AGENT_EGRESS_PROTECTED_CIDRS="):
+        async with lifespan_module.lifespan(FastAPI(), background=background):
+            pass
+
+
+def test_the_deployment_stops_before_it_replaces_anything(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], unreadable
+) -> None:
+    async def wait(**_kwargs: Any) -> bool:
+        raise AssertionError("the hosts were waited for")
+
+    monkeypatch.setattr(deploy_readiness, "wait_for_shared_live", wait)
+
+    assert deploy_readiness.main(["--expected-deployment-sha", "a" * 40]) == 1
+    assert "ERROR: AGENT_EGRESS_PROTECTED_CIDRS='8.8.8.0/invalid-mask'" in capsys.readouterr().err
 
 
 # -- the MCP policy -------------------------------------------------------------------

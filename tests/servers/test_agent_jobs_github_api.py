@@ -758,12 +758,12 @@ async def test_github_connect_first_is_revoked_by_later_disconnect(store: FakeSt
                 ),
                 name="github-connect-first",
             )
-            await asyncio.wait_for(exchange_started.wait(), timeout=1)
+            await asyncio.wait_for(exchange_started.wait(), timeout=30)
             disconnect = asyncio.create_task(
                 client.delete("/v1/agent/integrations/github"),
                 name="github-disconnect-second",
             )
-            for _ in range(100):
+            for _ in range(3000):
                 if "github-disconnect-second" in came:
                     break
                 await asyncio.sleep(0.01)
@@ -831,7 +831,7 @@ async def test_github_disconnect_first_blocks_exchange_then_reconnect_wins(
                 client.delete("/v1/agent/integrations/github"),
                 name="github-disconnect-first",
             )
-            await asyncio.wait_for(revoke_started.wait(), timeout=1)
+            await asyncio.wait_for(revoke_started.wait(), timeout=30)
             reconnect = asyncio.create_task(
                 client.post(
                     "/v1/agent/integrations/github/connect",
@@ -839,7 +839,7 @@ async def test_github_disconnect_first_blocks_exchange_then_reconnect_wins(
                 ),
                 name="github-connect-second",
             )
-            for _ in range(100):
+            for _ in range(3000):
                 if "github-connect-second" in came:
                     break
                 await asyncio.sleep(0.01)

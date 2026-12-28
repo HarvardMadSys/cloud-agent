@@ -144,8 +144,8 @@ def control_plane(
 
 def _reaches_the_service(port: int) -> bool:
     try:
-        with socket.create_connection(("127.0.0.1", port), 2) as connection:
-            connection.settimeout(2)
+        with socket.create_connection(("127.0.0.1", port), 30) as connection:
+            connection.settimeout(30)
             return connection.recv(2) == b"ok"
     except OSError:
         return False

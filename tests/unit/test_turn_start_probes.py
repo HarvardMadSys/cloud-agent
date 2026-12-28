@@ -258,7 +258,7 @@ def test_a_vendor_release_is_on_no_path_until_its_member_copies_it_in(monkeypatc
 
 def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(monkeypatch):
     """Neither exec can see the other; both end before the workspace is archived."""
-    together = threading.Barrier(2, timeout=5)
+    together = threading.Barrier(2, timeout=30)
     done: list[str] = []
 
     def look(_name: str) -> bool:

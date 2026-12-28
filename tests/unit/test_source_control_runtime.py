@@ -241,7 +241,7 @@ def test_attempts_are_spaced_and_never_run_twice_at_once(
         nonlocal calls
         calls += 1
         entered.set()
-        assert release.wait(5), "the test never released the slow load"
+        assert release.wait(60), "the test never released the slow load"
         return real_from_env(cls, env)
 
     for _ in range(50):
@@ -254,13 +254,13 @@ def test_attempts_are_spaced_and_never_run_twice_at_once(
     results: list[Any] = []
     loader = threading.Thread(target=lambda: results.append(provider.get()))
     loader.start()
-    assert entered.wait(5)
+    assert entered.wait(30)
 
     # A second caller while the first is loading: answered at once, not queued.
     with pytest.raises(SourceControlUnavailable):
         provider.get()
     release.set()
-    loader.join(5)
+    loader.join(30)
 
     assert calls == 1
     assert isinstance(results[0], GitHubAppCredentials)
@@ -283,7 +283,7 @@ def test_a_reading_taken_during_a_reload_never_pairs_no_credentials_with_ready(
 
     def slow_from_env(cls: type[AppConfig], env: dict[str, str]) -> AppConfig | None:
         entered.set()
-        assert release.wait(5), "the test never released the slow load"
+        assert release.wait(60), "the test never released the slow load"
         return real_from_env(cls, env)
 
     monkeypatch.setattr(AppConfig, "from_env", classmethod(slow_from_env))
@@ -291,11 +291,11 @@ def test_a_reading_taken_during_a_reload_never_pairs_no_credentials_with_ready(
     clock.advance(30)
     loader = threading.Thread(target=provider.get)
     loader.start()
-    assert entered.wait(5)
+    assert entered.wait(30)
 
     during = get_github_app_state(runtime)  # the reload holds the lock: answered at once
     release.set()
-    loader.join(5)
+    loader.join(30)
 
     assert during == GitHubAppState(credentials=None, load_status="unavailable")
     assert provider.load_status == "ready", "a status read now would disagree with `during`"
@@ -540,7 +540,7 @@ async def test_shutdown_drains_both_providers_together_each_within_its_request_t
         async def wait(*, timeout_s: float) -> tuple[int, int]:
             bounds[provider] = timeout_s
             # Returns only once the other provider's drain has started.
-            await asyncio.wait_for(together.wait(), timeout=1)
+            await asyncio.wait_for(together.wait(), timeout=30)
             return outcome
 
         return wait

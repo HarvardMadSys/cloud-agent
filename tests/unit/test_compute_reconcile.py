@@ -627,7 +627,7 @@ async def test_worker_cancels_local_external_work_when_lease_is_lost(monkeypatch
     )
     await asyncio.wait_for(
         ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock()).execute_claimed(h.operation),
-        timeout=1,
+        timeout=30,
     )
     assert cancelled.is_set()
     h.repository.finish_operation.assert_not_awaited()

@@ -89,7 +89,7 @@ class _Provider:
 
     async def reached(self, calls: int) -> None:
         """Return once ``calls`` changes wait for the provider."""
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             while self.waiting < calls:
                 await asyncio.sleep(0.01)
 

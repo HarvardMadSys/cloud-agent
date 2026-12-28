@@ -156,6 +156,11 @@ class SandboxManagerError(RuntimeError):
     #: The manager itself refused the control plane's credential, and so did nothing. Its host
     #: still has the one of before its update.
     credential_refused: bool = field(default=False, compare=False, repr=False)
+    #: False when the request never left, so the manager cannot be working on it.
+    sent: bool = field(default=True, compare=False, repr=False)
+    #: False for an error reply without the manager's own reason: something between may have
+    #: answered in its place.
+    explained: bool = field(default=True, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
@@ -275,8 +280,9 @@ class SandboxManagerClient:
         message = "The live workspace request failed."
         decoded = _json_object(body) if body is not None else None
         detail = decoded.get("detail") if decoded is not None else None
-        if isinstance(detail, str) and detail:
-            message = detail
+        explained = isinstance(detail, str) and bool(detail)
+        if explained:
+            message = str(detail)
         if status_code == 401 and message == SANDBOX_MANAGER_REFUSAL:
             return SandboxManagerError(
                 status_code,
@@ -284,7 +290,7 @@ class SandboxManagerClient:
                 log_reason=f"HTTP {status_code}: {message}",
                 credential_refused=True,
             )
-        return SandboxManagerError(status_code, message)
+        return SandboxManagerError(status_code, message, explained=explained)
 
     def _unanswered(self, message: str, exc: httpx.HTTPError) -> SandboxManagerError:
         """The owner-safe failure of a request the manager gave no whole answer to."""
@@ -292,7 +298,14 @@ class SandboxManagerClient:
         if isinstance(exc, httpx.TransportError):
             address = urlsplit(self._base_url).netloc.rpartition("@")[2]
             reason = f"{address} {type(exc).__name__}: {exc}"
-        return SandboxManagerError(503, message, log_reason=reason, answered=False)
+        never_left = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+        return SandboxManagerError(
+            503,
+            message,
+            log_reason=reason,
+            answered=False,
+            sent=not isinstance(exc, never_left),
+        )
 
     async def _exchange(
         self,
@@ -634,7 +647,12 @@ class SandboxManagerClient:
         ``sign_in`` names a member whose own agent CLI runs its login there, not a shell.
         """
         if environment is not None and environment.required:
-            await self.require_reachable()
+            try:
+                await self.require_reachable()
+            except SandboxManagerError as exc:
+                # That check failed. The request that opens the terminal was not sent.
+                exc.sent = False
+                raise
         else:
             environment = None
         return await self._request(

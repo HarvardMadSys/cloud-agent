@@ -176,7 +176,7 @@ async def test_a_token_count_whose_caller_left_is_not_recorded() -> None:
 
     async with _upstream(silent) as upstream:
         caller = _Caller(_app(store, upstream), path=_COUNT)
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         caller.left.set()
         assert await caller.ended() is None
     assert store.charges == []

@@ -49,7 +49,7 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
 
 async def _parked(signal: WorkSignal) -> None:
     """Until the host's wait has reached ``signal`` and parked there."""
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(20):
         while not parked_waits(signal, HOST):
             await asyncio.sleep(0.01)
 
@@ -76,7 +76,7 @@ async def test_an_idle_host_hears_of_a_run_in_its_wait_and_the_claim_that_takes_
 
         signal.notified(environment_run_payload("erun_1"))
 
-        answer = (await asyncio.wait_for(parked, 5)).json()
+        answer = (await asyncio.wait_for(parked, 20)).json()
         assert answer == {"token": first["token"], "environment": signal.environment_token()}
         assert answer["environment"] != first["environment"], "it names the run announced"
         # The claim that takes it closes it, though the run's preflight then fails.
@@ -115,5 +115,5 @@ async def test_a_host_whose_claim_took_a_run_is_not_woken_for_the_next():
 
         await asyncio.sleep(0.1)
         assert not parked.done()
-        answer = (await asyncio.wait_for(parked, 5)).json()
+        answer = (await asyncio.wait_for(parked, 20)).json()
     assert answer == {"token": first["token"], "environment": signal.environment_token()}

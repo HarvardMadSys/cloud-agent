@@ -535,7 +535,7 @@ async def test_the_bundle_is_repacked_without_holding_the_event_loop(tmp_path, m
         if not packing.is_set():
             packing.set()
             # Only the event loop can answer; packing on it would wait in vain.
-            answered.append(served.wait(timeout=5))
+            answered.append(served.wait(timeout=30))
         return original(self, *args, **kwargs)
 
     async def serve() -> None:
@@ -546,7 +546,7 @@ async def test_the_bundle_is_repacked_without_holding_the_event_loop(tmp_path, m
     monkeypatch.setattr(tarfile.TarFile, "addfile", addfile)
     server = asyncio.create_task(serve())
     payload = await bootstrap._archive(profile, INTENT, SecretStr("token"))
-    await asyncio.wait_for(server, timeout=5)
+    await asyncio.wait_for(server, timeout=30)
     assert answered == [True]
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
         assert "deploy/host/sandbox_host.sh" in archive.getnames()

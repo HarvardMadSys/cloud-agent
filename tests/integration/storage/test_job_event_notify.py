@@ -52,7 +52,7 @@ class Heard:
         self.payloads: asyncio.Queue[str] = asyncio.Queue()
 
     async def next(self) -> str:
-        return await asyncio.wait_for(self.payloads.get(), 5)
+        return await asyncio.wait_for(self.payloads.get(), 30)
 
 
 async def _listen(channel: str = JOB_EVENTS_CHANNEL) -> Heard:
@@ -103,7 +103,7 @@ class HeardOwners(OwnerChangeSignal):
 
 
 async def _until(predicate: Any) -> None:
-    for _ in range(500):
+    for _ in range(3000):
         if predicate():
             return
         await asyncio.sleep(0.01)

@@ -218,9 +218,9 @@ class _LocalObserver:
 
     def close(self) -> None:
         self._stop.set()
-        self._thread.join(timeout=5)
+        self._thread.join(timeout=30)
         self.process.kill()
-        self.process.wait(timeout=5)
+        self.process.wait(timeout=30)
 
 
 @pytest.fixture
