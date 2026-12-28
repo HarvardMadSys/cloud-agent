@@ -1,0 +1,218 @@
+"""A message claimed by a host whose sandbox manager is restarting, stopping or gone."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import httpx
+import pytest
+from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
+from tests.unit.test_runner_host_service import _queue, _serve, _SettingsSandboxManager, service
+from tests.unit.test_runner_restore_handback import _restoring_turn
+
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.service import host_service
+from cloud_agent_host.session_lifecycle import MANAGER_NOT_READY, MANAGER_STOPPING
+from cloud_agent_host.turn import run_failure, shared_live_attempt
+from cloud_agent_host.turn.startup_requests import (
+    CONTROL_PLANE_UNAVAILABLE,
+    UNSERVED_LIMIT_S,
+    HandBack,
+    fails_instead,
+)
+
+__all__ = ["service"]
+
+
+def _lost(cause: Exception, **facts: Any) -> SandboxManagerError:
+    """The client's error for a request that ``cause`` ended."""
+    error = SandboxManagerError(503, "sandbox manager is unavailable", **facts)
+    error.__cause__ = cause
+    return error
+
+
+_REFUSED = _lost(httpx.ConnectError("connection refused"))
+_SLOW = _lost(httpx.ReadTimeout("no answer"), timed_out=True)
+
+
+def _turn(monkeypatch: pytest.MonkeyPatch, error: Exception, *, ready: bool, **job: Any) -> Any:
+    """Send a message whose preparation ends in ``error``; ``ready`` is the manager's answer then."""
+
+    def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
+        supervisor.ready.return_value = ready
+        monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", Mock(side_effect=error))
+
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, job_changes=job
+    )
+    return SimpleNamespace(result=result, control=control, finish=finish)
+
+
+@pytest.mark.parametrize(
+    ("error", "ready"),
+    [
+        pytest.param(_REFUSED, True, id="refused"),
+        pytest.param(httpx.ReadError("connection reset"), True, id="broken"),
+        pytest.param(SandboxManagerError(503, MANAGER_NOT_READY), True, id="just-started"),
+        pytest.param(SandboxManagerError(503, MANAGER_STOPPING), True, id="stopping"),
+        pytest.param(_SLOW, False, id="silent"),
+        pytest.param(SandboxError("docker is not running"), False, id="docker-too"),
+    ],
+)
+def test_a_message_goes_back_when_the_sandbox_manager_was_away(monkeypatch, error, ready):
+    """Nothing has run, and "failed" would be final."""
+    turn = _turn(monkeypatch, error, ready=ready)
+
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    turn.control.release_turn.assert_called_once_with(
+        "sandbox_manager_unavailable", retry_after_s=30
+    )
+    turn.finish.assert_not_called()
+    assert turn.result == 0
+
+
+@pytest.mark.parametrize(
+    "error", [_SLOW, SandboxManagerError(503, "driver failed"), SandboxError("no such image")]
+)
+def test_a_failure_beside_a_sandbox_manager_that_answers_is_the_turns_own(monkeypatch, error):
+    turn = _turn(monkeypatch, error, ready=True)
+
+    turn.control.release_turn.assert_not_called()
+    turn.finish.assert_called_once()
+
+
+def test_a_reason_written_for_the_owner_is_kept(monkeypatch):
+    refused = SandboxManagerError(422, "sign in to Claude first", owner_readable=True)
+
+    turn = _turn(monkeypatch, refused, ready=False)
+
+    assert turn.finish.call_args.args[:2] == ("failed", "sign in to Claude first")
+
+
+def test_a_message_that_never_finds_its_sandbox_manager_fails_in_the_end(monkeypatch):
+    turn = _turn(monkeypatch, _REFUSED, ready=False, unserved_s=UNSERVED_LIMIT_S)
+
+    turn.control.release_turn.assert_not_called()
+    assert turn.finish.call_args.args[:2] == ("failed", run_failure.SERVER_AWAY)
+
+
+def test_each_hand_back_waits_longer_and_none_is_one_too_many_by_count(monkeypatch):
+    waits = []
+    for before in range(6):
+        turn = _turn(
+            monkeypatch,
+            _REFUSED,
+            ready=False,
+            attempt_no=before + 9,
+            unserved_attempts=before,
+            unserved_s=UNSERVED_LIMIT_S - 1,
+        )
+        waits.append(turn.control.release_turn.call_args.kwargs["retry_after_s"])
+
+    assert waits == [30, 60, 120, 240, 240, 240]
+
+
+@pytest.mark.parametrize(("unserved", "goes_back"), [(2, True), (0, False)])
+def test_an_outage_uses_up_no_other_limit(unserved, goes_back):
+    job = replace(_JOB, attempt_no=3, unserved_attempts=unserved)
+    unanswered = HandBack(CONTROL_PLANE_UNAVAILABLE, "no answer")
+
+    assert fails_instead(job, unanswered) is not goes_back
+
+
+def test_a_message_the_agent_may_have_is_never_sent_again(monkeypatch):
+    def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
+        supervisor.ready.return_value = False
+        monkeypatch.setattr(
+            shared_live_attempt, "_stream_shared_agent_turn", Mock(side_effect=_REFUSED)
+        )
+
+    _result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    control.release_turn.assert_not_called()
+    assert finish.call_args.args[0] == "failed"
+
+
+def test_a_restore_that_never_reached_the_sandbox_manager_is_no_failed_restore(monkeypatch):
+    """The control plane counts failed restores against the checkpoint."""
+    turn = _restoring_turn(
+        monkeypatch, acquire_error=_REFUSED, group_after_abandon={"state": "cold"}
+    )
+
+    assert turn.control.release_turn.call_args.args == ("sandbox_manager_unavailable",)
+
+
+def test_a_host_claims_nothing_while_its_sandbox_manager_is_away(service, monkeypatch):
+    _identity, backend, _released = service
+    answers = iter([False, False])
+    asked: list[bool] = []
+
+    class SandboxManager(_SettingsSandboxManager):
+        def ready(self) -> bool:
+            asked.append(next(answers, True))
+            return asked[-1]
+
+    queue = _queue([])
+    claimed_after: list[int] = []
+
+    def claim(**kwargs: Any) -> dict | None:
+        claimed_after.append(len(asked))
+        return queue(**kwargs)
+
+    monkeypatch.setattr(host_service, "sandbox_manager_from_env", SandboxManager)
+    monkeypatch.setattr(host_service, "claim_payload", claim)
+
+    assert _serve(backend, launch=Mock()) == 0
+    assert asked[:2] == [False, False]
+    assert claimed_after[0] == 3
+
+
+@pytest.mark.parametrize("away", [True, False])
+def test_a_change_of_the_sandbox_manager_is_reported_once(away):
+    pool, manager = Mock(), Mock()
+    manager.client.return_value.__enter__ = lambda _self: SimpleNamespace(ready=lambda: not away)
+    manager.client.return_value.__exit__ = Mock(return_value=False)
+    before = "" if away else host_service.SANDBOX_MANAGER_AWAY
+    status = SimpleNamespace(sandbox_manager_error=before)
+    loop = SimpleNamespace(sandbox_manager=manager, status=status, pool=pool)
+
+    for _pass in range(2):
+        assert host_service._ClaimLoop._sandbox_manager_ready(loop) is not away
+
+    assert bool(status.sandbox_manager_error) is away
+    pool.wake.assert_called_once_with()
+
+
+def _health(status: int = 200, **body: Any) -> httpx.Response:
+    return httpx.Response(status, json=body)
+
+
+@pytest.mark.parametrize(
+    ("answer", "ready"),
+    [
+        (_health(ok=True, sandbox_archives={"enabled": False}), True),
+        (_health(ok=True, sandbox_archives={"supervisor_ready": True}), True),
+        (_health(ok=True, sandbox_archives={"supervisor_ready": False}), False),
+        (_health(401, detail="refused"), True),
+        (_health(503, detail=MANAGER_STOPPING), False),
+        (httpx.ConnectError("connection refused"), False),
+        (httpx.ReadTimeout("no answer"), False),
+    ],
+)
+def test_a_sandbox_manager_is_ready_when_it_serves_chats(answer, ready):
+    def handle(_request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    client = SandboxManagerClient("http://manager.internal", "token")
+    client.close()
+    client._client = httpx.Client(transport=httpx.MockTransport(handle))
+
+    assert client.ready() is ready

@@ -132,6 +132,17 @@ turn's retries, so the third attempt fails instead of going back again. An
 outage longer than the lease still ends in the reaper, which marks the
 conversation LOST if its activation was reserved.
 
+A message whose **sandbox manager is away** before its prompt goes back to the
+queue as well, with the reason `sandbox_manager_unavailable`: the connection was
+refused or broke, the manager answered that it is stopping or still waits for
+the archive policy, or a step failed or timed out and the manager's health check
+gives no answer. Any other failure is the turn's own and is recorded. No host
+claims the turn for 30 seconds, a wait that doubles with each of these
+hand-backs up to four minutes. They count toward no other limit; 15 minutes
+after the first one the turn fails. The runner asks the health check
+before each claim and claims nothing while it gets no answer; the host then
+reports a launch error.
+
 Repeating a settlement returns the recorded boundary for the same live attempt
 and activation, without moving the workspace epoch or the native turn ordinal. A
 sandbox manager restart loses its in-memory receipt, so an uncertain completion

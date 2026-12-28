@@ -86,7 +86,7 @@ def test_a_profiling_sync_that_cannot_be_built_closes_its_sandbox_manager_client
     open_when_claiming: list[int] = []
 
     class SandboxManager(_SettingsSandboxManager):
-        def __init__(self) -> None:
+        def __init__(self, **_kwargs: Any) -> None:
             self.closed = False
             made.append(self)
 
@@ -102,6 +102,6 @@ def test_a_profiling_sync_that_cannot_be_built_closes_its_sandbox_manager_client
     monkeypatch.setattr(host_service, "claim_payload", claim)
 
     assert _serve(backend, launch=_launch) == 0
-    assert len(made) == 2, "one client for the settings and one for profiling"
-    assert open_when_claiming == [1], "only the settings client is still in use"
+    assert len(made) == 3, "one client for the settings, one for profiling, one for the beats"
+    assert open_when_claiming == [2], "only the settings and the beats' clients are still in use"
     assert all(client.closed for client in made)

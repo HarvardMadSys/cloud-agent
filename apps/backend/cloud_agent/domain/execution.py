@@ -94,6 +94,9 @@ class ClaimRow(JobRow):
 
     attempt_id: int
     attempt_no: int
+    #: How often the turn went back because its sandbox manager was away, and how long ago first.
+    unserved_attempts: int
+    unserved_seconds: float
     lease_generation: int
     sandbox_runtime: str | None
     sandbox_image_digest: str | None
