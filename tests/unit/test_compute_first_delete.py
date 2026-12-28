@@ -5,9 +5,12 @@ tests drive the reconciler through the durable submission marker and its
 error handling, rather than bypassing them with a release helper stub.
 """
 
+from datetime import timedelta
+
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
+from cloud_agent.application import compute_release, compute_steps
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 
 
@@ -110,3 +113,94 @@ async def test_unknown_delete_exception_requires_observation_before_replay(monke
     h.provider.inspect.assert_awaited_once()
     assert h.provider.release.await_count == 1
     assert h.operation["state"] == "waiting"
+
+
+class _LostDelete:
+    """A committed release of a server that the provider still shows, looked at every 30 seconds."""
+
+    def __init__(self, monkeypatch, *, state):
+        self.now = NOW
+        self.sent = []
+        self.alerts = []
+
+        async def deliver(event, details):
+            self.alerts.append((event, details["reason"]))
+
+        monkeypatch.setattr(compute_steps, "deliver_event", deliver)
+        self.h = harness(monkeypatch, kind="retire", identified=True)
+        monkeypatch.setattr(compute_release, "_now", lambda: self.now)
+        self.h.allocation.update(release_committed_at=NOW, desired_state="absent")
+        self.h.provider.inspect.return_value = observed(state=state)
+        self.answer(ProviderError("result_unknown", "Response lost"))
+
+    def answer(self, outcome):
+        async def release(ref, _intent):
+            self.sent.append((self.now - NOW, ref))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        self.h.provider.release.side_effect = release
+
+    async def look_for(self, minutes):
+        until = self.now + timedelta(minutes=minutes)
+        while self.now < until:
+            await self.h.reconciler.execute(self.h.operation)
+            self.now += timedelta(seconds=30)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["failed", "unknown"])
+async def test_a_lost_delete_of_a_broken_server_is_sent_again_after_a_wait(monkeypatch, state):
+    lost = _LostDelete(monkeypatch, state=state)
+
+    await lost.look_for(5)
+    assert len(lost.sent) == 1
+
+    lost.answer(acknowledged())
+    await lost.look_for(1)
+
+    assert [ref for _, ref in lost.sent] == [REF, REF]
+    assert lost.sent[1][0] >= timedelta(minutes=5)
+    assert lost.h.operation["state"] == "succeeded"
+    assert lost.h.provider.acquire.await_count == 0
+    assert not lost.alerts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["failed", "pending"])
+async def test_a_deletion_that_stays_unconfirmed_alerts_once(monkeypatch, state):
+    lost = _LostDelete(monkeypatch, state=state)
+
+    await lost.look_for(29)
+    assert not lost.alerts
+    await lost.look_for(120)
+
+    ((event, reason),) = lost.alerts
+    assert event == "compute_operation_failing"
+    assert f"({REF.external_id})" in reason
+    assert "delete it if it is still there" in reason
+    assert lost.h.operation["state"] == "waiting"
+    # A deletion the provider says is under way is not asked for again.
+    assert (len(lost.sent) == 1) is (state == "pending")
+    waits = [b[0] - a[0] for a, b in zip(lost.sent, lost.sent[1:], strict=False)]
+    assert all(wait >= timedelta(minutes=5) for wait in waits)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_second_delete_does_not_stop_the_release(monkeypatch):
+    """CloudLab answers 400 while it removes an experiment, which it still shows as failed."""
+    lost = _LostDelete(monkeypatch, state="failed")
+    await lost.look_for(5)
+    lost.answer(ProviderError("request_rejected", "The experiment is being removed"))
+
+    await lost.look_for(2)
+
+    assert len(lost.sent) == 2
+    assert (lost.h.operation["state"], lost.h.operation["step"]) == (
+        "waiting",
+        "confirming_release",
+    )
+    lost.h.provider.inspect.return_value = observed(state="terminated")
+    await lost.look_for(1)
+    assert lost.h.operation["state"] == "succeeded"

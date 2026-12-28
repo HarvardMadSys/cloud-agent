@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_gone import (
     NOT_FOUND_AFTER_DELETE,
     NOT_SHOWN,
@@ -13,6 +14,7 @@ from cloud_agent.application.compute_gone import (
     gone_observation,
     shown_to,
 )
+from cloud_agent.application.compute_steps import name_at_provider
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -31,6 +33,36 @@ logger = logging.getLogger(__name__)
 #: The raw state of a resource taken as ended because its own lease ran out.
 EXPIRED_NOT_FOUND = "expired_not_found"
 NEVER_CREATED: dict[str, Any] = {"source": "never_created"}
+#: How long a DELETE whose answer was lost is given to act on a broken server before another.
+_ASK_AGAIN = timedelta(minutes=5)
+#: How long a deletion may stay unconfirmed before an alert.
+_UNCONFIRMED = timedelta(minutes=30)
+_RELEASE_UNCONFIRMED = "release_unconfirmed"
+
+
+def _asked_now(operation: dict[str, Any]) -> dict[str, Any]:
+    """What to save before a DELETE is sent: that it is, and when this one and the first were."""
+    now = _now().isoformat()
+    first = (operation.get("result") or {}).get("release_first_requested_at")
+    return {
+        "release_requested": True,
+        "release_requested_at": now,
+        "release_first_requested_at": first or now,
+        "external_pending": True,
+    }
+
+
+def _not_deleting(operation: dict[str, Any], observation: ResourceObservation) -> bool:
+    """Whether a read after a DELETE shows that it did not arrive, so that it is sent again.
+
+    A broken server looks the same while its deletion begins, so that one is given time first.
+    """
+    if observation.state == "ready":
+        return True
+    asked_at = _moment((operation.get("result") or {}).get("release_requested_at"))
+    return observation.state in {"failed", "unknown"} and (
+        asked_at is None or _now() - asked_at >= _ASK_AGAIN
+    )
 
 
 def observed_evidence(source: str, observation: ResourceObservation) -> dict[str, Any]:
@@ -168,27 +200,27 @@ class ComputeRelease:
         provider = r.commands.registry.get(allocation["provider_id"]).provider
         # The commit already passed the inventory and fencing gates, so nothing may delay
         # the first DELETE. Once submitted, its unknown outcome is observed before replay;
-        # only a proven rejection clears this marker below.
+        # only a proven rejection clears this marker below. A replay names the same resource ID.
+        broken = False
         if operation.get("result", {}).get("release_requested"):
             observation = await r.inspect(operation, allocation)
             if observation.state == "terminated":
                 await self.released(operation, release_evidence(operation, observation))
                 return
-            if observation.state != "ready":
-                await self.steps.wait(
-                    operation,
-                    "confirming_release",
-                    "Release was submitted; checking provider state before declaring success.",
-                    result={"external_pending": True},
-                )
+            if not _not_deleting(operation, observation):
+                await self.confirming(operation, allocation, ref)
                 return
-        await self.steps.checkpoint(
-            operation, "releasing", {"release_requested": True, "external_pending": True}
-        )
+            broken = observation.state != "ready"
+        await self.steps.checkpoint(operation, "releasing", _asked_now(operation))
         try:
             receipt = await provider.release(ref, r.operation_intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
-            if getattr(exc, "code", "credential_unavailable") != "result_unknown":
+            code = getattr(exc, "code", "credential_unavailable")
+            if broken and code == "request_rejected":
+                # The first DELETE may be at work: CloudLab refuses another one meanwhile.
+                await self.confirming(operation, allocation, ref)
+                return
+            if code != "result_unknown":
                 await self.steps.checkpoint(
                     operation,
                     "release_rejected",
@@ -201,12 +233,29 @@ class ComputeRelease:
         if observation.state == "terminated":
             await self.released(operation, release_evidence(operation, observation))
         else:
-            await self.steps.wait(
-                operation,
-                "confirming_release",
-                "Waiting for provider termination confirmation.",
-                result={"external_pending": True},
+            await self.confirming(operation, allocation, ref)
+
+    async def confirming(
+        self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
+    ) -> None:
+        """Look again soon whether ``ref`` is gone; alert once when that takes long."""
+        message = "The deletion was requested. Waiting for the provider to confirm it."
+        first = _moment((operation.get("result") or {}).get("release_first_requested_at"))
+        if first is not None and _now() - first >= _UNCONFIRMED:
+            minutes = int(_UNCONFIRMED.total_seconds() // 60)
+            there = (
+                f"Look for {name_at_provider({**allocation, 'external_id': ref.external_id})}, "
+                "and delete it if it is still there: it may cost money until then"
             )
+            await self.steps.report_failing(
+                operation,
+                _RELEASE_UNCONFIRMED,
+                f"waits: the provider has not confirmed the deletion for {minutes} minutes. {there}",
+            )
+            message = f"The provider has not confirmed the deletion for {minutes} minutes. {there}."
+        await self.steps.wait(
+            operation, "confirming_release", message, result={"external_pending": True}
+        )
 
     async def absent_resource(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Finish retirement of a server whose provider resource was never observed.
@@ -217,12 +266,7 @@ class ComputeRelease:
         if ref is not None:
             observation = await self.delete_by_identity(operation, allocation, ref)
             if observation.state != "terminated":
-                await self.steps.wait(
-                    operation,
-                    "confirming_release",
-                    "Waiting for provider termination confirmation.",
-                    result={"external_pending": True},
-                )
+                await self.confirming(operation, allocation, ref)
                 return
             await self.reconciler.save_observation(operation, allocation, observation)
             await self.released(operation, release_evidence(operation, observation))
@@ -296,7 +340,7 @@ class ComputeRelease:
         observation = await self._read(provider, operation, allocation, ref)
         if observation is not None and observation.state == "terminated":
             return observation
-        marks: dict[str, Any] = {"release_requested": True, "external_pending": True}
+        marks = _asked_now(operation)
         if observation is not None:
             marks[SHOWN_TO] = shown_to(allocation, ref)
         await self.steps.checkpoint(operation, "releasing", marks)
