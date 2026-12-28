@@ -215,9 +215,11 @@ def test_only_the_file_that_was_looked_at_is_written(sandbox, tmp_path, swap):
     assert (tmp_path / "a.txt").exists() is (swap != "nothing")
 
 
-def test_an_answer_that_names_a_user_outside_the_sandbox_runs_nothing_as_it(sandbox, tmp_path):
+@pytest.mark.parametrize("said", [b'{"owner": 0, "file": "1:2"}', b""], ids=["root", "nobody"])
+def test_an_answer_that_names_no_user_of_the_sandbox_runs_nothing_as_it(sandbox, tmp_path, said):
+    """Nor does it pass for a save."""
     _file(tmp_path, "a.txt", 0o644)
-    answer = SimpleNamespace(returncode=0, stdout=b'{"owner": 0, "file": "1:2"}', stderr=b"")
+    answer = SimpleNamespace(returncode=retained_workspace._BY_OWNER, stdout=said, stderr=b"")
     users: list[int | None] = []
 
     def run(_spec, _argv, *, user_uid=None, **_options):
@@ -228,6 +230,24 @@ def test_an_answer_that_names_a_user_outside_the_sandbox_runs_nothing_as_it(sand
     with pytest.raises(RetainedWorkspaceError, match="invalid data"):
         sandbox.save("a.txt", "new\n")
     assert users == [None]
+
+
+def test_a_file_whose_agent_cannot_reach_its_folder_is_saved_in_place(sandbox, tmp_path):
+    """The group may change the file, and only the sandbox's own user may enter the folder."""
+    path = _file(tmp_path, "a.txt", 0o664)
+    inode, run = path.stat().st_ino, sandbox.manager.exec_capture
+
+    def out_of_reach(spec, argv, *, user_uid=None, **options):
+        if user_uid is None:
+            return run(spec, argv, **options)
+        sandbox.runs.append(user_uid)
+        code = retained_workspace._OUT_OF_REACH
+        return SimpleNamespace(returncode=code, stdout=b"", stderr=b"")
+
+    sandbox.manager.exec_capture = out_of_reach
+    sandbox.save("a.txt", "new\n")
+    assert sandbox.runs == [None, _UID, None, None]
+    assert (path.read_text(), path.stat().st_ino) == ("new\n", inode)
 
 
 @pytest.fixture

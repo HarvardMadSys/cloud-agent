@@ -1,4 +1,4 @@
-"""A save from the page whose command is killed, or that meets another one."""
+"""A save from the page whose command is killed or comes too late."""
 
 from __future__ import annotations
 
@@ -6,14 +6,15 @@ import os
 import stat
 import subprocess
 import sys
-import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
+from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.retained_workspace import (
     _WRITE_PROGRAM,
     RetainedWorkspaceError,
@@ -53,11 +54,11 @@ class _Sandbox:
     def __init__(self, root) -> None:
         self.root = root
         self.faults: list[str | SandboxNotRunning] = []
-        self.saving = self.most_at_once = 0
+        self.before_settling = ""
         self.spec = SimpleNamespace(resident_slot_capacity=4, sandbox_id=str(root))
         self.manager = SimpleNamespace(exec_capture=self._run, backend=SimpleNamespace(gid=10001))
 
-    def _run(self, _spec, argv, *, input_bytes=None, **_options):
+    def _run(self, _spec, argv, *, input_bytes=None, timeout_s: float, **_options):
         program = argv[argv.index(CHAT_WORKDIR) - 1]
         arguments = argv[argv.index(CHAT_WORKDIR) + 1 :]
         writes = program == _WRITE_PROGRAM
@@ -66,20 +67,23 @@ class _Sandbox:
             if isinstance(fault, SandboxNotRunning):
                 raise fault
             program = fault + program
-        self.saving += writes
-        self.most_at_once = max(self.most_at_once, self.saving)
+        if "settle" in arguments:
+            program, self.before_settling = self.before_settling + program, ""
         try:
-            return subprocess.run(
+            ended = subprocess.run(
                 [sys.executable, "-I", "-c", program, str(self.root), *arguments],
                 input=input_bytes or b"",
                 capture_output=True,
-                timeout=30,
+                timeout=timeout_s,
                 check=False,
             )
-        finally:
-            self.saving -= writes
+            # Kata passes on only the first write of a command whose input has ended.
+            assert ended.stdout.count(b"\n") <= 1
+            return ended
+        except subprocess.TimeoutExpired as exc:
+            raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
 
-    def save(self, content: str = _NEW) -> dict:
+    def save(self, content: str = _NEW, *, within: float | None = None) -> dict:
         return write_retained_file(
             self,  # type: ignore[arg-type]
             "notes.md",
@@ -87,6 +91,7 @@ class _Sandbox:
             max_write_bytes=2**20,
             max_preview_bytes=2**20,
             max_directory_entries=100,
+            **({} if within is None else {"until": time.monotonic() + within}),
         )
 
 
@@ -115,39 +120,77 @@ def test_a_save_that_stays_killed_leaves_the_old_file_and_says_so(sandbox, tmp_p
 
 
 def test_a_killed_save_of_a_file_with_two_names_says_that_it_may_be_incomplete(sandbox, tmp_path):
+    """Half of it is written, and nobody can tell that half from what an agent wrote since."""
     os.link(tmp_path / "notes.md", tmp_path / "same.md")
-    cut = _KILLED_AT["in the middle of the new content"]
-    sandbox.faults = [cut] * 3
+    sandbox.faults = [_KILLED_AT["in the middle of the new content"]]
     with pytest.raises(RetainedWorkspaceError, match="may be incomplete"):
         sandbox.save()
-    sandbox.faults = [cut]
-    sandbox.save()
+    assert sandbox.save()["content"] == _NEW
     assert (tmp_path / "same.md").read_text() == _NEW
 
 
-@pytest.mark.parametrize(
-    "later",
-    [
-        ["import os; os.kill(os.getpid(), 9)\n"] * 2,
-        [
-            """
-import errno, os
-def _full(*_a):
-    raise OSError(errno.ENOSPC, "no room")
-os.posix_fallocate = _full
+@pytest.mark.parametrize("fault", _KILLED_AT.values(), ids=list(_KILLED_AT))
+@pytest.mark.parametrize("when", ["before the save is looked into", "before the next try"])
+def test_what_an_agent_wrote_after_a_killed_try_stays(sandbox, tmp_path, fault, when):
+    """The next try writes only over the file as the first one found it."""
+    write = f"""
+import os
+with open({str(tmp_path / "notes.md")!r}, "w") as file:
+    file.write("agent\\n")
 """
-        ],
-    ],
-    ids=["killed before it began", "no room"],
-)
-def test_a_later_try_that_changes_nothing_does_not_hide_an_incomplete_file(
-    sandbox, tmp_path, later
-):
-    os.link(tmp_path / "notes.md", tmp_path / "same.md")
-    sandbox.faults = [_KILLED_AT["in the middle of the new content"], *later]
-    with pytest.raises(RetainedWorkspaceError, match="may be incomplete"):
+    if when == "before the next try":
+        sandbox.faults = [fault, write]
+    else:
+        sandbox.faults, sandbox.before_settling = [fault], write
+    if when == "before the next try" and fault == _KILLED_AT["after the new file has the name"]:
+        # There is no next try: the save was complete.
+        assert sandbox.save()["content"] == "agent\n"
+    else:
+        with pytest.raises(RetainedWorkspaceError, match="was not confirmed"):
+            sandbox.save()
+    assert (tmp_path / "notes.md").read_text() == "agent\n"
+    assert os.listdir(tmp_path) == ["notes.md"]
+
+
+def test_a_new_file_that_an_agent_made_after_a_killed_try_stays(sandbox, tmp_path):
+    (tmp_path / "notes.md").unlink()
+    sandbox.faults = ["import os; os.link = lambda *_a, **_k: os.kill(os.getpid(), 9)\n"]
+    sandbox.before_settling = f"open({str(tmp_path / 'notes.md')!r}, 'w').write('agent')\n"
+    with pytest.raises(RetainedWorkspaceError, match="was not confirmed"):
         sandbox.save()
-    assert (tmp_path / "notes.md").read_text() not in (_OLD, _NEW)
+    assert (tmp_path / "notes.md").read_text() == "agent"
+
+
+def test_a_save_with_no_time_left_is_not_begun(sandbox, tmp_path):
+    with pytest.raises(RetainedWorkspaceError, match="was not saved"):
+        sandbox.save(within=1)
+    assert (tmp_path / "notes.md").read_text() == _OLD
+
+
+def test_a_command_that_goes_on_too_late_changes_nothing(sandbox, tmp_path):
+    slow = "import os, time; _fsync = os.fsync; os.fsync = lambda fd: (_fsync(fd), time.sleep(1))\n"
+    late = _write(tmp_path, slow, "", "", ".cloud-agent-save-late", "", "", "0.5")
+    assert late.returncode == retained_workspace._TOO_LATE
+    assert (tmp_path / "notes.md").read_text() == _OLD
+    assert os.listdir(tmp_path) == ["notes.md"]
+
+
+def test_a_command_that_gives_no_answer_is_ended_by_its_missing_file(sandbox, tmp_path):
+    sandbox.faults = ["import os, time; os.fsync = lambda _fd: time.sleep(30)\n"]
+    with pytest.raises(RetainedWorkspaceError, match="was not confirmed"):
+        sandbox.save(within=9)
+    assert (tmp_path / "notes.md").read_text() == _OLD
+    assert os.listdir(tmp_path) == ["notes.md"]
+
+
+def test_a_temporary_name_that_is_taken_does_not_send_the_save_into_the_file(sandbox, tmp_path):
+    os.link(tmp_path / "notes.md", tmp_path / ".cloud-agent-save-taken")
+    (tmp_path / "notes.md").unlink()
+    (tmp_path / "notes.md").write_text(_OLD)
+    taken = _write(tmp_path, "", "", "", ".cloud-agent-save-taken", "", "", "9")
+    assert taken.returncode == 49
+    assert "was not changed" in taken.stdout.decode()
+    assert (tmp_path / "notes.md").read_text() == _OLD
 
 
 def test_a_sandbox_that_ends_after_the_save_does_not_make_it_a_failure(sandbox, tmp_path):
@@ -163,22 +206,9 @@ def test_a_sandbox_that_ends_during_the_save_leaves_it_unconfirmed(sandbox):
         sandbox.save()
 
 
-def test_two_saves_at_once_run_one_after_the_other(sandbox, tmp_path):
-    os.link(tmp_path / "notes.md", tmp_path / "same.md")
-    sandbox.faults = ["import time; time.sleep(0.3)\n"]
-    contents = ["a\n" * 3000, "b\n" * 2000]
-    saves = [threading.Thread(target=sandbox.save, args=(content,)) for content in contents]
-    for save in saves:
-        save.start()
-    for save in saves:
-        save.join(20)
-    assert sandbox.most_at_once == 1
-    assert (tmp_path / "notes.md").read_text() in contents
-
-
-def _write(root, prefix: str = "") -> subprocess.CompletedProcess[bytes]:
+def _write(root, prefix: str = "", *more: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
-        [sys.executable, "-c", prefix + _WRITE_PROGRAM, str(root), "notes.md", "1000"],
+        [sys.executable, "-c", prefix + _WRITE_PROGRAM, str(root), "notes.md", "1000", *more],
         input=_NEW.encode(),
         capture_output=True,
         check=False,

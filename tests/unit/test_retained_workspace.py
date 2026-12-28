@@ -506,7 +506,9 @@ _FIFO_SWAPPED_IN_AFTER_THE_CHECK = (
     "def _stat_before_the_swap(path, *args, **kwargs):\n"
     "    found = _stat(path, *args, **kwargs)\n"
     "    if stat.S_ISFIFO(found.st_mode):\n"
-    "        return os.stat_result((stat.S_IFREG | 0o664,) + tuple(found)[1:])\n"
+    "        nanoseconds = {'st_mtime_ns': found.st_mtime_ns}\n"
+    "        regular = (stat.S_IFREG | 0o664,) + tuple(found)[1:]\n"
+    "        return os.stat_result(regular, nanoseconds)\n"
     "    return found\n"
     "os.stat = _stat_before_the_swap\n"
 )
