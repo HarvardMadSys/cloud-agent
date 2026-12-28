@@ -16,13 +16,14 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
 _HELPERS = {
-    "pi": ("pi-freeinference", "pi-mcp-bridge.ts"),
+    "pi": ("pi-freeinference", "pi-mcp-bridge.ts", "provider-refusals.ts"),
     "opencode": (
         "opencode-freeinference",
         "opencode-summary-pieces.ts",
+        "provider-refusals.ts",
         "http-agent-live-bridge",
     ),
-    "kilo": ("kilo-freeinference", "http-agent-live-bridge"),
+    "kilo": ("kilo-freeinference", "provider-refusals.ts", "http-agent-live-bridge"),
 }
 
 

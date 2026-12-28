@@ -3426,6 +3426,14 @@ On a host, activation:
    and Docker-root checks, records `.deployed-sha`, and only then publishes the
    `shared-sandbox-deployment:<sha>` capability.
 
+The update stops every running sandbox and keeps its files. Every process in it ends,
+including open terminals and each [command that an agent left in the
+background](web-app.md#commands-left-in-the-background), such as a training run or a
+development server. The update does not wait for these commands; the note under the
+turn then says that the sandbox has stopped. A server that the control plane installed
+is updated after every release. Tell the owners before you update one on which they run
+long commands.
+
 Meanwhile the control-plane deployment prepares its artifacts and runs
 migrations. Before `compose up` replaces a running API, it waits for a heartbeat
 newer than the start of its readiness check and reverse-probes every sandbox
@@ -3451,9 +3459,14 @@ commit first. The check then passes once each of them that advertises
 In such a pool, a host you update yourself fails the check if it is draining, does
 not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last 24
 hours: its own activation may have failed. Bring it back, or [remove
-it](#removing-a-server) if it is gone. The deployment log names the hosts that were
-let through and those that were not checked: hosts that have been silent for longer,
-removed hosts, and hosts without `shared-sandbox-v1` that the control plane updates.
+it](#removing-a-server) if it is gone. Its records cannot be deleted while it holds
+sandboxes: revoke it then with
+`POST /admin/agent/runner-hosts/<host>/remove?force=true`, after which it no longer
+counts here
+([what happens to its sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment
+log names the hosts that were let through and those that were not checked: hosts that
+have been silent for longer, removed hosts, and hosts the control plane updates that
+are offline, draining or without `shared-sandbox-v1`.
 A pool without an online host does not pass. Neither does placement pinned to a host
 the control plane installed, unless a drained host proves the commit.
 
@@ -4229,7 +4242,8 @@ takes effect when the runner and the sandbox manager are redeployed with it.
 The control plane refuses the same blocks when its API and MCP relay dial an MCP
 server or its OAuth endpoints, and when it checks an owner's SSH server or model
 connection, even with private MCP targets allowed; give its services the hosts'
-value. A value they cannot read refuses every such dial and check.
+value. They do not start with a value they cannot read, and `deploy.sh` stops
+before it migrates the database.
 
 #### When something is refused
 
@@ -4502,10 +4516,10 @@ accepted risks.
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
 - **What a translated turn says of a refusal.** The CLI gets the provider's
-  status and `Retry-After`, never its text, which may echo the key. One reason
-  is recognized: a full context (`protocol_compat/refusals.py` lists the
-  phrases). The CLI is told so in the words it knows, so Claude Code summarizes
-  the conversation and goes on. Codex shows no wait, so it is told of one only
+  status and `Retry-After`, never its text, which may echo the key. A full
+  context is recognized (`protocol_compat/refusals.py` lists the phrases). The
+  CLI is told so in the words it knows, so Claude Code summarizes the
+  conversation and goes on. Codex shows no wait, so it is told of one only
   at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
   chat of each.
 - **Pictures and a model that reads none.** Both CLIs let the agent open a
@@ -4515,6 +4529,15 @@ accepted risks.
   is answered, it leaves the images out at once until the CLI's process ends.
   On the other connections such a chat goes on only with a model that reads
   images.
+- **The longest answer.** Every CLI but Codex names the most tokens its answer
+  may have: Claude Code 32,000, the others 16,384 or, with a large window,
+  32,000. A model that gives less refuses the request, and OpenAI's reasoning
+  models refuse the field's older name, `max_tokens`. Only after such a refusal
+  is anything changed. Claude Code is told the limit in Anthropic's words, on a
+  Messages connection by the request meter, and asks for that much itself. The
+  translator sends the request once more with `max_completion_tokens`. In pi,
+  OpenCode and Kilo the script `provider-refusals.ts`, which their wrappers load,
+  does both. `protocol_compat/refusals.py` and the script list the sentences.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by
@@ -4541,7 +4564,8 @@ describes the boundary.
   turn, on an owner's connection or a provided one, starts its CLI behind the
   same launcher (`model-protocol-translator.pyz`) with the service in
   passthrough: bound to one upstream origin (for a provided model, the host's
-  `model-tunnel`), it holds no key and forwards requests and answers unchanged.
+  `model-tunnel`), it holds no key and forwards requests and answers unchanged,
+  except the refusal described under **The longest answer**.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such

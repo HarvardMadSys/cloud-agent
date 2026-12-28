@@ -54,18 +54,23 @@ MOST_POINTS = 100
 _DOCKER_S = 60.0
 
 # Moves each checked out repository from the original chat's branch to the new one's, and changes no
-# file. Run as the new chat's own user, since the repository's configuration is the agents'.
+# file. Run as the new chat's own user, since the repository's configuration is the agents'. One that
+# Git cannot move is left as it is, and the others are moved all the same.
 _BRANCH = """
+kept=0
 for directory in /workspace /workspace/*; do
   [ -e "$directory/.git" ] || continue
-  cd "$directory" || exit 1
-  branch=$(git symbolic-ref -q HEAD) || [ $? -eq 1 ] || exit 1
-  [ "$branch" = "refs/heads/$1" ] || continue
-  if git rev-parse -q --verify HEAD >/dev/null; then
-    git update-ref "refs/heads/$2" HEAD || exit 1
-  fi
-  git symbolic-ref HEAD "refs/heads/$2" || exit 1
+  (
+    cd "$directory" || exit 1
+    branch=$(git symbolic-ref -q HEAD) || [ $? -eq 1 ] || exit 1
+    [ "$branch" = "refs/heads/$1" ] || exit 0
+    if git rev-parse -q --verify HEAD >/dev/null; then
+      git update-ref "refs/heads/$2" HEAD || exit 1
+    fi
+    git symbolic-ref HEAD "refs/heads/$2"
+  ) || kept=1
 done
+exit $kept
 """
 _GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",

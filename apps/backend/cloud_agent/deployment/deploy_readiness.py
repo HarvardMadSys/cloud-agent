@@ -30,6 +30,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     probe_sandbox_manager,
     refuses_credential,
 )
+from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability,
@@ -202,10 +203,16 @@ def _unproved_hosts(
 
 def _not_checked(rows: list[dict[str, Any]], checked: set[str]) -> list[str]:
     """Every other Host of a pool of only managed Hosts, with why it was not checked."""
+
+    def why(row: dict[str, Any]) -> str:
+        if row.get("status") != HOST_ONLINE:
+            return str(row.get("status"))
+        if SHARED_SANDBOX_CAPABILITY in (row.get("capabilities") or []):
+            return "came online during the check"
+        return f"no {SHARED_SANDBOX_CAPABILITY}"
+
     return [
-        f"{row['host']} (no {SHARED_SANDBOX_CAPABILITY})"
-        if row.get("status") == HOST_ONLINE
-        else f"{row['host']} ({row.get('status')})"
+        f"{row['host']} ({why(row)})"
         for row in rows
         if row.get("host") and str(row["host"]) not in checked and not row.get("is_being_released")
     ]
@@ -687,6 +694,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.timeout_seconds <= 0 or args.interval_seconds <= 0:
         parser.error("timeouts must be positive")
+    try:
+        protected_cidrs()
+    except SandboxNetworkError as exc:
+        # Changed since `deploy.sh` checked it. The target API does not start with it.
+        print(f"[deploy-readiness] ERROR: {exc}", file=sys.stderr)
+        return 1
     return (
         0
         if asyncio.run(

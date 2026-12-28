@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 06:23+0000\n"
+"POT-Creation-Date: 2026-12-28 06:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1460,6 +1460,44 @@ msgid ""
 "`0190_termination_reported` adds a nullable column to `agent_local_access_terminations`. The control plane being replaced serves on the revision. The downgrade drops the column."
 msgstr ""
 "`0190_termination_reported` 为 `agent_local_access_terminations` 增加一个可为空的列。正在被替换的控制平面可以在该修订版本上运行。降级会删除该列。"
+
+#: ../developer/upgrade-notes.md:757
+msgid "An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start"
+msgstr ""
+"`AGENT_EGRESS_PROTECTED_CIDRS` 无法读取时不会"
+"启动"
+
+#: ../developer/upgrade-notes.md:759
+msgid ""
+"The control plane and its relays do not start when "
+"`AGENT_EGRESS_PROTECTED_CIDRS` holds anything but valid IPv4 blocks, such"
+" as `10.0.0.0/33` or an IPv6 block. They used to start and refuse every "
+"model provider, MCP server and alert webhook. `deploy.sh` names the value"
+" and stops before it migrates the database."
+msgstr ""
+"如果 `AGENT_EGRESS_PROTECTED_CIDRS` 含有有效"
+" IPv4 地址块以外的内容，例如 `10.0.0.0/33` 或 IPv6"
+" 地址块，控制平面及其中继就不会启动。以前它们会启动，但拒绝所有模型提供商、"
+"MCP 服务器和告警 webhook。`deploy.sh` 会指出这个值，"
+"并在迁移数据库之前停止。"
+
+#: ../developer/upgrade-notes.md:764
+msgid ""
+"Check the value before you update, on the control-plane machine, in the "
+"deployment's directory. The command works on an earlier release too, and "
+"changes nothing:"
+msgstr ""
+"更新之前，请在控制平面所在机器的部署目录中检查这个值。该命令在更早的版本上也"
+"能使用，并且不会改动任何内容："
+
+#: ../developer/upgrade-notes.md:776
+msgid ""
+"It prints each block. An error follows the first block it cannot read. If"
+" your deployment has a private Compose override, add it with a second "
+"`-f`."
+msgstr ""
+"命令会逐个输出地址块；遇到第一个无法读取的地址块时，会在它后面报错。如果您的"
+"部署有私有的 Compose 覆盖文件，请再用一个 `-f` 加上它。"
 
 #: ../developer/upgrade-notes.md:762
 msgid "Host settings that never applied are gone"
