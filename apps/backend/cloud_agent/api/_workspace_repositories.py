@@ -20,6 +20,7 @@ from cloud_agent.source_control.entitlement import (
     refused_repositories,
     require_entitled_repo,
 )
+from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
 
 if TYPE_CHECKING:
@@ -44,10 +45,16 @@ def _raise(refusal: _Refusal, project: str | None, before: str = "") -> None:
     raise typed_error(403, "repo_not_allowed", message) from refusal
 
 
-def _first(refusals: Mapping[str, _Refusal]) -> _Refusal:
-    """The refusal to tell: a settled one before one that a retry may pass."""
+def _settled(refusals: Mapping[str, _Refusal]) -> _Refusal:
+    """The refusal of what needs every repository: a settled one, which no retry mends, first."""
     settled = (exc for exc in refusals.values() if isinstance(exc, RepoNotAllowed))
     return next(settled, None) or next(iter(refusals.values()))
+
+
+def _passing(refusals: Mapping[str, _Refusal]) -> _Refusal:
+    """The refusal of what one repository would do for: one that a retry may pass first."""
+    passing = (exc for exc in refusals.values() if isinstance(exc, RepoAccessUnavailable))
+    return next(passing, None) or next(iter(refusals.values()))
 
 
 @dataclass(frozen=True)
@@ -67,7 +74,7 @@ class WorkspaceRepositories:
     def require_led_open(self, exc: SandboxManagerError) -> None:
         """Answer the host's refusal of a path that led into a closed repository's folder."""
         if self.closed and exc.status_code == CLOSED_REPOSITORY_STATUS:
-            _raise(_first(self.closed), self.project)
+            _raise(_passing(self.closed), self.project)
 
     @property
     def closed_folders(self) -> dict[str, list[str]]:
@@ -114,14 +121,28 @@ async def _refusals(
     return {repo: exc for repo, exc in refused.items() if not isinstance(exc, RepoRenamed)}
 
 
+async def _host_closes_folders(job: JobRow, store: Any) -> bool:
+    sandbox: Mapping[str, Any] = job.get("thread_sandbox") or {}
+    host = sandbox.get("host")
+    return host is not None and await store.sandbox.host_advertises(
+        host=str(host), capability=CLOSED_REPOSITORIES_CAPABILITY
+    )
+
+
 async def open_repositories(
     *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
 ) -> WorkspaceRepositories:
-    """Recheck which of the workspace's repositories the owner may still access, at least one."""
+    """Recheck which of the workspace's repositories the owner may still access, at least one.
+
+    A host that does not know of closed folders would serve them, so there every repository has to
+    pass.
+    """
     refused = await _refusals(job=job, user=user, store=store, app_credentials=app_credentials)
     project = job.get("project_name")
     if refused and len(refused) == len(conversation_repositories(job)):
-        _raise(_first(refused), project)
+        _raise(_passing(refused), project)
+    if refused and not await _host_closes_folders(job, store):
+        _raise(_settled(refused), project)
     entries = [dict(entry) for entry in job.get("thread_repositories") or []]
     closed = {
         str(entry["mount_path"]): refused[entry["repo"]]
@@ -144,4 +165,4 @@ async def require_every_repository(
         if len(conversation_repositories(job)) > 1
         else ""
     )
-    _raise(_first(refused), job.get("project_name"), before)
+    _raise(_settled(refused), job.get("project_name"), before)

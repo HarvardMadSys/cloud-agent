@@ -111,6 +111,62 @@ def test_a_closed_folder_made_a_link_is_closed_where_it_leads(
     assert [image["path"] for image in images["images"]] == [".cloud-agent-artifacts/shot.png"]
 
 
+def _image(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "shot.png").write_bytes(b"")
+
+
+@pytest.mark.parametrize(
+    "place", ["web-fix", "api/web-fix", "api/deep/web-fix", ".cloud-agent-artifacts/web-fix"]
+)
+@pytest.mark.parametrize("kind", ["linked", "separate", "relative", "pruned"])
+def test_another_checkout_of_a_closed_repository_is_closed_too(
+    workspace: Path, retained: Any, place: str, kind: str
+) -> None:
+    web = workspace / "web"
+    if kind == "separate":
+        # The repository's own Git directory is outside of its folder.
+        _git("init", "-q", "--separate-git-dir", str(workspace / "store"), cwd=web)
+    (workspace / place).parent.mkdir(parents=True, exist_ok=True)
+    _git("worktree", "add", "-q", str(workspace / place), cwd=web)
+    git_file = workspace / place / ".git"
+    if kind == "relative":
+        target = git_file.read_text().removeprefix("gitdir: ").strip()
+        git_file.write_text(f"gitdir: {os.path.relpath(target, git_file.parent)}\n")
+    if kind == "pruned":
+        subprocess.run(["rm", "-r", str(web / ".git" / "worktrees")], check=True)
+    _image(workspace / place / "sub")
+    _image(workspace / ".cloud-agent-artifacts")
+
+    for path in (place, f"{place}/main.txt", f"{place}/sub/shot.png", f"{place}/new"):
+        assert _refused(lambda path=path: _read(retained, path)) == 423
+    images = retained_workspace.list_retained_images(retained, since=0, closed=["web"])
+    assert [image["path"] for image in images["images"]] == [".cloud-agent-artifacts/shot.png"]
+    # The open repository around it is read, without the checkout's files. Git takes those of a
+    # checkout that lost its repository for the open one's, which is left out then.
+    assert _read(retained, "api/main.txt")["content"] == "api secret\n"
+    view = run_multi_git(_backend(), workspace, _mounts(workspace))
+    left_out = kind == "pruned" and place.startswith("api/")
+    assert ("+api secret" in view["patch"]) is not left_out
+    assert "web base" not in view["patch"]
+    # With every repository open nothing is refused.
+    assert _read(retained, f"{place}/main.txt", ())["content"] == "web base\n"
+
+
+def test_a_checkout_of_an_open_repository_stays_open(workspace: Path, retained: Any) -> None:
+    _git("worktree", "add", "-q", str(workspace / "api-fix"), cwd=workspace / "api")
+
+    assert _read(retained, "api-fix/main.txt")["content"] == "api base\n"
+
+
+def test_a_git_name_that_is_a_pipe_does_not_hold_a_read(workspace: Path, retained: Any) -> None:
+    (workspace / "scratch").mkdir()
+    os.mkfifo(workspace / "scratch" / ".git")
+    (workspace / "scratch" / "a").write_text("a")
+
+    assert _read(retained, "scratch/a")["content"] == "a"
+
+
 def _mounts(workspace: Path) -> list[GitMount]:
     base = _git("rev-list", "--max-parents=0", "HEAD", cwd=workspace / "api")
     return [
@@ -177,9 +233,51 @@ def _borrowed_objects(workspace: Path) -> None:
     (workspace / "api/.git/objects/info/alternates").write_text("../../../web/.git/objects\n")
 
 
+def _borrowed_objects_unended(workspace: Path) -> None:
+    (workspace / "api/.git/objects/info").mkdir(exist_ok=True)
+    (workspace / "api/.git/objects/info/alternates").write_text("../../../web/.git/objects")
+
+
+def _borrowed_objects_of_a_borrower(workspace: Path) -> None:
+    _git("init", "-q", "between", cwd=workspace)
+    (workspace / "between/.git/objects/info").mkdir(exist_ok=True)
+    for borrower, lender in (("api", "between"), ("between", "web")):
+        (workspace / borrower / ".git/objects/info/alternates").write_text(
+            f"{workspace}/{lender}/.git/objects"
+        )
+
+
+def _borrowed_objects_under_a_quoted_name(workspace: Path) -> None:
+    (workspace / 'a"b').symlink_to("web")
+    (workspace / "api/.git/objects/info/alternates").write_text(f'{workspace}/a"b/.git/objects\n')
+
+
+def _separate_git_folder(workspace: Path) -> None:
+    _git("init", "-q", "--separate-git-dir", str(workspace / "store"), cwd=workspace / "web")
+    (workspace / "api" / ".git").rename(workspace / "old")
+    (workspace / "api" / ".git").write_text(f"gitdir: {workspace}/store\n")
+
+
+def _linked_checkout(workspace: Path) -> None:
+    (workspace / "api").rename(workspace / "old")
+    _git("worktree", "add", "-q", str(workspace / "api"), cwd=workspace / "web")
+
+
 @pytest.mark.parametrize(
     "trick",
-    [_link, _git_file, _linked_git_folder, _work_tree, _work_tree_around, _borrowed_objects],
+    [
+        _link,
+        _git_file,
+        _linked_git_folder,
+        _work_tree,
+        _work_tree_around,
+        _borrowed_objects,
+        _borrowed_objects_unended,
+        _borrowed_objects_of_a_borrower,
+        _borrowed_objects_under_a_quoted_name,
+        _separate_git_folder,
+        _linked_checkout,
+    ],
 )
 def test_an_open_repository_that_leads_into_a_closed_one_is_left_out(
     workspace: Path, trick: Any
@@ -198,6 +296,14 @@ def test_an_open_repository_that_leads_into_a_closed_one_is_left_out(
     with pytest.raises(HTTPException) as refused:
         read_multi_base_file(_backend(), workspace, mounts, "api/main.txt", max_bytes=100)
     assert refused.value.status_code == 423
+
+
+def test_borrowing_from_an_open_repository_closes_nothing(workspace: Path) -> None:
+    mounts = _mounts(workspace)
+    _git("init", "-q", "between", cwd=workspace)
+    (workspace / "api/.git/objects/info/alternates").write_text(f"{workspace}/between/.git/objects")
+
+    assert "+api secret" in run_multi_git(_backend(), workspace, mounts)["patch"]
 
 
 def test_a_closed_folder_that_is_gone_closes_nothing_else(workspace: Path) -> None:

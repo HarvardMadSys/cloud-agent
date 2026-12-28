@@ -31,6 +31,8 @@ from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.source_control import github_app
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent_host.workspace_git import GitMount
+from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -184,6 +186,78 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
 
     assert led.status_code == 403
     assert "'owner/web'" in _error(led)[1]
+
+
+class _PreviousHost(_Manager):
+    """A host of the release before: it reads the request as that one did, without ``closed``."""
+
+    async def files(self, _workspace: str, path: str, **sent: Any) -> dict[str, Any]:
+        sent.pop("closed", None)
+        self.asked.append((path, []))
+        return {"path": path, "kind": "file", "content": f"served {path}", "writable": True}
+
+    async def git(self, _workspace: str, base_sha: Any = None, *, mounts: Any = None):
+        read = [
+            GitMount(repo=item["repo"], mount_path=item["mount_path"], base_sha=item["base_sha"])
+            for item in json.loads(json.dumps(mounts))
+        ]
+        self.asked.append(("git", read))
+        patch = "".join(f"+++ b/{mount.mount_path}/changed\n" for mount in read)
+        return {"available": True, "revision": "a" * 64, "patch": patch}
+
+
+async def test_a_host_that_would_serve_a_closed_folder_is_not_asked(
+    chat: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_chat = await chat("api", "web")
+    host = _PreviousHost(["api", "web"])
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: host)
+    open_chat.store.advertised_capabilities = set()
+
+    # With every repository open such a host serves the chat as before.
+    assert "web/changed" in (await open_chat.get("git")).json()["patch"]
+    host.asked.clear()
+    open_chat.delete("web")
+
+    for refused in (
+        await open_chat.get("files"),
+        await open_chat.get("files", path="api/main.py"),
+        await open_chat.get("files", path="elsewhere/index.html"),
+        await open_chat.get("git"),
+    ):
+        assert refused.status_code == 403
+        assert "'owner/web'" in _error(refused)[1]
+    assert host.asked == []
+
+    # The refusal ends once the host is updated and says so.
+    open_chat.store.advertised_capabilities = {CLOSED_REPOSITORIES_CAPABILITY}
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: open_chat.manager)
+    assert (await open_chat.get("files", path="api/main.py")).status_code == 200
+
+
+async def test_a_retry_is_offered_while_it_may_open_a_repository(chat: Callable[..., Any]) -> None:
+    open_chat = await chat("api", "web")
+    open_chat.answer_502(1)
+    open_chat.delete("web")
+
+    # One is refused and the other unanswered: a retry may open that one.
+    assert (await open_chat.get("files")).status_code == 503
+    assert (await open_chat.get("git")).status_code == 503
+    # A terminal needs both, which no retry gives it.
+    terminals = await open_chat.get("terminals")
+    assert terminals.status_code == 403
+    assert "'owner/web'" in _error(terminals)[1]
+
+
+async def test_a_path_into_one_of_two_closed_folders_may_be_retried(
+    chat: Callable[..., Any],
+) -> None:
+    open_chat = await chat("api", "web", "docs")
+    open_chat.answer_502(3)
+    open_chat.delete("web")
+    open_chat.manager.refuses = 423
+
+    assert (await open_chat.get("files", path="elsewhere/a")).status_code == 503
 
 
 async def test_saving_a_file_asks_for_the_repository_it_is_in(chat: Callable[..., Any]) -> None:

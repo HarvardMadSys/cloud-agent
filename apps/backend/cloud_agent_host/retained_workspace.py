@@ -32,26 +32,76 @@ class RetainedWorkspaceError(SandboxError):
         self.message = message
 
 
-#: The head of each program below: ``within_closed`` says whether an opened folder is one of the
-#: closed repositories' folders. The programs follow no link, so a path leads into such a folder
-#: only through a folder they open, whatever name it has. A closed folder that was itself made a link
-#: is the one the link leads to.
+#: The head of each program below: ``within_closed`` says whether an opened folder belongs to one of
+#: the closed repositories. The programs follow no link, so a path leads into such a folder only
+#: through a folder they open, whatever name it has. A closed folder that was itself made a link is
+#: the one the link leads to. A folder also belongs to the repository its ``.git`` leads to, as
+#: another checkout of it does.
 _CLOSED_FOLDERS = r"""
-import os
+import os, stat
+
+def first_line(path):
+    # Never waits, as the open of a pipe would.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return b""
+        return os.read(fd, 65536).rstrip(b"\r\n")
+    finally:
+        os.close(fd)
+
+def git_folders(folder):
+    # The folder's own Git directory, and the one it shares with the repository's other checkouts.
+    folder = os.fsencode(folder)
+    git = os.path.join(folder, b".git")
+    try:
+        if not os.path.isdir(git):
+            line = first_line(git)
+            if not line.startswith(b"gitdir:"):
+                return []
+            git = os.path.join(folder, line[len(b"gitdir:"):].strip())
+        found = [os.path.realpath(git)]
+    except OSError:
+        return []
+    try:
+        found.append(os.path.realpath(
+            os.path.join(found[0], first_line(os.path.join(found[0], b"commondir")))
+        ))
+    except OSError:
+        pass
+    return found
+
+def identity(info):
+    return (info.st_dev, info.st_ino)
 
 def identities(root_path, names):
     found = set()
     for name in names:
-        try:
-            info = os.stat(os.path.join(root_path, name))
-        except OSError:
-            continue
-        found.add((info.st_dev, info.st_ino))
+        folder = os.path.join(root_path, name)
+        for place in [folder, *git_folders(folder)]:
+            try:
+                found.add(identity(os.stat(place)))
+            except OSError:
+                continue
     return found
 
-def within_closed(fd):
-    info = os.fstat(fd)
-    return (info.st_dev, info.st_ino) in closed
+def leads_into_closed(place):
+    # A Git directory that is gone still names the folder it was in.
+    while True:
+        try:
+            if identity(os.stat(place)) in closed:
+                return True
+        except OSError:
+            pass
+        above = os.path.dirname(place)
+        if above == place:
+            return False
+        place = above
+
+def within_closed(fd, folder):
+    if not closed:
+        return False
+    return identity(os.fstat(fd)) in closed or any(map(leads_into_closed, git_folders(folder)))
 """
 
 _READ_PROGRAM = (
@@ -84,6 +134,7 @@ opened = []
 try:
     parent_fd = os.open(root_path, os.O_RDONLY | os.O_DIRECTORY)
     opened.append(parent_fd)
+    folder = root_path
     for part in parts[:-1]:
         try:
             parent_fd = os.open(
@@ -94,7 +145,8 @@ try:
         except OSError:
             fail(40, "workspace path crosses an invalid directory")
         opened.append(parent_fd)
-        if within_closed(parent_fd):
+        folder = os.path.join(folder, part)
+        if within_closed(parent_fd, folder):
             fail(45, "workspace path is in a repository that is closed")
     name = parts[-1] if parts else None
     try:
@@ -126,7 +178,7 @@ try:
             fail(49, "workspace directory cannot be read")
         if directory_fd != parent_fd:
             opened.append(directory_fd)
-        if within_closed(directory_fd):
+        if within_closed(directory_fd, os.path.join(folder, name or "")):
             fail(45, "workspace path is in a repository that is closed")
         children = []
         omitted = False
@@ -293,7 +345,7 @@ truncated = False
 
 def walk(directory_fd, prefix, depth):
     global scanned, truncated
-    if within_closed(directory_fd):
+    if within_closed(directory_fd, os.path.join(root_path, prefix)):
         return
     try:
         names = sorted(os.listdir(directory_fd))
@@ -373,6 +425,7 @@ opened = []
 try:
     parent_fd = os.open(root_path, os.O_RDONLY | os.O_DIRECTORY)
     opened.append(parent_fd)
+    folder = root_path
     for part in parts[:-1]:
         try:
             parent_fd = os.open(
@@ -383,7 +436,8 @@ try:
         except OSError:
             raise SystemExit(40)
         opened.append(parent_fd)
-        if within_closed(parent_fd):
+        folder = os.path.join(folder, part)
+        if within_closed(parent_fd, folder):
             raise SystemExit(45)
     try:
         existing = os.stat(parts[-1], dir_fd=parent_fd, follow_symlinks=False)

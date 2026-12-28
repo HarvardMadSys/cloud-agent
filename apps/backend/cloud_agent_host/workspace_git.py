@@ -623,21 +623,59 @@ def _with_starting_commits(
 #: Prints each open mount that leads into a closed one, and the closed one. ``$OPEN`` and ``$CLOSED``
 #: are folder names, which hold no space. An open folder is what the agent made of it: it can be a
 #: link, and its Git directory, its working tree and its objects can be anywhere in the workspace. One
-#: whose working tree is around the closed folder would show the closed files as its own.
-_LEADS_INTO_CLOSED = """for closed in $CLOSED; do
-  real=$(readlink -f -- "$closed") || continue
-  for mount in $OPEN; do
-    { printf '%s\\n' "$mount"
-      cd "$mount" 2>/dev/null || exit 0
-      git rev-parse --path-format=absolute --git-dir --git-common-dir --git-path objects \\
-        --show-toplevel
-      cd "$(git rev-parse --git-path objects)" && [ -f info/alternates ] &&
-        while IFS= read -r store; do readlink -f -- "$store"; done < info/alternates
-    } 2>/dev/null | while IFS= read -r place; do
-      place=$(readlink -f -- "$place") && [ -n "$place" ] || continue
-      case "$place/" in "$real"/*) echo "$mount $closed"; break ;; esac
-      case "$real/" in "${place%/}"/*) echo "$mount $closed"; break ;; esac
+#: whose working tree is around the closed folder would show the closed files as its own. Git itself
+#: names every store it reads objects from, and quotes a name with special characters, which counts as
+#: closed since it cannot be compared. Last come the checkouts inside the folder: Git leaves out one
+#: that works, and shows the files of one that lost its repository as the folder's own.
+_LEADS_INTO_CLOSED = r"""place() { git rev-parse --path-format=absolute "$@" 2>/dev/null; }
+meets() {
+  at=$(readlink -m -- "$1") && [ -n "$at" ] || return 1
+  for closed_at in "$folder_at" "$git_at" "$common_at"; do
+    [ -n "$closed_at" ] || continue
+    case "$at/" in "${closed_at%/}"/*) return 0 ;; esac
+    case "$closed_at/" in "${at%/}"/*) return 0 ;; esac
+  done
+  return 1
+}
+leads() (
+  cd "$1" 2>/dev/null || exit 1
+  meets . && exit 0
+  for what in --git-dir --git-common-dir --show-toplevel; do
+    found=$(place "$what") && meets "$found" && exit 0
+  done
+  found=$(place --git-path objects) && meets "$found" && exit 0
+  git -c core.quotePath=false count-objects -v 2>/dev/null | {
+    while IFS= read -r line; do
+      case "$line" in
+        'alternate: "'*) exit 0 ;;
+        'alternate: '*) meets "${line#alternate: }" && exit 0 ;;
+      esac
     done
+    exit 1
+  } && exit 0
+  find . -name .git \( -type d -prune -o -print0 \) 2>/dev/null | tr '\n\0' '\001\n' | {
+    while IFS= read -r line; do
+      case "$line" in *"$unnamed"*) exit 0 ;; esac
+      inner=${line%/.git}
+      [ "$inner" != . ] || continue
+      (cd "$inner" && place --resolve-git-dir .git >/dev/null) && continue
+      if orphan "$inner"; then exit 0; fi
+    done
+    exit 1
+  }
+)
+orphan() (
+  cd "$1" 2>/dev/null || exit 1
+  [ ! -L .git ] || { meets .git; exit; }
+  [ -f .git ] && store=$(sed -n '1s/^gitdir: *//p' .git) && [ -n "$store" ] && meets "$store"
+)
+unnamed=$(printf '\001')
+for closed in $CLOSED; do
+  folder_at=$(readlink -f -- "$closed") || continue
+  git_at=$(cd "$closed" 2>/dev/null && found=$(place --git-dir) && readlink -f -- "$found")
+  common_at=$(cd "$closed" 2>/dev/null && found=$(place --git-common-dir) && readlink -f -- "$found")
+  for mount in $OPEN; do
+    if leads "$mount"; then echo "$mount $closed"; fi
   done
 done
 exit 0
