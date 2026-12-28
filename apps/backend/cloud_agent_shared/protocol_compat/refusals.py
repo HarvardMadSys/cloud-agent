@@ -1,8 +1,8 @@
 """Which refusals of a Chat Completions provider name a reason that can be acted on.
 
 One is a full context, one a model that takes no images, one a model whose tools need the
-Responses API, and two are about the longest
-answer a request asks for: its field has another name for the model, or it is too long.
+Responses API, and one a model that wants its earlier reasoning back. Two are about the
+longest answer a request asks for: its field has another name for the model, or it is too long.
 
 Claude Code and Codex know a full context only by the words of their own provider's API.
 Claude Code then summarizes the conversation and goes on. A provider's text is not passed
@@ -90,6 +90,12 @@ _OTHER_NAME = re.compile(
 #: tools, use /v1/responses or set reasoning_effort to 'none'."
 #: (learn.microsoft.com/azure/foundry/openai/how-to/reasoning)
 _TOOLS_NEED_RESPONSES = re.compile(r"\bfunction tools\b.{0,200}\buse /v1/responses\b", re.DOTALL)
+#: The reported texts of DeepSeek (github.com/dataelement/Clawith/issues/570) and Kimi
+#: (github.com/MoonshotAI/kimi-agent-sdk/issues/169).
+_REASONING = re.compile(
+    r"\breasoning_content (?:in the thinking mode )?must be passed back"
+    r"|\bthinking is enabled but reasoning_content is missing in assistant"
+)
 #: The statuses a provider refuses an image with: OpenRouter's is 404, llama.cpp's 500.
 NO_IMAGE_STATUSES = frozenset({400, 404, 415, 422, 500, 501})
 _IMAGES = r"(?:images?|image_url|input_image|vision|multi-?modal)(?: (?:inputs?|contents?|data))?"
@@ -293,3 +299,8 @@ def takes_completion_tokens(answer: Any) -> bool:
 def tools_need_responses(answer: Any) -> bool:
     """Whether an error answer names the Responses API as the one with tools for its model."""
     return any(map(_TOOLS_NEED_RESPONSES.search, _unquoted(answer)))
+
+
+def wants_reasoning(answer: Any) -> bool:
+    """Whether an error answer asks for the ``reasoning_content`` of the earlier answers."""
+    return any(map(_REASONING.search, _unquoted(answer)))
