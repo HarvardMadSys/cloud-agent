@@ -66,6 +66,8 @@ export interface ApiSchemas {
     environment_actions: number;
     /** Environment tests and prebuilds queued or running. */
     environment_runs: number;
+    /** What removed servers may still hold, which erasure does not wait for. */
+    left_on_removed_hosts: ApiSchemas['LeftOnRemovedHost'][];
     /** Running sandboxes whose every chat is its own. */
     live_sandboxes: number;
     /** Turns waiting to start; ending access cancels them. */
@@ -3163,12 +3165,13 @@ export interface ApiSchemas {
   EraseAccountRequest: {
     confirm: string;
   };
-  /** An erased account, the Agent rows removed per table, and the objects left in storage. */
+  /** An erased account, the Agent rows removed per table, and what is left in storage and on servers. */
   EraseAccountResponse: {
     account: ApiSchemas['AccountEntry'];
     deleted: Record<string, number>;
     deleted_teams?: string[];
     handed_environments?: string[];
+    left_on_removed_hosts?: ApiSchemas['LeftOnRemovedHost'][];
     retained_archives: string[];
     retained_snapshots: string[];
   };
@@ -3819,6 +3822,18 @@ export interface ApiSchemas {
     image_digest: string | null;
     revision: number;
     state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  };
+  /** A sandbox or an environment run left on a removed server, and its container there. */
+  LeftContainer: {
+    container_name: string;
+    generation: number;
+    id: string;
+  };
+  /** What a server removed from the pool may still hold, which cannot be deleted from here. */
+  LeftOnRemovedHost: {
+    environment_runs: ApiSchemas['LeftContainer'][];
+    host: string;
+    sandboxes: ApiSchemas['LeftContainer'][];
   };
   /** Runner pool, new-chat placement, and selected CLI versions. */
   ListAgentRunnerHostsResponse: {

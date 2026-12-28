@@ -3259,7 +3259,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
     child_launch = _launch("athr_child", native_session_id="native-child", slot=2)
     assert result.source_process_generation == 2
     assert supervisor.status("athr_source").resident_state == "live"
-    assert factory.opened == [source_launch, source_launch, child_launch]
+    assert factory.opened == [source_launch, replace(source_launch, only_forks=True), child_launch]
     source_observation = next(item for item in observations if item.thread_id == "athr_source")
     assert source_observation.operation_count == 1
     assert source_observation.resident_state == "live"

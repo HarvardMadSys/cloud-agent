@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.application.compute_acquisition import registers_host_keys
 from cloud_agent.application.compute_release import recorded_evidence, release_evidence
 from cloud_agent.application.release_inventory import quiesce_and_scan
-from cloud_agent.application.superseded_removal import superseded_refusal
+from cloud_agent.application.superseded_removal import discard_container, superseded_refusal
 from cloud_agent.domain.compute import provider_resource_absent, retirement_cancellable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -190,25 +190,13 @@ class ComputeRetirement:
         for container in superseded:
             request_id = container["request_id"]
             try:
-                receipt = await sandbox_manager.discard_sandbox_deletion(
-                    container["origin_thread_id"],
-                    {
-                        "request_id": request_id,
-                        "generation": container["generation"],
-                        "expected_container_id": container["container_id"],
-                        "sandbox_id": container["sandbox_id"],
-                    },
-                )
+                confirmed = await discard_container(sandbox_manager, container)
             except SandboxManagerError as exc:
                 refusals.append(
                     superseded_refusal(host, container, exc, operation_id=str(operation["id"]))
                 )
                 continue
-            if (
-                receipt.get("deleted") is not True
-                or receipt.get("request_id") != request_id
-                or receipt.get("container_id") != container["container_id"]
-            ):
+            if not confirmed:
                 refusals.append(
                     ProviderError(
                         "superseded_container_not_removed",

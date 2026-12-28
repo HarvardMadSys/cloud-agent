@@ -600,10 +600,19 @@ def superseded_removal_request_id(host: str, container: dict[str, Any]) -> str:
     return "superseded-" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+#: Container ``x`` on host ``$1`` belongs to sandbox ``g`` of a closed account, and the sandbox is
+#: deleted, or lives on another host. Nobody can continue from it, so the last good copy goes too.
+ERASED_COPY_SQL = f"""(
+    EXISTS (SELECT 1 FROM agent_local_accounts closed
+            WHERE closed.id = g.user_id AND closed.status = 'deleted')
+    AND (g.deletion_state = {DeletionState.DELETED.sql} OR g.host <> $1)
+)"""
+
+
 async def superseded_containers(
-    conn: Any, host: str, containers: list[dict[str, Any]]
+    conn: Any, host: str, containers: list[dict[str, Any]], rule: str = SUPERSEDED_CONTAINER_SQL
 ) -> list[dict[str, Any]]:
-    """Of the chat containers ``host`` reports, those :data:`SUPERSEDED_CONTAINER_SQL` matches.
+    """Of the chat containers ``host`` reports, those ``rule`` matches.
 
     ``containers`` carries each container's ``sandbox_id``, ``generation``,
     ``container_id`` and ``origin_thread_id`` as the host's Sandbox Manager
@@ -619,7 +628,7 @@ async def superseded_containers(
             AS x(sandbox_id, generation, container_id, origin_thread_id)
         JOIN agent_sandboxes g
             ON g.id = x.sandbox_id AND g.origin_thread_id = x.origin_thread_id
-        WHERE {SUPERSEDED_CONTAINER_SQL}
+        WHERE {rule}
         ORDER BY x.sandbox_id, x.container_id
         """,
         host,
@@ -640,7 +649,11 @@ async def superseded_containers(
 
 
 async def authorize_superseded_removals(
-    conn: Any, host: str, containers: list[dict[str, Any]], operation_id: str | None
+    conn: Any,
+    host: str,
+    containers: list[dict[str, Any]],
+    operation_id: str | None,
+    rule: str = SUPERSEDED_CONTAINER_SQL,
 ) -> list[dict[str, Any]]:
     """Record which of the containers ``host`` reports may be removed; return what to remove.
 
@@ -658,7 +671,7 @@ async def authorize_superseded_removals(
         "SELECT id FROM agent_sandboxes WHERE id = ANY($1::text[]) ORDER BY id FOR SHARE",
         sorted({str(item["sandbox_id"]) for item in containers}),
     )
-    eligible = await superseded_containers(conn, host, containers)
+    eligible = await superseded_containers(conn, host, containers, rule)
     if eligible:
         await conn.execute(
             """

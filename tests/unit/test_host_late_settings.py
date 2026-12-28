@@ -91,6 +91,25 @@ def test_a_handed_over_turn_keeps_the_lease_it_was_claimed_with() -> None:
     assert settings_seen["lease_ttl_s"] == 480.0
 
 
+@pytest.mark.parametrize("key", ["restore_points_per_sandbox", "sandbox_disk_mib"])
+@pytest.mark.parametrize("admin", [0, 3])
+def test_a_turn_runs_with_the_admin_value_even_when_it_is_zero(monkeypatch, key, admin) -> None:
+    monkeypatch.setenv(HOST_SETTINGS_BY_KEY[key].env, "20")
+    runtime = RuntimeSettings(local_settings._runner_local_settings())
+    runtime.apply({key: admin})
+    assert runtime.report()[0][key] == admin
+
+    turn = turn_child._turn_host_settings(runtime.turn_settings())
+
+    assert local_settings.host_setting(key, turn) == admin
+
+
+def test_a_zero_the_setting_does_not_allow_is_read_from_the_environment(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_LEASE_TTL", "300")
+    turn = turn_child._turn_host_settings({"lease_ttl_s": 0})
+    assert local_settings.host_setting("lease_ttl_s", turn) == 300
+
+
 @pytest.mark.parametrize("raw", ["500", "eight"])
 def test_an_unusable_local_capacity_is_the_default(monkeypatch, raw) -> None:
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", raw)
