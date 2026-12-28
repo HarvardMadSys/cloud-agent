@@ -3415,12 +3415,13 @@ On a host, activation:
    and Docker-root checks, records `.deployed-sha`, and only then publishes the
    `shared-sandbox-deployment:<sha>` capability.
 
-The sandboxes stay, but every agent process in them ends with the old sandbox
-manager, and so does each [command that an agent left in the
+The update stops every running sandbox and keeps its files. Every process in it ends,
+including open terminals and each [command that an agent left in the
 background](web-app.md#commands-left-in-the-background), such as a training run or a
-development server. The update does not wait for these commands, and the chat does not
-say that they ended. A server that the control plane installed is updated after every
-release. Tell the owners before you update one on which they run long commands.
+development server. The update does not wait for these commands; the note under the
+turn then says that the sandbox has stopped. A server that the control plane installed
+is updated after every release. Tell the owners before you update one on which they run
+long commands.
 
 Meanwhile the control-plane deployment prepares its artifacts and runs
 migrations. Before `compose up` replaces a running API, it waits for a heartbeat

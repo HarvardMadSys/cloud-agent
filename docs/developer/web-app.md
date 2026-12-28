@@ -1889,11 +1889,10 @@ and through later turns, until it exits or one of these ends it:
   2 hours when the agent asked for it.
 - Claude Code itself closes. That happens when the sandbox stops, including
   after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity, which a running command
-  does not extend. It also happens when the chat is forked, when its model or
+  does not extend, and when its server is updated, which waits for running turns
+  but not for commands. It also happens when the chat is forked, when its model or
   connection changes, and after a turn in which Claude Code had to retry a model
-  request or opened a turn of its own that did not end in time. An update of the
-  server closes every Claude Code on it too: it waits for running turns, but not for
-  commands. The host then
+  request or opened a turn of its own that did not end in time. The host then
   ends the commands it left, which the end of its process alone does not. After a
   crash of the sandbox manager they can go on, also in an archived task, until
   the chat's next message or until the sandbox stops.
