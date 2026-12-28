@@ -221,6 +221,7 @@ class SandboxCheckpointCapture:
         self._spool_dir = spool_dir
         self.store = store
         self._content = None if content_dir is None else ContainerdContentStore(content_dir)
+        self._content_missed = False
         self._run = run
         self._popen = popen
         self._clock = clock
@@ -492,6 +493,25 @@ class SandboxCheckpointCapture:
         finally:
             self._reap(process)
 
+    def _content_store(self) -> ContainerdContentStore | None:
+        """Containerd's content store, or ``None`` when its mount holds none, which is logged once.
+
+        Docker mounts an empty directory for a host path that does not exist, so a host whose
+        images are elsewhere starts without an error.
+        """
+        if self._content is None or self._content.available():
+            return self._content
+        if not self._content_missed:
+            self._content_missed = True
+            logger.warning(
+                "sandbox checkpoints use image save, as the mounted content store is missing",
+                extra={
+                    "event": "sandbox_checkpoint_content_unavailable",
+                    "detail": "the mounted directory is missing or empty",
+                },
+            )
+        return None
+
     def _export_from_content(
         self,
         reference: str,
@@ -502,12 +522,13 @@ class SandboxCheckpointCapture:
         durations: dict[str, int],
     ) -> CheckpointArchive | None:
         """Export through the content store, or return ``None`` to use image save."""
-        if self._content is None or not self._content.available():
+        content = self._content_store()
+        if content is None:
             return None
         started = self._clock()
         try:
             archive = export_from_content_store(
-                self._content,
+                content,
                 cast("BinaryIO", spool),
                 image=self._image_descriptor(reference, deadline),
                 base=self._image_descriptor(base_image, deadline),
@@ -727,10 +748,11 @@ class SandboxCheckpointCapture:
             cached = self._base_layers.get(base_image)
         if cached is not None:
             return cached
-        if self._content is not None and self._content.available():
+        content = self._content_store()
+        if content is not None:
             try:
                 found = _walk_manifests(
-                    [self._image_descriptor(base_image, deadline)], self._content.read
+                    [self._image_descriptor(base_image, deadline)], content.read
                 )
             except CheckpointContentUnavailable:
                 found = []
