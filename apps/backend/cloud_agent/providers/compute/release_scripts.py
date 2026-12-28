@@ -13,7 +13,9 @@ from __future__ import annotations
 # Whether a node's identity file names a deployment, whatever its release. An update
 # commits its release to the file before the control plane has seen the Host serve it, so
 # a release that asked for the recorded one could never give back a node whose update did
-# not finish. A stop, a copy or a wipe asks for the exact file.
+# not finish. ``_STOP``, ``_WIPE`` and the check of a transfer's target ask for the exact
+# file. A deployment that was cut off before it put its file in place left it as ``.new``, and
+# nothing else.
 _SAME_DEPLOYMENT = r"""
 def deployment_identity_matches(stored, identity):
     # The release stamp may advance for this same owner. Every other field,
@@ -23,6 +25,19 @@ def deployment_identity_matches(stored, identity):
     def owner(value):
         return {key: value[key] for key in value if key != 'deployment_sha'}
     return owner(stored) == owner(identity)
+def another_deployment(root, identity):
+    # Why this node is not this deployment's, or None. A file that cannot be read proves no
+    # owner. It has a reason of its own, because repeating the command does not help.
+    marker = root / '.compute-identity.json'
+    if not root.exists() or all(path.name == marker.name + '.new' for path in root.iterdir()):
+        return None
+    if not marker.is_file() or marker.is_symlink():
+        return 'deployment_identity_conflict'
+    try:
+        stored = json.loads(marker.read_text())
+    except ValueError:
+        return 'deployment_identity_unreadable'
+    return None if deployment_identity_matches(stored, identity) else 'deployment_identity_conflict'
 """
 
 # A runner that stops when its credential is refused would, under its restart
@@ -44,12 +59,12 @@ import json, shutil, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
-marker = root / '.compute-identity.json'
 def answer(**fields):
     print(json.dumps(fields))
     raise SystemExit(0)
-if root.exists() and any(root.iterdir()) and (not marker.is_file() or marker.is_symlink() or not deployment_identity_matches(json.loads(marker.read_text()), params['identity'])):
-    answer(quiesced=False, reason='deployment_identity_conflict')
+refused = another_deployment(root, params['identity'])
+if refused:
+    answer(quiesced=False, reason=refused)
 if not shutil.which('docker'):
     answer(quiesced=True, probes_removed=0)
 project = params.get('project') or 'ca-' + params['identity']['node_id'].replace('-', '').lower()
@@ -89,10 +104,10 @@ import hashlib, json, re, shutil, subprocess, sys
 from pathlib import Path
 params = json.loads(sys.argv[1])
 root = Path(params['root'])
-marker = root / '.compute-identity.json'
-result = {'complete': False, 'retained_containers': 0, 'unknown_containers': 0, 'orphan_state': False, 'blocked_reasons': []}
-if root.exists() and any(root.iterdir()) and (not marker.is_file() or marker.is_symlink() or not deployment_identity_matches(json.loads(marker.read_text()), params['identity'])):
-    result['blocked_reasons'].append('deployment_identity_conflict')
+result = {'complete': False, 'retained_containers': 0, 'container_ids': [], 'unknown_containers': 0, 'orphan_state': False, 'blocked_reasons': []}
+refused = another_deployment(root, params['identity'])
+if refused:
+    result['blocked_reasons'].append(refused)
 elif not shutil.which('docker'):
     result['orphan_state'] = any(Path(p).exists() for p in ('/var/lib/docker', '/var/lib/containerd', '/var/lib/cloud-agent', '/var/lib/hybridinference'))
     result['complete'] = not result['orphan_state']
@@ -113,6 +128,7 @@ else:
             containers.add(labels['id'])
             if labels['sandbox'] == 'true':
                 result['retained_containers'] += 1
+                result['container_ids'].append(labels['id'])
             elif labels['project'] != project:
                 result['unknown_containers'] += 1
         networks = output(['docker', 'network', 'ls', '-q', '--filter', 'label=org.freeinference.chat-sandbox-network=true'])

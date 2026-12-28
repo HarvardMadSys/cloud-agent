@@ -44,6 +44,7 @@ from cloud_agent.application.compute_rotation import (
     newest_upgrade,
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
+from cloud_agent.application.compute_source_files import bootstrap_intent, node_observation
 from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.application.compute_update_recovery import (
     HOST_REMOVED,
@@ -69,7 +70,6 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
     LEASE_ERROR,
     AcquireRequest,
-    NodeObservation,
     OperationIntent,
     ProviderError,
     ResourceObservation,
@@ -1184,29 +1184,8 @@ class ComputeReconciler:
             ),
         )
 
-    @staticmethod
-    def node_observation(node: dict[str, Any]) -> NodeObservation:
-        """A stored node, as the provider reported it."""
-        return NodeObservation(
-            provider_node_id=node["provider_node_id"],
-            instance_identity=node["instance_identity"],
-            display_name=node["name"],
-            connection=node.get("connection") or None,
-        )
-
-    @staticmethod
-    def bootstrap_intent(
-        operation: dict[str, Any], allocation: dict[str, Any], node: dict[str, Any]
-    ) -> BootstrapIntent:
-        """Which Host to deploy on the node, and in which namespace."""
-        # A node that took a Host over keeps that Host's name and namespace.
-        return BootstrapIntent(
-            operation_id=operation["id"],
-            allocation_id=allocation["id"],
-            node_id=node["id"],
-            host=allocation.get("slot_host") or "compute-" + node["id"].replace("-", ""),
-            namespace=allocation.get("slot_namespace"),
-        )
+    node_observation = staticmethod(node_observation)
+    bootstrap_intent = staticmethod(bootstrap_intent)
 
     async def _refused(
         self,

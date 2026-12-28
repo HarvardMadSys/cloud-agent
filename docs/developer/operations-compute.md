@@ -1191,8 +1191,20 @@ cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the
 database binding, and starts and verifies the replacement. The records of
 checkpoints that this stop left unfinished or unreported are copied too, and the
-replacement stores and reports them; the Host credential is not copied. Claims
-resume only after the takeover is recorded.
+replacement stores and reports them. So are first archives that wait for their upload
+and deletions whose archive was already sent. They go to the replacement's system
+disk. If they do not fit there, the Host is not stopped: the move waits for archives to
+be stored, looks again every minute, and sends the alert `compute_rotation_waits_for_disk`
+with the missing size. Claims stay open until the drain deadline, when it alerts again.
+40 minutes before the lease ends, or at once if the files that stay do not fit, it blocks
+with `replacement_disk_full`. The Host credential is not copied. Claims
+resume only after the takeover is recorded. A Host that is draining stays draining
+on its new node. Removing the Host before it was stopped ends the move as cancelled
+and releases the replacement; a later removal is finished after the move. If the
+replacement already holds a copy, the control plane first asks the old server over SSH
+whether it still has the container of each sandbox. If the old server does not answer or
+one is missing, it keeps the replacement and blocks (`source_silent_copy_kept`). **Retry**
+asks again; **Cancel**, with confirmation, is the way out when the containers are gone.
 
 Before the takeover, a failure restores the source. If the connection was lost while the
 source stopped, its restart waits until the grace period that is running there ends,
@@ -1236,9 +1248,13 @@ and the API accepts a cancel only with that value as `acknowledged_reason`. A
 cancel from a page read before the move blocked is refused with
 `rotation_copy_unacknowledged`, and the copy stays. The operation keeps the
 reason when the move blocks again with another code. A move that blocks with
-another code while the source Host is silent carries it too. The reason goes
+another code while the source Host is silent carries it too. Without a reason,
+**Cancel** asks the source server over SSH first, once the replacement holds a copy.
+If that server does not list all its sandboxes, nothing is cancelled and the operation
+carries `source_silent_copy_kept` from then on. The reason goes
 away when the replacement is given up, or when the move runs again and the
-source Host answers.
+source Host answers. One that **Cancel** found itself goes away only when the source
+server lists all its sandboxes again.
 
 A replacement that its provider ends after the takeover, before the old copy is
 deleted, leaves the old server with the last copy of the Host's files. That

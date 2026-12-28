@@ -1155,3 +1155,30 @@ async def test_after_a_change_of_account_an_unanswered_delete_is_settled_by_the_
     await run_all(r, host_pool_db)
     assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
     assert r.cloud.released.count(failed["external_id"]) == 1
+
+
+async def test_a_cleanup_names_the_file_on_the_old_server_it_cannot_read(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    wipe, shown = r.nodes.wipe, []
+
+    async def unreadable_once(*args):
+        shown.append((await rotation_of(r, r.allocation_id))["result"].get("blocked_reasons"))
+        if len(shown) == 1:
+            raise ProviderError("deployment_identity_unreadable", "It could not be removed.")
+        await wipe(*args)
+
+    r.nodes.wipe = unreadable_once
+    await r.commands.rotate(
+        r.allocation_id,
+        RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
+        actor="admin",
+    )
+    await run_all(r, host_pool_db)
+
+    # What the administrator saw while the cleanup waited for its next try.
+    [reason] = shown[1]
+    assert reason["code"] == "deployment_identity_unreadable"
+    assert ".compute-identity.json" in reason["message"]

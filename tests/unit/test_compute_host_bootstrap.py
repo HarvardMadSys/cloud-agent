@@ -1392,6 +1392,7 @@ def test_a_node_whose_docker_a_move_stopped_is_not_taken_for_an_empty_one(
     assert _quiesce(tmp_path, monkeypatch, capsys, started)["quiesced"] is True
     result = _run_inventory(tmp_path, monkeypatch, capsys, docker=started)
     assert result["retained_containers"] == 1
+    assert result["container_ids"] == ["chat"]
     assert result["blocked_reasons"] == ["retained_containers_present"]
     assert set(started.containers) == {"runner-1", "chat"}
 
@@ -1456,6 +1457,61 @@ def test_a_release_takes_the_node_with_any_release_of_the_same_host(
     assert inventory["complete"] is accepted
     conflicts = ["deployment_identity_conflict"] if not accepted else []
     assert inventory["blocked_reasons"] == conflicts
+
+
+@pytest.mark.parametrize("text", ["", '{"host": "h', "\xff"], ids=["empty", "half", "binary"])
+def test_a_release_names_an_identity_file_it_cannot_read(tmp_path, monkeypatch, capsys, text):
+    """Such a file proves no owner: nothing on the node is stopped, and its release is refused."""
+    root = tmp_path / "deployed"
+    root.mkdir()
+    (root / ".compute-identity.json").write_bytes(text.encode("latin-1"))
+    docker = Docker(service("runner-1", _PROJECT, "runner"), probe("probe", _PROJECT))
+
+    assert _quiesce(tmp_path, monkeypatch, capsys, docker, root=root) == {
+        "quiesced": False,
+        "reason": "deployment_identity_unreadable",
+    }
+    assert docker.changes == []
+    exec(_INVENTORY, {})
+    inventory = json.loads(capsys.readouterr().out)
+    assert inventory["complete"] is False
+    assert inventory["blocked_reasons"] == ["deployment_identity_unreadable"]
+
+
+def test_a_release_passes_over_an_identity_file_that_was_never_put_in_place(
+    tmp_path, monkeypatch, capsys
+):
+    """A first deployment that was cut off there has started nothing."""
+    root = tmp_path / "no-deploy-yet"
+    root.mkdir()
+    (root / ".compute-identity.json.new").write_text('{"host": "h')
+
+    assert _quiesce(tmp_path, monkeypatch, capsys, Docker(), root=root) == {
+        "quiesced": True,
+        "probes_removed": 0,
+    }
+    assert _run_inventory(tmp_path, monkeypatch, capsys)["blocked_reasons"] == []
+
+    # Beside other files it says nothing about whose they are.
+    (root / "docker-compose.yml").touch()
+    assert _quiesce(tmp_path, monkeypatch, capsys, Docker(), root=root) == {
+        "quiesced": False,
+        "reason": "deployment_identity_conflict",
+    }
+
+
+async def test_a_release_is_not_repeated_for_an_identity_file_it_cannot_read(tmp_path):
+    _, profile, _, _ = setup(tmp_path)
+    transport = AsyncMock()
+    transport.run.return_value = json.dumps(
+        {"quiesced": False, "reason": "deployment_identity_unreadable"}
+    )
+    bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
+    with pytest.raises(ProviderError) as refused:
+        await bootstrap.quiesce(NODE, profile, INTENT)
+    assert refused.value.code == "deployment_identity_unreadable"
+    assert ".compute-identity.json" in str(refused.value)
+    assert not refused.value.retryable
 
 
 def test_inventory_reads_every_container_from_one_listing(tmp_path, monkeypatch, capsys):

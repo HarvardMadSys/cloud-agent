@@ -802,6 +802,13 @@ async def refuse_start_on_revoked_host(conn: Any, group: Any) -> str | None:
     return "host_revoked"
 
 
+# A Host whose server is being replaced: it stops on one node and enrolls again on another.
+# ``{host}`` names the Host column.
+CHANGING_NODE_SQL = """EXISTS (
+    SELECT 1 FROM agent_host_admission_holds node_move
+    WHERE node_move.host = {host} AND node_move.purpose = 'rotation'
+)"""
+
 # A Host moving out, in its lease window or because an administrator removes
 # it: no claims, and each group stopped and handed to another Host through its
 # checkpoint. ``{host}`` names the Host column.

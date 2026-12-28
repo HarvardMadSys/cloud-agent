@@ -80,6 +80,7 @@ class ConflictCode(StrEnum):
     ROTATION_COPY_UNACKNOWLEDGED = "rotation_copy_unacknowledged"
     ROTATION_IN_PROGRESS = "rotation_in_progress"
     ROTATION_SWITCHING = "rotation_switching"
+    ROTATION_HOST_REMOVED = "rotation_host_removed"
     ROTATION_SOURCE_ENDED = "rotation_source_ended"
     SETUP_CONNECTION_IN_USE = "setup_connection_in_use"
 

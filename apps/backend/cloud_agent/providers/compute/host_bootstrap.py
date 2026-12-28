@@ -20,9 +20,11 @@ from typing import TYPE_CHECKING, Any
 
 from dotenv import dotenv_values
 
+from cloud_agent.domain.compute import BOOTSTRAP_REASONS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import (
+    ArchiveRoom,
     BootstrapResult,
     HostInventory,
     PreflightResult,
@@ -36,6 +38,7 @@ from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
 from cloud_agent.providers.compute.ssh import known_hosts_line
 from cloud_agent.providers.compute.stop_scripts import _STOP, _WIPE
 from cloud_agent.providers.compute.transfer_scripts import (
+    _ARCHIVE_ROOM,
     _AUTHORIZE_TRANSFER,
     _PUSH,
     _REVOKE_TRANSFER_TARGET,
@@ -626,6 +629,10 @@ with open(lock_path, 'a') as lock:
             dropin.mkdir(parents=True, exist_ok=True)
             (dropin / 'cloud-agent-storage.conf').write_text(f'[Unit]\nRequiresMountsFor={base} {target}\n')
         run('data_mount_failed', ['systemctl', 'daemon-reload'])
+    def still_latest():
+        # A stop waits only so long for the lock, and nothing may start after it.
+        if latest.read_text() != turn:
+            blocked('deployment_superseded')
     if params['install']:
         # A new machine often updates itself when it first starts, and holds these locks meanwhile.
         # Installing waits for its lock by itself, reading the package lists does not.
@@ -638,10 +645,12 @@ with open(lock_path, 'a') as lock:
             if 'Unable to lock' not in read.stderr or time.monotonic() > until:
                 blocked('prerequisites_update_failed')
             time.sleep(5)
+        still_latest()
         # Finish an installation that a restart cut short: until then every other one is refused.
         # What it cannot finish, the installation below reports.
         subprocess.run(['dpkg', '--configure', '-a'], cwd=root, env=environment, stdin=subprocess.DEVNULL, **quiet)
         run('prerequisites_install_failed', ['apt-get', 'install', *wait, '-y', 'docker.io', 'docker-compose-v2', 'docker-buildx', 'curl', 'ca-certificates', 'xz-utils', 'zstd', 'rsync', 'nftables', 'python3-yaml'])
+        still_latest()
         run('docker_start_failed', ['systemctl', 'enable', '--now', 'docker'])
         # The bundled script validates its pinned download checksum and KVM.
         run('kata_install_failed', ['bash', 'deploy/host/setup_kata_runtime.sh'])
@@ -650,9 +659,9 @@ with open(lock_path, 'a') as lock:
         commit_identity()
         print(json.dumps({'ready': True, 'blocked_reasons': []}))
         raise SystemExit(0)
-    # A stop waits only so long for the lock, and nothing may start after it.
-    if latest.read_text() != turn:
-        blocked('deployment_superseded')
+    still_latest()
+    # What the last stop left behind is over once the Host starts again.
+    (root.parent / ('.' + root.name + '.compute-unclean')).unlink(missing_ok=True)
     # A node that received another node's state starts with its daemons stopped.
     run('docker_start_failed', ['systemctl', 'start', 'containerd', 'docker'])
     if params.get('reenroll'):
@@ -824,6 +833,7 @@ _REMOTE_REASONS = frozenset(
         "host_deployment_failed",
         "host_readiness_failed",
         "deployment_identity_conflict",
+        "deployment_identity_unreadable",
         "deployment_superseded",
         "host_disk_full",
         "unsafe_deployment_path",
@@ -1236,6 +1246,9 @@ class SshHostBootstrap:
         if result.get("quiesced") is not True or not isinstance(removed, int):
             reason = _remote_reason(result.get("reason"))
             retryable = reason in {None, "host_quiesce_failed"}
+            if reason is not None and not retryable and reason in BOOTSTRAP_REASONS:
+                # The node was not touched: say what is wrong with it instead.
+                raise ProviderError(reason, BOOTSTRAP_REASONS[reason])
             raise ProviderError(
                 reason or "host_quiesce_failed",
                 "The runner on this server's node could not be stopped."
@@ -1267,9 +1280,9 @@ class SshHostBootstrap:
                 retryable=reason == "host_stop_failed",
             )
         if result.get("clean") is False:
-            # Its sandboxes ended with Docker, not through the sandbox manager.
+            # Its sandboxes may have ended with Docker, not through the sandbox manager.
             logger.warning(
-                "compute_host_stopped_without_docker",
+                "compute_host_stop_not_clean",
                 extra={"host": intent.host, "allocation_id": intent.allocation_id},
             )
 
@@ -1346,6 +1359,18 @@ class SshHostBootstrap:
             bytes_transferred=int(result.get("bytes", 0)),
             seconds=round(time.monotonic() - started, 1),
             streams=int(result.get("streams", 1)),
+        )
+
+    async def archive_room(
+        self, source: NodeObservation, target: NodeObservation, *, host: str
+    ) -> ArchiveRoom:
+        """What the final copy writes to the target's system disk, and what is free there."""
+        there = await self._run(source, _ARCHIVE_ROOM, {"host": host}, timeout=60)
+        here = await self._run(target, _ARCHIVE_ROOM, {"host": host}, timeout=60)
+        return ArchiveRoom(
+            needed_bytes=int(there["needed"]),
+            lasting_bytes=int(there["lasting"]),
+            free_bytes=int(here["free"]),
         )
 
     async def revoke_transfer(

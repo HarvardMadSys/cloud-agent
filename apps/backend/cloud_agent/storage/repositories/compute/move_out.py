@@ -6,7 +6,7 @@ import json
 from typing import Any, override
 from urllib.parse import urlsplit
 
-from cloud_agent.domain.sandbox_group import DeletionState
+from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.sandbox_archive.sandbox_archive import (
     DELETION_ARCHIVE_PREFIX,
@@ -16,6 +16,7 @@ from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
     ERASED_COPY_SQL,
     GROUP_TURN_CLAIMED_SQL,
+    UNDELETED_GROUP_SQL,
     authorize_superseded_removals,
     release_covered_sandboxes,
 )
@@ -384,6 +385,17 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     conn, thread_id=member["thread_id"], cause=_RECLAIMED_CAUSE
                 )
         return True
+
+    @override
+    async def recorded_containers(self, *, host: str) -> set[str]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""SELECT g.container_id FROM agent_sandboxes g
+                WHERE g.host=$1 AND g.container_id IS NOT NULL AND {UNDELETED_GROUP_SQL}
+                  AND g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING)}""",
+                host,
+            )
+        return {row["container_id"] for row in rows}
 
     @override
     async def running_attempts(self, *, host: str) -> int:
