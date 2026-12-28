@@ -148,8 +148,8 @@ CHECK_MESSAGES: dict[str, str] = {
         "provider may not support tool calls in this protocol."
     ),
     "tools_need_responses": (
-        "The provider offers tools for this model only on the Responses API. "
-        "Agents that use that API, such as Codex, can work with it."
+        "The provider does not take tools for this model on Chat Completions while it "
+        "reasons. Agents that use the Responses API, such as Codex, can work with it."
     ),
     "not_streaming": "The provider did not answer with a stream in this protocol.",
     "no_tool_call": "The model did not call the offered tool exactly once.",

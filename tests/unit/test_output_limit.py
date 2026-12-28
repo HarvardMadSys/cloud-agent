@@ -395,6 +395,19 @@ def test_a_level_nobody_chose_is_left_out_beside_tools_once_refused() -> None:
 
 
 @needs_node
+def test_a_model_may_refuse_the_name_and_the_level_and_the_length_in_turn() -> None:
+    def refusal(body: dict[str, Any]) -> str | None:
+        if "max_tokens" in body:
+            return _NAME
+        return _refuses_a_level(body) or (_TOO_LONG[1] if _asked(body) > 8192 else None)
+
+    asked = {**_WITH_LEVEL, "max_tokens": 32000}
+    answers, received = _script(refusal, asked, asked, env=_BY_BUN)
+    assert answers == [[200, "ok"]] * 2
+    assert len(received) == 5 and received[-1] == received[-2]
+
+
+@needs_node
 @pytest.mark.parametrize(
     "env",
     [
@@ -461,7 +474,7 @@ def test_a_limit_that_falls_with_every_refusal_ends_the_requests() -> None:
 
     answers, received = _script(refusal, {"model": "m", "max_tokens": 32000})
     assert answers[0][0] == 400
-    assert [_asked(body) for body in received] == [32000, 31999, 31998]
+    assert [_asked(body) for body in received] == [32000, 31999, 31998, 31997]
 
 
 @needs_node

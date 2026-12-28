@@ -34,8 +34,8 @@ const NO_LEVEL_WITH_TOOLS = /\bfunction tools with reasoning_effort are not supp
 
 /** A validation error repeats the request, and so what the conversation says. */
 const ECHO = /^\s*(?:\[\s*\{|\d+ validation errors?\b)/
-/** One request is sent again at most this often. */
-const MOST_REPEATS = 2
+/** One request is sent again at most this often: a name, a level and a shorter limit. */
+const MOST_REPEATS = 3
 
 function parsed(text: string): any {
   try {
