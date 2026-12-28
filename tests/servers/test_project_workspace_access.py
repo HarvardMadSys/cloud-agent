@@ -168,9 +168,10 @@ async def test_a_deleted_repository_closes_its_own_folder_alone(chat: Callable[.
     assert "remove it from the project 'Shop'" in message
     assert diff.status_code == 200
     # The host is told each time: it alone sees where a path leads. The refused path never got there.
+    named = ["+api=owner/api", "web=owner/web"]
     assert open_chat.manager.asked == [
-        ("", ["web"]),
-        ("api/main.py", ["web"]),
+        ("", named),
+        ("api/main.py", named),
         ("git", {"api": None, "web": "no_access"}),
     ]
 
@@ -269,7 +270,7 @@ async def test_saving_a_file_asks_for_the_repository_it_is_in(chat: Callable[...
     web = await open_chat.client.put(files, params={"path": "web/a"}, json={"content": "x"})
 
     assert (api.status_code, web.status_code) == (200, 403)
-    assert open_chat.manager.asked == [("api/a", ["web"])]
+    assert open_chat.manager.asked == [("api/a", ["+api=owner/api", "web=owner/web"])]
 
 
 async def test_what_shows_every_file_needs_every_repository(chat: Callable[..., Any]) -> None:
