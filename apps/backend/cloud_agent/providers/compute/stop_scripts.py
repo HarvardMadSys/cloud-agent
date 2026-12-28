@@ -40,15 +40,27 @@ def go_on():
     # Host again, and waits for the lock: nothing it starts may be stopped here.
     if current() != turn:
         refuse('deployment_superseded')
+refused = []
+def once(*args):
+    return subprocess.run(['docker', *args], capture_output=True, text=True)
 def docker(*args):
     # Docker may refuse once. A daemon that keeps refusing is stopped below all the same:
-    # the chats on it have to leave this node.
+    # the chats on it have to leave this node. The answer then says that the end was not clean.
     for wait in (2, 5, None):
-        result = subprocess.run(['docker', *args], capture_output=True, text=True)
-        if result.returncode == 0 or wait is None:
-            return result.stdout.split() if result.returncode == 0 else []
+        began = time.monotonic()
+        result = once(*args)
+        if result.returncode == 0:
+            return result.stdout.split()
+        # A stop that used its grace period is not repeated: there is no time for a second one.
+        if wait is None or time.monotonic() - began > 10:
+            break
         time.sleep(wait)
         go_on()
+    # A container that ended by itself makes a stop fail as well.
+    left = once('ps', '-q') if args[0] == 'stop' else result
+    if left.returncode or set(left.stdout.split()) & set(args):
+        refused.append(args[0])
+    return []
 def running(*filters):
     return docker('ps', '-q', *filters)
 def service(name):
@@ -98,7 +110,7 @@ with open(lock_path, 'a') as lock:
     go_on()
     if active or shims:
         refuse('host_stop_failed')
-    print(json.dumps({'stopped': True, 'reason': None}))
+    print(json.dumps({'stopped': True, 'reason': None, **({'clean': False} if refused else {})}))
 """
 
 _WIPE = r"""

@@ -466,7 +466,11 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """End one failed Fork of this member, unless a request of it still runs."""
         ended = await self._context.supervisor_call(
-            lambda owner: owner.end_fork(body.operation_id, target_thread_id=body.target_thread_id),
+            lambda owner: owner.end_fork(
+                body.operation_id,
+                source_thread_id=thread_id,
+                target_thread_id=body.target_thread_id,
+            ),
             SandboxError,
             executor=self._context.container_pool,
         )

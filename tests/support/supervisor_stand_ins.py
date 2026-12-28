@@ -453,9 +453,11 @@ class StandInTransportFactory:
     def __init__(self) -> None:
         self.opened: list[ResidentLaunch] = []
         self.transports: list[StandInTransport] = []
+        #: What was asked to be removed: from which sandbox, for which Fork, and whose.
+        self.cleared: list[tuple[str, str, str]] = []
 
     def open(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None, **options
     ) -> StandInTransport:
         self.opened.append(launch)
         transport = StandInTransport(launch)
@@ -464,6 +466,12 @@ class StandInTransportFactory:
 
     def fork_native(self, *_args, **_kwargs) -> str:
         raise AssertionError("this test did not configure native fork behavior")
+
+    def forget_fork(self, spec: ChatSandboxSpec, operation_id: str, target_thread_id: str) -> None:
+        self.cleared.append((spec.sandbox_id, operation_id, target_thread_id))
+
+    def remove_other_homes(self, spec: ChatSandboxSpec, thread_id: str) -> None:
+        self.cleared.append((spec.sandbox_id, "others", thread_id))
 
 
 def sample_and_checkpoint(supervisor: Any) -> int:

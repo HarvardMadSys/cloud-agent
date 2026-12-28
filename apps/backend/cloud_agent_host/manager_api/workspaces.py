@@ -104,7 +104,7 @@ def _parse_mounts(raw: str | None) -> list[GitMount]:
 
 
 def _parse_closed(raw: str | None) -> list[str]:
-    """The folders of the repositories that a file request may not reach."""
+    """The chat's repositories (:func:`repository_folders`), when a file request may not reach all."""
     if not raw:
         return []
     try:
@@ -113,11 +113,16 @@ def _parse_closed(raw: str | None) -> list[str]:
         raise HTTPException(status_code=400, detail="invalid closed payload") from exc
     if not isinstance(decoded, list) or not 1 <= len(decoded) <= 10:
         raise HTTPException(status_code=400, detail="closed must name 1..10 folders")
-    return [validate_git_mount(str(name)) for name in decoded]
+    for entry in decoded:
+        folder, _, repo = str(entry).removeprefix("+").partition("=")
+        validate_git_mount(folder)
+        if "=" in repo or "\0" in repo:
+            raise HTTPException(status_code=400, detail="invalid closed payload")
+    return [str(entry) for entry in decoded]
 
 
-#: The folders of the repositories closed to the workspace's owner now, as a JSON list.
-_ClosedFolders = Annotated[str | None, Query(max_length=2048)]
+#: The chat's repositories, with those closed to the workspace's owner now, as a JSON list.
+_ClosedFolders = Annotated[str | None, Query(max_length=8192)]
 
 
 class WorkspaceRoutes:

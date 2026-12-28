@@ -37,18 +37,27 @@ class RetainedWorkspaceError(SandboxError):
 #: through a folder they open, whatever name it has. A closed folder that was itself made a link is
 #: the one the link leads to. A folder also belongs to the repository its ``.git`` leads to, as
 #: another checkout of it does.
+#:
+#: Each name is ``folder=owner/name`` for a closed repository, and has a ``+`` before it for an open
+#: one (:func:`cloud_agent_shared.workspace_browser.repository_folders`). A renamed folder stays
+#: closed: what a folder belongs to is told by the remote of the checkout around it. One that names
+#: none of the chat's repositories cannot be told apart from a closed repository that is not at its
+#: place, so it is closed for as long as one is not.
 _CLOSED_FOLDERS = r"""
-import os, stat
+import functools, os, re, stat
 
-def first_line(path):
+def contents(path):
     # Never waits, as the open of a pipe would.
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             return b""
-        return os.read(fd, 65536).rstrip(b"\r\n")
+        return os.read(fd, 1 << 20)
     finally:
         os.close(fd)
+
+def first_line(path):
+    return contents(path).rstrip(b"\r\n")
 
 def git_folders(folder):
     # The folder's own Git directory, and the one it shares with the repository's other checkouts.
@@ -74,9 +83,65 @@ def git_folders(folder):
 def identity(info):
     return (info.st_dev, info.st_ino)
 
+def remotes(git):
+    # The repositories that a Git directory names as its remotes.
+    try:
+        text = contents(os.path.join(git, b"config")).decode("utf-8", "replace")
+    except OSError:
+        return {}
+    found, name = {}, None
+    for line in text.splitlines():
+        section = re.match(r'\s*\[\s*(?:remote\s+"(.*)"|[^]]*)\s*\]', line)
+        if section:
+            name = section[1]
+            line = line[section.end():]
+        url = re.match(r'\s*url\s*=\s*"?([^\s"]+)', line, re.IGNORECASE)
+        if url and name is not None:
+            parts = re.split("[/:]", url[1].rstrip("/").lower())
+            found[name] = "/".join(parts[-2:]).removesuffix(".git")
+    return found
+
+# The browser's own folder, which holds no repository, counts as an open one.
+SCREENSHOTS = "+"
+
+def which_of_ours(git):
+    # Which of the chat's repositories it is, by its origin first.
+    found = remotes(git)
+    ours = [repo for repo in found.values() if repo in chat]
+    if found.get("origin") in ours:
+        return found["origin"]
+    return max(ours, key=chat.get, default=None)
+
+@functools.cache
+def repository(folder):
+    # That of the nearest checkout, or Git directory, that the folder is in.
+    if folder == root_path:
+        return None
+    git = git_folders(folder)
+    if not git and os.path.isfile(folder + "/HEAD") and os.path.isdir(folder + "/objects"):
+        git = [os.fsencode(folder)]
+    if not git and folder == os.path.join(root_path, ".cloud-agent-artifacts"):
+        return SCREENSHOTS
+    return which_of_ours(git[-1]) if git else repository(os.path.dirname(folder))
+
+def elsewhere(name, repo):
+    git = git_folders(os.path.join(root_path, name))
+    return not git or which_of_ours(git[-1]) != repo
+
 def identities(root_path, names):
+    global chat, missing
+    # Whether each repository of the chat is closed.
+    chat, missing = {SCREENSHOTS: False}, False
+    folders = []
+    for entry in names:
+        name, _, repo = entry.partition("=")
+        if repo:
+            chat[repo] = name[0] != "+"
+        if name[0] != "+":
+            folders.append((name, repo))
+    missing = any(repo and elsewhere(name, repo) for name, repo in folders)
     found = set()
-    for name in names:
+    for name, _ in folders:
         folder = os.path.join(root_path, name)
         for place in [folder, *git_folders(folder)]:
             try:
@@ -99,9 +164,12 @@ def leads_into_closed(place):
         place = above
 
 def within_closed(fd, folder):
-    if not closed:
+    if not closed and not missing:
         return False
-    return identity(os.fstat(fd)) in closed or any(map(leads_into_closed, git_folders(folder)))
+    if identity(os.fstat(fd)) in closed or any(map(leads_into_closed, git_folders(folder))):
+        return True
+    folder = os.path.normpath(folder)
+    return folder != root_path and chat.get(repository(folder), missing)
 """
 
 _READ_PROGRAM = (

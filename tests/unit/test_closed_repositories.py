@@ -22,6 +22,7 @@ from cloud_agent_host.workspace_git import (
     run_multi_git,
     run_multi_git_metadata,
 )
+from cloud_agent_shared.workspace_browser import repository_folders
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,6 +38,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root.mkdir()
     for name in ("api", "web"):
         _init_subrepo(root, name, {"main.txt": f"{name} base\n"})
+        _git("remote", "add", "origin", f"https://github.com/Org/{name}.git", cwd=root / name)
         (root / name / "main.txt").write_text(f"{name} secret\n")
     return root
 
@@ -159,6 +161,121 @@ def test_a_checkout_of_an_open_repository_stays_open(workspace: Path, retained: 
     assert _read(retained, "api-fix/main.txt")["content"] == "api base\n"
 
 
+#: As the control plane names them: ``web`` is closed.
+_NAMED = tuple(repository_folders([("api", "Org/api", False), ("web", "Org/web", True)]))
+
+
+def _renamed(workspace: Path) -> list[str]:
+    (workspace / "web").rename(workspace / "web2")
+    return ["web2", "web2/main.txt"]
+
+
+def _moved_into_the_open_one(workspace: Path) -> list[str]:
+    (workspace / "web").rename(workspace / "api/web")
+    return ["api/web", "api/web/main.txt"]
+
+
+def _renamed_with_a_folder_in_its_place(workspace: Path) -> list[str]:
+    (workspace / "web").rename(workspace / "web2")
+    _init_subrepo(workspace, "web", {"new.txt": "new"})
+    return ["web2", "web2/main.txt"]
+
+
+def _renamed_without_its_remote(workspace: Path) -> list[str]:
+    _git("remote", "remove", "origin", cwd=workspace / "web")
+    return _renamed(workspace)
+
+
+def _renamed_with_another_origin(workspace: Path) -> list[str]:
+    _git("remote", "rename", "origin", "upstream", cwd=workspace / "web")
+    _git("remote", "add", "origin", "git@github.com:me/web.git", cwd=workspace / "web")
+    return _renamed(workspace)
+
+
+def _renamed_without_git(workspace: Path) -> list[str]:
+    (workspace / "web/.git").rename(workspace / "history")
+    return [*_renamed(workspace), "history", "history/HEAD"]
+
+
+def _history_moved_into_the_open_one(workspace: Path) -> list[str]:
+    (workspace / "web/.git").rename(workspace / "api/history")
+    return ["api/history", "api/history/objects", "api/history/HEAD"]
+
+
+def _copied(workspace: Path) -> list[str]:
+    subprocess.run(["cp", "-r", "web", "web2"], cwd=workspace, check=True)
+    return ["web2", "web2/main.txt"]
+
+
+@pytest.mark.parametrize(
+    "move",
+    [
+        _renamed,
+        _moved_into_the_open_one,
+        _renamed_with_a_folder_in_its_place,
+        _renamed_without_its_remote,
+        _renamed_with_another_origin,
+        _renamed_without_git,
+        _history_moved_into_the_open_one,
+        _copied,
+    ],
+)
+def test_a_renamed_folder_stays_closed(workspace: Path, retained: Any, move: Any) -> None:
+    paths = move(workspace)
+
+    for path in paths:
+        assert _refused(lambda path=path: _read(retained, path, _NAMED)) == 423
+    with pytest.raises(RetainedWorkspaceError) as refused:
+        retained_workspace.write_retained_file(
+            retained,
+            f"{paths[0]}/new.txt",
+            "x",
+            max_write_bytes=100,
+            max_preview_bytes=100,
+            max_directory_entries=5,
+            closed=_NAMED,
+        )
+    assert refused.value.status_code == 423
+    assert _read(retained, "api/main.txt", _NAMED)["content"] == "api secret\n"
+    assert _read(retained, "", _NAMED)["kind"] == "directory"
+
+
+def test_images_of_a_renamed_folder_are_not_listed_and_others_are(
+    workspace: Path, retained: Any
+) -> None:
+    artifacts = workspace / ".cloud-agent-artifacts"
+    _image(artifacts)
+    (workspace / "web").rename(artifacts / "web2")
+    _image(artifacts / "web2")
+
+    images = retained_workspace.list_retained_images(retained, since=0, closed=_NAMED)
+
+    assert [image["path"] for image in images["images"]] == [".cloud-agent-artifacts/shot.png"]
+    assert _read(retained, ".cloud-agent-artifacts/shot.png", _NAMED)["kind"] == "file"
+
+
+def test_a_new_folder_is_open_while_the_closed_one_is_in_its_place(
+    workspace: Path, retained: Any
+) -> None:
+    (workspace / "notes").mkdir()
+    (workspace / "notes/a.txt").write_text("a")
+    _init_subrepo(workspace, "tool", {"b.txt": "b"})
+    _git("remote", "add", "origin", "https://github.com/other/tool", cwd=workspace / "tool")
+
+    assert _read(retained, "notes/a.txt", _NAMED)["content"] == "a"
+    assert _read(retained, "tool/b.txt", _NAMED)["content"] == "b"
+
+
+def test_an_open_repository_stays_open_wherever_it_is(workspace: Path, retained: Any) -> None:
+    _git("worktree", "add", "-q", str(workspace / "api-fix"), cwd=workspace / "api")
+    (workspace / "api").rename(workspace / "moved")
+    _git("worktree", "repair", str(workspace / "api-fix"), cwd=workspace / "moved")
+    subprocess.run(["rm", "-r", str(workspace / "web")], check=True)
+
+    for folder, text in (("moved", "api secret\n"), ("api-fix", "api base\n")):
+        assert _read(retained, f"{folder}/main.txt", _NAMED)["content"] == text
+
+
 def test_a_git_name_that_is_a_pipe_does_not_hold_a_read(workspace: Path, retained: Any) -> None:
     (workspace / "scratch").mkdir()
     os.mkfifo(workspace / "scratch" / ".git")
@@ -252,6 +369,46 @@ def _borrowed_objects_under_a_quoted_name(workspace: Path) -> None:
     (workspace / "api/.git/objects/info/alternates").write_text(f'{workspace}/a"b/.git/objects\n')
 
 
+def _linked_objects(workspace: Path, *, through: Path | None = None) -> None:
+    """The repository, with its objects at links to the other one's."""
+    api, web = workspace / "api/.git", workspace / "web/.git"
+    for store in (web / "objects").iterdir():
+        at = (through or api / "objects") / store.name
+        if at.is_dir():
+            at.rename(at.with_name(f"own-{at.name}"))
+        at.symlink_to(store)
+    (api / "refs/heads/main").write_text(_git("rev-parse", "HEAD", cwd=workspace / "web"))
+
+
+def _linked_objects_through_a_folder(workspace: Path) -> None:
+    (workspace / "store").mkdir()
+    _linked_objects(workspace, through=workspace / "store")
+    (workspace / "api/.git/objects").rename(workspace / "old")
+    (workspace / "api/.git/objects").symlink_to("../../store")
+
+
+def _linked_object(workspace: Path) -> None:
+    held = _git("rev-parse", "HEAD:main.txt", cwd=workspace / "web")
+    at = workspace / "api/.git/objects" / held[:2]
+    at.mkdir(exist_ok=True)
+    (at / held[2:]).symlink_to(workspace / "web/.git/objects" / held[:2] / held[2:])
+
+
+def _the_closed_one_in_its_place(workspace: Path) -> None:
+    (workspace / "api").rename(workspace / "old")
+    (workspace / "web").rename(workspace / "api")
+
+
+def _the_closed_one_in_its_place_without_a_remote(workspace: Path) -> None:
+    _git("remote", "remove", "origin", cwd=workspace / "web")
+    _the_closed_one_in_its_place(workspace)
+
+
+def _borrowed_objects_of_a_renamed_folder(workspace: Path) -> None:
+    (workspace / "web").rename(workspace / "web2")
+    (workspace / "api/.git/objects/info/alternates").write_text("../../../web2/.git/objects\n")
+
+
 def _separate_git_folder(workspace: Path) -> None:
     _git("init", "-q", "--separate-git-dir", str(workspace / "store"), cwd=workspace / "web")
     (workspace / "api" / ".git").rename(workspace / "old")
@@ -275,6 +432,12 @@ def _linked_checkout(workspace: Path) -> None:
         _borrowed_objects_unended,
         _borrowed_objects_of_a_borrower,
         _borrowed_objects_under_a_quoted_name,
+        _linked_objects,
+        _linked_objects_through_a_folder,
+        _linked_object,
+        _the_closed_one_in_its_place,
+        _the_closed_one_in_its_place_without_a_remote,
+        _borrowed_objects_of_a_renamed_folder,
         _separate_git_folder,
         _linked_checkout,
     ],
@@ -316,7 +479,8 @@ def test_a_closed_folder_that_is_gone_closes_nothing_else(workspace: Path) -> No
 def test_the_host_refuses_a_closed_list_it_cannot_read() -> None:
     assert _parse_closed(None) == []
     assert _parse_closed('["web"]') == ["web"]
-    for raw in ("web", "[]", '["../web"]', '"web"'):
+    assert _parse_closed('["+api=org/api","web=org/web"]') == ["+api=org/api", "web=org/web"]
+    for raw in ("web", "[]", '["../web"]', '"web"', '["+../web=org/web"]', '["web=a=b"]'):
         with pytest.raises(HTTPException):
             _parse_closed(raw)
     with pytest.raises(HTTPException):
