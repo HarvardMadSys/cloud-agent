@@ -38,6 +38,8 @@ MAX_TERMINAL_STREAMS_PER_SESSION = _DEFAULT_SETTINGS["terminal_max_streams_per_s
 #: How long a close waits for one already under way, which itself waits for the terminal's
 #: programs. After that it fails as any unconfirmed close does, and its caller may retry.
 CLOSE_WAIT_S = 5.0
+#: How long a pause waits for a close, which may give the program its grace and then kill it.
+CLOSING_WAIT_S = 20.0
 
 
 @dataclass(frozen=True)
@@ -237,7 +239,14 @@ class _TerminalSession:
         self._process.hurry_input(by)
 
     def suspend(self) -> None:
-        """Freeze the process tree, serialized against accepted input."""
+        """Freeze the process tree, serialized against accepted input.
+
+        A terminal that is being closed runs until its close ends, which this waits for.
+        """
+        if self.state == "closing":
+            if not self._close_lock.acquire(timeout=CLOSING_WAIT_S):
+                raise SandboxError("terminal is still being closed")
+            self._close_lock.release()
         with self._control_lock:
             with self._condition:
                 if self.state != "running" or self._closed or self._suspended:
