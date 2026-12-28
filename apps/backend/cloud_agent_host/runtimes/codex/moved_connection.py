@@ -7,7 +7,9 @@ Another organization cannot read it, and OpenAI refuses the whole request with
 
 Each member's Codex home names the connection that its history belongs to. A launch on another
 one takes the encrypted parts out of the history files before the CLI starts, so every kind of
-move meets the same step, and a chat that stays sends what it always sent.
+move meets the same step, and a chat that stays sends what it always sent. A launch that only
+makes a fork is on the connection of the turn forked from, which the chat may have left: it calls
+no model and changes nothing. Its process then serves no turn (:meth:`CodexAppServerSession.reserve`).
 
 What a launch cannot see is a move behind one connection: another ChatGPT account, or a gateway
 that changed its organization. The provider's refusal shows that. The session then has the home
@@ -16,7 +18,13 @@ name no connection (:func:`refused_argv`), and the next launch cleans it.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.member_setup.member_preparation import MemberStep
+
+if TYPE_CHECKING:
+    from cloud_agent_host.resident_transport import ResidentLaunch
 
 #: In the Codex home, so that a Fork, a checkpoint and a move to another host carry it. It holds
 #: ``ResidentLaunch.inference_source``: the connection, at the revision of its key.
@@ -200,35 +208,68 @@ def holds_encrypted(path):
         return any(b"encrypted_" in line for line in source)
 
 
+failed = 0
 for folder in ("sessions", "archived_sessions"):
     for path in sorted((pathlib.Path(sys.argv[1]) / folder).rglob("*.jsonl")):
-        if path.is_symlink() or not path.is_file() or not holds_encrypted(path):
+        if path.is_symlink() or not path.is_file():
             continue
-        if clean(path):
-            # For the session that resumes this thread, which tells the owner.
-            path.with_name(path.name + ".summary-replaced").touch()
+        try:
+            if holds_encrypted(path) and clean(path):
+                # For the session that resumes this thread, which tells the owner.
+                path.with_name(path.name + ".summary-replaced").touch()
+        except Exception as exc:
+            # The thread to be resumed may be in another file.
+            failed += 1
+            why = getattr(exc, "strerror", None) or exc
+            print(f"{path.name}: {type(exc).__name__}: {why}", file=sys.stderr)
+sys.exit(1 if failed else 0)
 '''
 
-#: Shell, after the member's home is claimed. A home that names no connection was written before
-#: homes did: its chat is taken to have stayed, and the provider's refusal corrects that. A
-#: cleaning that fails leaves the name as it is, so the next launch tries again.
-_CLEAN_IF_MOVED = (
+#: Shell that has the home ``$target`` name the connection ``$source``: whole or not at all, and
+#: without a write when it already does, so that a full disk cannot stop a chat that stays.
+_NAME_CONNECTION = (
     f'connection="$target/{_CONNECTION_FILE}"; '
     'known=$(cat -- "$connection" 2>/dev/null || :); '
-    'if test -z "$known" || test "$known" = "$1" || '
-    f'timeout {_CLEANING_TIMEOUT_S} python3 -I -c "$2" "$target"; then '
+    'name_connection() { test "$known" = "$source" || '
+    '{ printf %s "$source" > "$connection.new" && mv -f -- "$connection.new" "$connection"; }; }; '
 )
-_NAME_CONNECTION = f'printf %s "$1" > "$target/{_CONNECTION_FILE}"; '
 
 
-def connection_steps(source: str, *, resumes: bool) -> tuple[str, tuple[str, ...]]:
-    """Shell that makes the home ``$target`` one of the connection ``source``, and its arguments.
+def name_connection(launch: ResidentLaunch) -> str:
+    """Shell that names the connection of a home that holds no history of another one.
 
-    A chat that ``resumes`` no thread has no history to clean.
+    ``$target`` is the home, and the fourth argument the connection. That is a new chat's home,
+    and one written before homes named any: its chat is taken to have stayed, and the provider's
+    refusal corrects that. A name that cannot be written costs a cleaning later, not the launch.
     """
-    if not resumes:
-        return _NAME_CONNECTION, (source,)
-    return f"{_CLEAN_IF_MOVED}{_NAME_CONNECTION}fi; ", (source, CLEAN_HISTORY_SCRIPT)
+    if launch.only_forks:
+        return ""
+    names = 'test -n "$known" || ' if launch.native_session_id else ""
+    return f'source="$4"; {_NAME_CONNECTION}{names}name_connection || :'
+
+
+def clean_history_step(source: str, home: str) -> MemberStep:
+    """Make the history in ``home`` one that the connection ``source`` can read.
+
+    A failure is logged and does not cost the launch. The home then still names the other
+    connection, so the next launch tries again.
+    """
+    script = (
+        f'set -eu; source="$1"; target="$2"; {_NAME_CONNECTION}'
+        # Python must not outlive the step's own time and write beside the CLI.
+        'test "$known" = "$source" || '
+        f'timeout --kill-after=2 {_CLEANING_TIMEOUT_S} python3 -I -c "$3" "$target"; '
+        "name_connection"
+    )
+    return MemberStep(
+        ("/bin/sh", "-c", script, "sh", source, home, CLEAN_HISTORY_SCRIPT),
+        timeout_s=_CLEANING_TIMEOUT_S + 10,
+        failure=lambda stderr: DriverError(
+            "the Codex history of another model connection could not be cleaned: "
+            + stderr.decode("utf-8", "replace")[-300:]
+        ),
+        soft="codex history not cleaned",
+    )
 
 
 def is_unreadable_history(error: Any) -> bool:

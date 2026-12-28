@@ -394,6 +394,12 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._disowning: tuple[str, dict[str, Any]] | None = None
         #: Whether the summary of the resumed thread was replaced, until the owner is told.
         self._summary_replaced = False
+        #: Whether the thread's history belongs to another connection than this process's.
+        self._foreign_history = False
+
+    def reserve(self) -> bool:
+        """Not for a turn on another connection's history: a new process cleans it first."""
+        return not self._foreign_history and super().reserve()
 
     def take_opening_events(self) -> list[HarnessEvent]:
         """Also say, once, that the agent goes on without the summary of its earlier work."""
@@ -539,6 +545,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         found = read_history(done.get("stdout"))
         self._usage.resumed(thread_id, found.get("total"))
         self._summary_replaced = found.get("summary_replaced") is True
+        named = found.get("connection")
+        self._foreign_history = bool(named) and named != self._context.model_connection
         # Another model may shorten it further.
         self._just_shortened = found.get("shortened_on") == self._model
 
@@ -600,6 +608,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._shortens_by_itself = False
         status = str(completed.get("status") or "").lower()
         if shortening is not None:
+            if self._disowns_history(_mapping(completed.get("error")), turn):
+                return False, False, False
             self._end_shortening(shortening, completed)
             return True, True, True
         full = status == "failed" and is_full_context(completed.get("error"))

@@ -142,9 +142,10 @@ _TOTAL_COUNTS = {**_CALL_COUNTS, "totalTokens": "total_tokens"}
 #: Also the model, if the last thing that happened was that Codex shortened the thread, or found
 #: it too long for that: a turn with no message of the owner's. A quoted word inside a message is
 #: escaped there, so the searches pass over it. A file beside the history says that the thread's
-#: summary was replaced (:mod:`.moved_connection`). It is removed, so that it says so once.
+#: summary was replaced (:mod:`.moved_connection`). It is removed, so that it says so once. The
+#: connection that the home around the history names is printed too.
 HISTORY_SCRIPT = r"""
-import json, mmap, os, sys
+import json, mmap, os, pathlib, sys
 
 total = shortened_on = None
 with open(sys.argv[1], "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as text:
@@ -177,6 +178,12 @@ try:
     found["summary_replaced"] = True
 except OSError:
     pass
+for folder in pathlib.Path(sys.argv[1]).parents:
+    try:
+        found["connection"] = (folder / ".cloud-agent-model-connection").read_text()
+        break
+    except (OSError, ValueError):
+        continue
 print(json.dumps(found))
 """
 

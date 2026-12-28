@@ -12,7 +12,7 @@ from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
     member_state_dir,
 )
-from cloud_agent_host.runtimes.codex.moved_connection import connection_steps
+from cloud_agent_host.runtimes.codex.moved_connection import clean_history_step, name_connection
 from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.launch.facet import PrepareContext
     from cloud_agent_host.launch.runtime import RuntimeFacet
+    from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 
 #: What the rollout inventory's exec may hold of stdout: 4,096 children at the longest id
@@ -37,9 +38,6 @@ class CodexMember(MemberLaunch):
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
     ) -> tuple[str, ...]:
-        name_connection, arguments = connection_steps(
-            launch.inference_source, resumes=bool(launch.native_session_id)
-        )
         script = (
             'set -eu; source="$1"; target="$2"; trusted="$3"; '
             'marker="$target/.freeinference-member-state-v1"; '
@@ -49,10 +47,34 @@ class CodexMember(MemberLaunch):
             '    cp -- "$source/config.toml" "$target/config.toml"; '
             "  fi; "
             '  mkdir -p -- "$target/tmp" "$target/.tmp"; : > "$marker"; '
-            "fi; shift 3; " + name_connection
+            "fi; " + name_connection(launch)
         )
         trusted = str(manager.backend.uid)
-        return ("/bin/sh", "-c", script, "sh", CHAT_STATE_DIR, state_dir, trusted, *arguments)
+        return (
+            "/bin/sh",
+            "-c",
+            script,
+            "sh",
+            CHAT_STATE_DIR,
+            state_dir,
+            trusted,
+            launch.inference_source,
+        )
+
+    @override
+    def prepare_history(
+        self,
+        manager: ChatSandboxManager,
+        launch: ResidentLaunch,
+        state_dir: str,
+        batch: MemberPreparation,
+    ) -> None:
+        if launch.native_session_id and not launch.only_forks:
+            batch.add(
+                clean_history_step(launch.inference_source, state_dir),
+                user_uid=MEMBER_UID_BASE + launch.slot_id,
+                user_gid=manager.backend.gid,
+            )
 
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
