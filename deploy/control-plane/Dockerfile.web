@@ -36,6 +36,11 @@ RUN addgroup -g 1001 -S nodejs && adduser -u 1001 -S nextjs -G nodejs
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# The files of the last releases, for pages that were open when the server was
+# updated. A volume of the deployment, which takes its owner from this folder.
+COPY --from=builder /app/scripts/keep-release-files.mjs ./
+RUN install -d -o nextjs -g nodejs ./kept-releases
+
 # No `public/` copy: the app has none, and `COPY` of a missing path fails.
 
 # A resolver compares these labels with the release manifest, so a build matrix
@@ -50,4 +55,4 @@ LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-ag
 
 USER nextjs
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "--import", "./keep-release-files.mjs", "server.js"]

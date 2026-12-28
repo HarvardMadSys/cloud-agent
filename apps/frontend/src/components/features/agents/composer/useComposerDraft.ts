@@ -158,6 +158,15 @@ export function updateStoredComposerDraft(
 }
 
 /**
+ * Leave `text` as the draft of a chat that has had none. One that was changed, or emptied by a
+ * send, stays as it is.
+ */
+export function offerComposerDraft(userId: string, threadId: string, text: string): void {
+  if (draftCleared(composerDraftStorageKey(userId, threadId)))
+    updateStoredComposerDraft(userId, threadId, () => text);
+}
+
+/**
  * The mounted composers. One left while its send was out tells these when that send answers: the
  * chat opened again read the draft before the answer.
  */

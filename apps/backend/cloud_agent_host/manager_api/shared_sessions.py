@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
@@ -492,6 +493,7 @@ class SharedSessionRoutes:
         A member query inspects only its known group, without host reconciliation, and names nothing
         in ``unreadable``. The full one names there every container that could not be read: one of a
         known group is in ``sandboxes`` too, as last observed, and any other is only there.
+        ``aside`` names the containers whose files a move set aside, which Docker does not have.
         """
         pool = self._context.container_pool
         if thread_id is None:
@@ -537,4 +539,15 @@ class SharedSessionRoutes:
             # Repeated on every beat: the control plane records it idempotently.
             receipt = None if checkpoints is None else checkpoints.latest(row["sandbox_id"])
             row["checkpoint"] = None if receipt is None else receipt.as_dict()
-        return {"sandboxes": rows, "unreadable": [asdict(item) for item in unreadable]}
+        aside = (
+            await asyncio.get_running_loop().run_in_executor(
+                pool, self._context.deletion_backup.aside.rows
+            )
+            if thread_id is None
+            else []
+        )
+        return {
+            "sandboxes": rows,
+            "unreadable": [asdict(item) for item in unreadable],
+            "aside": aside,
+        }

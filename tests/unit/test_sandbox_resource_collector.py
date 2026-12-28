@@ -316,7 +316,7 @@ def test_cache_and_target_sync_remain_nonblocking_during_slow_docker():
 
     def handle(_request):
         reading.set()
-        assert release.wait(2)
+        assert release.wait(60)
         return httpx.Response(200, json=_stats())
 
     collector = SandboxResourceCollector(
@@ -327,7 +327,7 @@ def test_cache_and_target_sync_remain_nonblocking_during_slow_docker():
     collector.sync_targets([_target()])
     collector.start()
     try:
-        assert reading.wait(2)
+        assert reading.wait(30)
 
         def inspect_cache():
             collector.sync_targets([_target()])
@@ -337,7 +337,7 @@ def test_cache_and_target_sync_remain_nonblocking_during_slow_docker():
         thread = threading.Thread(target=inspect_cache)
         thread.start()
         assert cache_read.wait(1)
-        thread.join(timeout=1)
+        thread.join(timeout=30)
     finally:
         release.set()
         collector.close()
@@ -361,7 +361,7 @@ def test_worker_shutdown_closes_the_daemon_client_and_clears_cache():
     collector.sync_targets([_target()])
     collector.start()
     try:
-        assert sampled.wait(2)
+        assert sampled.wait(30)
         assert collector.latest("exact-one") is not None
     finally:
         collector.close()

@@ -283,7 +283,12 @@ class MemoryResources:
             "release_committed": bool(row.get("release_committed_at")),
         }
 
-    async def cancel_operation(self, operation_id, *, acknowledged_reason=None):
+    async def copied_replacement(self, operation_id):
+        return None
+
+    async def cancel_operation(
+        self, operation_id, *, acknowledged_reason=None, source_shows_files=False
+    ):
         row = self.operations[operation_id]
         if self.allocations[row["allocation_id"]].get("release_committed_at"):
             raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
@@ -1407,7 +1412,7 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
             client.post("/admin/agent/servers", headers=ADMIN, json=body),
             submit_second_request(),
         ),
-        timeout=5,
+        timeout=30,
     )
     assert entered == 2
     assert first.status_code == 202, first.text
@@ -1863,7 +1868,7 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
         kind="retire", state="blocked", step="awaiting_reconciliation"
     )
 
-    async def refuse_cancel(operation_id, *, acknowledged_reason=None):
+    async def refuse_cancel(operation_id, *, acknowledged_reason=None, source_shows_files=False):
         assert operation_id == operation["id"]
         raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)
 

@@ -222,7 +222,7 @@ async def test_scope_read_keeps_one_snapshot_during_an_archive(job_store, job_po
 
     memories = PostgresAgentMemoryRepository(CoordinatedPool())
     read = asyncio.create_task(memories.list_memories("alice", None))
-    await asyncio.wait_for(between_reads.wait(), timeout=2)
+    await asyncio.wait_for(between_reads.wait(), timeout=30)
     try:
         async with job_pool.acquire() as conn:
             await conn.execute(

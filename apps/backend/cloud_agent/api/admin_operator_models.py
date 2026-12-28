@@ -9,6 +9,7 @@ the old state; a new key does not, as no process holds it.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
@@ -42,9 +43,11 @@ from cloud_agent.application.model_connection_save import (
     VerificationTimedOut,
     edited_checks,
     plan_edit,
+    repeated_checks,
+    unfinished_models,
     verify_endpoint,
 )
-from cloud_agent.application.model_connection_status import connection_statuses
+from cloud_agent.application.model_connection_status import connection_statuses, verification_status
 from cloud_agent.application.model_connections import (
     model_connections_enabled,
     operator_connection_cipher,
@@ -76,6 +79,8 @@ from cloud_agent_shared.model_connections import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from cloud_agent.application.model_connection_save import EditPlan
     from cloud_agent.domain.operator_models import ModelPrices
     from cloud_agent.ports import (
@@ -231,10 +236,16 @@ async def _name_taken(store: _Storage, name: str, *, other_than: str = "") -> bo
     return any(row["name"].lower() == name.lower() and row["id"] != other_than for row in rows)
 
 
+#: How long a listing is read for a request that may verify its models next: with
+#: ``SILENT_TIMEOUT_S``, less than proxies commonly wait for an answer.
+_LISTING_TIMEOUT_S = 15.0
+
+
 async def _listing(*, base_url: str, api_key: str) -> list[ListedModel]:
     """What the provider lists for this key, or the refusal that saves nothing."""
     try:
-        listed = await discover_listing(base_url=base_url, api_key=api_key)
+        async with asyncio.timeout(_LISTING_TIMEOUT_S):
+            listed = await discover_listing(base_url=base_url, api_key=api_key)
     except CheckStop as stop:
         raise typed_error(
             422,
@@ -273,10 +284,18 @@ async def _store_listing(store: _Storage, connection_id: str, listed: list[Liste
     )
 
 
-async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[str, dict[str, Any]]:
-    """Every model's facts at this endpoint, or the HTTP refusal that saves nothing."""
+async def _verified(
+    *, base_url: str, api_key: str, models: list[str], again: Sequence[str] = ()
+) -> dict[str, dict[str, Any]]:
+    """Every model's facts at this endpoint, or the HTTP refusal that saves nothing.
+
+    It is refused if no agent can use any of ``models``, whatever the check of ``again``, which
+    are listed already, finds.
+    """
     try:
-        return await verify_endpoint(base_url=base_url, api_key=api_key, models=models, every=False)
+        results = await verify_endpoint(
+            base_url=base_url, api_key=api_key, models=[*models, *again], every=False
+        )
     except VerificationTimedOut:
         raise typed_error(
             504,
@@ -284,10 +303,16 @@ async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[s
             "Verification took too long. Nothing was saved; check the Base URL and try again.",
         ) from None
     except VerificationRefused as refused:
+        results = refused.results
+    statuses = [verification_status(model, results[model]) for model in models]
+    if statuses and not any(status["runtimes"] for status in statuses):
         raise verification_failed(
-            "No model this key lists could be verified for any agent. Nothing was saved.",
-            refused,
-        ) from None
+            "No model this key lists could be verified for any agent. Nothing was saved."
+            if not again
+            else "No model this key lists anew could be verified for any agent. Nothing was saved.",
+            VerificationRefused(statuses),
+        )
+    return results
 
 
 async def _audit(
@@ -455,7 +480,10 @@ async def refresh_models(
     actor: str = Depends(verify_admin_access),
     store: _Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
-    """Read the provider's listing again with the stored key, and follow it."""
+    """Read the provider's listing again with the stored key, and follow it.
+
+    Models whose last check could not finish are checked again.
+    """
     _require_enabled()
     store = require_store(store)
     row = await _live(store, connection_id)
@@ -465,7 +493,8 @@ async def refresh_models(
         store, [model for model in models if model not in row["models"]], other_than=row["id"]
     )
     plan = plan_edit(row, requested={"models": models}, new_key=None)
-    updated = await _commit(store, row, plan, {})
+    again = [model for model in unfinished_models(row) if model in models]
+    updated = await _commit(store, row, plan, {}, again=again)
     await _store_listing(store, connection_id, listed)
     await _audit_update(request, store, actor, updated, plan, {})
     return await _answer(store, updated)
@@ -512,17 +541,28 @@ async def set_model_notes(
 
 
 async def _commit(
-    store: _Storage, row: dict[str, Any], plan: EditPlan, settings: dict[str, Any]
+    store: _Storage,
+    row: dict[str, Any],
+    plan: EditPlan,
+    settings: dict[str, Any],
+    *,
+    again: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Apply an edit in one write: what it adds is verified first, the rest needs no provider call."""
+    """Apply an edit in one write: what it adds is verified first, the rest needs no provider call.
+
+    The listed models of ``again`` are checked again too, after those it adds.
+    """
     connection_id = row["id"]
     changes = {**plan.changes, **settings}
-    if plan.verify:
+    if plan.verify or again:
         fresh = await _verified(
             base_url=plan.changes.get("base_url", row["base_url"]),
             api_key=plan.new_key if plan.new_key is not None else _key(row),
             models=plan.verify,
+            again=again,
         )
+        if again:
+            fresh = repeated_checks(row, list(again), fresh)
         if plan.new_key is not None:
             changes["api_key_ciphertext"] = _cipher().encrypt(plan.new_key)
         try:

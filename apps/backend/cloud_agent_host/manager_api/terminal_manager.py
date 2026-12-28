@@ -343,14 +343,17 @@ class _TerminalManager:
         if isinstance(backend, RetainedChatBackend):
             resolved = backend.manager.exec_capture(
                 backend.spec,
-                ["realpath", "-e", "--", workdir],
+                # The dot fails for a file.
+                ["realpath", "-e", "--", workdir + "/."],
                 workdir="/workspace",
                 timeout_s=10,
             )
+            if resolved.returncode:
+                raise HTTPException(
+                    422, f"The action's folder {action.cwd!r} cannot be opened in the workspace"
+                )
             normalized = resolved.stdout.decode().strip()
-            if resolved.returncode or not (
-                normalized == "/workspace" or normalized.startswith("/workspace/")
-            ):
+            if not (normalized == "/workspace" or normalized.startswith("/workspace/")):
                 raise HTTPException(422, "Action directory escapes workspace")
             workdir = normalized
         return workdir

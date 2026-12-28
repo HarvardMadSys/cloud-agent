@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
@@ -15,6 +15,9 @@ import { eventBlockKey } from './conversationTurnNavigation';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { ToolStepDetails } from '../trajectory/ToolStepDetails';
 import { buildTrajectorySteps } from '../trajectory/trajectorySteps';
+import { DeferredActivityList } from './DeferredActivityList';
+
+beforeAll(() => DeferredActivityList.load());
 
 afterEach(cleanup);
 

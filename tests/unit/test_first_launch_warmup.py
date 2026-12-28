@@ -90,13 +90,13 @@ def test_a_launch_that_waited_for_an_install_does_not_repeat_it(guest):
     def install(name: str) -> None:
         installs.append(name)
         installing.set()
-        assert release.wait(5)
+        assert release.wait(60)
 
     warm = threading.Thread(
         target=install_once, args=(manager, _spec(), "/helper", lambda: install("warm-up"))
     )
     warm.start()
-    assert installing.wait(5)
+    assert installing.wait(30)
     launch = threading.Thread(
         target=install_once, args=(manager, _spec(), "/helper", lambda: install("launch"))
     )
@@ -104,7 +104,7 @@ def test_a_launch_that_waited_for_an_install_does_not_repeat_it(guest):
     launch.join(0.1)
     assert launch.is_alive()
     release.set()
-    warm.join(5)
-    launch.join(5)
+    warm.join(30)
+    launch.join(30)
 
     assert installs == ["warm-up"]

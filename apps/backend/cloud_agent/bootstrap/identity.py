@@ -49,8 +49,10 @@ def _check_model_connection_key() -> None:
         model_connection_cipher()
     except CredentialCipherError:
         raise LocalAuthNotConfigured(
-            "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY must be set: "
-            "personal model connection keys are stored encrypted under it"
+            "The saved settings hold no user credential encryption key, under which personal "
+            "model connection keys are stored. AGENT_SOURCE_CONTROL_ENCRYPTION_KEY is imported "
+            "only into a database without saved settings: if this one is new, delete the row in "
+            "agent_settings and start again"
         ) from None
 
 

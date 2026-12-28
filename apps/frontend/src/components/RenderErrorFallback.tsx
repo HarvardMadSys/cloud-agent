@@ -3,6 +3,7 @@
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
+import { usePageIsEarlier } from '@/lib/earlierRelease';
 
 /**
  * What an error boundary shows in place of the part of the app that threw while
@@ -15,17 +16,22 @@ import { ScreenMessage } from '@/components/ui/ScreenMessage';
  */
 export function RenderErrorFallback({ reset }: { reset: () => void }) {
   const t = useT();
+  const earlier = usePageIsEarlier();
   useDocumentTitle({ key: 'shell.renderError.title' });
   return (
     <ScreenMessage
       title={t('shell.renderError.title')}
       actions={
-        <button type="button" onClick={reset} className="ui-button ui-button-secondary">
-          {t('common.retry')}
+        <button
+          type="button"
+          onClick={earlier ? () => window.location.reload() : reset}
+          className="ui-button ui-button-secondary"
+        >
+          {t(earlier ? 'deployment.reload' : 'common.retry')}
         </button>
       }
     >
-      {t('shell.renderError.body')}
+      {t(earlier ? 'deployment.earlier' : 'shell.renderError.body')}
     </ScreenMessage>
   );
 }

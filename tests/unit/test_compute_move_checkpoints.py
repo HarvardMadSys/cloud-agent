@@ -1,4 +1,4 @@
-"""The checkpoint records of a moved Host reach its new server, and nothing beside them.
+"""The archive state a moved Host still needs reaches its new server, and nothing beside it.
 
 The shipped scripts run with the real rsync, below two directories that stand for the servers.
 ``ssh`` and ``sudo`` are stand-ins: the first runs the transfer key's forced command, as sshd does.
@@ -6,6 +6,7 @@ The shipped scripts run with the real rsync, below two directories that stand fo
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -13,11 +14,21 @@ import subprocess
 import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
+from unittest.mock import MagicMock
 
 import pytest
 
-from cloud_agent.providers.compute.transfer_scripts import _PUSH, _TRANSFER_RECEIVE
+from cloud_agent.providers.compute.keep_scripts import KEPT
+from cloud_agent.providers.compute.transfer_scripts import _ARCHIVE_ROOM, _PUSH, _TRANSFER_RECEIVE
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
+from cloud_agent_host.archive.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
+from cloud_agent_host.archive.sandbox_initial_uploads import (
+    INITIAL_UPLOAD_DIRNAME,
+    InitialUploadSpool,
+)
 from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
 
 if TYPE_CHECKING:
@@ -64,7 +75,15 @@ class Servers:
     def store(self, server: Path) -> SandboxCheckpointStore:
         return SandboxCheckpointStore(self.state(server) / "sandbox-archives/checkpoints")
 
-    def push(self, *, final: bool) -> dict:
+    def room(self, server: Path) -> dict:
+        script = _ARCHIVE_ROOM.replace("/var/lib", str(server))
+        params = json.dumps({"host": HOST})
+        done = subprocess.run(
+            [sys.executable, "-c", script, params], capture_output=True, check=True, timeout=60
+        )
+        return json.loads(done.stdout)
+
+    def push(self, *, final: bool, room: int | None = None) -> dict:
         # The target's paths go over the wire; the script's own are the source's.
         script = _PUSH.replace("destination + '/var/lib", f"destination + '{self.target}")
         script = script.replace("/var/lib", str(self.source))
@@ -76,6 +95,7 @@ class Servers:
             "port": 22,
             "user": "agent",
             "final": final,
+            "room": room,
             "streams": 2,
             "host": HOST,
         }
@@ -149,6 +169,222 @@ def test_the_final_copy_leaves_everything_else_of_the_new_server_alone(servers):
     # Every command of the copy is one that the transfer key accepts, to the same places as before.
     places = {line.split()[-1] for line in servers.commands.read_text().splitlines()}
     assert places == {f"{servers.target}/"}
+
+
+def test_the_final_copy_leaves_what_the_new_server_set_aside(servers):
+    aside = servers.target / "containerd" / KEPT / "container"
+    aside.mkdir(parents=True)
+    (aside / "file").write_text("only here")
+    (servers.target / "containerd/old").write_text("dropped")
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert (aside / "file").read_text() == "only here"
+    assert not (servers.target / "containerd/old").exists()
+
+
+def _spool(server: Path, servers: Servers) -> InitialUploadSpool:
+    return InitialUploadSpool(
+        servers.state(server) / "sandbox-archives" / INITIAL_UPLOAD_DIRNAME / "namespace"
+    )
+
+
+def test_a_first_archive_that_still_waits_for_its_upload_moves_along(servers):
+    """The workspace no longer rebuilds it, so the old server holds the only copy."""
+    old = _spool(servers.source, servers)
+    old.start()
+    entry_id = old.entry_id(namespace_sha256="n", sandbox_id="asbx_one", generation=1)
+    reserved = old.reserve(entry_id, 100)
+    assert reserved is not None
+    reserved.stream.write(b"bundle")
+    old.commit(old.publish(reserved, marker=b"marker", size=6))
+    unfinished = old.reserve("f" * 64, 100)
+    assert unfinished is not None
+
+    assert servers.push(final=True)["copied"] is True
+
+    new = _spool(servers.target, servers)
+    new.start()
+    entry = new.find(entry_id, b"marker")
+    assert entry is not None
+    digest = hashlib.sha256(b"bundle").hexdigest()
+    bundle = new.open_bundle(entry, size=6, sha256=digest)
+    assert bundle is not None and bundle.read() == b"bundle"
+    assert [entry.entry_id for entry in new.entries()] == [entry_id]
+    # What was being written belongs to a capture that is made again.
+    moved = servers.state(servers.target) / "sandbox-archives/initial-uploads/namespace"
+    assert [path.name for path in moved.iterdir()] == [entry_id]
+
+
+IDENTITY = ArchiveIdentity(
+    thread_id="thread",
+    request_id="delete-1",
+    generation=2,
+    expected_container_id="c" * 64,
+    archive_key="sandbox-archives/deletion/asbx_one/delete-1/archive.tar",
+)
+
+
+ARCHIVE = ("archive.head", "container-rootfs.tar")
+SENT = ("prepare.json", "sent.json", "upload.json")
+
+
+def _deletion(servers: Servers, *files: str) -> Path:
+    """A deletion on the old server with these files; answers its place on the new one."""
+    name = hashlib.sha256(IDENTITY.request_id.encode()).hexdigest()
+    directory = servers.state(servers.source) / "sandbox-archives" / name
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir()
+    receipt = {"sha256": "a" * 64, "size_bytes": 5}
+    prepared = {
+        "receipt": receipt,
+        "identity": SandboxDeletionBackupService._identity_dict(IDENTITY),
+        "spec": {
+            "thread_id": "thread",
+            "sandbox_id": "asbx_one",
+            "generation": 2,
+            "runtime_id": "claude-code",
+        },
+        "parts": {"part_sha256s": ["b" * 64]},
+    }
+    values = {"prepare.json": prepared, "sent.json": {"upload": [1]}}
+    for file in files:
+        if file in ARCHIVE:
+            (directory / file).write_text("bytes")
+        else:
+            value = values.get(file, {"receipt": receipt})
+            SandboxDeletionBackupService._append(directory / file, value)
+    (directory / ".receipt-x1y2z3").write_text("{")
+    return servers.state(servers.target) / "sandbox-archives" / name
+
+
+@pytest.mark.parametrize(
+    ("files", "removals"),
+    [
+        ((*SENT, *ARCHIVE), 1),
+        ((*SENT, "commit.json"), 1),
+        ((*SENT, "commit.json", *ARCHIVE), 1),
+        ((*SENT, "commit.json", "deleted.json"), 0),
+    ],
+    ids=["sent", "being-removed", "being-removed-with-its-archive", "removed-but-not-answered"],
+)
+def test_a_deletion_whose_archive_was_sent_is_finished_on_the_new_server(servers, files, removals):
+    moved = _deletion(servers, *files)
+
+    assert servers.push(final=True)["copied"] is True
+
+    # With the archive until its removal is authorized: S3 may not have put its parts together.
+    left = set(ARCHIVE) if "commit.json" in files else set()
+    assert {path.name for path in moved.iterdir()} == set(files) - left
+    supervisor = MagicMock()
+    service = SandboxDeletionBackupService(supervisor, state_dir=moved.parent)
+    assert service.commit(IDENTITY, sha256="a" * 64, size_bytes=5)["deleted"] is True
+    assert supervisor.commit_archive.call_count == removals
+
+
+def test_a_stuck_removal_does_not_bring_its_archive_along_or_keep_an_earlier_copy(servers):
+    moved = _deletion(servers, *SENT, *ARCHIVE)
+    assert servers.push(final=True)["copied"] is True
+    assert set(ARCHIVE) <= {path.name for path in moved.iterdir()}
+    _deletion(servers, *SENT, "commit.json", *ARCHIVE)
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert {path.name for path in moved.iterdir()} == {*SENT, "commit.json"}
+
+
+def test_the_room_is_that_of_what_the_final_copy_takes(servers):
+    before = servers.room(servers.source)
+    small = before["needed"]
+    assert before["lasting"] == small > 0
+    moved = _deletion(servers, *SENT, *ARCHIVE)
+    archive = servers.state(servers.source) / "sandbox-archives" / moved.name / ARCHIVE[1]
+    archive.write_bytes(os.urandom(3_000_000))
+    with_archive = servers.room(servers.source)
+    assert with_archive["needed"] - small >= 3_000_000
+    # It leaves once it is stored, and so does a first archive that waits for its upload.
+    assert with_archive["lasting"] - small < 1_000_000
+    waiting = servers.state(servers.source) / "sandbox-archives/initial-uploads/namespace/one"
+    waiting.mkdir(parents=True)
+    (waiting / "bundle").write_bytes(os.urandom(3_000_000))
+    with_first = servers.room(servers.source)
+    assert with_first["needed"] - with_archive["needed"] >= 3_000_000
+    assert with_first["lasting"] == with_archive["lasting"]
+    shutil.rmtree(waiting)
+    # Its removal is authorized: the archive stays behind.
+    (archive.parent / "commit.json").write_text("{}")
+    assert servers.room(servers.source)["needed"] - small < 1_000_000
+
+    empty = servers.room(servers.target)
+    assert empty["needed"] == 0
+    assert empty["free"] > 0
+
+
+def _waiting(servers: Servers, name: str, size: int) -> Path:
+    """A first archive that waits on the old server; answers its place on the new one."""
+    entry = _spool(servers.source, servers)._root / (name * 64)
+    entry.mkdir(parents=True)
+    (entry / "bundle.tar.gz").write_bytes(os.urandom(size))
+    (entry / "marker.json").write_text(json.dumps({"sandbox_id": f"asbx_{name * 32}"}))
+    (entry / "committed").write_text("")
+    return _spool(servers.target, servers)._root / entry.name
+
+
+def test_a_copy_with_too_little_room_leaves_only_what_does_not_fit(servers):
+    """Also when an earlier copy already brought it."""
+    small, large = _waiting(servers, "a", 100_000), _waiting(servers, "b", 3_000_000)
+    deletion = _deletion(servers, *SENT, *ARCHIVE)
+    packed = servers.state(servers.source) / "sandbox-archives" / deletion.name / ARCHIVE[1]
+    packed.write_bytes(os.urandom(2_000_000))
+    assert "left" not in servers.push(final=True)
+    assert large.exists() and (deletion / ARCHIVE[1]).exists()
+
+    answer = servers.push(final=True, room=1_000_000)
+
+    assert answer["copied"] is True
+    assert answer["left"].pop("first_bytes") >= 3_000_000
+    assert answer["left"] == {"first": 1, "sandbox_ids": [f"asbx_{'b' * 32}"], "packed": 1}
+    assert small.exists() and not large.exists()
+    # The receipts are there: the archive may have been stored, and its removal authorized.
+    assert {path.name for path in deletion.iterdir()} == set(SENT)
+    assert servers.store(servers.target).owed(SPEC, STOPPED) is not None
+    supervisor = MagicMock()
+    service = SandboxDeletionBackupService(supervisor, state_dir=deletion.parent)
+    assert service.commit(IDENTITY, sha256="a" * 64, size_bytes=5)["deleted"] is True
+
+
+def test_the_first_archives_take_the_room_before_the_deletions(servers):
+    first = _waiting(servers, "a", 2_000_000)
+    deletion = _deletion(servers, *SENT, *ARCHIVE)
+    packed = servers.state(servers.source) / "sandbox-archives" / deletion.name / ARCHIVE[1]
+    packed.write_bytes(os.urandom(1_000_000))
+
+    answer = servers.push(final=True, room=2_050_000)
+
+    assert answer["left"]["first"] == 0
+    assert first.exists()
+    assert answer["left"]["packed"] == 1
+    assert not (deletion / ARCHIVE[1]).exists()
+
+
+def test_a_deletion_whose_archive_was_not_sent_is_packed_again_on_the_new_server(servers):
+    moved = _deletion(servers, "prepare.json", *ARCHIVE)
+    assert servers.push(final=True)["copied"] is True
+    assert not moved.exists()
+
+
+def test_a_later_final_copy_drops_the_archive_an_earlier_one_brought(servers):
+    moved = _deletion(servers, *SENT, *ARCHIVE)
+    assert servers.push(final=True)["copied"] is True
+    finished = (*SENT, "commit.json", "deleted.json")
+    _deletion(servers, *finished)
+
+    assert servers.push(final=True)["copied"] is True
+
+    assert {path.name for path in moved.iterdir()} == set(finished)
+    # The lists of what to copy are removed again.
+    transfer = servers.source / "cloud-agent-transfer"
+    assert [path.name for path in transfer.iterdir()] == ["known_hosts"]
 
 
 def test_a_host_that_never_stored_a_checkpoint_moves_as_before(servers):

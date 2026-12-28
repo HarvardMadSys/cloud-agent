@@ -10,7 +10,8 @@
 # side prepares the database, the host publishes its generation, and only then
 # does this side activate.
 #
-#   prepare           build or pull the images. Replaces nothing.
+#   prepare           build or pull the images, and check with the new one that
+#                     AGENT_EGRESS_PROTECTED_CIDRS is readable. Replaces nothing.
 #   prepare-database  start Postgres, migrate, and on a cold machine start the
 #                     API and MCP relay the host's readiness probe needs. The
 #                     running API must work with the new schema.
@@ -287,6 +288,13 @@ if runs_phase prepare; then
     # unchanged image.
     compose build --provenance=false
   fi
+  # Read by the new image, which does not start with a value it cannot read. Here
+  # rather than at activation: by then the database is migrated and hosts may
+  # already run this release.
+  log "checking AGENT_EGRESS_PROTECTED_CIDRS"
+  compose run --rm --no-deps control-plane \
+    python -c 'from cloud_agent_shared.egress import protected_cidrs; protected_cidrs()' \
+    || die "the new release cannot read AGENT_EGRESS_PROTECTED_CIDRS (see the error above); correct it and deploy again. Nothing was migrated or replaced"
 fi
 
 # Only the database, migrated before the fence: `compose run --no-deps` cannot

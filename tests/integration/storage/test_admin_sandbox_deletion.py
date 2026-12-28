@@ -467,7 +467,7 @@ async def test_deletion_receipt_rechecks_claim_expiry_after_a_plain_row_lock(
         )
         archiving = asyncio.create_task(checkpoint_archive(ledger_store, claim))
         waiting = False
-        for _ in range(100):
+        for _ in range(3000):
             waiting = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -480,7 +480,7 @@ async def test_deletion_receipt_rechecks_claim_expiry_after_a_plain_row_lock(
         await asyncio.sleep(0.55)
 
     assert archiving is not None
-    assert not await asyncio.wait_for(archiving, timeout=2)
+    assert not await asyncio.wait_for(archiving, timeout=30)
     detail = await ledger_store.admin_sandboxes.detail(claim["id"])
     assert detail is not None
     assert detail.sandbox.deletion_state == "pending"

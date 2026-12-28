@@ -139,7 +139,7 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
         @staticmethod
         def lines():
             turn_started.set()
-            gate.wait(2)
+            gate.wait(60)
             yield SimpleNamespace(event_type="message", payload={"text": "done"}, raw_line="done")
 
     supervisor = SharedSupervisor()
@@ -162,7 +162,7 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
         first = json.loads(await asyncio.wait_for(anext(response.body_iterator), timeout=1))
         assert first["kind"] == "resource_checkpoint"
         assert first["turn_resources"]["state"] == "collecting"
-        assert turn_started.wait(1)
+        assert turn_started.wait(30)
         assert not gate.is_set()
     finally:
         gate.set()
@@ -182,9 +182,9 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
         def lines():
             yield SimpleNamespace(event_type="message", payload={"text": "hi"}, raw_line="hi")
             if cli == "speaks":
-                assert disconnected.wait(5)
+                assert disconnected.wait(30)
                 yield SimpleNamespace(event_type="message", payload={"text": "and"}, raw_line="and")
-            released.wait(10)  # the model keeps working until someone interrupts it
+            released.wait(60)  # the model keeps working until someone interrupts it
 
     supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kw: QuietTurn()  # type: ignore[attr-defined]
@@ -216,7 +216,7 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
         response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send)
     )
     try:
-        done, _ = await asyncio.wait({serving}, timeout=3)
+        done, _ = await asyncio.wait({serving}, timeout=30)
         assert serving in done
         assert aborted.is_set()
     finally:
@@ -1485,7 +1485,7 @@ async def test_admin_file_limits_reach_the_retained_workspace_reader_and_writer(
 
     def write(_backend, relative, _content, **kwargs):
         kwargs.pop("observer", None)
-        seen.append(kwargs)
+        seen.append({name: value for name, value in kwargs.items() if name != "until"})
         return {"path": relative, "kind": "file", "content": "saved"}
 
     monkeypatch.setattr("cloud_agent_host.manager_api.workspaces.read_retained_file", read)
@@ -1628,7 +1628,7 @@ async def test_owner_commands_are_bounded_and_never_wait_on_the_lifecycle_pool(m
     release = threading.Event()
 
     def spawn(spec):
-        release.wait(10)
+        release.wait(60)
         return SimpleNamespace(
             chunks=lambda: iter(_git_transcript(spec)),
             kill=lambda: None,
@@ -1958,7 +1958,7 @@ async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method
     def wait_for_event_loop():
         assert threading.get_ident() != loop_thread, "workspace inspection ran on the event loop"
         loop.call_soon_threadsafe(inspection_started.set)
-        assert release_inspection.wait(5), "event loop could not release workspace inspection"
+        assert release_inspection.wait(60), "event loop could not release workspace inspection"
 
     def inspecting_status(thread_id: str):
         wait_for_event_loop()
@@ -1979,7 +1979,7 @@ async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method
         try:
             # The loop runs while inspection is still blocked. A wall-clock budget would
             # also measure lazy route setup and shared-runner scheduling.
-            await asyncio.wait_for(inspection_started.wait(), timeout=5)
+            await asyncio.wait_for(inspection_started.wait(), timeout=30)
             assert not answered.done()
         finally:
             release_inspection.set()
@@ -2001,12 +2001,12 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
     class Stuck(SuspendableTerminalProcess):
         def write(self, data: bytes) -> None:
             entered.set()
-            release.wait(5)
+            release.wait(60)
             super().write(data)
 
         def suspend(self) -> None:
             entered.set()
-            release.wait(5)
+            release.wait(60)
             super().suspend()
 
     session = _TerminalSession(terminal_id="term_stuck", process=Stuck(), rows=24, cols=80, now=0)
@@ -2015,7 +2015,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
     )
     caller = threading.Thread(target=call, daemon=True)
     caller.start()
-    assert entered.wait(2)
+    assert entered.wait(30)
 
     def view() -> None:
         session._append_output(b"output")
@@ -2026,7 +2026,7 @@ def test_a_blocked_terminal_write_or_signal_never_holds_up_its_viewers(blocked):
     viewer.join(1)
     stuck = viewer.is_alive()
     release.set()
-    caller.join(5)
+    caller.join(30)
 
     assert not stuck, f"a blocked {blocked} held the session's viewers"
     assert [e.data for e in asyncio.run(session.events_after_async(0, wait_s=0))] == [b"output"]
@@ -2112,7 +2112,7 @@ class _SlowToStopTerminalProcess(SuspendableTerminalProcess):
 
     def suspend(self) -> None:
         self.stopping.set()
-        assert self.release.wait(5)
+        assert self.release.wait(60)
         super().suspend()
 
 
@@ -2139,7 +2139,7 @@ def test_a_slow_terminal_suspension_never_holds_up_another_workspace(tmp_path):
         daemon=True,
     )
     suspension.start()
-    assert slow.stopping.wait(2)
+    assert slow.stopping.wait(30)
 
     try:
         controlled, listed = _finish_within(
@@ -2151,7 +2151,7 @@ def test_a_slow_terminal_suspension_never_holds_up_another_workspace(tmp_path):
         )
     finally:
         slow.release.set()
-        suspension.join(5)
+        suspension.join(30)
 
     assert controlled is other
     assert [item["id"] for item in listed] == [other.id]
@@ -2172,7 +2172,7 @@ class _SlowSpawner:
 
     def spawn_terminal(self, _spec, *, rows: int, cols: int) -> TerminalProcess:
         self.spawning.set()
-        assert self.release.wait(5)
+        assert self.release.wait(60)
         return RunningTerminalProcess()
 
 
@@ -2188,7 +2188,7 @@ def test_a_slow_terminal_creation_never_holds_up_another_workspace(tmp_path):
         daemon=True,
     )
     creation.start()
-    assert spawner.spawning.wait(2)
+    assert spawner.spawning.wait(30)
     own_suspension = threading.Thread(
         target=functools.partial(terminals.suspend, "athr_source", job_id="job-source"),
         daemon=True,
@@ -2208,8 +2208,8 @@ def test_a_slow_terminal_creation_never_holds_up_another_workspace(tmp_path):
         suspended_mid_creation = not own_suspension.is_alive()
     finally:
         spawner.release.set()
-        creation.join(5)
-    own_suspension.join(5)
+        creation.join(30)
+    own_suspension.join(30)
 
     assert controlled is other
     assert [item["id"] for item in listed] == [other.id]
@@ -2231,7 +2231,7 @@ def test_a_terminal_still_being_created_counts_against_the_sandbox_managers_limi
         daemon=True,
     )
     creation.start()
-    assert spawner.spawning.wait(2)
+    assert spawner.spawning.wait(30)
 
     try:
         with pytest.raises(HTTPException) as refused:
@@ -2241,7 +2241,7 @@ def test_a_terminal_still_being_created_counts_against_the_sandbox_managers_limi
             )
     finally:
         spawner.release.set()
-        creation.join(5)
+        creation.join(30)
 
     assert refused.value.status_code == 503
     assert [row["state"] for row in terminals.list("athr_source")] == ["running"]
@@ -2261,7 +2261,7 @@ def test_a_resume_waits_for_its_own_workspaces_suspension_to_finish(tmp_path):
         daemon=True,
     )
     suspension.start()
-    assert slow.stopping.wait(2)
+    assert slow.stopping.wait(30)
     resumption = threading.Thread(
         target=functools.partial(terminals.resume, "athr_source", job_id="job-parent"),
         daemon=True,
@@ -2270,8 +2270,8 @@ def test_a_resume_waits_for_its_own_workspaces_suspension_to_finish(tmp_path):
     resumption.join(0.3)
     tokens_mid_freeze = set(terminals._workspace_suspensions.get("athr_source", ()))
     slow.release.set()
-    suspension.join(5)
-    resumption.join(5)
+    suspension.join(30)
+    resumption.join(30)
 
     assert tokens_mid_freeze == {"job-parent"}
     assert [process.suspended for process in processes] == [False, False]

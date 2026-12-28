@@ -426,6 +426,14 @@ no table is locked. The control plane being replaced serves on this revision,
 and still refuses to erase such an account until its replacement does. The
 downgrade restores the function that refuses every change.
 
+### Pages open during an update keep working
+
+The web container keeps the scripts of earlier releases in the new volume
+`agent-web-releases` ([Deployment and rollback](operations.md#deployment-and-rollback)).
+The container being replaced has no such volume, so people who have a page open
+during this update have to reload it once. A deployment with a Compose file of
+its own mounts a volume at `/app/kept-releases` and keeps the image's command.
+
 ### A table of MCP sessions and a goal counter are dropped
 
 `0170_drop_mcp_sessions` drops the table `agent_mcp_transport_sessions` and the
@@ -634,6 +642,24 @@ that has not been updated cannot make one, and they are refused there with
 `workspace_copy_unavailable`. Side chats and **New chat in this workspace** work
 on it as before. Forks made earlier go on sharing their source's files.
 
+### Memory cannot be switched between the migration and the new control plane
+
+`0186_project_env_and_memory` gives named projects their own environment and
+memories, and changes the primary keys of `agent_memory_settings` and
+`agent_native_memory_imports`. From then until the new control plane runs, the one
+being replaced answers `500` when an owner switches memory on or off, and does not
+import the notes that agents saved. Saved memories are kept, and everything else
+goes on. `deploy.sh` may wait up to `SHARED_READY_TIMEOUT`, 15 minutes by default,
+between the two. The revision waits at most five seconds for each lock; apply it
+again when it fails.
+
+### Restored files are recorded
+
+`0188_file_restores` adds a table with each request to put a chat's files back. The
+control plane being replaced serves on the revision. The revision waits at most five
+seconds for its locks on `agent_sandboxes` and `agent_jobs` and fails without a
+change when it cannot get them; apply it again. The downgrade drops the table.
+
 ### Repeated sends of a message that is gone
 
 `0177_spent_message_keys` adds a table with the `Idempotency-Key` of each message
@@ -779,6 +805,39 @@ apply it again. The downgrade drops the columns.
 
 Hosts and the control plane can be updated in either order. Until a host runs this
 release, a turn that is only starting at such a change can still lose its chat.
+
+### Ending an account's work reports a server that does not answer
+
+A server whose address is refused no longer counts as done when an account loses
+its access. The account's cleanup waits for it, and the operator is
+told after ten minutes ([stopping an account's
+work](local-accounts.md#stopping-an-accounts-work)).
+
+`0190_termination_reported` adds a nullable column to
+`agent_local_access_terminations`. The control plane being replaced serves on the
+revision. The downgrade drops the column.
+
+### An unreadable `AGENT_EGRESS_PROTECTED_CIDRS` stops the start
+
+The control plane and its relays do not start when `AGENT_EGRESS_PROTECTED_CIDRS`
+holds anything but valid IPv4 blocks, such as `10.0.0.0/33` or an IPv6 block. They used to
+start and refuse every model provider, MCP server and alert webhook. `deploy.sh`
+names the value and stops before it migrates the database.
+
+Check the value before you update, on the control-plane machine, in the
+deployment's directory. The command works on an earlier release too, and changes
+nothing:
+
+```bash
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+  -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
+  python -c 'import ipaddress, os, re
+for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
+    if block: print(block, flush=True); ipaddress.IPv4Network(block)'
+```
+
+It prints each block. An error follows the first block it cannot read. If your
+deployment has a private Compose override, add it with a second `-f`.
 
 ### Host settings that never applied are gone
 

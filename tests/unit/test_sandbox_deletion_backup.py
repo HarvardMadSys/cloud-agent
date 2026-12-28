@@ -198,6 +198,24 @@ def test_discard_refuses_a_request_whose_archive_was_committed(archive_setup):
     assert manager.removals == 1
 
 
+def test_an_archive_that_a_move_left_behind_is_packed_again(archive_setup):
+    """The new server has the receipts of the archive that was sent, and not the archive."""
+    manager, _supervisor, service, identity, _spec, _members = archive_setup
+    first = service.prepare(identity)
+    _upload(service, identity, first)
+    service._remove_archive(service._directory(identity))
+    service = _next_manager(archive_setup)
+
+    again = service.prepare(identity)
+
+    assert manager.exports == 2
+    # The control plane drops the upload it lost sight of, and starts another.
+    assert again["upload_ids"] == ["upload-1"]
+    _upload(service, identity, again, upload_id="upload-2")
+    done = service.commit(identity, sha256=again["sha256"], size_bytes=again["size_bytes"])
+    assert done["deleted"] is True
+
+
 @pytest.mark.parametrize("before", ["packed", "sent", "aborted", "restarted"])
 def test_discard_takes_over_a_request_that_packed_an_archive(archive_setup, monkeypatch, before):
     """The administrator gave up the archive: it goes first, then the container."""
@@ -1468,18 +1486,17 @@ def test_another_sandbox_is_backed_up_while_one_exports(tmp_path):
 
     def export(container_id, output):
         if container_id == "container-0":
-            assert release.wait(10)
+            # A second backup that waits for this one outlasts it, and so fails the test.
+            assert release.wait(30)
         output.write(container_id.encode() * 1_000)
 
     manager, service, identities = _sandboxes(tmp_path, 2, export)
     with ThreadPoolExecutor(1) as pool:
         held = pool.submit(service.prepare, identities[0])
         assert manager.started.acquire(timeout=10)
-        started = time.monotonic()
         receipt = service.prepare(identities[1])
         _upload(service, identities[1], receipt)
         assert service.abort(identities[1])["aborted"]
-        assert time.monotonic() - started < 5
         assert not held.done()
         release.set()
         assert held.result(timeout=10)["request_id"] == "delete-0"

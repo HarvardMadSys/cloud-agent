@@ -2,9 +2,12 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { ActivityWindow } from './ActivityWindow';
+import { DeferredActivityList } from './DeferredActivityList';
+
+beforeAll(() => DeferredActivityList.load());
 
 afterEach(cleanup);
 

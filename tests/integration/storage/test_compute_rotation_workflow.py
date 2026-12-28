@@ -64,6 +64,7 @@ async def test_host_moves_to_a_staged_replacement_and_the_old_node_is_released(
         ("deploy", "first-node"),
         ("stage", "t1-node"),
         ("transfer-first", "first-node->t1-node"),
+        ("inventory", "first-node"),
         ("stop", "first-node"),
         ("transfer-final", "first-node->t1-node"),
         ("deploy", "t1-node"),

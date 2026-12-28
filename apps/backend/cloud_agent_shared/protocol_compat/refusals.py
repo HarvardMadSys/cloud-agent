@@ -1,7 +1,9 @@
 """Which refusals of a Chat Completions provider name a reason that can be acted on.
 
-One is a full context, one a model that takes no images, and two are about the longest
-answer a request asks for: its field has another name for the model, or it is too long.
+One is a full context, one a model that takes no images, one a model whose tools need the
+Responses API, one a model that wants its earlier reasoning back, and one a model that wants
+its tool calls back signed. Two are about the
+longest answer a request asks for: its field has another name for the model, or it is too long.
 
 Claude Code and Codex know a full context only by the words of their own provider's API.
 Claude Code then summarizes the conversation and goes on. A provider's text is not passed
@@ -83,6 +85,18 @@ _LONGEST_ANSWER = re.compile(
 #: (learn.microsoft.com/azure/foundry/openai/how-to/reasoning), and say so in this sentence.
 _OTHER_NAME = re.compile(
     r"\bmax_tokens is not supported with this model\. use max_completion_tokens instead"
+)
+#: OpenAI's text for a model whose tools need the Responses API: "Function tools with
+#: reasoning_effort are not supported for <model> in /v1/chat/completions. To use function
+#: tools, use /v1/responses or set reasoning_effort to 'none'."
+#: (learn.microsoft.com/azure/foundry/openai/how-to/reasoning)
+_TOOLS_NEED_RESPONSES = re.compile(r"\bfunction tools\b.{0,200}\buse /v1/responses\b", re.DOTALL)
+_UNSIGNED = re.compile(r"\bmissing a thought_signature\b")
+#: The reported texts of DeepSeek (github.com/dataelement/Clawith/issues/570) and Kimi
+#: (github.com/MoonshotAI/kimi-agent-sdk/issues/169).
+_REASONING = re.compile(
+    r"\breasoning_content (?:in the thinking mode )?must be passed back"
+    r"|\bthinking is enabled but reasoning_content is missing in assistant"
 )
 #: The statuses a provider refuses an image with: OpenRouter's is 404, llama.cpp's 500.
 NO_IMAGE_STATUSES = frozenset({400, 404, 415, 422, 500, 501})
@@ -282,3 +296,18 @@ def longest_answer(answer: Any, asked: Any) -> str | None:
 def takes_completion_tokens(answer: Any) -> bool:
     """Whether an error answer asks for ``max_completion_tokens`` in place of ``max_tokens``."""
     return any(map(_OTHER_NAME.search, _unquoted(answer)))
+
+
+def tools_need_responses(answer: Any) -> bool:
+    """Whether an error answer names the Responses API as the one with tools for its model."""
+    return any(map(_TOOLS_NEED_RESPONSES.search, _unquoted(answer)))
+
+
+def wants_reasoning(answer: Any) -> bool:
+    """Whether an error answer asks for the ``reasoning_content`` of the earlier answers."""
+    return any(map(_REASONING.search, _unquoted(answer)))
+
+
+def wants_signature(answer: Any) -> bool:
+    """Whether an error answer misses the signature of an earlier tool call."""
+    return any(map(_UNSIGNED.search, _unquoted(answer)))

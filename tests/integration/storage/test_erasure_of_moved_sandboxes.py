@@ -333,7 +333,8 @@ async def test_the_copy_of_a_lost_sandbox_goes_only_with_its_closed_account(
     assert not _own(servers, "runner-a")
 
 
-async def test_a_machine_its_provider_ended_holds_nothing(job_pool, job_store, servers):
+@pytest.mark.parametrize("changing", [False, True], ids=["for-good", "during-a-move"])
+async def test_a_machine_its_provider_ended_holds_nothing(job_pool, job_store, servers, changing):
     await _moved_from_a_to_b_to_c(job_pool, job_store, servers)
     await _close(job_store)
     async with job_pool.acquire() as conn:
@@ -348,6 +349,16 @@ async def test_a_machine_its_provider_ended_holds_nothing(job_pool, job_store, s
         await conn.execute(
             "UPDATE agent_runner_hosts SET compute_node_id = 'node' WHERE host = 'runner-a'"
         )
+        if changing:
+            # A is moving to another server, which may have the containers already.
+            await conn.execute(
+                "INSERT INTO agent_host_admission_holds (host, allocation_id, purpose, source_id, "
+                "scope) VALUES ('runner-a', 'gone', 'rotation', 'move', 'all_claims')"
+            )
+    impact = await job_store.admin_account_impact.account_impact(OWNER)
+    assert ("runner-a" in impact["hosts_to_clear"]) is changing
+    if changing:
+        return
     await _remove(job_pool, "runner-a")
     await _remove(job_pool, "runner-c")
     result = await _erase(job_store)

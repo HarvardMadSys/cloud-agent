@@ -25,7 +25,7 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent_host import sandbox_manager, terminal_session
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
-from cloud_agent_host.manager_api import workspaces
+from cloud_agent_host.manager_api import context, workspaces
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.sandbox_manager import create_app
@@ -469,7 +469,6 @@ _OWNER_REQUESTS = [
     ("GET", f"{_WORKSPACE}/files/image?path=a", None),
     ("GET", f"{_WORKSPACE}/files/bytes?path=a", None),
     ("GET", f"{_WORKSPACE}/artifacts/images", None),
-    ("PUT", f"{_WORKSPACE}/files?path=a", {"content": "a"}),
     ("POST", _TERMINALS, {}),
     ("GET", f"{_TERMINALS}/term_a/output", None),
     ("POST", f"{_TERMINALS}/term_a/input", {"data": "YQ=="}),
@@ -477,6 +476,7 @@ _OWNER_REQUESTS = [
     ("DELETE", f"{_TERMINALS}/term_a", None),
     ("POST", f"{_GROUP}/new-sign-in", {"runtime_id": "claude-code", "slot_id": 0}),
 ]
+_SAVE = ("PUT", f"{_WORKSPACE}/files?path=a", {"content": "a"})
 #: Steps a chat's sandbox takes one at a time.
 _ORDERED_STEPS = [
     ("POST", f"{_GROUP}/register", IDENTITY),
@@ -510,6 +510,7 @@ _OTHER_STEPS = [
     ("request_", "sent", "at_once", "pool"),
     [
         *((request, 9, 8, "owner-request") for request in _OWNER_REQUESTS),
+        (_SAVE, 9, 1, "owner-request"),
         *((request, 3, 1, "environment-preparation") for request in _ORDERED_STEPS),
         *((request, 3, 3, "environment-preparation") for request in _OTHER_STEPS),
     ],
@@ -547,6 +548,36 @@ async def test_waiting_for_a_sandbox_holds_no_thread_of_the_default_executor(
 
     assert [getattr(answer, "status_code", answer) for answer in answers] == [200] * sent
     assert set(sandboxes.waits) == {pool}
+
+
+@pytest.mark.asyncio
+async def test_saves_that_wait_for_another_hold_up_no_read_and_are_refused_in_time(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The page has given up by then, so none of them may run once the first one ends."""
+    sandboxes = _SilentSandboxes(monkeypatch)
+    monkeypatch.setattr(context, "SAVE_WAIT_S", 0.5)
+    monkeypatch.setattr(workspaces, "read_retained_file", lambda *_a, **_k: {"kind": "file"})
+    method, path, body = _SAVE
+    async with AsyncClient(
+        transport=ASGITransport(app=sandboxes.app), base_url="http://sandbox_manager"
+    ) as client:
+        first, *others = (
+            asyncio.ensure_future(client.request(method, path, headers=AUTH, json=body))
+            for _ in range(10)
+        )
+        try:
+            assert await _until(lambda: sandboxes.waits)
+            read = await asyncio.wait_for(client.get(path, headers=AUTH), timeout=10)
+            refused = await asyncio.wait_for(asyncio.gather(*others), timeout=20)
+        finally:
+            sandboxes.answer.set()
+            saved = await first
+
+    assert (read.status_code, saved.status_code) == (200, 200)
+    assert {answer.status_code for answer in refused} == {503}
+    assert "was not saved" in refused[0].json()["detail"]
+    assert len(sandboxes.waits) == 1
 
 
 #: A turn's own steps, and the reads of all a host holds.

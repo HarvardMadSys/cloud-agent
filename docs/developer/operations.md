@@ -1584,6 +1584,17 @@ flag only a newer CLI knows goes by the version the turn is stamped with
 (`LaunchContext.runtime_version`): Claude Code is given `--system-prompt-snapshot`
 from 2.1.267, and 2.1.220, which exits on it as an unknown option, is not.
 
+A page that is open during an update still asks for the scripts and styles of
+the release it came from. The web container copies its own to the volume
+`agent-web-releases` when it starts, and serves those of earlier releases from
+there. A release's files are deleted at the first start 7 days or more after it was
+replaced, or when 30 later ones have replaced it. A release has about 36 MB of
+them, of which the next one adds only those that changed, so the volume stays
+under about 1 GB. The log says how many earlier releases are kept. When the
+volume cannot be written, the log says so and the web app starts without the
+missing files. Deleting the volume while the web container is stopped costs only
+these files.
+
 ### Runtime boundaries
 
 Claude Code retries transient inference failures (HTTP 429 and 5xx) within the
@@ -2830,7 +2841,8 @@ for a sandbox the host holds.
 A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
 Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
-and the chat continues through the ordinary native-resume checks.
+and the chat continues through the ordinary native-resume checks. The next
+Sandbox Manager still stores its [checkpoint](#restorable-checkpoints).
 
 **The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
 deploy, works in this order:
@@ -2857,7 +2869,7 @@ deploy, works in this order:
 When a Sandbox Manager is killed during step 3, as by the shorter window of a
 direct Compose operation, nothing of the sandboxes it had stopped is lost: the
 next one finishes their archives and checkpoints. A sandbox that it had not begun
-to stop gets no clean stop. That can happen when a step that is still being
+to stop gets no clean stop, and only a checkpoint. That can happen when a step that is still being
 finished, such as the preparation of an environment, takes longer than the
 window.
 
@@ -3031,8 +3043,11 @@ permissions, and each object is written once.
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
   gives up once two more tries did not store it, those after a passing fault
-  included. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
+  included. The record is kept while a sandbox runs, within about a second of
+  each change, so a sandbox that ran when its Sandbox Manager was killed or its
+  host restarted gets a checkpoint too. If a chat was used in the last second
+  before that, the checkpoint does not cover the sandbox, which can move only
+  after its next use and stop.
 - These later tries run in the background, one at a time, and hold no chat back.
   When a turn, a terminal or a file request needs the sandbox, a running try is
   given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
@@ -4278,7 +4293,8 @@ takes effect when the runner and the sandbox manager are redeployed with it.
 The control plane refuses the same blocks when its API and MCP relay dial an MCP
 server or its OAuth endpoints, and when it checks an owner's SSH server or model
 connection, even with private MCP targets allowed; give its services the hosts'
-value. A value they cannot read refuses every such dial and check.
+value. They do not start with a value they cannot read, and `deploy.sh` stops
+before it migrates the database.
 
 #### When something is refused
 
@@ -4461,29 +4477,36 @@ accepted risks.
   every model has an agent that can use it; otherwise it answers
   `422 model_connection_verification_failed` with each model's result and writes
   nothing. An edit that lost a race answers `409 model_connection_changed`.
-  Verification has a 240-second deadline
-  (`504 model_connection_verification_timeout`), which every proxy in front of
-  the API must allow. A client that sends `Accept: text/event-stream`, as the web
-  app does, gets an event stream once verification starts: a `progress` event
+  Verification has a deadline (`504 model_connection_verification_timeout`): 240
+  seconds for an answer that is streamed, which every proxy in front of the API
+  must allow. A plain one ends its checks after 75 seconds, as proxies end a
+  silent request sooner, and those not finished by then count as failed, because
+  the provider was too slow. The re-check and the administrator's save of
+  provided models are plain requests; that save needs only one model an agent can
+  use. A client that sends `Accept: text/event-stream`, as the web app does, gets an event stream once verification starts: a `progress` event
   with each model's state (`waiting`, `checking` or `checked`) at every change,
   then an `answer` event with the status and body of the plain answer. Leaving
   the stream does not stop the save. Renaming, removing models, enabling and
   disabling make no provider call.
 - **Network rules.** Verification runs only on the owner's explicit save, with
   at most six provider requests per model and one of the owner's 20 hourly
-  checks. A request the provider rate limits (429) is asked again at most twice,
-  so a model costs 18 requests at worst. It waits for the `Retry-After` the
+  checks. A request the provider rate limits (429) is asked again at most twice. It waits for the `Retry-After` the
   provider sends or a short back-off, at most 10 seconds each time and 12 seconds
   in all for one check, so waiting does not spend the save's deadline. A rate
   limit slows the whole save: it then verifies two models at a time instead of
-  four, and the wait holds the save's other requests too, 30 seconds in all at
-  most. It dials
+  four, sends only as many requests at once as the provider was serving, and the
+  wait holds the save's other requests too, 30 seconds in all at most. A check
+  that is still rate limited is repeated before that result stands, starting with
+  one request at a time: at once, or when a `Retry-After` of up to a minute is
+  over, and once more after a minute if the save had gone past four models at
+  once. Nothing is repeated later than 180 seconds after the start (75 for a
+  plain request), nor for a quota that the provider says is used up. It dials
   only public IPv4 HTTPS on port 443, through the MCP
   connection policy and the sandbox's protected ranges (including
   `AGENT_EGRESS_PROTECTED_CIDRS`), pinned to the checked addresses, with no
   redirects or proxy, and never echoes or logs an upstream body or key.
 - **Re-check.** A check that could not finish (still rate limited, timed
-  out, a 5xx or another unexpected status, an error or a cut inside the
+  out, too slow, a 5xx or another unexpected status, an error or a cut inside the
   stream, or an answer larger than a check reads) says nothing about its API,
   yet keeps the model from the agents that need it. **Re-check** on the
   model's row in **Settings → Models**
@@ -4573,6 +4596,24 @@ accepted risks.
   translator sends the request once more with `max_completion_tokens`. In pi,
   OpenCode and Kilo the script `provider-refusals.ts`, which their wrappers load,
   does both. `protocol_compat/refusals.py` and the script list the sentences.
+- **Tools and a reasoning level.** Some OpenAI models refuse tools together with
+  a reasoning level on Chat Completions. OpenCode and Kilo send a level for a
+  `gpt-5` name at Auto too. After that refusal the same script leaves such a level
+  out, and the model reasons at its own. A level that a person chose stays, and the
+  refusal is shown. A model that refuses tools there in any case fails its
+  Chat Completions check, which then names the Responses API, the one Codex uses.
+- **Reasoning that goes back.** DeepSeek and Kimi refuse a tool's result without
+  the `reasoning_content` that the call came with, and other providers refuse that
+  field. The translator adds it only after such a refusal, and then to every
+  earlier answer. Claude Code keeps the text in the conversation. For Codex the
+  translator remembers it while its process lives, and sends a space in place of
+  what it no longer has. The connection check follows the same rule.
+- **Signed tool calls.** Google signs the first tool call of an answer in its
+  `extra_content`, and Gemini 3 and later refuse the call's result without it. The
+  CLIs leave it out, so the translator and `provider-refusals.ts` remember it by the
+  call and put it back. After a restart they no longer have it. Google then refuses
+  once and gets the placeholder that it documents. A provider that never sent the
+  field never gets it.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by
@@ -5212,7 +5253,11 @@ takes effect on the next request.
 offers what it lists, so limit the key at the provider to the models you want to
 provide. An unreadable or empty listing, or one with more than 16 models, is
 refused. Every model is verified like an owner's, and one that no agent can use
-is offered to nobody. **Read models again** picks up a changed listing. Prices
+is offered to nobody. **Read models again** picks up a changed listing,
+and checks again each model with a check that could not finish, as at a slow or
+rate-limited provider; an API that worked before stays. Each refresh pays for
+those checks, so a model with an API that always answers 5xx costs up to six
+requests every time. Prices
 come from the listing's `pricing` object (`prompt`, `completion`, and optionally
 `input_cache_reads` and `input_cache_writes`, in US dollars per million tokens);
 a model without one is recorded by tokens alone. Dollars per million tokens is

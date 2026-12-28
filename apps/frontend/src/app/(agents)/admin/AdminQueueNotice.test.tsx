@@ -11,8 +11,12 @@ import { AdminQueueNotice, queueNoticeText } from './AdminQueueNotice';
 
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
 
-function status(alarm: string, queue: Record<string, number> = {}): AdminQueueStatus {
-  return { alarm, queue, checked_at: '2026-01-01T00:00:00Z' };
+function status(
+  alarm: string,
+  queue: Record<string, number> = {},
+  servers_to_update: string[] = [],
+): AdminQueueStatus {
+  return { alarm, queue, servers_to_update, checked_at: '2026-01-01T00:00:00Z' };
 }
 afterEach(() => {
   cleanup();
@@ -81,6 +85,32 @@ describe('admin queue outage notice', () => {
     const notice = queueNoticeText(status(alarm, queue));
     expect(notice?.text).toContain(text);
     expect(notice?.href).toBe('/admin/hosts');
+  });
+
+  it('names the servers that turns wait for until their update', () => {
+    const notice = queueNoticeText(
+      status('queued_for_server_update', { queued: 4, update_outstanding: 3, running: 2 }, [
+        'runner-a',
+        'runner-b',
+      ]),
+    );
+    expect(notice?.text).toBe(
+      '3 turns waiting past the alert age for runner-a, runner-b. No turn starts there until the server is updated.',
+    );
+    expect(notice?.href).toBe('/admin/hosts');
+  });
+
+  it('does not say that all turns wait while other servers run them', async () => {
+    vi.mocked(getAdminQueueStatus).mockResolvedValue(
+      status('queued_for_server_update', { queued: 1, update_outstanding: 1 }, ['runner-a']),
+    );
+    render(<AdminQueueNotice />);
+    expect(await screen.findByText('Some turns are not starting.')).toBeVisible();
+  });
+
+  it('says how many turns wait for a reason that it does not know', () => {
+    const notice = queueNoticeText(status('a_later_alarm', { queued: 2 }));
+    expect(notice?.text).toBe('2 turns waiting past the alert age.');
   });
 
   it('says that restores keep failing and links Sandboxes', () => {

@@ -11,6 +11,7 @@ from cloud_agent.domain.ids import new_job_id, new_sandbox_id, new_session_fork_
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused, SessionForkRepository
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_entry
+from cloud_agent.storage._sql.fork_notes import TELL_FORK_OF_RESTORES_SQL, next_turn_sql
 from cloud_agent.storage._sql.hosts import TAKES_NEW_SANDBOXES_SQL, refuse_start_on_revoked_host
 from cloud_agent.storage._sql.jobs import JOB_SELECT, read_job
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json, sandbox_row_to_dict
@@ -129,17 +130,8 @@ _STALL_S = 900.0
 _STALLED_BATCH = 50
 
 #: The files as turn ``$2`` of chat ``$1`` left them: the point of the turn after it, among those
-#: there were at ``$3``. A turn that was over before it began changed no file. A copied turn has no
-#: attempt of its own, and began in the chat it was copied from.
-_FILES_AFTER_SQL = """
-    SELECT j.files_point FROM agent_jobs j
-    WHERE j.thread_id = $1 AND j.turn_no > $2 AND j.created_at < $3
-      AND (
-          j.fork_source_job_id IS NOT NULL
-          OR EXISTS (SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id)
-      )
-    ORDER BY j.turn_no LIMIT 1
-"""
+#: there were at ``$3``.
+_FILES_AFTER_SQL = next_turn_sql("j.files_point", thread="$1", turn_no="$2", before="$3")
 
 #: Of a preparing Fork: the reaper fails it. A given-up one is due at a time that nothing moves.
 #: Its lease then covers only a request to end it, which may arrive after the Fork has failed.
@@ -1074,6 +1066,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 for sandbox_id in sorted(filter(None, {operation["sandbox_id"], own_sandbox_id})):
                     await conn.execute(FINALIZE_SESSION_FORK_GROUP_SQL, sandbox_id)
+                # The files were copied before the receipt was recorded, which is its last change.
+                await conn.execute(TELL_FORK_OF_RESTORES_SQL, operation_id, operation["updated_at"])
             else:
                 return None
         if anchor_id is None:

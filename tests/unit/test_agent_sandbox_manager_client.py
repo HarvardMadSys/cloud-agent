@@ -232,8 +232,17 @@ async def test_cancelled_terminal_connect_closes_its_dedicated_http_client(monke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("plugins, timeout", [([], 180), ([{"plugin": "example"}], 960)])
-async def test_shared_fork_client_forwards_the_group_origin(monkeypatch, plugins, timeout):
+@pytest.mark.parametrize(
+    "plugins, copy_to, timeout",
+    [
+        ([], None, 180),
+        ([{"plugin": "example"}], None, 960),
+        # The host may work on the files for 300 s, and a step may outlast that.
+        ([], {"sandbox_id": "asbx_own"}, 600),
+        ([{"plugin": "example"}], {"sandbox_id": "asbx_own"}, 1380),
+    ],
+)
+async def test_shared_fork_client_forwards_the_group_origin(monkeypatch, plugins, copy_to, timeout):
     sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
     calls: list[tuple] = []
 
@@ -270,6 +279,7 @@ async def test_shared_fork_client_forwards_the_group_origin(monkeypatch, plugins
         target_slot_id=1,
         source_launch={"plugins": plugins},
         target_launch={"plugins": plugins},
+        copy_to=copy_to,
     )
 
     assert result == {"ok": True}

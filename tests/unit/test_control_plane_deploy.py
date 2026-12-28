@@ -128,6 +128,20 @@ def test_the_keys_service_is_isolated_and_the_postgres_password_is_its_file(
     assert _waits_for_keys(compose, "postgres")
 
 
+def test_the_web_app_keeps_the_files_of_earlier_releases(compose: dict) -> None:
+    """A page opened before an update asks the new container for the old
+    release's scripts. They outlive the container in a volume, which has to be
+    the folder the script beside the server uses, and be writable to its user."""
+    dockerfile = (COMPOSE_PATH.parent / "Dockerfile.web").read_text()
+    script = (REPO_ROOT / "apps/frontend/scripts/keep-release-files.mjs").read_text()
+    assert "agent-web-releases:/app/kept-releases" in compose["services"]["web"]["volumes"]
+    assert "agent-web-releases" in compose["volumes"]
+    assert "join(APP, 'kept-releases')" in script
+    assert "RUN install -d -o nextjs -g nodejs ./kept-releases" in dockerfile
+    assert "/app/scripts/keep-release-files.mjs ./" in dockerfile
+    assert 'CMD ["node", "--import", "./keep-release-files.mjs", "server.js"]' in dockerfile
+
+
 def test_postgres_publishes_no_port(compose: dict) -> None:
     """The API reaches it over the compose network. A published port is a
     database on the internet one firewall rule later."""
@@ -288,6 +302,8 @@ def _run_control_deploy(
     deploy_protocol: bool | str = True,
     running_edge_config: str | None = None,
     services: tuple[str, ...] = (),
+    phase: str = "",
+    protected_ranges_exit: int = 0,
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run the real deploy script against a minimal local git source."""
     source = tmp_path / "source"
@@ -341,6 +357,8 @@ def _run_control_deploy(
         '    printf "%s\\n" ${COMPOSE_SERVICES} ; exit 0 ;;\n'
         "  *' exec -T edge cat '*)\n"
         '    printf "%s\\n" "${RUNNING_EDGE_CONFIG:-}" ; exit 0 ;;\n'
+        "  *' run --rm --no-deps control-plane python -c '*'protected_cidrs()')\n"
+        '    exit "${PROTECTED_RANGES_EXIT}" ;;\n'
         "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.deploy_readiness '*)\n"
         '    exit "${READINESS_EXIT}" ;;\n'
         "esac\n"
@@ -368,7 +386,7 @@ def _run_control_deploy(
     bash_env.write_text("sleep() { SECONDS=$((SECONDS + $1)); }\n")
 
     result = subprocess.run(
-        ["bash", str(DEPLOY_SCRIPT_PATH), sha],
+        ["bash", str(DEPLOY_SCRIPT_PATH), *(("--phase", phase) if phase else ()), sha],
         env={
             **os.environ,
             "BASH_ENV": str(bash_env),
@@ -379,6 +397,7 @@ def _run_control_deploy(
             "HEALTH_TIMEOUT": "1",
             "DOCKER_LOG": str(docker_log),
             "READINESS_EXIT": str(readiness_exit),
+            "PROTECTED_RANGES_EXIT": str(protected_ranges_exit),
             "CONTROL_RUNNING": "1" if control_running else "0",
             "MCP_RUNNING": "1" if mcp_running else "0",
             "FAILED_LISTING": failed_listing,
@@ -475,11 +494,32 @@ def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     assert result.returncode == 17
     assert (
         docker_calls.index(" build")
+        < docker_calls.index("protected_cidrs()")
         < docker_calls.index(" up -d --wait --wait-timeout 1 postgres")
         < docker_calls.index(" run --rm --no-deps migrate")
         < docker_calls.index("cloud_agent.deployment.deploy_readiness")
     )
     assert " up -d --remove-orphans" not in docker_calls
+
+
+@pytest.mark.parametrize("phase", ["prepare", ""])
+@pytest.mark.parametrize("running", [True, False], ids=["running", "cold"])
+def test_protected_ranges_the_new_release_cannot_read_end_the_deployment_first(
+    tmp_path: Path, phase: str, running: bool
+) -> None:
+    result, docker_calls = _run_control_deploy(
+        tmp_path,
+        readiness_exit=0,
+        control_running=running,
+        mcp_running=running,
+        phase=phase,
+        protected_ranges_exit=1,
+    )
+
+    assert result.returncode == 1
+    assert "cannot read AGENT_EGRESS_PROTECTED_CIDRS" in result.stderr
+    assert " up " not in docker_calls
+    assert " migrate" not in docker_calls
 
 
 @pytest.mark.parametrize("failed_listing", ["control-plane", "mcp-relay"])

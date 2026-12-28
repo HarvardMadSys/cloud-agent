@@ -267,6 +267,9 @@ services:
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/environment-actions:/var/lib/hybridinference/environment-actions
       # Read-only image blobs, named by digest.
       - ${AGENT_HOST_CONTAINERD_CONTENT_DIR:-/var/lib/containerd/io.containerd.content.v1.content}:/var/lib/hybridinference/containerd-content:ro
+      # Files of containers that Docker could not take back after a move of this
+      # host. Only the deletion of their sandbox removes them.
+      - /var/lib/containerd/cloud-agent-kept:/var/lib/hybridinference/aside-containers
     networks:
       - internal
     depends_on:

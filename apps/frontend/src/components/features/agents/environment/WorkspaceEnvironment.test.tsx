@@ -426,4 +426,21 @@ describe('an action outliving its panel', () => {
       .mock.calls.map((call) => call[2]);
     expect(secondKey).toBe(firstKey);
   });
+
+  it('shows why an action did not start, and starts a new run when Run is pressed again', async () => {
+    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({ ...withAction, action_runs: [] });
+    vi.mocked(startEnvironmentAction)
+      .mockResolvedValueOnce(
+        actionRun({ id: 'run-1', state: 'failed', output: 'workspace terminal limit reached' }),
+      )
+      .mockResolvedValue(actionRun({ id: 'run-2', state: 'running' }));
+    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'environment.run' }));
+    expect(await screen.findByText('workspace terminal limit reached')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'environment.run' }));
+    await waitFor(() => expect(startEnvironmentAction).toHaveBeenCalledTimes(2));
+    const keys = vi.mocked(startEnvironmentAction).mock.calls.map((call) => call[2]);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 });

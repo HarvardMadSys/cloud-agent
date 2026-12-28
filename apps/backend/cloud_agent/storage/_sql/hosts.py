@@ -746,18 +746,48 @@ REVOKED_HOST_SQL = """EXISTS (
 )"""
 
 
+# A Host whose server is being replaced: it stops on one node and enrolls again on another.
+# ``{host}`` names the Host column.
+CHANGING_NODE_SQL = """EXISTS (
+    SELECT 1 FROM agent_host_admission_holds node_move
+    WHERE node_move.host = {host} AND node_move.purpose = 'rotation'
+)"""
+
+
+_SERVER_ENDED = "observed_state IN ('terminated','absent')"
+#: Whether a move of host ``{host}`` may have its containers on a server other than its own. It no
+#: longer does once the old server and every replacement have ended, also while the move still waits
+#: for an administrator and holds the host.
+MOVE_KEEPS_FILES_SQL = f"""EXISTS (
+    SELECT 1 FROM agent_host_admission_holds node_move
+    WHERE node_move.host = {{host}} AND node_move.purpose = 'rotation'
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_compute_operations move
+          JOIN agent_compute_allocations old ON old.id = move.allocation_id
+          WHERE move.id = node_move.source_id AND old.{_SERVER_ENDED}
+            AND NOT EXISTS (
+                SELECT 1 FROM agent_compute_allocations replacement
+                WHERE (replacement.predecessor_id = old.id
+                       OR replacement.id = move.result->'candidate'->>'id')
+                  AND NOT replacement.{_SERVER_ENDED}
+            )
+      )
+)"""
+
+
 #: Whether host ``{host}`` runs on a machine its provider confirmed
-#: ``terminated`` and has been silent for ``{quiet}`` seconds.
-RECLAIMED_HOST_SQL = """EXISTS (
+#: ``terminated`` and has been silent for ``{quiet}`` seconds. While the host changes servers this
+#: is false: the server it moves to may hold copies of its containers already.
+RECLAIMED_HOST_SQL = f"""(NOT {MOVE_KEEPS_FILES_SQL} AND EXISTS (
     SELECT 1 FROM agent_runner_hosts reclaimed
     JOIN agent_compute_nodes reclaimed_node ON reclaimed_node.id = reclaimed.compute_node_id
     JOIN agent_compute_allocations reclaimed_machine
         ON reclaimed_machine.id = reclaimed_node.allocation_id
-    WHERE reclaimed.host = {host}
+    WHERE reclaimed.host = {{host}}
       AND reclaimed_machine.observed_state = 'terminated'
       AND (reclaimed.last_heartbeat_at IS NULL
-           OR reclaimed.last_heartbeat_at < NOW() - make_interval(secs => {quiet}))
-)"""
+           OR reclaimed.last_heartbeat_at < NOW() - make_interval(secs => {{quiet}}))
+))"""
 
 
 #: Whether host ``{host}`` is gone: no longer registered (forgotten), removed

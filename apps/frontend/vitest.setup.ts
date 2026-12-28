@@ -32,7 +32,12 @@ vi.mock('@/lib/api/queueStatus', () => ({
     waits_for_disk_space: false,
     sandbox_restore_failed: false,
   })),
-  getAdminQueueStatus: vi.fn(async () => ({ alarm: '', queue: {}, checked_at: '' })),
+  getAdminQueueStatus: vi.fn(async () => ({
+    alarm: '',
+    queue: {},
+    servers_to_update: [],
+    checked_at: '',
+  })),
 }));
 
 // Nimbo asks how loaded the service is wherever New task is drawn: normal, unless a test says.

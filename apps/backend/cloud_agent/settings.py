@@ -1224,11 +1224,15 @@ GENERATED_ON_FIRST_START = (
 def first_settings() -> tuple[dict[str, Any], list[str]]:
     """The first settings row: the environment's import, plus the names of the keys it lacks.
 
-    Without a settings root key nothing secret can be stored, so nothing is generated.
+    Without a settings root key no key can be stored, and the row is never seeded again. So one
+    is refused: a row with empty keys would stop every later start, whatever is set by then.
     """
-    encoded = initial_settings()
     if len(settings_root_key().encode()) < MINIMUM_CREDENTIAL_BYTES:
-        return encoded, []
+        raise SettingsEncryptionError(
+            f"AGENT_SETTINGS_ENCRYPTION_KEY must be set to at least {MINIMUM_CREDENTIAL_BYTES} "
+            "bytes before the first start; generate one with `openssl rand -base64 32`"
+        )
+    encoded = initial_settings()
     generated = []
     for key in GENERATED_ON_FIRST_START:
         setting = SETTINGS_BY_KEY[key]

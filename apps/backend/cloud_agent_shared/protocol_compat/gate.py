@@ -7,9 +7,9 @@ whole conversation replayed, function tools, text and images. Entries of the
 conversation with no Chat form are not refused, since the client would send them
 again with every message: ``history.py`` makes them text or leaves them out.
 
-Not forwarded, knowingly: prior reasoning, which has no Chat Completions form;
-generation hints with no Chat equivalent; and client bookkeeping, which
-identifies the client device. The client's own reasoning level is not either,
+Not forwarded, knowingly: prior reasoning, which only some providers take and is kept
+beside the request for them (``kept_answers.py``); generation hints with no Chat
+equivalent; and client bookkeeping, which identifies the client device. The client's own reasoning level is not either,
 since Claude Code sends ``high`` unasked: the level the *turn* chose goes out as
 ``reasoning_effort``, and none at Auto.
 
@@ -24,6 +24,7 @@ from typing import Any
 from . import ANTHROPIC_MESSAGES, RESPONSES
 from ._messages import merge_leading_system_messages
 from .history import carry_messages, carry_responses
+from .kept_answers import take_reasoning
 from .messages_chat import anthropic_request_to_openai
 from .namespaces import NameCollision, ToolNames, flatten_request
 from .responses_chat import (
@@ -216,7 +217,9 @@ def messages_chat_request(body: dict[str, Any], model: str, reasoning_effort: st
     choice = body.get("tool_choice")
     if isinstance(choice, dict) and choice.get("type") == "none":
         params["tool_choice"] = "none"
-    return Prepared(chat=_chat_body(model, move_tool_images(messages), params), left_out=left_out)
+    reasoning = take_reasoning(messages)
+    chat = _chat_body(model, move_tool_images(messages), params)
+    return Prepared(chat=chat, left_out=left_out, reasoning=reasoning)
 
 
 @dataclass(frozen=True)
@@ -228,6 +231,8 @@ class Prepared:
     names: ToolNames | None = None
     #: The unknown kinds of entry that the conversation held and the request does not.
     left_out: frozenset[str] = frozenset()
+    #: The reasoning that the conversation held, by its answer; no part of the request.
+    reasoning: dict[str, str] | None = None
 
 
 def _chat_body(

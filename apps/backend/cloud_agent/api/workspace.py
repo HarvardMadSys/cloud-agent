@@ -131,6 +131,11 @@ router = APIRouter(prefix="/v1/agent")
 logger = get_logger("cloud_agent.api.routes")
 
 
+_SAVE_UNCONFIRMED = (
+    "The server did not confirm the save. Open the file again to see whether it was saved."
+)
+
+
 class _WriteFileRoute(AdmittedBodyRoute):
     """Saving a file carries the whole of it."""
 
@@ -742,6 +747,8 @@ async def write_agent_job_workspace_file(
             raise typed_error(
                 409, "workspace_unavailable", "This retained workspace is not materialized."
             ) from exc
+        if not exc.answered:
+            raise typed_error(503, "workspace_unavailable", _SAVE_UNCONFIRMED) from exc
         raise _sandbox_manager_http_error(exc) from exc
 
 

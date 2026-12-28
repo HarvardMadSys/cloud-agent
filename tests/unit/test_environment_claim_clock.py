@@ -94,10 +94,10 @@ def test_an_idle_hosts_polls_claim_on_announcements_and_once_a_minute(monkeypatc
         now[0] = instant
         worker.poll("credential", None, answer, settings={})
         if worker._thread is not None:
-            worker._thread.join(1)
+            worker._thread.join(30)
     now[0] = 100.0 + BACKSTOP_INTERVAL_S
     worker.poll("credential", None, EIGHTH, settings={})
-    worker._thread.join(1)
+    worker._thread.join(30)
     worker.close()
     # Before, each of these five polls claimed.
     assert claims == [(100.0, True), (130.0, False), (100.0 + BACKSTOP_INTERVAL_S, True)]

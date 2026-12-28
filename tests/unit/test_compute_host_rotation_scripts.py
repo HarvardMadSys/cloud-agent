@@ -27,6 +27,7 @@ from cloud_agent.providers.compute.host_bootstrap import (
     _WIPE,
     SshHostBootstrap,
 )
+from cloud_agent.providers.compute.keep_scripts import _PUT_BACK, _SET_ASIDE
 from cloud_agent.providers.compute.ssh import known_hosts_line
 from cloud_agent.providers.compute.transfer_scripts import (
     _AUTHORIZE_TRANSFER,
@@ -590,6 +591,30 @@ def test_a_deployment_that_a_stop_overtook_does_not_start_docker_again(
     assert ["bash", "deploy/host/sandbox_host.sh", "up"] not in machine.calls
 
 
+@pytest.mark.parametrize(
+    ("during", "never"),
+    [
+        (["apt-get", "update"], ["apt-get", "install"]),
+        (["apt-get", "install"], ["systemctl", "enable"]),
+    ],
+)
+def test_an_installation_that_a_stop_overtook_does_not_start_docker_again(
+    tmp_path, machine, monkeypatch, capsys, during, never
+):
+    """It may wait for the package manager for longer than a stop waits for the lock."""
+
+    def run(args, **kwargs):
+        if args[:2] == during:
+            (tmp_path / ".deploy.compute-latest").write_text("a stop")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    params = deploy_params(tmp_path / "deploy", activate=False)
+    result = run_remote(_DEPLOY, params, monkeypatch, capsys, stdin=payload())
+    assert result == {"ready": False, "blocked_reasons": ["deployment_superseded"]}
+    assert not [call for call in machine.calls if call[:2] == never]
+
+
 def _stop_params(root: pathlib.Path) -> dict:
     return {
         "root": str(root),
@@ -700,6 +725,34 @@ def test_a_stop_that_used_its_grace_period_is_not_repeated(tmp_path, machine, mo
     assert result == {"stopped": True, "reason": None, "clean": False}
 
 
+def test_a_runner_that_does_not_stop_gets_no_second_grace_period(
+    tmp_path, machine, monkeypatch, capsys
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
+    machine.runner = ["runner-1"]
+    machine.containers = ["runner-1", "tunnel-1"]
+    passed = [0.0]
+    monkeypatch.setattr("time.monotonic", lambda: passed[0])
+
+    def run(args, **kwargs):
+        if args[:2] == ["docker", "stop"] and "runner-1" in args:
+            machine.calls.append(args)
+            passed[0] += 70
+            return subprocess.CompletedProcess(args, 1, "", "timed out")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    result = run_remote(_STOP, _stop_params(root), monkeypatch, capsys)
+
+    assert [call for call in machine.calls if call[:2] == ["docker", "stop"]] == [
+        ["docker", "stop", "-t", "60", "runner-1"],
+        ["docker", "stop", "tunnel-1"],
+    ]
+    assert result == {"stopped": True, "reason": None, "clean": False}
+
+
 def test_a_container_that_ended_by_itself_leaves_a_clean_stop(
     tmp_path, machine, monkeypatch, capsys
 ):
@@ -799,6 +852,23 @@ def test_a_docker_that_keeps_refusing_does_not_keep_the_host_on_its_node(
         "clean": False,
     }
     assert machine.active == {"docker": False, "containerd": False}
+
+
+@pytest.mark.parametrize("text", ["", '{"host": "h', "\xff"], ids=["empty", "half", "binary"])
+def test_neither_a_stop_nor_a_wipe_goes_on_with_an_identity_file_it_cannot_read(
+    tmp_path, machine, monkeypatch, capsys, text
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_bytes(text.encode("latin-1"))
+    params = {"root": str(root), "project": "x", "identity": IDENTITY}
+    before = list(machine.calls)
+    for script, done in ((_STOP, "stopped"), (_WIPE, "wiped")):
+        assert run_remote(script, params, monkeypatch, capsys) == {
+            done: False,
+            "reason": "deployment_identity_unreadable",
+        }
+    assert machine.calls == before
 
 
 def test_stop_refuses_another_deployment(tmp_path, machine, monkeypatch, capsys):
@@ -955,11 +1025,18 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKey ca-transfer\n",
         json.dumps({"authorized": True}),
         json.dumps({"copied": True, "bytes": 5, "streams": 6}),
+        json.dumps({"back": [], "aside": []}),
     ]
     bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
     result = await bootstrap.transfer(SOURCE, TARGET, PROFILE, INTENT, final=True, first=False)
     assert (result.bytes_transferred, result.streams) == (5, 6)
-    key, authorize, push = transport.run.call_args_list
+    key, authorize, push, put_back = transport.run.call_args_list
+    # Also without a container to keep: one that an earlier try set aside may be deleted by now.
+    assert put_back.args[0] == TARGET.connection
+    assert json.loads(shlex.split(put_back.args[1])[-1]) == {
+        "containers": [],
+        "deleted": [],
+    }
     assert key.args[0] == SOURCE.connection
     assert shlex.split(key.args[1])[-1] == _TRANSFER_KEY
     assert authorize.args[0] == TARGET.connection
@@ -973,6 +1050,27 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
     )
     pushed = json.loads(shlex.split(push.args[1])[-1])
     assert (pushed["final"], pushed["host"]) == (True, INTENT.host)
+
+
+@pytest.mark.parametrize("final", [False, True])
+async def test_a_lost_container_is_set_aside_before_a_copy_and_back_after_the_last(final):
+    kept, hostile = "a" * 64, "<!channel>"
+    transport = AsyncMock()
+    transport.run.side_effect = [
+        "ssh-ed25519 AAAA ca-transfer",
+        json.dumps({"authorized": True}),
+        json.dumps({"set_aside": True}),
+        json.dumps({"copied": True}),
+        json.dumps({"back": [kept, hostile], "aside": ["b" * 64]}),
+    ]
+    bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
+    result = await bootstrap.transfer(
+        SOURCE, TARGET, PROFILE, INTENT, final=final, keep=(kept, "b" * 64)
+    )
+    scripts = [shlex.split(call.args[1])[-2] for call in transport.run.call_args_list[2:]]
+    assert scripts == [_SET_ASIDE, _PUSH, *([_PUT_BACK] if final else [])]
+    # Only ids that were asked for reach an alert.
+    assert (result.put_back, result.aside) == (((kept,), ("b" * 64,)) if final else ((), ()))
 
 
 @pytest.mark.parametrize(
@@ -1023,7 +1121,7 @@ async def test_a_stop_that_docker_refused_is_logged(caplog, clean):
     answer = {"stopped": True, "reason": None} | ({} if clean is None else {"clean": clean})
     transport.run.return_value = json.dumps(answer)
     await SshHostBootstrap(transport=transport, resolver=AsyncMock()).stop(SOURCE, PROFILE, INTENT)
-    logged = [record for record in caplog.records if "stopped_without_docker" in record.message]
+    logged = [record for record in caplog.records if "stop_not_clean" in record.message]
     assert len(logged) == (0 if clean is None else 1)
 
 

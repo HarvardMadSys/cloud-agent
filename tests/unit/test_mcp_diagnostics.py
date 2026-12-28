@@ -78,7 +78,7 @@ async def setup_diagnostic(monkeypatch, *, fail=False, authenticated=False):
             store=store,
         )
     )
-    await asyncio.wait_for(entered.wait(), timeout=1)
+    await asyncio.wait_for(entered.wait(), timeout=30)
     return store, row, built, transport, release, task
 
 

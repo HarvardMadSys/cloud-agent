@@ -23,8 +23,9 @@ the CLI gets the status, when to try again, and whether the model's context is f
 text: it may echo the key. Claude Code is also told the longest answer a model gives, and
 asks for that. Only what kind of thing happened is logged. A model request is sent once, and
 the CLI's own retry decides. The exceptions are a request that the provider refused because
-its model reads no images, sent again without them, and one refused for the name of
-``max_tokens``, sent again with ``max_completion_tokens``.
+its model reads no images, sent again without them, one refused for the name of
+``max_tokens``, sent again with ``max_completion_tokens``, and one refused for want of the
+model's earlier reasoning, sent again with it.
 
 This module runs only in the sandbox, from the zipapp ``compat_helper`` builds, so it
 imports the standard library, ``cloud_agent_shared`` and, of the host, only the
@@ -79,7 +80,8 @@ from cloud_agent_shared.protocol_compat import (
     upstream_scheme,
 )
 from cloud_agent_shared.protocol_compat.codex_models import CATALOG
-from cloud_agent_shared.protocol_compat.gate import CompatRejected, prepare
+from cloud_agent_shared.protocol_compat.gate import CompatRejected, Prepared, prepare
+from cloud_agent_shared.protocol_compat.kept_answers import KeptAnswers, reasoning_of
 from cloud_agent_shared.protocol_compat.stream import ClientStream, client_error, client_response
 from cloud_agent_shared.protocol_compat.tool_images import without_images
 from cloud_agent_shared.request_prefix import RECORD_VERSION, measure, record_line
@@ -499,6 +501,8 @@ class _Change(StrEnum):
 
     NO_IMAGES = "the model reads no images: asking again without them"
     COMPLETION_TOKENS = "the model takes max_completion_tokens: asking again with that name"
+    REASONING = "the model wants its earlier reasoning back: asking again with it"
+    SIGNATURE = "the model misses a call's signature: asking again with a placeholder"
 
 
 class _AskAgain(Exception):
@@ -507,16 +511,6 @@ class _AskAgain(Exception):
     def __init__(self, change: _Change) -> None:
         super().__init__(change)
         self.change = change
-
-
-def _changed(chat: dict[str, Any], change: _Change) -> dict[str, Any] | None:
-    """``chat`` with ``change``; ``None`` when it holds nothing to change."""
-    if change is _Change.NO_IMAGES:
-        return without_images(chat)
-    if chat.get("max_tokens") is None:
-        return None
-    named = {name: value for name, value in chat.items() if name != "max_tokens"}
-    return {**named, "max_completion_tokens": chat["max_tokens"]}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -609,7 +603,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.note_left_out(prepared.left_out)
         self._measure(body)
         try:
-            self._relay(prepared.chat, body, prepared.names)
+            self._relay(prepared, body)
         except _ClientGone:
             _log("the client closed the request")
 
@@ -620,14 +614,29 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             return
 
-    def _relay(self, chat: dict[str, Any], body: dict[str, Any], names: ToolNames | None) -> None:
+    def _changed(
+        self, chat: dict[str, Any], change: _Change, prepared: Prepared
+    ) -> dict[str, Any] | None:
+        """``chat`` with ``change``; ``None`` when it holds nothing to change."""
+        if change is _Change.NO_IMAGES:
+            return without_images(chat)
+        if change is _Change.REASONING:
+            return self.server.answers.given_back(chat, prepared.reasoning)
+        if change is _Change.SIGNATURE:
+            return self.server.answers.signed(chat, lost=True)
+        if chat.get("max_tokens") is None:
+            return None
+        named = {name: value for name, value in chat.items() if name != "max_tokens"}
+        return {**named, "max_completion_tokens": chat["max_tokens"]}
+
+    def _relay(self, prepared: Prepared, body: dict[str, Any]) -> None:
         needed = set(self.server.changes)
         while True:  # once more for each kind of change at most
-            sent = chat
+            sent = self.server.answers.signed(prepared.chat) or prepared.chat
             for change in needed:
-                sent = _changed(sent, change) or sent
+                sent = self._changed(sent, change, prepared) or sent
             try:
-                if self._ask(sent, body, names, needed):
+                if self._ask(sent, body, prepared, needed):
                     # Only an answer proves it: another reason would refuse this request too.
                     self.server.changes |= needed
                 return
@@ -639,7 +648,7 @@ class _Handler(BaseHTTPRequestHandler):
         self,
         chat: dict[str, Any],
         body: dict[str, Any],
-        names: ToolNames | None,
+        prepared: Prepared,
         made: set[_Change],
     ) -> bool:
         """Send one request and relay its answer; whether there was a whole one.
@@ -675,13 +684,14 @@ class _Handler(BaseHTTPRequestHandler):
                 self._error(502, "The model provider could not be reached.")
                 return False
             if response.status >= 300:
-                possible = {c for c in _Change if c not in made and _changed(chat, c) is not None}
+                possible = {c for c in _Change if c not in made}
+                possible = {c for c in possible if self._changed(chat, c, prepared) is not None}
                 self._refuse(response, body, exchange, possible)
                 return False
             self.server.codex_waits.answered(key)
             if streaming:
-                return self._relay_stream(response, body, names, exchange)
-            return self._relay_json(response, body, names, exchange)
+                return self._relay_stream(response, body, prepared.names, exchange)
+            return self._relay_json(response, body, prepared.names, exchange)
         finally:
             exchange.close()
             wait.end(answered=False)
@@ -707,6 +717,10 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _AskAgain(_Change.NO_IMAGES)
             if _Change.COMPLETION_TOKENS in possible and refusals.takes_completion_tokens(said):
                 raise _AskAgain(_Change.COMPLETION_TOKENS)
+            if _Change.REASONING in possible and refusals.wants_reasoning(said):
+                raise _AskAgain(_Change.REASONING)
+            if _Change.SIGNATURE in possible and refusals.wants_signature(said):
+                raise _AskAgain(_Change.SIGNATURE)
             if message := refusals.longest_answer(said, body.get("max_tokens")):
                 _log("the model gives no answer this long")
                 self._send_json(400, client_error(client, 400, message))
@@ -761,8 +775,9 @@ class _Handler(BaseHTTPRequestHandler):
             stream.fail()
             _log("the provider's stream broke off or could not be read")
         if stream.succeeded:
-            # Before the CLI's answer ends, so its next request finds it kept.
+            # Before the CLI's answer ends, so its next request finds both kept.
             exchange.keep()
+            self.server.keep_answer(stream.answer)
         exchange.wait.end(answered=stream.succeeded)
         self._write(stream.finish())
         if not stream.succeeded:
@@ -808,6 +823,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(502, "The model provider's answer could not be read.")
             return False
         exchange.keep()
+        said = isinstance(chat, dict) and chat["choices"][0]["message"]
+        if isinstance(said, dict):
+            self.server.keep_answer({**said, "reasoning_content": reasoning_of(said)})
         self._send_json(200, answer)
         return True
 
@@ -1171,7 +1189,14 @@ class _Server(LoopbackServer):
         self.patience = _Patience()
         #: What an answer proved to be needed of each request. A new process asks again.
         self.changes: set[_Change] = set()
+        self.answers = KeptAnswers()
+        self._answers_lock = threading.Lock()
         self._noted: set[str] = set()
+
+    def keep_answer(self, answer: dict[str, Any]) -> None:
+        """Remember what the provider may want back with ``answer``."""
+        with self._answers_lock:
+            self.answers.keep(answer)
 
     def note_left_out(self, kinds: frozenset[str]) -> None:
         """Log each unknown kind of entry left out of a history, once: every request has it."""

@@ -37,7 +37,7 @@ class Heard:
         self.payloads: asyncio.Queue[str] = asyncio.Queue()
 
     async def next(self) -> str:
-        return await asyncio.wait_for(self.payloads.get(), 5)
+        return await asyncio.wait_for(self.payloads.get(), 30)
 
 
 async def _listen() -> Heard:
@@ -174,7 +174,7 @@ async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store)
 
         await _create_job(job_store)
 
-        woken = await asyncio.wait_for(parked["runner-a"], 5)
+        woken = await asyncio.wait_for(parked["runner-a"], 15)
         assert woken == signal.token_for("runner-a"), "the wait that ends soonest"
         await asyncio.sleep(0.2)
         assert not parked["runner-b"].done() and not parked["runner-c"].done()

@@ -394,6 +394,7 @@ def create_app(
             thread_name_prefix="environment-preparation",
         ),
         step_gate=WorkspaceGate(1),
+        save_gate=WorkspaceGate(1),
         container_pool=ThreadPoolExecutor(
             max_workers=MAX_CONTAINER_STEPS, thread_name_prefix="container-step"
         ),

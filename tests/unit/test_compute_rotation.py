@@ -378,7 +378,9 @@ async def test_a_draining_move_counts_its_running_turns(running, noun):
     )
     mover = ComputeRotation(reconciler)  # type: ignore[arg-type]
     operation = {"id": "rotate-1", "result": {"hold_set": True}}
-    drained = await mover._drained(operation, {"expires_at": None}, {"host": "compute-a"})
+    drained = await mover._drained(
+        operation, {"expires_at": None}, {"host": "compute-a"}, AsyncMock(return_value=True)
+    )
     assert drained is False
     wait.assert_awaited_once_with(
         operation,

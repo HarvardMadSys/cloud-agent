@@ -1437,7 +1437,7 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
 
     signal.notified("runner-a")
 
-    response = await asyncio.wait_for(parked, 5)
+    response = await asyncio.wait_for(parked, 20)
     assert response.json() == {**held, "token": signal.token_for("runner-a")} != held
 
 

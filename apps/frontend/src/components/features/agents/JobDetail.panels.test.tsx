@@ -17,7 +17,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelAgentJob,
@@ -36,6 +36,8 @@ import { onPlatform } from '@/lib/platformTestSupport';
 import { attemptTelemetry, jobRow } from '@/test/agentJobs';
 import { expectReady } from '@/test/heldRequest';
 
+import { DeferredActivityList } from './conversation/DeferredActivityList';
+import { DeferredSubagentConversation } from './conversation/DeferredSubagentConversation';
 import { JobDetail } from './JobDetail';
 import { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 
@@ -54,6 +56,10 @@ import {
   resetJobDetailMocks,
   showStandardActivity,
 } from '@/test/jobDetailTestFixtures';
+
+beforeAll(async () => {
+  await Promise.all([DeferredActivityList.load(), DeferredSubagentConversation.load()]);
+});
 
 beforeEach(resetJobDetailMocks);
 afterEach(() => cleanup());

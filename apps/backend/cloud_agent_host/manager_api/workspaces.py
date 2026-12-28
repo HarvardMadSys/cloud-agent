@@ -253,11 +253,9 @@ class WorkspaceRoutes:
         settings = self._context.settings
         relative = _relative_path(path)
         closed_folders = _parse_closed(closed)
-        return await self._context.owner_request(
+        return await self._context.owner_save(
             workspace_id,
-            self._context.retained_operation,
-            workspace_id,
-            lambda retained, _call: write_retained_file(
+            lambda retained, until: write_retained_file(
                 retained,
                 relative,
                 body.content,
@@ -265,6 +263,7 @@ class WorkspaceRoutes:
                 max_preview_bytes=settings.workspace.file_preview_bytes,
                 max_directory_entries=settings.workspace.directory_entries,
                 closed=closed_folders,
+                until=until,
             ),
             start_seq=start_seq,
         )

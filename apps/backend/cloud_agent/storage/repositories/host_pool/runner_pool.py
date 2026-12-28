@@ -32,6 +32,7 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyErro
 from cloud_agent_shared.sandbox_restore import RESTORE_ALERT_FAILURES, RESTORE_OTHER_HOSTS_FIRST_S
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
     from typing import Any
 
@@ -59,8 +60,16 @@ _RESTORE_DUE_SQL = restore_claim_due(
     "g.restore_attempts", "g.last_activity_at", extra_wait_s=RESTORE_OTHER_HOSTS_FIRST_S
 )
 
+#: The one host that can run a queued turn, or NULL where another may restore its sandbox or any
+#: may take a new chat.
+_ONLY_HOST_SQL = f"""CASE
+           WHEN g.id IS NULL THEN (SELECT active_host FROM agent_runner_policy WHERE id)
+           WHEN g.state NOT IN {sql_list(GroupState.COLD, GroupState.RESTORING, GroupState.LOST)}
+                AND {UNDELETED_GROUP_SQL} THEN g.host
+       END"""
+
 #: What decides which hosts could run a queued turn, and where it is read.
-_WAITING_COLUMNS_SQL = f"""g.host AS owner, t.execution_profile,
+_WAITING_COLUMNS_SQL = f"""g.host AS owner, t.execution_profile, {_ONLY_HOST_SQL} AS only_host,
        COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
        g.container_id IS NULL AS uncontained,
        -- Held back on purpose, until its next restore is due.
@@ -304,6 +313,25 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
             )
 
     @override
+    async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT {QUALIFIED_HOST_COLUMNS} FROM agent_runner_hosts h
+                WHERE h.host IN (
+                    SELECT {_ONLY_HOST_SQL}
+                    {_WAITING_TABLES_SQL}
+                    WHERE j.state = 'queued' AND NOT j.cancel_requested
+                      AND ($1::text IS NULL OR j.id = $1)
+                )
+                ORDER BY h.host
+                """,
+                job_id,
+                timeout=10,
+            )
+        return [self._host_row_to_dict(row) for row in rows]
+
+    @override
     async def queue_health(
         self,
         *,
@@ -311,6 +339,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
         queue_alert_after_s: float,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        refusing_hosts: Sequence[str] = (),
     ) -> dict[str, int]:
         capped, held = "", "waiting.restore_waits"
         cap: tuple[int, ...] = ()
@@ -318,6 +347,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
             capped = _LATELY_CAPPED_SQL
             held = f"({held} OR waiting.capped)"
             cap = (max_running_turns_per_user,)
+        refusing = f"${6 + len(cap)}"
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn)
             archive_required, archive_revision = await _archive_requirement(conn)
@@ -334,6 +364,10 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,
                        COUNT(*) FILTER (WHERE NOT {held} AND {_ONLY_FULL_HOSTS_SERVE_SQL})
                            AS storage_low,
+                       COUNT(*) FILTER (WHERE NOT {held} AND NOT {_NO_HOST_SERVES_SQL}
+                                          AND NOT {_ONLY_FULL_HOSTS_SERVE_SQL}
+                                          AND waiting.only_host = ANY({refusing}::text[]))
+                           AS update_outstanding,
                        ({_RESTORE_FAILING_SQL}) AS restore_failing,
                        (SELECT COUNT(*) FROM agent_jobs WHERE state = 'running') AS running
                 FROM waiting
@@ -344,11 +378,13 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 archive_required,
                 archive_revision,
                 *cap,
+                list(refusing_hosts),
                 timeout=10,
             )
         return {
-            key: int(row[key])
-            for key in ("queued", "unavailable", "storage_low", "restore_failing", "running")
+            key: int(count)
+            for key, count in row.items()
+            if refusing_hosts or key != "update_outstanding"
         }
 
     @override

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import json
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -115,18 +116,20 @@ async def _settled(request: Request, task: asyncio.Task[Any], status_code: int) 
     try:
         answer = await task
     except Exception as exc:
-        return _refusal(request, exc)
+        return await _refusal(request, exc)
     return {"status": status_code, "body": answer.model_dump(mode="json")}
 
 
-def _refusal(request: Request, exc: Exception) -> dict[str, Any]:
+async def _refusal(request: Request, exc: Exception) -> dict[str, Any]:
     """What the route and the app would answer ``exc`` with, had the stream not begun."""
     if isinstance(exc, Refused | Unavailable):
         exc = as_http_exception(exc)
     if isinstance(exc, HTTPException):
         return {"status": exc.status_code, "body": {"detail": exc.detail}}
-    route = request.scope.get("route")
-    response = route.domain_response(exc) if isinstance(route, SensitiveRoute) else None
+    response = _route_response(request, exc)
+    if response is None and (handler := _app_handler(request, exc)) is not None:
+        answered = handler(request, exc)
+        response = await answered if inspect.isawaitable(answered) else answered
     if response is None:
         _log_failure(exc, request.url.path)
         if database_unavailable(exc):
@@ -134,6 +137,20 @@ def _refusal(request: Request, exc: Exception) -> dict[str, Any]:
     if response is not None:
         return {"status": response.status_code, "body": json.loads(bytes(response.body))}
     return {"status": 500, "body": {"detail": "Internal Server Error"}}
+
+
+def _route_response(request: Request, exc: Exception) -> Response | None:
+    """The answer of the route's own policy to ``exc``, if it has one."""
+    route = request.scope.get("route")
+    return route.domain_response(exc) if isinstance(route, SensitiveRoute) else None
+
+
+def _app_handler(request: Request, exc: Exception) -> Callable[..., Any] | None:
+    """The handler the app has for the type of ``exc``, other than its catch-all."""
+    app = request.scope.get("app")
+    handlers = {} if app is None else app.exception_handlers
+    kinds = (kind for kind in type(exc).__mro__ if kind is not Exception)
+    return next((handlers[kind] for kind in kinds if kind in handlers), None)
 
 
 def _log_failure(exc: Exception, path: str) -> None:
@@ -149,5 +166,7 @@ def _log_failure(exc: Exception, path: str) -> None:
 def _note_unread(request: Request, task: asyncio.Task[Any]) -> None:
     """Log the failure of work whose client has left; a refusal has no reader."""
     exc = None if task.cancelled() else task.exception()
-    if isinstance(exc, Exception):
-        _refusal(request, exc)
+    if not isinstance(exc, Exception) or isinstance(exc, Refused | Unavailable | HTTPException):
+        return
+    if _route_response(request, exc) is None and _app_handler(request, exc) is None:
+        _log_failure(exc, request.url.path)

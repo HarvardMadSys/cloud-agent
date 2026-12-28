@@ -271,7 +271,8 @@ def prepare(environ: Mapping[str, str], keys: Path, database: Path) -> Outcome:
         )
     outcome.warnings.append(
         f"{SETTINGS_ROOT} is not set and was not generated: {reason}. Set the key this "
-        "deployment's settings were saved with."
+        "deployment's settings were saved with or, for a new database, one from "
+        "`openssl rand -base64 32`."
     )
     return outcome
 

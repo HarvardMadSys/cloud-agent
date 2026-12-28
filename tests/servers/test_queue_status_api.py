@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -47,7 +49,7 @@ def app(monkeypatch):
     host_pool = SimpleNamespace(
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1}),
         waits_for_sandbox_storage=AsyncMock(return_value=True),
-        host_for_job=AsyncMock(return_value=None),
+        hosts_waited_for=AsyncMock(return_value=[]),
     )
     at_cap = AsyncMock(return_value=False)
     owns_job = AsyncMock(return_value=True)
@@ -347,26 +349,67 @@ async def test_storage_is_not_asked_about_while_a_server_has_room(app):
 
 async def test_a_turn_whose_server_takes_none_until_its_update_says_so(app, monkeypatch):
     host = {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"}
-    app.state.host_pool.host_for_job.return_value = host
-    refuses = AsyncMock(return_value=True)
-    monkeypatch.setattr(queue_status, "refuses_our_credential", refuses)
+    app.state.host_pool.hosts_waited_for.return_value = [host]
+    refuses = Mock(return_value=True)
+    monkeypatch.setattr(queue_status, "lately_refused_our_credential", refuses)
     asked = f"{OWNER_PATH}?job_id=ajob_1"
 
     assert (await _get(app, asked)).json() == {**_STARTING, "waits_for_server_update": True}
-    refuses.assert_awaited_once_with(host)
+    refuses.assert_called_once_with(host)
+    app.state.host_pool.hosts_waited_for.assert_awaited_with(job_id="ajob_1")
     assert (await _get(app, OWNER_PATH)).json()["waits_for_server_update"] is False
 
     app.state.owns_job.return_value = False
     assert (await _get(app, asked)).json()["waits_for_server_update"] is False
-    refuses.assert_awaited_once()
+    refuses.assert_called_once()
 
 
 async def test_the_update_is_said_also_while_no_turn_starts_anywhere(app, monkeypatch):
     app.state.host_pool.queue_health.return_value = {"queued": 1, "unavailable": 0, "running": 0}
-    app.state.host_pool.host_for_job.return_value = {"host": "runner-a"}
-    monkeypatch.setattr(queue_status, "refuses_our_credential", AsyncMock(return_value=True))
+    app.state.host_pool.hosts_waited_for.return_value = [{"host": "runner-a"}]
+    monkeypatch.setattr(queue_status, "lately_refused_our_credential", lambda _host: True)
 
     body = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
 
     assert body["stalled"] == "queue_not_starting"
     assert body["waits_for_server_update"] is True
+
+
+async def test_the_admin_reads_which_servers_turns_wait_for_while_others_run(app, monkeypatch):
+    """No reader waits for a server: the first look asks, and the next one has the answer."""
+
+    async def counted(*, refusing_hosts: tuple[str, ...], **_policy: Any) -> dict[str, int]:
+        counts = {"queued": 3, "unavailable": 0, "running": 4}
+        return {**counts, "update_outstanding": 2 * len(refusing_hosts)}
+
+    app.state.host_pool.queue_health.side_effect = counted
+    app.state.host_pool.hosts_waited_for.return_value = [{"host": "runner-a"}, {"host": "runner-b"}]
+    answered = asyncio.Event()
+
+    async def refuses(host: dict[str, Any]) -> bool:
+        await answered.wait()
+        return host["host"] == "runner-a"
+
+    monkeypatch.setattr(health, "refuses_our_credential", refuses)
+
+    async with asyncio.timeout(5):
+        first = (await _get(app, ADMIN_PATH)).json()
+    assert (first["alarm"], first["servers_to_update"]) == ("", [])
+    answered.set()
+    await asyncio.sleep(0.05)
+
+    body = (await _get(app, ADMIN_PATH)).json()
+    assert body["alarm"] == "queued_for_server_update"
+    assert body["queue"]["update_outstanding"] == 2
+    assert body["servers_to_update"] == ["runner-a"]
+    # Turns start elsewhere, so other owners are told nothing.
+    assert (await _get(app, OWNER_PATH)).json() == _STARTING
+
+
+async def test_the_alarm_is_decided_without_the_servers_when_they_cannot_be_read(app):
+    app.state.host_pool.queue_health.return_value = {"queued": 1, "unavailable": 1, "running": 0}
+    app.state.host_pool.hosts_waited_for.side_effect = RuntimeError("database down")
+
+    body = (await _get(app, ADMIN_PATH)).json()
+
+    assert (body["alarm"], body["servers_to_update"]) == ("queued_without_host", [])

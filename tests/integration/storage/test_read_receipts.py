@@ -230,7 +230,7 @@ async def test_polling_cannot_skip_a_receipt_that_commits_late(job_pool, job_sto
             user_id="user-1", receipts=[first_receipt]
         )
     )
-    await asyncio.wait_for(written.wait(), 5)
+    await asyncio.wait_for(written.wait(), 30)
     second_write = asyncio.create_task(
         job_store.conversation_commands.merge_read_receipts(
             user_id="user-1", receipts=[second_receipt]

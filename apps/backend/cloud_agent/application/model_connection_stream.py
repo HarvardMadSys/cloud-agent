@@ -28,12 +28,17 @@ class CheckStop(Exception):
         *,
         http_status: int | None = None,
         retry_after: float | None = None,
+        wants_reasoning: bool = False,
     ) -> None:
-        """Carry the category, the upstream's status and any ``Retry-After`` it sent."""
+        """Carry the category, the upstream's status and any ``Retry-After`` it sent.
+
+        ``wants_reasoning`` is for a refusal that asks for the model's earlier reasoning.
+        """
         super().__init__(category)
         self.category = category
         self.http_status = http_status
         self.retry_after = retry_after
+        self.wants_reasoning = wants_reasoning
 
 
 @dataclass
@@ -51,6 +56,8 @@ class StreamedTurn:
 
     events: int = 0
     text: str = ""
+    #: What a Chat Completions answer called ``reasoning_content``.
+    reasoning: str = ""
     #: By stream index (Chat) or in output order (Responses, Messages).
     calls: dict[int, StreamedCall] = field(default_factory=dict)
     #: Responses output items as sent, reasoning included, for the continuation.

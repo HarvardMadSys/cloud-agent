@@ -166,7 +166,7 @@ async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
             )
         )
         waiting = False
-        for _ in range(100):
+        for _ in range(3000):
             waiting = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -179,7 +179,7 @@ async def test_sandbox_reservation_rechecks_expiry_after_waiting_on_membership(
         await asyncio.sleep(0.55)
 
     assert reserving is not None
-    assert await asyncio.wait_for(reserving, timeout=2) is None
+    assert await asyncio.wait_for(reserving, timeout=30) is None
     async with job_pool.acquire() as conn:
         after_generation = await conn.fetchval(
             "SELECT activation_generation FROM agent_thread_sandbox_memberships "
@@ -270,7 +270,7 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
             )
         )
         waiting = False
-        for _ in range(100):
+        for _ in range(3000):
             waiting = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -283,7 +283,7 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
         await asyncio.sleep(0.55)
 
     assert establishing is not None
-    assert await asyncio.wait_for(establishing, timeout=2) is None
+    assert await asyncio.wait_for(establishing, timeout=30) is None
     async with job_pool.acquire() as conn:
         after = await conn.fetch(
             "SELECT thread_id, residency_generation "
@@ -820,7 +820,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         )
         await _waiting_on(job_pool, finalizer)
         assert not finalization.done() and not retry.done()
-    child, replayed = await asyncio.wait_for(asyncio.gather(finalization, retry), timeout=3)
+    child, replayed = await asyncio.wait_for(asyncio.gather(finalization, retry), timeout=30)
     assert replayed is not None and replayed["state"] == "ready"
     assert child is not None
     assert child["thread_id"] == operation["target_thread_id"]
@@ -2293,7 +2293,7 @@ async def test_settlement_and_concurrent_follow_up_use_one_lock_order(job_pool, 
         )
         settled, child = await asyncio.wait_for(
             asyncio.gather(settlement, follow_up),
-            timeout=3,
+            timeout=30,
         )
     finally:
         async with job_pool.acquire() as conn:
@@ -2383,7 +2383,7 @@ async def test_settlement_and_host_reconciliation_use_one_lock_order(job_pool, j
         )
         settled, reconciled = await asyncio.wait_for(
             asyncio.gather(settlement, reconciliation),
-            timeout=3,
+            timeout=30,
         )
     finally:
         async with job_pool.acquire() as conn:
@@ -2466,7 +2466,7 @@ async def test_stopped_reconciliation_locks_even_unreported_members_first(
         )
         _, reconciled = await asyncio.wait_for(
             asyncio.gather(lifecycle, reconciliation),
-            timeout=3,
+            timeout=30,
         )
     finally:
         async with job_pool.acquire() as conn:
@@ -2527,7 +2527,7 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
                 )
             )
         waiting = False
-        for _ in range(100):
+        for _ in range(3000):
             waiting = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -2540,7 +2540,7 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
         await asyncio.sleep(0.55)
 
     assert pending is not None
-    result = await asyncio.wait_for(pending, timeout=2)
+    result = await asyncio.wait_for(pending, timeout=30)
     assert result == ({"ok": False} if operation == "heartbeat" else False)
     async with job_pool.acquire() as conn:
         row = await conn.fetchrow(

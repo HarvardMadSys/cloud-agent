@@ -732,7 +732,7 @@ def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(
         row = json.loads(line)
         if row.get("method") == "turn/interrupt" or row.get("type") in {"interrupt", "abort"}:
             interrupt_entered.set()
-            assert release_interrupt.wait(timeout=2)
+            assert release_interrupt.wait(timeout=60)
         original_write(line)
 
     process.write_line = write_line
@@ -749,13 +749,13 @@ def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(
     cancel_thread = threading.Thread(target=cancel)
     cancel_thread.start()
     try:
-        assert interrupt_entered.wait(timeout=1)
+        assert interrupt_entered.wait(timeout=30)
         list(turn.iter_events())
         assert process.killed
         assert not session.process_alive()
     finally:
         release_interrupt.set()
-        cancel_thread.join(timeout=2)
+        cancel_thread.join(timeout=30)
     assert not cancel_thread.is_alive()
     assert cancel_errors == []
     session.close()

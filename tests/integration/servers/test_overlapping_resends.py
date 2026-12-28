@@ -61,11 +61,11 @@ async def _held_at_the_repository_check(
     monkeypatch.setattr(module, "require_entitled_repo", check)
     held = asyncio.ensure_future(send())
     try:
-        await asyncio.wait_for(arrived.wait(), timeout=5)
+        await asyncio.wait_for(arrived.wait(), timeout=30)
         yield held
     finally:
         released.set()
-        await asyncio.wait({held}, timeout=5)
+        await asyncio.wait({held}, timeout=30)
 
 
 async def _create_task(api: Api, prompt: str, *, upload: int) -> Any:

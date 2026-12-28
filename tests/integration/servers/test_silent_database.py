@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import asyncpg
 import pytest
 from tests.support.db import db_config
-from tests.support.migrations import apply_migrations
 
 from cloud_agent import settings
 from cloud_agent.bootstrap import lost_connections
@@ -59,9 +58,9 @@ class _Address:
 
 
 @pytest.fixture
-async def address() -> AsyncIterator[tuple[_Address, str]]:
+async def address(db: asyncpg.Pool) -> AsyncIterator[tuple[_Address, str]]:
+    """In front of the emptied database: a settings row left in it would decide later starts."""
     config = db_config()
-    apply_migrations(config)
     made = _Address(config["host"], int(config["port"]))
     server = await asyncio.start_server(made.connect, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
@@ -76,6 +75,7 @@ async def address() -> AsyncIterator[tuple[_Address, str]]:
 async def test_a_saved_setting_arrives_although_the_database_went_silent(
     address: tuple[_Address, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "y" * 44)
     monkeypatch.setattr(settings, "SETTINGS_READ_DEADLINE_S", 0.2)
     monkeypatch.setattr(lost_connections, "CANCEL_CONFIRMATION_S", 0.2)
     sleep = asyncio.sleep
