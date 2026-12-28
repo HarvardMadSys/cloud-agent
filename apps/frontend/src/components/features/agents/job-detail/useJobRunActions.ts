@@ -150,6 +150,7 @@ export function useJobRunActions({
 
   const forkDialog = forkRequest && {
     kind: (forkRequest.draft === undefined ? 'fork' : 'rewind') as ForkKind,
+    anchorJobId: forkRequest.anchorJobId,
     confirm: () => {
       setForkRequest(null);
       void createFork(forkRequest);

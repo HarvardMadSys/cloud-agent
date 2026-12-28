@@ -446,6 +446,8 @@ export function createFixture() {
         turn_no: source.turn_no,
         forked_from_job_id: source.id,
         fork_anchor_job_id: source.id,
+        files_saved: source.files_saved,
+        created_at: new Date().toISOString(),
       };
       state.jobs.set(value.id, value);
       state.forks.push(value.id);

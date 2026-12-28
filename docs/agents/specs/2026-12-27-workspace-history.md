@@ -1,7 +1,7 @@
 # Workspace history: undoing file changes
 
 - **Date**: 2026-12-27.
-- **Status**: Implemented, and off until an admin sets how many points a sandbox keeps. The program is `cloud_agent_host/workspace_history`, the host's part `supervisor/workspace_history.py`. Restoring from *Edit & rewind* follows.
+- **Status**: Implemented, and off until an admin sets how many points a sandbox keeps. The program is `cloud_agent_host/workspace_history`, the host's part `supervisor/workspace_history.py`.
 - **Not covered here**: a fork with files of its own. It needs a second sandbox, so it is a design of its own.
 
 ## Decision
@@ -119,7 +119,11 @@ Each turn keeps the name of its point, or the reason it has none, from its first
 - **The agents** that share the files are told in their next prompt when it happened and what changed, or that it stopped half way, or that nobody knows. The note goes the way of the sandbox incidents, which are told to each conversation once. The one that says that nobody knows is written with the request and counts while the restore is unfinished, so a control plane that stops in between loses nothing. A note escapes file names, which an agent chose.
 - **The queue needs nothing of its own.** A restore waits for every run to end, and a message that still waits then is one whose queue is paused already.
 
-**Later**: *Edit & rewind* gets a choice to restore the files too, off at first.
+## Edit & rewind
+
+The dialog has a choice to restore the files too, off at first. They go to the point of the run that follows the last one the new conversation keeps, so a failed run in between is undone as well.
+
+The page restores first and forks after, with the two requests that exist. If the restore is refused, nothing was done. If the fork then fails, the conversation shows the restore with *Put back*. In the other order the new agent would be told of a restore to the very files it remembers.
 
 ## Limits
 

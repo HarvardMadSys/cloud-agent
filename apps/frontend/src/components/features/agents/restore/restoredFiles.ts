@@ -1,4 +1,4 @@
-import type { FileRestoreApi } from '@/lib/api/agents/fileRestores';
+import type { FileChangesApi, FileRestoreApi } from '@/lib/api/agents/fileRestores';
 
 /** To before a run, the undoing of that, or the undoing of the undoing. */
 export type RestoreKind = 'restore' | 'undo' | 'again';
@@ -15,63 +15,58 @@ export interface RestoreRequest {
   sent?: boolean;
 }
 
-/** Whether it did something to the files, as far as is known: its answer may never have come. */
-function mayHaveChanged(restore: FileRestoreApi): boolean {
-  const { returns, changes, goes } = restore.changes;
-  return !restore.complete || [returns, changes, goes].some((files) => files.count > 0);
+/** Whether they are any but those left alone. */
+export function changesFiles({ returns, changes, goes }: FileChangesApi): boolean {
+  return [returns, changes, goes].some((files) => files.count > 0);
 }
 
-/** What each restore was. One that reverses an undoing has put the restored files back again. */
-export function restoreKinds(restores: readonly FileRestoreApi[]): Map<string, RestoreKind> {
-  const kinds = new Map<string, RestoreKind>();
-  for (const { id, reverses } of [...restores].reverse()) {
-    kinds.set(id, !reverses ? 'restore' : kinds.get(reverses) === 'undo' ? 'again' : 'undo');
-  }
-  return kinds;
+/** Whether it did something to the files, as far as is known: its answer may never have come. */
+export function mayHaveChanged(restore: FileRestoreApi): boolean {
+  return !restore.complete || changesFiles(restore.changes);
+}
+
+export interface Run {
+  id: string;
+  created_at?: string | null;
+  turn_no?: number;
+  forked_from_job_id?: string | null;
 }
 
 /**
- * The restore whose undoing is offered: the last one, unless it did nothing. An earlier one would
- * be undone together with those after it, which its line does not say.
+ * The restore that a fork starts from: the last one before it was made, if that put the files back
+ * to where the runs it copied end, as Edit & rewind does.
  */
-export function undoableRestore(restores: readonly FileRestoreApi[]): string | null {
-  const last = restores.find(mayHaveChanged);
-  return last?.reversible ? last.id : null;
-}
-
-interface Run {
-  id: string;
-  created_at?: string | null;
+function forkedAfter(
+  runs: readonly Run[],
+  restores: readonly FileRestoreApi[],
+): { run: Run; restore: FileRestoreApi } | null {
+  const run = runs.findLast((row) => row.forked_from_job_id);
+  const made = Date.parse(run?.created_at ?? '');
+  const restore = restores.find((row) => Date.parse(row.requested_at) < made);
+  if (!run || !restore || restore.reverses || restore.turn_no !== (run.turn_no ?? 0) + 1) {
+    return null;
+  }
+  return { run, restore };
 }
 
 /**
  * The restores by the run they came after, oldest first. One from before the first run on the page
- * has no place on it, such as a restore from before this task was forked.
+ * has no place on it, unless this task was forked right after it.
  */
 export function restoresByRun(
   runs: readonly Run[],
   restores: readonly FileRestoreApi[],
 ): Map<string, FileRestoreApi[]> {
   const byRun = new Map<string, FileRestoreApi[]>();
+  const first = forkedAfter(runs, restores);
   for (const restore of [...restores].reverse()) {
     if (restore.finished_at && !mayHaveChanged(restore)) continue;
     const at = Date.parse(restore.requested_at);
-    const run = runs.findLast((row) => row.created_at && Date.parse(row.created_at) <= at);
+    const run =
+      restore === first?.restore
+        ? first.run
+        : runs.findLast((row) => row.created_at && Date.parse(row.created_at) <= at);
     if (run) byRun.set(run.id, [...(byRun.get(run.id) ?? []), restore]);
   }
   return byRun;
-}
-
-/**
- * The restore that may be sent again because its answer never came. After a later run or restore
- * the service refuses it, since doing it then would undo that one.
- */
-export function repeatableRestore(
-  runs: readonly Run[],
-  restores: readonly FileRestoreApi[],
-): string | null {
-  const [last] = restores;
-  if (!last || last.finished_at) return null;
-  const at = Date.parse(last.requested_at);
-  return runs.some((run) => run.created_at && Date.parse(run.created_at) > at) ? null : last.id;
 }
