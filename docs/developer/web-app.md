@@ -1619,8 +1619,10 @@ task keeps, so the changes of a failed run in between are undone too. Checked,
 the dialog compares the files as above. The restore comes first, and the task
 is forked only when every file is back; a restore that fails leaves the dialog
 open. Where the files before that run were not saved, the checkbox is disabled
-and says why. The new task shows the restore under the last run it copied, so
-**Put back** is there too.
+and says why; for a run that has neither files nor a reason, such as one from
+before the service saved any, there is no checkbox. The new task shows the
+restore under the last run it copied, so **Put back** is there too. Leaving the
+page while the files are restored forks nothing.
 
 After a restore, the page reads its count of changes, Changes and Files again.
 

@@ -32,9 +32,12 @@ export interface Run {
   forked_from_job_id?: string | null;
 }
 
+/** Edit & rewind forks right after its restore. Later, another task's run may have come between. */
+const FORKED_WITHIN_MS = 60_000;
+
 /**
- * The restore that a fork starts from: the last one before it was made, if that put the files back
- * to where the runs it copied end, as Edit & rewind does.
+ * The restore that a fork starts from: the last one before it was made, if that had just put the
+ * files back to where the runs it copied end, as Edit & rewind does.
  */
 function forkedAfter(
   runs: readonly Run[],
@@ -43,10 +46,10 @@ function forkedAfter(
   const run = runs.findLast((row) => row.forked_from_job_id);
   const made = Date.parse(run?.created_at ?? '');
   const restore = restores.find((row) => Date.parse(row.requested_at) < made);
-  if (!run || !restore || restore.reverses || restore.turn_no !== (run.turn_no ?? 0) + 1) {
-    return null;
-  }
-  return { run, restore };
+  if (!run || !restore?.finished_at || restore.reverses) return null;
+  const follows = restore.turn_no === (run.turn_no ?? 0) + 1;
+  const just = made - Date.parse(restore.finished_at) <= FORKED_WITHIN_MS;
+  return follows && just ? { run, restore } : null;
 }
 
 /**

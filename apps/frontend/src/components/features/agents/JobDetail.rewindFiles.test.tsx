@@ -5,7 +5,7 @@ import { displayJob } from '@/test/displayJob';
 import { fileChanges, fileRestore } from '@/test/fileRestores';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { forkAgentJob, type AgentJobApi } from '@/lib/api/agents';
@@ -182,12 +182,47 @@ it('rewinds without the files once the choice is taken back', async () => {
   expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument();
   expect(dialog()).not.toHaveTextContent('will be deleted');
 
-  // Chosen again, it does nothing by itself, whatever became of the first request.
+  // Chosen again, it shows no old error, and does nothing by itself,
+  // whatever became of the first request.
   vi.mocked(previewFileRestore).mockResolvedValue(fileChanges());
   fireEvent.click(await choice());
   expect(await within(dialog()).findByText('The files are already as they were.')).toBeVisible();
+  expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument();
   expect(forkAgentJob).not.toHaveBeenCalled();
   fireEvent.click(button('Fork and edit'));
   await waitFor(() => expect(forkAgentJob).toHaveBeenCalledOnce());
   expect(restoreFiles).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['was done, and the files changed since', '2026-12-27T14:00:01Z', false],
+  ['was not finished', null, true],
+])('asks anew only if the request without an answer %s', async (_what, finished_at, same) => {
+  vi.mocked(restoreFiles).mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Lost'));
+  open();
+  fireEvent.click(await choice());
+  await listed();
+  fireEvent.click(button('Restore and edit'));
+  await within(dialog()).findByRole('alert');
+  await listed();
+  const [[, sent]] = vi.mocked(restoreFiles).mock.calls as [[string, string]];
+  vi.mocked(listFileRestores).mockResolvedValue([
+    fileRestore({ id: sent, job_id: 'run-2', turn_no: 2, finished_at }),
+  ]);
+  vi.mocked(restoreFiles).mockResolvedValueOnce(fileRestore());
+  fireEvent.click(button('Restore and edit'));
+  await waitFor(() => expect(forkAgentJob).toHaveBeenCalledOnce());
+  expect(vi.mocked(restoreFiles).mock.calls[1]![1] === sent).toBe(same);
+});
+
+it('forks nothing for an owner who left while the files were restored', async () => {
+  const restored = deferred<ReturnType<typeof fileRestore>>();
+  vi.mocked(restoreFiles).mockReturnValueOnce(restored.promise);
+  open();
+  fireEvent.click(await choice());
+  await listed();
+  fireEvent.click(button('Restore and edit'));
+  cleanup();
+  await act(async () => restored.resolve(fileRestore()));
+  expect(forkAgentJob).not.toHaveBeenCalled();
 });

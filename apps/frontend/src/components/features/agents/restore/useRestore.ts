@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import {
+  listFileRestores,
   previewFileRestore,
   restoreFiles,
   type FileChangesApi,
@@ -9,6 +10,7 @@ import {
 import '@/lib/i18n/dictionaries/restoreDialog';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { APIError } from '@/lib/utils/errors';
 import { changesFiles, type RestoreRequest } from './restoredFiles';
 
@@ -40,6 +42,7 @@ export function useRestore({
   idle: boolean;
   /** Whether a restore of only some files is a failure. */
   whole?: boolean;
+  /** The files are restored, and the owner still looks at this. */
   onDone: () => void;
   /** A restore ended, or its answer did not come. */
   onSettled: () => void;
@@ -53,16 +56,23 @@ export function useRestore({
   const [unread, setUnread] = useState<Message | null>(null);
   const [reads, setReads] = useState(0);
   const describe = useCallback((cause: unknown) => say(t, failure(cause, 'restore.failed')), [t]);
-  const { busy, error, run } = useAction(describe);
+  const { busy, error, run, clear } = useAction(describe);
+
+  const mounted = useMountedRef();
 
   function renew() {
     id.current = crypto.randomUUID();
     unanswered.current = false;
   }
 
-  async function confirm() {
+  async function confirm(changes: FileChangesApi | null) {
     const done = await run(async () => {
       try {
+        // Done after all, it is not done again, and the files have changed since.
+        if (unanswered.current && changes && changesFiles(changes)) {
+          const known = await listFileRestores(jobId);
+          if (known.some((row) => row.id === id.current && row.finished_at)) renew();
+        }
         const restored = await restoreFiles(jobId, id.current, reverses);
         if (whole && !restored.complete) {
           renew();
@@ -83,7 +93,8 @@ export function useRestore({
         onSettled();
       }
     });
-    if (done) onDone();
+    // Whoever left the page meanwhile takes no next step.
+    if (done && mounted.current) onDone();
   }
 
   const compared = (found: FileChangesApi) => {
@@ -91,7 +102,7 @@ export function useRestore({
     if (!unanswered.current || changesFiles(found)) return;
     // It was done, or there is nothing left to do. Sending it again only makes that known.
     unanswered.current = false;
-    void confirm();
+    void confirm(found);
   };
   const latest = useRef(compared);
   useEffect(() => {
@@ -123,7 +134,10 @@ export function useRestore({
     compareAgain: () => setReads((count) => count + 1),
     busy: Boolean(busy),
     error,
-    confirm: () => void confirm(),
-    renew,
+    confirm: () => void confirm(changes),
+    renew: () => {
+      renew();
+      clear();
+    },
   };
 }

@@ -30,12 +30,21 @@ it('shows a fork the restore it was made right after', () => {
     forked_from_job_id: `run-${turn}`,
   });
   const before = (turn_no: number, id: string, reverses: string | null = null) =>
-    fileRestore({ id, turn_no, reverses, requested_at: '2026-12-27T10:59:00Z' });
+    fileRestore({
+      id,
+      turn_no,
+      reverses,
+      requested_at: '2026-12-27T10:59:30Z',
+      finished_at: '2026-12-27T10:59:31Z',
+    });
   const shown = (restores: FileRestoreApi[]) =>
     restoresByRun([copy(1), copy(2)], restores)
       .get('copy-2')
       ?.map((restore) => restore.id);
   expect(shown([at('11:30'), before(3, 'rewind')])).toEqual(['rewind', '11:30']);
+  // Too long before, so that runs may have come between.
+  const early = { requested_at: '2026-12-27T10:30:00Z', finished_at: '2026-12-27T10:30:01Z' };
+  expect(shown([{ ...before(3, 'early'), ...early }])).toBeUndefined();
   // To another point, undone since, or not the last one.
   expect(shown([before(2, 'other')])).toBeUndefined();
   expect(shown([before(3, 'undone', 'rewind'), before(3, 'rewind')])).toBeUndefined();
