@@ -790,6 +790,7 @@ _REMOTE_REASONS = frozenset(
         "host_deployment_failed",
         "host_readiness_failed",
         "deployment_identity_conflict",
+        "deployment_identity_unreadable",
         "deployment_superseded",
         "unsafe_deployment_path",
         "invalid_deployment_archive",

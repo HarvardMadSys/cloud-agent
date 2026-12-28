@@ -1458,6 +1458,38 @@ def test_a_release_takes_the_node_with_any_release_of_the_same_host(
     assert inventory["blocked_reasons"] == conflicts
 
 
+@pytest.mark.parametrize("text", ["", '{"host": "h', "\xff"], ids=["empty", "half", "binary"])
+def test_a_release_names_an_identity_file_it_cannot_read(tmp_path, monkeypatch, capsys, text):
+    """Such a file proves no owner: nothing on the node is stopped, and its release is refused."""
+    root = tmp_path / "deployed"
+    root.mkdir()
+    (root / ".compute-identity.json").write_bytes(text.encode("latin-1"))
+    docker = Docker(service("runner-1", _PROJECT, "runner"), probe("probe", _PROJECT))
+
+    assert _quiesce(tmp_path, monkeypatch, capsys, docker, root=root) == {
+        "quiesced": False,
+        "reason": "deployment_identity_unreadable",
+    }
+    assert docker.changes == []
+    exec(_INVENTORY, {})
+    inventory = json.loads(capsys.readouterr().out)
+    assert inventory["complete"] is False
+    assert inventory["blocked_reasons"] == ["deployment_identity_unreadable"]
+
+
+async def test_a_release_is_not_repeated_for_an_identity_file_it_cannot_read(tmp_path):
+    _, profile, _, _ = setup(tmp_path)
+    transport = AsyncMock()
+    transport.run.return_value = json.dumps(
+        {"quiesced": False, "reason": "deployment_identity_unreadable"}
+    )
+    bootstrap = SshHostBootstrap(transport=transport, resolver=AsyncMock())
+    with pytest.raises(ProviderError) as refused:
+        await bootstrap.quiesce(NODE, profile, INTENT)
+    assert refused.value.code == "deployment_identity_unreadable"
+    assert not refused.value.retryable
+
+
 def test_inventory_reads_every_container_from_one_listing(tmp_path, monkeypatch, capsys):
     """A container that goes between two Docker calls cannot fail the read."""
     docker = Docker(

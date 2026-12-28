@@ -97,6 +97,10 @@ BOOTSTRAP_REASONS = {
     "deployment_identity_conflict": (
         "The node already holds a different deployment. Inspect the node; a retry will not replace it."
     ),
+    "deployment_identity_unreadable": (
+        "The file that says whose deployment the node holds cannot be read. Inspect "
+        ".compute-identity.json in the deployment directory; a retry will not repair it."
+    ),
     "deployment_superseded": "A newer deployment of this Host started before this one could.",
     "unsafe_deployment_path": (
         "The deployment directory on the node is a link or unsafe path. Repair it before retrying."
