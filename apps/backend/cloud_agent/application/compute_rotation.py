@@ -1313,7 +1313,7 @@ class ComputeRotation:
         stopped = result.get("source_stopping") or result.get("source_stopped")
         undone = {
             # It was started again and serves, so it holds everything itself.
-            **({"last_copy": None} if stopped else {}),
+            **({"last_copy": None, "last_copy_asked": None} if stopped else {}),
             "hold_set": False,
             "source_stopping": False,
             "source_stopped": False,

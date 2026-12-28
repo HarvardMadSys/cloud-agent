@@ -31,10 +31,10 @@ export default function OperationActions({
   /** Read the operation again: it may no longer be what this page shows. */
   onRefused: () => void;
 }) {
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction<'ask'>();
   const { confirm, confirmation } = useConfirm({ cancelLabel: 'Keep the copy', lang: 'en' });
 
-  const act = (send: () => Promise<{ operation: ComputeOperation }>) =>
+  const act = (send: () => Promise<{ operation: ComputeOperation }>, key?: 'ask') =>
     run(async () => {
       try {
         onOperation((await send()).operation);
@@ -42,11 +42,13 @@ export default function OperationActions({
         onRefused();
         throw cause;
       }
-    });
+    }, key);
 
   async function cancel() {
     const { id, cancel_acknowledgement: reason } = operation;
-    if (!reason) return act(() => actOnComputeOperation(id, 'cancel'));
+    // The server first asks the old one for its files, for up to a minute.
+    const key = operation.kind === 'rotate' ? 'ask' : undefined;
+    if (!reason) return act(() => actOnComputeOperation(id, 'cancel'), key);
     const agreed = await confirm({
       title: 'Cancel the move and delete the copy?',
       danger: true,
@@ -73,7 +75,7 @@ export default function OperationActions({
           <button
             type="button"
             className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy}
+            aria-disabled={busy !== false}
             onClick={() => void act(() => actOnComputeOperation(operation.id, 'retry'))}
           >
             Retry operation
@@ -83,12 +85,12 @@ export default function OperationActions({
           <button
             type="button"
             className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy}
+            aria-disabled={busy !== false}
             onClick={() => {
               if (!busy) void cancel();
             }}
           >
-            Cancel operation
+            {busy === 'ask' ? 'Checking the old server…' : 'Cancel operation'}
           </button>
         )}
       </div>

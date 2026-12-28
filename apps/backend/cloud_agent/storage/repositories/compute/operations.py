@@ -393,7 +393,8 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             updated = await conn.execute(
                 """UPDATE agent_compute_operations
                 SET result=result || jsonb_build_object(
-                        'last_copy',jsonb_build_object('candidate',$2::text,'reason',$3::text)),
+                        'last_copy',jsonb_build_object('candidate',$2::text,'reason',$3::text),
+                        'last_copy_asked',TRUE),
                     updated_at=NOW()
                 WHERE id=$1 AND kind='rotate' AND state IN ('pending','waiting','blocked')""",
                 operation_id,
@@ -408,7 +409,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         operation_id: str,
         *,
         acknowledged_reason: str | None = None,
-        source_shows_files: bool = False,
+        source_shows_files: bool | None = None,
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             row, allocation = await self._lock_for_cancellation(conn, operation_id)
@@ -602,6 +603,15 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
 
     @staticmethod
+    async def _require_no_copy(conn: Any, row: Any) -> None:
+        """Refuse to delete a copy whose originals the old server did not show.
+
+        Read here, and not from the reason the caller has recorded: a worker may have run since.
+        """
+        if await conn.fetchval(_COPIED_REPLACEMENT_SQL, row["id"]):
+            raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
+
+    @staticmethod
     async def _require_asked_source(conn: Any, row: Any) -> None:
         """Refuse to delete a removed Host's copy before the old server was asked for its files."""
         if (
@@ -646,13 +656,15 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         row: Any,
         source: Any,
         acknowledged: str | None,
-        source_shows_files: bool,
+        source_shows_files: bool | None,
     ) -> dict[str, Any]:
         outlived = rotation_outlived_source(dict(row), dict(source))
         if not outlived:
             self._require_cancellable_rotation(row, source, acknowledged)
-            if not source_shows_files:
+            if source_shows_files is None:
                 await self._require_asked_source(conn, row)
+            elif not source_shows_files and acknowledged is None:
+                await self._require_no_copy(conn, row)
         # Read from the servers themselves: a replacement exists before the move records it.
         candidates = [
             candidate["id"]

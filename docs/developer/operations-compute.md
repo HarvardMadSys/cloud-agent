@@ -1250,7 +1250,8 @@ another code while the source Host is silent carries it too. Without a reason,
 If that server does not list all its sandboxes, nothing is cancelled and the operation
 carries `source_silent_copy_kept` from then on. The reason goes
 away when the replacement is given up, or when the move runs again and the
-source Host answers.
+source Host answers. One that **Cancel** found itself goes away only when the source
+server lists all its sandboxes again.
 
 A replacement that its provider ends after the takeover, before the old copy is
 deleted, leaves the old server with the last copy of the Host's files. That

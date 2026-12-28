@@ -314,7 +314,8 @@ class EndedSource:
     async def forget_last_copy(self, operation: dict[str, Any], slot: dict[str, Any]) -> None:
         """Forget the last copy once the old server's Host answers: it holds everything itself.
 
-        After a failure of the replacement, only a heartbeat that arrived since is an answer.
+        After a failure of the replacement, only a heartbeat that arrived since is an answer. When a
+        cancel asked that server for the files and did not see them, it has to show them.
         """
         result = operation["result"]
         if not result.get("last_copy") or not await self._host_answers(slot):
@@ -324,7 +325,16 @@ class EndedSource:
             await self._heartbeat(slot), failing
         ):
             return
-        await self.steps.checkpoint(operation, operation["step"], {"last_copy": None})
+        if result.get("last_copy_asked") and not await source_holds_files(
+            self.rotation.repository,
+            self.rotation.bootstrap,
+            operation,
+            await self.steps.allocation(operation["allocation_id"]),
+        ):
+            return
+        await self.steps.checkpoint(
+            operation, operation["step"], {"last_copy": None, "last_copy_asked": None}
+        )
 
     async def keep_old_copy(
         self, operation: dict[str, Any], slot: dict[str, Any], candidate: dict[str, Any]

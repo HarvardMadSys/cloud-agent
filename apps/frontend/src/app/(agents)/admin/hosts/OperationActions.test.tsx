@@ -118,6 +118,23 @@ describe('the actions of an operation', () => {
     );
   });
 
+  it('says that the old server is asked while a move is being cancelled', async () => {
+    let answer = (_: { operation: ComputeOperation }) => {};
+    vi.mocked(api.actOnComputeOperation).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(actions(move({ state: 'waiting' })));
+
+    press('Cancel operation');
+
+    const asking = screen.getByRole('button', { name: 'Checking the old server…' });
+    expect(asking).toHaveAttribute('aria-disabled', 'true');
+    answer({ operation: move({ state: 'cancelled' }) });
+    expect(await screen.findByRole('button', { name: 'Cancel operation' })).toBeInTheDocument();
+  });
+
   it('retries without a question', async () => {
     const retried = move({ state: 'pending' });
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.integration.storage.test_compute_rotation_host_removed import SILENT, Removal
@@ -40,6 +41,16 @@ class Cancel(Removal):
             return conflict.code
         await run_all(self.r, self.db)
         return None
+
+    async def look(self) -> None:
+        """The worker takes the move up once, with a heartbeat of the old Host just before."""
+        await self.last_heartbeat(timedelta(seconds=1))
+        await self.sql(
+            "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE kind='rotate'"
+        )
+        await self.settle_once()
+        rotation = await rotation_of(self.r, self.r.allocation_id)
+        assert rotation["state"] == "waiting", rotation
 
     async def shown_reason(self) -> str | None:
         rotation = await rotation_of(self.r, self.r.allocation_id)
@@ -114,6 +125,43 @@ async def test_a_cancel_that_meets_the_worker_deletes_nothing(move):
     move.r.nodes.inventory = slow
     assert await move.cancel() is ConflictCode.OPERATION_IN_FLIGHT
     assert move.released() == 0
+
+
+async def test_a_worker_that_clears_the_reason_in_between_does_not_let_the_cancel_through(move):
+    await move.in_state("waiting")
+    await move.machine_ends("silent")
+    record = move.r.repo.record_last_copy
+
+    async def then_a_worker_runs(*args, **kwargs):
+        recorded = await record(*args, **kwargs)
+        await move.sql(
+            "UPDATE agent_compute_operations SET result=result-'last_copy' WHERE kind='rotate'"
+        )
+        return recorded
+
+    move.r.repo.record_last_copy = then_a_worker_runs
+    assert await move.cancel() is ConflictCode.ROTATION_COPY_UNACKNOWLEDGED
+    assert move.released() == 0
+
+
+@pytest.mark.parametrize("machine", ["silent", "another-container"])
+async def test_the_question_stays_while_the_host_answers_but_its_files_are_not_seen(move, machine):
+    """The Host's heartbeat is fresh all the time, and a turn there keeps the move waiting."""
+    move.r.repo.running_attempts = AsyncMock(return_value=1)
+    move.unreachable = machine == "silent"
+    if machine == "another-container":
+        move.r.nodes.container_ids = ("container-left",)
+    assert await move.cancel() is ConflictCode.ROTATION_COPY_UNACKNOWLEDGED
+
+    await move.look()
+    assert await move.shown_reason() == SILENT
+
+    # It shows them again, so nothing has to be confirmed any more.
+    move.unreachable = False
+    move.r.nodes.container_ids = ("container-sandbox",)
+    await move.look()
+    assert await move.shown_reason() is None
+    assert await move.cancel() is None
 
 
 async def test_a_move_whose_copy_is_already_given_up_is_cancelled_without_a_question(move):

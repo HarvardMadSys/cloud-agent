@@ -822,7 +822,10 @@ class ComputeResourceRepository(Protocol):
         ...
 
     async def record_last_copy(self, operation_id: str, *, candidate_id: str, reason: str) -> bool:
-        """Save what a cancel of this move has to acknowledge; False while a worker runs it."""
+        """Save what a cancel of this move has to acknowledge; False while a worker runs it.
+
+        It stays until the old server shows its files: a heartbeat of its Host is not enough.
+        """
         ...
 
     async def cancel_operation(
@@ -830,7 +833,7 @@ class ComputeResourceRepository(Protocol):
         operation_id: str,
         *,
         acknowledged_reason: str | None = None,
-        source_shows_files: bool = False,
+        source_shows_files: bool | None = None,
     ) -> dict[str, Any]:
         """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
@@ -840,9 +843,9 @@ class ComputeResourceRepository(Protocol):
         queued for release. Once the old server has ended, a rotation can be
         cancelled only after it stopped to say what its replacement holds. When
         it stopped because that may be the last copy of the Host's files,
-        ``acknowledged_reason`` must be the code of that reason. A removed Host's
-        copy also needs one, unless ``source_shows_files``: the caller has just
-        read them on the old server. Once the old
+        ``acknowledged_reason`` must be the code of that reason.
+        ``source_shows_files`` is what the old server has just answered. When it is
+        False, any copy needs a reason; when nobody asked, a removed Host's does. Once the old
         server is released as well, its replacement stays as a server of its
         own. A cancelled acquisition also queues a discard, to free what the
         provider set aside for it.
