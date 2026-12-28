@@ -42,8 +42,6 @@ export const extensionHostWorkerUrl = new WorkerUrl(
  */
 const INCLUDED = ['esbenp.prettier-vscode'];
 
-const REGISTRY = `${EXTENSION_REGISTRY}/vscode`;
-
 export function extensionOptions(allowed: string[]): IWorkbenchConstructionOptions {
   return {
     additionalBuiltinExtensions: INCLUDED.filter((id) => isAllowedExtension(id, allowed)).map(
@@ -51,9 +49,9 @@ export function extensionOptions(allowed: string[]): IWorkbenchConstructionOptio
     ),
     productConfiguration: {
       extensionsGallery: {
-        serviceUrl: `${REGISTRY}/gallery`,
-        extensionUrlTemplate: `${REGISTRY}/gallery/{publisher}/{name}/latest`,
-        resourceUrlTemplate: `${REGISTRY}/unpkg/{publisher}/{name}/{version}/{path}`,
+        serviceUrl: `${EXTENSION_REGISTRY}/vscode/gallery`,
+        extensionUrlTemplate: `${EXTENSION_REGISTRY}/vscode/gallery/{publisher}/{name}/latest`,
+        resourceUrlTemplate: `${EXTENSION_REGISTRY}/vscode/unpkg/{publisher}/{name}/{version}/{path}`,
         controlUrl: '',
         nlsBaseUrl: '',
       },
