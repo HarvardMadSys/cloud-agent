@@ -848,6 +848,21 @@ def body_pieces(body: bytes) -> Iterator[memoryview]:
         yield view[start : start + SEND_PIECE_BYTES]
 
 
+class FinalAnswer(http.client.HTTPResponse):
+    """An answer without the interim ones before it, such as 103.
+
+    ``http.client`` reads past a 100 alone and returns any other as if it were the answer.
+    """
+
+    def _read_status(self) -> tuple[str, int, str]:
+        while True:
+            # typeshed leaves this method out.
+            version, status, reason = super()._read_status()  # type: ignore[misc]
+            if not 101 < status < 200:
+                return version, status, reason
+            http.client.parse_headers(self.fp)
+
+
 def early_answer(connection: http.client.HTTPConnection) -> http.client.HTTPResponse | None:
     """What the upstream answered to a request that could not be sent whole, if anything.
 
@@ -1013,11 +1028,15 @@ class _UpstreamPool:
 
     def _open(self) -> http.client.HTTPConnection:
         binding = self._binding
-        if binding.tls:
-            return UPSTREAM_CONNECTION(
+        connection = (
+            UPSTREAM_CONNECTION(
                 binding.host, binding.port, timeout=CONNECT_TIMEOUT_S, context=self._tls
             )
-        return RELAY_CONNECTION(binding.host, binding.port, timeout=CONNECT_TIMEOUT_S)
+            if binding.tls
+            else RELAY_CONNECTION(binding.host, binding.port, timeout=CONNECT_TIMEOUT_S)
+        )
+        connection.response_class = FinalAnswer
+        return connection
 
 
 def _close_all(connections: list[http.client.HTTPConnection]) -> None:

@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 from cloud_agent_host.protocol_translator import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
+    FinalAnswer,
     LaunchError,
     LoopbackServer,
     PrefixMeter,
@@ -405,6 +406,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
                 if binding.tls
                 else RELAY_CONNECTION(binding.host, binding.port, timeout=CONNECT_TIMEOUT_S)
             )
+            self._upstream.response_class = FinalAnswer
         return self._upstream
 
     def _drop_upstream(self) -> None:

@@ -361,6 +361,12 @@ def _draft_refusal(draft: config_import.ImportDraft, location: ExecutionLocation
     """Why a save at ``location`` would refuse ``draft`` as it was pasted, or ``None``."""
     if refusal := sandbox.refusal(location, draft.auth_kind):
         return refusal
+    if draft.launch is not None and (key := launch.key_in_an_argument(draft.launch)):
+        return (
+            f"an argument names {key}, which is stored as a key, and every process of the "
+            f"sandbox can read an argument; take ${{{key}}} out of args and use a server or "
+            f"an option that reads {key} from its environment"
+        )
     try:
         _draft_target(draft, location)
     except Refused as exc:
@@ -407,6 +413,23 @@ def import_secrets(
     return secrets
 
 
+def _with_settings(
+    draft: config_import.ImportDraft,
+    launch_spec: Mapping[str, Any] | None,
+    secrets: Mapping[str, str],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The launch with each short setting its owner typed in as a plain value, and the keys left."""
+    spec = dict(launch_spec or {})
+    typed = {secret.name for secret in draft.secrets if secret.value is None and not secret.is_key}
+    settings = {
+        name: value
+        for name, value in secrets.items()
+        if name in typed and config_import.is_plain_setting(name, value)
+    }
+    spec["env"] = {**(spec.get("env") or {}), **settings}
+    return spec, {name: value for name, value in secrets.items() if name not in settings}
+
+
 def prepare_import_draft(
     draft: config_import.ImportDraft,
     *,
@@ -431,6 +454,7 @@ def prepare_import_draft(
     auth_config_patch = None
     sealed_spec = None
     if secrets and draft.transport is Transport.STDIO:
+        launch_spec, secrets = _with_settings(draft, launch_spec, secrets)
         sealed_spec = sealed_launch_spec(
             launch_spec, secrets, location=parsed_location, label=draft.label
         )

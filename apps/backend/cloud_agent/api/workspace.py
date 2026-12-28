@@ -405,6 +405,9 @@ async def get_agent_job_workspace_file(
     job_id: str,
     request: Request,
     path: str = Query("", max_length=4096),
+    editing: bool = Query(
+        False, description="Open a file up to the size a save accepts, not a preview's."
+    ),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -435,6 +438,10 @@ async def get_agent_job_workspace_file(
                 if len(scope.candidates) > 1:
                     # A non-root path may be a directory or a file until the answer arrives.
                     measure.name_request("files.read")
+            options: dict[str, Any] = {
+                **repositories.closed_folders,
+                **({"editing": True} if editing else {}),
+            }
             frame = measure.begin_call(FILE_READ_STAGE) if measure is not None else None
             try:
                 body = await measured_call(
@@ -444,7 +451,7 @@ async def get_agent_job_workspace_file(
                         _workspace_id(job),
                         safe_path,
                         profiling=profiling,
-                        **repositories.closed_folders,
+                        **options,
                     ),
                     record=False,
                     call_id=frame,

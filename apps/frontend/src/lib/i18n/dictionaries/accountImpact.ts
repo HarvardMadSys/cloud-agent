@@ -70,6 +70,9 @@ export const accountImpactEn = english({
   'adminAccounts.impact.erase.snapshotsNone': 'No environment snapshots',
   'adminAccounts.impact.erase.snapshotsOne': '1 environment snapshot stays in object storage',
   'adminAccounts.impact.erase.snapshots': '{count} environment snapshots stay in object storage',
+  'adminAccounts.impact.erase.clearsNone': 'No servers to ask about copies of moved sandboxes',
+  'adminAccounts.impact.erase.clears':
+    'Asks these servers to delete any copies moved sandboxes left there; they must be online: {hosts}',
   'adminAccounts.leftOnHost.none': 'No files left on removed servers',
   'adminAccounts.leftOnHost.server':
     'The removed server {host} may still hold files, which cannot be deleted from here.',

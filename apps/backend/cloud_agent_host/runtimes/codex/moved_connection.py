@@ -29,6 +29,9 @@ if TYPE_CHECKING:
 #: In the Codex home, so that a Fork, a checkpoint and a move to another host carry it. It holds
 #: ``ResidentLaunch.inference_source``: the connection, at the revision of its key.
 _CONNECTION_FILE = ".cloud-agent-model-connection"
+#: Also there: the history files that could not be cleaned for that connection, each with its size
+#: at the first try. What was added since is the connection's own, and a new try leaves it alone.
+_UNCLEANED_FILE = ".cloud-agent-uncleaned-history"
 #: What the home names after a refusal. No connection has this name.
 _UNREADABLE = "unreadable"
 #: What the cleaning of a long history may take of the CLI's start.
@@ -162,25 +165,26 @@ def cleaned(record, told):
     return {**record, "payload": payload}, any(map(opaque, items))
 
 
-def clean(path):
-    """Whether the latest summary of the file was encrypted."""
+def clean(path, size):
+    """Clean the first size bytes. Whether the latest summary of the file was encrypted there."""
     part = path.with_name(path.name + ".cleaning")
     try:
-        return write_cleaned(path, part)
+        return write_cleaned(path, size, part)
     finally:
         part.unlink(missing_ok=True)
 
 
-def write_cleaned(path, part):
-    told, replaced, changed = Told(), False, False
+def write_cleaned(path, size, part):
+    told, replaced, changed, start = Told(), False, False, 0
     with open(path, "rb") as source, open(part, "wb") as target:
         for line in source:
+            ours, start = start >= size, start + len(line)
             try:
                 record = json.loads(line)
             except (RecursionError, ValueError):
                 record = None
             if isinstance(record, dict):
-                if b"encrypted_" in line:
+                if not ours and b"encrypted_" in line:
                     kept, held_summary = cleaned(record, told)
                     if kept != record:
                         changed = True
@@ -203,25 +207,53 @@ def write_cleaned(path, part):
     return changed and replaced
 
 
-def holds_encrypted(path):
+def holds_encrypted(path, size):
     with open(path, "rb") as source:
-        return any(b"encrypted_" in line for line in source)
+        for line in source:
+            if b"encrypted_" in line:
+                return True
+            size -= len(line)
+            if size <= 0:
+                return False
+    return False
 
 
+def save():
+    part = UNCLEANED.with_name(UNCLEANED.name + ".new")
+    part.write_text(json.dumps(pending))
+    os.replace(part, UNCLEANED)
+
+
+home, UNCLEANED = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+try:
+    pending = json.loads(UNCLEANED.read_text())
+except FileNotFoundError:
+    # The smallest first: one that takes too long must not keep the others.
+    found = [
+        (path.stat().st_size, str(path.relative_to(home)))
+        for folder in ("sessions", "archived_sessions")
+        for path in (home / folder).rglob("*.jsonl")
+        if path.is_file() and not path.is_symlink()
+    ]
+    pending = {name: size for size, name in sorted(found)}
+    save()
 failed = 0
-for folder in ("sessions", "archived_sessions"):
-    for path in sorted((pathlib.Path(sys.argv[1]) / folder).rglob("*.jsonl")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            if holds_encrypted(path) and clean(path):
-                # For the session that resumes this thread, which tells the owner.
-                path.with_name(path.name + ".summary-replaced").touch()
-        except Exception as exc:
-            # The thread to be resumed may be in another file.
-            failed += 1
-            why = getattr(exc, "strerror", None) or exc
-            print(f"{path.name}: {type(exc).__name__}: {why}", file=sys.stderr)
+for name, size in list(pending.items()):
+    path = home / name
+    try:
+        if path.is_file() and holds_encrypted(path, size) and clean(path, size):
+            # For the session that resumes this thread, which tells the owner.
+            path.with_name(path.name + ".summary-replaced").touch()
+    except Exception as exc:
+        # The thread to be resumed may be in another file.
+        failed += 1
+        why = getattr(exc, "strerror", None) or exc
+        print(f"{path.name}: {type(exc).__name__}: {why}", file=sys.stderr)
+    else:
+        del pending[name]
+        save()
+if not pending:
+    UNCLEANED.unlink()
 sys.exit(1 if failed else 0)
 '''
 
@@ -251,15 +283,19 @@ def name_connection(launch: ResidentLaunch) -> str:
 def clean_history_step(source: str, home: str) -> MemberStep:
     """Make the history in ``home`` one that the connection ``source`` can read.
 
-    A failure is logged and does not cost the launch. The home then still names the other
-    connection, so the next launch tries again; until then this process serves the chat.
+    A failure is logged and does not cost the launch. The home then names the files that are left,
+    and the next launch tries those again; until then this process serves the chat. A home that
+    cannot even name them keeps the name of the other connection.
     """
     script = (
         f'set -eu; source="$1"; target="$2"; {_NAME_CONNECTION}'
+        f'uncleaned="$target/{_UNCLEANED_FILE}"; '
+        'if test "$known" = "$source"; then test -e "$uncleaned" || exit 0; '
+        'else rm -f -- "$uncleaned"; fi; status=0; '
         # Python must not outlive the step's own time and write beside the CLI.
-        'test "$known" = "$source" || '
-        f'timeout --kill-after=2 {_CLEANING_TIMEOUT_S} python3 -I -c "$3" "$target"; '
-        "name_connection"
+        f'timeout --kill-after=2 {_CLEANING_TIMEOUT_S} python3 -I -c "$3" "$target" "$uncleaned" '
+        '|| status=$?; test "$status" = 0 || test -e "$uncleaned" || exit "$status"; '
+        'name_connection; exit "$status"'
     )
     return MemberStep(
         ("/bin/sh", "-c", script, "sh", source, home, CLEAN_HISTORY_SCRIPT),

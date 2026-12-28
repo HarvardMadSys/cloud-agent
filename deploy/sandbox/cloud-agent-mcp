@@ -630,18 +630,22 @@ def server_argv_env(
 ) -> tuple[list[str], dict[str, str]]:
     """The process a spec starts, with the browser's URL and its secrets filled in.
 
-    A name the host gave no value for is left empty.
+    A name the host gave no value for is left empty. The name of a key stays as written in a
+    ``--header``, which a server such as ``mcp-remote`` fills from its environment itself.
     """
     secrets = secrets or {}
+    keys = frozenset(name for name, value in spec.env if value == f"{SECRET_PREFIX}{name}")
     values = [spec.command, *spec.args, *(value for _, value in spec.env)]
     cdp = browser_endpoint() if any(BROWSER_PLACEHOLDER in value for value in values) else ""
 
-    def fill(value: str) -> str:
+    def fill(value: str, kept: frozenset[str] = frozenset()) -> str:
         if cdp:
             value = value.replace(BROWSER_PLACEHOLDER, cdp)
         if value.startswith(SECRET_PREFIX):
             return secrets.get(value.removeprefix(SECRET_PREFIX), "")
-        return _REFERENCE.sub(lambda match: secrets.get(match.group(1), ""), value)
+        return _REFERENCE.sub(
+            lambda name: name[0] if name[1] in kept else secrets.get(name[1], ""), value
+        )
 
     env = {
         "PATH": SANDBOX_PATH,
@@ -658,14 +662,15 @@ def server_argv_env(
     }
     env.update({key: fill(value) for key, value in spec.env})
     argv = [spec.command]
-    for arg in spec.args:
+    for before, arg in zip(("", *spec.args), spec.args, strict=False):  # one longer
         credential = _NPM_CREDENTIAL.fullmatch(arg) if spec.command == "npx" else None
         if credential:
             env[f"npm_config_{credential[1]}"] = fill(credential[2])
-        elif names_a_key(spec, arg):
+            continue
+        kept = keys if before == "--header" else frozenset()
+        if names_a_key(spec, _REFERENCE.sub(lambda name: "" if name[1] in kept else name[0], arg)):
             raise GatewayError(f"{spec.alias}: a key goes in the environment, not an argument")
-        else:
-            argv.append(fill(arg))
+        argv.append(fill(arg, kept))
     if spec.command == "npx":
         # Last, and in place of any spelling npm reads: with a shell the owner names, the server
         # would stay where npx started.

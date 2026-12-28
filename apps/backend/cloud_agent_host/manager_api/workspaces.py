@@ -139,12 +139,16 @@ class WorkspaceRoutes:
         profiling: ProfilingContext,
         path: str = Query("", max_length=4096),
         closed: _ClosedFolders = None,
+        editing: bool = Query(False),
     ) -> dict[str, Any]:
-        """List a directory or open a file."""
+        """List a directory or open a file; ``editing`` opens any that a save would accept."""
         context = self._context
         settings = context.settings
         relative = _relative_path(path)
         closed_folders = _parse_closed(closed)
+        preview_bytes = settings.workspace.file_preview_bytes
+        if editing:
+            preview_bytes = max(preview_bytes, settings.workspace.file_write_bytes)
         # Only the read can tell a file preview from a directory expansion.
         candidates = ("files.list", "files.open") if path else ("files.list",)
         call = open_call(profiling, operations=candidates)
@@ -153,7 +157,7 @@ class WorkspaceRoutes:
             body = read_retained_file(
                 retained,
                 relative,
-                max_preview_bytes=settings.workspace.file_preview_bytes,
+                max_preview_bytes=preview_bytes,
                 max_directory_entries=settings.workspace.directory_entries,
                 observer=active.recorder,
                 closed=closed_folders,

@@ -54,6 +54,7 @@ def retained(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         )
 
     backend = MagicMock()
+    backend.spec.resident_slot_capacity = 4
     backend.manager.exec_capture = exec_capture
     return backend
 
