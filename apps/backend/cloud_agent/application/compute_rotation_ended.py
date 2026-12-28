@@ -10,12 +10,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_clock import moment, now
+from cloud_agent.application.compute_source_files import source_holds_files
 from cloud_agent.domain.compute import (
     SOURCE_ENDED_COPY_KEPT,
     SOURCE_SILENT_COPY_KEPT,
     LastCopyReason,
 )
-from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
@@ -163,7 +163,9 @@ class EndedSource:
             if (
                 _copy_started(acquire)
                 and not has_left(await self.steps.allocation(current["id"]))
-                and not await self._source_holds_files(operation, allocation, result["slot"])
+                and not await source_holds_files(
+                    self.rotation.repository, self.rotation.bootstrap, operation, allocation
+                )
             ):
                 await self.rotation._block(
                     operation,
@@ -202,18 +204,6 @@ class EndedSource:
             result={"hold_set": False, "blocked_reasons": []},
         )
         return True
-
-    async def _source_holds_files(
-        self, operation: dict[str, Any], allocation: dict[str, Any], slot: dict[str, Any]
-    ) -> bool:
-        """Whether the old server itself lists a container for each sandbox recorded on it."""
-        node, profile, intent = self.rotation._source(operation, allocation, slot)
-        recorded = await self.rotation.repository.recorded_containers(host=slot["host"])
-        try:
-            found = await self.rotation.bootstrap.inventory(node, profile, intent)
-        except ProviderError:
-            return False
-        return found.complete and found.retained_containers >= recorded
 
     async def keeps_last_copy(
         self,

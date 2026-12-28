@@ -817,8 +817,20 @@ class ComputeResourceRepository(Protocol):
         """Commit release after atomic dependency checks, or settle one already gone upstream."""
         ...
 
+    async def copied_replacement(self, operation_id: str) -> str | None:
+        """The replacement of this move that may hold files of its Host and is not given up."""
+        ...
+
+    async def record_last_copy(self, operation_id: str, *, candidate_id: str, reason: str) -> bool:
+        """Save what a cancel of this move has to acknowledge; False while a worker runs it."""
+        ...
+
     async def cancel_operation(
-        self, operation_id: str, *, acknowledged_reason: str | None = None
+        self,
+        operation_id: str,
+        *,
+        acknowledged_reason: str | None = None,
+        source_shows_files: bool = False,
     ) -> dict[str, Any]:
         """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
@@ -828,7 +840,9 @@ class ComputeResourceRepository(Protocol):
         queued for release. Once the old server has ended, a rotation can be
         cancelled only after it stopped to say what its replacement holds. When
         it stopped because that may be the last copy of the Host's files,
-        ``acknowledged_reason`` must be the code of that reason. Once the old
+        ``acknowledged_reason`` must be the code of that reason. A removed Host's
+        copy also needs one, unless ``source_shows_files``: the caller has just
+        read them on the old server. Once the old
         server is released as well, its replacement stays as a server of its
         own. A cancelled acquisition also queues a discard, to free what the
         provider set aside for it.
