@@ -4,6 +4,8 @@ export const connectionStatusEn = {
   'connections.reason.blocked_address':
     'That address cannot be used: it resolves to a private, reserved or protected address, or has no public IPv4 address a sandbox can reach.',
   'connections.reason.unreachable': 'The provider could not be reached, or did not answer in time.',
+  'connections.reason.too_slow':
+    'The provider was too slow for this check to finish in time. Try again later.',
   'connections.reason.tls': 'The provider’s TLS certificate could not be verified.',
   'connections.reason.redirected':
     'The provider redirected the request. Enter the final Base URL instead.',

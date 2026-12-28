@@ -16,6 +16,7 @@ import pytest
 from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
 from tests.support.process_state import flush_profiling_sink, forget_profiling
+from tests.support.runner_fakes import lease_heart
 from tests.support.turn_outcomes import completed_turn
 
 from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest
@@ -244,11 +245,12 @@ def test_preparation_error_outside_shared_handler_finishes_before_stopping_heart
     monkeypatch, error, finish_unavailable, caplog
 ):
     """Post-claim setup errors must not leave a running lease with no heartbeater."""
+    _virtual_clock(monkeypatch)
     _configure_host(monkeypatch)
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", Mock(side_effect=error))
-    control = Mock()
-    heart = Mock()
+    monkeypatch.setattr(turn_child, "unserved", Mock(return_value=None))
+    control, heart = Mock(), Mock(cancel_requested=False, lease_lost=False, ttl=_LEASE_TTL_S)
     order = []
 
     def finish(*args, **kwargs):
@@ -270,13 +272,11 @@ def test_preparation_error_outside_shared_handler_finishes_before_stopping_heart
     )
 
     assert code == 2
-    assert order == ["finish", "stop"]
-    control.finish.assert_called_once()
-    assert control.finish.call_args.args[0] == "failed"
-    assert type(error).__name__ in control.finish.call_args.args[1]
+    assert order[:-1] == ["finish"] * control.finish.call_count and order[-1] == "stop"
+    failure = f"attempt dispatch failed ({type(error).__name__})"
+    assert {call.args for call in control.finish.call_args_list} == {("failed", failure)}
     assert "operation=attempt_dispatch" in caplog.text
-    if finish_unavailable:
-        assert "operation=finish" in caplog.text
+    assert ("operation=finish " in caplog.text) is (len(order) > 2) is finish_unavailable
     heart.start.assert_called_once()
     control.close.assert_called_once()
 
@@ -403,7 +403,7 @@ def _run_shared_boundary_case(
             **(job_changes or {}),
         ),
         control=control,
-        heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=_LEASE_TTL_S),
+        heart=heart or lease_heart(),
         backend=backend,
         host="host-a",
         finish_attempt=finish,
@@ -825,7 +825,7 @@ def test_a_settled_turn_whose_finish_is_fenced_on_retry_reports_nothing_more(mon
 @pytest.mark.parametrize(
     ("admitted", "code", "heart"),
     [
-        (False, 0, SimpleNamespace(cancel_requested=True, lease_lost=False, ttl=_LEASE_TTL_S)),
+        (False, 0, lease_heart(cancel_requested=True)),
         (True, 130, None),
     ],
     ids=["stop_before_admission", "stop_after_admission"],

@@ -26,6 +26,9 @@ async def _public_address(_host: str, _port: int) -> list[str]:
         ("chat_completions", {"choices": [{"delta": {"tool_calls": 1}}]}),
         ("chat_completions", {"choices": [{"finish_reason": []}]}),
         ("responses", {"type": []}),
+        ("anthropic_messages", {"type": "message_delta", "delta": {"stop_reason": ["end_turn"]}}),
+        ("anthropic_messages", {"type": "message_delta", "delta": {"stop_reason": {"a": 1}}}),
+        ("anthropic_messages", {"type": "message_delta", "delta": {"stop_reason": 7}}),
     ],
 )
 async def test_malformed_stream_is_a_failed_check(protocol: str, payload: dict[str, Any]) -> None:
@@ -33,9 +36,12 @@ async def test_malformed_stream_is_a_failed_check(protocol: str, payload: dict[s
         return httpx.Response(
             200,
             headers={"content-type": "text/event-stream"},
-            text=f"data: {json.dumps(payload)}\n\ndata: [DONE]\n\n",
+            text="".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n",
         )
 
+    # A Messages answer has to begin before any of it is read.
+    began = [{"type": "message_start", "message": {}}] if protocol == "anthropic_messages" else []
+    events = [*began, payload]
     result = await check_connection(
         base_url="https://provider.example/custom",
         api_key="fake-test-key-not-a-credential",

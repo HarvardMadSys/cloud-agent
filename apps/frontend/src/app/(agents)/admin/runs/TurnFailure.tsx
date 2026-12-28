@@ -15,6 +15,8 @@ const REASONS: Record<AdminRunFailureReason, string> = {
     'This site’s setup does not let the turn run, for example connected tools on a server without a tool relay.',
   sign_in_required: 'The agent is not signed in to its owner’s subscription in this session.',
   sandbox_failed: 'The sandbox failed while the turn ran.',
+  sandbox_service_silent:
+    'The server’s sandbox service stopped responding before the turn finished. The server’s log has the cause, as “run failed”.',
   sandbox_not_prepared:
     'The sandbox could not be prepared, so the agent never received the message. The server’s log has the cause, as “run failed”.',
   sandbox_processes_full:

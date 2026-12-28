@@ -4440,29 +4440,36 @@ accepted risks.
   every model has an agent that can use it; otherwise it answers
   `422 model_connection_verification_failed` with each model's result and writes
   nothing. An edit that lost a race answers `409 model_connection_changed`.
-  Verification has a 240-second deadline
-  (`504 model_connection_verification_timeout`), which every proxy in front of
-  the API must allow. A client that sends `Accept: text/event-stream`, as the web
-  app does, gets an event stream once verification starts: a `progress` event
+  Verification has a deadline (`504 model_connection_verification_timeout`): 240
+  seconds for an answer that is streamed, which every proxy in front of the API
+  must allow. A plain one ends its checks after 75 seconds, as proxies end a
+  silent request sooner, and those not finished by then count as failed, because
+  the provider was too slow. The re-check and the administrator's save of
+  provided models are plain requests; that save needs only one model an agent can
+  use. A client that sends `Accept: text/event-stream`, as the web app does, gets an event stream once verification starts: a `progress` event
   with each model's state (`waiting`, `checking` or `checked`) at every change,
   then an `answer` event with the status and body of the plain answer. Leaving
   the stream does not stop the save. Renaming, removing models, enabling and
   disabling make no provider call.
 - **Network rules.** Verification runs only on the owner's explicit save, with
   at most six provider requests per model and one of the owner's 20 hourly
-  checks. A request the provider rate limits (429) is asked again at most twice,
-  so a model costs 18 requests at worst. It waits for the `Retry-After` the
+  checks. A request the provider rate limits (429) is asked again at most twice. It waits for the `Retry-After` the
   provider sends or a short back-off, at most 10 seconds each time and 12 seconds
   in all for one check, so waiting does not spend the save's deadline. A rate
   limit slows the whole save: it then verifies two models at a time instead of
-  four, and the wait holds the save's other requests too, 30 seconds in all at
-  most. It dials
+  four, sends only as many requests at once as the provider was serving, and the
+  wait holds the save's other requests too, 30 seconds in all at most. A check
+  that is still rate limited is repeated before that result stands, starting with
+  one request at a time: at once, or when a `Retry-After` of up to a minute is
+  over, and once more after a minute if the save had gone past four models at
+  once. Nothing is repeated later than 180 seconds after the start (75 for a
+  plain request), nor for a quota that the provider says is used up. It dials
   only public IPv4 HTTPS on port 443, through the MCP
   connection policy and the sandbox's protected ranges (including
   `AGENT_EGRESS_PROTECTED_CIDRS`), pinned to the checked addresses, with no
   redirects or proxy, and never echoes or logs an upstream body or key.
 - **Re-check.** A check that could not finish (still rate limited, timed
-  out, a 5xx or another unexpected status, an error or a cut inside the
+  out, too slow, a 5xx or another unexpected status, an error or a cut inside the
   stream, or an answer larger than a check reads) says nothing about its API,
   yet keeps the model from the agents that need it. **Re-check** on the
   model's row in **Settings → Models**
@@ -5409,11 +5416,14 @@ text may quote Docker, the host or the agent's CLI, so the run does not record
 it. Before the agent has the message, such a failure is recorded as
 `sandbox could not be prepared for this message` or
 `agent could not be started for this message`. Later ones are recorded as
-`sandbox failed: the response could not be finished` or
-`shared live chat failed unexpectedly`. Admin pages name each kind. The host
-logs the cause as `run failed`, with the stage, the job's ID and known Secrets
-masked. Reasons written for the owner keep their text, such as a sign-in the
-agent needs or a repository over the import limit.
+`sandbox failed: the response could not be finished`,
+`sandbox service stopped responding before the response finished` or
+`shared live chat failed unexpectedly`. The second of these three means that the
+runner lost its connection to the sandbox manager, for example because that was
+restarted, or got no answer. Admin pages name each kind. The host logs the cause
+as `run failed`, with the stage, the job's ID and known Secrets masked. Reasons
+written for the owner keep their text, such as a sign-in the agent needs or a
+repository over the import limit.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no
