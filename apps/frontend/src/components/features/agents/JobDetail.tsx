@@ -79,6 +79,7 @@ export function JobDetail({
   eventsLoading = false,
   eventsFailed = false,
   onReload,
+  onReadWhole,
 }: {
   job: AgentJob;
   userId?: string;
@@ -91,6 +92,8 @@ export function JobDetail({
   /** The page's last read of the conversation failed: the events may be incomplete. */
   eventsFailed?: boolean;
   onReload?: () => void;
+  /** Read the events with every streamed piece, for the lists of a step's and a run's records. */
+  onReadWhole?: () => void;
 }) {
   const t = useT();
   const threadId = job.threadId;
@@ -129,7 +132,11 @@ export function JobDetail({
   const asking = useSessionReview(job);
   const run = runState(job, { latest: parentTurn === undefined, stopping, asking });
   useShowRun(job);
-  const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
+  const { trajectoryBuilt } = panels;
+  const lineage = useForkLineage({ job, threadJobs, load: trajectoryBuilt });
+  useEffect(() => {
+    if (trajectoryBuilt) onReadWhole?.();
+  }, [trajectoryBuilt, onReadWhole]);
   // The first turn of the owner's first conversation explains itself as it goes.
   const { onlyThreadId } = useFirstRun();
   const firstRun = job.turnNo === 1 && onlyThreadId === threadId;
