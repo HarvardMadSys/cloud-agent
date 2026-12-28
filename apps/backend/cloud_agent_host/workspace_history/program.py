@@ -78,7 +78,9 @@ def _capture(store: Store, workspace: Workspace, request: dict[str, Any]) -> dic
     points = store.points()
     # An unchanged workspace needs no second point: the last one is the same state.
     point = points[-1] if points and points[-1].root == root else store.add_point(root)
-    if not store.trim(most_points=request.get("most_points", 20), most_bytes=most_bytes):
+    if not store.trim(
+        most_points=request.get("most_points", 20), most_bytes=most_bytes, keep=request.get("keep")
+    ):
         store.rollback()
         raise HistoryError("too_large", "the workspace is larger than its history may be")
     store.commit()
@@ -119,11 +121,14 @@ _COMMANDS: dict[str, Callable[[Store, Workspace, dict[str, Any]], dict[str, Any]
 
 
 def run(request: dict[str, Any]) -> dict[str, Any]:
-    """Answer one request. A capture that finds the history damaged starts a new one."""
+    """Answer one request. A capture that finds the history damaged starts a new one.
+
+    Not one that has a point to ``keep``, which the damage may have spared.
+    """
     try:
         return {**_run_once(request), "restarted": False}
     except HistoryError as exc:
-        if exc.code != "damaged" or request["command"] != "capture":
+        if exc.code != "damaged" or request["command"] != "capture" or request.get("keep"):
             raise
     discard(request["store"])
     return {**_run_once(request), "restarted": True}

@@ -1256,6 +1256,41 @@ def test_old_points_go_and_their_room_comes_back(sandbox: Sandbox) -> None:
     assert sandbox.state() == state
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_the_point_a_copy_goes_to_outlives_the_capture_before_it(
+    sandbox: Sandbox, changed: bool
+) -> None:
+    points = []
+    for number in range(4):
+        sandbox.write("large", bytes([number]) * LARGE)
+        points.append(sandbox.capture(most_bytes=LARGE * 4))
+    if changed:
+        sandbox.write("since", b"x" * LARGE)
+
+    latest = sandbox.capture(most_bytes=LARGE * 4, keep=points[0])
+
+    # Another gives its room instead, as at any capture.
+    assert _points(sandbox) == ([points[0], *points[2:], latest] if changed else points)
+    # Even one that does not fit beside the present state stays.
+    sandbox.write("since", b"y" * LARGE * 3)
+    latest = sandbox.capture(most_bytes=LARGE * 4, keep=points[0])
+    assert _points(sandbox) == [points[0], latest]
+    sandbox.run("restore", point=points[0])
+    assert (sandbox.workspace / "large").read_bytes() == bytes(LARGE)
+    # The next one keeps to the limit again.
+    assert points[0] not in (sandbox.capture(most_bytes=LARGE * 4), *_points(sandbox)[:-1])
+
+
+def test_a_damaged_history_is_not_thrown_away_with_the_point_to_keep(sandbox: Sandbox) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    (sandbox.store / "db").write_bytes(b"not a database" * 100)
+    with pytest.raises(HistoryError) as damaged:
+        sandbox.capture(keep=point)
+    assert damaged.value.code == "damaged"
+    assert sandbox.run("capture")["restarted"] is True
+
+
 def test_a_large_run_does_not_end_the_history_after_it(sandbox: Sandbox) -> None:
     for number in range(3):
         sandbox.write("large", bytes([number]) * LARGE * 2)

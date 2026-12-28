@@ -602,21 +602,22 @@ class Store:
         row = self._one("select coalesce(sum(size),0) from content")
         return int(row[0]) if row else 0
 
-    def trim(self, *, most_points: int, most_bytes: int) -> bool:
+    def trim(self, *, most_points: int, most_bytes: int, keep: str | None = None) -> bool:
         """Drop the oldest points beyond the limits; false if the newest is too large by itself.
 
         A quarter more points than the limit are let pass, so that not every capture has to look
-        for contents nothing uses.
+        for contents nothing uses. The point ``keep`` stays, even where the limit is then exceeded.
         """
         points = self.points()
+        oldest = [point.id for point in points[:-1] if point.id != keep]
         dropped = len(points) - most_points if len(points) > most_points * 5 // 4 else 0
         if self.size() > most_bytes and self._size_of(points[-1]) > most_bytes:
             return False
         while True:
             if dropped:
-                self.forget(point.id for point in points[:dropped])
+                self.forget(oldest[:dropped])
                 self.collect()
-            if self.size() <= most_bytes:
+            if self.size() <= most_bytes or dropped >= len(oldest):
                 return True
             dropped += 1
 

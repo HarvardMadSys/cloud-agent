@@ -172,7 +172,7 @@ class WorkspaceCopies:
                 forking=True,
             ) as (_, container_id):
                 held_at = time.monotonic()
-                saved = self._save(source, container_id, wanted=request.point is not None)
+                saved = self._save(source, container_id, wanted=request.point)
                 setup = self._manager.read_environment_setup_marker(
                     source.spec, expected_container_id=container_id
                 )
@@ -251,12 +251,12 @@ class WorkspaceCopies:
         if free_scratch_bytes(Path("/")) < int(size):
             raise SandboxError("the server has no room for a copy of these files")
 
-    def _save(self, source: _Group, container_id: str, *, wanted: bool) -> bool:
+    def _save(self, source: _Group, container_id: str, *, wanted: str | None) -> bool:
         """Save the original's files as they are copied; whether the history now knows them all.
 
         Only where points are made: one is ``wanted`` for the copy, or this host has made some.
         """
-        if not wanted and not source.history.begun:
+        if wanted is None and not source.history.begun:
             return False
         try:
             answer = self._program(
@@ -266,8 +266,9 @@ class WorkspaceCopies:
                 seconds=CAPTURE_S,
                 expected_container_id=container_id,
                 most_bytes=most_bytes(source.spec.disk_limit_mib),
-                # None is dropped for this one. The next run's point keeps to the setting again.
+                # The next run's point keeps to the setting again.
                 most_points=MOST_POINTS,
+                keep=wanted,
                 copied_at=source.history.copied_at,
             )
         except (HistoryError, SandboxError) as exc:
@@ -312,7 +313,8 @@ class WorkspaceCopies:
                 copied_at=history.copied_at,
             )
         except HistoryError as exc:
-            if exc.code != "unknown_point":
+            # A damaged one fails before any file is touched, and would on every try.
+            if exc.code not in {"unknown_point", "damaged"}:
                 raise
             return False
         with self._state.lock:
