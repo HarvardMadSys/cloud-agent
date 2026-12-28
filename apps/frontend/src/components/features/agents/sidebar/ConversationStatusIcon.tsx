@@ -20,17 +20,6 @@ type RowStatus =
   | 'done'
   | 'idle';
 
-const ROW_STATUS_KEYS = {
-  review: 'sidebar.waitingForAnswer',
-  queued: 'conversation.state.queued',
-  running: 'conversation.state.running',
-  failed: 'conversation.state.failed',
-  signIn: 'conversation.state.signIn',
-  stopped: 'conversation.state.stopped',
-  done: 'conversation.state.done',
-  idle: 'conversation.state.idle',
-} as const;
-
 /** What a row's folded forks are doing, when that counts for the row's mark. */
 export type ForksStatus = 'review' | 'signIn' | 'running' | 'queued';
 
@@ -90,7 +79,13 @@ const SLOT = 'flex h-3 w-3 shrink-0 items-center justify-center';
 
 function glyph(className: string, shape: React.ReactNode) {
   return (
-    <svg className={`h-3 w-3 ${className}`} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <svg
+      className={`h-3 w-3 ${className}`}
+      viewBox="0 0 12 12"
+      fill="none"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
       {shape}
     </svg>
   );
@@ -112,27 +107,18 @@ const GLYPHS: Record<RowMark, React.ReactNode> = {
   ),
   failed: glyph(
     TONE_TEXT.error,
-    <path
-      d="m2.75 2.75 6.5 6.5m0-6.5-6.5 6.5"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-    />,
+    <path d="m2.75 2.75 6.5 6.5m0-6.5-6.5 6.5" stroke="currentColor" strokeWidth={1.75} />,
   ),
   unread: glyph('text-status-info', <circle cx="6" cy="6" r="4" fill="currentColor" />),
   running: <Spinner className={TONE_TEXT.quiet} />,
   queued: glyph(
     TONE_TEXT.quiet,
-    <>
-      <circle cx="6" cy="6" r="5.4" stroke="currentColor" strokeWidth={1.2} />
-      <path
-        d="M6 3.25V6l1.75 1.25"
-        stroke="currentColor"
-        strokeWidth={1.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>,
+    <path
+      d="M6 .6a5.4 5.4 0 1 1 0 10.8A5.4 5.4 0 0 1 6 .6Zm0 2.65V6l1.75 1.25"
+      stroke="currentColor"
+      strokeWidth={1.2}
+      strokeLinejoin="round"
+    />,
   ),
 };
 
@@ -146,7 +132,9 @@ export function useRowState(job: ShownRun, news: RowNews) {
   const rested = rowStatus(useRowRun(job));
   const status = news.review ? 'review' : rested;
   const { since, unread, forks, forksUnread } = news;
-  const state = t(ROW_STATUS_KEYS[status]);
+  const state = t(
+    status === 'review' ? 'sidebar.waitingForAnswer' : `conversation.state.${status}`,
+  );
   const time = activityLabel(since, Date.now(), t, 'ago');
   const then = (first: string, rest: string) => t('sidebar.statusThen', { first, rest });
   let label = time ? t('sidebar.statusAt', { state, time }) : state;
