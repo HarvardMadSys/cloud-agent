@@ -885,7 +885,8 @@ chat are never touched.
 A background pass retries open records every 30 seconds, up to 50 accounts per
 pass, under a per-account advisory lock. It takes the records never attempted
 first, then those waiting longest since their last attempt, and stops work left
-without a record alongside them. An attempt waits at most 5 seconds for hosts
+without a record alongside them. A record open for more than ten minutes is
+retried less and less often, down to every ten minutes. An attempt waits at most 5 seconds for hosts
 to close member processes and 10 seconds for each sandbox group's terminals, so
 a host that never answers does not keep the pass from other accounts. The pass
 closes a record once terminal cleanup is acknowledged and none of the account's
@@ -894,7 +895,19 @@ and no open record (otherwise 409 `access_cleanup_pending`), so a late pass
 never stops work that a newer approval allows. Restoring access replays nothing: cancelled turns
 stay cancelled, and paused goals and queues wait for their owner. Completion has
 no wall-clock deadline: a failing host or a backlog delays it, and the open
-record keeps blocking re-approval.
+record keeps blocking re-approval. So does a server whose sandbox manager address
+is refused, until the address is right again. A server that never gave an address
+serves no terminals and is not waited for. Neither is a removed one whose address
+is refused, or that gives no answer an hour after the record was opened;
+`agent_owner_terminal_cleanup_given_up` then names it. One that still answers has
+to end the terminals.
+
+A record still open after ten minutes is logged as the error
+`account_access_cleanup_stalled` and sent to the alert webhook with the account,
+how long it has been open and how the last attempt ended, and again once a day. A
+delivery that fails is tried again at the next attempt. The warnings
+`agent_owner_terminal_cleanup_failed` name the server that has not acknowledged.
+Bring that server back, correct its address, or remove it.
 
 | Work | When it is refused or checked (default settings) |
 |---|---|
