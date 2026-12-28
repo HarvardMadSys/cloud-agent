@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import array
 import codecs
+import fcntl
 import os
 import queue
 import select
 import selectors
 import subprocess
+import termios
 import threading
 import time
 from collections import deque
@@ -266,9 +269,10 @@ def _send_piece(pending: memoryview, fd: int) -> memoryview:
 
 def _read_until_closed(
     process: subprocess.Popen[bytes],
-    input_bytes: bytes | None,
+    input_bytes: bytes | memoryview | None,
     streams: tuple[_HeldStream, _HeldStream],
     *,
+    keep_input_open: bool,
     deadline: float,
     timeout: float,
 ) -> None:
@@ -279,7 +283,7 @@ def _read_until_closed(
         if process.stdin is not None:
             if pending:
                 selector.register(process.stdin, selectors.EVENT_WRITE, process.stdin)
-            else:
+            elif not keep_input_open:
                 process.stdin.close()
         selector.register(process.stdout, selectors.EVENT_READ, streams[0])
         selector.register(process.stderr, selectors.EVENT_READ, streams[1])
@@ -295,7 +299,8 @@ def _read_until_closed(
                 pending = _send_piece(pending, key.fd)
                 if not pending:
                     selector.unregister(key.fileobj)
-                    key.data.close()
+                    if not keep_input_open:
+                        key.data.close()
 
 
 def capture_bounded(
@@ -305,10 +310,14 @@ def capture_bounded(
     timeout: float,
     max_stdout_bytes: int,
     max_stderr_bytes: int,
-    input: bytes | None = None,
+    input: bytes | memoryview | None = None,
     stdin: IO[bytes] | None = None,
+    keep_input_open: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
     """``subprocess.run(argv, capture_output=True)`` that holds at most a limit of each stream.
+
+    With ``keep_input_open`` the end of ``input`` is not passed on before both outputs have ended,
+    so the command has to know its size.
 
     A stream that passes its limit kills the command and raises :class:`OutputLimitExceeded`.
     Killing a ``docker exec`` client stops the client only; the command it started is left to
@@ -324,7 +333,16 @@ def capture_bounded(
         stderr=subprocess.PIPE,
     ) as process:
         try:
-            _read_until_closed(process, input, streams, deadline=deadline, timeout=timeout)
+            _read_until_closed(
+                process,
+                input,
+                streams,
+                keep_input_open=keep_input_open,
+                deadline=deadline,
+                timeout=timeout,
+            )
+            if process.stdin is not None:
+                process.stdin.close()
             try:
                 returncode = process.wait(timeout=max(0.0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
@@ -338,14 +356,53 @@ def capture_bounded(
     )
 
 
+def begins_output(
+    process: subprocess.Popen[bytes], tail: bytearray, *, deadline: float, timeout: float
+) -> bool:
+    """Wait for ``process``'s stdout, which stays unread; whether any came before its end.
+
+    The end of its stderr goes to ``tail`` meanwhile, which :func:`stderr_tails` continues.
+    """
+    assert process.stdout is not None and process.stderr is not None
+    with selectors.PollSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        selector.register(process.stderr, selectors.EVENT_READ, tail)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            for key, _events in selector.select(remaining):
+                if key.data is None:
+                    waiting = array.array("i", [0])
+                    fcntl.ioctl(key.fd, termios.FIONREAD, waiting)
+                    return waiting[0] > 0
+                if not _take_tail(key.fd, tail):
+                    selector.unregister(key.fileobj)
+
+
+def _take_tail(fd: int, tail: bytearray) -> bool:
+    """Read once from ``fd`` onto ``tail``, kept to its limit; ``False`` at the end."""
+    data = os.read(fd, OUTPUT_CHUNK_BYTES)
+    tail.extend(data)
+    del tail[:-OVERFLOW_TAIL_BYTES]
+    return bool(data)
+
+
 def stderr_tails(
-    processes: Sequence[subprocess.Popen[bytes]], *, deadline: float, timeout: float
+    processes: Sequence[subprocess.Popen[bytes]],
+    *,
+    deadline: float,
+    timeout: float,
+    first: bytearray | None = None,
 ) -> list[bytes]:
     """Read each process's stderr until it closes; the last ``OVERFLOW_TAIL_BYTES`` of each.
 
-    All are read side by side: processes that a pipe joins wait for one another.
+    All are read side by side: processes that a pipe joins wait for one another. ``first`` is what
+    was read of the first one's before.
     """
     tails = [bytearray() for _process in processes]
+    if first is not None:
+        tails[0] = first
     with selectors.PollSelector() as selector:
         for process, tail in zip(processes, tails, strict=True):
             assert process.stderr is not None
@@ -355,11 +412,8 @@ def stderr_tails(
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(processes[0].args, timeout)
             for key, _events in selector.select(remaining):
-                data = os.read(key.fd, OUTPUT_CHUNK_BYTES)
-                if not data:
+                if not _take_tail(key.fd, key.data):
                     selector.unregister(key.fileobj)
-                key.data.extend(data)
-                del key.data[:-OVERFLOW_TAIL_BYTES]
     return [bytes(tail) for tail in tails]
 
 

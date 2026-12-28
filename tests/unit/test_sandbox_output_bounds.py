@@ -281,9 +281,20 @@ def test_a_member_pipe_past_its_timeout_ends_both_sides(monkeypatch):
     waits = "import time; time.sleep(60)"
 
     with pytest.raises(SandboxError, match="member pipe failed"):
-        _member_pipe(manager, spec, waits, waits, timeout_s=0.1)
+        _member_pipe(manager, spec, "print('x', flush=True); " + waits, waits, timeout_s=2)
 
     assert [process.returncode for process in started] == [-signal.SIGKILL] * 2
+
+
+def test_a_member_pipe_whose_source_never_writes_ends_it_at_the_timeout(monkeypatch):
+    manager, spec = _running(monkeypatch)
+    started = _exec_runs(monkeypatch)
+    waits = "import time; time.sleep(60)"
+
+    with pytest.raises(SandboxError, match="member pipe failed"):
+        _member_pipe(manager, spec, waits, waits, timeout_s=0.1)
+
+    assert [process.returncode for process in started] == [-signal.SIGKILL]
 
 
 def test_a_capture_writes_its_input_while_it_reads_the_output():

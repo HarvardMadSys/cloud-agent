@@ -368,3 +368,19 @@ def test_a_backend_built_from_the_environment_carries_the_engine(tmp_path):
     assert isinstance(backend.engine, DockerEngine)
 
     assert ContainerBackend(image="image").engine is None
+
+
+@pytest.mark.parametrize("removal", [["container", "rm"], ["rm", "--force"], ["image", "rm"]])
+def test_a_removal_that_hangs_is_named_in_the_log(tmp_path, caplog, removal):
+    """One sandbox that no longer answers keeps Docker from removing any image of the host."""
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\nexec sleep 60\n")
+    docker.chmod(0o755)
+
+    with pytest.raises(SandboxError):
+        run_docker([str(docker), *removal, "container-one"], timeout=0.1)
+    with pytest.raises(SandboxError):
+        run_docker([str(docker), "start", "container-two"], timeout=0.1)
+
+    [record] = [entry for entry in caplog.records if entry.levelname == "ERROR"]
+    assert (record.event, record.removed) == ("docker_removal_hung", "container-one")
