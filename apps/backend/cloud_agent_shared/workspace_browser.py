@@ -17,13 +17,15 @@ class WorkspacePathError(ValueError):
 
 
 def normalize_workspace_path(raw: str | None) -> str:
-    """Validate and return a canonical POSIX path, or ``""`` for the root."""
+    """Validate and return a canonical POSIX path, or ``""`` for the root.
+
+    A backslash is an ordinary character of a name: only ``/`` separates names in a workspace.
+    """
     if raw is None or raw == "":
         return ""
     if (
         len(raw) > 4096
         or "\x00" in raw
-        or "\\" in raw
         or raw.startswith("/")
         or (len(raw) >= 3 and raw[0].isalpha() and raw[1:3] == ":/")
     ):
