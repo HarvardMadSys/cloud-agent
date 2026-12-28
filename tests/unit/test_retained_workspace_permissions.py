@@ -63,7 +63,7 @@ class _Sandbox:
         self.root = root
         self.runs: list[int | None] = []
         self.before_the_second_run = lambda: None
-        self.spec = SimpleNamespace(resident_slot_capacity=4)
+        self.spec = SimpleNamespace(resident_slot_capacity=4, sandbox_id="asbx_1")
         self.manager = SimpleNamespace(exec_capture=self._run, backend=SimpleNamespace(gid=10001))
 
     def _run(self, _spec, argv, *, user_uid=None, user_gid=None, input_bytes=None, **_options):
@@ -129,12 +129,22 @@ def test_a_file_only_its_agent_may_change_is_saved_as_that_agent(sandbox, tmp_pa
     assert (tmp_path / "same.sh").read_text() == "new\n"
 
 
-def test_a_file_the_group_may_change_is_saved_by_one_command(sandbox, tmp_path):
-    _file(tmp_path, "notes.md", 0o664)
+def test_a_file_the_group_may_change_is_replaced_as_its_agent(sandbox, tmp_path):
+    """Only its agent can put a file of its own in the place of the old one."""
+    path = _file(tmp_path, "notes.md", 0o664)
     assert sandbox.read("notes.md")["writable"] is True
     sandbox.runs.clear()
     sandbox.save("notes.md", "new\n")
+    assert sandbox.runs == [None, _UID, None]
+    assert (path.stat().st_uid, path.stat().st_mode & 0o7777) == (_UID, 0o664)
+
+
+def test_a_file_the_group_may_change_that_has_two_names_is_saved_by_one_command(sandbox, tmp_path):
+    path = _file(tmp_path, "notes.md", 0o664)
+    os.link(path, tmp_path / "same.md")
+    sandbox.save("notes.md", "new\n")
     assert sandbox.runs == [None, None]
+    assert (tmp_path / "same.md").read_text() == "new\n"
 
 
 def test_a_read_only_file_is_shown_as_one_and_not_saved(sandbox, tmp_path):
