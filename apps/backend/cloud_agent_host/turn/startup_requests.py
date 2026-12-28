@@ -13,14 +13,23 @@ from typing import TYPE_CHECKING
 import httpx
 
 from cloud_agent_host.control_plane_client import _log_control_failure
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.attempt_lease import _RECEIPT_RETRY_STATUSES, _retry_control_receipt
-from cloud_agent_host.turn.run_failure import control_plane_failure, with_reason
+from cloud_agent_host.turn.run_failure import (
+    SANDBOX_NOT_PREPARED,
+    SERVER_AWAY,
+    control_plane_failure,
+    owner_text,
+    with_reason,
+)
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_UNAVAILABLE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.claimed_job import ClaimedJob
     from cloud_agent_host.control_plane_client import ControlPlane
+    from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
     from cloud_agent_host.service.attempt_lease import Heartbeater
 
 #: The release reason of a turn whose request the control plane never answered.
@@ -31,11 +40,17 @@ SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
 SANDBOX_OUT_OF_PROCESSES = "sandbox_out_of_processes"
 #: The attempt that fails a turn released for one of these reasons instead. A hand-back spends no
 #: attempt, so without this a turn that can never start would return to the queue for ever. A
-#: claim does not say how earlier attempts ended, so all of them count.
+#: claim does not say how earlier attempts ended, so all but the unserved ones count.
 LAST_UNANSWERED_ATTEMPT = 3
 #: Higher for a full sandbox: attempts that ended for another reason may have come first, and the
 #: room it was given is worth another one.
 LAST_FULL_SANDBOX_ATTEMPT = LAST_UNANSWERED_ATTEMPT + 2
+#: How long after its first hand-back for this reason a turn may still go back. A reboot of the
+#: server ends sooner, and a host claims nothing while its sandbox manager is away, so a turn
+#: seldom goes back more than once.
+UNSERVED_LIMIT_S = 900.0
+#: The wait after the first of these hand-backs, which doubles with each, and the longest one.
+_UNSERVED_WAIT_S, _LONGEST_UNSERVED_WAIT_S = 30.0, 240.0
 _LAST_ATTEMPT = {
     CONTROL_PLANE_UNAVAILABLE: LAST_UNANSWERED_ATTEMPT,
     SNAPSHOT_LOAD_UNANSWERED: LAST_UNANSWERED_ATTEMPT,
@@ -57,8 +72,32 @@ class HandBack(Exception):
 
 def fails_instead(job: ClaimedJob, handed_back: HandBack) -> bool:
     """Whether this hand-back would be one too many, so the turn fails with its reason."""
+    if handed_back.reason == SANDBOX_MANAGER_UNAVAILABLE:
+        return job.unserved_s >= UNSERVED_LIMIT_S
     last = _LAST_ATTEMPT.get(handed_back.reason)
-    return last is not None and job.attempt_no >= last
+    return last is not None and job.attempt_no - job.unserved_attempts >= last
+
+
+def unserved(
+    exc: Exception, job: ClaimedJob, supervisor: SandboxManagerClient | None
+) -> HandBack | None:
+    """The hand-back of a turn that failed before its prompt because its sandbox manager was away.
+
+    ``None`` for a failure of its own. One that does not say which it is, such as a timeout or an
+    error of Docker, counts as the manager's if that gives no answer now.
+    """
+    if (isinstance(exc, SandboxManagerError) and exc.not_served) or (
+        isinstance(exc, httpx.TransportError) and not isinstance(exc, httpx.TimeoutException)
+    ):
+        away = True
+    else:
+        away = supervisor is not None and owner_text(exc) is None and not supervisor.ready()
+    if not away:
+        return None
+    detail = SERVER_AWAY if job.unserved_s >= UNSERVED_LIMIT_S else SANDBOX_NOT_PREPARED
+    back = HandBack(SANDBOX_MANAGER_UNAVAILABLE, detail)
+    back.__cause__ = exc
+    return back
 
 
 def release_to_queue(
@@ -69,9 +108,13 @@ def release_to_queue(
     A reservation nobody releases costs the chat its context once the lease expires. After
     ``False`` the lease decides: a repeat is also refused when the first request was carried out.
     """
+    wait: dict[str, float] = {}
+    if reason == SANDBOX_MANAGER_UNAVAILABLE:
+        doubled = _UNSERVED_WAIT_S * 2 ** min(job.unserved_attempts, 8)
+        wait = {"retry_after_s": min(doubled, _LONGEST_UNSERVED_WAIT_S)}
     try:
         _retry_control_receipt(
-            "release_retry", job.job_id, lambda: control.release_turn(reason), heart=heart
+            "release_retry", job.job_id, lambda: control.release_turn(reason, **wait), heart=heart
         )
     except Exception as exc:
         _log_control_failure("release", job.job_id, exc)

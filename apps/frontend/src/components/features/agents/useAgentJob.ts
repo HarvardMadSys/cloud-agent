@@ -15,7 +15,13 @@ import type {
 } from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
 import { useStreamLog } from './conversation/useStreamLog';
-import { resumeAfter, withWholePrompts, type HeldThreadLog } from './conversation/threadHistory';
+import {
+  resumeAfter,
+  staysWhole,
+  usableLog,
+  withWholePrompts,
+  type HeldThreadLog,
+} from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
@@ -136,6 +142,8 @@ export function useAgentJob(
   loading: boolean;
   error: string | null;
   reload: () => void;
+  /** From now on, read the log with every piece of its answers, and again if it lacks some. */
+  readWhole: () => void;
 } {
   const reads = useAgentReads();
   const start = useTaskStart(jobId, reads, keepShown);
@@ -164,6 +172,7 @@ export function useAgentJob(
   // The conversation's log as of its last complete read: reading again reads only what was added
   // since and what could still change.
   const heldLog = useRef<HeldThreadLog | null>(start.heldLog);
+  const wantsWhole = useRef(false);
   const loadedStreamCursor = useRef<LoadedTurn | null>(start.loaded);
   /** The prompts of the turns read here, by job id. The conversation has previews of long ones. */
   const prompts = useRef(start.prompts);
@@ -177,6 +186,11 @@ export function useAgentJob(
     generation.current += 1;
     setTick((value) => value + 1);
   }, [jobId, reads]);
+  const readWhole = useCallback(() => {
+    if (wantsWhole.current) return;
+    wantsWhole.current = true;
+    if (!heldLog.current?.whole) reload();
+  }, [reload]);
 
   // A read the server did not answer leaves the page as it was, still loading, until
   // `serverReach.ts` asks for a retry.
@@ -249,7 +263,8 @@ export function useAgentJob(
     };
 
     // Nothing of the conversation is here yet, so its first events are asked for with it.
-    const unread = progressive && seen.current.size === 0 && !heldLog.current;
+    const whole = wantsWhole.current;
+    const unread = progressive && !whole && seen.current.size === 0 && !heldLog.current;
     const early = unread ? earlyEvents(reads, jobId, controller.signal) : undefined;
     /** Shows an ended turn whole, as a kept task is shown: the read after its row stands behind. */
     const showEarly = (page: AgentThreadEventsPage) => {
@@ -283,14 +298,9 @@ export function useAgentJob(
           moveToNewer.current(newest);
           return null;
         }
-        const kept =
-          foundThread &&
-          heldLog.current?.reads === reads &&
-          heldLog.current.threadId === foundThread.thread_id
-            ? heldLog.current
-            : null;
+        const kept = usableLog(heldLog.current, foundThread, reads, whole);
         const after = kept?.after ?? 0;
-        const first = reads.takeEvents(job, after);
+        const first = whole ? undefined : reads.takeEvents(job, after);
         await early?.beside(job, first);
         if (stale()) return null;
         // The owner has clicked another task and the route has not moved yet.
@@ -323,12 +333,13 @@ export function useAgentJob(
             publishPage(page);
           },
           first: first ?? start,
+          whole,
         });
-        return [job, foundThread, [...held, ...added]] as const;
+        return [job, foundThread, [...held, ...added], staysWhole(kept, added, whole)] as const;
       })
       .then((snapshot) => {
         if (!snapshot || stale()) return;
-        const [job, foundThread, foundEvents] = snapshot;
+        const [job, foundThread, foundEvents, hasPieces] = snapshot;
         // The stream stays open during a same-turn reload and its cursor has already advanced past
         // events the snapshot may lack, so keep them.
         const merged = new Map(foundEvents.map((event) => [event.id, event]));
@@ -344,6 +355,7 @@ export function useAgentJob(
           events: completeEvents,
           // The rows as read before these events, not as a push or frame moved them since.
           after: resumeAfter(completeEvents, [job, ...foundThread.jobs]),
+          whole: hasPieces,
         };
         if (historyRead.current === read) historyRead.current = null;
         const ownEvents = completeEvents.filter((event) => event.job_id === jobId);
@@ -629,5 +641,5 @@ export function useAgentJob(
     merged[index] = api;
     return merged;
   }, [api, thread]);
-  return { job, events: log, threadJobs, history, loading, error, reload };
+  return { job, events: log, threadJobs, history, loading, error, reload, readWhole };
 }

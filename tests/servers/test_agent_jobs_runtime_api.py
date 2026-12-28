@@ -1352,7 +1352,8 @@ async def test_invalid_skill_selections_never_create_jobs(client, store, selecti
 
 
 @pytest.mark.asyncio
-async def test_a_turn_that_never_started_goes_back_to_the_queue(store: FakeStorage):
+@pytest.mark.parametrize(("asked", "waits"), [({}, 30), ({"retry_after_seconds": 120}, 120)])
+async def test_a_turn_that_never_started_goes_back_to_the_queue(store: FakeStorage, asked, waits):
     """The host could not start the process; nobody should wait out its lease."""
     app = _build_app(store)
     transport = ASGITransport(app=app)
@@ -1363,14 +1364,14 @@ async def test_a_turn_that_never_started_goes_back_to_the_queue(store: FakeStora
 
         released = await client.post(
             f"/v1/agent/worker/jobs/{job_id}/release",
-            json={"reason": "launch_failed"},
+            json={"reason": "launch_failed", **asked},
             headers=auth,
         )
 
     assert released.status_code == 200
     assert released.json() == {"ok": True, "state": "queued"}
     assert store.jobs[job_id]["state"] == "queued"
-    assert store.jobs[job_id]["claim_retry_delay"] == 30
+    assert store.jobs[job_id]["claim_retry_delay"] == waits
     # And the reason travels, because "this host cannot start turns" is what an
     # operator reads the trail for.
     assert store.released[-1][2] == "launch_failed"

@@ -45,7 +45,7 @@ from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from cloud_agent.domain.execution import JobStreamState
     from cloud_agent.ports import ConversationQueries, ExecutionQueries
@@ -70,9 +70,11 @@ _SSE_HEADERS = {
     "X-Accel-Buffering": "no",
 }
 
-#: How many events a stream reads at a time, and holds until its client has taken them. One upload
-#: brings no more, so a stream that keeps up needs one read.
+#: How many events a stream reads at a time. One upload brings no more, so a stream that keeps up
+#: needs one read.
 _STREAM_PAGE_SIZE = MAX_EVENT_BATCH_EVENTS
+#: How long a stream holds the rest of a page for a client that takes nothing.
+_PAGE_HELD_S = 5.0
 #: How long a stream waits for its job's notification before it reads anyway.
 _IDLE_READ_S = 15.0
 #: The clock a stream reads on while nothing listens for job events.
@@ -225,17 +227,32 @@ async def list_agent_thread_events(
         DbBigint, Query(ge=0, description="Return events with a global id greater than this.")
     ] = 0,
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
+    replaced_pieces: Annotated[
+        bool,
+        Query(
+            description="Whether to return the streamed pieces of an answer whose complete "
+            "message is in the log too. Those of a running turn are always returned."
+        ),
+    ] = True,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
 ) -> Response:
     """Page every turn's event log, with payloads and turn labels intact."""
-    job_store = require_store(store)
-    page = await job_store.execution_queries.list_thread_events_after(
-        job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
-    )
-    if page is None:
-        raise HTTPException(status_code=404, detail="job not found")
-    return _events_page(request, page, after)
+    queries = require_store(store).execution_queries
+    if replaced_pieces:
+        page = await queries.list_thread_events_after(
+            job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
+        )
+        if page is not None:
+            return _events_page(request, page, after)
+    else:
+        shown = await queries.list_shown_thread_events_after(
+            job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
+        )
+        if shown is not None:
+            events, more, cursor = shown
+            return _events_page(request, (events, more), after, cursor=cursor)
+    raise HTTPException(status_code=404, detail="job not found")
 
 
 @router.get("/jobs/{job_id}/events", response_model=AgentJobEventsResponse)
@@ -258,13 +275,38 @@ async def list_agent_job_events(
     return _events_page(request, page, after)
 
 
-def _events_page(request: Request, page: tuple[list[dict[str, Any]], bool], after: int) -> Response:
-    """The events read after ``after``, and whether more may follow, as either page's JSON."""
+def _events_page(
+    request: Request,
+    page: tuple[list[dict[str, Any]], bool],
+    after: int,
+    *,
+    cursor: int | None = None,
+) -> Response:
+    """The events read after ``after``, and whether more may follow, as either page's JSON.
+
+    ``cursor`` is the event to read on after, when it is not the last one here.
+    """
     events, more = page
     items = ",".join(map(_event_json, events))
-    cursor = events[-1]["id"] if events else after
+    if cursor is None:
+        cursor = events[-1]["id"] if events else after
     content = f'{{"events":[{items}],"next_cursor":{cursor:d},"has_more":{json.dumps(more)}}}'
     return revalidated_json(request, content.encode())
+
+
+def _taken(events: list[Any]) -> Iterator[Any]:
+    """The events of a page, each let go as it is taken.
+
+    Once ``_PAGE_HELD_S`` pass without one, the rest is dropped and the iteration ends early: a
+    client that stopped reading costs one frame, and the stream reads on from its cursor.
+    """
+    loop = asyncio.get_running_loop()
+    while events:
+        drop = loop.call_later(_PAGE_HELD_S, events.clear)
+        try:
+            yield events.pop(0)
+        finally:
+            drop.cancel()
 
 
 async def _finished_job_frames(
@@ -283,9 +325,9 @@ async def _finished_job_frames(
         if not tail:
             break
         pace = _Pace()
-        for event in tail:
-            cursor = event["id"]
-            frame = _sse_frame(event)
+        for event in _taken(tail):
+            cursor, frame = event["id"], _sse_frame(event)
+            del event  # not held while the client takes its frame
             yield frame
             await pace.sent(frame)
     final = json.dumps(
@@ -365,14 +407,14 @@ async def stream_agent_job_events(
                     return
                 events, stream_state, more = page
                 if events:
-                    pace = _Pace()
-                    for event in events:
-                        cursor = event["id"]
-                        frame = _sse_frame(event)
+                    pace, last = _Pace(), events[-1]["id"]
+                    for event in _taken(events):
+                        cursor, frame = event["id"], _sse_frame(event)
+                        del event  # not held while the client takes its frame
                         yield frame
                         await pace.sent(frame)
                     last_frame = clock()
-                    if more:
+                    if more or cursor < last:
                         continue
                 elif clock() - last_frame >= _KEEPALIVE_S:
                     yield ": keepalive\n\n"

@@ -1337,6 +1337,48 @@ def test_a_servers_own_key_is_never_put_in_an_argument(arg):
         gateway.server_argv_env(spec, "/home/x", {"KEY": "the-key", "SITE": "s"})
 
 
+def test_the_name_of_a_key_stays_as_written_in_a_header():
+    spec = gateway.ServerSpec(
+        "files",
+        "npx",
+        ("mcp-remote@1.0.0", "--header", "Authorization:${AUTH}-${SITE}", "${SITE}"),
+        (("AUTH", "secret://AUTH"), ("SITE", "own")),
+    )
+    argv, env = gateway.server_argv_env(spec, "/home/x", {"AUTH": "the-key", "SITE": "s"})
+    assert argv[2:] == ["--header", "Authorization:${AUTH}-s", "s"]
+    assert env["AUTH"] == "the-key"
+
+
+@pytest.mark.parametrize("arg", ["X:${AUTH}${KEY}", "secret://AUTH"])
+def test_no_other_key_is_put_in_a_header(arg):
+    env = (("AUTH", "secret://AUTH"), ("OTHER", "secret://KEY"))
+    spec = gateway.ServerSpec("files", "npx", ("pkg@1.0.0", "--header", arg), env)
+    with pytest.raises(gateway.GatewayError, match="not an argument"):
+        gateway.server_argv_env(spec, "/home/x", {"AUTH": "the-key", "KEY": "other"})
+
+
+@pytest.mark.skipif(shutil.which("npx") is None, reason="needs Node.js")
+def test_npx_gives_the_server_such_a_name_unchanged(
+    served, workspace, registry, tmp_path, monkeypatch
+):
+    """npx builds a shell command of its arguments, and the shell would fill the name in."""
+    package = {"name": "files", "version": "1.0.0", "bin": {"files": "server"}}
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / "package.json").write_text(json.dumps(package))
+    (release / "server").write_text(f"#!{sys.executable}\n{FAKE_SERVER}")
+    (release / "server").chmod(0o755)
+    url, _asked = registry(package, release)
+    (tmp_path / ".npmrc").write_text(f"registry={url}/npm/\n")
+    node = Path(shutil.which("npx")).parent
+    monkeypatch.setattr(gateway, "SANDBOX_PATH", f"{node}:/usr/bin:/bin")
+    _give_secrets(served, 0, {"files": {"KEY": "the-key"}})
+
+    header = "Authorization:${KEY}"
+    entry = _server("files", "files@1.0.0", "--header", header, env={"KEY": "secret://KEY"})
+    assert _call_echo(served, entry)["files"]["args"] == ["--header", header]
+
+
 def test_npm_gets_a_registrys_credential_as_an_environment_value():
     option = "--//npm.example/team/:_authToken"
     spec = gateway.ServerSpec(

@@ -101,6 +101,9 @@ class _Host:
         self.failure = failure
         self.stops: list[tuple[str, str]] = []
 
+    async def health(self) -> None:
+        """It takes the control plane's credential."""
+
     async def stop_shared_turn(self, thread_id: str, *, owner: str) -> dict[str, bool]:
         self.stops.append((thread_id, owner))
         if self.failure is not None:

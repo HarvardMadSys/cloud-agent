@@ -795,7 +795,7 @@ def test_a_settled_turn_is_never_reported_failed_because_its_finish_was(
         isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 500
         for error in failures
     )
-    assert finish.call_count == (min(len(failures) + 1, 3) if retried else 1)
+    assert finish.call_count == (len(failures) + 1 if retried else 1)
     if finish.call_count == len(failures):
         assert "operation=finish " in caplog.text
     for call in control.append_event.call_args_list:
@@ -825,7 +825,7 @@ def test_a_settled_turn_whose_finish_is_fenced_on_retry_reports_nothing_more(mon
 @pytest.mark.parametrize(
     ("admitted", "code", "heart"),
     [
-        (False, 0, SimpleNamespace(cancel_requested=True, lease_lost=False)),
+        (False, 0, SimpleNamespace(cancel_requested=True, lease_lost=False, ttl=_LEASE_TTL_S)),
         (True, 130, None),
     ],
     ids=["stop_before_admission", "stop_after_admission"],
@@ -864,7 +864,7 @@ def test_a_stopped_turn_is_never_reported_failed_because_its_finish_was(
     assert {call.args[:2] for call in finish.call_args_list} == {
         ("cancelled", "cancelled by owner")
     }
-    assert finish.call_count == min(len(failures) + 1, 3)
+    assert finish.call_count == len(failures) + 1
     assert control.admit_chat_turn.called is admitted
     control.abandon_chat_sandbox.assert_called_once()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is admitted

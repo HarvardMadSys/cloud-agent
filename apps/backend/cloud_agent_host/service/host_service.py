@@ -149,8 +149,12 @@ STORAGE_ANSWER_S = 60.0
 FIRST_STORAGE_ANSWER_S = 5.0
 
 
+#: Why a host claims nothing while its sandbox manager gives no answer.
+SANDBOX_MANAGER_AWAY = "the sandbox manager is not ready, so this host claims no turn"
+
+
 class _HostBeatSandboxManager:
-    """The host-heartbeat thread's sandbox manager client, built at first use and kept.
+    """The sandbox manager client of the heartbeat and the claim loop, built at first use and kept.
 
     One client, since each build parses the CA bundle and can outlive its close
     until a full garbage collection.
@@ -433,6 +437,8 @@ class _HostStatus:
     qualification_error: str = ""
     #: Why this host takes no turn that needs a new sandbox, as last measured.
     new_sandbox_error: str = ""
+    #: Why this host claims nothing while its sandbox manager is away, or ``""``.
+    sandbox_manager_error: str = ""
     #: When the reading of the storage began that has not ended yet, by the monotonic clock.
     reading_storage_since: float | None = None
     #: Whether a reading has ended. The first beat waits for one, so any beat before that tells
@@ -615,6 +621,7 @@ def _host_heartbeat(
             "slots_total": status.limit,
             "launch_error": status.qualification_error
             or status.image_error()
+            or status.sandbox_manager_error
             or turns.launch_error
             or status.storage_hang(),
             # The claim loop's last reading: a file system that hangs must not stop the beats.
@@ -745,6 +752,7 @@ def _start_services(
         qualification=qualification,
         pool=pool,
         environment_tests=environment_tests,
+        sandbox_manager=beat_sandbox_manager,
         runtime_settings=runtime_settings,
         archive_settings=archive_settings,
         client=keepalive_client(),
@@ -762,6 +770,7 @@ class _ClaimLoop:
     qualification: HostQualification | None
     pool: HostHeartbeat
     environment_tests: EnvironmentTestWorker | None
+    sandbox_manager: _HostBeatSandboxManager
     runtime_settings: RuntimeSettings
     archive_settings: SandboxArchiveRuntimeSettings
     client: httpx.Client
@@ -851,7 +860,11 @@ class _ClaimLoop:
             # A freed slot ends this wait at once; the tick is the fallback.
             self.turns.wait_for_slot(min(tick_s, 1.0) if self.turns.running() >= limit else tick_s)
             return True
-        if not self._refresh_qualification() or not self._claims_allowed():
+        if not (
+            self._refresh_qualification()
+            and self._claims_allowed()
+            and self._sandbox_manager_ready()
+        ):
             time.sleep(tick_s)
             return True
         return False
@@ -887,6 +900,24 @@ class _ClaimLoop:
         # complete revision, an explicit disabled policy included. It comes with a
         # heartbeat answer, after that answer's settings.
         return self.archive_settings.ready
+
+    def _sandbox_manager_ready(self) -> bool:
+        """Whether a turn claimed now would find its sandbox manager; reported when it changes."""
+        try:
+            with self.sandbox_manager.client() as client:
+                ready = client.ready()
+        except SandboxError:
+            ready = True  # none is configured, which the turn says
+        error = "" if ready else SANDBOX_MANAGER_AWAY
+        if error != self.status.sandbox_manager_error:
+            self.status.sandbox_manager_error = error
+            if error:
+                logger.warning(
+                    "agent_sandbox_manager_away", extra={"event": "agent_sandbox_manager_away"}
+                )
+            # The answer to a beat also brings a restarted sandbox manager its archive policy.
+            self.pool.wake()
+        return ready
 
     def _claim_and_hand_over(self) -> None:
         # A distinct lease owner per turn, so logs can tell concurrent ones apart.

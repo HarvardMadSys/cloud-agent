@@ -146,7 +146,7 @@ export class WorkspaceFileSystem
     }
     if (node.kind === 'file' && node.content_base64) return base64Bytes(node.content_base64);
     try {
-      // Larger than a preview holds.
+      // Larger than a save accepts.
       return new Uint8Array(await (await downloadAgentJobFile(this.jobId, path)).arrayBuffer());
     } catch (cause) {
       throw refused(cause);
@@ -191,7 +191,7 @@ export class WorkspaceFileSystem
 
   private async look(path: string): Promise<AgentJobFilesApi> {
     try {
-      return await getAgentJobFiles(this.jobId, path);
+      return await getAgentJobFiles(this.jobId, path, true);
     } catch (cause) {
       throw refused(cause);
     }

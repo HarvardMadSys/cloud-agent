@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
-from cloud_agent_host.session_lifecycle import SessionLeaseLost
+from cloud_agent_host.session_lifecycle import MANAGER_STOPPING, SessionLeaseLost
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -49,7 +49,7 @@ class _EndpointLifecycleCalls:
         loop = asyncio.get_running_loop()
         async with self._lock:
             if not self._accepting:
-                raise HTTPException(status_code=503, detail="sandbox manager is shutting down")
+                raise HTTPException(status_code=503, detail=MANAGER_STOPPING)
             future = loop.run_in_executor(executor, functools.partial(function, *args, **kwargs))
             self._calls.add(future)
             future.add_done_callback(self._call_finished)

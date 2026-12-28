@@ -432,9 +432,9 @@ describe('useAgentJob history-to-stream handoff', () => {
     rerender({ id: next.id });
     await waitFor(() => expect(result.current.loading).toBe(false));
     await act(async () => held.resolve(first));
-    expect(vi.mocked(listAllAgentThreadEvents).mock.calls).toEqual([
-      [next.id, { after: 0, signal: expect.any(AbortSignal), onPage: expect.any(Function) }],
-    ]);
+    const { calls } = vi.mocked(listAllAgentThreadEvents).mock;
+    const read = { signal: expect.any(AbortSignal), onPage: expect.any(Function), whole: false };
+    expect(calls).toEqual([[next.id, { after: 0, ...read }]]);
     expect(vi.mocked(streamAgentJob).mock.calls.map(([id]) => id)).toEqual([next.id]);
     expect(result.current.job?.id).toBe(next.id);
   });

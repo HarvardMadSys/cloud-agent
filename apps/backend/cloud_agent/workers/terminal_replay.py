@@ -31,6 +31,7 @@ class ReplayCursor:
 
 async def _resume(store: Storage, job: dict[str, Any]) -> None:
     from cloud_agent.application.terminal_coordination import resume_settled_terminal
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         hydrate_shared_sandbox_manager,
         sandbox_manager_for_host,
@@ -41,7 +42,14 @@ async def _resume(store: Storage, job: dict[str, Any]) -> None:
         if job.get("thread_sandbox") is None:
             await store.sandbox.mark_terminal_resume_complete(job_id=job_id)
             return
-        manager = await hydrate_shared_sandbox_manager(job, sandbox_manager_for_host(job))
+        try:
+            manager = await hydrate_shared_sandbox_manager(job, sandbox_manager_for_host(job))
+        except SandboxManagerError as exc:
+            if not exc.workspace_gone:
+                raise
+            # As its answer to the resume itself: no terminal is left to resume.
+            await store.sandbox.mark_terminal_resume_complete(job_id=job_id)
+            return
         if await resume_settled_terminal(job["thread_id"], job_id=job_id, sandbox_manager=manager):
             await store.sandbox.mark_terminal_resume_complete(job_id=job_id)
     except Exception:

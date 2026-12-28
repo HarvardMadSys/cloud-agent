@@ -120,6 +120,26 @@ def _retry_control_receipt[Answer](
     )
 
 
+def send_finish(job_id: str, finish: Callable[[], None], *, heart: Heartbeater) -> None:
+    """Send the end of a turn until it is stored, while the lease holds.
+
+    The control plane may be restarting, or refuse while the sandbox manager is unavailable: one
+    that restarted is ready only after the host's next heartbeat. A finish that is given up on is
+    left to the lease reaper, which ends the job from what is already settled or abandoned and
+    never replays an admitted prompt. The fence refuses a repeated finish whose earlier try
+    landed, so a turn ends once.
+
+    Raises:
+        LeaseLost: The lease is gone, or an earlier try had landed.
+    """
+    try:
+        _retry_control_receipt("finish_retry", job_id, finish, heart=heart)
+    except Exception as exc:
+        _log_control_failure("finish", job_id, exc)
+        if isinstance(exc, LeaseLost):
+            raise
+
+
 class Heartbeater:
     """Renews the lease in the background and surfaces cancellation."""
 

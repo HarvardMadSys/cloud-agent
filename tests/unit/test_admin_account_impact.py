@@ -33,6 +33,7 @@ _COUNTS: dict[str, Any] = {
     "unsettled_environment_runs": 0,
     "retained_archives": 4,
     "retained_snapshots": 3,
+    "hosts_to_clear": ["gpu-4"],
     "left_on_removed_hosts": [
         {
             "host": "gpu-3",
