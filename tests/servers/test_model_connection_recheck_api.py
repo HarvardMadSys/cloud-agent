@@ -38,6 +38,7 @@ _CATEGORY_STATUS = {
     "no_tool_call": "unsupported",
     "rate_limited": "failed",
     "unreachable": "failed",
+    "too_slow": "failed",
     "upstream_error": "failed",
     "unexpected_status": "failed",
     "stream_error": "failed",
@@ -302,6 +303,7 @@ def test_a_check_that_could_not_finish_never_undoes_a_supported_api():
     for category in (
         "rate_limited",
         "unreachable",
+        "too_slow",
         "upstream_error",
         "unexpected_status",
         "stream_error",

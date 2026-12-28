@@ -77,17 +77,32 @@ class _Provider:
     seconds: float = 1.0
     #: It says nothing at all until the whole answer is ready.
     silent: bool = False
+    #: A request beyond ``places`` waits in line instead of being refused.
+    queues: bool = False
+    #: The model it never answers, or with ``-messages`` only on Anthropic Messages.
+    hangs: str = ""
     #: A refusal of its own for a model, or ``None`` to serve it.
     refuses: Callable[[str], httpx.Response | None] = lambda _model: None
     busy: int = 0
+    _line: asyncio.Semaphore | None = None
     served: list[str] = field(default_factory=list)
     refused: list[tuple[float, str]] = field(default_factory=list)
+
+    def _free(self) -> None:
+        self.busy -= 1
+        if self._line is not None:
+            self._line.release()
 
     async def answer(self, request: httpx.Request) -> httpx.Response:
         body = request.content.decode()
         model = json.loads(body)["model"]
         refusal = self.refuses(model)
-        if refusal is None and self.busy >= self.places:
+        if self.hangs in (model, f"{model}-{request.url.path.rsplit('/', 1)[-1]}"):
+            await asyncio.sleep(3600)
+        if self.queues:
+            self._line = self._line or asyncio.Semaphore(self.places)
+            await self._line.acquire()
+        elif refusal is None and self.busy >= self.places:
             refusal = httpx.Response(429, json={"error": {"message": "too many requests"}})
         if refusal is not None:
             self.refused.append((_now(), model))
@@ -101,7 +116,7 @@ class _Provider:
             try:
                 await asyncio.sleep(self.seconds)
             except asyncio.CancelledError:
-                self.busy -= 1
+                self._free()
                 raise
 
         async def stream() -> AsyncIterator[bytes]:
@@ -109,7 +124,7 @@ class _Provider:
                 if not self.silent:
                     await asyncio.sleep(self.seconds)
             finally:
-                self.busy -= 1
+                self._free()
             for event in events:
                 yield f"data: {json.dumps(event)}\n\n".encode()
 
@@ -324,35 +339,47 @@ def test_waiting_behind_other_requests_is_no_time_the_provider_took(verify, seco
 
 
 @pytest.fixture
-def recheck(monkeypatch) -> Callable[[_Provider], tuple[dict[str, Any], float]]:
-    """Verify one model as a plain request does; what it found, and the seconds it took."""
+def plain(monkeypatch) -> Callable[..., tuple[list[dict[str, Any]], float]]:
+    """Verify models as a plain request does; each one's facts, and the seconds it took."""
 
     async def resolve(_host: str, _port: int) -> list[str]:
         return ["93.184.216.34"]
 
-    async def efforts(**_kwargs: Any) -> EffortRead:
-        return EffortRead(facts={"m0": {}})
+    async def efforts(*, models: list[str], **_kwargs: Any) -> EffortRead:
+        return EffortRead(facts={model: {} for model in models})
 
-    def run(provider: _Provider) -> tuple[dict[str, Any], float]:
+    def run(
+        provider: _Provider, count: int = 1, *, every: bool | None = None
+    ) -> tuple[list[dict[str, Any]], float]:
         monkeypatch.setattr(checks, "_system_resolve", resolve)
         monkeypatch.setattr(saving, "read_effort_facts", efforts)
         monkeypatch.setattr(
             checks, "pinned_transport", lambda **_: httpx.MockTransport(provider.answer)
         )
+        asked: dict[str, Any] = {
+            "base_url": _BASE,
+            "api_key": "k",
+            "models": [f"m{n}" for n in range(count)],
+        }
 
-        async def ask() -> tuple[dict[str, Any], float]:
-            facts: dict[str, Any] = {}
-            try:
-                results, _ = await saving._verify_and_read(
-                    base_url=_BASE, api_key="k", models=["m0"]
-                )
-                facts = results["m0"]["protocols"]
-            except saving.VerificationTimedOut:
-                facts = {"timed_out": True}
-            return facts, _now()
+        async def ask() -> tuple[list[dict[str, Any]], float]:
+            if every is None:
+                results, _ = await saving._verify_and_read(**asked)
+            else:
+                results = await saving.verify_endpoint(**asked, every=every)
+            return [facts["protocols"] for facts in results.values()], _now()
 
         with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
             return runner.run(ask())
+
+    return run
+
+
+@pytest.fixture
+def recheck(plain) -> Callable[[_Provider], tuple[dict[str, Any], float]]:
+    def run(provider: _Provider) -> tuple[dict[str, Any], float]:
+        [facts], seconds = plain(provider)
+        return facts, seconds
 
     return run
 
@@ -384,7 +411,74 @@ def test_a_plain_request_still_waits_for_a_short_limit(recheck):
     assert seconds < 35
 
 
-def test_a_plain_request_to_a_slow_provider_ends_in_time(recheck):
-    facts, seconds = recheck(_Provider(seconds=50.0))
-    assert facts == {"timed_out": True}
-    assert seconds == pytest.approx(saving.SILENT_TIMEOUT_S, abs=1)
+def _working(facts: dict[str, Any]) -> int:
+    return [api["category"] for api in facts.values()].count("supported")
+
+
+_SILENT = pytest.mark.parametrize("silent", [False, True], ids=["streams", "silent-until-done"])
+
+
+@_SILENT
+@pytest.mark.parametrize(
+    ("seconds", "count", "whole"),
+    [
+        *((13.0, 1, 1), (13.0, 8, 8), (13.0, 16, 16)),
+        *((19.0, 1, 1), (19.0, 8, 8), (19.0, 16, 8)),
+        # Two answers one after the other take longer than there is.
+        *((38.0, 1, 0), (38.0, 8, 0), (38.0, 16, 0)),
+    ],
+)
+def test_a_plain_request_ends_in_time_with_the_models_it_finished(
+    plain, seconds, count, whole, silent
+):
+    models, took = plain(_Provider(seconds=seconds, silent=silent), count)
+    assert took <= saving.SILENT_TIMEOUT_S + 0.1
+    assert [_working(facts) for facts in models] == [3] * whole + [0] * (count - whole)
+    unfinished = {api["category"] for facts in models[whole:] for api in facts.values()}
+    assert unfinished == ({"too_slow"} if whole < count else set())
+
+
+@_SILENT
+@pytest.mark.parametrize("count", [1, 8, 16])
+@pytest.mark.parametrize(("seconds", "whole"), [(3.0, 4), (6.0, 2), (13.0, 0)])
+def test_a_plain_request_finishes_models_where_others_would_wait_in_line(
+    plain, seconds, whole, count, silent
+):
+    """A provider that answers one request at a time, and refuses none."""
+    models, took = plain(_Provider(places=1, queues=True, seconds=seconds, silent=silent), count)
+    assert took <= saving.SILENT_TIMEOUT_S + 0.1
+    working = [_working(facts) for facts in models]
+    assert working.count(3) == min(whole, count)
+    # At 13 seconds the first model has no time for all three APIs, but for one an agent can use.
+    assert working[0] >= 1
+
+
+@pytest.mark.parametrize("hangs", ["m0", "m0-messages"])
+def test_a_first_model_that_hangs_keeps_no_other_from_its_check(plain, hangs):
+    provider = _Provider(seconds=3.0, hangs=hangs)
+    models, _ = plain(provider, 8)
+    assert [_working(facts) for facts in models[1:]] == [3] * 7
+
+
+def test_a_first_model_that_sends_nothing_keeps_no_other_waiting(plain, monkeypatch):
+    async def refuse(_base_url: str, **_kwargs: Any) -> None:
+        raise checks.CheckStop("blocked_address")
+
+    monkeypatch.setattr(checks, "guard_base_url", refuse)
+    _, took = plain(_Provider(), 8)
+    assert took < 1
+
+
+def test_an_administrator_saves_what_was_finished_and_an_owner_is_told_why_not(plain):
+    provider = _Provider(seconds=19.0)
+    models, _ = plain(provider, 16, every=False)
+    assert [_working(facts) for facts in models].count(3) == 8
+
+    with pytest.raises(saving.VerificationRefused) as refused:
+        plain(provider, 16, every=True)
+    unfinished = [status for status in refused.value.statuses if not status["runtimes"]]
+    assert len(unfinished) == 8
+    assert {(status["status"], status["category"]) for status in unfinished} == {
+        ("failed", "too_slow")
+    }
+    assert "too slow" in unfinished[0]["message"]

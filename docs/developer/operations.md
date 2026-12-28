@@ -4427,9 +4427,13 @@ accepted risks.
   nothing. An edit that lost a race answers `409 model_connection_changed`.
   Verification has a deadline (`504 model_connection_verification_timeout`): 240
   seconds for an answer that is streamed, which every proxy in front of the API
-  must allow, and 75 seconds for a plain one, as proxies end a silent request
-  sooner. The re-check and the administrator's save of provided models are plain
-  requests. A client that sends `Accept: text/event-stream`, as the web
+  must allow. A plain one ends its checks after 75 seconds, as proxies end a
+  silent request sooner, and those not finished by then count as failed, because
+  the provider was too slow. The re-check and the administrator's save of
+  provided models are plain requests; that save needs only one model an agent can
+  use. A plain request verifies its first model alone until the provider has
+  answered on each API, for 20 seconds at most, and goes on with one model at a
+  time if the answers came one after another. A client that sends `Accept: text/event-stream`, as the web
   app does, gets an event stream once verification starts: a `progress` event
   with each model's state (`waiting`, `checking` or `checked`) at every change,
   then an `answer` event with the status and body of the plain answer. Leaving
@@ -4446,14 +4450,14 @@ accepted risks.
   that is still rate limited is repeated before that result stands, starting with
   one request at a time: at once, or when a `Retry-After` of up to a minute is
   over, and once more after a minute if the save had gone past four models at
-  once. Nothing is repeated later than 180 seconds after the start (45 for a
+  once. Nothing is repeated later than 180 seconds after the start (75 for a
   plain request), nor for a quota that the provider says is used up. It dials
   only public IPv4 HTTPS on port 443, through the MCP
   connection policy and the sandbox's protected ranges (including
   `AGENT_EGRESS_PROTECTED_CIDRS`), pinned to the checked addresses, with no
   redirects or proxy, and never echoes or logs an upstream body or key.
 - **Re-check.** A check that could not finish (still rate limited, timed
-  out, a 5xx or another unexpected status, an error or a cut inside the
+  out, too slow, a 5xx or another unexpected status, an error or a cut inside the
   stream, or an answer larger than a check reads) says nothing about its API,
   yet keeps the model from the agents that need it. **Re-check** on the
   model's row in **Settings → Models**
