@@ -20,9 +20,11 @@ upstream request is closed at once.
 
 Upstream calls use the system trust store, no proxy and no redirect. Of an upstream's error
 the CLI gets the status, when to try again, and whether the model's context is full, but no
-text: it may echo the key. Only what kind of thing happened is logged. A model request is
-sent once, and the CLI's own retry decides. The one exception is a request that the provider
-refused because its model reads no images: it is sent again without them.
+text: it may echo the key. Claude Code is also told the longest answer a model gives, and
+asks for that. Only what kind of thing happened is logged. A model request is sent once, and
+the CLI's own retry decides. The exceptions are a request that the provider refused because
+its model reads no images, sent again without them, and one refused for the name of
+``max_tokens``, sent again with ``max_completion_tokens``.
 
 This module runs only in the sandbox, from the zipapp ``compat_helper`` builds, so it
 imports the standard library, ``cloud_agent_shared`` and, of the host, only the
@@ -50,6 +52,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
+from enum import StrEnum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -491,8 +494,29 @@ class _Once:
             return not before
 
 
-class _ImagesRefused(Exception):
-    """The provider refused a request because its model reads no images."""
+class _Change(StrEnum):
+    """What the provider's refusal of a request shows how to send it again."""
+
+    NO_IMAGES = "the model reads no images: asking again without them"
+    COMPLETION_TOKENS = "the model takes max_completion_tokens: asking again with that name"
+
+
+class _AskAgain(Exception):
+    """The provider refused a request for what ``change`` changes."""
+
+    def __init__(self, change: _Change) -> None:
+        super().__init__(change)
+        self.change = change
+
+
+def _changed(chat: dict[str, Any], change: _Change) -> dict[str, Any] | None:
+    """``chat`` with ``change``; ``None`` when it holds nothing to change."""
+    if change is _Change.NO_IMAGES:
+        return without_images(chat)
+    if chat.get("max_tokens") is None:
+        return None
+    named = {name: value for name, value in chat.items() if name != "max_tokens"}
+    return {**named, "max_completion_tokens": chat["max_tokens"]}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -597,29 +621,30 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
     def _relay(self, chat: dict[str, Any], body: dict[str, Any], names: ToolNames | None) -> None:
-        plain = without_images(chat)
-        if plain is None or self.server.reads_no_images:
-            self._ask(plain or chat, body, names)
-            return
-        try:
-            self._ask(chat, body, names, has_images=True)
-        except _ImagesRefused:
-            _log("the model reads no images: asking again without them")
-            # Only an answer proves it: another reason would refuse this request too.
-            if self._ask(plain, body, names):
-                self.server.reads_no_images = True
+        needed = set(self.server.changes)
+        while True:  # once more for each kind of change at most
+            sent = chat
+            for change in needed:
+                sent = _changed(sent, change) or sent
+            try:
+                if self._ask(sent, body, names, needed):
+                    # Only an answer proves it: another reason would refuse this request too.
+                    self.server.changes |= needed
+                return
+            except _AskAgain as refused:
+                _log(refused.change)
+                needed.add(refused.change)
 
     def _ask(
         self,
         chat: dict[str, Any],
         body: dict[str, Any],
         names: ToolNames | None,
-        *,
-        has_images: bool = False,
+        made: set[_Change],
     ) -> bool:
         """Send one request and relay its answer; whether there was a whole one.
 
-        With ``has_images``, a refusal for them raises ``_ImagesRefused`` and is not relayed.
+        A refusal that a change not yet ``made`` answers raises ``_AskAgain`` and is not relayed.
         """
         binding = self.server.binding
         streaming = bool(chat.get("stream"))
@@ -650,7 +675,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._error(502, "The model provider could not be reached.")
                 return False
             if response.status >= 300:
-                self._refuse(response, body, exchange, has_images=has_images)
+                possible = {c for c in _Change if c not in made and _changed(chat, c) is not None}
+                self._refuse(response, body, exchange, possible)
                 return False
             self.server.codex_waits.answered(key)
             if streaming:
@@ -665,13 +691,12 @@ class _Handler(BaseHTTPRequestHandler):
         response: http.client.HTTPResponse,
         body: dict[str, Any],
         exchange: _Exchange,
-        *,
-        has_images: bool,
+        possible: set[_Change],
     ) -> None:
         client = self.server.binding.client
         status = response.status
         _log(f"the provider answered HTTP {status}")
-        for_images = has_images and status in refusals.NO_IMAGE_STATUSES
+        for_images = _Change.NO_IMAGES in possible and status in refusals.NO_IMAGE_STATUSES
         if for_images or status in refusals.STATUSES:
             said = exchange.read_refusal()
             full = refusals.full_context(said) if status in refusals.STATUSES else None
@@ -679,16 +704,22 @@ class _Handler(BaseHTTPRequestHandler):
                 self._refuse_full(full, body)
                 return
             if for_images and refusals.takes_no_images(said):
-                raise _ImagesRefused
+                raise _AskAgain(_Change.NO_IMAGES)
+            if _Change.COMPLETION_TOKENS in possible and refusals.takes_completion_tokens(said):
+                raise _AskAgain(_Change.COMPLETION_TOKENS)
+            if message := refusals.longest_answer(said, body.get("max_tokens")):
+                _log("the model gives no answer this long")
+                self._send_json(400, client_error(client, 400, message))
+                return
         shown = _upstream_status(status)
-        message = f"The model provider answered HTTP {status}."
+        plain = f"The model provider answered HTTP {status}."
         wait = _seconds_to_wait(response)
         if client == RESPONSES and wait is not None:
             # At a 5xx Codex has waits of its own, and tries up to 42 times.
             granted = status == 429 and self.server.codex_waits.allows(_request_key(body), wait)
             wait = wait if granted else None
         headers = {} if wait is None else {"retry-after": str(wait)}
-        self._send_json(shown, client_error(client, shown, message), headers)
+        self._send_json(shown, client_error(client, shown, plain), headers)
 
     def _refuse_full(self, full: refusals.FullContext, body: dict[str, Any]) -> None:
         client = self.server.binding.client
@@ -1138,8 +1169,8 @@ class _Server(LoopbackServer):
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
         self.codex_waits = _CodexWaits()
         self.patience = _Patience()
-        #: Set once an answer came after the images were left out. A new process asks again.
-        self.reads_no_images = False
+        #: What an answer proved to be needed of each request. A new process asks again.
+        self.changes: set[_Change] = set()
         self._noted: set[str] = set()
 
     def note_left_out(self, kinds: frozenset[str]) -> None:

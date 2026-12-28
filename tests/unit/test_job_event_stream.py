@@ -56,8 +56,9 @@ class Queries:
             "published_pr_url": None,
         }
         self.events: list[dict[str, Any]] = []
-        #: How many events the last read found.
+        #: How many events the last read found, and the page it answered with.
         self.found = 0
+        self.page: list[Any] = []
         self.reads = 0
         self.full_job_reads = 0
         self.state_reads = 0
@@ -99,7 +100,7 @@ class Queries:
     async def list_events_after(self, *, job_id: str, after_id: int, limit: int) -> list[Any]:
         self.reads += 1
         found = [event for event in self.events if event["id"] > after_id][:limit]
-        self.found = len(found)
+        self.found, self.page = len(found), found
         if self.during_read is not None:
             hook, self.during_read = self.during_read, None
             hook()
@@ -322,7 +323,7 @@ async def test_a_page_that_ended_early_is_followed_by_the_next_at_once(idle_read
 
 
 async def test_a_stream_holds_no_more_events_than_one_upload_brings(idle_read_never):
-    """A page waits in memory until the client has taken its last event."""
+    """What the client has not taken of a page waits in memory."""
     queries = Queries()
     for index in range(MAX_EVENT_BATCH_EVENTS + 1):
         queries.store(f"event {index}")
@@ -331,6 +332,47 @@ async def test_a_stream_holds_no_more_events_than_one_upload_brings(idle_read_ne
     assert (await anext(stream)).startswith("id: 1\n")
 
     assert queries.found == MAX_EVENT_BATCH_EVENTS
+    await stream.aclose()
+
+
+async def test_an_event_is_let_go_once_its_frame_is_made(idle_read_never):
+    queries = Queries()
+    for index in range(4):
+        queries.store(f"event {index}")
+    stream = await _open(queries, _listening())
+
+    held = []
+    for _ in range(4):
+        await anext(stream)
+        held.append(len(queries.page))
+
+    assert held == [3, 2, 1, 0]
+    await stream.aclose()
+
+
+@pytest.mark.parametrize("state", ["running", "succeeded"])
+async def test_a_client_that_stops_reading_holds_no_page_and_misses_nothing(
+    idle_read_never, monkeypatch, state
+):
+    """The rest of the page is dropped, and read again once the client goes on."""
+    monkeypatch.setattr(threads, "_PAGE_HELD_S", 0.02)
+    queries = Queries()
+    queries.job["state"] = state
+    if state == "succeeded":
+        # The first read finds one event; the finished job's drain reads the others.
+        queries.during_read = lambda: [queries.store(f"event {index}") for index in range(1, 6)]
+    for index in range(1 if state == "succeeded" else 6):
+        queries.store(f"event {index}")
+    stream = await _open(queries, _listening())
+    frames = [await anext(stream) for _ in range(2)]
+    assert len(queries.page) == 4
+
+    await asyncio.sleep(0.1)
+    assert queries.page == []
+
+    async with asyncio.timeout(AT_ONCE_S):
+        frames += [await anext(stream) for _ in range(4)]
+    assert [frame.split("\n")[0] for frame in frames] == [f"id: {n}" for n in range(1, 7)]
     await stream.aclose()
 
 
