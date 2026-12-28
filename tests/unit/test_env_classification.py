@@ -36,13 +36,7 @@ PRODUCTION_TEMPLATES = ("deploy/control-plane/", "deploy/host/")
 #: template a deployment profile writes a host's .env from.
 PRODUCTION_EXAMPLES = ("deploy/control-plane/compute-host.env.example",)
 #: Admin-managed names an example still offers, by (file, variable), and why.
-EXAMPLE_ADMIN_NAMES: dict[tuple[str, str], str] = {
-    ("deploy/control-plane/compute-host.env.example", "AGENT_SANDBOX_MANAGER_TOKEN"): (
-        "the host's own copy, written into a managed host's .env by its deployment "
-        "profile: its sandbox manager checks the control plane's saved value against "
-        "it, so it must exist on the machine before the first heartbeat"
-    ),
-}
+EXAMPLE_ADMIN_NAMES: dict[tuple[str, str], str] = {}
 _EXAMPLE_LINE = re.compile(r"\s*#?\s*([A-Z][A-Z0-9_]*)=")
 #: The one ``host_admin`` variable that is not in HOST_SETTINGS.
 HOST_ADMIN_OUTSIDE_REGISTRY = frozenset({"AGENT_HOST_SLOTS"})
@@ -602,13 +596,15 @@ def test_a_raw_read_of_a_setting_fails_outside_its_exceptions() -> None:
         "from cloud_agent.settings import setting_env\n"
         "def f():\n"
         '    os.environ.get("AGENT_REPO_ALLOWLIST")\n'
-        '    os.environ["AGENT_SANDBOX_MANAGER_TOKEN"]\n'
+        '    os.environ["AGENT_DEFAULT_EXECUTION_PROFILE"]\n'
         '    setting_env("AGENT_REPO_ALLOWLIST")\n'
         '    os.environ.get("AGENT_DATABASE_URL")\n'
     )
     problems = resolver_bypasses(_reads(source))
     assert len(problems) == 2
-    assert "AGENT_REPO_ALLOWLIST" in problems[0] and "AGENT_SANDBOX_MANAGER_TOKEN" in problems[1]
+    assert (
+        "AGENT_REPO_ALLOWLIST" in problems[0] and "AGENT_DEFAULT_EXECUTION_PROFILE" in problems[1]
+    )
     # The same read where it is a documented exception.
     pgadmin = (
         'import os\ndef deployment_pgadmin_services():\n    os.environ.get("AGENT_PGADMIN_URL")\n'

@@ -115,7 +115,7 @@ async def test_a_borrowed_github_client_survives_aclose() -> None:
 @pytest.fixture
 async def sandbox_manager_pools(monkeypatch):
     """Sandbox Manager pools are process state; hand each test a clean, closed-after set."""
-    monkeypatch.setenv(sandbox_manager_routing.ENV_SANDBOX_MANAGER_TOKEN, "sandbox-manager-token")
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "a-signing-key-only-this-test-uses")
     await sandbox_manager_routing.close_sandbox_manager_clients()
     yield
     await sandbox_manager_routing.close_sandbox_manager_clients()
@@ -178,12 +178,11 @@ async def test_closing_the_pools_lets_the_next_request_open_a_new_one(
     assert not after.is_closed
 
 
-async def test_a_row_with_no_host_identity_gets_no_pool(sandbox_manager_pools) -> None:
-    """Nothing to bound a dictionary by, so this row keeps its old behaviour."""
+async def test_a_row_with_no_host_identity_gets_no_client(sandbox_manager_pools) -> None:
+    """No host to derive a credential for, or to key a pool by."""
     client = sandbox_manager_routing._client_for({"sandbox_manager_url": "http://a:9000"})
 
-    assert client is not None
-    assert client._client is None, "an unbounded key must not become a pool key"
+    assert client is None
     assert not sandbox_manager_routing._POOLS
 
 

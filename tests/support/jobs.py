@@ -41,7 +41,6 @@ def _api_key_secret(monkeypatch):
     repository.
     """
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
     use_session_secret(monkeypatch)
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name,o/n,private/repo")
     # Wraps stored MCP credentials. Without it the composer offers no

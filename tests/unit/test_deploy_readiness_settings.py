@@ -12,6 +12,10 @@ from cloud_agent import settings
 from cloud_agent.deployment import deploy_readiness
 from cloud_agent.storage import assembly
 
+_ENV_KEY = "e" * 40
+_SAVED_KEY = "s" * 40
+_STALE_KEY = "t" * 40
+
 
 class _SettingsRepository:
     def __init__(self, *, revision: int = -1, values: dict[str, Any] | None = None) -> None:
@@ -47,7 +51,7 @@ async def _run_readiness(
     monkeypatch: pytest.MonkeyPatch,
     repository: _SettingsRepository,
     *,
-    expected_token: str,
+    expected_key: str,
 ) -> None:
     pool = SimpleNamespace(close=AsyncMock())
     host_pool = object()
@@ -66,12 +70,9 @@ async def _run_readiness(
         AsyncMock(side_effect=AssertionError("Readiness must not wait for a settings writer")),
     )
 
-    async def probe(
-        store, *, sandbox_manager_token, expected_deployment_sha, not_before, draining_host
-    ):
+    async def probe(store, *, expected_deployment_sha, not_before, draining_host):
         assert store is host_pool
-        assert sandbox_manager_token == expected_token
-        assert settings.setting_env("AGENT_SANDBOX_MANAGER_TOKEN") == expected_token
+        assert settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") == expected_key
         assert expected_deployment_sha == "target-sha"
         assert not_before.tzinfo is not None
         assert draining_host is None
@@ -94,19 +95,19 @@ async def _run_readiness(
 
 
 async def test_preactivation_bootstraps_settings_before_the_new_api_starts(monkeypatch):
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "env-sandbox-manager-token")
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", _ENV_KEY)
     monkeypatch.setenv("GATEWAY_GRANT_DISPATCH_TOKEN", "env-gateway-token")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "env/repo")
     repository = _SettingsRepository()
 
-    await _run_readiness(monkeypatch, repository, expected_token="env-sandbox-manager-token")
+    await _run_readiness(monkeypatch, repository, expected_key=_ENV_KEY)
 
     assert len(repository.seeds) == 1
     assert repository.revision == 1
     assert set(repository.values) == set(settings.SETTINGS_BY_KEY)
     assert settings.setting_env("GATEWAY_GRANT_DISPATCH_TOKEN") == "env-gateway-token"
     assert settings.text_setting("repo_allowlist") == "env/repo"
-    assert repository.values["sandbox_manager_token"] != "env-sandbox-manager-token"
+    assert repository.values["control_signing_secret"] != _ENV_KEY
 
 
 async def test_preactivation_preserves_saved_settings_over_stale_env(monkeypatch):
@@ -114,18 +115,37 @@ async def test_preactivation_preserves_saved_settings_over_stale_env(monkeypatch
     values.update(
         settings.encode_changes(
             {
-                "sandbox_manager_token": "saved-sandbox-manager-token",
+                "control_signing_secret": _SAVED_KEY,
                 "repo_allowlist": "saved/repo",
             }
         )
     )
     repository = _SettingsRepository(revision=7, values=values)
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "stale-sandbox-manager-token")
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", _STALE_KEY)
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "stale/repo")
 
-    await _run_readiness(monkeypatch, repository, expected_token="saved-sandbox-manager-token")
+    await _run_readiness(monkeypatch, repository, expected_key=_SAVED_KEY)
 
     assert repository.seeds == []
     assert repository.revision == 7
     assert repository.values == values
     assert settings.text_setting("repo_allowlist") == "saved/repo"
+
+
+async def test_preactivation_stops_without_a_signing_key(monkeypatch, capsys):
+    """The control plane could sign in to no host's sandbox manager."""
+    repository = _SettingsRepository(revision=7, values=settings.initial_settings())
+    monkeypatch.setattr(
+        deploy_readiness.asyncpg,
+        "create_pool",
+        AsyncMock(return_value=SimpleNamespace(close=AsyncMock())),
+    )
+    monkeypatch.setattr(
+        assembly, "Storage", lambda _: SimpleNamespace(settings=repository, host_pool=object())
+    )
+    repository.values["control_signing_secret"] = ""
+
+    assert not await deploy_readiness.wait_for_shared_live(
+        timeout_seconds=10, interval_seconds=1, expected_deployment_sha="target-sha"
+    )
+    assert "host and worker signing key" in capsys.readouterr().err

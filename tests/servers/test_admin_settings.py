@@ -472,7 +472,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
 
 
 @pytest.mark.parametrize("value", [None])
-async def test_a_manager_credential_update_is_stored_encrypted_and_redacted_in_the_audit(
+async def test_a_credential_update_is_stored_encrypted_and_redacted_in_the_audit(
     monkeypatch, value
 ) -> None:
     settings = admin_settings.settings
@@ -481,8 +481,8 @@ async def test_a_manager_credential_update_is_stored_encrypted_and_redacted_in_t
     monkeypatch.setattr(settings, "_values", None)
     monkeypatch.setattr(settings, "_revision", -1)
     repository, audit = FakeSettings(), FakeAudit()
-    repository.values = settings.encode_changes({"sandbox_manager_token": "previous-" + SECRET})
-    previous_ciphertext = repository.values["sandbox_manager_token"]["ciphertext"]
+    repository.values = settings.encode_changes({"serper_api_key": "previous-" + SECRET})
+    previous_ciphertext = repository.values["serper_api_key"]["ciphertext"]
     app = FastAPI()
     app.state.storage = SimpleNamespace(settings=repository, audit=audit)
     app.include_router(admin_settings.router)
@@ -490,15 +490,15 @@ async def test_a_manager_credential_update_is_stored_encrypted_and_redacted_in_t
         response = await client.put(
             "/admin/agent/settings",
             headers=ADMIN,
-            json={"settings": {"sandbox_manager_token": value}},
+            json={"settings": {"serper_api_key": value}},
         )
     assert response.status_code == 200
-    assert set(repository.values) == {"sandbox_manager_token"}
-    assert settings.text_setting("sandbox_manager_token") == (value or "")
-    assert response.json()["values"]["sandbox_manager_token"] is None
-    assert response.json()["secret_configured"]["sandbox_manager_token"] is bool(value)
+    assert set(repository.values) == {"serper_api_key"}
+    assert settings.text_setting("serper_api_key") == (value or "")
+    assert response.json()["values"]["serper_api_key"] is None
+    assert response.json()["secret_configured"]["serper_api_key"] is bool(value)
     assert audit.calls[0]["details"]["changes"] == {
-        "sandbox_manager_token": {
+        "serper_api_key": {
             "previous": "[redacted]",
             "value": "[redacted]" if value else None,
         }

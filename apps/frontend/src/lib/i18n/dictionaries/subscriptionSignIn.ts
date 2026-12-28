@@ -1,6 +1,5 @@
 export const subscriptionSignInEn = {
   'subscription.plan': 'Your {account} plan',
-  'subscription.own': 'Your own plan',
   'subscription.planOnly': 'Runs only on your own {account} plan',
   'subscription.signInAction': 'Sign in',
   'subscription.perTaskSignIn': 'Per-task sign-in',

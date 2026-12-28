@@ -163,11 +163,8 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Execution policy. Hosts hold their own copy of "
-        "AGENT_SANDBOX_MANAGER_TOKEN; managed hosts get the value saved when they were set "
-        "up, so a change is coordinated with every host.",
+        "Execution policy.",
         names=(
-            "AGENT_SANDBOX_MANAGER_TOKEN",
             "AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS",
             "AGENT_DEFAULT_EXECUTION_PROFILE",
         ),
@@ -397,6 +394,7 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "AGENT_ENROLL_TOKEN",
             "AGENT_HOST_CREDENTIAL",
+            "AGENT_SANDBOX_MANAGER_TOKEN",
             "AGENT_HOST_CREDENTIAL_FILE",
             "AGENT_RUNNER_HOST",
             "AGENT_PHYSICAL_HOST",
@@ -749,18 +747,10 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
     (
         "apps/backend/cloud_agent/deployment/operational_health.py",
         "execution_configuration",
-        "AGENT_SANDBOX_MANAGER_TOKEN",
-    ): (
-        "only when the saved value is empty, to report that an environment value exists "
-        "which the saved setting hides (#1532); the value itself is never used"
-    ),
-    (
-        "apps/backend/cloud_agent/deployment/operational_health.py",
-        "execution_configuration",
         "AGENT_CONTROL_TOKEN_SECRET",
     ): (
         "only when the saved value is empty, to report that an environment value exists "
-        "which the saved setting hides; the value itself is never used"
+        "which the saved setting hides (#1532); the value itself is never used"
     ),
     **{
         ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
@@ -784,25 +774,6 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "the deployment's own list of pgAdmin services a saved URL may reach; reading "
         "the saved value here would let the setting authorize itself"
     ),
-    **{
-        (f"apps/backend/cloud_agent_host/{module}.py", function, "AGENT_SANDBOX_MANAGER_TOKEN"): (
-            "the host's own copy of the credential it presents to its sandbox manager"
-        )
-        for module, function in (
-            ("service/host_capabilities", "_shared_live_host_capabilities"),
-            ("sandbox_manager_client", "sandbox_manager_from_env"),
-        )
-    },
-    (
-        "apps/backend/cloud_agent_host/sandbox_manager.py",
-        "create_app",
-        "AGENT_SANDBOX_MANAGER_TOKEN",
-    ): "the credential the sandbox manager checks callers against",
-    (
-        "apps/backend/cloud_agent_host/archive_relay.py",
-        "create_app",
-        "AGENT_SANDBOX_MANAGER_TOKEN",
-    ): "the credential the archive relay checks its one caller, the sandbox manager, against",
     (
         "apps/backend/cloud_agent_host/service/host_service.py",
         "_runtime_downloads",

@@ -651,7 +651,7 @@ SETTINGS: tuple[Setting, ...] = (
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
         description=(
             "A random key of at least 32 bytes. Replacing it ends running turns, and hosts "
-            "must enroll again. While it is empty, no turn can start."
+            "must be set up again. While it is empty, no turn can start."
         ),
         guide="configuration.md#own-secrets",
     ),
@@ -684,23 +684,14 @@ SETTINGS: tuple[Setting, ...] = (
         guide="configuration.md#optional-compute-resource-management",
     ),
     Setting(
-        "sandbox_manager_token",
-        "Sandbox manager credential",
-        "Execution",
-        "",
-        env="AGENT_SANDBOX_MANAGER_TOKEN",
-        secret=True,
-        description="Must match the credential provisioned on each host's sandbox manager. Coordinate changes with those hosts.",
-    ),
-    Setting(
         "sandbox_manager_url_allowed_hosts",
         "Sandbox manager host allowlist",
         "Execution",
         "",
         env="AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS",
         description=(
-            "Hosts, or scheme://host:port origins, that may receive the sandbox manager "
-            "credential. Comma-separated; empty allows any host."
+            "Hosts, or scheme://host:port origins, that a server may name as its sandbox "
+            "manager's address. Comma-separated; empty allows any host."
         ),
         guide="configuration.md#sandbox-manager-runtime-and-reporting",
     ),
@@ -1061,7 +1052,7 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
             "execution",
             "Agent execution",
             True,
-            ("control_signing_secret", "sandbox_manager_token"),
+            ("control_signing_secret",),
         ),
         ("credentials", "User connections", True, ("source_control_encryption_key",)),
         (
@@ -1222,13 +1213,11 @@ def weak_credentials() -> list[str]:
     return ["ADMIN_TOKEN"] if admin and len(admin.encode()) < MINIMUM_CREDENTIAL_BYTES else []
 
 
-#: Keys a new deployment needs and nobody has to choose, generated only into the first settings row;
-#: server setup writes the sandbox manager credential into each host it deploys.
+#: Keys a new deployment needs and nobody has to choose, generated only into the first settings row.
 GENERATED_ON_FIRST_START = (
     "control_signing_secret",
     "source_control_encryption_key",
     "compute_encryption_key",
-    "sandbox_manager_token",
 )
 
 

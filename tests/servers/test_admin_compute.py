@@ -782,7 +782,6 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
     service = SimpleNamespace(
         read_status=AsyncMock(),
         create=AsyncMock(return_value=public_result),
-        sandbox_manager_token="sandbox-manager-token-canary",
         private_key="generated-private-key-canary",
     )
     app.state.compute_commands.automatic_setup = service
@@ -811,7 +810,6 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
     assert repo.audit_rows[0]["details"] == {"profile_id": "automatic-primary,automatic-spare"}
     for canary in (
         body["control"]["address"],
-        service.sandbox_manager_token,
         service.private_key,
     ):
         assert canary not in response.text

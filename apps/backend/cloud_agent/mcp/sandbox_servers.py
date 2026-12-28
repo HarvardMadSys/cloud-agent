@@ -88,7 +88,7 @@ TEMPLATES: tuple[dict[str, Any], ...] = (
 #: A sandbox server starts in a chat, so it is tested there.
 TEST_MESSAGE = "This server starts with a chat. Its tools appear here once a chat has used it."
 REFUSED_MESSAGE = (
-    "This command can no longer run in a chat. Edit it and save it again to see what to change."
+    "This command can no longer run in a chat. Edit and save it to see what to change."
 )
 
 

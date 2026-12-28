@@ -23,14 +23,14 @@ describe('admin queue outage notice', () => {
   it('names the empty credential, the value to save and where', async () => {
     vi.mocked(getAdminQueueStatus).mockResolvedValue(
       status('execution_unconfigured', {
-        sandbox_manager_credential_missing: 1,
-        sandbox_manager_credential_in_environment: 1,
+        control_signing_key_missing: 1,
+        control_signing_key_in_environment: 1,
       }),
     );
     render(<AdminQueueNotice />);
     const notice = await screen.findByRole('alert');
     expect(notice).toHaveTextContent('Turns are not starting.');
-    expect(notice).toHaveTextContent('AGENT_SANDBOX_MANAGER_TOKEN');
+    expect(notice).toHaveTextContent('AGENT_CONTROL_TOKEN_SECRET');
     expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute(
       'href',
       '/admin/settings',
@@ -43,11 +43,6 @@ describe('admin queue outage notice', () => {
       { control_signing_key_missing: 1, control_signing_key_in_environment: 1 },
       'the host and worker signing key is empty',
       true,
-    ],
-    [
-      { control_signing_key_missing: 1, sandbox_manager_credential_missing: 1 },
-      'the sandbox manager credential and the host and worker signing key are empty',
-      false,
     ],
   ])('names the empty signing key (%o)', (queue, text, inEnvironment) => {
     const notice = queueNoticeText(status('execution_unconfigured', queue));

@@ -99,7 +99,6 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
 
 
 async def test_every_claim_reads_the_cap_on_running_turns(monkeypatch):
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
     saved = {"turns.max_running_per_user": 0}
     monkeypatch.setattr(settings, "integer_setting", saved.__getitem__)
     claim_job = AsyncMock(return_value=None)

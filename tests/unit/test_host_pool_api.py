@@ -599,7 +599,6 @@ def _build_app(store: FakeHostPoolStore) -> FastAPI:
 @pytest_asyncio.fixture()
 async def client(monkeypatch):
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-control-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
 
     async def _no_audit(*_args, **_kwargs):
         return None
@@ -617,7 +616,6 @@ async def client(monkeypatch):
 async def residency_client(monkeypatch):
     """Like ``client``, plus a recording grant client behind the dependency."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-control-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
 
     async def _no_audit(*_args, **_kwargs):
         return None
@@ -1211,7 +1209,6 @@ async def claim_client(monkeypatch):
     from cloud_agent.api.deps import get_agent_app_credentials
 
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-control-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
     monkeypatch.setenv("AGENT_DEPLOYMENT_SHA", "deployment-under-test")
 
     store = ClaimRecorder()
@@ -1837,7 +1834,7 @@ async def test_removing_a_host_with_sandboxes_that_never_move_asks_first(client)
     ["file:///etc/passwd"],
 )
 def test_a_sandbox_manager_url_that_is_not_http_is_refused(url: str) -> None:
-    """**The control plane sends the pool's shared token to this address.**"""
+    """**The control plane sends the host's token to this address.**"""
     with pytest.raises(SandboxManagerUrlRefused):
         validate_sandbox_manager_url(url)
 

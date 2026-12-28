@@ -440,7 +440,6 @@ def _control_environment(dsn: str) -> dict[str, str]:
         "AGENT_SETTINGS_ENCRYPTION_KEY": base64.b64encode(os.urandom(32)).decode(),
         "AGENT_CONTROL_TOKEN_SECRET": base64.b64encode(os.urandom(32)).decode(),
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": _fernet_key(),
-        "AGENT_SANDBOX_MANAGER_TOKEN": "smoke-sandbox-manager-token",
         "AGENT_PUBLIC_API_URL": "https://agents.smoke.invalid/api",
         "AGENT_WEB_BASE_URL": "https://agents.smoke.invalid",
         "AGENT_SESSION_COOKIE_SECURE": "false",

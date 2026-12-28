@@ -117,10 +117,9 @@ async def authenticate_host(
 
 
 def _checked_sandbox_manager_url(url: str | None) -> str | None:
-    """Refuse a sandbox manager address this deployment will not send its token to.
+    """Refuse a sandbox manager address this deployment will not send requests to.
 
-    The token is good for every sandbox manager in the pool. A 400 rather than dropped: the
-    host would look enrolled and never serve a workspace.
+    A 400 rather than dropped: the host would look enrolled and never serve a workspace.
     """
     try:
         return validate_sandbox_manager_url(url)

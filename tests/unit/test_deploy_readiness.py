@@ -64,7 +64,6 @@ async def test_ready_requires_a_post_start_heartbeat_and_authoritative_sandbox_m
     verdict = await shared_live_readiness(
         _Store([_host(started + timedelta(seconds=1))]),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -96,7 +95,6 @@ async def test_marker_change_during_sandbox_manager_probe_keeps_the_barrier_clos
     verdict = await shared_live_readiness(
         ChangingStore(),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
     )
@@ -128,7 +126,6 @@ async def test_an_explicit_idle_draining_host_can_satisfy_the_deploy_barrier() -
             ]
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-a",
         sandbox_manager_probe=probe,
@@ -153,7 +150,6 @@ async def test_explicit_draining_host_must_be_idle() -> None:
             ]
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-a",
     )
@@ -178,7 +174,6 @@ async def test_explicit_draining_mode_never_accepts_a_different_host() -> None:
             ]
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-a",
     )
@@ -210,7 +205,6 @@ async def test_a_pinned_host_and_a_different_idle_draining_host_both_pass() -> N
             active_host="pinned-host",
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="rolled-host",
         sandbox_manager_probe=probe,
@@ -245,7 +239,6 @@ async def test_a_different_draining_host_does_not_excuse_an_unready_pin() -> Non
             active_host="pinned-host",
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="rolled-host",
     )
@@ -270,7 +263,6 @@ async def test_explicit_draining_host_must_not_transition_online() -> None:
             ]
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-a",
     )
@@ -312,7 +304,6 @@ async def test_explicit_draining_host_is_rechecked_after_the_sandbox_manager_pro
     verdict = await shared_live_readiness(
         ChangingStore(),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-a",
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
@@ -335,7 +326,6 @@ async def test_a_stale_capability_row_cannot_release_the_deploy_barrier() -> Non
     verdict = await shared_live_readiness(
         _Store([_host(started - timedelta(seconds=1))]),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -360,7 +350,6 @@ async def test_the_active_host_pin_cannot_be_bypassed_by_another_ready_host() ->
     verdict = await shared_live_readiness(
         _Store(rows, active_host="pinned-host"),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
     )
 
@@ -395,7 +384,6 @@ async def test_an_online_retained_owner_is_probed_after_new_chat_placement_moves
             retained_hosts={"old-owner"},
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -432,7 +420,6 @@ async def test_an_online_retained_owner_with_an_unreachable_sandbox_manager_bloc
             retained_hosts={"old-owner"},
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -474,7 +461,6 @@ async def test_every_unpinned_schedulable_host_must_finish_the_target_deploy() -
     verdict = await shared_live_readiness(
         _Store(rows),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -502,7 +488,6 @@ async def test_every_unpinned_target_sandbox_manager_must_answer() -> None:
             ]
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -512,26 +497,11 @@ async def test_every_unpinned_target_sandbox_manager_must_answer() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_control_plane_sandbox_manager_credential_fails_closed() -> None:
-    started = datetime.now(UTC)
-    verdict = await shared_live_readiness(
-        _Store([_host(started + timedelta(seconds=1))]),
-        not_before=started,
-        sandbox_manager_token="",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-    )
-
-    assert verdict.ready is False
-    assert "AGENT_SANDBOX_MANAGER_TOKEN" in verdict.detail
-
-
-@pytest.mark.asyncio
 async def test_missing_target_commit_fails_closed() -> None:
     started = datetime.now(UTC)
     verdict = await shared_live_readiness(
         _Store([_host(started + timedelta(seconds=1))]),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha="  ",
     )
 
@@ -561,7 +531,6 @@ async def test_incomplete_host_attestation_does_not_release_the_barrier(
     verdict = await shared_live_readiness(
         _Store([_host(started + timedelta(seconds=1), **overrides)]),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
     )
 
@@ -602,7 +571,6 @@ async def test_an_unpinned_managed_host_follows_the_control_plane_instead_of_blo
             retained_hosts={"compute-managed"},
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-host",
         sandbox_manager_probe=probe,
@@ -639,7 +607,6 @@ async def test_a_managed_retained_owner_must_still_answer_its_sandbox_manager() 
             retained_hosts={"compute-managed"},
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=probe,
     )
@@ -661,7 +628,6 @@ async def test_a_pinned_managed_host_needs_a_draining_host_to_prove_the_target()
     alone = await shared_live_readiness(
         _Store([pinned], active_host="compute-managed"),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
     )
@@ -683,7 +649,6 @@ async def test_a_pinned_managed_host_needs_a_draining_host_to_prove_the_target()
             active_host="compute-managed",
         ),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         draining_host="runner-host",
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
@@ -700,7 +665,6 @@ async def test_an_unknown_pin_is_still_reported_as_unregistered() -> None:
     verdict = await shared_live_readiness(
         _Store([_host(started + timedelta(seconds=1))], active_host="missing-host"),
         not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
         expected_deployment_sha=DEPLOYMENT_SHA,
         sandbox_manager_probe=lambda *_args, **_kwargs: _async_none(),
     )

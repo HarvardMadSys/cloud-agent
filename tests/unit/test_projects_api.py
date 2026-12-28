@@ -19,7 +19,6 @@ from cloud_agent.schemas.jobs import AgentJobCreate
 
 def _make_client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, FakeStorage]:
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
     use_session_secret(monkeypatch)
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-a/api,org-b/api,org-a/web")
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _MCP_ENCRYPTION_KEY)

@@ -1,10 +1,8 @@
 """Resolve the sandbox manager that owns a retained chat group, from its host's row alone.
 
 There is deliberately no process-global fallback: a missing host fence would silently
-
-address another machine's container. Every manager in the pool authenticates the same
-
-``AGENT_SANDBOX_MANAGER_TOKEN``, so one compromised host's token opens every other's.
+address another machine's container. Each manager accepts a credential of its own, derived from
+its host's name, so what one host learns opens no other host's sandboxes.
 """
 
 from __future__ import annotations
@@ -28,6 +26,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_pool import SandboxManagerPoolLease
 from cloud_agent.settings import setting_env
+from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token, signing_key_configured
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -101,19 +100,14 @@ def _never_sandbox_manager(host: str) -> bool:
 
 
 def validate_sandbox_manager_url(url: str | None) -> str | None:
-    """Return ``url`` if this deployment may send its sandbox manager token there.
+    """Return ``url`` if this deployment may send its host's sandbox manager credential there.
 
-    **A host proposes this address, and the control plane sends it the pool's shared token**,
-
-    so a compromised host could name anything and be handed it. Only an http(s) origin is
-
-    accepted: requests append a path, so a path, query, fragment or credentials would send
-
-    the token elsewhere. Never a link-local address, in any spelling, and only what the
-
-    allowlist admits when one is configured. :class:`_ManagerNetworkBackend` checks what a
-
-    *name* resolves to.
+    **A host proposes this address, and the control plane sends it requests**, so a compromised
+    host could name anything. It receives only that host's own credential. Only an http(s) origin
+    is accepted: requests append a path, so a path, query, fragment or credentials would send
+    them elsewhere. Never a link-local address, in any spelling, and only what the allowlist
+    admits when one is configured. :class:`_ManagerNetworkBackend` checks what a *name*
+    resolves to.
 
     Raises:
         SandboxManagerUrlRefused: Rather than dropping the address, which would look enrolled
@@ -174,9 +168,6 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
     return candidate
 
 
-ENV_SANDBOX_MANAGER_TOKEN = "AGENT_SANDBOX_MANAGER_TOKEN"
-
-
 def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | None:
     """Describe an unusable sandbox manager configuration without exposing URLs or secrets."""
     if host is None:
@@ -196,10 +187,10 @@ def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | No
             "The owning host has not advertised a sandbox manager URL. Configure its "
             "advertised URL and send a new host heartbeat before retrying deletion."
         )
-    if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
+    if not signing_key_configured():
         return (
-            "The control plane has no sandbox manager credential. Configure Sandbox manager "
-            "credential in Admin Settings to match the owning host's sandbox manager."
+            "The control plane has no host and worker signing key, which the owning host's "
+            "sandbox manager credential comes from. Restore it in Admin Settings."
         )
     return None
 
@@ -323,13 +314,12 @@ def _client_for(host: dict[str, Any]) -> SandboxManagerClient | None:
             extra={"event": "agent_sandbox_manager_policy_refused", "host": name},
         )
         return None
-    if not url:
+    if not url or not name:
         return None
-    token = (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip()
-    if not token:
+    try:
+        token = sandbox_manager_token(host=name)
+    except SigningKeyMissing:
         return None
-    if not name:
-        return SandboxManagerClient(url, token)  # nothing to key a pool by
     pool = _pool_for(name, url)
     return SandboxManagerClient(url, token, client=pool, borrow=_POOL_LEASES[pool].borrow)
 
@@ -391,7 +381,7 @@ _PROBE_CACHE: dict[str, tuple[float, str]] = {}
 
 #: Probe answers about this deployment's own configuration.
 PROBE_NO_URL = "host did not advertise a sandbox manager URL"
-PROBE_NO_CREDENTIAL = "control plane has no sandbox manager credential"
+PROBE_NO_CREDENTIAL = "control plane has no signing key for sandbox manager credentials"
 PROBE_REFUSED_BY_POLICY = "sandbox manager is unavailable under the current configuration"
 #: What a host is told about every other probe failure.
 PROBE_FAILED_FOR_HOST = (
@@ -430,7 +420,7 @@ async def probe_sandbox_manager(
     # Revalidate even a cached successful probe after a live policy change.
     client = _client_for({"host": host, "sandbox_manager_url": url})
     if client is None:
-        if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
+        if not signing_key_configured():
             return PROBE_NO_CREDENTIAL
         return PROBE_REFUSED_BY_POLICY
 

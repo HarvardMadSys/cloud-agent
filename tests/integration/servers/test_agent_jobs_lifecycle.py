@@ -74,7 +74,6 @@ class _FakeOwners:
 async def api(monkeypatch, db):
     """Mount the router over a real Storage with auth stubbed."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "lifecycle-test-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "lifecycle-sandbox-manager-secret")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name")
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
     use_test_cipher(monkeypatch)

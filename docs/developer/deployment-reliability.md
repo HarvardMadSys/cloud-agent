@@ -158,7 +158,7 @@ minutes old:
 
 | Event | Meaning |
 | --- | --- |
-| `execution_unconfigured` | The sandbox manager credential or the host and worker signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_SANDBOX_MANAGER_TOKEN` or `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `sandbox_manager_credential_in_environment` or `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
+| `execution_unconfigured` | The host and worker signing key the control plane reads is empty, so every claim is refused and no turn can start, queued or not. It is also logged once, as an error, when the monitor starts, and shown on every admin page. The saved setting is the one read: a value only in `AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's `control_signing_key_in_environment` says when that is the case. Save it in Admin → Settings. |
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain, not counting those in `storage_low`, and no job is running, even if host heartbeats look healthy. |
 | `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
@@ -210,7 +210,7 @@ can be verified, and every request that needs it is refused:
 - Registering a host answers 503 and does not spend the enrollment token.
 
 Saving a different key is a replacement: running turns end at their next
-heartbeat, and every host must enroll again.
+heartbeat, and every host must be set up again.
 
 ## Readiness and background loops
 
@@ -222,7 +222,7 @@ check fails, or 200 when none does:
 | --- | --- |
 | `database` | The database gave no answer within two seconds, the wait for a free connection of the API's pool included. |
 | `background_loops` | `reaper_task` (ends the attempts of hosts that went away), `settings_task` (applies saved settings to this process) or `account_access_task` (stops the work of an owner whose access ended) is not running, crashed more than once in a row and has not yet run for five minutes since, or runs without a successful pass for longer than [its limit](#loops-that-run-and-fail). |
-| `execution` | The sandbox manager credential or the host and worker signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names which, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
+| `execution` | The host and worker signing key is empty, so every claim is refused and no turn can start. The log event `agent_not_ready` names it, and the alert `execution_unconfigured` says where to save it. This holds however the deployment was rolled out, `deploy.sh` or not. |
 
 ```json
 {"status": "unavailable", "failed": ["database"]}

@@ -442,7 +442,7 @@ def _sandbox_managers(monkeypatch, known: dict[str, set[str]]) -> list[tuple[str
     Each answers an unknown chat with the 404 its SSH route gives. Returns the
     states applied, with the manager and the chat each was addressed to.
     """
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "ssh-store-test-token")
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "ssh-store-test-signing-key")
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "ssh-store-test-key")
     applied: list[tuple[str, str, Any]] = []
 

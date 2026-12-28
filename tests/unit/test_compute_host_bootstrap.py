@@ -45,6 +45,7 @@ from cloud_agent.providers.compute.host_bootstrap import (
 )
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
+from cloud_agent.tokens import ENV_SIGNING_SECRET, sandbox_manager_token
 from cloud_agent_host.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
@@ -67,6 +68,14 @@ NODE = NodeObservation(
         known_hosts_ref="ssh-1:known_hosts",
     ),
 )
+
+
+@pytest.fixture(autouse=True)
+def _signing_key(monkeypatch):
+    """Every host's sandbox manager credential is derived from it."""
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
+
+
 INTENT = BootstrapIntent(
     operation_id="operation-1",
     allocation_id="allocation-1",
@@ -115,7 +124,9 @@ def setup(tmp_path, *, unsafe_member=None, sandbox_image=None):
             env[prefix + "_" + suffix] = "{deploy_root}/" + filename
             files[filename] = ref
             secrets[ref] = "DEDICATED TUNNEL KEY" if suffix == "SSH_KEY" else "verified-host-key"
-    env["AGENT_SANDBOX_MANAGER_TOKEN"] = "sandbox-manager-secret-$literal"
+    # What an earlier release's setup stored: one value for every host.
+    env["AGENT_SANDBOX_MANAGER_TOKEN"] = "pool-wide-secret"
+    env["AGENT_EGRESS_PROTECTED_CIDRS"] = "a-$literal"
     secrets["stored-profile:pilot:environment"] = "\n".join(
         f"{key}={value}" for key, value in env.items()
     )
@@ -148,7 +159,8 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
     assert result.ready
     deploy_call = transport.run.call_args
     command = deploy_call.args[1]
-    assert "one-time-enrollment" not in command and "sandbox-manager-secret" not in command
+    credential = sandbox_manager_token(host=INTENT.host)
+    assert "one-time-enrollment" not in command and credential not in command
     assert "StrictHostKeyChecking=no" not in command
     assert "sandbox_host.sh" in command and "setup_kata_runtime.sh" in command
     assert deploy_call.kwargs["timeout"] == profile.timeout_seconds
@@ -159,13 +171,41 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
         assert env["AGENT_ENROLL_TOKEN"] == "one-time-enrollment"
         assert env["AGENT_RUNNER_HOST"] == INTENT.host
         assert env["AGENT_SANDBOX_BACKEND"] == "kata"
-        assert env["AGENT_SANDBOX_MANAGER_TOKEN"] == "sandbox-manager-secret-$literal"
+        assert env["AGENT_SANDBOX_MANAGER_TOKEN"] == credential
+        assert env["AGENT_EGRESS_PROTECTED_CIDRS"] == "a-$literal"
         assert "AGENT_MCP_TUNNEL_SSH_DESTINATION" in env
         assert "AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION" in env
         assert archive.getmember(".env").mode == 0o600
         assert b".compute-secrets" in archive.extractfile(".dockerignore").read()
         assert all(name.startswith(".compute-secrets/") for name in profile.files)
         assert b"account-token" not in deploy_call.kwargs["stdin"]
+
+
+@pytest.mark.asyncio
+async def test_two_hosts_of_one_profile_get_credentials_of_their_own(tmp_path):
+    written = {}
+    for host in ("host-one", "host-two"):
+        bootstrap, profile, transport, _secrets = setup(tmp_path)
+        intent = INTENT.model_copy(update={"host": host})
+        assert (await bootstrap.deploy(NODE, profile, intent, None)).ready
+        payload = io.BytesIO(transport.run.call_args.kwargs["stdin"])
+        with tarfile.open(fileobj=payload, mode="r:gz") as archive:
+            env = dotenv_values(
+                stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+            )
+        written[host] = env["AGENT_SANDBOX_MANAGER_TOKEN"]
+    assert written == {host: sandbox_manager_token(host=host) for host in written}
+    assert len(set(written.values())) == 2
+
+
+@pytest.mark.asyncio
+async def test_no_host_is_deployed_without_a_signing_key(tmp_path, monkeypatch):
+    bootstrap, profile, transport, _secrets = setup(tmp_path)
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
+    with pytest.raises(ProviderError, match="signing key"):
+        await bootstrap.deploy(NODE, profile, INTENT, None)
+    # The preflight alone.
+    assert transport.run.await_count == 1
 
 
 @pytest.mark.asyncio

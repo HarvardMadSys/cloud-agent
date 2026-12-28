@@ -1750,7 +1750,6 @@ jobs:
           AGENT_SOURCE_CONTROL_ENCRYPTION_KEY=ci-placeholder-encryption-key-not-a-real-secret
           AGENT_DEPLOYMENT_SHA=ci-deployment-sha
           AGENT_POSTGRES_PASSWORD=ci-placeholder
-          AGENT_SANDBOX_MANAGER_TOKEN=ci-placeholder-sandbox-manager-token
           # Account mail links and MCP OAuth callbacks are built from these.
           AGENT_PUBLIC_API_URL=https://agents.invalid/api
           AGENT_WEB_BASE_URL=https://agents.invalid
@@ -1817,7 +1816,7 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.control-plane .env.setup
-          for imported in AGENT_CONTROL_TOKEN_SECRET AGENT_SOURCE_CONTROL_ENCRYPTION_KEY AGENT_SANDBOX_MANAGER_TOKEN; do
+          for imported in AGENT_CONTROL_TOKEN_SECRET AGENT_SOURCE_CONTROL_ENCRYPTION_KEY; do
             sed -i "/^${imported}=/d" .env.setup
           done
           docker compose -f deploy/control-plane/docker-compose.yml \
@@ -1827,8 +1826,7 @@ jobs:
           stack = yaml.safe_load(open(os.environ["RUNNER_TEMP"] + "/setup.yml"))
           for name in ("control-plane", "mcp-relay"):
               env = stack["services"][name]["environment"]
-              for key in ("AGENT_CONTROL_TOKEN_SECRET",
-                          "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "AGENT_SANDBOX_MANAGER_TOKEN"):
+              for key in ("AGENT_CONTROL_TOKEN_SECRET", "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY"):
                   assert not env.get(key), f"{name} supplied a default for {key}"
               assert env["AGENT_SETTINGS_ENCRYPTION_KEY"]
           print("setup can start without runtime keys; no default credentials are supplied")
