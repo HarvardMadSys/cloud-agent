@@ -262,18 +262,24 @@ async def window_usage(
     levels = _Merger()
     deadline = time.monotonic() + deadline_s
     batches = 0
-    async with contextlib.AsyncExitStack() as slot:
-        async for sums, cohort, rows in queries.run_sums(
-            since=since,
-            until=until,
-            user_id=user_id,
-            model=model,
-            runtime=runtime,
-            repo=repo,
-            max_runs=max_runs,
-            max_attempts=MAX_USAGE_ATTEMPTS,
-            deadline=deadline,
-        ):
+    async with (
+        # Closed at once when the slot or the deadline ends the read: it holds a connection.
+        contextlib.aclosing(
+            queries.run_sums(
+                since=since,
+                until=until,
+                user_id=user_id,
+                model=model,
+                runtime=runtime,
+                repo=repo,
+                max_runs=max_runs,
+                max_attempts=MAX_USAGE_ATTEMPTS,
+                deadline=deadline,
+            )
+        ) as parts,
+        contextlib.AsyncExitStack() as slot,
+    ):
+        async for sums, cohort, rows in parts:
             levels.add(await asyncio.to_thread(_summed_levels, sums))
             if not cohort:
                 continue
