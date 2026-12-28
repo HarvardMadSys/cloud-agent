@@ -3,7 +3,7 @@
 A sandbox runs only an exactly pinned package, and almost no configuration
 anyone copies names one. So an import asks the public registry, once, which
 release a bare name or tag means and writes it into the command the owner
-confirms. What it cannot pin stays as pasted, with a warning.
+confirms. What it cannot pin stays as pasted, with the reason.
 """
 
 from __future__ import annotations
@@ -297,9 +297,9 @@ def _pinned(
         return draft
     index, package = target
     version, note = _release(package, found)
-    warnings = (*draft.warnings, note) if note else draft.warnings
     if version is None:
-        return replace(draft, warnings=warnings)
+        return replace(draft, unpinned=note)
+    warnings = (*draft.warnings, note) if note else draft.warnings
     args = list(draft.launch.args)
     args[index] = package.pinned(version)
     return replace(draft, launch=replace(draft.launch, args=tuple(args)), warnings=warnings)

@@ -174,6 +174,17 @@ msgstr ""
 
 #: ../developer/context-recall.md:80
 msgid ""
+"Codex, OpenCode and Kilo keep each chat's session in a private folder, so"
+" the host first makes the new chat's folder in the source's container. It "
+"removes that folder there once the files are copied, or when it ends a "
+"failed Fork, and the new container keeps no other chat's folder."
+msgstr ""
+"Codex、OpenCode 和 Kilo 把每个对话的会话放在各自的私有文件夹里，所以主机先在源对话的容器里"
+"建立新对话的文件夹。文件复制完后，或者主机结束一次失败的 Fork 时，会从源容器里删除这个文件夹；"
+"新容器里也不保留其他对话的文件夹。"
+
+#: ../developer/context-recall.md:85
+msgid ""
 "If any step fails, the host removes the new container and the source goes"
 " on. The new group's row is then `lost`, and the pass over the groups of "
 "deleted chats takes it, together with a container that a host which "

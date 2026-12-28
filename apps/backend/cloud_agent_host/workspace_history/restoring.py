@@ -13,8 +13,10 @@ import functools
 import os
 import stat
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
+from cloud_agent_host.workspace_history import ended
+from cloud_agent_host.workspace_history.ended import Ended, applicable, describe, named
 from cloud_agent_host.workspace_history.guest_files import (
     MOVED,
     HistoryError,
@@ -42,8 +44,6 @@ if TYPE_CHECKING:
 _ROUNDS = 3
 _BATCH = 512
 _PENDING = "pending"
-#: The last restore that ended, so that a repeat of its request is answered and not done again.
-_LAST = "last"
 
 
 class Restored(NamedTuple):
@@ -53,7 +53,8 @@ class Restored(NamedTuple):
     before: str
     #: A point of the workspace as it is now; ``None`` when there was no room to make one.
     now: str | None
-    changes: list[Change]
+    #: How many files it changed, and some of their paths (:func:`.ended.describe`).
+    changes: dict[str, Any]
     #: Paths that could not be made equal, because something kept writing them.
     unequal: list[str]
     #: Paths whose replaced contents ``before`` lacks, because something wrote to them meanwhile.
@@ -92,15 +93,18 @@ class _Staged(NamedTuple):
 def restore(store: Store, workspace: Workspace, point_id: str, request_id: str = "") -> Restored:
     """Save the present state as a point, then make the workspace equal to ``point_id``.
 
-    A ``request_id`` that names the last restore is answered with what that one did.
+    A ``request_id`` that names an earlier restore is answered with what that one did. If it was
+    given up half way, that is its answer: done anew, its point before would be of the mix.
     """
-    last = store.state(_LAST)
-    if request_id and last is not None:
-        now, _, data = last.partition(b" ")
-        goal = _Goal.decode(data)
-        if goal.request_id == request_id:
-            changes = compare(store, store.point(goal.before).root, goal.target)
-            return Restored(goal.before, now.decode() or None, changes, [], [], True)
+    if (earlier := ended.find(store, request_id)) is not None:
+        if not earlier.halted:
+            return Restored(
+                earlier.before, earlier.now, earlier.changes, earlier.unequal, earlier.unkept, True
+            )
+        if ended.is_kept(store, earlier.before):
+            raise HistoryError(
+                "unfinished_restore", "the restore was given up half way", before=earlier.before
+            )
     target = store.point(point_id).root
     present = Reading(store, workspace, Saving.LINK).run()
     before = store.add_point(present).id
@@ -124,13 +128,15 @@ def finish_pending(
     """Finish the restore a killed program left half done, if there is one.
 
     Only if nothing used the workspace since: a run may have gone ahead without its restore point,
-    and finishing would undo its work. One that cannot be finished fails this command:
-    ``request_id`` says whether that is the restore it was asked for.
+    and finishing would undo its work. One that cannot be finished fails this command, and so does
+    one that is the very restore this command was asked for by ``request_id``: done anew, its point
+    before would be of the mix.
     """
     pending = store.state(_PENDING)
     if pending is None:
         return None
     goal = _Goal.decode(pending)
+    own = bool(request_id) and goal.request_id == request_id
     # Some files are replaced already, so whatever room there is goes into the rest.
     store.replacing = True
     store.free_reserve()
@@ -140,15 +146,16 @@ def finish_pending(
     try:
         present = Reading(store, unhurried, Saving.COPY).run()
         if _used_since(store, present, goal):
+            if own:
+                raise HistoryError("used", "the workspace was used since")
             store.rollback()
-            _give_up(store)
+            _give_up(store, goal)
             return Interrupted(goal.before)
         return _reach(store, unhurried, present, goal)
     except (HistoryError, OSError) as exc:
         # Trying again would fail every later command the same way.
         store.rollback()
-        _give_up(store)
-        own = bool(request_id) and goal.request_id == request_id
+        _give_up(store, goal)
         raise HistoryError(
             "unfinished_restore" if own else "earlier_restore",
             f"an interrupted restore could not be finished: {exc}",
@@ -161,9 +168,10 @@ def finish_pending(
         unhurried.close()
 
 
-def _give_up(store: Store) -> None:
+def _give_up(store: Store, goal: _Goal) -> None:
     store.unshare()
     store.set_state(_PENDING, None)
+    ended.remember(store, Ended(goal.request_id, goal.before, halted=True))
     store.commit()
 
 
@@ -218,30 +226,21 @@ def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> R
     if lost:
         store.leave_out(goal.before, lost, LeftOut.CHANGING.entry)
     now = None if lent or given or lost else store.add_point(present).id
+    restored = Restored(goal.before, now, describe(done), named(unequal), named(unkept))
     store.set_state(_PENDING, None)
-    store.set_state(_LAST, f"{now or ''} ".encode() + goal.encode())
+    ended.remember(
+        store,
+        Ended(
+            goal.request_id,
+            goal.before,
+            now=now,
+            changes=restored.changes,
+            unequal=restored.unequal,
+            unkept=restored.unkept,
+        ),
+    )
     store.commit()
-    return Restored(goal.before, now, done, unequal, unkept)
-
-
-def applicable(changes: list[Change]) -> list[Change]:
-    """What a restore does of ``changes``.
-
-    Not what is left alone, and not what would replace a folder that holds something left alone.
-    """
-    kept = set()
-    for change in changes:
-        if change.left_alone and change.old is not None:
-            folder = split(change.path)[0]
-            while folder:
-                kept.add(folder)
-                folder = split(folder)[0]
-    return [
-        change
-        for change in changes
-        if not change.left_alone
-        and not (change.path in kept and change.old and change.old.kind == DIRECTORY)
-    ]
+    return restored
 
 
 @contextlib.contextmanager

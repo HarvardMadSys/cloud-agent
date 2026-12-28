@@ -80,7 +80,7 @@ class _Factory(StandInTransportFactory):
         thread.start()
         thread.join()
 
-    def open(self, spec: Any, launch: ResidentLaunch, *, deadline=None) -> Any:
+    def open(self, spec: Any, launch: ResidentLaunch, *, deadline=None, **options) -> Any:
         self.opened.append(launch)
         process = _ResidentProcess()
         self.processes.append(process)
@@ -235,7 +235,7 @@ def test_the_factory_ends_them_in_the_members_own_slot(tmp_path, monkeypatch):
     )
     session = _claude_session(str(tmp_path), _ResidentProcess())
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
-    monkeypatch.setattr(factory, "_member_preparation", lambda *_a: (None, True))
+    monkeypatch.setattr(factory, "_member_preparation", lambda *_a, **_kw: (None, True))
     monkeypatch.setattr(factory, "_prepare_before_launch", lambda *_a: False)
     monkeypatch.setattr(factory, "_launch_context", lambda *_a, **_kw: None)
     monkeypatch.setattr(
