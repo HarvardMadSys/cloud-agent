@@ -60,6 +60,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _HeldInput,
     _LostTurn,
     _Member,
+    container_has_ended,
 )
 from cloud_agent_host.supervisor.turn_arming import TurnFences, arm_turn
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
@@ -77,6 +78,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
+    from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMark
     from cloud_agent_host.resident_transport import (
@@ -602,11 +604,13 @@ class MemberSessions:
                 fences.close_unadmitted(self._manager, group.spec)
             member.turn_lock.release()
             raise
+        turn_container = self._state.container_now(group)
         held_inputs: list[PendingInput] = []
         with self._state.lock:
             admitted = self._turn_admissible_locked(fence, token, transport)
             if admitted:
                 member.current_turn = turn
+                member.turn_container = turn_container
                 held_inputs = self._take_held_inputs(thread_id, member.lease_owner)
                 member.activation_processes = fences.activation_processes
                 member.observer_cursor = fences.observer_cursor
@@ -1303,6 +1307,18 @@ class MemberSessions:
                     },
                 )
 
+    def _cli_container_ended(self, group: _Group, member: _Member) -> ChatSandboxInspection | None:
+        """What ``member.cli_container`` was, if the member's CLI ended with that container's run.
+
+        Under Kata a ``docker exec`` client goes on waiting after its container was killed or
+        stopped, so the transport reads as alive in a container that was started again since.
+        """
+        with self._state.lock:
+            ran, known = member.cli_container, group.inspection
+        if ran is None or not container_has_ended(ran, known):
+            return None
+        return ran if container_has_ended(ran, self._state.container_now(group)) else None
+
     def ensure_transport(
         self,
         group: _Group,
@@ -1321,6 +1337,7 @@ class MemberSessions:
         none of the residency's credentials: a process it opened would run without them.
         ``deadline`` is when an unanswering CLI is given up (:meth:`ResidentTransportFactory.open`).
         """
+        ended_in = self._cli_container_ended(group, member)
         with self._state.lock:
             current_group, current_member = self._state.member(member.thread_id)
             if current_group is not group or current_member is not member:
@@ -1338,12 +1355,14 @@ class MemberSessions:
                 launch = replace(launch, native_session_id=member.native_session_id)
             fence = Fence.of(group, member)
             current = member.transport
+            ended = ended_in is not None and member.cli_container is ended_in
             same_residency = (
                 current is not None
                 and current.launch.residency_generation == launch.residency_generation
             )
             if (
                 current is not None
+                and not ended
                 and current.alive
                 and current.compatible_with(launch)
                 and same_residency
@@ -1356,13 +1375,17 @@ class MemberSessions:
                     member.lease_residency = (lease_token, member.residency_generation)
                 return "reuse"
             self._refuse_unearned_replacement(
-                current, launch, same_residency=same_residency, borrow_only=borrow_only
+                None if ended else current,
+                launch,
+                same_residency=same_residency,
+                borrow_only=borrow_only,
             )
             member.transport = None
             member.resident_state = "restarting" if member.native_session_id else "starting"
         if current is not None:
             with contextlib.suppress(Exception):
                 current.close()
+        container = self._state.container_now(group)
         with substage(observer, "cli_spawn"):
             transport = self._transport_factory.open(group.spec, launch, deadline=deadline)
         self._refuse_unfenced_process(transport, launch)
@@ -1374,6 +1397,7 @@ class MemberSessions:
             )
             if not launch_invalid:
                 self._install_transport_locked(member, transport, launch, lease_token)
+                member.cli_container = container
                 group.history.closed(member.thread_id)
         if launch_invalid:
             with contextlib.suppress(Exception):

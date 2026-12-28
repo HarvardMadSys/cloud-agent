@@ -36,6 +36,11 @@ def chat_container_name(thread_id: str, sandbox_id: str) -> str:
     return f"freeinference-chat-{digest}"
 
 
+def environment_run_ids(run_id: str) -> tuple[str, str]:
+    """The chat and sandbox ids that the disposable container of an environment run is made for."""
+    return f"athr_env_{run_id}", f"aenv_{run_id}"
+
+
 def is_residency_mcp_credential(credential: str) -> bool:
     """Whether ``credential`` serves every turn of one residency, not one attempt."""
     return credential.startswith(RESIDENCY_MCP_CREDENTIAL_PREFIX)

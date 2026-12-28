@@ -16,6 +16,7 @@ from cloud_agent.schemas.admin_conversations import (
     ConversationTurnsCursor,
     turns_scope,
 )
+from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
 from cloud_agent.storage._sql.jobs import CONVERSATION_STATE_SQL
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
 from cloud_agent.storage.repositories.admin.runs import _RUN_COLUMNS, _fold_run_resource_summary
@@ -29,11 +30,11 @@ if TYPE_CHECKING:
 
 
 # EXISTS keeps several attempts on one host from duplicating a turn.
-_FILTERS = """
+_FILTERS = f"""
     ($1::timestamptz IS NULL OR j.created_at >= $1)
     AND ($2::timestamptz IS NULL OR j.created_at < $2)
     AND ($3::text IS NULL OR j.user_id = $3)
-    AND ($4::text IS NULL OR t.repo = $4)
+    AND {works_in_sql("$4")}
     AND ($5::text IS NULL OR j.state = $5)
     AND ($6::text IS NULL OR j.runtime = $6)
     AND ($7::text IS NULL OR j.model = $7)
@@ -60,7 +61,7 @@ _COLUMNS = f"""
     t.id AS thread_id,
     CASE WHEN t.title_source IN ('generated', 'manual')
          THEN LEFT(t.title, 160) END AS title,
-    LEFT(t.user_id, 256) AS user_id, LEFT(t.repo, 256) AS repo,
+    LEFT(t.user_id, 256) AS user_id, {ADMIN_WORKPLACE_SQL},
     t.created_at, t.archived_at, t.deleted_at,
     ({CONVERSATION_STATE_SQL}) AS state,
     (SELECT COUNT(*) FROM agent_jobs x WHERE x.thread_id = t.id) AS turn_count,

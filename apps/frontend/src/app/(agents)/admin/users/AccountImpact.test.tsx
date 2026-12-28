@@ -44,6 +44,7 @@ const NOTHING: admin.AccountImpact = {
   unsettled_environment_runs: 0,
   retained_archives: 0,
   retained_snapshots: 0,
+  left_on_removed_hosts: [],
   team_environments: 0,
   termination_open: false,
 };
@@ -250,6 +251,16 @@ describe('the erasure of a closed account', () => {
       team_environments: 1,
       retained_archives: 3,
       retained_snapshots: 1,
+      left_on_removed_hosts: [
+        {
+          host: 'gpu-3',
+          sandboxes: [
+            { id: 'asbx_1', container_name: 'chat-1', generation: 1 },
+            { id: 'asbx_2', container_name: 'chat-2', generation: 2 },
+          ],
+          environment_runs: [{ id: 'erun_1', container_name: 'chat-3', generation: 1 }],
+        },
+      ],
       termination_open: true,
     });
     render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
@@ -266,6 +277,11 @@ describe('the erasure of a closed account', () => {
     expect(marked('1 team environment it made stays with its team')).toBe(false);
     expect(marked('3 sandbox archives stay in object storage')).toBe(false);
     expect(marked('1 environment snapshot stays in object storage')).toBe(false);
+    expect(
+      marked(
+        'The removed server gpu-3 may still hold files, which cannot be deleted from here. Sandboxes: asbx_1 (chat-1), asbx_2 (chat-2). Environment runs: erun_1 (chat-3).',
+      ),
+    ).toBe(false);
   });
   it('counts turns before the termination pass, and nothing once both are done', () => {
     const lines = (impact: admin.AccountImpact) =>
@@ -286,6 +302,7 @@ describe('the erasure of a closed account', () => {
       'No team environments it made',
       'No sandbox archives',
       'No environment snapshots',
+      'No files left on removed servers',
     ]);
   });
 });
@@ -442,7 +459,10 @@ describe('the comparison of Withdraw access, Suspend, Close and Erase', () => {
     ]);
     expect(spans('Data kept')).toEqual([
       ['Yes', 3],
-      ['No; only the audit log, sandbox archives and environment snapshots stay', 1],
+      [
+        'No; only the audit log, sandbox archives, environment snapshots and files on removed servers stay',
+        1,
+      ],
     ]);
     expect(cells('Undone by')).toEqual([
       'Approve access again',

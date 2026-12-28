@@ -31,7 +31,8 @@ import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, timeTitle, repoName } from '../shared';
+import { AdminRequired, ago, timeTitle } from '../shared';
+import { workplaceName, workplaceTitle } from '../workplace';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
 
@@ -334,8 +335,8 @@ function SessionRowView({
         </Link>
         {/* The repository is the session's second line, with what became of it. */}
         <span className="flex min-w-0 gap-2 text-xs text-secondary">
-          <span className="min-w-0 truncate" title={conversation.repo ?? 'Scratch'}>
-            {repoName(conversation.repo)}
+          <span className="min-w-0 truncate" title={workplaceTitle(conversation)}>
+            {workplaceName(conversation)}
           </span>
           {(conversation.deleted_at || conversation.archived_at) && (
             <span className="shrink-0">

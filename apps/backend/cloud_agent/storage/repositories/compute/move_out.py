@@ -14,6 +14,7 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
 )
 from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
+    ERASED_COPY_SQL,
     GROUP_TURN_CLAIMED_SQL,
     UNDELETED_GROUP_SQL,
     authorize_superseded_removals,
@@ -105,18 +106,26 @@ _ABORTED_DELETIONS_SQL = """
 """
 
 #: The sandboxes whose rows an erasure deleted, with the last generation of each. An erasure is
-#: refused until every sandbox of the account is deleted, and the audit trail keeps that. The rows of
-#: the servers a sandbox had moved away from are gone too, so this lists it for every Host.
+#: refused until every sandbox of the account is deleted, or left on a removed server, and the audit
+#: trail keeps both. The rows of the servers a sandbox had moved away from are gone too, so this
+#: lists it for every Host. A container still on a Host is counted from its own list, not from this.
 _ERASED_SANDBOXES_SQL = """
+    SELECT sandbox_id, max(generation) AS generation FROM (
     SELECT l.details->>'sandbox_id' AS sandbox_id,
-           max((l.details->>'generation')::bigint) AS generation
+           (l.details->>'generation')::bigint AS generation
     FROM agent_admin_audit_log l
     JOIN agent_admin_audit_outcomes r ON r.event_id = l.id AND r.outcome = 'applied'
     WHERE l.target_type = 'sandbox'
       AND l.action IN ('agent.sandbox.delete.requested', 'agent.sandbox.delete.retry_resumed')
       AND l.details->>'generation' IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.id = l.details->>'sandbox_id')
-    GROUP BY l.details->>'sandbox_id'
+    UNION ALL
+    SELECT sandbox->>'id', (sandbox->>'generation')::bigint
+    FROM agent_admin_audit_log l
+    CROSS JOIN jsonb_array_elements(l.details->'left_on_removed_hosts') AS held
+    CROSS JOIN jsonb_array_elements(held->'sandboxes') AS sandbox
+    WHERE l.action = 'agent.local_account.erase'
+    ) AS gone GROUP BY sandbox_id
 """
 
 #: The deleted sandboxes that were once on Host ``$1``, wherever they were deleted, with the last
@@ -186,6 +195,17 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
     ) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn, conn.transaction():
             return await authorize_superseded_removals(conn, host, containers, operation_id)
+
+    @override
+    async def authorize_erased_removals(
+        self, *, host: str, containers: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        asked = {str(item["container_id"]) for item in containers}
+        async with self._pool.acquire() as conn, conn.transaction():
+            authorized = await authorize_superseded_removals(
+                conn, host, containers, None, ERASED_COPY_SQL
+            )
+        return [item for item in authorized if item["container_id"] in asked]
 
     @override
     async def record_superseded_removal(self, *, request_id: str) -> None:
