@@ -4257,7 +4257,8 @@ takes effect when the runner and the sandbox manager are redeployed with it.
 The control plane refuses the same blocks when its API and MCP relay dial an MCP
 server or its OAuth endpoints, and when it checks an owner's SSH server or model
 connection, even with private MCP targets allowed; give its services the hosts'
-value. A value they cannot read refuses every such dial and check.
+value. They do not start with a value they cannot read, and `deploy.sh` stops
+before it migrates the database.
 
 #### When something is refused
 

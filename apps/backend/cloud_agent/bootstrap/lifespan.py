@@ -34,6 +34,7 @@ from cloud_agent.workers.sandbox_deletion import coordinate_sandbox_deletions
 from cloud_agent.workers.sandbox_move_out import coordinate_move_out
 from cloud_agent.workers.stop_notice import STOP_NOTICE
 from cloud_agent.workers.work_signal import WorkSignal
+from cloud_agent_shared.egress import protected_cidrs
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
@@ -380,6 +381,8 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     dsn = os.environ.get(ENV_DATABASE_URL, "")
     if not dsn:
         raise RuntimeError(f"{ENV_DATABASE_URL} must be set")
+    # Unreadable, it would refuse every model provider, MCP server and alert webhook later.
+    protected_cidrs()
 
     pool = await create_database_pool(dsn)
     http = None
