@@ -3023,6 +3023,24 @@ export interface ApiSchemas {
   EnableConnectionRequest: {
     enabled: boolean;
   };
+  /** A restore as the host that did it reports it. */
+  EndedFileRestore: {
+    /** The state it replaced, while that is saved. */
+    before?: string | null;
+    /** Files that go back to their earlier contents. */
+    changes?: ApiSchemas['ChangedFiles'];
+    /** Why it stopped half way. */
+    error?: string | null;
+    /** Files that were made since, and are deleted. */
+    goes?: ApiSchemas['ChangedFiles'];
+    id: string;
+    /** Files that stay as they are, because they could not be saved or replaced. */
+    left_alone?: ApiSchemas['ChangedFiles'];
+    /** Files that were deleted since, and come back. */
+    returns?: ApiSchemas['ChangedFiles'];
+    /** Files that something kept writing to. */
+    unequal?: string[];
+  };
   /** A stable named command executed through the owner terminal surface. */
   EnvironmentAction: {
     command: string;
@@ -6285,6 +6303,7 @@ export interface ApiSchemas {
     activation_generation: number;
     files_point?: string | null;
     files_point_reason?: string | null;
+    files_restores?: ApiSchemas['EndedFileRestore'][];
     residency_generation: number;
     sandbox_generation: number;
   };

@@ -194,7 +194,7 @@ def test_the_files_are_known_to_the_copy_after_the_run_before_was_saved(host: _H
 
     def capture(*_args: Any, **_request: Any) -> dict[str, Any]:
         saved.set()
-        return {"point": _POINT, "files": 1, "read": 1, "bytes": 1}
+        return {"point": _POINT, "files": 1, "read": 1, "bytes": 1, "ended_restores": []}
 
     host.supervisor._history._program = capture
     host.supervisor._history.after_run(_SOURCE)
