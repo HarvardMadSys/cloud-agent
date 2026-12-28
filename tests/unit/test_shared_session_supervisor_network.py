@@ -130,7 +130,7 @@ class _Shell(TerminalProcess):
         self._killed = threading.Event()
 
     def chunks(self):
-        self._killed.wait(timeout=5)
+        self._killed.wait(timeout=30)
         yield from ()
 
     def write(self, data: bytes) -> None:

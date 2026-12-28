@@ -5,7 +5,7 @@ import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentJobFiles, getAgentJobGit } from '@/lib/api/agents';
 
@@ -14,6 +14,9 @@ import { JobDetail } from './JobDetail';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
 import { workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
+import { DeferredSubagentConversation } from './conversation/DeferredSubagentConversation';
+
+beforeAll(() => DeferredSubagentConversation.load());
 
 // What an interaction draws again, counted where the page's costly parts render.
 const drawn = vi.hoisted(() => ({

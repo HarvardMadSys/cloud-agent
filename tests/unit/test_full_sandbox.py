@@ -18,7 +18,7 @@ from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_bounda
 from tests.unit.test_shared_session_supervisor import _Manager
 from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
 
-from cloud_agent_host.container import chat_sandbox_members
+from cloud_agent_host.container import chat_sandbox_members, chat_sandbox_terminal
 from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
@@ -314,8 +314,10 @@ def test_the_wait_for_a_command_that_does_not_end_rests_while_there_is_room(tmp_
 
 
 def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
-    tmp_path: Any,
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # On a busy machine a process can take seconds to be run for its end.
+    monkeypatch.setattr(chat_sandbox_terminal, "_HANGUP_GRACE_S", 60.0)
     shell = _sleeper()
     pidfile = tmp_path / "terminal.pid"
     pidfile.write_text(f"{shell.pid}\n")

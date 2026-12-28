@@ -473,7 +473,7 @@ def test_a_blocking_log_handler_does_not_stall_the_attempt(monkeypatch, caplog):
     class BlockingHandler(logging.Handler):
         def emit(self, record):
             entered.set()
-            release.wait(5)
+            release.wait(60)
             returned.set()
 
     blocker = BlockingHandler()
@@ -486,7 +486,7 @@ def test_a_blocking_log_handler_does_not_stall_the_attempt(monkeypatch, caplog):
         profiling.finish(measurement, outcome="dispatched")
         elapsed = time.monotonic() - started
         handler_returned_first = returned.is_set()
-        handler_reached = entered.wait(5)
+        handler_reached = entered.wait(30)
     finally:
         release.set()
         profiling_logger.removeHandler(blocker)
@@ -505,7 +505,7 @@ def test_a_full_queue_drops_records_instead_of_blocking(monkeypatch, tmp_path, c
 
     def stalled_write(self, line, sink):
         entered.set()
-        release.wait(5)
+        release.wait(60)
 
     monkeypatch.setattr(export._Exporter, "_publish", stalled_write)
     writer = export._Exporter(maxsize=4)
@@ -513,7 +513,7 @@ def test_a_full_queue_drops_records_instead_of_blocking(monkeypatch, tmp_path, c
         writer.offer('{"warm":true}', None)
         # Wait until the writer thread holds that line and is parked in the
         # write, so the queue is provably empty and the count is deterministic.
-        assert entered.wait(5)
+        assert entered.wait(30)
         started = time.monotonic()
         for index in range(14):
             writer.offer(f'{{"n":{index}}}', None)

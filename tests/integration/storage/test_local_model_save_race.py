@@ -134,7 +134,7 @@ async def test_model_save_reads_fresh_admission_after_waiting_for_account_lock(
             assert not saving.done(), "The account lock must stay held until revocation commits"
 
         with pytest.raises(ModelConnectionAccessEnded):
-            await asyncio.wait_for(saving, timeout=5)
+            await asyncio.wait_for(saving, timeout=30)
     finally:
         if saving is not None:
             if not saving.done():

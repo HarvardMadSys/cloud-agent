@@ -115,10 +115,11 @@ second to eight, which rides out a recreated control-plane container. A turn the
 control plane admitted but never saw settle is marked LOST, even if the
 supervisor settled it. Retries stop when the heartbeat loses the lease, or after
 a whole lease of failures from a control plane that keeps renewing it; a failed
-receipt never tears down a session the supervisor settled. Supervisor
-settlement gets three attempts, five seconds apart. Only transport failures and
-HTTP 408, 502, 503 and 504 are retried; 409 and 410 are final. The prompt is
-sent exactly once, after its admission acknowledgement.
+receipt never tears down a session the supervisor settled. Supervisor settlement
+is repeated for one lease length while the sandbox manager does not answer in
+time, and gets three attempts, five seconds apart, when it cannot be reached.
+Only transport failures and HTTP 408, 502, 503 and 504 are retried; 409 and 410
+are final. The prompt is sent exactly once, after its admission acknowledgement.
 
 The requests a turn makes **before its prompt** are retried in the same way:
 reserving the sandbox group and recording that it runs, suspending and resuming
@@ -139,9 +140,10 @@ the archive policy, or a step failed or timed out and the manager's health check
 gives no answer. Any other failure is the turn's own and is recorded. No host
 claims the turn for 30 seconds, a wait that doubles with each of these
 hand-backs up to four minutes. They count toward no other limit; 15 minutes
-after the first one the turn fails. The runner asks the health check
-before each claim and claims nothing while it gets no answer; the host then
-reports a launch error.
+after the first one the turn fails. A pause of more than ten minutes between two
+of them starts the 15 minutes again. The runner asks the health check before
+each claim and claims nothing while it gets no answer; the host then reports a
+launch error.
 
 Repeating a settlement returns the recorded boundary for the same live attempt
 and activation, without moving the workspace epoch or the native turn ordinal. A

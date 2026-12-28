@@ -46,6 +46,7 @@ from cloud_agent_host.service.attempt_lease import (
     Heartbeater,
     _retry_control_receipt,
     _retry_lifecycle_receipt,
+    send_failure,
     send_finish,
 )
 from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
@@ -70,6 +71,7 @@ from cloud_agent_host.turn.run_failure import (
     SANDBOX_DISK_FULL,
     SANDBOX_NOT_PREPARED,
     SANDBOX_PROCESSES_FULL,
+    SANDBOX_SERVICE_SILENT,
     UNEXPECTED,
     control_plane_failure,
     from_sandbox,
@@ -252,11 +254,11 @@ def _run_shared_live_attempt(
             settings=settings,
         )
     except GroupRefused as refused:
-        finish_attempt("failed", str(refused))
+        send_failure(job.job_id, finish_attempt, str(refused), heart=heart)
         return 2
     except HandBack as unanswered:
         if fails_instead(job, unanswered) and not heart.cancel_requested:
-            finish_attempt("failed", str(unanswered))
+            send_failure(job.job_id, finish_attempt, str(unanswered), heart=heart)
             return 2
         # The release takes back a reservation whose answer was lost, and ends a stopped
         # turn as cancelled.
@@ -1193,6 +1195,7 @@ class _SharedLiveAttempt:
                 job_id=job.job_id,
                 context_status=self.context_status,
             ),
+            heart=self.heart,
         )
         settled_session_id = _verified_native_session_id(
             previous_session_id=self.native_session_id,
@@ -1293,6 +1296,9 @@ class _SharedLiveAttempt:
         written = owner_text(exc)
         if written is not None:
             return written
+        if self.stage == "turn_stream" and isinstance(exc, SandboxManagerError) and exc.not_served:
+            # The runner cannot tell a restart from a crash. Later, the answer is complete.
+            return SANDBOX_SERVICE_SILENT
         if self.turn_admitted or not isinstance(
             exc, (DriverError, SandboxError, SandboxManagerError, WorktreeError)
         ):
@@ -1440,16 +1446,7 @@ class _SharedLiveAttempt:
                 self.control.flush()  # the answer says whether a Stop was asked for
             except Exception as exc:
                 _log_control_failure("error_event", self.job.job_id, exc)
-
-        def finish() -> None:
-            # Asked at each try: a Stop may arrive while the control plane refuses.
-            if self.heart.cancel_requested:
-                self.finish_attempt("cancelled", "cancelled by owner")
-            else:
-                self.finish_attempt("failed", detail)
-
-        with contextlib.suppress(LeaseLost):  # logged; nothing is left to end
-            send_finish(self.job.job_id, finish, heart=self.heart)
+        send_failure(self.job.job_id, self.finish_attempt, detail, heart=self.heart)
 
     def _finish_decided(self, state: str, detail: str, base_sha: str | None) -> None:
         bases = {"repository_bases": self.repository_bases} if self.repository_bases else {}

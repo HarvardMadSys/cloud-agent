@@ -278,7 +278,7 @@ async def test_cancelling_a_move_that_kept_the_last_copy_names_the_reason_shown(
     assert shown["cancel_acknowledgement"] == reason["code"]
     cancel = repo.cancel_operation
 
-    async def compare(operation_id, *, acknowledged_reason=None):
+    async def compare(operation_id, *, acknowledged_reason=None, source_shows_files=False):
         if acknowledged_reason != reason["code"]:
             raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
         return await cancel(operation_id)

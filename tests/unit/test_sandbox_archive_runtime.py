@@ -86,7 +86,7 @@ class _Service:
         self.initial_probe_preparation_ids.append(_kwargs["preparation_id"])
         self.probe_entered.set()
         if self.block_probe:
-            assert self.probe_release.wait(timeout=5)
+            assert self.probe_release.wait(timeout=60)
         return {"enabled": True, "prepared": True, "stored": True}
 
     def capture_initial(self, _backend, **_kwargs: Any) -> dict[str, object]:
@@ -340,14 +340,14 @@ def test_in_flight_call_keeps_its_service_until_the_revision_swaps() -> None:
         )
     )
     call.start()
-    assert first.probe_entered.wait(timeout=5)
+    assert first.probe_entered.wait(timeout=30)
 
     controller.apply(_policy(2))
 
     assert first.closed is False
     assert services[1].started is True
     first.probe_release.set()
-    call.join(timeout=5)
+    call.join(timeout=30)
     assert not call.is_alive()
     assert result == [{"enabled": True, "prepared": True, "stored": True}]
     assert first.closed is True

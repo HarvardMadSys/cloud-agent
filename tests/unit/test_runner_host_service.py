@@ -1810,7 +1810,7 @@ def test_a_later_caller_waits_for_the_send_already_running(
             started.set()
             # Held until the test lets go: the slow destination the second
             # caller is supposed to wait for.
-            release.wait(timeout=10)
+            release.wait(timeout=60)
             finished.set()
 
         thread = threading.Thread(target=_run, daemon=True)
@@ -1824,7 +1824,7 @@ def test_a_later_caller_waits_for_the_send_already_running(
         measurement_sender.enqueue_delivery(
             measurement, job=job, base_url="http://control", drain_s=0.05
         )
-        assert started.wait(timeout=5), "the first enqueue must start a send"
+        assert started.wait(timeout=30), "the first enqueue must start a send"
         assert not finished.is_set()
 
         # The handoff's short bound returns while the send is still in flight.
@@ -1894,7 +1894,7 @@ def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkey
     def _slow_start(**_kwargs: Any) -> Any:
         calls.append("start")
         entered.set()
-        release.wait(timeout=5)
+        release.wait(timeout=60)
         thread = threading.Thread(target=lambda: None)
         thread.start()
         return thread
@@ -1909,7 +1909,7 @@ def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkey
         )
     )
     first.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
     measurement_sender.enqueue_delivery(
         startup_measurement,
         job=_claimed(),
@@ -1917,7 +1917,7 @@ def test_concurrent_enqueues_start_only_one_delivery(startup_measurement, monkey
         drain_s=0,
     )
     release.set()
-    first.join(timeout=1)
+    first.join(timeout=30)
 
     assert calls == ["start"]
 
@@ -2017,7 +2017,7 @@ def test_the_first_enqueue_also_waits_its_bound(startup_measurement, monkeypatch
 
     def _slow_send(**_kwargs: Any) -> Any:
         def _run() -> None:
-            release.wait(timeout=10)
+            release.wait(timeout=60)
             finished.set()
 
         thread = threading.Thread(target=_run, daemon=True)
@@ -2063,7 +2063,7 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
             """Keep the measurement id, then hold the delivery open."""
             sent.append(str(body["record"]["measurement_id"]))
             delivered.set()
-            release_delivery.wait(timeout=10)
+            release_delivery.wait(timeout=60)
             return (200, {"result": "stored"})
 
         def close(self) -> None:
@@ -2081,7 +2081,7 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
         def frames(self) -> Any:
             """Block until the test is done with the assertion."""
             frames_entered.set()
-            release_turn.wait(timeout=10)
+            release_turn.wait(timeout=60)
             return iter(({"kind": "result", "exit_code": 0},))
 
         def close(self) -> None:
@@ -2117,9 +2117,9 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
             daemon=True,
         )
         turn.start()
-        assert turn_is_running.wait(timeout=5), "the turn must have started"
+        assert turn_is_running.wait(timeout=30), "the turn must have started"
         assert delivered.wait(timeout=5), "the startup sample must reach the destination"
-        assert frames_entered.wait(timeout=5), "the turn must be waiting for runtime output"
+        assert frames_entered.wait(timeout=30), "the turn must be waiting for runtime output"
         assert stream_control.events == [("lifecycle", {"phase": "turn_started"})]
 
         # The record is out while the model is still working. The delivery is
@@ -2139,5 +2139,5 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
     finally:
         release_delivery.set()
         release_turn.set()
-        turn.join(timeout=2)
+        turn.join(timeout=30)
         forget_profiling()

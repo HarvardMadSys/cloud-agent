@@ -4,6 +4,8 @@ export const connectionStatusEn = {
   'connections.reason.blocked_address':
     'That address cannot be used: it resolves to a private, reserved or protected address, or has no public IPv4 address a sandbox can reach.',
   'connections.reason.unreachable': 'The provider could not be reached, or did not answer in time.',
+  'connections.reason.too_slow':
+    'The provider was too slow for this check to finish in time. Try again later.',
   'connections.reason.tls': 'The provider’s TLS certificate could not be verified.',
   'connections.reason.redirected':
     'The provider redirected the request. Enter the final Base URL instead.',
@@ -16,6 +18,8 @@ export const connectionStatusEn = {
     'The provider has no such endpoint or model (404). Check the Base URL and model ID.',
   'connections.reason.request_rejected':
     'The provider rejected a streaming request with a tool (400/422). The model may not support tool calls.',
+  'connections.reason.tools_need_responses':
+    'The provider does not take tools for this model on Chat Completions while it reasons. Agents that use the Responses API, such as Codex, can work with it.',
   'connections.reason.not_streaming': 'The provider did not answer with a stream.',
   'connections.reason.no_tool_call': 'The model did not call the offered tool exactly once.',
   'connections.reason.missing_call_id':

@@ -3,12 +3,14 @@
 import { useEffect } from 'react';
 import { whenIdle } from '@/lib/whenIdle';
 import { usePrepareThreadContext } from '../context/threadContextData';
+import { DeferredActivityList } from '../conversation/DeferredActivityList';
+import { DeferredSubagentConversation } from '../conversation/DeferredSubagentConversation';
 import { ContextView, GitPanel, TrajectoryView } from './LazyPanels';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
- * Loads the code of the other views, and of Changes, once the page has read its conversation and
- * is idle.
+ * Loads the code of the other views, of Changes, and of what opens from Chat (the to-dos and a
+ * subagent's conversation), once the page has read its conversation and is idle.
  */
 export function usePreloadedViews(ready: boolean): void {
   useEffect(() => {
@@ -17,6 +19,9 @@ export function usePreloadedViews(ready: boolean): void {
       TrajectoryView.preload();
       ContextView.preload();
       GitPanel.preload();
+      // Opening one downloads again, and shows a failure then.
+      DeferredActivityList.load().catch(() => undefined);
+      DeferredSubagentConversation.load().catch(() => undefined);
     });
   }, [ready]);
 }

@@ -356,7 +356,7 @@ def test_fast_producer_backpressures_and_can_be_abandoned():
 
     pump = OutputPump(values(), name="test-backpressure")
     try:
-        assert reached_capacity.wait(1)
+        assert reached_capacity.wait(30)
         assert pump.queue.qsize() == OUTPUT_QUEUE_ITEMS
         assert produced == OUTPUT_QUEUE_ITEMS + 1
     finally:

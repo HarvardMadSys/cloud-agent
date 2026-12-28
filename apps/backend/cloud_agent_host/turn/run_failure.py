@@ -41,6 +41,7 @@ SERVER_AWAY = (
     "The server could not run this message: its sandbox service gave no answer for 15 minutes. "
     "Send the message again."
 )
+SANDBOX_SERVICE_SILENT = "sandbox service stopped responding before the response finished"
 UNEXPECTED = "shared live chat failed unexpectedly"
 
 #: Errors raised in this process whose whole message is written for the owner.
