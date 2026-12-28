@@ -283,7 +283,8 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         (),
     ),
     ("GET", "/sandboxes", "list_chat_sandboxes", _ANY, None, ("thread_id",)),
-    ("GET", "/workspaces/{workspace_id}/files", "files", _ANY, None, ("path", "closed")),
+    # ``editing`` was added for files between the preview's bound and a save's.
+    ("GET", "/workspaces/{workspace_id}/files", "files", _ANY, None, ("path", "closed", "editing")),
     # Added after this list was frozen: the end of a Fork that failed.
     (
         "POST",

@@ -12,7 +12,9 @@ nothing through it that the public egress does not already allow, except add a r
 this member's stderr, which the platform never acts on.
 
 Requests and answers pass unchanged but for what a hop owns, the provider's errors and
-redirects included, since a CLI decides its retries and its compaction from them. A body
+redirects included, since a CLI decides its retries and its compaction from them. The one
+exception is the refusal of a longer answer than the model gives: Claude Code asks for less
+only when it reads that in Anthropic's words, so it gets it in those. A body
 is measured after it has been sent, and one the meter cannot read is forwarded all the
 same. Each CLI connection keeps its own upstream connection. An answer that ends short of
 its declared length closes the CLI's connection at once, so the CLI retries.
@@ -29,6 +31,7 @@ import socket
 import ssl
 import sys
 import threading
+import zlib
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
@@ -37,6 +40,7 @@ from urllib.parse import urlsplit
 from cloud_agent_host.protocol_translator import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
+    FinalAnswer,
     LaunchError,
     LoopbackServer,
     PrefixMeter,
@@ -47,6 +51,7 @@ from cloud_agent_host.protocol_translator import (
     watch_client,
 )
 from cloud_agent_shared.protocol_compat import (
+    ANTHROPIC_MESSAGES,
     ENV_CLIENT,
     ENV_MODEL,
     ENV_TOKEN,
@@ -56,6 +61,7 @@ from cloud_agent_shared.protocol_compat import (
     LAUNCH_ENV,
     PASSTHROUGH,
     passthrough_authority,
+    refusals,
     upstream_port,
     upstream_scheme,
 )
@@ -69,6 +75,11 @@ MAX_FORWARD_BODY_BYTES = 128 * 1024 * 1024
 #: What one read of an answer relays at most.
 RELAY_CHUNK_BYTES = 64 * 1024
 MAX_CHUNK_LINE_BYTES = 4096
+#: What Claude Code takes and the sandbox's Python cannot read: such a refusal is asked for
+#: once more without an encoding.
+_UNREADABLE = frozenset({"br", "zstd"})
+#: As much of a refusal as is read for its reason, before and after it is decompressed.
+MAX_REFUSAL_BYTES = 64 * 1024
 #: A chunk's size: hexadecimal digits alone, without a sign, a prefix or an underscore.
 _CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]+")
 #: Headers that belong to one hop (RFC 9110 section 7.6.1), or that this hop writes itself.
@@ -162,6 +173,17 @@ class PassthroughBinding:
         if location.startswith("/") and not location.startswith("//"):
             return "/" + self.authority + location
         return location
+
+
+def _decoded(data: bytes, encoding: str) -> bytes:
+    """What of ``data`` can be read, for its reason alone; the CLI gets it as it came."""
+    if encoding not in {"gzip", "x-gzip", "deflate"}:
+        return data
+    try:
+        # 32 more than the window's size reads the header of gzip and of zlib alike.
+        return zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(data, MAX_REFUSAL_BYTES)
+    except zlib.error:
+        return b""
 
 
 class _Refused(Exception):
@@ -287,10 +309,11 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         done = threading.Event()
+        self._readable = False
         try:
             connection, early = self._send(path, body, done)
             self._measure(path, body)
-            self._answer(connection, early)
+            self._answer(path, body, done, connection, early)
         except _Refused as refused:
             self._refuse(refused.status, refused.message)
         except _ClientGone:
@@ -340,7 +363,10 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         connection.putrequest(self.command, path, skip_host=True, skip_accept_encoding=True)
         connection.putheader("Host", self.server.binding.authority)
         for name, value in _forwarded(self.headers):
-            connection.putheader(name, value)
+            if not (self._readable and name.lower() == "accept-encoding"):
+                connection.putheader(name, value)
+        if self._readable:
+            connection.putheader("Accept-Encoding", "identity")
         if body or self.command in _BODY_METHODS:
             connection.putheader("Content-Length", str(len(body)))
         connection.endheaders(body_pieces(body))
@@ -380,6 +406,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
                 if binding.tls
                 else RELAY_CONNECTION(binding.host, binding.port, timeout=CONNECT_TIMEOUT_S)
             )
+            self._upstream.response_class = FinalAnswer
         return self._upstream
 
     def _drop_upstream(self) -> None:
@@ -389,20 +416,29 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             self._upstream = None
 
     def _answer(
-        self, connection: http.client.HTTPConnection, early: http.client.HTTPResponse | None
+        self,
+        path: str,
+        body: bytes,
+        done: threading.Event,
+        connection: http.client.HTTPConnection,
+        early: http.client.HTTPResponse | None,
     ) -> None:
-        response = early
-        if response is None:
-            try:
-                if connection.sock is not None:
-                    connection.sock.settimeout(IDLE_TIMEOUT_S)
-                response = connection.getresponse()
-            except (OSError, http.client.HTTPException):
-                _log("the provider did not answer")
-                self._drop_upstream()
-                raise _Refused(502, "The model provider did not answer.") from None
+        response = self._response(connection, early)
+        asked = self._limit_refused(path, body, response)
+        if asked is not None and self._encoding(response) in _UNREADABLE:
+            self._drop_upstream()
+            self._readable = True
+            connection, early = self._send(path, body, done)
+            response = self._response(connection, early)
+            asked = self._limit_refused(path, body, response)
+        start = b"" if asked is None else self._start_of(response)
+        said = _decoded(start, self._encoding(response)) if start else b""
+        if message := refusals.longest_answer(said, asked):
+            _log("the model gives no answer this long")
+            self._drop_upstream()
+            raise _Refused(400, message)
         # The rest of a request answered early was never sent, so nothing can follow it.
-        if not self._relay(response) or response.will_close or early is not None:
+        if not self._relay(response, start) or response.will_close or early is not None:
             self._drop_upstream()
         else:
             # Until then its connection takes no further request. ``http.client`` closes an
@@ -410,8 +446,57 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             # since a later Python than the sandbox image has (3.11.2).
             response.close()
 
-    def _relay(self, response: http.client.HTTPResponse) -> bool:
-        """Relay ``response`` whole; whether its upstream connection can be used again."""
+    def _response(
+        self, connection: http.client.HTTPConnection, early: http.client.HTTPResponse | None
+    ) -> http.client.HTTPResponse:
+        if early is not None:
+            return early
+        try:
+            if connection.sock is not None:
+                connection.sock.settimeout(IDLE_TIMEOUT_S)
+            return connection.getresponse()
+        except (OSError, http.client.HTTPException):
+            _log("the provider did not answer")
+            self._drop_upstream()
+            raise _Refused(502, "The model provider did not answer.") from None
+
+    def _limit_refused(
+        self, path: str, body: bytes, response: http.client.HTTPResponse
+    ) -> int | None:
+        """The ``max_tokens`` of a Messages request, if it may be what the provider refused."""
+        if (
+            response.status not in refusals.STATUSES
+            or self.command != "POST"
+            or protocol_for_path(path) != ANTHROPIC_MESSAGES
+        ):
+            return None
+        try:
+            asked = json.loads(body)["max_tokens"]
+        except (ValueError, RecursionError, LookupError, TypeError):
+            return None
+        return asked if isinstance(asked, int) else None
+
+    @staticmethod
+    def _encoding(response: http.client.HTTPResponse) -> str:
+        return (response.getheader("content-encoding") or "").strip().lower()
+
+    @staticmethod
+    def _start_of(response: http.client.HTTPResponse) -> bytes:
+        """The start of a refusal, which has to be relayed ahead of what is left of it."""
+        data = b""
+        with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+            while len(data) < MAX_REFUSAL_BYTES:
+                piece = response.read1(MAX_REFUSAL_BYTES - len(data))
+                if not piece:
+                    break
+                data += piece
+        return data
+
+    def _relay(self, response: http.client.HTTPResponse, start: bytes) -> bool:
+        """Relay ``response`` whole; whether its upstream connection can be used again.
+
+        ``start`` is what was read of its body before.
+        """
         bodiless = self.command == "HEAD" or response.status in {204, 304} or response.status < 200
         unframed = not bodiless and response.length is None
         # An HTTP/1.0 client cannot read a chunked answer: its ends with the connection.
@@ -431,16 +516,20 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         elif unframed:
             self.send_header("Connection", "close")
         elif not bodiless:
-            self.send_header("Content-Length", str(response.length))
+            self.send_header("Content-Length", str(len(start) + (response.length or 0)))
         try:
             self.end_headers()
         except OSError as exc:
             raise _ClientGone from exc
         if bodiless:
             return True
-        return self._relay_body(response, chunked=chunked)
+        return self._relay_body(response, start, chunked=chunked)
 
-    def _relay_body(self, response: http.client.HTTPResponse, *, chunked: bool) -> bool:
+    def _relay_body(
+        self, response: http.client.HTTPResponse, start: bytes, *, chunked: bool
+    ) -> bool:
+        if start:
+            self._write(b"%x\r\n%s\r\n" % (len(start), start) if chunked else start)
         while True:
             try:
                 data = response.read1(RELAY_CHUNK_BYTES)

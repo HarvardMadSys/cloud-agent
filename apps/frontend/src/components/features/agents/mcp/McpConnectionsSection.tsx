@@ -8,6 +8,7 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { McpAddDialog } from './McpAddDialog';
+import { shownName, type McpAdded } from './McpImportStep';
 import { mcpServers } from './keptMcpConnections';
 import {
   authorizeMcpConnection,
@@ -335,7 +336,7 @@ export function McpConnectionsSection({
     }
   }
 
-  async function added(connections: McpConnectionApi[]) {
+  const added: McpAdded = async (connections, refused = []) => {
     setAdding(false);
     latest.current += 1;
     setData((current) => ({
@@ -347,7 +348,10 @@ export function McpConnectionsSection({
       ],
       templates: current?.templates ?? [],
     }));
+    // A sign-in leaves the page, so it waits for the owner where there is a refusal to read.
+    const signIn = !refused.length;
     if (
+      signIn &&
       connections.length === 1 &&
       connections[0].auth_kind === 'oauth' &&
       !connections[0].has_credential
@@ -355,9 +359,18 @@ export function McpConnectionsSection({
       await authorize(connections[0]);
     } else {
       const authorizationNeeded = await check(connections);
-      if (authorizationNeeded) await authorize(authorizationNeeded);
+      if (authorizationNeeded && signIn) await authorize(authorizationNeeded);
     }
-  }
+    // Last, as the check replaces what is shown.
+    if (refused.length) {
+      const missed = refused.map(
+        ({ name, reason }): Said =>
+          (t) =>
+            t('mcpServers.said', { name: shownName(t, name), message: reason }),
+      );
+      setErrors((current) => [...missed, ...current]);
+    }
+  };
 
   async function disconnect(connection: McpConnectionApi) {
     const yes = await confirm({
@@ -627,7 +640,7 @@ export function McpConnectionsSection({
         <McpAddDialog
           templates={data?.templates ?? []}
           onClose={() => setAdding(false)}
-          onAdded={(connections) => void added(connections)}
+          onAdded={added}
         />
       ) : null}
     </div>

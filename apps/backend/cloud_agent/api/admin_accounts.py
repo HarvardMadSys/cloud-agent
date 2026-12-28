@@ -27,6 +27,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application import account_erasure
 from cloud_agent.application.account_credentials import connected_credentials
 from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
@@ -46,6 +47,7 @@ from cloud_agent.schemas.accounts import (
     ConnectedCredentialsResponse,
     EraseAccountRequest,
     EraseAccountResponse,
+    LeftOnRemovedHost,
     LoginEventEntry,
     LoginEventsResponse,
     OwnedTeamEntry,
@@ -419,11 +421,12 @@ async def erase_account(
     """Erase a deleted account and all its Agent data; its id typed out again confirms it.
 
     Sandbox deletion archives and environment snapshots stay in the bucket; their keys come
-    back for the operator.
+    back for the operator, with what servers removed from the pool may still hold.
     """
     if body.confirm.strip() != account_id:
         raise typed_error(400, "confirmation_mismatch", "Type the account id to confirm.")
-    result = await local_accounts(request).erase_account(
+    result = await account_erasure.erase_account(
+        require_store(app_storage(request)),
         account_id=account_id,
         actor_id=admin,
         actor_account_id=_actor_account(admin),
@@ -434,6 +437,7 @@ async def erase_account(
         deleted=result.deleted,
         retained_archives=result.retained_archives,
         retained_snapshots=result.retained_snapshots,
+        left_on_removed_hosts=[LeftOnRemovedHost(**held) for held in result.left_on_removed_hosts],
         deleted_teams=result.deleted_teams,
         handed_environments=result.handed_environments,
     )

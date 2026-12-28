@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
 #: The longest one batched usage read may take, all batches included.
 OWNER_USAGE_DEADLINE_S = 60.0
-#: Multi-batch reads running at once in this process.
+#: Reads of more turns than one full batch holds, running at once in this process.
 MULTI_BATCH_SLOTS = 2
 _SLOTS = asyncio.Semaphore(MULTI_BATCH_SLOTS)
 
@@ -261,24 +261,32 @@ async def window_usage(
     """
     levels = _Merger()
     deadline = time.monotonic() + deadline_s
-    batches = 0
-    async with contextlib.AsyncExitStack() as slot:
-        async for sums, cohort, rows in queries.run_sums(
-            since=since,
-            until=until,
-            user_id=user_id,
-            model=model,
-            runtime=runtime,
-            repo=repo,
-            max_runs=max_runs,
-            max_attempts=MAX_USAGE_ATTEMPTS,
-            deadline=deadline,
-        ):
+    batches = turns = 0
+    async with (
+        # Closed at once when the slot or the deadline ends the read: it holds a connection.
+        contextlib.aclosing(
+            queries.run_sums(
+                since=since,
+                until=until,
+                user_id=user_id,
+                model=model,
+                runtime=runtime,
+                repo=repo,
+                max_runs=max_runs,
+                max_attempts=MAX_USAGE_ATTEMPTS,
+                deadline=deadline,
+            )
+        ) as parts,
+        contextlib.AsyncExitStack() as slot,
+    ):
+        async for sums, cohort, rows in parts:
             levels.add(await asyncio.to_thread(_summed_levels, sums))
             if not cohort:
                 continue
-            if batches == 1:
+            # By its turns and not its batches, which may be much smaller than ``max_runs``.
+            if turns <= max_runs < turns + len(cohort):
                 await slot.enter_async_context(_slot(deadline))
+            turns += len(cohort)
             batches += 1
             levels.add(await asyncio.to_thread(_reduce_levels, cohort, rows))
     keyed: dict[str, dict[Any, AdminUsageAggregate]] = {level: {} for level in _LEVELS}

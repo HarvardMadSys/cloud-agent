@@ -40,6 +40,7 @@ from cloud_agent_host.turn.source_preparation import (
 )
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.secret_redaction import SecretRedactor
+from cloud_agent_shared.shared_protocol import environment_run_ids
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -68,9 +69,10 @@ _SNAPSHOT_CLEANUP_INTERVAL_S = 600.0
 
 def environment_run_spec(run_id: str, generation: int, image_digest: str | None) -> ChatSandboxSpec:
     """The disposable group of one environment run (test or prebuild), with the default limits."""
+    thread_id, sandbox_id = environment_run_ids(run_id)
     return ChatSandboxSpec(
-        thread_id=f"athr_env_{run_id}",
-        sandbox_id=f"aenv_{run_id}",
+        thread_id=thread_id,
+        sandbox_id=sandbox_id,
         generation=generation,
         runtime_id="claude-code",
         sandbox_image_digest=image_digest,

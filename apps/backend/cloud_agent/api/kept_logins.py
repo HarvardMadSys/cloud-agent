@@ -211,7 +211,9 @@ def _may_have_started(exc: SandboxManagerError) -> bool:
 
 def _another_host_may_start(exc: SandboxManagerError) -> bool:
     """Whether what failed is this host's own trouble, and nothing started on it."""
-    return not _may_have_started(exc) and (exc.status_code == 429 or exc.status_code >= 500)
+    return not _may_have_started(exc) and (
+        exc.credential_refused or exc.status_code == 429 or exc.status_code >= 500
+    )
 
 
 async def _start_on_a_host(

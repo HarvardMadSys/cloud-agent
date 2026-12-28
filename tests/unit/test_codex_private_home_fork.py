@@ -22,8 +22,10 @@ from test_shared_session_supervisor import (
     _spec,
 )
 
+from cloud_agent_host import resident_transport
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.member_setup import member_homes
 from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.resident_transport import FORK_JOURNAL_MAX_BYTES, ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import member as codex_member
@@ -492,3 +494,46 @@ def test_the_rollout_inventory_and_its_journal_hold_every_child_it_may_name():
     assert len(inventory) <= calls[0]["max_stdout_bytes"] == codex_member.INVENTORY_MAX_BYTES
     encoded = json.dumps(journal, sort_keys=True, separators=(",", ":")).encode()
     assert len(encoded) <= FORK_JOURNAL_MAX_BYTES
+
+
+def test_forgetting_a_fork_removes_its_home_and_its_journal_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _private_state_root(tmp_path)
+    manager = _LocalMemberShell(tmp_path)
+    monkeypatch.setattr(member_homes, "MEMBER_UID_BASE", os.getuid())
+    monkeypatch.setattr(resident_transport, "PLATFORM_STATE_DIR", "/agent-state/.platform")
+    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
+    spec = replace(_spec(), runtime_id="codex")
+    homes = {}
+    for thread_id in ("athr_source", "athr_child", "athr_side"):
+        launch = replace(_launch(thread_id, native_session_id="native", slot=0), runtime_id="codex")
+        homes[thread_id] = manager.local(member_state_dir(launch))
+        homes[thread_id].mkdir(parents=True)
+        (homes[thread_id] / "state_5.sqlite").write_text(thread_id)
+    journals = state / ".platform/session-forks"
+    journals.mkdir(parents=True)
+    ended, other = (
+        journals / f"{factory._journal_key(operation)}.json" for operation in ("ended", "other")
+    )
+    ended.write_text("{}")
+    other.write_text("{}")
+
+    for _again in range(2):
+        factory.forget_fork(spec, "ended", "athr_child")
+
+        assert not homes["athr_child"].exists() and not ended.exists()
+        assert homes["athr_source"].exists() and homes["athr_side"].exists() and other.exists()
+
+    # A sandbox copied from this one keeps the home of its own chat.
+    factory.remove_other_homes(spec, "athr_side")
+    assert [path.name for path in homes["athr_side"].parent.iterdir()] == [homes["athr_side"].name]
+
+
+def test_a_chat_without_a_private_home_has_nothing_to_forget(tmp_path: Path) -> None:
+    manager = _LocalMemberShell(tmp_path)
+    factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
+
+    factory.forget_fork(replace(_spec(), runtime_id="claude_code"), "ended", "athr_child")
+
+    assert manager.calls == []

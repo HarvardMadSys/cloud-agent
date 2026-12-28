@@ -168,6 +168,28 @@ export interface HeldThreadLog {
   events: AgentThreadEventApi[];
   /** Where the next read of the conversation's events resumes (`resumeAfter`). */
   after: number;
+  /** Whether it has every streamed piece of its answers (`listAgentThreadEvents`). */
+  whole?: boolean;
+}
+
+/** The held log, if the read of `thread` can go on from it: `whole` needs every piece in it. */
+export function usableLog(
+  held: HeldThreadLog | null,
+  thread: AgentThreadApi | null,
+  reads: AgentReadScope,
+  whole: boolean,
+): HeldThreadLog | null {
+  if (!held || held.reads !== reads || held.threadId !== thread?.thread_id) return null;
+  return whole && !held.whole ? null : held;
+}
+
+/** Whether the log has every piece once `added` follows `held`, read with them or not (`whole`). */
+export function staysWhole(
+  held: HeldThreadLog | null,
+  added: readonly AgentThreadEventApi[],
+  whole: boolean,
+): boolean {
+  return whole || (added.length === 0 && Boolean(held?.whole));
 }
 
 /** How far a turn had got: 2 once it had ended, 1 once a host had claimed it, 0 otherwise. */

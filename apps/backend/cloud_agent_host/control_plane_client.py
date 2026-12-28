@@ -206,6 +206,8 @@ class ControlPlane:
         self._lease: tuple[float, float] | None = None
         self._timeout_s = timeout
         self._cancel_requested = False
+        #: Whether the control plane may have admitted the turn, whose prompt may then be sent.
+        self.admission_asked = False
 
     @property
     def lease_lost(self) -> bool:
@@ -565,6 +567,7 @@ class ControlPlane:
 
         ``restore_point`` is what its files were before it, where points are made at all.
         """
+        self.admission_asked = True
         self._post(
             "sandbox/admit",
             {
@@ -575,6 +578,7 @@ class ControlPlane:
                     {
                         "files_point": restore_point.point,
                         "files_point_reason": restore_point.reason,
+                        "files_restores": list(restore_point.restores),
                     }
                     if restore_point is not None
                     else {}
@@ -687,10 +691,14 @@ class ControlPlane:
             },
         )
 
-    def release_turn(self, reason: str) -> None:
-        """Hand this never-admitted turn back to the queue without spending an attempt."""
+    def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
+        """Hand this never-admitted turn back to the queue without spending an attempt.
+
+        No host claims it for ``retry_after_s``, or for the control plane's own delay.
+        """
         self._drain_events()
-        self._post("release", {"reason": reason})
+        wait = {} if retry_after_s is None else {"retry_after_seconds": retry_after_s}
+        self._post("release", {"reason": reason, **wait})
 
     def suspend_terminals(self, phase: str) -> None:
         """Freeze owner PTYs before workspace preparation.

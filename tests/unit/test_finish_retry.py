@@ -1,0 +1,309 @@
+"""A turn's end is sent again while the control plane refuses it and the lease holds.
+
+The control plane refuses for a while when it is recreated, or when the host's sandbox manager
+restarted and is not ready. A turn that gave up on its finish showed as running until its lease
+ran out.
+"""
+
+from __future__ import annotations
+
+import signal
+from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
+
+import httpx
+import pytest
+from tests.support.runner_fakes import lease_heart
+from tests.unit.test_agent_runner import (
+    _JOB,
+    _LEASE_TTL_S,
+    _run_shared_boundary_case,
+    _status_error,
+    _virtual_clock,
+)
+
+from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.service import runner_stop
+from cloud_agent_host.service.attempt_lease import HEARTBEAT_INTERVAL_S, Heartbeater, send_finish
+from cloud_agent_host.turn import run_failure, shared_live_attempt
+from cloud_agent_host.turn.group_reservation import GroupRefused
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+STREAM_BROKE = SandboxManagerError(502, "peer closed connection")
+
+
+def _end(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: Callable[..., None],
+    *,
+    heart: Any,
+    broken: bool = True,
+    on_flush: Callable[[], None] | None = None,
+) -> tuple[int, Any, list[tuple[str, str]]]:
+    """Run a turn whose stream broke, or that succeeded; its control plane and finishes sent."""
+
+    def configure(control: Any, _supervisor: Any, finish: Any) -> None:
+        if broken:
+            monkeypatch.setattr(
+                shared_live_attempt, "_stream_shared_agent_turn", Mock(side_effect=STREAM_BROKE)
+            )
+        control.flush.side_effect = on_flush
+        finish.side_effect = answer
+
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch,
+        0,
+        {"kind": "result", "status": "completed"},
+        "claude-code",
+        configure=configure,
+        heart=heart,
+    )
+    return result, control, [call.args[:2] for call in finish.call_args_list]
+
+
+def _errors(control: Any) -> list[str]:
+    events = [call.args[0] for call in control.append_event.call_args_list]
+    return [event.payload["text"] for event in events if event.event_type == "error"]
+
+
+@pytest.mark.parametrize(("broken", "state"), [(True, "failed"), (False, "succeeded")])
+@pytest.mark.parametrize("refusal", [_status_error(503), httpx.ConnectError("refused")])
+def test_a_finish_refused_for_half_a_minute_ends_the_turn_once_it_is_taken(
+    monkeypatch, broken, state, refusal
+):
+    clock = _virtual_clock(monkeypatch)
+    landed: list[float] = []
+
+    def answer(*_args: Any, **_kwargs: Any) -> None:
+        if clock.now < 30:
+            raise refusal
+        landed.append(clock.now)
+
+    _result, _control, sent = _end(monkeypatch, answer, heart=lease_heart(), broken=broken)
+
+    assert len(landed) == 1 and landed[0] < 40
+    assert {sent_state for sent_state, _detail in sent} == {state}
+
+
+def test_a_failed_turn_whose_finish_landed_unheard_ends_once(monkeypatch):
+    _virtual_clock(monkeypatch)
+    answers = [httpx.ReadTimeout("answer lost"), LeaseLost("finished")]
+
+    result, control, sent = _end(monkeypatch, Mock(side_effect=answers), heart=lease_heart())
+
+    assert result == 2
+    assert len(sent) == 2 and sent[0] == sent[1]
+    assert len(_errors(control)) == 1
+
+
+def test_a_turn_that_fails_after_a_stop_is_cancelled(monkeypatch):
+    heart = lease_heart()
+
+    def stopped_then_broken(**_kwargs: Any) -> None:
+        heart.cancel_requested = True
+        raise STREAM_BROKE
+
+    def configure(_control: Any, _supervisor: Any, _finish: Any) -> None:
+        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stopped_then_broken)
+
+    _result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=heart
+    )
+
+    finish.assert_called_once_with("cancelled", "cancelled by owner")
+    assert _errors(control) == []
+
+
+def test_a_stop_heard_with_the_last_event_cancels_the_turn(monkeypatch):
+    heart = lease_heart()
+
+    def stopped() -> None:
+        heart.cancel_requested = True
+
+    _result, _control, sent = _end(
+        monkeypatch, lambda *_a, **_k: None, heart=heart, on_flush=stopped
+    )
+
+    assert sent == [("cancelled", "cancelled by owner")]
+
+
+@pytest.mark.parametrize(
+    ("broken", "states"), [(True, ["failed", "cancelled"]), (False, ["succeeded", "succeeded"])]
+)
+def test_a_stop_during_the_retry_cancels_only_a_turn_that_did_not_settle(
+    monkeypatch, broken, states
+):
+    _virtual_clock(monkeypatch)
+    heart = lease_heart()
+
+    def answer(*_args: Any, **_kwargs: Any) -> None:
+        if not heart.cancel_requested:
+            heart.cancel_requested = True
+            raise _status_error(503)
+
+    _result, _control, sent = _end(monkeypatch, answer, heart=heart, broken=broken)
+
+    assert [state for state, _detail in sent] == states
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_no_finish_is_sent_once_the_lease_is_gone(monkeypatch, broken):
+    """The lease ran out, or another host holds the turn now."""
+    clock = _virtual_clock(monkeypatch)
+    tries: list[float] = []
+
+    class Heart:
+        cancel_requested = False
+        ttl = _LEASE_TTL_S
+        let_lease_end = Mock()
+
+        @property
+        def lease_lost(self) -> bool:
+            return clock.now >= 20
+
+    def answer(*_args: Any, **_kwargs: Any) -> None:
+        tries.append(clock.now)
+        raise _status_error(503)
+
+    result, _control, _sent = _end(monkeypatch, answer, heart=Heart(), broken=broken)
+
+    assert result == (2 if broken else 3)
+    # The one try that was due when the lease ended finds that out.
+    assert len([at for at in tries if at >= 20]) == 1
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_a_finish_refused_for_good_frees_the_turns_place_after_one_lease(monkeypatch, broken):
+    clock = _virtual_clock(monkeypatch)
+
+    _end(monkeypatch, Mock(side_effect=_status_error(503)), heart=lease_heart(), broken=broken)
+
+    assert 90 < clock.now <= _LEASE_TTL_S
+
+
+def test_a_host_told_to_stop_during_the_retry_still_ends_the_turn(monkeypatch):
+    _virtual_clock(monkeypatch)
+    before = signal.getsignal(signal.SIGTERM)
+    landed: list[str] = []
+
+    def answer(state: str, *_args: Any, **_kwargs: Any) -> None:
+        if not runner_stop.STOPPING.is_set():
+            signal.raise_signal(signal.SIGTERM)
+            raise _status_error(503)
+        landed.append(state)
+
+    runner_stop.drain_on_sigterm()
+    try:
+        _end(monkeypatch, answer, heart=lease_heart())
+    finally:
+        signal.signal(signal.SIGTERM, before)
+        runner_stop.STOPPING.clear()
+
+    assert landed == ["failed"]
+
+
+@pytest.mark.parametrize("cause", [httpx.RemoteProtocolError("peer closed"), None])
+def test_only_a_lost_connection_is_reported_as_a_silent_sandbox_service(monkeypatch, cause):
+    """An answer the runner cannot use says nothing about the service."""
+
+    def broken(**_kwargs: Any) -> None:
+        raise SandboxManagerError(502, "the turn's stream ended") from cause
+
+    def configure(_control: Any, _supervisor: Any, _finish: Any) -> None:
+        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", broken)
+
+    _result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    reason = run_failure.SANDBOX_SERVICE_SILENT if cause else run_failure.UNEXPECTED
+    finish.assert_called_once_with("failed", reason)
+    assert _errors(control) == [reason]
+
+
+@pytest.mark.parametrize(
+    ("stopped", "end"), [(False, ("failed", "wrong host")), (True, ("cancelled", None))]
+)
+def test_a_turn_refused_before_its_sandbox_ends_with_its_own_reason(monkeypatch, stopped, end):
+    """Giving up on it left the turn to its lease, and then to the queue and a second refusal."""
+    clock = _virtual_clock(monkeypatch)
+    monkeypatch.setattr(
+        shared_live_attempt, "plan_group", Mock(side_effect=GroupRefused("wrong host"))
+    )
+    heart = lease_heart(cancel_requested=stopped)
+    landed: list[tuple[str, str]] = []
+
+    def finish(state: str, detail: str) -> None:
+        if clock.now < 30:
+            raise _status_error(503)
+        landed.append((state, detail))
+
+    result = shared_live_attempt._run_shared_live_attempt(
+        runtime=Mock(),
+        job=_JOB,
+        control=Mock(),
+        heart=heart,
+        backend=Mock(),
+        host="host-a",
+        finish_attempt=finish,
+    )
+
+    assert result == 2
+    assert [state for state, _detail in landed] == [end[0]]
+    assert end[1] is None or landed[0][1] == end[1]
+
+
+def test_the_lease_ends_one_length_after_the_first_refusal(monkeypatch):
+    """Renewed to the end, it would keep a turn refused for good running for a second length."""
+    clock = _virtual_clock(monkeypatch)
+    leases: list[float] = []
+    control = Mock(cancel_requested=False)
+    control.heartbeat.side_effect = lambda ttl: leases.append(clock.now + ttl) or {}
+    heart = Heartbeater(control, ttl=_LEASE_TTL_S, interval=HEARTBEAT_INTERVAL_S)
+
+    def refused() -> None:
+        # As the heartbeat's own thread renews it meanwhile.
+        while clock.now >= len(leases) * HEARTBEAT_INTERVAL_S:
+            leases_before = len(leases)
+            heart._stop = Mock(wait=Mock(side_effect=[False, True]))
+            heart._run()
+            if len(leases) == leases_before:
+                break
+        raise _status_error(503)
+
+    clock.now = 10.0
+    send_finish("ajob_1", refused, heart=heart)
+
+    assert clock.now > 100
+    assert len(leases) >= 4  # an answer still tells of a Stop
+    assert max(leases) <= 10.0 + _LEASE_TTL_S
+
+
+def test_the_turns_of_a_host_do_not_repeat_their_finish_together(monkeypatch):
+    clock = _virtual_clock(monkeypatch)
+    waits = set()
+    for _turn in range(8):
+        clock.sleeps.clear()
+        send_finish("ajob_1", Mock(side_effect=[_status_error(503), None]), heart=lease_heart())
+        waits.add(clock.sleeps[0])
+
+    assert len(waits) > 1 and all(0.5 <= wait <= 1 for wait in waits)
+
+
+def test_a_complete_answer_is_not_called_unfinished(monkeypatch):
+    """Only the bookkeeping is open then, and sending the message again would repeat the work."""
+    slow = SandboxManagerError(503, "sandbox manager did not answer in time", timed_out=True)
+    slow.__cause__ = httpx.ReadTimeout("no answer")
+    _virtual_clock(monkeypatch)
+
+    def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
+        supervisor.settle_shared.side_effect = slow
+
+    _result, _control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=lease_heart()
+    )
+
+    finish.assert_called_once_with("failed", run_failure.UNEXPECTED)

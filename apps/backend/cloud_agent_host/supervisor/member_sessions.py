@@ -60,8 +60,13 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _HeldInput,
     _LostTurn,
     _Member,
+    container_has_ended,
 )
 from cloud_agent_host.supervisor.turn_arming import TurnFences, arm_turn
+from cloud_agent_host.supervisor.turn_leftovers import (
+    enforce_activation_boundary,
+    known_to_have_ended,
+)
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, EnvironmentSnapshotRef
 from cloud_agent_shared.operation_profiling import (
@@ -603,7 +608,7 @@ class MemberSessions:
                 fences.close_unadmitted(self._manager, group.spec)
             member.turn_lock.release()
             raise
-        turn_container = self._container_now(group)
+        turn_container = self._state.container_now(group)
         held_inputs: list[PendingInput] = []
         with self._state.lock:
             admitted = self._turn_admissible_locked(fence, token, transport)
@@ -624,17 +629,6 @@ class MemberSessions:
             # The caller reads the turn's stream only once this returns.
             turn.inject_before_stream(pending.text, message_id=pending.message_id)
         return turn
-
-    def _container_now(self, group: _Group) -> ChatSandboxInspection | None:
-        """The group's container as Docker has it now, or ``None`` if Docker does not say.
-
-        ``group.inspection`` may be older than the container's last start.
-        """
-        try:
-            return self._manager.inspect(group.spec.container_name)
-        except Exception:
-            # The turn has begun and must be admitted. Without this, only its CLI's stream ends it.
-            return None
 
     def _turn_admissible_locked(
         self, fence: Fence, token: str, transport: ResidentTransport[DialectRuntime]
@@ -698,9 +692,8 @@ class MemberSessions:
             observer_cursor = member.observer_cursor
             tool_mark_reader = member.tool_mark_reader
             window = member.window
-            resident_processes = (
-                None if member.transport is None else member.transport.resident_processes
-            )
+            running_on = member.transport
+            resident_processes = None if running_on is None else running_on.resident_processes
             closing_census = window.number_closing_census() if window is not None else 0
         # The closing census must land inside the journal slice the observation freezes.
         if window is not None:
@@ -718,13 +711,15 @@ class MemberSessions:
             turn_resources=turn_resources,
         )
         commands_left = turn.commands_left()
-        boundary_error = self._enforce_activation_boundary(
+        boundary_error = enforce_activation_boundary(
+            self._manager,
             group,
             thread_id,
             slot_id=slot_id,
             activation_processes=activation_processes,
             resident_processes=resident_processes,
             commands_left=commands_left,
+            cli_ended=known_to_have_ended(running_on),
         )
         detached = False
         lost_turn: _LostTurn | None = None
@@ -822,64 +817,6 @@ class MemberSessions:
         except Exception as exc:
             observation = GuestObservation.unavailable(str(exc))
         return replace(observation, source=observation.source or GUEST_OBSERVER_SOURCE)
-
-    def _enforce_activation_boundary(
-        self,
-        group: _Group,
-        thread_id: str,
-        *,
-        slot_id: int,
-        activation_processes: tuple[tuple[int, int], ...] | None,
-        resident_processes: tuple[tuple[int, int], ...] | None,
-        commands_left: CommandsLeft,
-    ) -> Exception | None:
-        """Reap the member's leftover processes and normalize its files.
-
-        Commands the turn says it left in the background and an open sign-in keep running. Returns
-        the failure: the caller must still detach the turn before it fails closed.
-        """
-        try:
-            if activation_processes is None:
-                raise SandboxError("member activation process baseline is missing")
-            if commands_left is CommandsLeft.NONE or resident_processes is None:
-                self._manager.reap_member_processes_except(
-                    group.spec,
-                    slot_id=slot_id,
-                    user_uid=MEMBER_UID_BASE + slot_id,
-                    user_gid=self._manager.backend.gid,
-                    baseline=activation_processes,
-                    resident=resident_processes,
-                )
-            else:
-                self._manager.reap_member_processes_leaving_commands(
-                    group.spec,
-                    slot_id=slot_id,
-                    user_uid=MEMBER_UID_BASE + slot_id,
-                    user_gid=self._manager.backend.gid,
-                    resident=resident_processes,
-                    baseline=activation_processes,
-                    started_too=commands_left is CommandsLeft.ALL,
-                )
-            self._manager.normalize_member_files(
-                group.spec,
-                slot_id=slot_id,
-                user_uid=MEMBER_UID_BASE + slot_id,
-                user_gid=self._manager.backend.gid,
-            )
-        except Exception as exc:
-            logger.warning(
-                "shared member activation boundary failed for %s: %s",
-                thread_id,
-                exc,
-                extra={
-                    "event": "shared_member_activation_boundary_failed",
-                    "thread_id": thread_id,
-                    "resident_slot_id": slot_id,
-                },
-                exc_info=True,
-            )
-            return exc
-        return None
 
     def interrupt(self, thread_id: str, token: str) -> None:
         """Interrupt the exact member activation, leaving siblings untouched."""
@@ -1317,6 +1254,18 @@ class MemberSessions:
                     },
                 )
 
+    def _cli_container_ended(self, group: _Group, member: _Member) -> ChatSandboxInspection | None:
+        """What ``member.cli_container`` was, if the member's CLI ended with that container's run.
+
+        Under Kata a ``docker exec`` client goes on waiting after its container was killed or
+        stopped, so the transport reads as alive in a container that was started again since.
+        """
+        with self._state.lock:
+            ran, known = member.cli_container, group.inspection
+        if ran is None or not container_has_ended(ran, known):
+            return None
+        return ran if container_has_ended(ran, self._state.container_now(group)) else None
+
     def ensure_transport(
         self,
         group: _Group,
@@ -1335,6 +1284,7 @@ class MemberSessions:
         none of the residency's credentials: a process it opened would run without them.
         ``deadline`` is when an unanswering CLI is given up (:meth:`ResidentTransportFactory.open`).
         """
+        ended_in = self._cli_container_ended(group, member)
         with self._state.lock:
             current_group, current_member = self._state.member(member.thread_id)
             if current_group is not group or current_member is not member:
@@ -1352,12 +1302,14 @@ class MemberSessions:
                 launch = replace(launch, native_session_id=member.native_session_id)
             fence = Fence.of(group, member)
             current = member.transport
+            ended = ended_in is not None and member.cli_container is ended_in
             same_residency = (
                 current is not None
                 and current.launch.residency_generation == launch.residency_generation
             )
             if (
                 current is not None
+                and not ended
                 and current.alive
                 and current.compatible_with(launch)
                 and same_residency
@@ -1370,15 +1322,21 @@ class MemberSessions:
                     member.lease_residency = (lease_token, member.residency_generation)
                 return "reuse"
             self._refuse_unearned_replacement(
-                current, launch, same_residency=same_residency, borrow_only=borrow_only
+                None if ended else current,
+                launch,
+                same_residency=same_residency,
+                borrow_only=borrow_only,
             )
             member.transport = None
             member.resident_state = "restarting" if member.native_session_id else "starting"
         if current is not None:
             with contextlib.suppress(Exception):
                 current.close()
+        container = self._state.container_now(group)
         with substage(observer, "cli_spawn"):
-            transport = self._transport_factory.open(group.spec, launch, deadline=deadline)
+            transport = self._transport_factory.open(
+                group.spec, launch, deadline=deadline, sign_in_open=member.open_sign_ins > 0
+            )
         self._refuse_unfenced_process(transport, launch)
         with self._state.lock:
             launch_invalid = (
@@ -1388,6 +1346,7 @@ class MemberSessions:
             )
             if not launch_invalid:
                 self._install_transport_locked(member, transport, launch, lease_token)
+                member.cli_container = container
                 group.history.closed(member.thread_id)
         if launch_invalid:
             with contextlib.suppress(Exception):

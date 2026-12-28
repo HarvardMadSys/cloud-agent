@@ -24,11 +24,15 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
-from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
+from cloud_agent_host.container.chat_sandbox_members import (
+    MEMBER_REAPER_TARGET,
+    left_commands_reaper_source,
+)
 from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    SIGN_IN_ENV,
     RetainedChatLost,
     claude_member_config_dir,
 )
@@ -53,6 +57,7 @@ from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.pi import member as pi_member
 from cloud_agent_host.sandbox_browser import LAUNCHER
 from cloud_agent_host.sandbox_mcp import GATEWAY
+from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.sandbox_mcp import (
     SANDBOX_MCP_SERVER_NAME,
@@ -577,6 +582,8 @@ def _name(argv: list[str]) -> str:
     script = argv[argv.index("-c") + 1] if "-c" in argv else ""
     if MEMBER_REAPER_TARGET in argv:
         return "reap"
+    if script == left_commands_reaper_source():
+        return "reap-but-sign-in"
     if script == TOOL_HOOKS_SCRIPT:
         return "hooks"
     for marker, name in (
@@ -584,6 +591,7 @@ def _name(argv: list[str]) -> str:
         ("member home is not this member", "closed"),
         ("Claude history path is not a directory", "claude-home"),
         (".freeinference-member-state-v1", "home"),
+        (".cloud-agent-model-connection", "history"),
         ("mkdir -m 3770", "collections"),
         ('cat > "$temporary"', "inference-env"),
     ):
@@ -604,12 +612,15 @@ class _Guest:
 
     def __init__(self, statuses: dict[str, list[int]] | None = None) -> None:
         self.events: list[tuple[str, Any, int | None]] = []
+        #: What each step of a runner's queue reads.
+        self.inputs: list[bytes] = []
         self.statuses = statuses or {}
 
     def exec_capture(self, _spec, argv, **kwargs):
         if argv == ["python3", "-I", "-c", RUNNER]:
             steps = json.loads(kwargs["env"][REQUEST_ENV])
             names = [_name(step["argv"]) for step in steps]
+            self.inputs += [base64.b64decode(step["input"] or "") for step in steps]
             self.events.append(("runner", names, kwargs["user_uid"]))
             reports = []
             for name in names:
@@ -728,7 +739,7 @@ def driver(monkeypatch):
         # Claude reaps before its home, as it always has; the hook merge follows.
         ("claude-code", ["reap", "stale", "closed", "claude-home", "hooks"]),
         # The others prepared their home at open, and reaped at the spawn.
-        ("codex", ["closed", "home", "reap", "stale"]),
+        ("codex", ["closed", "home", "reap", "stale", "history"]),
         ("pi", ["closed", "reap", "stale"]),
     ],
 )
@@ -742,6 +753,24 @@ def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runti
         ("runner", queue, MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
+
+
+@pytest.mark.parametrize("runtime_id", ["claude-code", "codex"])
+def test_a_launch_beside_an_open_sign_in_leaves_it_open(driver, runtime_id):
+    """Its owner is signing in in the Terminal: the start ends the slot's other processes."""
+    guest = _Guest()
+
+    ResidentTransportFactory(_manager(guest)).open(_SPEC, _launch(runtime_id), sign_in_open=True)
+
+    runner, spawn = _launched(guest)
+    login = member_login_dir(1, "athr_member")
+    assert {"cli_closed": False, "cli_starts": True, "sign_in": f"{SIGN_IN_ENV}={login}"} in [
+        json.loads(sent) for sent in guest.inputs if sent.startswith(b"{")
+    ]
+    assert "reap" not in runner[1]
+    assert runner[1].count("reap-but-sign-in") == 1
+    assert runner[1].index("stale") == runner[1].index("reap-but-sign-in") + 1
+    assert spawn[0] == "spawn"
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "pi"])
@@ -785,12 +814,12 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
     factory.open(_SPEC, launch)
 
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
-    hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
+    after = {"claude-code": ["hooks"], "codex": ["history"], "pi": []}[runtime_id]
     assert _launched(guest) == [
         ("runner", ["reap", "stale", "closed", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
-        *hooks,
+        *(("exec", name, MEMBER_UID_BASE + 1) for name in after),
         ("exec", "inference-env", MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
@@ -856,7 +885,7 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
         factory.open(_SPEC, _launch("codex"))
 
     assert _launched(guest) == [
-        ("runner", ["closed", "home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        ("runner", ["closed", "home", "reap", "stale", "history"], MEMBER_UID_BASE + 1),
     ]
 
 

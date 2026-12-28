@@ -60,7 +60,9 @@ describe('useCodeReview', () => {
     vi.doMock(PROMPT, () => Promise.reject(new Error('Loading chunk failed')));
     const { result, first, onError } = review(project);
     await act(async () => result.current());
-    await waitFor(() => expect(onError).toHaveBeenLastCalledWith(expect.any(String)));
+    await waitFor(() =>
+      expect(onError).toHaveBeenLastCalledWith('Could not start the review. Try again.'),
+    );
     expect(first).not.toHaveBeenCalledWith(expect.any(String));
 
     vi.doUnmock(PROMPT);

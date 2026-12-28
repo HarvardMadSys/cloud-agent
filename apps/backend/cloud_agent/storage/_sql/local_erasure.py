@@ -21,7 +21,9 @@ What runs outside the database is the caller's precondition: the account is
 deleted, its termination acknowledged, none of its turns queued, running or
 resident, every sandbox it owns already deleted, and every environment run of
 it cleaned up by its host (:func:`require_hosts_clean`): a host learns what to
-clean only from those rows. Sandbox deletion archives and environment snapshots
+clean only from those rows. A host removed from the pool is never asked again, so
+erasure does not wait for it: what it may still hold is returned for the operator
+(:mod:`cloud_agent.storage._sql.erasure_leftovers`). Sandbox deletion archives and environment snapshots
 are objects in the bucket whose rows go; their keys are returned for the operator.
 
 **Teams** (:func:`settle_teams`) are shared, so the walk does not reach them
@@ -41,10 +43,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from cloud_agent.domain.sandbox_group import DeletionState
+from cloud_agent.domain.accounts import listed
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
     lock_team_environment_snapshots,
+)
+from cloud_agent.storage._sql.erasure_leftovers import (
+    RUN_ON_REMOVED_HOST_SQL,
+    UNCLEANED_RUN_SQL,
+    UNDELETED_SANDBOXES_SQL,
 )
 
 #: Tables erased by the account flow itself, not by this walk.
@@ -177,12 +184,12 @@ async def _delete(
 
 
 #: Environment runs a host has not let go of yet: still queued or running, or
-#: stopped without the cleanup only that host can report. The account's impact
+#: ended and to be cleaned up by a host that is in the pool. The account's impact
 #: read counts the rows of these pre-checks too.
-HOST_UNSETTLED_RUNS_SQL = """
-SELECT id, host FROM agent_environment_runs
+HOST_UNSETTLED_RUNS_SQL = f"""
+SELECT id, host FROM agent_environment_runs r
 WHERE user_id = $1 AND (state IN ('queued', 'running')
-    OR (host IS NOT NULL AND NOT cleanup_complete AND state IN ('failed', 'cancelled')))
+    OR ({UNCLEANED_RUN_SQL} AND NOT {RUN_ON_REMOVED_HOST_SQL}))
 ORDER BY id
 """
 LIVE_ACTION_RUNS_SQL = """
@@ -191,16 +198,6 @@ WHERE user_id = $1
   AND state NOT IN ('succeeded', 'failed', 'closed', 'cancelled', 'stopped', 'unknown')
 ORDER BY id
 """
-
-
-#: How many ids a refusal names before it only counts the rest.
-_LISTED_MAX = 5
-
-
-def _listed(values: list[str]) -> str:
-    shown = ", ".join(values[:_LISTED_MAX])
-    more = len(values) - _LISTED_MAX
-    return shown + (f" and {more} more" if more > 0 else "")
 
 
 async def require_hosts_clean(conn: Any, account_id: str) -> None:
@@ -213,8 +210,8 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
     if runs:
         hosts = sorted({row["host"] for row in runs if row["host"]})
         raise ErasureBlocked(
-            f"Environment runs {_listed([row['id'] for row in runs])} still wait for "
-            + (f"host {_listed(hosts)} " if hosts else "a host ")
+            f"Environment runs {listed([row['id'] for row in runs])} still wait for "
+            + (f"host {listed(hosts)} " if hosts else "a host ")
             + "to clean them up. Erase once the host has reported them clean; a host that "
             "is offline does so when it reconnects.",
             "agent_environment_runs",
@@ -223,7 +220,7 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
     actions = await conn.fetch(LIVE_ACTION_RUNS_SQL, account_id)
     if actions:
         raise ErasureBlocked(
-            f"Environment actions {_listed([row['id'] for row in actions])} are still "
+            f"Environment actions {listed([row['id'] for row in actions])} are still "
             "running. Erase once they have stopped.",
             "agent_environment_action_runs",
             code="host_cleanup_pending",
@@ -254,7 +251,7 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
     shared = [f"{row['name']} ({row['id']})" for row in owned if row["shared"]]
     if shared:
         raise ErasureBlocked(
-            f"The account owns teams other members still use: {_listed(shared)}. Hand each "
+            f"The account owns teams other members still use: {listed(shared)}. Hand each "
             "to one of its members first (Admin → Accounts → this account → Teams it owns).",
             "agent_teams",
             code="team_transfer_required",
@@ -342,25 +339,25 @@ async def _release_team_environments(conn: Any, account_id: str) -> None:
     )
 
 
-#: The account's sandboxes not yet deleted: a host may still hold each one.
-UNDELETED_SANDBOXES_SQL = (
-    "SELECT id FROM agent_sandboxes WHERE user_id = $1 "
-    f"AND deletion_state <> {DeletionState.DELETED.sql}"
-)
-
-
-async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
-    """Delete every row of the account's Agent data; rows deleted per table.
+async def require_sandboxes_deleted(conn: Any, account_id: str) -> None:
+    """Refuse while a host in the pool still holds one of the account's sandboxes.
 
     Raises:
-        ErasureBlocked: A row to delete belongs to another owner, or the
-            account still holds a sandbox that is not deleted.
+        ErasureBlocked: ``erase_blocked``.
     """
     if await conn.fetchval(f"SELECT EXISTS ({UNDELETED_SANDBOXES_SQL})", account_id):
         raise ErasureBlocked(
             "Delete the account's sandboxes first (Admin → Sandboxes); a host still holds them.",
             "agent_sandboxes",
         )
+
+
+async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
+    """Delete every row of the account's Agent data; rows deleted per table.
+
+    Raises:
+        ErasureBlocked: A row to delete belongs to another owner.
+    """
     walk = _Walk(references=await _references(conn), owned=await owner_tables(conn))
     await conn.execute(f"SELECT set_config('{ERASING_SETTING}', $1, true)", account_id)
     # The projects before their conversations, as deleting a project takes them. Not ``FOR UPDATE``:

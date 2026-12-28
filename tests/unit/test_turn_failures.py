@@ -66,6 +66,8 @@ PLATFORM_MESSAGES = [
     (run_failure.SANDBOX_PROCESSES_FULL, "sandbox_processes_full"),
     (run_failure.SANDBOX_DISK_FULL, "sandbox_disk_full"),
     (run_failure.AGENT_NOT_STARTED, "agent_not_started"),
+    (run_failure.SERVER_AWAY, "sandbox_not_prepared"),
+    (run_failure.SANDBOX_SERVICE_SILENT, "sandbox_service_silent"),
     (run_failure.UNEXPECTED, "host_error"),
     ("sandbox restore failed", "sandbox_not_restored"),
     ("runtime binary 'codex' is not installed", "agent_missing"),

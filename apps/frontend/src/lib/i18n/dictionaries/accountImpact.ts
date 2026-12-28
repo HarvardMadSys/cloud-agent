@@ -70,6 +70,14 @@ export const accountImpactEn = english({
   'adminAccounts.impact.erase.snapshotsNone': 'No environment snapshots',
   'adminAccounts.impact.erase.snapshotsOne': '1 environment snapshot stays in object storage',
   'adminAccounts.impact.erase.snapshots': '{count} environment snapshots stay in object storage',
+  'adminAccounts.impact.erase.clearsNone': 'No servers to ask about copies of moved sandboxes',
+  'adminAccounts.impact.erase.clears':
+    'Asks these servers to delete any copies moved sandboxes left there; they must be online: {hosts}',
+  'adminAccounts.leftOnHost.none': 'No files left on removed servers',
+  'adminAccounts.leftOnHost.server':
+    'The removed server {host} may still hold files, which cannot be deleted from here.',
+  'adminAccounts.leftOnHost.sandboxes': 'Sandboxes: {ids}.',
+  'adminAccounts.leftOnHost.runs': 'Environment runs: {ids}.',
 
   'adminAccounts.compare.show': 'Compare Withdraw access, Suspend, Close and Erase',
   'adminAccounts.compare.caption': 'What each of the four actions does to an account',
@@ -92,7 +100,7 @@ export const accountImpactEn = english({
   'adminAccounts.compare.data': 'Data kept',
   'adminAccounts.compare.data.kept': 'Yes',
   'adminAccounts.compare.data.erase':
-    'No; only the audit log, sandbox archives and environment snapshots stay',
+    'No; only the audit log, sandbox archives, environment snapshots and files on removed servers stay',
   'adminAccounts.compare.undo': 'Undone by',
   'adminAccounts.compare.undo.withdraw': 'Approve access again',
   'adminAccounts.compare.undo.suspend': 'Restore account, then approve access',

@@ -78,11 +78,17 @@ from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
 )
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    SANDBOX_MANAGER_UNAVAILABLE,
+    SHARED_SANDBOX_CAPABILITY,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+#: The longest pause between two hand-backs for an absent sandbox manager that belong to one
+#: absence, in seconds: the longest wait a host asks for, four minutes, and a claim that then fails.
+_UNSERVED_RUN_GAP_S = 600.0
 #: How long a claim waits for its turn's conversation at one ask, in milliseconds. The claim
 #: holds the turn by then, out of the lock order, so it waits only briefly.
 CLAIM_CONVERSATION_WAIT_MS = 200
@@ -733,7 +739,20 @@ async def _start_attempt(
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
                 $8, $9, $10, $11, $12)
         RETURNING id, attempt_no, lease_generation,
-                  sandbox_runtime, sandbox_image_digest, runtime_version
+                  sandbox_runtime, sandbox_image_digest, runtime_version,
+                  (SELECT COUNT(*) FROM agent_job_events e
+                   WHERE e.job_id = $1 AND e.event_type = $14
+                     AND e.payload->>'reason' = $15) AS unserved_attempts,
+                  -- Since the first of those that followed each other closely: after a longer
+                  -- pause, this claim's included, the manager has answered in between.
+                  (SELECT EXTRACT(EPOCH FROM MAX(at) - MAX(at) FILTER (WHERE first))
+                   FROM (SELECT at, COALESCE(at - LAG(at) OVER (ORDER BY at)
+                                             > make_interval(secs => $16), TRUE) AS first
+                         FROM (SELECT e.created_at AS at FROM agent_job_events e
+                               WHERE e.job_id = $1 AND e.event_type = $14
+                                 AND e.payload->>'reason' = $15
+                               UNION ALL SELECT clock_timestamp()) backs) runs
+                  )::float8 AS unserved_seconds
         """,
         job_id,
         next_no,
@@ -748,6 +767,9 @@ async def _start_attempt(
         attestation.host_kernel,
         attestation.guest_kernel,
         job_row["thread_id"],
+        EVENT_ATTEMPT_ABORTED,
+        SANDBOX_MANAGER_UNAVAILABLE,
+        _UNSERVED_RUN_GAP_S,
     )
     await conn.execute(
         "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2, "
@@ -784,6 +806,8 @@ def _claim_payload(job_row: Any, attempt: Any, thread_sandbox: Any) -> ClaimRow:
         "thread_sandbox": thread_sandbox,
         "attempt_id": attempt["id"],
         "attempt_no": attempt["attempt_no"],
+        "unserved_attempts": attempt["unserved_attempts"],
+        "unserved_seconds": attempt["unserved_seconds"],
         "lease_generation": attempt["lease_generation"],
         # The stamp as written: a heartbeat can move the host's row after this attempt starts.
         "sandbox_runtime": attempt["sandbox_runtime"],

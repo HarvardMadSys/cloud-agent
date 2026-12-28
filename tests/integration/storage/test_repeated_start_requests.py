@@ -207,3 +207,54 @@ async def test_a_stopped_turn_whose_reservation_was_not_answered_ends_cancelled(
     assert turn is not None and turn["state"] == "cancelled"
     chat = await job_store.sandbox.thread_sandbox(thread_id=claim["thread_id"])
     assert chat is not None and chat["context_status"] == "new"
+
+
+async def test_a_claim_says_how_often_its_sandbox_manager_was_away(job_pool, job_store: Storage):
+    """And since when, by which the host decides that the turn has waited long enough."""
+    _job, claim, _group = await reserve_shared_chat(job_store)
+    assert (claim["unserved_attempts"], claim["unserved_seconds"]) == (0, 0)
+
+    for reason, before in (
+        ("sandbox_manager_unavailable", 1),
+        ("control_plane_unavailable", 1),
+        ("sandbox_manager_unavailable", 2),
+    ):
+        assert await job_store.attempt_commands.release_claim(
+            job_id=claim["id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            reason=reason,
+        )
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_job_events SET created_at = created_at - interval '4 minutes' "
+                "WHERE job_id = $1",
+                claim["id"],
+            )
+        claim = await _claim(job_store)
+        assert claim["unserved_attempts"] == before
+
+    assert claim["unserved_seconds"] == pytest.approx(720, abs=30)
+
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_job_events SET created_at = created_at - interval '1 hour' "
+            "WHERE job_id = $1",
+            claim["id"],
+        )
+    for before, seconds in ((3, 0), (4, 240)):  # a new absence, an hour after the last one
+        assert await job_store.attempt_commands.release_claim(
+            job_id=claim["id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            reason="sandbox_manager_unavailable",
+        )
+        claim = await _claim(job_store)
+        assert claim["unserved_attempts"] == before
+        assert claim["unserved_seconds"] == pytest.approx(seconds, abs=30)
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_job_events SET created_at = created_at - interval '4 minutes' "
+                "WHERE job_id = $1",
+                claim["id"],
+            )

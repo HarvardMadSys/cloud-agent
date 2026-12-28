@@ -6,14 +6,13 @@ import { Select } from '@/components/ui/Select';
 import { TabStrip } from '@/components/ui/TabStrip';
 
 import { useState } from 'react';
-import { McpImportStep } from './McpImportStep';
+import { McpImportStep, type McpAdded } from './McpImportStep';
 import { McpCatalogBrowser } from './McpCatalogBrowser';
 import { McpServerIcon } from './McpServerIcon';
 import {
   createMcpConnection,
   type CreateMcpConnectionRequest,
   type McpAuthKind,
-  type McpConnectionApi,
   type McpTemplateApi,
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
@@ -38,7 +37,7 @@ export function McpAddDialog({
 }: {
   templates: McpTemplateApi[];
   onClose: () => void;
-  onAdded: (connections: McpConnectionApi[]) => void;
+  onAdded: McpAdded;
 }) {
   const t = useT();
   const [mode, setMode] = useState<McpAddMode>('servers');

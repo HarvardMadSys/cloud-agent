@@ -803,11 +803,18 @@ its own folder. A new message, a claim and a goal need all of them. When GitHub
 refuses one, or cannot answer for it, only that repository's folder closes:
 opening it or a file in it answers the reason, and the **Changes** view lists it
 as not shown. The sandbox host decides where a path leads, so a link into the
-closed folder is refused too. Terminals, the workspace download and restoring
-files reach every file, so they need every repository. A repository that passed
+closed folder is refused too, and a renamed folder stays closed. Terminals, the
+workspace download and restoring files reach every file, so they need every repository. A repository that passed
 the check is not checked again for 15 seconds. Only a host that advertises
-`closed-repositories-v1` can close one folder. Until a host is upgraded, a
+`closed-repositories-v2` can close one folder. Until a host is upgraded, a
 refused repository closes the whole workspace of a chat there.
+
+**Open terminals.** An open terminal is checked again about once a minute. Once
+GitHub refuses a repository of the chat, also when the chat has only one, input
+is refused, the stream ends and the chat's terminals are closed. While GitHub
+does not answer, an open terminal goes on for 15 minutes after the last check
+that passed, also when the page connects to it again. When the owner has to reconnect GitHub, input is refused but the
+terminals are kept until their usual time limits.
 
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the
@@ -1699,17 +1706,25 @@ Chrome DevTools presets drive that browser.
   installs another package, reads options from a file or runs a command is
   refused. An import pins a bare name, or a tag such as `latest`, to the release
   the public registry names at that moment (`cloud_agent/mcp/package_pins.py`); a
-  range or an unknown package is refused.
+  range or an unknown package is refused. A pasted server that cannot run is named
+  with the reason, and the others of the same configuration can be added. One that
+  the account already has, with the same name and target, is left out and keeps its
+  stored key.
 - **Credentials.** Keys pasted with it are sealed at rest and named
   `secret://NAME`, and `${NAME}` is filled from the chat's environment. The host
   hands both only to the slot's runner, in
   `/run/agent-mcp-slots/<slot>/secrets.json`, which only that runner's user can
   read. Every process of the sandbox can read a server's arguments, so a sealed
   key is refused in one, and a Secret of the chat's environment belongs in an
-  environment value too. A sealed key shorter than 8 characters is refused,
-  because the runner masks only longer keys. An edit keeps the stored keys only
-  while the command and arguments stay the same apart from the package release;
-  any other change must send the keys again.
+  environment value too. Only a `--header` of `mcp-remote` may name a sealed key: that
+  server fills it from its own environment. Where an argument of a pasted server
+  names a readable value of its own environment, the import writes the value there.
+  It also seals a value that carries a credential, such as a `Bearer` token or an
+  address with a password, whatever its name is. A sealed key shorter than 8
+  characters is refused, because the runner masks only longer keys. An import keeps a
+  short setting such as `MAX_TOKENS` readable instead, and says so. An edit keeps the
+  stored keys only while the command and arguments stay the same apart from the
+  package release; any other change must send the keys again.
 - **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root and puts its own `cloud-agent-mcp` into a container whose
   image has another version. It starts that program as the MCP gateway,
@@ -4522,10 +4537,10 @@ accepted risks.
   dropped. An entry of a kind the translator does not know is named on the CLI's
   stderr when it is dropped.
 - **What a translated turn says of a refusal.** The CLI gets the provider's
-  status and `Retry-After`, never its text, which may echo the key. One reason
-  is recognized: a full context (`protocol_compat/refusals.py` lists the
-  phrases). The CLI is told so in the words it knows, so Claude Code summarizes
-  the conversation and goes on. Codex shows no wait, so it is told of one only
+  status and `Retry-After`, never its text, which may echo the key. A full
+  context is recognized (`protocol_compat/refusals.py` lists the phrases). The
+  CLI is told so in the words it knows, so Claude Code summarizes the
+  conversation and goes on. Codex shows no wait, so it is told of one only
   at a 429 and of no more than 60 seconds until an answer. Claude Code tells the
   chat of each.
 - **Pictures and a model that reads none.** Both CLIs let the agent open a
@@ -4535,6 +4550,15 @@ accepted risks.
   is answered, it leaves the images out at once until the CLI's process ends.
   On the other connections such a chat goes on only with a model that reads
   images.
+- **The longest answer.** Every CLI but Codex names the most tokens its answer
+  may have: Claude Code 32,000, the others 16,384 or, with a large window,
+  32,000. A model that gives less refuses the request, and OpenAI's reasoning
+  models refuse the field's older name, `max_tokens`. Only after such a refusal
+  is anything changed. Claude Code is told the limit in Anthropic's words, on a
+  Messages connection by the request meter, and asks for that much itself. The
+  translator sends the request once more with `max_completion_tokens`. In pi,
+  OpenCode and Kilo the script `provider-refusals.ts`, which their wrappers load,
+  does both. `protocol_compat/refusals.py` and the script list the sentences.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by
@@ -4561,7 +4585,8 @@ describes the boundary.
   turn, on an owner's connection or a provided one, starts its CLI behind the
   same launcher (`model-protocol-translator.pyz`) with the service in
   passthrough: bound to one upstream origin (for a provided model, the host's
-  `model-tunnel`), it holds no key and forwards requests and answers unchanged.
+  `model-tunnel`), it holds no key and forwards requests and answers unchanged,
+  except the refusal described under **The longest answer**.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such
@@ -5024,10 +5049,10 @@ it, and Meta's written permission comes first.
    own, by SHA-256, and the host replaces only one of those, or a sign-in made
    before the owner's last one, so a claim made before the chat signed in or
    refreshed never puts an older login back. While a sign-in is open in the
-   chat's **Terminal** tab the agent keeps its process, because a new one would
-   end the sign-in, and the end of a turn leaves the sign-in open. A shell in the
-   tab runs as another user, and a new process of the agent leaves it and its
-   commands running.
+   chat's **Terminal** tab the agent keeps its process, since the new login would
+   need another one. The end of a turn and a new process of the agent leave the
+   sign-in open. A shell in the tab runs as another user, and both leave it and
+   its commands running.
 
 A sign-in made where nothing was kept, before kept sign-ins existed, was
 made when the tab said that this service never receives it, and it never does:
@@ -5056,8 +5081,8 @@ that one file.
 that runs as the chat's member during a turn (the agent's own commands, or code
 and instructions it meets) can read it and send it out, as with an owner's own
 key ([accepted owner key exposure](#mcp-prerequisite-and-accepted-owner-key-exposure)).
-A sign-in terminal and a turn of the same chat share the member: a new CLI
-start ends a sign-in still in progress.
+A sign-in terminal and a turn of the same chat share the member, so what runs
+during a turn can also reach a sign-in in progress.
 
 **Upgrading an agent on a subscription.** Check that the new version still
 keeps its login where it is pointed: Claude Code in the directory
@@ -5377,11 +5402,14 @@ text may quote Docker, the host or the agent's CLI, so the run does not record
 it. Before the agent has the message, such a failure is recorded as
 `sandbox could not be prepared for this message` or
 `agent could not be started for this message`. Later ones are recorded as
-`sandbox failed: the response could not be finished` or
-`shared live chat failed unexpectedly`. Admin pages name each kind. The host
-logs the cause as `run failed`, with the stage, the job's ID and known Secrets
-masked. Reasons written for the owner keep their text, such as a sign-in the
-agent needs or a repository over the import limit.
+`sandbox failed: the response could not be finished`,
+`sandbox service stopped responding before the response finished` or
+`shared live chat failed unexpectedly`. The second of these three means that the
+runner lost its connection to the sandbox manager, for example because that was
+restarted, or got no answer. Admin pages name each kind. The host logs the cause
+as `run failed`, with the stage, the job's ID and known Secrets masked. Reasons
+written for the owner keep their text, such as a sign-in the agent needs or a
+repository over the import limit.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no

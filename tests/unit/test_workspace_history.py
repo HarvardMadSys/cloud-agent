@@ -23,7 +23,13 @@ from typing import Any
 
 import pytest
 
-from cloud_agent_host.workspace_history import program, restoring, store as store_module, tree
+from cloud_agent_host.workspace_history import (
+    ended,
+    program,
+    restoring,
+    store as store_module,
+    tree,
+)
 from cloud_agent_host.workspace_history.guest_files import HistoryError, open_beneath
 from cloud_agent_host.workspace_history.store import LARGE, Store
 
@@ -787,26 +793,26 @@ def test_a_restore_that_is_asked_for_again_names_its_own_failure(
     assert (failed.value.code, bool(failed.value.before)) == ("unfinished_restore", True)
 
 
-@pytest.mark.parametrize("name", ["_PENDING", "_LAST"])
+@pytest.mark.parametrize("key", [restoring._PENDING, ended._STATE])
 def test_a_restore_whose_end_cannot_be_kept_names_the_point_before_it(
-    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, name: str
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, key: str
 ) -> None:
     """The files are restored by then, so it is no restore that did nothing."""
     sandbox.write("a", "1")
     point = sandbox.capture()
     sandbox.write("a", "2")
     later = sandbox.state()
-    real, key = Store.set_state, getattr(restoring, name)
+    real = Store.set_state
 
     def set_state(self: Store, state: str, value: bytes | None) -> None:
         real(self, state, value)
-        if state == key and (value is None or name == "_LAST"):
+        if state == key and (value is None or key == ended._STATE):
             _full()
 
     with monkeypatch.context() as patch:
         patch.setattr(Store, "set_state", set_state)
         with pytest.raises(HistoryError) as stopped:
-            sandbox.run("restore", point=point)
+            sandbox.run("restore", point=point, id="r1")
     assert (stopped.value.code, bool(stopped.value.before)) == ("unfinished_restore", True)
     sandbox.run("restore", point=stopped.value.before)
     assert sandbox.state() == later
@@ -874,6 +880,151 @@ def test_a_repeated_request_is_answered_after_a_kill(sandbox: Sandbox) -> None:
     assert again["changes"]["paths"] == ["a"]
     sandbox.run("restore", point=again["before"], id="back")
     assert (sandbox.workspace / "a").read_text() == "2"
+
+
+def _cut_short(sandbox: Sandbox, point: str, request_id: str) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(restoring, "_apply", _killed)
+        with pytest.raises(KeyboardInterrupt):
+            sandbox.run("restore", point=point, id=request_id)
+
+
+def _ended(answer: dict[str, Any]) -> list[str]:
+    return [restore["id"] for restore in answer["ended_restores"]]
+
+
+@pytest.mark.parametrize("killed", [True, False])
+def test_restores_nobody_heard_of_are_told_until_that_is_confirmed(
+    sandbox: Sandbox, killed: bool
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    if killed:
+        _cut_short(sandbox, point, "r1")
+    else:
+        sandbox.run("restore", point=point, id="r1")
+
+    second = sandbox.run("restore", point=point, id="r2")
+    assert _ended(second) == ["r1"]
+    captured = sandbox.run("capture")
+    assert _ended(captured) == _ended(sandbox.run("capture")) == ["r1", "r2"]
+    first = captured["ended_restores"][0]
+    assert first["changes"] == {"count": 1, "paths": ["a"]}
+    assert _ended(sandbox.run("capture", confirmed=["r1"])) == ["r2"]
+    assert _ended(sandbox.run("capture", confirmed=["r2"])) == []
+    # The last one's request may still be repeated.
+    assert sandbox.run("restore", point=point, id="r2")["repeated"] is True
+    sandbox.run("restore", point=first["before"])
+    assert (sandbox.workspace / "a").read_text() == "2"
+
+
+@pytest.mark.parametrize("found_by", ["compare", "capture", "restore"])
+def test_a_restore_that_was_given_up_is_not_done_anew(sandbox: Sandbox, found_by: str) -> None:
+    """The page compares the files before it sends the request again."""
+    sandbox.write("a", "1")
+    sandbox.write("b", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    sandbox.write("b", "2")
+    later = sandbox.state()
+    _cut_short(sandbox, point, "r1")
+    sandbox.write("a", "work since")
+    state = sandbox.state()
+
+    if found_by != "restore":
+        sandbox.run(found_by, point=point)
+    for _ in range(2):
+        with pytest.raises(HistoryError) as stopped:
+            sandbox.run("restore", point=point, id="r1")
+        assert stopped.value.code == "unfinished_restore"
+    before = stopped.value.before
+    assert sandbox.state() == state
+    (told,) = sandbox.run("capture")["ended_restores"]
+    assert (told["id"], told["error"], told["before"]) == ("r1", "unfinished_restore", before)
+    sandbox.run("restore", point=before)
+    assert sandbox.state() == later
+
+
+def test_a_restore_is_told_without_a_way_back_that_is_gone(sandbox: Sandbox) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    for name in ("done", "halted"):
+        sandbox.write("a", name)
+        if name == "done":
+            sandbox.run("restore", point=point, id=name)
+        else:
+            _cut_short(sandbox, point, name)
+            sandbox.write("a", "work since")
+    sandbox.capture()
+    # Dropped by the same capture that tells of them.
+    sandbox.write("a", "3")
+    told = sandbox.run("capture", most_points=1)["ended_restores"]
+    assert [(item["id"], item["before"]) for item in told] == [("done", None), ("halted", None)]
+    # There is nothing left to go back to, so it is done.
+    point = sandbox.capture()
+    sandbox.write("a", "4")
+    sandbox.run("restore", point=point, id="halted")
+    assert (sandbox.workspace / "a").read_text() == "3"
+
+
+def test_a_file_lost_after_a_restore_was_given_up_costs_only_itself(sandbox: Sandbox) -> None:
+    """The run after it appends to a large log, which the restore had only linked."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    log = sandbox.write("log", b"1" * LARGE)
+    _cut_short(sandbox, point, "r1")
+    with log.open("ab") as out:
+        out.write(b"later")
+    sandbox.write("a", "3")
+
+    before = sandbox.run("capture")["interrupted_restore"]
+    assert sandbox.run("compare", point=before)["left_alone"]["paths"] == ["log"]
+    sandbox.run("restore", point=before)
+    assert (sandbox.workspace / "a").read_text() == "2"
+    assert log.read_bytes() == b"1" * LARGE + b"later"
+
+
+def test_a_file_that_only_a_package_folder_keeps_costs_only_itself(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a full disk the store cannot copy a large file that a hard link still shares."""
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    model = sandbox.write("model", b"1" * (4 << 20))
+    (sandbox.workspace / ".venv").mkdir()
+    os.link(model, sandbox.workspace / ".venv" / "model")
+    with monkeypatch.context() as patch:
+        _SmallDisk(sandbox, patch, 3 << 20)
+        done = sandbox.run("restore", point=point)
+    assert (done["unequal"], done["unkept"], model.exists()) == ([], ["model"], False)
+    sandbox.run("restore", point=done["before"])
+    assert (sandbox.workspace / "a").read_text() == "2"
+
+
+def test_what_a_restore_could_not_do_is_remembered(sandbox: Sandbox) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("a", "2")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(restoring, "_apply", lambda *_args: None)
+        done = sandbox.run("restore", point=point, id="r1")
+    assert done["unequal"] == ["a"]
+    assert sandbox.run("capture")["ended_restores"][0]["unequal"] == ["a"]
+
+
+def test_a_store_remembers_a_few_restores_and_a_part_of_long_ones(sandbox: Sandbox) -> None:
+    point = sandbox.capture()
+    for number in range(12):
+        for file in range(30):
+            sandbox.write("/".join(["d" * 200] * 4 + [f"{file}"]), str(number))
+        done = sandbox.run("restore", point=point, id=f"r{number}")
+        assert len(done["goes"]["paths"]) == 30
+    told = sandbox.run("capture")["ended_restores"]
+    assert [item["id"] for item in told] == [f"r{number}" for number in range(4, 12)]
+    assert all((item["goes"]["count"], len(item["goes"]["paths"])) == (30, 4) for item in told)
 
 
 def test_an_answer_names_a_bounded_part_of_very_long_paths(sandbox: Sandbox) -> None:
@@ -1214,6 +1365,25 @@ def test_a_fifo_or_a_growing_file_cannot_hold_a_capture(
     folder.close()
 
 
+def test_a_comparison_leaves_alone_a_large_file_it_may_not_read(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.capture()
+    sandbox.write("database", b"1" * LARGE)
+    real = tree.open_beneath
+
+    def refused(root: int, path: str, *args: Any) -> int:
+        if path == "database":
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real(root, path, *args)
+
+    monkeypatch.setattr(tree, "open_beneath", refused)
+    found = sandbox.run("compare", point=point)
+    assert (found["goes"]["count"], found["left_alone"]["paths"]) == (0, ["database"])
+    assert sandbox.run("restore", point=point)["left_alone"]["paths"] == ["database"]
+
+
 def test_limits_stop_a_capture(sandbox: Sandbox) -> None:
     for number in range(5):
         sandbox.write(f"f{number}", b"x" * 1000)
@@ -1294,7 +1464,25 @@ def test_the_point_a_copy_goes_to_outlives_the_capture_before_it(sandbox: Sandbo
     assert (sandbox.workspace / "deleted later").read_bytes() == b"1" * LARGE * 2
     # The next run's capture keeps to the limit again.
     sandbox.capture(most_bytes=LARGE * 4)
-    assert wanted not in _points(sandbox)
+    assert sandbox.run("forget", points=[])["bytes"] <= LARGE * 4
+    assert latest not in _points(sandbox), "it is too large beside what was restored"
+    assert {wanted, *others} <= set(_points(sandbox))
+
+
+@pytest.mark.parametrize("size", [LARGE * 7, LARGE * 9])
+def test_undoing_a_run_that_wrote_a_very_large_file_keeps_the_earlier_points(
+    sandbox: Sandbox, size: int
+) -> None:
+    limits = {"most_bytes": LARGE * 8, "most_points": 20}
+    points = []
+    for number in range(4):
+        sandbox.write(f"f{number}", bytes([number]) * (LARGE // 2))
+        points.append(sandbox.capture(**limits))
+    sandbox.write("dataset", b"x" * size)
+    done = sandbox.run("restore", point=points[-1])
+    sandbox.write("next", "x")
+    latest = sandbox.capture(**limits)
+    assert _points(sandbox) == [*points, done["now"], latest]
 
 
 @pytest.mark.parametrize("seed", range(16))

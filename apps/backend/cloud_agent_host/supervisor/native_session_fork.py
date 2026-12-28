@@ -10,7 +10,8 @@ hold the whole sandbox still (:mod:`.workspace_copy`).
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -45,6 +46,23 @@ if TYPE_CHECKING:
         CopyRequest,
         WorkspaceCopies,
     )
+
+
+logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+
+@contextlib.contextmanager
+def _spared(spec: ChatSandboxSpec) -> Iterator[None]:
+    """Log a failure to remove leftovers: they cost room, and the Fork is as good with them."""
+    try:
+        yield
+    except Exception:
+        logger.warning(
+            "fork_leftover_kept: sandbox_id=%s",
+            spec.sandbox_id,
+            exc_info=True,
+            extra={"event": "fork_leftover_kept"},
+        )
 
 
 @dataclass(frozen=True)
@@ -160,7 +178,7 @@ class ForkService:
                 group.operation_tokens.pop(activity_token, None)
                 self._state.arm_idle_if_quiescent(group)
 
-    def end(self, operation_id: str, *, target_thread_id: str) -> bool:
+    def end(self, operation_id: str, *, source_thread_id: str, target_thread_id: str) -> bool:
         """End a Fork that has failed: from now on no request of it runs here.
 
         Its child, which an earlier request may have made without its answer arriving, is closed
@@ -187,6 +205,19 @@ class ForkService:
         elif child is not None and child.transport is not None:
             with contextlib.suppress(Exception):
                 child.transport.close()
+        with self._state.lock:
+            source = self._state.members.get(source_thread_id)
+        # Another Fork of the group may be copying the files: then the leftovers stay.
+        if (
+            source is not None
+            and source.inspection.running
+            and source.fork_mutex.acquire(blocking=False)
+        ):
+            try:
+                with _spared(source.spec):
+                    self._transport_factory.forget_fork(source.spec, operation_id, target_thread_id)
+            finally:
+                source.fork_mutex.release()
         return True
 
     def _open_child(self, group: _Group, child: _Member, launch: ResidentLaunch) -> None:
@@ -224,9 +255,13 @@ class ForkService:
             copy,
             start_seq=start_seq,
         )
+        with _spared(group.spec):
+            self._transport_factory.forget_fork(group.spec, operation_id, chat.thread_id)
         try:
             with self._state.lock:
                 own, child = self._state.member(chat.thread_id)
+            with _spared(own.spec):
+                self._transport_factory.remove_other_homes(own.spec, chat.thread_id)
             self._open_child(own, child, child_launch)
             with self._state.lock:
                 self._require_source_locked(group, source, "during fork")
@@ -296,6 +331,7 @@ class ForkService:
         # Docker start and CLI initialization can block for seconds, so neither
         # holds the supervisor-wide metadata lock.
         self._lifecycle.ensure_running(group, start_seq=start_seq)
+        source_launch = replace(source_launch, only_forks=True)
         stale_transport: ResidentTransport[DialectRuntime] | None = None
         with self._state.lock:
             group.lifecycle.admit(Operation.MUTATION)
@@ -396,6 +432,7 @@ class ForkService:
             residency_generation=target_launch.residency_generation,
             process_generation=1,
         )
+        child.cli_container = self._state.container_now(group)
         child.transport = self._transport_factory.open(group.spec, child_launch)
         child.resident_state = "live"
 

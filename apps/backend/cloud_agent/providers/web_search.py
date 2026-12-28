@@ -61,6 +61,7 @@ _BRAVE_LANGUAGES = frozenset((
 _FRESHNESS_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 
 
+#: What any provider takes; :func:`tool_definition` narrows it to the selected one.
 TOOL_DEFINITION: dict[str, Any] = {
     "name": TOOL_NAME,
     "description": (
@@ -167,6 +168,23 @@ def selected_provider() -> Provider | None:
     """Return the active provider name without exposing its credential."""
     provider = _provider_config()
     return provider.name if provider is not None else None
+
+
+def tool_definition() -> dict[str, Any]:
+    """The tool as a chat is offered it: only the arguments that the selected provider takes."""
+    provider = selected_provider()
+    schema = TOOL_DEFINITION["inputSchema"]
+    properties = dict(schema["properties"])
+    if provider == "brave":
+        properties["language"] = {
+            "type": "string",
+            "enum": sorted(_BRAVE_LANGUAGES),
+            "description": "Optional language code.",
+        }
+    elif provider == "parallel":
+        del properties["language"]
+        properties["query"] = {**properties["query"], "maxLength": _PARALLEL_QUERY_CHARS}
+    return {**TOOL_DEFINITION, "inputSchema": {**schema, "properties": properties}}
 
 
 def _optional_code(
