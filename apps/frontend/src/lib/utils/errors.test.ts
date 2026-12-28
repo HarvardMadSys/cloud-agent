@@ -69,6 +69,12 @@ describe('ownWords', () => {
     expect(ownWords(undefined)).toBeNull();
   });
 
+  it('is nothing for a script that did not load, which would show the address of its file', () => {
+    const chunk = new Error('Loading chunk 456 failed. (error: https://app/_next/456.js)');
+    chunk.name = 'ChunkLoadError';
+    expect(ownWords(chunk)).toBeNull();
+  });
+
   it('is nothing for the words the client wrote for a code it gave itself', () => {
     expect(ownWords(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502))).toBeNull();
     expect(
