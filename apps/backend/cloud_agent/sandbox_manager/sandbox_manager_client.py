@@ -133,7 +133,7 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
 
 
 def _closed_folders(closed: Sequence[str]) -> dict[str, str]:
-    """The query parameter that names the closed repositories' folders, if there are any."""
+    """The query parameter that names the chat's repositories, if any is closed."""
     return {"closed": json.dumps(list(closed), separators=(",", ":"))} if closed else {}
 
 

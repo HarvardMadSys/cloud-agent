@@ -60,9 +60,17 @@ class FileRestoreRepository(Protocol):
         ...
 
     async def finish(
-        self, *, restore_id: str, before_point: str | None, result: Mapping[str, Any], told: bool
+        self,
+        *,
+        restore_id: str,
+        thread_id: str,
+        before_point: str | None,
+        result: Mapping[str, Any],
+        told: bool,
     ) -> FileRestoreRow | None:
-        """Record what a restore did; ``None`` when it was dropped meanwhile.
+        """Record what a restore of the sandbox that ``thread_id`` uses did.
+
+        ``None`` for one that is not of this sandbox, or was dropped meanwhile.
 
         A repeat changes nothing. With ``told``, each conversation of the sandbox is told in its
         next prompt. A result with an ``error`` is one that stopped half way.

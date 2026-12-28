@@ -18,6 +18,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportVersion,
     _HostVersionMenu,
 )
+from cloud_agent.schemas.file_restores import (
+    EndedFileRestore,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent_shared.host_settings import (
     DEFAULT_RESIDENT_SLOTS,
     DEFAULT_SANDBOX_CPU_LIMIT,
@@ -387,6 +390,8 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     #: where an admin has restore points off.
     files_point: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
     files_point_reason: str | None = Field(None, pattern=r"^[a-z_]{1,64}$")
+    #: Restores of these files that ended, in case their own answers were lost. Oldest first.
+    files_restores: list[EndedFileRestore] = Field(default_factory=list, max_length=32)
 
 
 class WorkerSandboxSettleRequest(BaseModel):

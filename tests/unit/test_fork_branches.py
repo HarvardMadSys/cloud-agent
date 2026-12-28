@@ -57,3 +57,40 @@ def test_a_repository_on_a_branch_of_its_own_stays_there(
 
     assert _branch(workspace / "api") == "mine"
     assert _branch(workspace / "web") == _FORKS
+
+
+@pytest.mark.parametrize("backend", ["--merge", "--apply"])
+@pytest.mark.parametrize("end", ["--abort", "--skip"])
+def test_a_stopped_rebase_ends_on_the_forks_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, end: str
+) -> None:
+    workspace = local_project(tmp_path, monkeypatch).workspace
+    api = workspace / "api"
+    for branch, text in (("other", "theirs"), (_MINE, "mine")):
+        git("checkout", "-q", *(["-b"] if branch == "other" else []), branch, cwd=api)
+        (api / "clash").write_text(text)
+        git("add", "clash", cwd=api)
+        git("commit", "-qm", text, cwd=api)
+    mine = git("rev-parse", "HEAD", cwd=api)
+    with pytest.raises(subprocess.CalledProcessError):
+        git("rebase", backend, "other", cwd=api)
+
+    assert _move(workspace) == 0
+    git("rebase", end, cwd=api)
+
+    assert _branch(api) == _FORKS
+    assert git("rev-parse", "HEAD", cwd=api) == (
+        mine if end == "--abort" else git("rev-parse", "other", cwd=api)
+    )
+    assert git("rev-parse", _MINE, cwd=api) == mine
+
+
+def test_a_leftover_lock_does_not_keep_the_originals_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = local_project(tmp_path, monkeypatch).workspace
+    (workspace / "api" / ".git" / "HEAD.lock").touch()
+
+    assert _move(workspace) == 0
+
+    assert _branch(workspace / "api") == _branch(workspace / "web") == _FORKS

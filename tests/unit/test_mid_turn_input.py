@@ -863,7 +863,7 @@ def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answe
             return turn
 
     class Factory(StandInTransportFactory):
-        def open(self, spec, launch, *, deadline=None):
+        def open(self, spec, launch, *, deadline=None, **options):
             return CodexTransport(launch)
 
     waits: list[float] = []
