@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
-from tests.support.supervisor_stand_ins import StandInManager, StandInTransportFactory
+from tests.support.copying_manager import CopyingManager
+from tests.support.supervisor_stand_ins import StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
@@ -27,72 +26,11 @@ _OWN = "asbx_child"
 _POINT = "0123456789abcdef"
 
 
-class _Manager(StandInManager):
-    """A host's containers, each with its own id, and what was done to them in order."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.did: list[str] = []
-        self.setup: dict[str, bytes] = {}
-        self.size = "1000"
-        self.branch_fails = False
-
-    def _inspection(self, spec: ChatSandboxSpec, *, running: bool = False) -> Any:  # type: ignore[override]
-        made = super()._inspection(spec, running=running)
-        return replace(made, container_id=f"container-{spec.sandbox_id}")
-
-    def create(self, spec: ChatSandboxSpec, **options: Any) -> Any:
-        self.did.append(f"create {spec.sandbox_id}")
-        return super().create(spec, **options)
-
-    def start(self, spec: ChatSandboxSpec, **options: Any) -> Any:
-        if not self.items[spec.container_name].running:
-            self.did.append(f"start {spec.sandbox_id}")
-        return super().start(spec, **options)
-
-    def freeze_shared_writers(self, spec: ChatSandboxSpec, **options: Any) -> str:
-        self.did.append("hold")
-        return super().freeze_shared_writers(spec, **options)
-
-    def thaw_shared_writers(self, spec: ChatSandboxSpec, **options: Any) -> None:
-        self.did.append("let go")
-        super().thaw_shared_writers(spec, **options)
-
-    def run(self, argv: Any = (), *_args: Any, **_kwargs: Any) -> Any:
-        if "--size" in argv:
-            return SimpleNamespace(returncode=0, stdout=f"{self.size}\n")
-        return super().run()
-
-    def forget(self, _spec: ChatSandboxSpec) -> None:
-        """This stand-in keeps no proofs."""
-
-    def remove_unfinished(self, thread_id: str, sandbox_id: str) -> None:
-        name = ChatSandboxSpec.container_name_for(thread_id, sandbox_id)
-        if self.items.pop(name, None) is not None:
-            self.did.append(f"remove {sandbox_id}")
-
-    def read_environment_setup_marker(
-        self, spec: ChatSandboxSpec, *, expected_container_id: str
-    ) -> bytes | None:
-        assert self.items[spec.container_name].container_id == expected_container_id
-        return self.setup.get(spec.sandbox_id)
-
-    def write_environment_setup_marker(
-        self, spec: ChatSandboxSpec, marker: bytes, *, expected_container_id: str
-    ) -> None:
-        assert self.items[spec.container_name].container_id == expected_container_id
-        self.setup[spec.sandbox_id] = marker
-
-    def exec_capture(self, _spec: Any, argv: list[str], **options: Any) -> Any:
-        self.did.append(f"branch {argv[-2]} {argv[-1]} as {options['user_uid']}")
-        return subprocess.CompletedProcess(argv, int(self.branch_fails), b"", b"broken")
-
-
 class _Host:
     """A host with two chats in one sandbox, and what forking the first one does there."""
 
     def __init__(self) -> None:
-        self.manager = _Manager()
+        self.manager = CopyingManager()
         self.did = self.manager.did
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.fails: dict[str, Exception] = {}
@@ -107,6 +45,7 @@ class _Host:
         copies._program = self._program
         copies._copy = self._copy
         self.supervisor.register_manifest(_spec(), _members())
+        self.supervisor.state.groups["asbx_shared"].history.most_points = 20
         self.did.clear()
 
     def _fork_session(self, _spec: Any, _source: Any, operation_id: str, *_rest: Any) -> str:
@@ -163,7 +102,7 @@ def host(monkeypatch: pytest.MonkeyPatch) -> _Host:
 def test_the_new_chat_runs_in_its_own_sandbox_with_the_files_of_the_point(host: _Host) -> None:
     host.manager.setup["asbx_shared"] = b"installed"
 
-    result = host.fork(point=_POINT, most_points=20)
+    result = host.fork(point=_POINT)
 
     assert host.groups == _BOTH
     assert host.did == [
@@ -208,7 +147,7 @@ def test_a_restarted_host_finds_the_new_chat_in_the_slot_it_was_given(host: _Hos
 
 
 def test_without_a_point_the_files_stay_as_they_are(host: _Host) -> None:
-    result = host.fork(most_points=20)
+    result = host.fork()
 
     assert result.copy is not None
     assert result.copy.files == "now"
@@ -216,6 +155,8 @@ def test_without_a_point_the_files_stay_as_they_are(host: _Host) -> None:
 
 
 def test_a_host_without_a_history_copies_without_saving(host: _Host) -> None:
+    host.supervisor.state.groups["asbx_shared"].history.most_points = 0
+
     result = host.fork()
 
     assert result.copy is not None
@@ -226,7 +167,7 @@ def test_a_host_without_a_history_copies_without_saving(host: _Host) -> None:
 def test_a_point_that_is_gone_leaves_the_files_as_they_are_now(host: _Host) -> None:
     host.fails["restore"] = HistoryError("unknown_point", "gone")
 
-    result = host.fork(point=_POINT, most_points=20)
+    result = host.fork(point=_POINT)
 
     assert result.copy is not None
     assert result.copy.files == "now"
@@ -236,7 +177,7 @@ def test_a_point_that_is_gone_leaves_the_files_as_they_are_now(host: _Host) -> N
 def test_files_that_could_not_be_saved_are_copied_all_the_same(host: _Host) -> None:
     host.fails["capture"] = SandboxError("too slow")
 
-    host.fork(point=_POINT, most_points=20)
+    host.fork(point=_POINT)
 
     assert host.groups == _BOTH
     # Nothing vouches for the copy, so the restore reads every file.
@@ -256,7 +197,7 @@ def test_a_copy_that_fails_leaves_the_original_as_it_was_and_nothing_else(
     host.fails[step] = failure
 
     with pytest.raises(SandboxError):
-        host.fork(point=_POINT, most_points=20)
+        host.fork(point=_POINT)
 
     assert host.groups == _ONLY_THE_ORIGINAL
     assert host.did[-1] == f"remove {_OWN}"
@@ -264,7 +205,7 @@ def test_a_copy_that_fails_leaves_the_original_as_it_was_and_nothing_else(
     assert not host.supervisor.owns(_CHILD)
 
     host.fails.clear()
-    host.fork(point=_POINT, most_points=20)
+    host.fork(point=_POINT)
     assert host.groups == _BOTH
 
 
@@ -320,10 +261,10 @@ def test_a_repository_that_is_broken_does_not_fail_the_fork(host: _Host) -> None
 
 
 def test_a_request_whose_answer_was_lost_gets_the_same_sandbox_again(host: _Host) -> None:
-    first = host.fork(point=_POINT, most_points=20)
+    first = host.fork(point=_POINT)
     host.did.clear()
 
-    assert host.fork(point=_POINT, most_points=20).copy == first.copy
+    assert host.fork(point=_POINT).copy == first.copy
 
     assert host.did == []
     assert host.forks == ["fork"]
@@ -344,11 +285,11 @@ def test_a_sandbox_left_by_a_host_that_stopped_half_way_is_made_anew(host: _Host
 def test_the_end_of_a_failed_fork_removes_its_sandbox(host: _Host) -> None:
     host.fork()
 
-    assert host.supervisor.end_fork("fork", target_thread_id=_CHILD, copy_sandbox_id=_OWN)
+    assert host.supervisor.end_fork("fork", target_thread_id=_CHILD)
 
     assert host.groups == _ONLY_THE_ORIGINAL
     assert host.did[-1] == f"remove {_OWN}"
     with pytest.raises(SessionLeaseLost, match="has ended"):
         host.fork()
     # Asked again, as after an answer that was lost.
-    assert host.supervisor.end_fork("fork", target_thread_id=_CHILD, copy_sandbox_id=_OWN)
+    assert host.supervisor.end_fork("fork", target_thread_id=_CHILD)

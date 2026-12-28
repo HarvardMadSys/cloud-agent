@@ -20,6 +20,11 @@ def new_session_fork_id() -> str:
     return f"asfork_{secrets.token_hex(16)}"
 
 
+def new_sandbox_id() -> str:
+    """Generate the id of the sandbox a Fork gives its chat; a host names those of new chats."""
+    return f"asbx_{secrets.token_hex(16)}"
+
+
 def new_pending_message_id() -> str:
     """Generate the id of one message waiting in a conversation's queue."""
     return f"apmsg_{secrets.token_hex(12)}"

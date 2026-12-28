@@ -19,6 +19,7 @@ from cloud_agent_shared.host_settings import (
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
 )
+from cloud_agent_shared.shared_protocol import chat_container_name
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -55,7 +56,6 @@ CHAT_PROBE_LABEL = "org.freeinference.chat-probe-created"
 CHAT_NETWORK_LABEL = "org.freeinference.chat-sandbox-network"
 CHAT_NETWORK_SERVICES_LABEL = "org.freeinference.chat-service-aliases"
 CHAT_NETWORK_POOL_LABEL = "org.freeinference.chat-network-pool"
-CHAT_CONTAINER_PREFIX = "freeinference-chat"
 #: The labels a spec's identity is made of, which no extra label may use.
 OWNED_LABELS = frozenset(
     {
@@ -266,8 +266,7 @@ class ChatSandboxSpec:
     @staticmethod
     def container_name_for(thread_id: str, sandbox_id: str) -> str:
         """Derive the stable container name from its two durable identities."""
-        digest = hashlib.sha256(f"{thread_id}\0{sandbox_id}".encode()).hexdigest()[:32]
-        return f"{CHAT_CONTAINER_PREFIX}-{digest}"
+        return chat_container_name(thread_id, sandbox_id)
 
     def docker_labels(self) -> dict[str, str]:
         """Return the immutable Docker ownership and runtime labels."""

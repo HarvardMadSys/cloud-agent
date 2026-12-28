@@ -120,6 +120,8 @@ STATE_SITES = (
     # keeps its state.
     _site(TRANSITIONS, "STOP_LOST_ONLY_GROUP_SQL", "state", _m({S, R, STOPPED}, {STOPPING})),
     _site(TRANSITIONS, "RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL", "state", _m(ANY, {R})),
+    _site(TRANSITIONS, "RECORD_SESSION_FORK_OWN_GROUP_SQL", "state", _m(ANY, {R})),
+    _site(TRANSITIONS, "END_SESSION_FORK_OWN_GROUP_SQL", "state", _m(ANY, {LOST})),
     _site(TRANSITIONS, "CLAIM_COLD_GROUP_FOR_RESTORE_SQL", "state", _m({COLD}, {RESTORING})),
     # A turn's end and an expired lease decide by container and peers, not state.
     _site(TRANSITIONS, "TRANSITION_GROUP_SQL", "state", _m(ANY, {LOST, R, STOPPING})),
@@ -159,7 +161,10 @@ DELETION_SITES = (
 )
 
 #: The statements that create a group, leaving both columns to their defaults.
-INSERT_SITES = {(TRANSITIONS, "INSERT_SANDBOX_GROUP_SQL")}
+INSERT_SITES = {
+    (TRANSITIONS, "INSERT_SANDBOX_GROUP_SQL"),
+    (TRANSITIONS, "PREPARE_SESSION_FORK_OWN_GROUP_SQL"),
+}
 
 
 def _union(sites: tuple[Site, ...], values: frozenset[str]) -> dict[str, frozenset[str]]:

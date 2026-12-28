@@ -361,7 +361,6 @@ class SharedForkCopy(BaseModel):
     sandbox_id: str = Field(..., min_length=1, max_length=256)
     start_seq: int = Field(..., ge=0)
     point: str | None = Field(None, pattern=RESTORE_POINT)
-    most_points: int = Field(0, ge=0)
 
 
 class SharedForkRequest(SharedSandboxIdentityRequest):
@@ -385,8 +384,6 @@ class SharedForkEndRequest(BaseModel):
 
     operation_id: str = Field(..., min_length=1, max_length=256)
     target_thread_id: str = Field(..., min_length=1, max_length=256)
-    #: The sandbox the child was to get for itself.
-    copy_sandbox_id: str | None = Field(None, min_length=1, max_length=256)
 
 
 class SharedInitialArchiveRequest(SharedSandboxIdentityRequest):

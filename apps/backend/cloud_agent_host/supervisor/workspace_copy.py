@@ -83,8 +83,6 @@ class CopyRequest:
     start_seq: int
     #: The restore point its files go to; as they are now without one.
     point: str | None = None
-    #: How many points a sandbox keeps; 0 when an admin turned them off.
-    most_points: int = 0
 
 
 @dataclass(frozen=True)
@@ -171,7 +169,7 @@ class WorkspaceCopies:
                 own_token=own_token,
             ) as (_, container_id):
                 held_at = time.monotonic()
-                saved = self._save(source, container_id, request.most_points)
+                saved = self._save(source, container_id)
                 setup = self._manager.read_environment_setup_marker(
                     source.spec, expected_container_id=container_id
                 )
@@ -249,8 +247,12 @@ class WorkspaceCopies:
         if free_scratch_bytes() < int(size):
             raise SandboxError("the server has no room for a copy of these files")
 
-    def _save(self, source: _Group, container_id: str, most_points: int) -> bool:
-        """Save the original's files as they are copied; whether the history now knows them all."""
+    def _save(self, source: _Group, container_id: str) -> bool:
+        """Save the original's files as they are copied; whether the history now knows them all.
+
+        Not when the last run was to keep no points, or no run has begun since this host started.
+        """
+        most_points = source.history.most_points
         if not most_points:
             return False
         try:

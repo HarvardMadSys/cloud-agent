@@ -1,4 +1,4 @@
-"""A native Fork through its route: one new CLI session beside its source, in the same container."""
+"""A native Fork through its route: a new CLI session, in a sandbox of its own or its source's."""
 
 # ruff: noqa: F811
 from __future__ import annotations
@@ -29,6 +29,19 @@ class _RegisteringManager:
 
     async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True}
+
+
+def _made_copy(request: dict[str, Any]) -> dict[str, Any] | None:
+    """The host's word on the sandbox a Fork asked it to make."""
+    wanted = request["copy_to"]
+    if wanted is None:
+        return None
+    return {
+        "sandbox_id": wanted["sandbox_id"],
+        "container_id": "container-own",
+        "container_name": "own",
+        "files": "point" if wanted["point"] else "now",
+    }
 
 
 @pytest.mark.parametrize("with_plugins, lease_seconds", [(False, 210), (True, 990)])
@@ -67,6 +80,7 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
                 "target_residency_generation": kwargs["target_launch"]["residency_generation"],
                 "source_process_generation": 7,
                 "target_process_generation": 1,
+                "copy": _made_copy(kwargs),
             }
 
     sandbox_manager = SandboxManager()
@@ -102,12 +116,14 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
 
         response = await client.post(
             f"/v1/agent/jobs/{job_id}/fork",
+            json={"workspace": "shared"},
             headers={"Idempotency-Key": "fork-on-click"},
         )
         # A lost success response remains idempotent after the host disappears.
         monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: None)
         retried = await client.post(
             f"/v1/agent/jobs/{job_id}/fork",
+            json={"workspace": "shared"},
             headers={"Idempotency-Key": "fork-on-click"},
         )
 
@@ -120,20 +136,27 @@ async def test_shared_chat_fork_creates_two_native_sessions_in_one_container(
     assert forked["thread_sandbox"]["container_id"] == source["thread_sandbox"]["container_id"]
     assert forked["thread_sandbox"]["native_session_id"] == "native-session-child"
     assert response.json()["plugins"] == plugins
+    assert response.json()["fork_files"] is None
+    assert sandbox_manager.calls[0][1]["copy_to"] is None
     assert next(iter(store.session_forks.values()))["coordinator_lease_seconds"] == lease_seconds
     assert len(sandbox_manager.calls) == 1
 
 
-async def test_shared_chat_can_fork_from_a_specific_historical_turn(
-    store: FakeStorage, monkeypatch
+@pytest.mark.parametrize(
+    ("point", "files"), [("0123456789abcdef", "then"), (None, "now")], ids=["saved", "not-saved"]
+)
+async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
+    store: FakeStorage, monkeypatch, point: str | None, files: str
 ):
     """The host receives the selected prefix, not an implicit latest fork."""
 
     class SandboxManager(_RegisteringManager):
         def __init__(self) -> None:
             self.native_turns: list[tuple[int, int]] = []
+            self.copies: list[dict[str, Any] | None] = []
 
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
+            self.copies.append(kwargs["copy_to"])
             self.native_turns.append(
                 (kwargs["source_native_turn_no"], kwargs["latest_native_turn_no"])
             )
@@ -153,6 +176,7 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
                 "target_residency_generation": kwargs["target_launch"]["residency_generation"],
                 "source_process_generation": 3,
                 "target_process_generation": 1,
+                "copy": _made_copy(kwargs),
             }
 
     sandbox_manager = SandboxManager()
@@ -186,6 +210,7 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
         assert second_response.status_code == 201
         second = store.jobs[second_response.json()["job"]["id"]]
         second["state"] = "succeeded"
+        second["files_point"] = point
 
         response = await client.post(
             f"/v1/agent/jobs/{first_id}/fork",
@@ -197,6 +222,8 @@ async def test_shared_chat_can_fork_from_a_specific_historical_turn(
     assert forked["turn_no"] == 1
     assert forked["fork_source_job_id"] == first_id
     assert sandbox_manager.native_turns == [(1, 2)]
+    assert sandbox_manager.copies == [{"sandbox_id": "asbx_own", "start_seq": 1, "point": point}]
+    assert response.json()["fork_files"] == files
     assert second["thread_id"] == first["thread_id"]
 
 
@@ -231,6 +258,7 @@ async def test_same_native_fork_request_has_one_external_coordinator(
                 "target_residency_generation": kwargs["target_launch"]["residency_generation"],
                 "source_process_generation": 2,
                 "target_process_generation": 1,
+                "copy": _made_copy(kwargs),
             }
 
     sandbox_manager = SandboxManager()

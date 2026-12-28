@@ -151,6 +151,8 @@ _FORK_OPERATION = {
     },
     "source_native_turn_no": 1,
     "latest_native_turn_no": 1,
+    "own_sandbox_id": None,
+    "files_point": None,
 }
 
 

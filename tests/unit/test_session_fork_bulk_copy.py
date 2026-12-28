@@ -88,6 +88,8 @@ class _Connection:
         return "OK"
 
     async def fetchval(self, sql: str, *args: Any) -> Any:
+        if "SELECT sandbox_id" in sql:
+            return self.operation["sandbox_id"]
         self.fetchval_calls.append((sql, args))
         return _MADE_AT
 

@@ -80,10 +80,10 @@ class _ProcessDied(Exception):
 class _Host(httpx.AsyncBaseTransport):
     """The chat's host, and the network to it."""
 
-    def __init__(self) -> None:
+    def __init__(self, docker: StandInManager | None = None) -> None:
         self.processes = _Processes()
         self.supervisor = hooked_supervisor(
-            _Docker(),  # type: ignore[arg-type]
+            docker or _Docker(),  # type: ignore[arg-type]
             transport_factory=self.processes,  # type: ignore[arg-type]
             native_forker=self._native_fork,
         )
@@ -187,7 +187,9 @@ _GIVEN_UP = {"type": "native_fork_failed", "message": session_fork._GIVEN_UP}
 async def _forked(api: Api, job: dict[str, Any], key: str) -> str:
     """The new chat the owner is answered when forking ``job`` under ``key``."""
     response = await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork", headers={"Idempotency-Key": key}
+        f"/v1/agent/jobs/{job['id']}/fork",
+        json={"workspace": "shared"},
+        headers={"Idempotency-Key": key},
     )
     assert response.status_code == 201, response.text
     return response.json()["thread_id"]

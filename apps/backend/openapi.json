@@ -5118,9 +5118,717 @@
             "default": false,
             "title": "Side Chat",
             "type": "boolean"
+          },
+          "workspace": {
+            "default": "own",
+            "description": "``own`` gives the new chat a copy of the files, as they were after the forked turn if they were saved then. ``shared`` lets it work on the same files as its source, as a side chat always does.",
+            "enum": [
+              "own",
+              "shared"
+            ],
+            "title": "Workspace",
+            "type": "string"
           }
         },
         "title": "AgentForkRequest",
+        "type": "object"
+      },
+      "AgentForkResponse": {
+        "description": "The new chat's last turn, and which files the chat has.",
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AttachmentRef"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "attempt_telemetry": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAttemptSummary"
+            },
+            "title": "Attempt Telemetry",
+            "type": "array"
+          },
+          "base_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Ref"
+          },
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "cancel_requested": {
+            "default": false,
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "context_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "live",
+                  "restored",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Status"
+          },
+          "continuity_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuity Mode"
+          },
+          "conversation_state": {
+            "enum": [
+              "queued",
+              "running",
+              "idle",
+              "failed"
+            ],
+            "title": "Conversation State",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "current_attempt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Attempt Id"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "execution_profile": {
+            "$ref": "#/components/schemas/ExecutionProfile",
+            "default": "trusted-v1"
+          },
+          "files_not_saved": {
+            "anyOf": [
+              {
+                "enum": [
+                  "other_run",
+                  "stopped",
+                  "too_large",
+                  "timed_out",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why they were not, exactly when files_saved is false.",
+            "title": "Files Not Saved"
+          },
+          "files_saved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the files as they were before this turn were saved. Null before it starts, and where restore points are off.",
+            "title": "Files Saved"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "fork_anchor_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fork Anchor Job Id"
+          },
+          "fork_files": {
+            "anyOf": [
+              {
+                "enum": [
+                  "then",
+                  "now"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A copy of the files as the forked turn left them (``then``), or as they were when the Fork was made (``now``). Null when the chat shares its source's files.",
+            "title": "Fork Files"
+          },
+          "forked_from_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forked From Job Id"
+          },
+          "github_connected": {
+            "default": false,
+            "title": "Github Connected",
+            "type": "boolean"
+          },
+          "github_install_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Install Url"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goal_report_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Report Detail"
+          },
+          "goal_report_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "complete",
+                  "needs_input"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Report Outcome"
+          },
+          "goal_report_parse": {
+            "anyOf": [
+              {
+                "enum": [
+                  "absent",
+                  "valid",
+                  "invalid",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Report Parse"
+          },
+          "goal_round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Round"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mcp_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/McpBindingSummary"
+            },
+            "title": "Mcp Bindings",
+            "type": "array"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
+          "mid_turn_input_supported": {
+            "default": false,
+            "description": "Whether a waiting message can be sent into this turn while it runs.",
+            "title": "Mid Turn Input Supported",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "model_connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Connection Id"
+          },
+          "native_fork_available": {
+            "default": false,
+            "title": "Native Fork Available",
+            "type": "boolean"
+          },
+          "native_fork_unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "forking",
+                  "not_succeeded",
+                  "runtime",
+                  "subscription",
+                  "host",
+                  "session",
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first reason that applies; null exactly when native_fork_available is true.",
+            "title": "Native Fork Unavailable"
+          },
+          "native_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "ready",
+                  "fork_preparing",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native State"
+          },
+          "output_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Branch"
+          },
+          "parent_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Job Id"
+          },
+          "pinned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned At"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxPlugin"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "published_pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pull request this turn's agent opened, if it opened one.",
+            "title": "Published Pr Url"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "repositories": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadRepositoryView"
+            },
+            "title": "Repositories",
+            "type": "array"
+          },
+          "resident_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stopped",
+                  "starting",
+                  "live",
+                  "restarting",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resident State"
+          },
+          "resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptResources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SelectedSkill"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task_prompt": {
+            "title": "Task Prompt",
+            "type": "string"
+          },
+          "telemetry_attempt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telemetry Attempt Id"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "thread_preview": {
+            "default": false,
+            "title": "Thread Preview",
+            "type": "boolean"
+          },
+          "thread_revision": {
+            "default": 0,
+            "title": "Thread Revision",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "title_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Source"
+          },
+          "turn_no": {
+            "title": "Turn No",
+            "type": "integer"
+          },
+          "turn_source": {
+            "default": "human",
+            "enum": [
+              "human",
+              "goal"
+            ],
+            "title": "Turn Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "waiting_for_sign_in": {
+            "default": false,
+            "description": "The turn is running and waits for its owner to sign in to its agent.",
+            "title": "Waiting For Sign In",
+            "type": "boolean"
+          },
+          "workspace_epoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Epoch"
+          },
+          "workspace_pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest pull request the conversation's agent opened through the GitHub relay.",
+            "title": "Workspace Pr Url"
+          },
+          "workspace_pull_requests": {
+            "description": "All pull requests opened by this conversation through the GitHub relay, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentPullRequestSummary"
+            },
+            "title": "Workspace Pull Requests",
+            "type": "array"
+          },
+          "workspace_shared": {
+            "default": false,
+            "title": "Workspace Shared",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "thread_id",
+          "turn_no",
+          "repo",
+          "task_prompt",
+          "runtime",
+          "model",
+          "state",
+          "conversation_state",
+          "revision"
+        ],
+        "title": "AgentForkResponse",
         "type": "object"
       },
       "AgentGitChange": {
@@ -48963,7 +49671,7 @@
     },
     "/v1/agent/jobs/{job_id}/fork": {
       "post": {
-        "description": "Fork one settled native session into the same shared Docker workspace.\n\nThe owner's lists leave out a ``side_chat`` child, and a ``rewind`` child is titled as an\nEdit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.",
+        "description": "Fork one settled turn into a new chat, with a copy of the files unless they are shared.\n\nCopying takes seconds, longer for a large workspace, and is refused while another chat works\nin the same sandbox. The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child\nis titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.",
         "operationId": "fork_agent_job_v1_agent_jobs__job_id__fork_post",
         "parameters": [
           {
@@ -49032,7 +49740,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentJobResponse"
+                  "$ref": "#/components/schemas/AgentForkResponse"
                 }
               }
             },

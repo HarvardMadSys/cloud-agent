@@ -878,6 +878,89 @@ export interface ApiSchemas {
   AgentForkRequest: {
     rewind?: boolean;
     side_chat?: boolean;
+    /** ``own`` gives the new chat a copy of the files, as they were after the forked turn if they were saved then. ``shared`` lets it work on the same files as its source, as a side chat always does. */
+    workspace?: 'own' | 'shared';
+  };
+  /** The new chat's last turn, and which files the chat has. */
+  AgentForkResponse: {
+    archived_at?: string | null;
+    attachments?: ApiSchemas['AttachmentRef'][];
+    attempt_telemetry?: ApiSchemas['AgentAttemptSummary'][];
+    base_ref?: string | null;
+    base_sha?: string | null;
+    cancel_requested?: boolean;
+    context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
+    continuity_mode?: 'hot' | 'warm_native' | null;
+    conversation_state: 'queued' | 'running' | 'idle' | 'failed';
+    created_at?: string | null;
+    current_attempt_id?: number | null;
+    detail?: string | null;
+    duration_ms?: number | null;
+    execution_profile?: ApiSchemas['ExecutionProfile'];
+    /** Why they were not, exactly when files_saved is false. */
+    files_not_saved?: 'other_run' | 'stopped' | 'too_large' | 'timed_out' | 'failed' | null;
+    /** Whether the files as they were before this turn were saved. Null before it starts, and where restore points are off. */
+    files_saved?: boolean | null;
+    finished_at?: string | null;
+    fork_anchor_job_id?: string | null;
+    /** A copy of the files as the forked turn left them (``then``), or as they were when the Fork was made (``now``). Null when the chat shares its source's files. */
+    fork_files?: 'then' | 'now' | null;
+    forked_from_job_id?: string | null;
+    github_connected?: boolean;
+    github_install_url?: string | null;
+    goal?: ApiSchemas['GoalView'] | null;
+    goal_report_detail?: string | null;
+    goal_report_outcome?: 'complete' | 'needs_input' | null;
+    goal_report_parse?: 'absent' | 'valid' | 'invalid' | 'unavailable' | null;
+    goal_round?: number | null;
+    id: string;
+    mcp_bindings?: ApiSchemas['McpBindingSummary'][];
+    metadata?: Record<string, unknown> | null;
+    /** Whether a waiting message can be sent into this turn while it runs. */
+    mid_turn_input_supported?: boolean;
+    model: string;
+    model_connection_id?: string | null;
+    native_fork_available?: boolean;
+    /** The first reason that applies; null exactly when native_fork_available is true. */
+    native_fork_unavailable?: 'running' | 'forking' | 'not_succeeded' | 'runtime' | 'subscription' | 'host' | 'session' | 'workspace' | null;
+    native_state?: 'new' | 'ready' | 'fork_preparing' | 'lost' | null;
+    output_branch?: string | null;
+    parent_job_id?: string | null;
+    pinned_at?: string | null;
+    plugins?: ApiSchemas['SandboxPlugin'][];
+    project_id?: string | null;
+    project_name?: string | null;
+    /** The pull request this turn's agent opened, if it opened one. */
+    published_pr_url?: string | null;
+    reasoning_effort?: string | null;
+    repo: string | null;
+    repositories?: ApiSchemas['ThreadRepositoryView'][];
+    resident_state?: 'stopped' | 'starting' | 'live' | 'restarting' | 'lost' | null;
+    resources?: ApiSchemas['AttemptResources'] | null;
+    revision: number;
+    runtime: string;
+    sandbox_id?: string | null;
+    skills?: ApiSchemas['SelectedSkill'][];
+    started_at?: string | null;
+    state: string;
+    task_prompt: string;
+    telemetry_attempt_id?: number | null;
+    thread_id: string;
+    thread_preview?: boolean;
+    thread_revision?: number;
+    title?: string | null;
+    title_source?: string | null;
+    turn_no: number;
+    turn_source?: 'human' | 'goal';
+    updated_at?: string | null;
+    /** The turn is running and waits for its owner to sign in to its agent. */
+    waiting_for_sign_in?: boolean;
+    workspace_epoch?: number | null;
+    /** The newest pull request the conversation's agent opened through the GitHub relay. */
+    workspace_pr_url?: string | null;
+    /** All pull requests opened by this conversation through the GitHub relay, newest first. */
+    workspace_pull_requests?: ApiSchemas['AgentPullRequestSummary'][];
+    workspace_shared?: boolean;
   };
   /** One worktree status row. */
   AgentGitChange: {

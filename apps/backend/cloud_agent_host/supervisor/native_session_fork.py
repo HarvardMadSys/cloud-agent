@@ -159,14 +159,12 @@ class ForkService:
                 group.operation_tokens.pop(activity_token, None)
                 self._state.arm_idle_if_quiescent(group)
 
-    def end(
-        self, operation_id: str, *, target_thread_id: str, copy_sandbox_id: str | None = None
-    ) -> bool:
+    def end(self, operation_id: str, *, target_thread_id: str) -> bool:
         """End a Fork that has failed: from now on no request of it runs here.
 
         Its child, which an earlier request may have made without its answer arriving, is closed
-        and gives its slot back, or goes with its own sandbox ``copy_sandbox_id``. Returns False,
-        and changes nothing, while a request of the Fork still runs, or a turn of the child.
+        and gives its slot back, or goes with the sandbox made for it. Returns False, and changes
+        nothing, while a request of the Fork still runs, or a turn of the child.
         """
         activity_token = self._activity_token(operation_id)
         with self._state.lock:
@@ -179,11 +177,12 @@ class ForkService:
             if child is not None and (child.lease_token or child.current_turn is not None):
                 return False
             self._ended.add(operation_id)
-            if group is not None and copy_sandbox_id is None:
+            own = group if group is not None and group.spec.thread_id == target_thread_id else None
+            if group is not None and own is None:
                 group.members.pop(target_thread_id, None)
                 self._state.members.pop(target_thread_id, None)
-        if copy_sandbox_id is not None:
-            self._copies.remove(target_thread_id, copy_sandbox_id)
+        if own is not None:
+            self._copies.remove(target_thread_id, own.spec.sandbox_id)
         elif child is not None and child.transport is not None:
             with contextlib.suppress(Exception):
                 child.transport.close()

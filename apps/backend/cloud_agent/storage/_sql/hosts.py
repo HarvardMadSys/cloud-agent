@@ -311,7 +311,7 @@ async def lock_hosts_for_revocation(conn: Any, hosts: list[str]) -> None:
 #: Whether checkpoint ``c`` records that chat ``m`` had run no turn since the Fork
 #: that made it. The host learns the turn such a chat was copied up to only with its
 #: next manifest, so a stop before that records the chat without a settled turn. The
-#: Fork must be of the checkpoint's own container, and ``m`` still at the turn it copied.
+#: Fork must be of the checkpoint's own container, or have made it, and ``m`` still at the turn it copied.
 _UNTOUCHED_FORK_SQL = """(
     c.members @> jsonb_build_array(
         jsonb_build_object(
@@ -324,9 +324,13 @@ _UNTOUCHED_FORK_SQL = """(
         SELECT 1 FROM agent_session_forks f
         WHERE f.target_thread_id = m.thread_id
           AND f.target_anchor_job_id = m.last_settled_job_id
-          AND f.sandbox_id = c.sandbox_id
-          AND f.sandbox_generation = c.generation
-          AND f.container_id = c.container_id
+          AND (
+              (f.sandbox_id = c.sandbox_id AND f.sandbox_generation = c.generation
+               AND f.container_id = c.container_id)
+              -- Or of the sandbox the Fork made for the chat.
+              OR (f.host_receipt #>> '{{copy,sandbox_id}}' = c.sandbox_id AND c.generation = 1
+                  AND f.host_receipt #>> '{{copy,container_id}}' = c.container_id)
+          )
     )
 )"""
 

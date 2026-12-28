@@ -26,6 +26,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
     ) == [
         "shared-sandbox-v1",
         "fork-helper-v1",
+        "workspace-copy-v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
     ]
@@ -36,6 +37,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
     ) == [
         "shared-sandbox-v1",
         "fork-helper-v1",
+        "workspace-copy-v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
     ]
@@ -46,6 +48,7 @@ def test_exact_deployment_capability_requires_the_completed_marker(monkeypatch, 
     ) == [
         "shared-sandbox-v1",
         "fork-helper-v1",
+        "workspace-copy-v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
         "shared-sandbox-deployment:target-sha",
@@ -60,6 +63,7 @@ def test_a_claim_attests_capabilities_that_need_broker_and_container_support(mon
     assert host_capabilities.claim_attestation(backend)["runner_capabilities"] == [
         "shared-sandbox-v1",
         "fork-helper-v1",
+        "workspace-copy-v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
         "model-context-length-v1",

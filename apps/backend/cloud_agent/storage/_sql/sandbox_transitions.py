@@ -554,6 +554,24 @@ PREPARE_SESSION_FORK_MEMBERS_2_SQL = """
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
                 """
 
+#: The sandbox ``$2`` of its own that a Fork of chat ``$3`` gets, like the source's ``$1`` and on its
+#: host. Its first start is counted here: the host starts it once, for the Fork.
+PREPARE_SESSION_FORK_OWN_GROUP_SQL = """
+                INSERT INTO agent_sandboxes (
+                    id, origin_thread_id, container_name, start_seq, active_operation_count,
+                    user_id, host, runtime_id, runtime_version, sandbox_image_digest,
+                    execution_profile, resident_slot_capacity, memory_limit, cpu_limit,
+                    stop_timeout_seconds, fork_helper_version, disk_limit_mib,
+                    idle_timeout_seconds, workspace_epoch, published_base_sha
+                )
+                SELECT $2, $3, $4, 1, 1,
+                       user_id, host, runtime_id, runtime_version, sandbox_image_digest,
+                       execution_profile, resident_slot_capacity, memory_limit, cpu_limit,
+                       stop_timeout_seconds, fork_helper_version, disk_limit_mib,
+                       idle_timeout_seconds, workspace_epoch, published_base_sha
+                FROM agent_sandboxes WHERE id = $1
+                """
+
 PREPARE_SESSION_FORK_MEMBERS_3_SQL = """
                 UPDATE agent_thread_sandbox_memberships
                 SET native_state = 'fork_preparing', fork_operation_id = $2,
@@ -600,6 +618,16 @@ RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL = f"""
                 SET state = {GroupState.RUNNING.sql}, archived_at = NULL,
                     last_activity_at = NOW(), updated_at = NOW()
                 WHERE id = $1 AND generation = $2 AND container_id = $3
+                """
+
+#: The container of a Fork's own sandbox. A report of the host may have named an earlier one, which
+#: a repeated request replaced.
+RECORD_SESSION_FORK_OWN_GROUP_SQL = f"""
+                UPDATE agent_sandboxes
+                SET state = {GroupState.RUNNING.sql}, container_id = $2,
+                    last_activity_at = NOW(), updated_at = NOW()
+                WHERE id = $1 AND deletion_state = {DeletionState.NONE.sql}
+                RETURNING id
                 """
 
 FINALIZE_SESSION_FORK_MEMBERS_SQL = """
@@ -657,6 +685,15 @@ REAP_STALLED_SESSION_FORKS_GROUP_SQL = f"""
                     SET active_operation_count = GREATEST(active_operation_count - 1, 0),
                         idle_deadline = {quiet_idle_deadline("g", "idle_timeout_seconds", operations=1)},
                         updated_at = NOW()
+                    WHERE id = $1
+                    """
+
+#: The own sandbox of a failed Fork, which its host has removed. The sweep of deleted chats'
+#: sandboxes finishes the row, as for one that never had a container.
+END_SESSION_FORK_OWN_GROUP_SQL = f"""
+                    UPDATE agent_sandboxes
+                    SET state = {GroupState.LOST.sql}, container_id = NULL,
+                        idle_deadline = NULL, updated_at = NOW()
                     WHERE id = $1
                     """
 

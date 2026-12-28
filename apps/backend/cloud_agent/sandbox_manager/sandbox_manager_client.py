@@ -1039,10 +1039,12 @@ class SandboxManagerClient:
         target_slot_id: int,
         source_launch: dict[str, Any],
         target_launch: dict[str, Any],
+        copy_to: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Materialize a prompt-free native child in the same sandbox.
+        """Materialize a prompt-free native child, in the same sandbox or in one of its own.
 
-        ``identity`` carries the start fence the Fork took, as it may start the source.
+        ``identity`` carries the start fence the Fork took, as it may start the source. ``copy_to``
+        names the new sandbox, which gets a copy of the files (the host's ``SharedForkCopy``).
         """
         return await self._shared_sandbox_request(
             "POST",
@@ -1058,6 +1060,7 @@ class SandboxManagerClient:
                 "target_slot_id": target_slot_id,
                 "source_launch": source_launch,
                 "target_launch": target_launch,
+                **({} if copy_to is None else {"copy_to": copy_to}),
             },
             timeout=(
                 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S
