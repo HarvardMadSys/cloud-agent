@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator
     from datetime import date, datetime
 
     from cloud_agent.schemas.admin_conversations import (
@@ -120,6 +120,7 @@ class AdminAccountImpactQueries(Protocol):
         or running), ``environment_actions`` and ``sessions`` (live sign-ins).
         What erasure checks and settles: ``sandboxes`` not yet deleted,
         ``unsettled_environment_runs`` a host has yet to clean up,
+        ``left_on_removed_hosts`` with what removed hosts may still hold,
         ``retained_archives`` and ``retained_snapshots`` left in the bucket,
         ``team_environments`` it made in active teams, and the active teams it owns, ``teams_alone`` and ``teams_shared``.
         """
@@ -327,7 +328,7 @@ class AdminUsageQueries(Protocol):
         max_runs: int,
         max_attempts: int,
         deadline: float,
-    ) -> AsyncIterator[RunSumsPart]:
+    ) -> AsyncGenerator[RunSumsPart]:
         """Yield the runs created in ``[since, until)`` that match, summed where they can be.
 
         The first part holds the rows the database summed: the fields of ``AdminUsageAggregate``
@@ -336,8 +337,8 @@ class AdminUsageQueries(Protocol):
         UTC creation day as ``YYYY-MM-DD``. A run is in these only when every attempt's stored
         usage covers its newest event. The runs that are not come after them as batches shaped
         and bounded as :meth:`batched_selection` yields them, with no sums. Every part is read
-        in one view, and no run is in two. What the batches reduced is stored, also when the
-        read passes its deadline.
+        in one view, and no run is in two. What a batch reduced is stored before the batch is
+        yielded, so a read that ends early leaves the next one less to do.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.

@@ -33,6 +33,13 @@ _COUNTS: dict[str, Any] = {
     "unsettled_environment_runs": 0,
     "retained_archives": 4,
     "retained_snapshots": 3,
+    "left_on_removed_hosts": [
+        {
+            "host": "gpu-3",
+            "sandboxes": [{"id": "asbx_1", "container_name": "chat-1", "generation": 1}],
+            "environment_runs": [],
+        }
+    ],
     "team_environments": 1,
     "termination_open": False,
 }

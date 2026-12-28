@@ -86,6 +86,8 @@ class SharedResidentLaunchConfig(BaseModel):
     kept_login: KeptLogin | None = Field(None, repr=False)
     # Whether the deployment keeps it, also where this launch brings none.
     keeps_sign_in: bool = False
+    # Decided on this host (ResidentLaunch.only_forks): a request may name it, never set it.
+    only_forks: Literal[False] = False
 
     def secrets(self) -> dict[str, str]:
         """Every secret value the launch carries, to mask in what its failure says."""
