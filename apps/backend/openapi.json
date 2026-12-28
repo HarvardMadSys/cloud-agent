@@ -2184,6 +2184,7 @@
               "site_misconfigured",
               "sign_in_required",
               "sandbox_failed",
+              "sandbox_service_silent",
               "sandbox_not_prepared",
               "sandbox_processes_full",
               "sandbox_disk_full",
