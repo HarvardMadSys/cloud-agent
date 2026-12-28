@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.application.compute_clock import moment, now
 from cloud_agent.application.compute_source_files import missing_containers, source_holds_files
 from cloud_agent.domain.compute import (
+    ENDING_A_COPY,
     SOURCE_ENDED_COPY_KEPT,
     SOURCE_SILENT_COPY_KEPT,
     LastCopyReason,
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from cloud_agent.application.compute_rotation import ComputeRotation
+    from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 
 ENDED = {"terminated", "absent"}
 #: Said of a blocked move that still holds its Host, or keeps the last copy of an ended server.
@@ -102,6 +104,15 @@ def _reminder(move: dict[str, Any], servers: dict[str, dict[str, Any]]) -> tuple
         )
     return "compute_rotation_blocked", (
         f"The Host is stopped until the move goes on. Retry the move.{waits}"
+    )
+
+
+def _copy_reminder(copy: dict[str, Any]) -> tuple[str, str]:
+    """The alert that brings up a server which an ended move left with a copy."""
+    return "compute_rotation_copy_kept", (
+        f"A move left this server with files of the Host {copy['host']}, and it may cost money. "
+        "Deletions of the Host's chats and erasures of their accounts wait until it has ended. "
+        f"{ENDING_A_COPY}"
     )
 
 
@@ -394,21 +405,29 @@ class EndedSource:
         )
         return True
 
-    async def remind_of_kept(
-        self, moves: list[dict[str, Any]], servers: list[dict[str, Any]], at: datetime
-    ) -> None:
-        """Alert once a day about each blocked move that keeps its replacement or its Host."""
-        rows = {row["id"]: row for row in servers}
-        ids = {operation["id"] for operation in moves}
+    async def remind_of_kept(self, snapshot: ComputeSchedulingSnapshot, at: datetime) -> None:
+        """Alert once a day about what a move keeps.
+
+        That is a replacement or the Host while the move is blocked, and afterwards each server it
+        left with a copy.
+        """
+        rows = {row["id"]: row for row in snapshot.allocations}
+        due = [
+            (move["id"], move["updated_at"], move["allocation_id"], _reminder(move, rows))
+            for move in snapshot.kept_moves
+        ] + [
+            (copy["id"], copy["since"], copy["id"], _copy_reminder(copy))
+            for copy in snapshot.kept_copies
+        ]
+        ids = {key for key, *_ in due}
         self._reminded = {key: sent for key, sent in self._reminded.items() if key in ids}
-        for operation in moves:
-            # It was told of when it blocked.
-            last = self._reminded.get(operation["id"]) or moment(operation["updated_at"]) or at
+        for key, told, server, (event, reason) in due:
+            # It was told of when the move blocked or ended.
+            last = self._reminded.get(key) or moment(told) or at
             if at - last < _REMIND_AFTER:
                 continue
-            self._reminded[operation["id"]] = at
-            event, reason = _reminder(operation, rows)
-            await self.steps.notify(event, rows[operation["allocation_id"]], reason)
+            self._reminded[key] = at
+            await self.steps.notify(event, rows[server], reason)
 
     async def _holds_copy(self, current: dict[str, Any]) -> bool:
         """Whether a replacement that is still there may hold files of the Host."""

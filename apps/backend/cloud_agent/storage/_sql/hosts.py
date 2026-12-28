@@ -752,6 +752,9 @@ CHANGING_NODE_SQL = """EXISTS (
 
 
 _SERVER_ENDED = "observed_state IN ('terminated','absent')"
+#: Marks the acquisition of a replacement that its Host moved to: what it has is no copy any more.
+#: Kept there because the move's own record goes with the old server's.
+HOST_MOVED_IN = "host_moved_in"
 #: The servers that a move of a ``host`` left with a copy of its files, and that have not ended:
 #: a replacement that got a copy, also one that was given up or kept as a server of its own, and an
 #: old server that was not wiped. The host is not on them. What was deleted ``since`` the move
@@ -763,6 +766,7 @@ COPIED_SERVERS_SQL = f"""(
         JOIN agent_compute_operations acquired
             ON acquired.allocation_id = server.id AND acquired.kind = 'acquire'
         WHERE NOT server.{_SERVER_ENDED} AND acquired.result->>'copy_started' = 'true'
+          AND acquired.result->>'{HOST_MOVED_IN}' IS DISTINCT FROM 'true'
           AND NOT EXISTS (
               SELECT 1 FROM agent_compute_operations left_by
               WHERE left_by.allocation_id = server.id AND left_by.kind = 'rotate'

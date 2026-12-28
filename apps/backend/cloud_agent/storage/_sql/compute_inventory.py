@@ -7,7 +7,7 @@ from typing import Any
 
 from cloud_agent.storage._sql.compute_admission import compute_admission
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
-from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
+from cloud_agent.storage._sql.hosts import COPIED_SERVERS_SQL, RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 
 RowDecoder = Callable[[Any], dict[str, Any]]
@@ -168,6 +168,27 @@ async def load_kept_moves(conn: Any, decode: RowDecoder) -> list[dict[str, Any]]
         ) move WHERE keeps_copy OR holds_host ORDER BY id"""
     )
     return [decode(row) for row in rows]
+
+
+async def load_kept_copies(conn: Any) -> list[dict[str, Any]]:
+    """The servers that a move which has ended left with a copy of the files of a ``host``.
+
+    One whose release is committed, or that is being given up, ends by itself.
+    """
+    rows = await conn.fetch(
+        f"""SELECT copy.id,copy.host,min(copy.since) AS since FROM {COPIED_SERVERS_SQL} copy
+            JOIN agent_compute_allocations a ON a.id=copy.id
+            WHERE a.release_committed_at IS NULL AND NOT EXISTS (
+                SELECT 1 FROM agent_compute_operations open
+                WHERE open.state NOT IN ('succeeded','failed','cancelled')
+                  AND ((open.allocation_id=copy.id AND open.kind IN ('rotate','discard'))
+                       OR open.id IN (
+                           SELECT acquired.parameters->>'rotation_operation_id'
+                           FROM agent_compute_operations acquired
+                           WHERE acquired.allocation_id=copy.id AND acquired.kind='acquire')))
+            GROUP BY copy.id,copy.host ORDER BY copy.id,copy.host"""
+    )
+    return [dict(row) for row in rows]
 
 
 async def load_taken_as_gone(conn: Any, allocation_id: str | None = None) -> list[dict[str, Any]]:

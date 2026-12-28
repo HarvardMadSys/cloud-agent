@@ -163,6 +163,13 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
 #: the Host there no longer answers. Cancelling the move deletes that copy.
 LastCopyReason = Literal["source_ended_copy_kept", "source_silent_copy_kept"]
 SOURCE_ENDED_COPY_KEPT: LastCopyReason = "source_ended_copy_kept"
+#: How to end a server that a move left with a copy. Its Docker is stopped and has the copied
+#: containers, so a release of it waits, or stops at them.
+ENDING_A_COPY = (
+    "First save what you need from it, because it may hold the only files. Then turn off its "
+    "renewal and let its lease end, or delete the machine at its provider and remove the server "
+    "under Admin → Servers, confirming that the machine is gone."
+)
 SOURCE_SILENT_COPY_KEPT: LastCopyReason = "source_silent_copy_kept"
 
 

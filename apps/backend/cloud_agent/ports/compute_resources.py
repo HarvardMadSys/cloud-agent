@@ -21,6 +21,8 @@ class ComputeSchedulingSnapshot:
     taken_as_gone: list[dict[str, Any]] = field(default_factory=list)
     #: Moves that are blocked and keep a replacement that may hold the last copy of a Host's files.
     kept_moves: list[dict[str, Any]] = field(default_factory=list)
+    #: The servers that an ended move left with files of a ``host``: ``id``, ``host`` and ``since``.
+    kept_copies: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ComputeResourceRepository(Protocol):

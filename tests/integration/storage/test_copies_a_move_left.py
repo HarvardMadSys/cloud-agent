@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.integration.storage.test_compute_rotation_cancel import move as move
@@ -10,7 +11,8 @@ from tests.support.compute_rotation import run_all, successor_of
 from tests.support.sandbox_deletions import request_delete, worker_fence
 
 from cloud_agent.application import compute_rotation, compute_steps
-from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
+from cloud_agent.application.compute_clock import now
+from cloud_agent.domain.compute import ENDING_A_COPY, RECLAIMED_QUIET_SECONDS
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.storage._sql.erasure_leftovers import servers_with_copies
@@ -23,7 +25,7 @@ def effects(monkeypatch) -> dict[str, str]:
     said = {}
 
     async def deliver(event, details):
-        said[event] = details.get("effect", "")
+        said[event] = " ".join(details.get(key) or "" for key in ("host", "effect", "reason"))
 
     monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     return said
@@ -164,9 +166,110 @@ async def test_the_old_servers_records_stay_while_a_deletion_waits(move, effects
     await remove()
 
 
-async def test_a_finished_move_leaves_no_copy(move):
-    assert (await move.settle())["state"] == "succeeded"
-    await run_all(move.r, move.db)
+async def _copies(move) -> list[str]:
     async with move.db.acquire() as conn:
         owner = await conn.fetchval("SELECT user_id FROM agent_sandboxes")
-        assert await servers_with_copies(conn, owner) == []
+        return await servers_with_copies(conn, owner)
+
+
+async def _remind(move, effects, days: float) -> str:
+    effects.pop("compute_rotation_copy_kept", None)
+    await move.r.reconciler.rotation.ended_source.remind_of_kept(
+        await move.r.repo.scheduling_inventory(), now() + timedelta(days=days)
+    )
+    return effects.get("compute_rotation_copy_kept", "")
+
+
+async def test_the_server_is_brought_up_every_day_until_it_ends(move, copy, effects):
+    said = [await _remind(move, effects, days) for days in (0.5, 1.1, 1.5, 2.2)]
+    assert [bool(text) for text in said] == [False, True, False, True]
+    assert copy["name"] in said[1] or "Retry or cancel the move" in said[1]
+    assert "eletions of" in said[1]
+
+    await _ends(move, copy)
+
+    assert await _remind(move, effects, 9) == ""
+
+
+async def test_a_kept_replacement_deleted_at_its_provider_ends_on_an_administrators_word(
+    move, effects
+):
+    """The way that the messages name: the provider no longer shows it, which proves nothing."""
+    server = await _kept_as_a_server(move, effects)
+    async with move.db.acquire() as conn:
+        message = await conn.fetchval(
+            "SELECT message FROM agent_compute_operations WHERE kind='rotate'"
+        )
+    assert ENDING_A_COPY in message and ENDING_A_COPY in await _remind(move, effects, 2)
+    assert await _copies(move) == [server["name"]]
+    await move.last_heartbeat(timedelta(days=1))
+
+    server = await move.r.repo.get_allocation(server["id"])
+    await move.r.commands.force_remove_server(
+        server["id"], expected_revision=server["revision"], on_ended=AsyncMock()
+    )
+
+    assert await _copies(move) == []
+
+
+async def _finish(move) -> None:
+    assert (await move.settle())["state"] == "succeeded"
+    await run_all(move.r, move.db)
+
+
+async def _old_records_are_removed(move) -> None:
+    old = await move.r.repo.get_allocation(move.r.allocation_id)
+    assert old["observed_state"] == "terminated"
+    await move.r.repo.remove_allocation(allocation_id=old["id"], expected_revision=old["revision"])
+
+
+async def test_a_finished_move_leaves_no_copy(move):
+    await _finish(move)
+    assert await _copies(move) == []
+
+
+@pytest.mark.parametrize("records", ["kept", "removed"])
+@pytest.mark.parametrize("again", [False, True], ids=["removed", "enrolled-again"])
+async def test_a_finished_move_leaves_no_copy_once_its_host_is_removed(
+    move, effects, records, again
+):
+    """The server has the Host's own files, also when it runs there under another name."""
+    await _finish(move)
+    if records == "removed":
+        await _old_records_are_removed(move)
+    async with move.db.acquire() as conn, conn.transaction():
+        node = await conn.fetchval(
+            "DELETE FROM agent_runner_hosts WHERE host=$1 RETURNING compute_node_id", move.host
+        )
+        if again:
+            await conn.execute(
+                "INSERT INTO agent_runner_hosts (host,credential_hash,compute_node_id) "
+                "VALUES ('another','hash',$1)",
+                node,
+            )
+
+    assert await _copies(move) == []
+    assert (await move.r.repo.scheduling_inventory()).kept_copies == []
+
+
+async def test_a_replacement_that_the_host_left_again_has_a_copy(move):
+    """The Host did not start there, and went back."""
+    move.r.nodes.fail_start_on = {"t1-node"}
+    marks = []
+    rebind = move.r.repo.rebind_slot_host
+
+    async def rebinds(**kwargs):
+        await rebind(**kwargs)
+        async with move.db.acquire() as conn:
+            marks.append(
+                await conn.fetchval(
+                    "SELECT o.result->>'host_moved_in' FROM agent_compute_operations o "
+                    "JOIN agent_compute_allocations a ON a.id=o.allocation_id "
+                    "WHERE o.kind='acquire' AND a.predecessor_id=$1 ORDER BY a.created_at LIMIT 1",
+                    move.r.allocation_id,
+                )
+            )
+
+    move.r.repo.rebind_slot_host = rebinds
+    await move.settle()
+    assert marks[:2] == ["true", "false"]

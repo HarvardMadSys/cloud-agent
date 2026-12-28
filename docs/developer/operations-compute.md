@@ -1267,7 +1267,17 @@ A move can also leave a server with a copy of the Host's files while the machine
 on has ended: a replacement that is kept, one that stays as a server of its own after the move
 was cancelled, or an old server whose replacement ended. Deletions of the Host's chats wait
 until that server has ended. An erasure waits for it too, also when the Host still runs, unless
-the account's files were deleted before the move began.
+the account's files were deleted before the move began. The alert
+`compute_rotation_copy_kept` names such a server once a day after the move has ended.
+
+An old server can be released once you have emptied it, as described for `replacement_ended`
+below. **Release** does not end a replacement that is kept: the move stopped Docker there, and
+the copied containers hold a release back. It may have the only files, so save what you need
+from it over SSH first. Then end it in one of two ways:
+
+- Turn off its renewal and let its lease end.
+- Delete the machine at its provider. Then use **Remove server**, and confirm that the machine
+  is gone when the removal is refused because the provider cannot confirm it.
 
 Before the source stops, and before each copy after the first, the control plane asks
 it for the same containers. One that the source has lost, but an earlier copy brought to

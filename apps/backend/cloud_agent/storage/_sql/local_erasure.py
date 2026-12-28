@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cloud_agent.domain.accounts import listed
+from cloud_agent.domain.compute import ENDING_A_COPY
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
     lock_team_environment_snapshots,
@@ -363,8 +364,9 @@ async def require_no_copies(conn: Any, account_id: str) -> None:
     if servers:
         raise ErasureBlocked(
             "Servers that a move left still have copies of the account's files: "
-            f"{listed(servers)}. Erase again once the move has ended and these servers are "
-            "released (Admin → Servers).",
+            f"{listed(servers)}. Erase again once the move and these servers have ended. An old "
+            "server can be released once it is empty. For any other one: "
+            f"{ENDING_A_COPY}",
             "agent_compute_allocations",
             code="host_cleanup_pending",
         )

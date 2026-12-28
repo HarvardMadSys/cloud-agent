@@ -68,7 +68,7 @@ async def _daily(move, alerts, days: float) -> list[tuple[str, str]]:
     before = len(alerts)
     snapshot = await move.r.repo.scheduling_inventory()
     await move.r.reconciler.rotation.ended_source.remind_of_kept(
-        snapshot.kept_moves, snapshot.allocations, now() + timedelta(days=days)
+        snapshot, now() + timedelta(days=days)
     )
     return alerts[before:]
 
