@@ -27,6 +27,7 @@ ADMIN_PATH = "/admin/agent/queue-status"
 _STARTING = {
     "stalled": None,
     "at_running_turn_cap": False,
+    "waits_for_server_update": False,
     "waits_for_disk_space": False,
     "waits_for_sandbox_storage": False,
     "sandbox_restore_failed": False,
@@ -46,8 +47,10 @@ def app(monkeypatch):
     host_pool = SimpleNamespace(
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1}),
         waits_for_sandbox_storage=AsyncMock(return_value=True),
+        host_for_job=AsyncMock(return_value=None),
     )
     at_cap = AsyncMock(return_value=False)
+    owns_job = AsyncMock(return_value=True)
     release_reason = AsyncMock(return_value=None)
     restore_failed = AsyncMock(return_value=False)
     saved = {"turns.max_running_per_user": 0}
@@ -61,6 +64,7 @@ def app(monkeypatch):
         host_pool=host_pool,
         conversation_queries=SimpleNamespace(
             at_running_turn_cap=at_cap,
+            owns_job=owns_job,
             last_release_reason=release_reason,
             sandbox_restore_failed=restore_failed,
         ),
@@ -69,6 +73,7 @@ def app(monkeypatch):
     application.dependency_overrides[verify_admin_access] = lambda: "admin-1"
     application.state.host_pool = host_pool
     application.state.at_cap = at_cap
+    application.state.owns_job = owns_job
     application.state.release_reason = release_reason
     application.state.restore_failed = restore_failed
     application.state.exceptions = exceptions
@@ -101,6 +106,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
     assert (await _get(app, OWNER_PATH)).json() == {
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
+        "waits_for_server_update": False,
         "waits_for_disk_space": False,
         "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
@@ -161,6 +167,7 @@ async def test_an_owner_at_the_cap_is_told_so_and_another_owner_is_not(app):
         assert (await _get(app, OWNER_PATH, owner=owner)).json() == {
             "stalled": None,
             "at_running_turn_cap": owner == "owner-1",
+            "waits_for_server_update": False,
             "waits_for_disk_space": False,
             "waits_for_sandbox_storage": False,
             "sandbox_restore_failed": False,
@@ -197,6 +204,7 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
     assert (await _get(app, OWNER_PATH)).json() == {
         "stalled": "queued_without_host",
         "at_running_turn_cap": False,
+        "waits_for_server_update": False,
         "waits_for_disk_space": False,
         "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
@@ -254,6 +262,7 @@ async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, w
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == {
         "stalled": None,
         "at_running_turn_cap": True,
+        "waits_for_server_update": False,
         "waits_for_disk_space": waits,
         "waits_for_sandbox_storage": False,
         "sandbox_restore_failed": False,
@@ -334,3 +343,30 @@ async def test_an_owner_at_the_cap_waits_for_their_own_turns_and_not_for_storage
 async def test_storage_is_not_asked_about_while_a_server_has_room(app):
     assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING
     app.state.host_pool.waits_for_sandbox_storage.assert_not_awaited()
+
+
+async def test_a_turn_whose_server_takes_none_until_its_update_says_so(app, monkeypatch):
+    host = {"host": "runner-a", "sandbox_manager_url": "http://sandbox-manager-a:8092"}
+    app.state.host_pool.host_for_job.return_value = host
+    refuses = AsyncMock(return_value=True)
+    monkeypatch.setattr(queue_status, "refuses_our_credential", refuses)
+    asked = f"{OWNER_PATH}?job_id=ajob_1"
+
+    assert (await _get(app, asked)).json() == {**_STARTING, "waits_for_server_update": True}
+    refuses.assert_awaited_once_with(host)
+    assert (await _get(app, OWNER_PATH)).json()["waits_for_server_update"] is False
+
+    app.state.owns_job.return_value = False
+    assert (await _get(app, asked)).json()["waits_for_server_update"] is False
+    refuses.assert_awaited_once()
+
+
+async def test_the_update_is_said_also_while_no_turn_starts_anywhere(app, monkeypatch):
+    app.state.host_pool.queue_health.return_value = {"queued": 1, "unavailable": 0, "running": 0}
+    app.state.host_pool.host_for_job.return_value = {"host": "runner-a"}
+    monkeypatch.setattr(queue_status, "refuses_our_credential", AsyncMock(return_value=True))
+
+    body = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
+
+    assert body["stalled"] == "queue_not_starting"
+    assert body["waits_for_server_update"] is True

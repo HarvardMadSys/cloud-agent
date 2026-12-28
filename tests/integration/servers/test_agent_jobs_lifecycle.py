@@ -21,6 +21,7 @@ from tests.support.model_connections import (
     verified_connection,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
+from tests.support.stand_in_manager import stand_in_manager
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import routes as agent_jobs_router, worker
@@ -32,6 +33,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.api.hosts import authenticate_host
+from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
@@ -171,6 +173,56 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     # The supersede is visible to the owner as an append-only control event.
     events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
     assert [event["event_type"] for event in events] == ["attempt_superseded", "message"]
+
+
+async def test_a_turn_waits_unspent_while_its_host_refuses_the_credential(api, monkeypatch):
+    """From the claim that found it out to the claim after the host's update."""
+    client, store, pool = api
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "go on", "model": "glm-5.1"}),
+    )
+    job_id = created.json()["id"]
+    credentials = {"now": "the-credential-the-host-has"}
+    monkeypatch.setattr(
+        sandbox_manager_routing, "sandbox_manager_token", lambda *, host: credentials["now"]
+    )
+
+    async def due() -> None:
+        await pool.execute("UPDATE agent_jobs SET claim_retry_at = NULL WHERE id = $1", job_id)
+
+    with stand_in_manager(credentials["now"]) as url:
+        client._transport.app.dependency_overrides[authenticate_host] = lambda: {
+            "host": "runner-test",
+            "credential_hash": "test-credential-hash",
+            "sandbox_manager_url": url,
+        }
+        first = (await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))).json()
+        assert first["attempt_no"] == 1
+
+        # The control plane is replaced: its credential is another, and it knows no host yet.
+        credentials["now"] = "the-credential-after-the-update"
+        await sandbox_manager_routing.close_sandbox_manager_clients()
+        released = await client.post(
+            f"/v1/agent/worker/jobs/{job_id}/release",
+            json={"reason": "control_plane_unavailable"},
+            headers={"Authorization": f"Bearer {first['worker_token']}"},
+        )
+        assert released.status_code == 200, released.text
+        for _ in range(5):
+            await due()
+            claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+            assert (claim.status_code, claim.json()) == (200, None)
+        await store.attempt_commands.reap_expired(max_attempts=3)
+        assert (await store.conversation_queries.get_job(job_id))["state"] == "queued"
+        attempts = "SELECT COUNT(*) FROM agent_attempts WHERE job_id = $1"
+        assert await pool.fetchval(attempts, job_id) == 1
+
+        # The host's update gives it the credential, and nothing else has to be told.
+        credentials["now"] = "the-credential-the-host-has"
+        second = (await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))).json()
+        assert (second["job_id"], second["attempt_no"]) == (job_id, 2)
+    await sandbox_manager_routing.close_sandbox_manager_clients()
 
 
 async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api):

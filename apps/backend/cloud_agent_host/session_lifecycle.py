@@ -45,6 +45,11 @@ class StaleStartFence(SessionLeaseLost):
     """
 
 
+#: A sandbox manager's 503 to every request for a chat: after its start, until this host's service
+#: has confirmed the archive policy, and while it stops.
+MANAGER_NOT_READY = "sandbox archive policy has not been confirmed"
+MANAGER_STOPPING = "sandbox manager is shutting down"
+
 #: On a sandbox manager's 409: which refusal it is (:func:`conflict_kind`).
 CONFLICT_HEADER = "X-Sandbox-Conflict"
 

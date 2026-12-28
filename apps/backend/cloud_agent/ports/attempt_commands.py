@@ -186,6 +186,7 @@ class AttemptCommands(Protocol):
         detail: str | None = None,
         base_sha: str | None = None,
         goal_envelope: GoalReportEnvelope | None = None,
+        terminals_left: bool = False,
     ) -> bool:
         """Move a job between states, fenced by the attempt's live lease.
 
@@ -197,6 +198,9 @@ class AttemptCommands(Protocol):
         stored with the terminal state *and* the scheduling obligation it
         implies, in one transaction: either the turn ended and the goal was told
         to look at itself, or neither happened and the finish is retried.
+
+        ``terminals_left`` says that the turn's terminals could not be resumed:
+        the terminal replay does it later.
 
         ``base_sha`` fills in the commit the worker resolved, and only when the
         job does not already have one: an owner who pinned a commit must get a

@@ -59,7 +59,7 @@ describe('WorkspaceFileSystem', () => {
       ['a.py', FileType.File],
       ['link', FileType.SymbolicLink],
     ]);
-    expect(getAgentJobFiles).toHaveBeenCalledWith('ajob_1', 'src');
+    expect(getAgentJobFiles).toHaveBeenCalledWith('ajob_1', 'src', true);
   });
 
   it('asks nothing for the workspace itself, for .git or outside the workspace', async () => {
@@ -104,6 +104,22 @@ describe('WorkspaceFileSystem', () => {
       'Text only',
     );
     expect(writeAgentJobFile).not.toHaveBeenCalled();
+  });
+
+  it('opens a file up to the size of a save as text that can be saved again', async () => {
+    const long = 'x'.repeat(600 * 1024);
+    vi.mocked(getAgentJobFiles).mockImplementation(async (_job, path, editing) => {
+      const whole = editing
+        ? { content: long, writable: true }
+        : { content: null, writable: false };
+      return { path, kind: 'file', size: long.length, ...whole } as Awaited<
+        ReturnType<typeof getAgentJobFiles>
+      >;
+    });
+
+    expect((await files.stat(at('/a.py'))).permissions).toBeUndefined();
+    expect(text(await files.readFile(at('/a.py')))).toBe(long);
+    expect(downloadAgentJobFile).not.toHaveBeenCalled();
   });
 
   it('opens a file too large to edit as read-only, from its download', async () => {

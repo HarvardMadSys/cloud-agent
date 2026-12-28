@@ -131,9 +131,17 @@ export function impactLines(
 ): Line[] {
   if (action === 'erase') {
     const left = leftOnRemovedHosts(t, impact.left_on_removed_hosts);
+    const asked = impact.hosts_to_clear;
     return [
       workLine(t, impact),
       ...ERASING.map((entry) => line(t, impact, entry)),
+      {
+        text:
+          asked.length > 0
+            ? t('adminAccounts.impact.erase.clears', { hosts: asked.join(', ') })
+            : t('adminAccounts.impact.erase.clearsNone'),
+        blocks: false,
+      },
       ...(left.length > 0 ? left : [t('adminAccounts.leftOnHost.none')]).map((text) => ({
         text,
         blocks: false,
