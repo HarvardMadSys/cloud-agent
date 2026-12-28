@@ -40,7 +40,16 @@ def go_on():
     # Host again, and waits for the lock: nothing it starts may be stopped here.
     if current() != turn:
         refuse('deployment_superseded')
-refused = []
+# Written when the end is not clean, and removed by the next deployment that starts the Host. A
+# stop that is repeated finds Docker stopped, and could not tell by itself.
+unclean = root.parent / ('.' + root.name + '.compute-unclean')
+def not_clean():
+    try:
+        unclean.touch()
+    except OSError:
+        pass
+    answer['clean'] = False
+answer = {} if not unclean.exists() else {'clean': False}
 def once(*args):
     return subprocess.run(['docker', *args], capture_output=True, text=True)
 def docker(*args):
@@ -59,13 +68,15 @@ def docker(*args):
     # A container that ended by itself makes a stop fail as well.
     left = once('ps', '-q') if args[0] == 'stop' else result
     if left.returncode or set(left.stdout.split()) & set(args):
-        refused.append(args[0])
+        not_clean()
     return []
 def running(*filters):
     return docker('ps', '-q', *filters)
+def compose(name):
+    return ('--filter', 'label=com.docker.compose.project=' + params['project'],
+            '--filter', 'label=com.docker.compose.service=' + name)
 def service(name):
-    return running('--filter', 'label=com.docker.compose.project=' + params['project'],
-                   '--filter', 'label=com.docker.compose.service=' + name)
+    return running(*compose(name))
 with open(lock_path, 'a') as lock:
     # The kernel frees the lock when this process ends, however it ends. Whoever holds it now is a
     # deployment or a stop whose connection was lost. Neither starts the Host after this turn
@@ -94,10 +105,17 @@ with open(lock_path, 'a') as lock:
         if sandbox_manager:
             docker('stop', '-t', str(params['sandbox_manager_drain_seconds']), *sandbox_manager)
         go_on()
+        # `docker stop` succeeds as well when it had to kill the container at the end. Also asked
+        # when an earlier stop ended it, or when it had failed by itself.
+        ended = docker('ps', '-a', '-q', *compose('sandbox-manager'))
+        states = once('inspect', '--format', '{{.State.ExitCode}} {{.State.OOMKilled}}', *ended).stdout if ended else ''
+        if any(state.startswith('137 ') or state.endswith(' true') for state in states.splitlines()):
+            not_clean()
         # Explicitly stopped containers stay stopped when a daemon starts again,
         # including on the node that receives this state. The CLI stops them in
-        # parallel, each with its own configured grace period.
-        others = running()
+        # parallel, each with its own configured grace period. The two above had theirs: a second
+        # one could outlast the connection. What is left of them ends with Docker below.
+        others = [name for name in running() if name not in runner + sandbox_manager]
         if others:
             docker('stop', *others)
         go_on()
@@ -110,7 +128,7 @@ with open(lock_path, 'a') as lock:
     go_on()
     if active or shims:
         refuse('host_stop_failed')
-    print(json.dumps({'stopped': True, 'reason': None, **({'clean': False} if refused else {})}))
+    print(json.dumps({'stopped': True, 'reason': None, **answer}))
 """
 
 _WIPE = r"""

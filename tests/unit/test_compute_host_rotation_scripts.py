@@ -590,6 +590,30 @@ def test_a_deployment_that_a_stop_overtook_does_not_start_docker_again(
     assert ["bash", "deploy/host/sandbox_host.sh", "up"] not in machine.calls
 
 
+@pytest.mark.parametrize(
+    ("during", "never"),
+    [
+        (["apt-get", "update"], ["apt-get", "install"]),
+        (["apt-get", "install"], ["systemctl", "enable"]),
+    ],
+)
+def test_an_installation_that_a_stop_overtook_does_not_start_docker_again(
+    tmp_path, machine, monkeypatch, capsys, during, never
+):
+    """It may wait for the package manager for longer than a stop waits for the lock."""
+
+    def run(args, **kwargs):
+        if args[:2] == during:
+            (tmp_path / ".deploy.compute-latest").write_text("a stop")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    params = deploy_params(tmp_path / "deploy", activate=False)
+    result = run_remote(_DEPLOY, params, monkeypatch, capsys, stdin=payload())
+    assert result == {"ready": False, "blocked_reasons": ["deployment_superseded"]}
+    assert not [call for call in machine.calls if call[:2] == never]
+
+
 def _stop_params(root: pathlib.Path) -> dict:
     return {
         "root": str(root),
@@ -697,6 +721,34 @@ def test_a_stop_that_used_its_grace_period_is_not_repeated(tmp_path, machine, mo
     monkeypatch.setattr("subprocess.run", run)
     result = run_remote(_STOP, _stop_params(root), monkeypatch, capsys)
     assert len(slow) == 1
+    assert result == {"stopped": True, "reason": None, "clean": False}
+
+
+def test_a_runner_that_does_not_stop_gets_no_second_grace_period(
+    tmp_path, machine, monkeypatch, capsys
+):
+    root = tmp_path / "deploy"
+    root.mkdir()
+    (root / ".compute-identity.json").write_text(json.dumps(IDENTITY))
+    machine.runner = ["runner-1"]
+    machine.containers = ["runner-1", "tunnel-1"]
+    passed = [0.0]
+    monkeypatch.setattr("time.monotonic", lambda: passed[0])
+
+    def run(args, **kwargs):
+        if args[:2] == ["docker", "stop"] and "runner-1" in args:
+            machine.calls.append(args)
+            passed[0] += 70
+            return subprocess.CompletedProcess(args, 1, "", "timed out")
+        return machine.run(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", run)
+    result = run_remote(_STOP, _stop_params(root), monkeypatch, capsys)
+
+    assert [call for call in machine.calls if call[:2] == ["docker", "stop"]] == [
+        ["docker", "stop", "-t", "60", "runner-1"],
+        ["docker", "stop", "tunnel-1"],
+    ]
     assert result == {"stopped": True, "reason": None, "clean": False}
 
 
@@ -1023,7 +1075,7 @@ async def test_a_stop_that_docker_refused_is_logged(caplog, clean):
     answer = {"stopped": True, "reason": None} | ({} if clean is None else {"clean": clean})
     transport.run.return_value = json.dumps(answer)
     await SshHostBootstrap(transport=transport, resolver=AsyncMock()).stop(SOURCE, PROFILE, INTENT)
-    logged = [record for record in caplog.records if "stopped_without_docker" in record.message]
+    logged = [record for record in caplog.records if "stop_not_clean" in record.message]
     assert len(logged) == (0 if clean is None else 1)
 
 

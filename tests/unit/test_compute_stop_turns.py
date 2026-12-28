@@ -30,7 +30,9 @@ IDENTITY = {"allocation_id": "a", "node_id": "n", "host": "h", "deployment_sha":
 DOCKER = r"""#!/bin/bash
 [ -e $M/active ] || exit 1
 case "$1" in
-ps) for f in $M/c/*; do [ -e "$f" ] || continue; name=${f##*/}
+inspect) cat $M/state 2>/dev/null || echo "0 false"; exit 0;;
+ps) ended=; [ "$2" = -a ] && ended=$(ls -d $M/ended/* 2>/dev/null)
+    for f in $M/c/* $ended; do [ -e "$f" ] || continue; name=${f##*/}
       case "$*" in *service=*) [[ "$*" == *service=${name%%.*}* ]] && echo $name;; *) echo $name;; esac
     done; exit 0;;
 stop) shift; [ "$1" = -t ] && shift 2
@@ -39,8 +41,8 @@ stop) shift; [ "$1" = -t ] && shift 2
           touch $M/draining
           while [ -e $M/c/$name ] && [ ! -e $M/drained ]; do sleep .02; done
         fi
-        rm -f $M/c/$name
-      done;;
+        [ -e $M/c/$name ] && mv $M/c/$name $M/ended/
+      done; exit 0;;
 esac
 """
 SYSTEMCTL = r"""#!/bin/bash
@@ -69,6 +71,7 @@ class Node:
     def __init__(self, tmp_path: Path) -> None:
         self.state = tmp_path / "node"
         (self.state / "c").mkdir(parents=True)
+        (self.state / "ended").mkdir()
         programs = tmp_path / "bin"
         programs.mkdir()
         for name, text in (
@@ -224,3 +227,33 @@ def test_a_deployment_that_waited_for_the_lock_starts_nothing_after_a_stop_came(
     assert answer(stop) == {"stopped": True, "reason": None}
     assert answer(deployment)["blocked_reasons"] == ["deployment_superseded"]
     assert not (node.state / "active").exists()
+
+
+@pytest.mark.parametrize("state", ["137 false", "0 true"], ids=["killed", "out-of-memory"])
+def test_a_sandbox_manager_that_was_killed_is_reported_until_the_host_starts_again(node, state):
+    """`docker stop` succeeds all the same, and a repeated stop finds Docker stopped."""
+    node.serve()
+    (node.state / "drained").touch()
+    (node.state / "state").write_text(state + "\n")
+
+    unclean = {"stopped": True, "reason": None, "clean": False}
+    assert answer(node.stop()) == unclean
+    assert answer(node.stop()) == unclean
+
+    (node.state / "state").unlink()
+    (node.state / "active").touch()
+    assert answer(node.deploy())["ready"]
+    assert answer(node.stop()) == {"stopped": True, "reason": None}
+
+
+def test_a_repeated_stop_reports_what_happened_to_the_one_it_replaces(node):
+    node.serve()
+    first = node.stop()
+    until((node.state / "draining").exists)
+    first.kill()
+    first.wait()
+    (node.state / "state").write_text("137 false\n")
+    (node.state / "drained").touch()
+    until(lambda: not (node.state / "c/sandbox-manager.old").exists())
+
+    assert answer(node.stop()) == {"stopped": True, "reason": None, "clean": False}
