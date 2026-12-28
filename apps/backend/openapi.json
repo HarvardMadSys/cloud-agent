@@ -25602,11 +25602,17 @@
             "description": "Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set.",
             "title": "Waits For Sandbox Storage",
             "type": "boolean"
+          },
+          "waits_for_server_update": {
+            "description": "Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show.",
+            "title": "Waits For Server Update",
+            "type": "boolean"
           }
         },
         "required": [
           "stalled",
           "at_running_turn_cap",
+          "waits_for_server_update",
           "waits_for_disk_space",
           "waits_for_sandbox_storage",
           "sandbox_restore_failed"
