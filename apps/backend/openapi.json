@@ -22056,6 +22056,20 @@
             "title": "Server Secrets",
             "type": "object"
           },
+          "servers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servers"
+          },
           "text": {
             "minLength": 1,
             "title": "Text",

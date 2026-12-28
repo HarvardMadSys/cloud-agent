@@ -125,7 +125,7 @@ export async function previewMcpImport(text: string): Promise<McpImportPreviewAp
   );
 }
 
-/** `locations` names where each draft runs, so that the save stores what the user confirmed. */
+/** `locations` names each draft the user confirmed and where it runs; the save adds no other. */
 export async function saveMcpImport(
   text: string,
   locations: Record<string, McpLocation> = {},
@@ -133,7 +133,13 @@ export async function saveMcpImport(
 ): Promise<McpImportPreviewApi> {
   return requestJson(
     '/v1/agent/mcp/connections/import',
-    jsonRequest('POST', { text, save: true, locations, server_secrets: serverSecrets }),
+    jsonRequest('POST', {
+      text,
+      save: true,
+      locations,
+      server_secrets: serverSecrets,
+      servers: Object.keys(locations),
+    }),
   );
 }
 

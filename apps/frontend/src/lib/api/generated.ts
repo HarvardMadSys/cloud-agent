@@ -3736,6 +3736,7 @@ export interface ApiSchemas {
     locations?: Record<string, string>;
     save?: boolean;
     server_secrets?: Record<string, Record<string, string>>;
+    servers?: string[] | null;
     text: string;
   };
   /** A value a pasted server carries or expects, masked. */
