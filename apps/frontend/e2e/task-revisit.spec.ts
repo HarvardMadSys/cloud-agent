@@ -109,7 +109,7 @@ test('a task seen before shows with everything from the server held back: by its
   await expect(reply(page, 'Added since.')).toBeVisible();
   await expect(reply(page, SAID.source)).toHaveCount(1);
   expect(api.filter((line) => line.includes('/jobs/source/thread/events'))).toEqual([
-    'GET /api/v1/agent/jobs/source/thread/events?after=1&limit=1000',
+    'GET /api/v1/agent/jobs/source/thread/events?after=1&limit=1000&replaced_pieces=false',
   ]);
 });
 
@@ -412,7 +412,7 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   expect(reads()).toEqual([]);
 
   const ahead = [
-    'GET /api/v1/agent/jobs/other/thread/events?after=0&limit=1000',
+    'GET /api/v1/agent/jobs/other/thread/events?after=0&limit=1000&replaced_pieces=false',
     'GET /api/v1/agent/jobs/other/thread?anchor=true',
     'GET /api/v1/agent/jobs/other?include_resources=false',
   ];
