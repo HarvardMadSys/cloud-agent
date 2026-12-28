@@ -417,6 +417,14 @@ no table is locked. The control plane being replaced serves on this revision,
 and still refuses to erase such an account until its replacement does. The
 downgrade restores the function that refuses every change.
 
+### Pages open during an update keep working
+
+The web container keeps the scripts of earlier releases in the new volume
+`agent-web-releases` ([Deployment and rollback](operations.md#deployment-and-rollback)).
+The container being replaced has no such volume, so people who have a page open
+during this update have to reload it once. A deployment with a Compose file of
+its own mounts a volume at `/app/kept-releases` and keeps the image's command.
+
 ### A table of MCP sessions and a goal counter are dropped
 
 `0170_drop_mcp_sessions` drops the table `agent_mcp_transport_sessions` and the

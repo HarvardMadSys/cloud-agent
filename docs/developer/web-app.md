@@ -2771,6 +2771,15 @@ Add to such a list only for a control that is something else.
   as it is typed, so a reload keeps it; files attached and not yet sent are
   not kept. A page rendered without a version never asks. While the page says
   it is reconnecting, the bar waits until the server answers.
+- **This page is from an earlier version**: when a script or style of the page
+  cannot be loaded, the page reads `GET /deployment` at once. If the server
+  runs another release, the bar, the part that failed and the page error offer
+  **Reload** instead of **Retry**, also after **Not now**. The page never
+  reloads by itself. If the server runs the same release or does not answer,
+  the part keeps its **Retry**. The web server keeps the files of earlier
+  releases ([Deployment and rollback](operations.md#deployment-and-rollback)),
+  so an open page needs this only when they are gone. The editor in its own tab
+  and the pages without the task list do not show it.
 - **Reconnecting**: a deploy or a restart can leave the API unanswered for a
   while: the browser gets no response, or the edge answers 502, 503 or 504
   with a page of its own. The task list, its projects, the open task, its

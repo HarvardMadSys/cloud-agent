@@ -266,7 +266,9 @@ test('a desktop window keeps the activity label and shows the build under About,
     .click();
   const about = page.getByRole('dialog', { name: 'About Browser Regression Fixture' });
   await expect(about).toBeVisible();
-  await expect(about.getByText('Not available')).toHaveCount(2);
+  await expect(about.getByTitle('a'.repeat(40), { exact: true })).toHaveText('aaaaaaa');
+  // The fixture does not say when it was deployed.
+  await expect(about.getByText('Not available')).toHaveCount(1);
   await expect(about.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute(
     'href',
     '/terms',

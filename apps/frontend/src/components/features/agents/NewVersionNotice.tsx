@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useReconnecting } from '@/lib/api/serverReach';
+import { setPageIsEarlier } from '@/lib/earlierRelease';
 
 import { onAgentRecordsChanged } from './agentPush';
 
@@ -23,30 +24,61 @@ async function servedVersion(): Promise<string> {
   }
 }
 
+/** Whether the event is a script or style of the app that could not be loaded. */
+function partFailed({ target }: Event): boolean {
+  const address =
+    target instanceof HTMLScriptElement
+      ? target.src
+      : target instanceof HTMLLinkElement
+        ? target.href
+        : '';
+  return address.includes('/_next/static/');
+}
+
 /**
- * Whether the web server now runs another deployment than the one that rendered this page. Asked
- * when the page could have missed a deployment (tab shown, window focused, back online, change
- * stream reconnected), never on a timer.
+ * `newer` once the web server runs another deployment than the one that rendered this page, and
+ * `needed` once a part of the page could not be loaded besides. Asked when the page could have
+ * missed a deployment (tab shown, window focused, back online, change stream reconnected) and when
+ * a part fails, never on a timer.
  */
-function useNewerDeployment(): boolean {
+function useNewerDeployment(): 'newer' | 'needed' | null {
   const { deployment } = useSiteConfig();
   // The version this page's code came with: a later render of the layout can carry the new server's
   // version while the code stays the old one.
   const [rendered] = useState(() => deployment?.version ?? '');
-  const [newer, setNewer] = useState(false);
+  const [found, setFound] = useState<'newer' | 'needed' | null>(null);
   const lastCheck = useRef(0);
+  const failed = useRef(false);
 
   useEffect(() => {
-    if (!rendered || newer) return undefined;
+    if (!rendered || found === 'needed') return undefined;
     let stopped = false;
+    let asking = false;
+    const tell = () => {
+      setFound(failed.current ? 'needed' : 'newer');
+      if (failed.current) setPageIsEarlier();
+    };
     // The page was current when it was rendered.
-    lastCheck.current = Date.now();
-    const check = () => {
-      if (Date.now() - lastCheck.current < DEPLOYMENT_CHECK_GAP_MS) return;
+    lastCheck.current ||= Date.now();
+    const ask = async () => {
+      if (asking) return;
+      asking = true;
       lastCheck.current = Date.now();
-      void servedVersion().then((served) => {
-        if (!stopped && served && served !== rendered) setNewer(true);
-      });
+      const served = await servedVersion();
+      asking = false;
+      if (stopped) return;
+      if (served && served !== rendered) tell();
+      // The same release, or no answer: the connection failed, and trying again may help.
+      else failed.current = false;
+    };
+    const check = () => {
+      if (!found && Date.now() - lastCheck.current >= DEPLOYMENT_CHECK_GAP_MS) void ask();
+    };
+    const onError = (event: Event) => {
+      if (!partFailed(event)) return;
+      failed.current = true;
+      if (found) tell();
+      else void ask();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') check();
@@ -54,6 +86,8 @@ function useNewerDeployment(): boolean {
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', check);
     window.addEventListener('online', check);
+    // Such an event does not bubble.
+    window.addEventListener('error', onError, true);
     const unlisten = onAgentRecordsChanged((change) => {
       if (change.resync) check();
     });
@@ -62,29 +96,30 @@ function useNewerDeployment(): boolean {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', check);
       window.removeEventListener('online', check);
+      window.removeEventListener('error', onError, true);
       unlisten();
     };
-  }, [rendered, newer]);
+  }, [rendered, found]);
 
-  return newer;
+  return found;
 }
 
 /**
  * Offers a reload once the server runs a newer deployment, and waits while the shell says it is
- * reconnecting.
+ * reconnecting. Closed with Not now, it comes back when a part of the page needs the reload.
  */
 export function NewVersionNotice() {
   const t = useT();
-  const newer = useNewerDeployment();
+  const found = useNewerDeployment();
   const reconnecting = useReconnecting();
-  const [closed, setClosed] = useState(false);
-  if (!newer || closed || reconnecting) return null;
+  const [closed, setClosed] = useState<typeof found>(null);
+  if (!found || closed === found || reconnecting) return null;
   return (
     <div
       role="status"
       className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-border bg-surface px-3 py-1 text-xs text-foreground"
     >
-      <span>{t('deployment.newVersion')}</span>
+      <span>{t(found === 'needed' ? 'deployment.earlier' : 'deployment.newVersion')}</span>
       <button
         type="button"
         onClick={() => window.location.reload()}
@@ -94,7 +129,7 @@ export function NewVersionNotice() {
       </button>
       <button
         type="button"
-        onClick={() => setClosed(true)}
+        onClick={() => setClosed(found)}
         className="ui-focus-ring rounded-md px-1.5 py-0.5 text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11"
       >
         {t('deployment.notNow')}

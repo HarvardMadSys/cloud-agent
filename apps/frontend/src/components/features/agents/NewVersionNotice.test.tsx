@@ -4,9 +4,12 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RenderErrorFallback } from '@/components/RenderErrorFallback';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { parseRuntimeSiteConfig } from '@/config/site';
+import { PartWaiting } from '@/components/ui/PartWaiting';
+import { setPageIsEarlier } from '@/lib/earlierRelease';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
@@ -32,6 +35,18 @@ function mount(version = RENDERED) {
   );
 }
 
+/** What the browser does when it cannot load a script the page asked for. */
+async function scriptFails(src = '/_next/static/chunks/1335.110f42f2.js') {
+  await act(async () => {
+    const script = document.createElement('script');
+    script.setAttribute('src', src);
+    document.head.append(script);
+    script.dispatchEvent(new Event('error'));
+    script.remove();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
+
 async function focusAfter(ms: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -44,6 +59,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-20T12:00:00Z'));
   resetAgentPush();
+  setPageIsEarlier(false);
   localStorage.clear();
   served.mockReset().mockReturnValue(RENDERED);
   fetchMock.mockClear();
@@ -177,6 +193,56 @@ describe('NewVersionNotice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('says at once that the page needs a reload when a part of it is gone', async () => {
+    mount();
+    const retry = vi.fn();
+    render(
+      <>
+        <PartWaiting failed retry={retry} />
+        <RenderErrorFallback reset={retry} />
+      </>,
+    );
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2);
+    served.mockReturnValue(NEWER);
+    await scriptFails();
+
+    expect(
+      screen.getAllByText('This page is from an earlier version. Reload it to go on.'),
+    ).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    // Never by itself: the person may be typing.
+    expect(reload).not.toHaveBeenCalled();
+    for (const button of screen.getAllByRole('button', { name: 'Reload' })) fireEvent.click(button);
+    expect(reload).toHaveBeenCalledTimes(3);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('comes back after Not now when a part is gone', async () => {
+    mount();
+    served.mockReturnValue(NEWER);
+    await focusAfter(DEPLOYMENT_CHECK_GAP_MS);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    await scriptFails();
+
+    expect(screen.getByRole('status')).toHaveTextContent('This page is from an earlier version.');
+  });
+
+  it('leaves a part that failed on the current release to its own Retry', async () => {
+    mount();
+    render(<PartWaiting failed retry={vi.fn()} />);
+    await scriptFails();
+    await scriptFails('https://example.test/other.js');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText(/earlier version/)).not.toBeInTheDocument();
+
+    // A later deployment is only news: that part failed for another reason.
+    served.mockReturnValue(NEWER);
+    await focusAfter(DEPLOYMENT_CHECK_GAP_MS);
+    expect(screen.getByText('A new version is available.')).toBeInTheDocument();
+    expect(screen.queryByText(/earlier version/)).not.toBeInTheDocument();
   });
 
   it('speaks the reader’s language', async () => {

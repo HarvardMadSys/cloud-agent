@@ -3546,6 +3546,28 @@ msgstr ""
 "2.1.267 起会收到 `--system-prompt-snapshot`，而 2.1.220 遇到这个未知选项会直接退出，因此不会收到它。"
 
 #: ../developer/operations.md:1587
+msgid ""
+"A page that is open during an update still asks for the scripts and "
+"styles of the release it came from. The web container copies its own to "
+"the volume `agent-web-releases` when it starts, and serves those of "
+"earlier releases from there. A release's files are deleted at the first "
+"start 7 days or more after it was replaced, or when 30 later ones have "
+"replaced it. A release has about 36 MB of them, of which the next one "
+"adds only those that changed, so the volume stays under about 1 GB. The "
+"log says how many earlier releases are kept. When the volume cannot be "
+"written, the log says so and the web app starts without the missing "
+"files. Deleting the volume while the web container is stopped costs only "
+"these files."
+msgstr ""
+"更新期间打开着的页面，仍会请求它所属版本的脚本和样式。Web 容器启动时会把"
+"自己的这些文件复制到数据卷 `agent-web-releases`，并从该"
+"卷提供早先版本的文件。一个版本被替换满 7 天后，其文件会在下一次启动时删除"
+"；其后又有 30 个版本替换过它时也会删除。每个版本约有 36 MB 这类文"
+"件，而下一个版本只新增有变化的部分，因此该卷不超过约 1 GB。日志会写明保"
+"留了多少个早先版本。如果该卷无法写入，日志会写明，Web 应用则在缺少这些文"
+"件的情况下启动。在 Web 容器停止时删除该卷，失去的只有这些文件。"
+
+#: ../developer/operations.md:1587
 msgid "Runtime boundaries"
 msgstr "运行时边界"
 

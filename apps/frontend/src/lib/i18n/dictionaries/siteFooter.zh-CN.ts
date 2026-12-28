@@ -19,6 +19,7 @@ export const siteFooterZhCN: Record<keyof typeof siteFooterEn, string> = {
   'deployment.date': '部署日期',
   'deployment.unavailable': '暂无信息',
   'deployment.newVersion': '有新版本可用。',
+  'deployment.earlier': '此页面来自较早的版本，请重新加载后继续。',
   'deployment.reload': '重新加载',
   'deployment.notNow': '以后再说',
 };

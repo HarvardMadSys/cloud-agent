@@ -43,7 +43,7 @@ export function buildEnvironmentForVariant(variant, env = process.env) {
   };
 }
 
-/** Exactly the files that deploy/control-plane/Dockerfile.web copies. */
+/** The app as deploy/control-plane/Dockerfile.web copies it, with no earlier release beside it. */
 export function stageStandalone() {
   if (!existsSync(STANDALONE_SERVER)) {
     throw new Error(`No standalone server at ${STANDALONE_SERVER} after the build`);
