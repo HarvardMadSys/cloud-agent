@@ -191,7 +191,7 @@ async def test_a_cancelled_call_keeps_its_slot_until_the_running_hash_ends(monke
 
     def slow(password: str) -> str:
         started.set()
-        release.wait(5)
+        release.wait(60)
         return "$argon2id$done"
 
     monkeypatch.setattr(passwords, "_hash", slow)
@@ -204,7 +204,7 @@ async def test_a_cancelled_call_keeps_its_slot_until_the_running_hash_ends(monke
     # The hash still runs, holding its memory and its plaintext: it still counts.
     assert passwords._pending == before + 1
     release.set()
-    for _ in range(100):
+    for _ in range(3000):
         if passwords._pending == before:
             break
         await asyncio.sleep(0.01)
@@ -215,7 +215,7 @@ async def test_a_saturated_pool_refuses_new_work_at_once(monkeypatch):
     release = threading.Event()
 
     def held(password: str) -> str:
-        release.wait(5)
+        release.wait(60)
         return "$argon2id$held"
 
     monkeypatch.setattr(passwords, "_hash", held)

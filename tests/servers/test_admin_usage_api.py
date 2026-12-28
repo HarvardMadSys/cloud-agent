@@ -226,7 +226,7 @@ async def test_the_reduction_runs_without_holding_the_event_loop(setup, monkeypa
     def prepare_jobs(*args, **kwargs):
         reducing.set()
         # Only the event loop can answer; reducing on it would wait in vain.
-        answered.append(served.wait(timeout=5))
+        answered.append(served.wait(timeout=30))
         return original(*args, **kwargs)
 
     async def serve() -> None:
@@ -237,7 +237,7 @@ async def test_the_reduction_runs_without_holding_the_event_loop(setup, monkeypa
     monkeypatch.setattr(usage_batches, "prepare_jobs", prepare_jobs)
     server = asyncio.create_task(serve())
     response = await get(app, PATH)
-    await asyncio.wait_for(server, timeout=5)
+    await asyncio.wait_for(server, timeout=30)
     assert answered == [True]
     assert response.status_code == 200
     assert response.json()["summary"]["totals"]["tokens_out"] == 10

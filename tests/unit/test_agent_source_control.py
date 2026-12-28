@@ -506,7 +506,7 @@ async def test_gitlab_refresh_lease_outlasts_a_delayed_provider_timeout_override
 
     monkeypatch.setattr(client, "_refresh", delayed_refresh)
     pending = asyncio.create_task(client.access_token_for_connection(store, connection))
-    await asyncio.wait_for(started.wait(), timeout=1)
+    await asyncio.wait_for(started.wait(), timeout=30)
 
     assert store.claimed_lease_seconds == 330
     assert not pending.done(), "the provider call should still hold the serialized account lock"

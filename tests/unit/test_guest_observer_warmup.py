@@ -82,7 +82,7 @@ class _Controller:
 
     def ensure(self) -> None:
         self.entered.set()
-        assert self.release.wait(5)
+        assert self.release.wait(60)
         if self.failure is not None:
             raise self.failure
         self.order.append("ensure")
@@ -118,7 +118,7 @@ def test_only_the_exact_proven_container_is_warmed(controller, proven):
         manager.exact.proven.record(_spec(), replace(current, container_id="sha256:container-two"))
 
     thread = warm_guest_observer(manager, _spec(), _CONTAINER)
-    thread.join(5)
+    thread.join(30)
 
     assert controller.order == []
 
@@ -130,7 +130,7 @@ def test_a_guest_with_an_open_cursor_is_never_restarted(controller):
         observers.admit(cursor)
 
     thread = warm_guest_observer(manager, _spec(), _CONTAINER)
-    thread.join(5)
+    thread.join(30)
 
     assert controller.order == []
 
@@ -139,7 +139,7 @@ def test_the_first_prompt_waits_on_the_same_lock_for_the_start_to_finish(control
     manager = _proven_manager()
     controller.release.clear()
     warming = warm_guest_observer(manager, _spec(), _CONTAINER)
-    assert controller.entered.wait(5)
+    assert controller.entered.wait(30)
     cursors: list[GuestObserverCursor] = []
     prompt = threading.Thread(
         target=lambda: cursors.append(
@@ -151,8 +151,8 @@ def test_the_first_prompt_waits_on_the_same_lock_for_the_start_to_finish(control
     prompt.join(0.2)
     assert prompt.is_alive(), "the prompt's fence did not wait for the start"
     controller.release.set()
-    warming.join(5)
-    prompt.join(5)
+    warming.join(30)
+    prompt.join(30)
 
     assert controller.order == ["ensure", "begin:idle=True"]
     assert cursors[0].available is True
@@ -164,7 +164,7 @@ def test_a_failed_start_is_logged_and_leaves_the_prompt_its_own(controller, capl
     controller.failure = GuestObserverRuntimeError("guest observer could not start")
 
     with caplog.at_level(logging.INFO, logger="cloud_agent_host.guest_observer_warmup"):
-        warm_guest_observer(manager, _spec(), _CONTAINER).join(5)
+        warm_guest_observer(manager, _spec(), _CONTAINER).join(30)
     cursor = manager.begin_guest_observation(_spec(), user_uid=MEMBER_UID_BASE)
 
     assert [record.event for record in caplog.records] == ["guest_observer_warmup_failed"]

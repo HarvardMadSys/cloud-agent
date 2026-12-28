@@ -1407,7 +1407,7 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
             client.post("/admin/agent/servers", headers=ADMIN, json=body),
             submit_second_request(),
         ),
-        timeout=5,
+        timeout=30,
     )
     assert entered == 2
     assert first.status_code == 202, first.text

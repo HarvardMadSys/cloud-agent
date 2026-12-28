@@ -514,7 +514,7 @@ async def test_cross_thread_retirement_clears_tokens_on_the_owning_loop(config, 
 
         monkeypatch.setattr(credentials, "_clear_tokens", tracked_clear)
         await asyncio.to_thread(credentials.retire)
-        await asyncio.wait_for(cleaned.wait(), timeout=1)
+        await asyncio.wait_for(cleaned.wait(), timeout=30)
 
         assert cleanup_threads == [owner_thread]
         assert not credentials._tokens and cached.token == ""

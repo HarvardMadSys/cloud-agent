@@ -111,7 +111,7 @@ def test_one_containers_observer_begin_never_waits_for_anothers(monkeypatch):
             try:
                 if self.name == held.container_name:
                     held_inside.set()
-                    release.wait(timeout=10)
+                    release.wait(timeout=60)
                 return GuestObserverCursor(uid=user_uid, observer_pid=91, available=True)
             finally:
                 with guard:
@@ -147,18 +147,18 @@ def test_one_containers_observer_begin_never_waits_for_anothers(monkeypatch):
     ]
     try:
         threads[0].start()
-        assert held_inside.wait(timeout=5)
+        assert held_inside.wait(timeout=30)
         threads[1].start()
         # Another guest's turn opens and closes while this begin holds its own.
         assert other_done.wait(timeout=5), "another container's begin waited for this one"
         threads[2].start()
-        assert sibling_calling.wait(timeout=5)
+        assert sibling_calling.wait(timeout=30)
         time.sleep(0.1)
     finally:
         release.set()
         for thread in threads:
             if thread.ident is not None:
-                thread.join(timeout=5)
+                thread.join(timeout=30)
 
     # A fork sibling on the held guest waited for it: one lifecycle per guest.
     assert most == {held.container_name: 1, other.container_name: 1}

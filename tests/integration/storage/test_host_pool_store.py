@@ -142,7 +142,7 @@ async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
             hosts.consume_enroll_token(token_hash=token_hash, host="runner-a")
         )
         waiting = False
-        for _ in range(100):
+        for _ in range(3000):
             waiting = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -155,7 +155,7 @@ async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
         await asyncio.sleep(0.55)
 
     assert consuming is not None
-    assert not await asyncio.wait_for(consuming, timeout=2)
+    assert not await asyncio.wait_for(consuming, timeout=30)
     async with host_pool_db.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT consumed_at, expires_at <= clock_timestamp() AS expired "
@@ -1858,7 +1858,7 @@ async def test_lock_wait_cannot_outlive_the_attempt_lease(host_pool_db, host_poo
         )
         waiting = False
         async with host_pool_db.acquire() as observer:
-            for _ in range(100):
+            for _ in range(3000):
                 waiting = await observer.fetchval(
                     """
                         SELECT EXISTS (

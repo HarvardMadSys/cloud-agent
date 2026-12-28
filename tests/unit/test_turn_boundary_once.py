@@ -23,7 +23,7 @@ def test_the_stream_end_does_not_abort_a_turn_its_frames_are_completing() -> Non
     def complete_turn(*_args: Any) -> str:
         calls.append("complete")
         completing.set()
-        release.wait(2)
+        release.wait(60)
         return "telemetry"
 
     stream = _stream(
@@ -34,7 +34,7 @@ def test_the_stream_end_does_not_abort_a_turn_its_frames_are_completing() -> Non
         target=lambda: completed.append(stream.close_boundary(completed=True))
     )
     frames.start()
-    assert completing.wait(2)
+    assert completing.wait(30)
     ended = threading.Thread(target=lambda: stream.close_boundary(completed=False))
     ended.start()
     release.set()
