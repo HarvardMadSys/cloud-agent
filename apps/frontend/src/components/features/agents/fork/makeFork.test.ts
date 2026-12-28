@@ -3,10 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forkAgentJob, type AgentForkApi } from '@/lib/api/agents';
 import { deferred } from '@/test/deferred';
 import { APIError } from '@/lib/utils/errors';
+import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { composerDraftStorageKey, updateStoredComposerDraft } from '../composer/useComposerDraft';
 import { makeFork } from './makeFork';
 
 vi.mock('@/lib/api/agents', () => ({ forkAgentJob: vi.fn() }));
+// No wait before a lost request is sent again.
+vi.mock('@/lib/api/reconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/reconnect')>()),
+  pause: async () => undefined,
+}));
 
 const CHILD = { id: 'child-turn', thread_id: 'child' } as AgentForkApi;
 const LOST = new APIError('TIMEOUT_ERROR', 'HTTP 524: ', 524);
@@ -16,12 +22,8 @@ const draft = () => {
   return raw && (JSON.parse(raw) as { value: string }).value;
 };
 
-beforeEach(() => {
-  vi.useFakeTimers();
-  localStorage.clear();
-});
+beforeEach(() => localStorage.clear());
 afterEach(() => {
-  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -29,9 +31,7 @@ describe('a Fork asked for again before its answer', () => {
   it('is one Fork, whose task gets the latest message', async () => {
     vi.mocked(forkAgentJob).mockRejectedValueOnce(LOST).mockResolvedValue(CHILD);
     const first = rewind('old text');
-    await vi.advanceTimersByTimeAsync(0);
     const second = rewind('new text');
-    await vi.advanceTimersByTimeAsync(5_000);
 
     expect(await Promise.all([first, second])).toEqual([CHILD, CHILD]);
     // The request whose answer was lost, and its one repeat.
@@ -57,4 +57,27 @@ it.each(['typed since', ''])('leaves a draft the reader changed as it is: "%s"',
   held.resolve(CHILD);
   await made;
   expect(draft()).toBe(typed);
+});
+
+describe('an answer that comes after the owner signed out', () => {
+  it('leaves no draft in the browser', async () => {
+    const held = deferred<AgentForkApi>();
+    vi.mocked(forkAgentJob).mockReturnValue(held.promise);
+    const made = rewind('the message');
+    clearAccountResources();
+    held.resolve(CHILD);
+    await expect(made).resolves.toBe(CHILD);
+    expect(draft()).toBeNull();
+  });
+
+  it('leaves the message of one who is back and asked again', async () => {
+    const held = deferred<AgentForkApi>();
+    vi.mocked(forkAgentJob).mockReturnValue(held.promise);
+    const made = rewind('the message');
+    clearAccountResources();
+    void rewind('the message');
+    held.resolve(CHILD);
+    await made;
+    expect(draft()).toBe('the message');
+  });
 });
