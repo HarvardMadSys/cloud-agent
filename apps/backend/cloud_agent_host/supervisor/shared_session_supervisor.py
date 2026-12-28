@@ -42,6 +42,7 @@ from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_host.supervisor.member_sign_ins import on_sign_in_end, sign_in_wait
 from cloud_agent_host.supervisor.member_window_sampler import WindowSampler
 from cloud_agent_host.supervisor.native_session_fork import ForkService, NativeForker
+from cloud_agent_host.supervisor.run_recorder import RunRecorder
 from cloud_agent_host.supervisor.shared_session_state import (
     SharedSessionDescriptor,
     SharedSessionState,
@@ -97,6 +98,7 @@ class SharedChatSessionSupervisor:
             self._finish_final, on_work=lambda: self._checkpoints.give_way()
         )
         self._checkpoints = CheckpointRetryWorker(self._state, busy=self._finals.busy)
+        self._runs = RunRecorder(self._state)
         self._registration = GroupRegistration(self._state)
         self._reconciler = GroupReconciler(self._state, lifecycle=self._lifecycle)
         self._recovery = self._reconciler.recovery
@@ -238,6 +240,7 @@ class SharedChatSessionSupervisor:
             )
             self._guard_thread.start()
             self._checkpoints.start()
+            self._runs.start()
             if self._sampler_thread is None or not self._sampler_thread.is_alive():
                 self._sampler_thread = threading.Thread(
                     target=self._sample_loop,
@@ -261,6 +264,7 @@ class SharedChatSessionSupervisor:
             if thread is not None:
                 thread.join()
         self._windows.quiesce()
+        self._runs.quiesce()
         with self._state.lock:
             self._thread = None
             self._guard_thread = None

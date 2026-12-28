@@ -2830,7 +2830,8 @@ for a sandbox the host holds.
 A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
 Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
-and the chat continues through the ordinary native-resume checks.
+and the chat continues through the ordinary native-resume checks. The next
+Sandbox Manager still stores its [checkpoint](#restorable-checkpoints).
 
 **The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
 deploy, works in this order:
@@ -2857,7 +2858,7 @@ deploy, works in this order:
 When a Sandbox Manager is killed during step 3, as by the shorter window of a
 direct Compose operation, nothing of the sandboxes it had stopped is lost: the
 next one finishes their archives and checkpoints. A sandbox that it had not begun
-to stop gets no clean stop. That can happen when a step that is still being
+to stop gets no clean stop, and only a checkpoint. That can happen when a step that is still being
 finished, such as the preparation of an environment, takes longer than the
 window.
 
@@ -3031,8 +3032,11 @@ permissions, and each object is written once.
   clean stop leaves a record of it. The next one takes it
   (`sandbox_checkpoint_resumed`), unless the container has started again, and
   gives up once two more tries did not store it, those after a passing fault
-  included. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
+  included. The record is kept while a sandbox runs, within about a second of
+  each change, so a sandbox that ran when its Sandbox Manager was killed or its
+  host restarted gets a checkpoint too. If a chat was used in the last second
+  before that, the checkpoint does not cover the sandbox, which can move only
+  after its next use and stop.
 - These later tries run in the background, one at a time, and hold no chat back.
   When a turn, a terminal or a file request needs the sandbox, a running try is
   given up (`sandbox_checkpoint_abandoned`) and the sandbox starts at once. Its
