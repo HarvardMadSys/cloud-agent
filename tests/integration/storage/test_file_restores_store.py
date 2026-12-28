@@ -6,9 +6,18 @@ import asyncio
 
 import pytest
 from tests.integration.storage.test_unadmitted_turn_sandbox import _first_turn
+from tests.support.agent_jobs import reserve_shared_chat
+from tests.support.session_forks import (
+    follow_up_turn,
+    fork_of,
+    hosts_can_copy_workspaces,
+    materialized,
+    run_turn,
+)
 
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.sandbox_incidents import sandbox_notes
+from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -229,6 +238,126 @@ async def test_the_agents_are_not_told_of_a_request_that_was_refused(job_store):
     # The page may send it again under its id.
     await _begin(job_store, job, sandbox_id)
     assert (await _told(job_store, job, claim)).count("not known whether that was done") == 1
+
+
+async def _restore(store, job, sandbox_id, files: int, *, ended=True):
+    """One that changed as many ``files``, by which the notes tell it from the others."""
+    await _begin(store, job, sandbox_id, f"r{files}")
+    if ended:
+        await _end(store, job, files)
+
+
+async def _end(store, job, files: int):
+    assert await store.file_restores.finish(
+        restore_id=f"r{files}",
+        thread_id=job["thread_id"],
+        before_point=BEFORE,
+        result={"changes": {"count": files, "paths": []}},
+        told=True,
+    )
+
+
+async def _three_runs(pool, store, monkeypatch, *, ended=True):
+    """The runs of a chat whose files were put back after each one, by restores 1, 2 and 3."""
+    hosts_can_copy_workspaces(monkeypatch)
+    job, claim, sandbox = await reserve_shared_chat(store)
+    runs = []
+    for files in (1, 2, 3):
+        await _told(store, job, claim)
+        await run_turn(store, job, claim, sandbox, context_status="new" if files == 1 else "live")
+        runs.append(job)
+        await _restore(store, job, sandbox["sandbox_id"], files, ended=ended)
+        if files < 3:
+            job, claim, sandbox = await follow_up_turn(pool, store, job, sandbox)
+    return runs, sandbox["sandbox_id"]
+
+
+async def _forked_and_told(store, monkeypatch, job, files, *, target="athr_fork", meanwhile=None):
+    """Which restores a Fork of ``job`` with these ``files`` is told of; 0 is an unknown end."""
+    own = files != "shared"
+    operation = await fork_of(
+        store, monkeypatch, job, target=target, idempotency_key=target, own_workspace=own
+    )
+    await materialized(store, operation, files=files if own else None)
+    if meanwhile is not None:
+        await meanwhile
+    copy = await store.session_fork.finalize_session_fork(operation_id=operation["id"])
+    assert copy
+    return await _heard(store, target)
+
+
+async def _heard(store, thread_id):
+    untold = await store.sandbox_incidents.untold_incidents(
+        thread_id=thread_id, kinds=[FILES_RESTORED_KIND], limit=50
+    )
+    return sorted(row["details"].get("files", 0) for row in (untold or {"rows": []})["rows"])
+
+
+@pytest.mark.parametrize(
+    ("run", "files", "told"),
+    [
+        (1, "shared", [1, 2, 3]),
+        (1, "now", [1, 2, 3]),
+        # The state that run 2 began with, and so on.
+        (1, "point", [1]),
+        (2, "shared", [2, 3]),
+        (2, "now", [2, 3]),
+        (2, "point", [2]),
+        (3, "shared", [3]),
+        (3, "now", [3]),
+    ],
+)
+async def test_a_fork_is_told_of_the_restores_its_conversation_does_not_know(
+    job_pool, job_store, monkeypatch, run, files, told
+):
+    """Its agent remembers edits that its files lack. The original has heard of 1 and 2."""
+    runs, sandbox_id = await _three_runs(job_pool, job_store, monkeypatch)
+    # Another chat's, once the files were copied.
+    later = _restore(job_store, runs[0], sandbox_id, 4)
+    heard = await _forked_and_told(job_store, monkeypatch, runs[run - 1], files, meanwhile=later)
+    assert heard == told + ([4] if files == "shared" else [])
+    assert await _heard(job_store, runs[0]["thread_id"]) == [1, 2, 3, 4], "nothing was sent here"
+
+
+@pytest.mark.parametrize("files", ["shared", "now"])
+async def test_a_fork_is_told_of_a_restore_whose_end_is_not_known(
+    job_pool, job_store, monkeypatch, files
+):
+    runs, _sandbox_id = await _three_runs(job_pool, job_store, monkeypatch, ended=False)
+    assert await _forked_and_told(job_store, monkeypatch, runs[1], files) == [0, 0]
+    await _end(job_store, runs[1], 2)
+    # In the original's sandbox its end takes the note's place. A copy keeps what it was told.
+    assert await _heard(job_store, "athr_fork") == ([0, 2] if files == "shared" else [0, 0])
+
+
+@pytest.mark.parametrize("files", ["shared", "now"])
+async def test_a_report_that_came_with_a_run_is_told_to_a_fork_of_it(
+    job_pool, job_store, monkeypatch, files
+):
+    """The run's prompt said that the end was not known; its admission brought the end."""
+    hosts_can_copy_workspaces(monkeypatch)
+    job, claim, sandbox = await reserve_shared_chat(job_store)
+    await _restore(job_store, job, sandbox["sandbox_id"], 1, ended=False)
+    assert "not known whether" in await _told(job_store, job, claim)
+    await _end(job_store, job, 1)
+    await run_turn(job_store, job, claim, sandbox)
+    assert await _forked_and_told(job_store, monkeypatch, job, files) == [1]
+
+
+@pytest.mark.parametrize("files", ["shared", "now"])
+async def test_a_fork_of_a_copy_is_told_of_the_restores_before_the_copy(
+    job_pool, job_store, monkeypatch, files
+):
+    runs, _sandbox_id = await _three_runs(job_pool, job_store, monkeypatch)
+    assert await _forked_and_told(job_store, monkeypatch, runs[2], "now", target="athr_a") == [3]
+    async with job_pool.acquire() as conn:
+        first = await conn.fetchval(
+            "SELECT id FROM agent_jobs WHERE thread_id = 'athr_a' AND turn_no = 1"
+        )
+    copy = {"id": first, "user_id": runs[0]["user_id"]}
+    heard = await _forked_and_told(job_store, monkeypatch, copy, files, target="athr_b")
+    assert heard == [1, 2, 3]
+    assert await _heard(job_store, "athr_a") == [3]
 
 
 async def test_a_restore_is_no_incident_to_an_admin(job_store):

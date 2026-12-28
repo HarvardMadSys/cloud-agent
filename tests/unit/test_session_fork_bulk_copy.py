@@ -120,6 +120,7 @@ def _history() -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any
     """A Fork of a 1,000-turn conversation: its operation, turns and messages."""
     operation = {
         "id": "fork-1",
+        "updated_at": "recorded-at",
         "state": "materialized",
         "target_anchor_job_id": None,
         "source_thread_id": "source-thread",
@@ -179,12 +180,12 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
 
     # Four locked reads, two history reads, two locks (the target
     # conversation, then both members in thread order), one statement for
-    # every copied turn, four fixed finalization statements and one driver
+    # every copied turn, five fixed finalization statements and one driver
     # batch of messages: the connection-await count does not grow with the
     # 1,000-turn history.
     assert len(connection.fetchrow_calls) == 4
     assert len(connection.fetch_calls) == 2
-    assert len(connection.execute_calls) == 6
+    assert len(connection.execute_calls) == 7
     assert len(connection.fetchval_calls) == 1
     assert len(connection.executemany_calls) == 1
     assert (
@@ -193,7 +194,7 @@ async def test_finalize_session_fork_batches_a_thousand_turns_and_preserves_line
         + len(connection.execute_calls)
         + len(connection.fetchval_calls)
         + len(connection.executemany_calls)
-        == 14
+        == 15
     )
     assert [args for _sql, args in connection.execute_calls[:2]] == [
         ("target-thread",),
