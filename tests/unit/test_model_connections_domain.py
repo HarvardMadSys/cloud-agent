@@ -363,6 +363,22 @@ async def test_the_responses_protocol_is_checked_with_its_own_events():
         ([httpx.Response(503, text=f"upstream said {_KEY}")], "failed", "upstream_error"),
         ([httpx.Response(404, text="no such model")], "unsupported", "endpoint_missing"),
         ([httpx.Response(400, text="tools unsupported")], "unsupported", "request_rejected"),
+        (
+            [
+                httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "Function tools with reasoning_effort are not supported "
+                            "for gpt-6-sol in /v1/chat/completions. To use function tools, use "
+                            "/v1/responses or set reasoning_effort to 'none'."
+                        }
+                    },
+                )
+            ],
+            "unsupported",
+            "tools_need_responses",
+        ),
         ([httpx.Response(200, json={"choices": []})], "unsupported", "not_streaming"),
         (
             [

@@ -73,6 +73,7 @@ from cloud_agent_shared.model_connections import (
     PROTOCOLS,
     RESPONSES,
 )
+from cloud_agent_shared.protocol_compat import refusals
 from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 
 if TYPE_CHECKING:
@@ -146,6 +147,10 @@ CHECK_MESSAGES: dict[str, str] = {
         "The provider rejected a streaming request with a tool (400/422). The model or "
         "provider may not support tool calls in this protocol."
     ),
+    "tools_need_responses": (
+        "The provider offers tools for this model only on the Responses API. "
+        "Agents that use that API, such as Codex, can work with it."
+    ),
     "not_streaming": "The provider did not answer with a stream in this protocol.",
     "no_tool_call": "The model did not call the offered tool exactly once.",
     "missing_call_id": "The model's tool call carried no call id to answer it with.",
@@ -156,6 +161,8 @@ CHECK_MESSAGES: dict[str, str] = {
     "unexpected_status": "The provider answered with an unexpected HTTP status.",
     "invalid_response": "The provider's answer could not be read in the expected format.",
 }
+#: A longer refusal is not read for its reason.
+_MAX_REFUSAL_BYTES = 64 * 1024
 #: Failures that say only that a check could not finish this time. A re-check keeps the
 #: outcome an API had before (``model_connection_save.rechecked_entry``).
 INCONCLUSIVE_FAILURES = frozenset(
@@ -533,6 +540,20 @@ def _encoded(body: dict[str, Any]) -> bytes:
         raise CheckStop("invalid_response", http_status=200) from None
 
 
+async def _answer_category(response: httpx.Response) -> str | None:
+    """``_status_category``, with the reason of a refusal; its text is never kept."""
+    category = _status_category(response.status_code)
+    if category != "request_rejected":
+        return category
+    start = b""
+    with contextlib.suppress(CheckStop, httpx.HTTPError, OSError):
+        async for chunk in answer_bytes(response):
+            start += chunk
+            if len(start) > _MAX_REFUSAL_BYTES:
+                return category
+    return "tools_need_responses" if refusals.tools_need_responses(start) else category
+
+
 async def _stream(
     client: httpx.AsyncClient,
     url: str,
@@ -556,7 +577,7 @@ async def _stream(
     content = _encoded(body)
     try:
         async with client.stream("POST", url, content=content, headers=headers) as response:
-            category = _status_category(response.status_code)
+            category = await _answer_category(response)
             if category is not None:
                 raise CheckStop(
                     category,

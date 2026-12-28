@@ -4537,6 +4537,12 @@ accepted risks.
   translator sends the request once more with `max_completion_tokens`. In pi,
   OpenCode and Kilo the script `provider-refusals.ts`, which their wrappers load,
   does both. `protocol_compat/refusals.py` and the script list the sentences.
+- **Tools and a reasoning level.** Some OpenAI models refuse tools together with
+  a reasoning level on Chat Completions. OpenCode and Kilo send a level for a
+  `gpt-5` name at Auto too. After that refusal the same script leaves such a level
+  out, and the model reasons at its own. A level that a person chose stays, and the
+  refusal is shown. A model that refuses tools there in any case fails its
+  Chat Completions check, which then names the Responses API, the one Codex uses.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by

@@ -330,7 +330,12 @@ needs_node = pytest.mark.skipif(
 )
 
 
-def _script(refusal, *bodies: dict[str, Any], path: str = "/v1/chat/completions"):
+def _script(
+    refusal,
+    *bodies: dict[str, Any],
+    path: str = "/v1/chat/completions",
+    env: dict[str, str] | None = None,
+):
     """The answers to ``bodies`` with the script loaded, and what the provider received."""
     received: list[dict[str, Any]] = []
 
@@ -359,11 +364,56 @@ def _script(refusal, *bodies: dict[str, Any], path: str = "/v1/chat/completions"
             text=True,
             timeout=30,
             check=True,
+            env={"PATH": os.environ["PATH"], **(env or {})},
         )
     finally:
         server.shutdown()
         server.server_close()
     return json.loads(ran.stdout), received
+
+
+_LEVEL = (
+    "Function tools with reasoning_effort are not supported for gpt-5.6-sol in "
+    "/v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort "
+    "to 'none'."
+)
+_BY_BUN = {"BUN_INSPECT_PRELOAD": "/provider-refusals.ts"}
+_WITH_LEVEL = {"model": "gpt-5.6-sol", "tools": [{"type": "function"}], "reasoning_effort": "low"}
+
+
+def _refuses_a_level(body: dict[str, Any]) -> str | None:
+    return _LEVEL if body.get("tools") and body.get("reasoning_effort") else None
+
+
+@needs_node
+def test_a_level_nobody_chose_is_left_out_beside_tools_once_refused() -> None:
+    title = {"model": "gpt-5.6-sol", "reasoning_effort": "low"}
+    answers, received = _script(_refuses_a_level, _WITH_LEVEL, _WITH_LEVEL, title, env=_BY_BUN)
+    assert answers == [[200, "ok"]] * 3
+    without = {name: _WITH_LEVEL[name] for name in ("model", "tools")}
+    assert received == [_WITH_LEVEL, without, without, title]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    "env",
+    [
+        {**_BY_BUN, "OPENCODE_GATEWAY_REASONING_EFFORT": "low"},
+        {**_BY_BUN, "KILO_GATEWAY_REASONING_EFFORT": "low"},
+        {},  # pi, which sends only a level that was chosen
+    ],
+)
+def test_a_chosen_level_stays_refused_with_the_providers_reason(env) -> None:
+    [[status, text]], received = _script(_refuses_a_level, _WITH_LEVEL, env=env)
+    assert status == 400 and _LEVEL in json.loads(text)["error"]["message"]
+    assert received == [_WITH_LEVEL]
+
+
+@needs_node
+def test_a_model_that_never_takes_tools_here_is_refused_with_the_providers_reason() -> None:
+    [[status, text]], received = _script(lambda _body: _LEVEL, _WITH_LEVEL, env=_BY_BUN)
+    assert status == 400 and _LEVEL in json.loads(text)["error"]["message"]
+    assert [body.get("reasoning_effort") for body in received] == ["low", None]
 
 
 @needs_node
