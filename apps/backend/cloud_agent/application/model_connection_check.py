@@ -14,7 +14,7 @@ the upstream sends is echoed back, since its bodies may repeat the key.
 Providers often rate limit a key minted moments before its first save, and a
 stored ``rate_limited`` keeps the model from every agent on that API. So a
 rate-limited request is asked again within bounds, and all the checks of one save
-share a pace (``_Pace``).
+share a pace (``_Pace``), which finds how many requests the provider serves at once.
 """
 
 from __future__ import annotations
@@ -22,9 +22,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import itertools
 import json
+import math
 import secrets
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -89,10 +92,14 @@ VERIFY_CONCURRENCY = 4
 MOST_MODELS_AT_ONCE = 8
 #: Models one save verifies side by side once the provider has rate limited ``VERIFY_CONCURRENCY``.
 _FEWEST_MODELS_AT_ONCE = 2
+#: Requests one save sends at once before a provider refuses one: more than it ever has to send.
+_MOST_REQUESTS = MOST_MODELS_AT_ONCE * len(PROTOCOLS)
+#: Requests one save sends at once after the provider refused one that was alone.
+_FEWEST_REQUESTS = _FEWEST_MODELS_AT_ONCE * len(PROTOCOLS)
 #: Rate limits this soon after the save put its extra models back answer what those had asked.
 #: Below the shortest wait before a repeat, so a repeat refused again does count.
 _PUT_BACK_SETTLES_S = 1.5
-#: Checks repeated because the save asked too much at once must end this long after it began,
+#: A rate-limited save sends nothing more and ends its repeated checks this long after it began,
 #: well inside the save's own ``SAVE_TIMEOUT_S``.
 _REPEAT_BY_S = 180.0
 #: The period over which providers most often count requests.
@@ -115,6 +122,11 @@ _SAVE_RATE_LIMIT_WAIT_S = 30.0
 #: How early the event loop may wake from a wait; a hold this close to over is over.
 _CLOCK_SLACK_S = 0.01
 _MAX_MODELS_BYTES = 1024 * 1024
+#: How much of a 429 is read to tell a quota that is used up, and for how long.
+_MAX_REFUSAL_BYTES = 8 * 1024
+_REFUSAL_TIMEOUT_S = 5.0
+#: Error codes of a 429 that no wait ends: the account behind the key has nothing left to spend.
+_QUOTA_USED_UP = (b'"insufficient_quota"', b'"exceeded_current_quota_error"')
 _TOOL_NAME = "cloud_agent_check"
 _TOOL_DESCRIPTION = "Report the check value back to the platform."
 _TOOL_PARAMETERS = {
@@ -295,11 +307,32 @@ def _rate_limit_wait(stop: CheckStop, attempt: int) -> float | None:
     return min(wait + jitter, _MAX_RATE_LIMIT_WAIT_S)
 
 
+async def _asked_wait(response: httpx.Response) -> float | None:
+    """How long a 429 asks to wait: for ever once a quota is used up, ``None`` if it names nothing."""
+    body = b""
+    with contextlib.suppress(httpx.HTTPError, TimeoutError, OSError):
+        async with asyncio.timeout(_REFUSAL_TIMEOUT_S):
+            async for chunk in iter_response_bytes(response):
+                body += chunk
+                if len(body) >= _MAX_REFUSAL_BYTES:
+                    break
+    if any(code in body for code in _QUOTA_USED_UP):
+        return math.inf
+    return _retry_after(response)
+
+
 @dataclass
 class _WaitBudget:
-    """What is left of one check's ``_RATE_LIMIT_WAIT_BUDGET_S``."""
+    """What is left of one check's ``_RATE_LIMIT_WAIT_BUDGET_S``, and its own time limit."""
 
     seconds: float = _RATE_LIMIT_WAIT_BUDGET_S
+    limit: asyncio.Timeout | None = None
+
+    def queued(self, seconds: float) -> None:
+        """Waiting for the save's other requests is no time the provider took."""
+        when = self.limit.when() if self.limit is not None else None
+        if self.limit is not None and when is not None:
+            self.limit.reschedule(when + seconds)
 
 
 async def _pause(seconds: float) -> None:
@@ -312,18 +345,36 @@ def _now() -> float:
     return asyncio.get_running_loop().time()
 
 
+#: When the model of the current task started within its save: the oldest is asked for first.
+_STARTED: ContextVar[int] = ContextVar("model_check_started", default=0)
+
+
 class _Pace:
-    """How one save asks one provider: how many models at once, and when to send.
+    """How one save asks one provider: how many models and requests at once, and when to send.
 
     It starts with a few and verifies more once the provider takes them, which it says when
     its answers begin, long before they end. The first rate limit after that puts the newest
     models back in the queue and leaves the oldest ``VERIFY_CONCURRENCY`` running, so a provider
     that serves only those costs the save next to nothing. Any other rate limit slows every check
     for the rest of the save, so the others do not each run into it.
+
+    A provider that limits requests at once goes on serving the others while it refuses one, so
+    those are as many as the save sends from then on. A request refused while no other was running
+    met another kind of limit: the save goes on with one request, and one more for each that the
+    provider takes.
     """
 
-    def __init__(self, *, careful: bool = False) -> None:
-        """``careful`` starts as a save the provider has already rate limited."""
+    def __init__(
+        self,
+        *,
+        careful: bool = False,
+        until: float = math.inf,
+        again_at: dict[tuple[str, str], float] | None = None,
+    ) -> None:
+        """``careful`` starts as a save the provider has already rate limited, with one request.
+
+        Once rate limited, the save sends nothing after ``until``, on ``_now``'s clock.
+        """
         self.models_at_once = _FEWEST_MODELS_AT_ONCE if careful else VERIFY_CONCURRENCY
         #: The models being verified, oldest first.
         self._running: list[asyncio.Task[Any]] = []
@@ -335,6 +386,17 @@ class _Pace:
         self._limited = careful
         #: Whether the save went past ``VERIFY_CONCURRENCY``.
         self.widened = False
+        #: When the provider said that a model's API may be asked again, for those it named a time.
+        self.again_at = {} if again_at is None else again_at
+        self._until = until
+        self._starts = itertools.count(1)
+        self._requests_at_once = 1 if careful else _MOST_REQUESTS
+        #: Whether each request the provider takes lets one more be sent at once.
+        self._growing = careful
+        self._asking = 0
+        #: The requests that wait to be sent, each by its model's start and its own arrival.
+        self._queue: set[tuple[int, int]] = set()
+        self._arrivals = itertools.count()
         self._turn = asyncio.Condition()
         #: When the save may send again, on ``_now``'s clock; past is now.
         self._hold_until = 0.0
@@ -352,6 +414,7 @@ class _Pace:
             async with self._turn:
                 await self._turn.wait_for(lambda: len(self._running) < self.models_at_once)
                 self._running.append(task)
+            _STARTED.set(next(self._starts))
             try:
                 return await model()
             except asyncio.CancelledError:
@@ -374,10 +437,74 @@ class _Pace:
         if delay > _CLOCK_SLACK_S:
             await _pause(delay + _RATE_LIMIT_JITTER_S * secrets.randbelow(1001) / 1000)
 
+    @contextlib.asynccontextmanager
+    async def place(self) -> AsyncIterator[None]:
+        """Send one request inside, once the save may: the oldest model's first.
+
+        Raises:
+            CheckStop: ``rate_limited``, when the save's time ran out before.
+        """
+        turn = (_STARTED.get(), next(self._arrivals))
+        self._queue.add(turn)
+        try:
+            await self._take_place(turn)
+        finally:
+            self._queue.discard(turn)
+            async with self._turn:
+                self._turn.notify_all()
+        try:
+            yield
+        finally:
+            self._asking -= 1
+            async with self._turn:
+                self._turn.notify_all()
+
+    async def _take_place(self, turn: tuple[int, int]) -> None:
+        def free() -> bool:
+            return self._asking < self._requests_at_once and min(self._queue) == turn
+
+        while True:
+            await self.ready()
+            left = self._until - _now()
+            if self._limited and left <= 0:
+                raise CheckStop("rate_limited", http_status=429)
+            limit = left if self._limited and left < math.inf else None
+            async with self._turn:
+                try:
+                    async with asyncio.timeout(limit):
+                        await self._turn.wait_for(free)
+                except TimeoutError:
+                    continue
+                # A rate limit may have come meanwhile, which holds this request too.
+                if self._hold_until - _now() <= _CLOCK_SLACK_S:
+                    self._asking += 1
+                    return
+
+    def refused(self, model: str, protocol: str, wait: float | None) -> None:
+        """Note that a check ended rate limited, and how long the provider said to wait.
+
+        More than ``_RATE_LIMIT_PERIOD_S`` is longer than a person is kept waiting for one save.
+        """
+        if wait is None:
+            self.again_at.pop((model, protocol), None)
+        else:
+            self.again_at[model, protocol] = (
+                _now() + wait if wait <= _RATE_LIMIT_PERIOD_S else math.inf
+            )
+
+    @property
+    def served(self) -> bool:
+        """Whether the provider took any request."""
+        return self._accepted > 0
+
     async def accepted(self) -> None:
-        """Note a request the provider began to answer; enough of them let more models start."""
+        """Note a request the provider began to answer; enough of them let more start."""
         self._accepted += 1
         self.accepted_at = _now()
+        if self._growing and self._requests_at_once < _FEWEST_REQUESTS:
+            async with self._turn:
+                self._requests_at_once += 1
+                self._turn.notify_all()
         if self._limited or self._accepted != VERIFY_CONCURRENCY:
             return
         async with self._turn:
@@ -398,6 +525,9 @@ class _Pace:
                 task.cancel()
         elif self._put_back_at is None or now - self._put_back_at >= _PUT_BACK_SETTLES_S:
             self.models_at_once = _FEWEST_MODELS_AT_ONCE
+            others = self._asking - 1
+            self._requests_at_once = max(1, min(self._requests_at_once, others))
+            self._growing = others < 1
         self._limited = True
         if wait is None:
             return False
@@ -561,7 +691,7 @@ async def _stream(
                 raise CheckStop(
                     category,
                     http_status=response.status_code,
-                    retry_after=_retry_after(response) if category == "rate_limited" else None,
+                    retry_after=await _asked_wait(response) if category == "rate_limited" else None,
                 )
             if accepted is not None:
                 await accepted()
@@ -607,20 +737,24 @@ async def _stream_retrying(
     """``_stream``, asked again after a rate limit the check can still wait out."""
     attempt = 0
     while True:
-        await pace.ready()
-        try:
-            return await _stream(client, url, api_key, body, dialect, accepted=pace.accepted)
-        except CheckStop as stop:
-            if stop.category != "rate_limited":
-                raise
-            wait = _rate_limit_wait(stop, attempt)
-            if wait is not None and wait > budget.seconds:
-                wait = None
-            held = pace.rate_limited(wait)
-            if wait is None or not held:
-                raise
-            budget.seconds -= wait
-            await _pause(wait)
+        began = _now()
+        async with pace.place():
+            budget.queued(_now() - began)
+            try:
+                return await _stream(client, url, api_key, body, dialect, accepted=pace.accepted)
+            except CheckStop as stop:
+                # A quota that is used up says nothing of how fast to ask.
+                if stop.category != "rate_limited" or stop.retry_after == math.inf:
+                    raise
+                wait = _rate_limit_wait(stop, attempt)
+                if wait is not None and wait > budget.seconds:
+                    wait = None
+                # Told while this request still counts as one of those sent at once.
+                held = pace.rate_limited(wait)
+                if wait is None or not held:
+                    raise
+        budget.seconds -= wait
+        await _pause(wait)
         attempt += 1
 
 
@@ -736,6 +870,7 @@ async def _run(
     protocol: str,
     model: str,
     transport: httpx.AsyncBaseTransport | None,
+    budget: _WaitBudget,
     pace: _Pace,
 ) -> None:
     """The round trip; a ``CheckStop`` says where it failed."""
@@ -743,7 +878,6 @@ async def _run(
     first, second = _requests(protocol, model, nonce)
     dialect = _DIALECTS[protocol]
     url = dialect.url(base_url)
-    budget = _WaitBudget()
     async with _client(transport) as client:
         turn = await _stream_retrying(
             client, url, api_key, first, dialect, budget=budget, pace=pace
@@ -792,8 +926,9 @@ async def check_connection(
     """Run one check and say what it found; never raises for an upstream's behaviour."""
     if protocol not in PROTOCOLS or not MODEL_ID.fullmatch(model):
         raise ValueError("unknown protocol or model id")
+    pace = pace or _Pace()
     try:
-        async with asyncio.timeout(_CHECK_TIMEOUT_S):
+        async with asyncio.timeout(_CHECK_TIMEOUT_S) as limit:
             await guard_base_url(base_url, resolve=resolve)
             await _run(
                 base_url=base_url,
@@ -801,9 +936,12 @@ async def check_connection(
                 protocol=protocol,
                 model=model,
                 transport=transport,
-                pace=pace or _Pace(),
+                budget=_WaitBudget(limit=limit),
+                pace=pace,
             )
     except CheckStop as stop:
+        if stop.category == "rate_limited":
+            pace.refused(model, protocol, stop.retry_after)
         return CheckResult(protocol, stop.category, stop.http_status)
     except TimeoutError:
         return CheckResult(protocol, "unreachable")
@@ -865,16 +1003,17 @@ async def verify_models(
 ) -> dict[str, dict[str, Any]]:
     """``verify_model`` for each of ``models``, all sharing one ``_Pace``.
 
-    A save that went faster than ``VERIFY_CONCURRENCY`` may have used up what the provider allows
-    in a minute. Its rate-limited checks are asked again, a few at a time, first at once and then
-    after that minute, while time is left.
+    A check that ends rate limited is asked again before that stands, starting with one request
+    at a time: at the time the provider named, or else at once if it took any request. A save that
+    went faster than ``VERIFY_CONCURRENCY`` may also have used up what the provider allows in a
+    minute, so it asks once more after that minute. All of it within ``_REPEAT_BY_S``.
 
     ``report`` is given every model's state at the start and at each change, never what a
     check found. A model with a check to repeat is not ``checked`` yet, so none goes back.
     ``found`` is given what a model's checks found as they end, and again after a repeat.
     """
     repeat_by = _now() + _REPEAT_BY_S
-    pace = _Pace()
+    pace = _Pace(until=repeat_by)
     states: dict[str, CheckState] = dict.fromkeys(models, "waiting")
 
     def tell() -> None:
@@ -898,7 +1037,7 @@ async def verify_models(
                 if pace.puts_back():
                     mark(model, "waiting")
                 raise
-            again = pace.widened and bool(_rate_limited_apis({model: facts}))
+            again = bool(_to_repeat({model: facts}, pace.again_at, repeat_by))
             mark(model, "waiting" if again else "checked")
             if found is not None:
                 found(model, facts)
@@ -909,44 +1048,89 @@ async def verify_models(
     tell()
 
     results = dict(zip(models, await asyncio.gather(*(one(m) for m in models)), strict=True))
-    if pace.widened:
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(max(0.0, repeat_by - _now())):
-                await _repeat_rate_limited(
-                    results, base_url=base_url, api_key=api_key, mark=mark, found=found
-                )
-                if _rate_limited_apis(results):
-                    await _pause(pace.accepted_at + _RATE_LIMIT_PERIOD_S - _now())
-                    await _repeat_rate_limited(
-                        results, base_url=base_url, api_key=api_key, mark=mark, found=found
-                    )
-        # What is still rate limited is not asked again.
-        for model in [model for model, state in states.items() if state != "checked"]:
-            mark(model, "checked")
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(max(0.0, repeat_by - _now())):
+            await _repeat_while_worthwhile(
+                results,
+                pace,
+                until=repeat_by,
+                base_url=base_url,
+                api_key=api_key,
+                mark=mark,
+                found=found,
+            )
+    # What is still rate limited is not asked again.
+    for model in [model for model, state in states.items() if state != "checked"]:
+        mark(model, "checked")
     return results
 
 
-def _rate_limited_apis(results: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
-    """The APIs of each model in ``results`` that were rate limited, where there are any."""
+def _to_repeat(
+    results: dict[str, dict[str, Any]], again_at: dict[tuple[str, str], float], until: float
+) -> dict[str, list[str]]:
+    """The rate-limited APIs of each model that may be asked again before ``until``."""
     limited = {
         model: [
-            name for name, api in facts["protocols"].items() if api["category"] == "rate_limited"
+            name
+            for name, api in facts["protocols"].items()
+            if api["category"] == "rate_limited" and again_at.get((model, name), 0.0) < until
         ]
         for model, facts in results.items()
     }
     return {model: protocols for model, protocols in limited.items() if protocols}
 
 
+async def _repeat_while_worthwhile(
+    results: dict[str, dict[str, Any]],
+    pace: _Pace,
+    *,
+    until: float,
+    base_url: str,
+    api_key: str,
+    mark: Callable[[str, CheckState], None],
+    found: FoundModel | None,
+) -> None:
+    """Ask again what the checks ``pace`` ran left rate limited, and once more after a minute."""
+    served = pace.served
+    accepted_at = pace.accepted_at
+    for last in (False, True):
+        repeats: dict[str, list[str]] = {}
+        start = 0.0
+        for model, protocols in _to_repeat(results, pace.again_at, until).items():
+            for protocol in protocols:
+                due = pace.again_at.get((model, protocol))
+                if due is None and last and pace.widened:
+                    due = accepted_at + _RATE_LIMIT_PERIOD_S
+                elif due is None and not last and served:
+                    due = 0.0
+                # Without any of these it was refused as the only request, and will be again.
+                if due is not None:
+                    repeats.setdefault(model, []).append(protocol)
+                    start = max(start, due)
+        if not repeats:
+            return
+        await _pause(start - _now())
+        again = _Pace(careful=True, until=until, again_at=pace.again_at)
+        await _repeat_rate_limited(
+            results, repeats, again, base_url=base_url, api_key=api_key, mark=mark, found=found
+        )
+        if again.served:
+            served, accepted_at = True, again.accepted_at
+        if not served:
+            return
+
+
 async def _repeat_rate_limited(
     results: dict[str, dict[str, Any]],
+    repeats: dict[str, list[str]],
+    pace: _Pace,
     *,
     base_url: str,
     api_key: str,
     mark: Callable[[str, CheckState], None],
-    found: FoundModel | None = None,
+    found: FoundModel | None,
 ) -> None:
-    """Check each rate-limited API in ``results`` again, and store what it finds there."""
-    pace = _Pace(careful=True)
+    """Check the APIs in ``repeats`` again, and store in ``results`` what it finds there."""
 
     async def again(model: str, protocols: list[str]) -> None:
         async def check() -> dict[str, Any]:
@@ -957,11 +1141,12 @@ async def _repeat_rate_limited(
 
         fresh = await pace.verify(check)
         results[model]["protocols"].update(fresh["protocols"])
-        mark(model, "waiting" if _rate_limited_apis({model: results[model]}) else "checked")
+        left = _to_repeat({model: results[model]}, pace.again_at, math.inf)
+        mark(model, "waiting" if left else "checked")
         if found is not None:
             found(model, results[model])
 
-    await asyncio.gather(*(again(m, names) for m, names in _rate_limited_apis(results).items()))
+    await asyncio.gather(*(again(m, names) for m, names in repeats.items()))
 
 
 async def bounded_get(
