@@ -238,6 +238,29 @@ def test_no_revision_number_is_used_twice_without_being_known() -> None:
     )
 
 
+#: Statements that lock a table the running control plane may be writing.
+_LOCKING_SQL = re.compile(r"\b(?:ALTER TABLE|REFERENCES|DROP TABLE)\b")
+
+
+def test_a_revision_that_locks_a_table_first_limits_its_wait() -> None:
+    """Behind one open transaction, a waiting ALTER TABLE or foreign key stops every later write.
+
+    The database is migrated while the previous control plane serves, so a revision gives up after
+    a few seconds instead. Those up to ``0183`` are older than the rule.
+    """
+    unlimited = []
+    for revision, (path, _) in _chain().items():
+        text = _upgrade_text(path)
+        locking = _LOCKING_SQL.search(text)
+        limit = text.find("SET LOCAL lock_timeout")
+        if revision[:4] > "0183" and locking and not 0 <= limit < locking.start():
+            unlimited.append(path.name)
+    assert not unlimited, (
+        "op.execute(\"SET LOCAL lock_timeout = '5s'\") has to come first in the upgrade() of: "
+        f"{unlimited}"
+    )
+
+
 # ── orphaned tables ───────────────────────────────────────────────────────
 
 

@@ -4,7 +4,9 @@ One row of ``agent_file_restores`` per request, written before the server is ask
 restore whose answer never came is known; ``asks`` counts how often it was sent without the host's word that it did nothing. ``point`` names the saved state the files went to, and
 ``before_point`` the one that reverses it.
 
-The revision only creates a table and its index. The downgrade drops them: the files stay as they
+The revision only creates a table and its index. Its foreign keys lock ``agent_sandboxes`` and
+``agent_jobs``, whose writes would queue behind it for as long as an open transaction makes it wait,
+so it waits at most five seconds and then fails without a change. The downgrade drops them: the files stay as they
 are, and nothing says that they were put back.
 
 Revision ID: 0188_file_restores
@@ -20,9 +22,12 @@ down_revision = "0187_files_point"
 branch_labels = None
 depends_on = None
 
+_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
+
 
 def upgrade() -> None:
     """Create the table and the index its reads use."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute(
         """
         CREATE TABLE IF NOT EXISTS agent_file_restores (
@@ -66,4 +71,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the table with its indexes."""
+    op.execute(_LOCK_TIMEOUT_SQL)
     op.execute("DROP TABLE IF EXISTS agent_file_restores")
