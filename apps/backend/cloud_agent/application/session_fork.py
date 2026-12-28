@@ -27,11 +27,10 @@ from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SHARED_FORK_END_TIMEOUT_S,
-    SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S,
     SHARED_SANDBOX_TIMEOUT_S,
-    SHARED_SESSION_FORK_TIMEOUT_S,
     SandboxManagerError,
     identity_from_row,
+    shared_fork_timeout_s,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 from cloud_agent_shared.environment import environment_payload
@@ -41,6 +40,8 @@ from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         HostPoolRepository,
@@ -77,10 +78,17 @@ class _ForkMaterializationStorage(Protocol):
 _UNANSWERED = "The chat's sandbox did not answer, so the Fork was ended. Try again."
 
 #: What the owner reads, also on a new Fork, until the host has confirmed that such a Fork is over
-#: or the reaper has failed it.
+#: or the reaper has failed it. The times are the reaper's: `_STALL_S` of its repository, or what
+#: is left of the lease below, which is longer for a chat with plugins.
 _GIVEN_UP = (
     "The chat's sandbox did not answer, so the Fork was given up. New messages and Forks of this "
-    "chat wait until it is over, at most about 15 minutes."
+    "chat wait until it is over, at most about 15 minutes, or 25 if the chat has plugins."
+)
+
+#: Of a Fork that a request works on, or worked on when the control plane stopped.
+_STILL_MADE = (
+    "A Fork of this chat is still being made. If it was interrupted, the chat is free again within "
+    "about 15 minutes, or 25 if it has plugins."
 )
 
 # Past the host request's deadline, so a second API worker cannot take over while the
@@ -126,7 +134,7 @@ class _HeldByAnotherRequest(Refused):
         super().__init__(
             "conflict",
             "fork_in_progress",
-            "This native Fork is already being materialized; retry shortly.",
+            _STILL_MADE,
             retry_after_seconds=2,
         )
 
@@ -450,10 +458,9 @@ async def materialize_session_fork(
         job_store,
         operation_id,
         coordinator_token,
-        host_timeout_s=(
-            SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S
-            if source_job.get("plugins")
-            else SHARED_SESSION_FORK_TIMEOUT_S
+        host_timeout_s=shared_fork_timeout_s(
+            plugins=bool(source_job.get("plugins")),
+            own_files=operation["own_sandbox_id"] is not None,
         ),
     )
     residencies = await job_store.session_fork.establish_session_fork_residencies(
@@ -577,14 +584,12 @@ _PREPARE_REFUSALS: dict[ForkRefusalCode, tuple[str, str]] = {
         "This chat's server cannot take a copy of its files now. Try again later, or start a "
         "new chat in the same workspace.",
     ),
-    "fork_in_progress": (
-        "fork_in_progress",
-        "Another native fork is already being prepared from this chat.",
-    ),
+    "fork_in_progress": ("fork_in_progress", _STILL_MADE),
     "fork_given_up": ("fork_in_progress", _GIVEN_UP),
     "resident_capacity_exhausted": (
         "resident_capacity_exhausted",
-        "This shared sandbox has no free resident Agent CLI slot.",
+        "This task's workspace already has as many chats as it can hold, side chats included. "
+        "Delete a chat that shares the workspace, or start a new task.",
     ),
     "native_context_unavailable": (
         "native_context_unavailable",
@@ -710,12 +715,15 @@ async def fork_settled_turn(
     side_chat: bool,
     rewind: bool = False,
     own_workspace: bool = False,
+    started: Callable[[], None] | None = None,
 ) -> ForkedTurn:
     """Fork the owner's settled turn ``job`` (``job_id``) into a new chat.
 
     With ``own_workspace`` the chat gets a sandbox of its own, with a copy of the files as they
     were after the turn; otherwise it shares its source's. A retry with the same idempotency key
     returns the same child. ``rewind`` titles the child as an Edit & rewind rather than a Fork.
+    ``started`` is called once the store has accepted the Fork and the host is to make it, which
+    can take minutes.
 
     Raises:
         Refused: an ineligible anchor, a store refusal, a failed operation,
@@ -738,6 +746,8 @@ async def fork_settled_turn(
     if operation["state"] == "preparing":
         # Later states need no host: a retry must finalize the same child even when the
         # retaining host has since become unreachable.
+        if started is not None:
+            started()
         operation = await _materialize_or_fail(job_store, operation, job_id=job_id)
 
     forked = await job_store.session_fork.finalize_session_fork(operation_id=operation_id)

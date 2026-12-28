@@ -21,6 +21,8 @@ import { contractErrors } from './contract';
 import { drawReconnectsAt } from '../reconnectTestSupport';
 import { FINISHED, frame, jsonResponse, sseResponse } from '../responseTestSupport';
 
+const forkKey = (init?: RequestInit) => new Headers(init?.headers).get('Idempotency-Key');
+
 describe('agents api', () => {
   let fetchWithAuth: ReturnType<typeof vi.spyOn>;
 
@@ -181,9 +183,9 @@ describe('agents api', () => {
     await expect(forkAgentJob('job/retryable')).rejects.toThrow();
     await expect(forkAgentJob('job/retryable')).resolves.toMatchObject({ id: 'ajob_recovered' });
 
-    const firstHeaders = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
-    const secondHeaders = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
-    expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
+    const firstKey = forkKey(fetchWithAuth.mock.calls[0][1]);
+    const secondKey = forkKey(fetchWithAuth.mock.calls[1][1]);
+    expect(secondKey).toBe(firstKey);
   });
 
   it('keeps side chat recovery separate from another fork of the same anchor', async () => {
@@ -197,11 +199,11 @@ describe('agents api', () => {
     await expect(forkAgentJob('shared-anchor', options)).resolves.toMatchObject({
       id: 'side-recovered',
     });
-    const headers = fetchWithAuth.mock.calls.map(
-      (call: Parameters<typeof client.fetchWithAuth>) => call[1]?.headers as Record<string, string>,
+    const keys = fetchWithAuth.mock.calls.map((call: Parameters<typeof client.fetchWithAuth>) =>
+      forkKey(call[1]),
     );
-    expect(headers[0]['Idempotency-Key']).not.toBe(headers[1]['Idempotency-Key']);
-    expect(headers[2]['Idempotency-Key']).toBe(headers[0]['Idempotency-Key']);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(keys[2]).toBe(keys[0]);
   });
 
   it('rotates the fork idempotency key after a durably failed saga', async () => {
@@ -221,9 +223,9 @@ describe('agents api', () => {
     await expect(forkAgentJob('job/failed')).rejects.toThrow();
     await expect(forkAgentJob('job/failed')).resolves.toMatchObject({ id: 'ajob_retried' });
 
-    const firstHeaders = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
-    const secondHeaders = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
-    expect(secondHeaders['Idempotency-Key']).not.toBe(firstHeaders['Idempotency-Key']);
+    const firstKey = forkKey(fetchWithAuth.mock.calls[0][1]);
+    const secondKey = forkKey(fetchWithAuth.mock.calls[1][1]);
+    expect(secondKey).not.toBe(firstKey);
   });
 
   it('leaves an explicit fork operation ID under the caller’s control after any receipt', async () => {
@@ -238,14 +240,27 @@ describe('agents api', () => {
     await expect(forkAgentJob('anchor', options)).rejects.toThrow('Failed');
     await forkAgentJob('anchor', options);
     expect(
-      fetchWithAuth.mock.calls.map(
-        (call: Parameters<typeof client.fetchWithAuth>) => call[1]?.headers,
+      fetchWithAuth.mock.calls.map((call: Parameters<typeof client.fetchWithAuth>) =>
+        forkKey(call[1]),
       ),
-    ).toEqual([
-      { 'Idempotency-Key': options.requestId },
-      { 'Idempotency-Key': options.requestId },
-      { 'Idempotency-Key': options.requestId },
-    ]);
+    ).toEqual([options.requestId, options.requestId, options.requestId]);
+  });
+
+  it('reads the answer of a fork from the stream it is sent while the files are copied', async () => {
+    const answered = (status: number, body: object) =>
+      sseResponse([
+        'event: progress\ndata: {"state":"making"}\n\n',
+        ': keepalive\n\n',
+        `event: answer\ndata: ${JSON.stringify({ status, body })}\n\n`,
+      ]);
+    const busy = { detail: { error: { type: 'sandbox_host_unavailable', message: 'Not now.' } } };
+    fetchWithAuth
+      .mockResolvedValueOnce(answered(503, busy))
+      .mockResolvedValueOnce(answered(201, { id: 'streamed-child' }));
+    // An answer of the service: it is not taken for an edge proxy's page and sent again.
+    await expect(forkAgentJob('streamed')).rejects.toThrow('Not now.');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    await expect(forkAgentJob('streamed')).resolves.toMatchObject({ id: 'streamed-child' });
   });
 
   it('marks a side chat’s fork as one, and asks nothing of an ordinary fork', async () => {
@@ -255,14 +270,17 @@ describe('agents api', () => {
     const [side, manual] = fetchWithAuth.mock.calls.map(
       (call: Parameters<typeof client.fetchWithAuth>) => call[1],
     );
-    expect(side).toMatchObject({
-      method: 'POST',
-      headers: { 'Idempotency-Key': 'side-operation', 'Content-Type': 'application/json' },
+    expect(side?.method).toBe('POST');
+    expect(Object.fromEntries(new Headers(side?.headers))).toEqual({
+      accept: 'text/event-stream',
+      'content-type': 'application/json',
+      'idempotency-key': 'side-operation',
     });
     expect(JSON.parse(side?.body as string)).toEqual({ side_chat: true });
-    expect(manual).toEqual({
-      method: 'POST',
-      headers: { 'Idempotency-Key': 'manual-operation' },
+    expect([manual?.method, manual?.body]).toEqual(['POST', undefined]);
+    expect(Object.fromEntries(new Headers(manual?.headers))).toEqual({
+      accept: 'text/event-stream',
+      'idempotency-key': 'manual-operation',
     });
   });
 
@@ -276,10 +294,8 @@ describe('agents api', () => {
       (call: Parameters<typeof client.fetchWithAuth>) => call[1],
     );
     expect(JSON.parse(rewind?.body as string)).toEqual({ rewind: true });
-    expect(rewind?.headers).toMatchObject({ 'Content-Type': 'application/json' });
-    const keys = [fork, rewind].map(
-      (init) => (init?.headers as Record<string, string>)['Idempotency-Key'],
-    );
+    expect(new Headers(rewind?.headers).get('Content-Type')).toBe('application/json');
+    const keys = [fork, rewind].map(forkKey);
     expect(keys[1]).not.toBe(keys[0]);
   });
 
@@ -293,9 +309,7 @@ describe('agents api', () => {
       (call: Parameters<typeof client.fetchWithAuth>) => call[1],
     );
     expect(JSON.parse(own?.body as string)).toEqual({ workspace: 'own' });
-    const keys = [shared, own].map(
-      (init) => (init?.headers as Record<string, string>)['Idempotency-Key'],
-    );
+    const keys = [shared, own].map(forkKey);
     expect(keys[1]).not.toBe(keys[0]);
   });
 

@@ -141,7 +141,7 @@ def _install_api_docs(app: FastAPI) -> None:
         return get_redoc_html(openapi_url="/openapi.json", title=f"{app.title} - ReDoc")
 
 
-def _install_environment_errors(app: FastAPI) -> None:
+def install_environment_errors(app: FastAPI) -> None:
     """Answer every environment failure with its status code and no-store."""
     from fastapi.responses import JSONResponse
 
@@ -315,7 +315,7 @@ def create_app() -> FastAPI:
         readiness,
     ):
         app.include_router(module.router)
-    _install_environment_errors(app)
+    install_environment_errors(app)
     install_admin_no_store(app)
     install_repository_access_errors(app)
     install_domain_errors(app)

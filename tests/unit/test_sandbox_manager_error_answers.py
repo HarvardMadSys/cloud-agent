@@ -51,6 +51,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared.kept_logins import encode_login, login_digest
 from cloud_agent_shared.subscriptions import subscription_vendor
 
@@ -536,6 +537,7 @@ def test_a_session_its_agent_no_longer_has_is_answered_as_a_lost_chat():
     [
         (ForkPointTooFar, "This chat is too long to fork at this message."),
         (ForkPointUnknown, "This chat cannot be forked at this message, because"),
+        (lambda: FilesNotCopied("The disk is too full."), "The disk is too full."),
     ],
 )
 async def test_a_fork_tells_the_owner_why_its_message_is_not_found(monkeypatch, failure, said):

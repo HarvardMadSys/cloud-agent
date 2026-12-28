@@ -23,7 +23,11 @@ from cloud_agent_shared.operation_profiling import (
 )
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
-from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
+from cloud_agent_shared.shared_protocol import (
+    FORK_FILES_MARGIN_S,
+    FORK_FILES_S,
+    SANDBOX_MANAGER_REFUSAL,
+)
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
@@ -55,6 +59,12 @@ COMPARE_FILES_TIMEOUT_S = 110.0
 RESTORE_FILES_TIMEOUT_S = 1200.0
 #: The route suffixes whose replies are workspace content.
 _CONTENT_ROUTES = frozenset({"files", "files/image", "files/bytes", "git", "git/file"})
+
+
+def shared_fork_timeout_s(*, plugins: bool, own_files: bool) -> float:
+    """How long a request to fork a session waits: longer than its host may work on it."""
+    session = SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S if plugins else SHARED_SESSION_FORK_TIMEOUT_S
+    return session + (FORK_FILES_S + FORK_FILES_MARGIN_S if own_files else 0.0)
 
 
 class _Words(NamedTuple):
@@ -1139,10 +1149,9 @@ class SandboxManagerClient:
                 "target_launch": target_launch,
                 **({} if copy_to is None else {"copy_to": copy_to}),
             },
-            timeout=(
-                SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S
-                if source_launch.get("plugins") or target_launch.get("plugins")
-                else SHARED_SESSION_FORK_TIMEOUT_S
+            timeout=shared_fork_timeout_s(
+                plugins=bool(source_launch.get("plugins") or target_launch.get("plugins")),
+                own_files=copy_to is not None,
             ),
         )
 
