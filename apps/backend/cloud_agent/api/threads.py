@@ -45,7 +45,7 @@ from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
     from cloud_agent.domain.execution import JobStreamState
     from cloud_agent.ports import ConversationQueries, ExecutionQueries
@@ -70,9 +70,11 @@ _SSE_HEADERS = {
     "X-Accel-Buffering": "no",
 }
 
-#: How many events a stream reads at a time, and holds until its client has taken them. One upload
-#: brings no more, so a stream that keeps up needs one read.
+#: How many events a stream reads at a time. One upload brings no more, so a stream that keeps up
+#: needs one read.
 _STREAM_PAGE_SIZE = MAX_EVENT_BATCH_EVENTS
+#: How long a stream holds the rest of a page for a client that takes nothing.
+_PAGE_HELD_S = 5.0
 #: How long a stream waits for its job's notification before it reads anyway.
 _IDLE_READ_S = 15.0
 #: The clock a stream reads on while nothing listens for job events.
@@ -267,6 +269,21 @@ def _events_page(request: Request, page: tuple[list[dict[str, Any]], bool], afte
     return revalidated_json(request, content.encode())
 
 
+def _taken(events: list[Any]) -> Iterator[Any]:
+    """The events of a page, each let go as it is taken.
+
+    Once ``_PAGE_HELD_S`` pass without one, the rest is dropped and the iteration ends early: a
+    client that stopped reading costs one frame, and the stream reads on from its cursor.
+    """
+    loop = asyncio.get_running_loop()
+    while events:
+        drop = loop.call_later(_PAGE_HELD_S, events.clear)
+        try:
+            yield events.pop(0)
+        finally:
+            drop.cancel()
+
+
 async def _finished_job_frames(
     job_store: _ThreadsStorage,
     job_id: str,
@@ -283,9 +300,9 @@ async def _finished_job_frames(
         if not tail:
             break
         pace = _Pace()
-        for event in tail:
-            cursor = event["id"]
-            frame = _sse_frame(event)
+        for event in _taken(tail):
+            cursor, frame = event["id"], _sse_frame(event)
+            del event  # not held while the client takes its frame
             yield frame
             await pace.sent(frame)
     final = json.dumps(
@@ -365,14 +382,14 @@ async def stream_agent_job_events(
                     return
                 events, stream_state, more = page
                 if events:
-                    pace = _Pace()
-                    for event in events:
-                        cursor = event["id"]
-                        frame = _sse_frame(event)
+                    pace, last = _Pace(), events[-1]["id"]
+                    for event in _taken(events):
+                        cursor, frame = event["id"], _sse_frame(event)
+                        del event  # not held while the client takes its frame
                         yield frame
                         await pace.sent(frame)
                     last_frame = clock()
-                    if more:
+                    if more or cursor < last:
                         continue
                 elif clock() - last_frame >= _KEEPALIVE_S:
                     yield ": keepalive\n\n"
