@@ -128,6 +128,20 @@ def test_the_keys_service_is_isolated_and_the_postgres_password_is_its_file(
     assert _waits_for_keys(compose, "postgres")
 
 
+def test_the_web_app_keeps_the_files_of_earlier_releases(compose: dict) -> None:
+    """A page opened before an update asks the new container for the old
+    release's scripts. They outlive the container in a volume, which has to be
+    the folder the script beside the server uses, and be writable to its user."""
+    dockerfile = (COMPOSE_PATH.parent / "Dockerfile.web").read_text()
+    script = (REPO_ROOT / "apps/frontend/scripts/keep-release-files.mjs").read_text()
+    assert "agent-web-releases:/app/kept-releases" in compose["services"]["web"]["volumes"]
+    assert "agent-web-releases" in compose["volumes"]
+    assert "join(APP, 'kept-releases')" in script
+    assert "RUN install -d -o nextjs -g nodejs ./kept-releases" in dockerfile
+    assert "/app/scripts/keep-release-files.mjs ./" in dockerfile
+    assert 'CMD ["node", "--import", "./keep-release-files.mjs", "server.js"]' in dockerfile
+
+
 def test_postgres_publishes_no_port(compose: dict) -> None:
     """The API reaches it over the compose network. A published port is a
     database on the internet one firewall rule later."""

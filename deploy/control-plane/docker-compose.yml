@@ -492,6 +492,10 @@ services:
     ports:
       # Loopback, like the API: the reverse proxy terminates TLS.
       - "${AGENT_WEB_BIND:-127.0.0.1}:${AGENT_WEB_PORT:-3002}:3000"
+    volumes:
+      # The script files of the last releases, which pages opened before an
+      # update still ask for (apps/frontend/scripts/keep-release-files.mjs).
+      - agent-web-releases:/app/kept-releases
     depends_on:
       control-plane:
         condition: service_started
@@ -652,3 +656,4 @@ volumes:
   agent-postgres:
   agent-pgadmin:
   agent-pgadmin-bootstrap:
+  agent-web-releases:

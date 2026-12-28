@@ -1584,6 +1584,17 @@ flag only a newer CLI knows goes by the version the turn is stamped with
 (`LaunchContext.runtime_version`): Claude Code is given `--system-prompt-snapshot`
 from 2.1.267, and 2.1.220, which exits on it as an unknown option, is not.
 
+A page that is open during an update still asks for the scripts and styles of
+the release it came from. The web container copies its own to the volume
+`agent-web-releases` when it starts, and serves those of earlier releases from
+there. A release's files are deleted at the first start 7 days or more after it was
+replaced, or when 30 later ones have replaced it. A release has about 36 MB of
+them, of which the next one adds only those that changed, so the volume stays
+under about 1 GB. The log says how many earlier releases are kept. When the
+volume cannot be written, the log says so and the web app starts without the
+missing files. Deleting the volume while the web container is stopped costs only
+these files.
+
 ### Runtime boundaries
 
 Claude Code retries transient inference failures (HTTP 429 and 5xx) within the

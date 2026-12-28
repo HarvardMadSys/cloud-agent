@@ -15,7 +15,7 @@ import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sideba
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
-import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
+import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
@@ -467,7 +467,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               </a>
               {mobile ? header : null}
               <ReconnectingNotice />
-              <NewVersionNotice />
+              <DeferredNewVersionNotice />
               <AgentsShell
                 {...sidebarNavigation(
                   { settings: onSettings, admin: onAdmin },

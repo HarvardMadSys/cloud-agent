@@ -20,6 +20,8 @@ const env = {
   NEXT_PUBLIC_AGENT_API_URL: '/api',
   AGENT_WEB_APP_NAME: 'Browser Regression Fixture',
   AGENT_CONTROL_PLANE_URL: '',
+  // A deployment names its release; a page without one never asks for a newer one.
+  AGENT_DEPLOYMENT_SHA: 'a'.repeat(40),
 };
 const variant = { name: 'web-root', apiUrl: '/api' };
 // Built as the runtime site config check builds it, so the suite can test either's artifact. The

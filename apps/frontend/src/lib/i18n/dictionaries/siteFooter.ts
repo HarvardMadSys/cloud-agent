@@ -18,6 +18,7 @@ export const siteFooterEn = {
   'deployment.date': 'Deployed',
   'deployment.unavailable': 'Not available',
   'deployment.newVersion': 'A new version is available.',
+  'deployment.earlier': 'This page is from an earlier version. Reload it to go on.',
   'deployment.reload': 'Reload',
   'deployment.notNow': 'Not now',
 };
