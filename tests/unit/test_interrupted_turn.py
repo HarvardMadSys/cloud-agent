@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 from tests.unit.test_agent_runner import _run_shared_boundary_case
@@ -86,19 +85,78 @@ def test_nothing_says_the_chat_goes_on_if_the_control_plane_gave_it_up(monkeypat
     assert finish.call_args.args[:2] == ("failed", "agent exited 1: API error")
 
 
-def test_a_first_turn_that_was_cut_short_is_lost(monkeypatch):
-    def configure(control, _supervisor, _finish):
+def _first_turn(monkeypatch, *, saved, ends, code=1, found="same-container"):
+    """Run a chat's first turn, which ends as ``ends`` says once its agent saved the prompt."""
+
+    def configure(control, supervisor, _finish):
         reserve = control.reserve_chat_sandbox.side_effect
         control.reserve_chat_sandbox.side_effect = lambda seed: {
             **reserve(seed),
             "last_settled_job_id": None,
             "native_session_id": None,
         }
-        monkeypatch.setattr(shared_live_attempt._SharedLiveAttempt, "_prepare_workspace", Mock())
 
-    _result, control, _supervisor, _finish = _cut_short(monkeypatch, configure=configure)
+        def prepared(attempt):
+            attempt.base_sha, attempt.reused_workspace = "b" * 40, False
 
-    assert "interrupted" not in control.abandon_chat_sandbox.call_args.kwargs
+        def stream(*, on_saved_session, **_kwargs):
+            if saved is not None:
+                on_saved_session(saved)
+            if ends == "manager gone":
+                raise shared_live_attempt.SandboxManagerError(502, "connection refused")
+            return turn_stream._TurnOutcome(code, "API error", [], None, None)
+
+        monkeypatch.setattr(shared_live_attempt._SharedLiveAttempt, "_prepare_workspace", prepared)
+        monkeypatch.setattr(
+            shared_live_attempt._SharedLiveAttempt, "_record_initial_archive", lambda _attempt: None
+        )
+        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
+        if ends == "not settled":
+            supervisor.settle_shared.side_effect = shared_live_attempt.SandboxManagerError(
+                409, "activation lease is stale"
+            )
+
+    return _cut_short(monkeypatch, configure=configure, code=code, found=found)
+
+
+@pytest.mark.parametrize(
+    ("ends", "code"), [("agent gone", 1), ("manager gone", 1), ("not settled", 0), ("stopped", 130)]
+)
+def test_a_first_turn_goes_on_from_the_session_its_agent_had_saved(monkeypatch, ends, code):
+    _result, control, supervisor, finish = _first_turn(
+        monkeypatch, saved="native-new", ends=ends, code=code
+    )
+
+    assert supervisor.abandon_shared.call_args.kwargs["interrupted_job_id"] == "ajob_1"
+    sent = control.abandon_chat_sandbox.call_args.kwargs
+    assert (sent["interrupted"], sent["native_session_id"]) == (True, "native-new")
+    # The next message measures its changes from the commit this turn was given.
+    assert finish.call_args.kwargs["base_sha"] == "b" * 40
+    if code != 130:
+        assert finish.call_args.args[1].startswith(RUN_INTERRUPTED_GUIDANCE)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [{"saved": None}, {"found": "another-container"}, {"found": None}],
+    ids=["nothing saved", "another container", "no container"],
+)
+def test_a_first_turn_that_was_cut_short_is_lost(monkeypatch, case):
+    _result, control, supervisor, finish = _first_turn(
+        monkeypatch, **{"saved": "native-new", "ends": "agent gone", **case}
+    )
+
+    assert supervisor.abandon_shared.call_args.kwargs["lost"] is True
+    sent = control.abandon_chat_sandbox.call_args.kwargs
+    assert not {"interrupted", "native_session_id"} & set(sent)
+    assert RUN_INTERRUPTED_GUIDANCE not in finish.call_args.args[1]
+
+
+def test_a_later_turn_names_no_session_of_its_own(monkeypatch):
+    """The control plane has the chat's, and keeps it."""
+    _result, control, _supervisor, _finish = _cut_short(monkeypatch)
+
+    assert "native_session_id" not in control.abandon_chat_sandbox.call_args.kwargs
 
 
 def test_a_sandbox_manager_that_restarted_before_the_settlement(monkeypatch):

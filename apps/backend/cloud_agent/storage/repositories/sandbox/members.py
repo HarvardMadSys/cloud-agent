@@ -121,6 +121,7 @@ async def _interrupt_turn(
     activation_generation: int,
     detail: str | None,
     idle_timeout_seconds: float,
+    native_session_id: str | None,
 ) -> ThreadSandboxRow | None:
     """End an admitted turn whose agent was cut short, keeping its chat; ``None`` if it cannot.
 
@@ -138,7 +139,9 @@ async def _interrupt_turn(
         thread_id,
     )
     if not await conn.fetchval(_INTERRUPTED_ALREADY_SQL, *fence):
-        ended = await conn.fetchrow(INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL, *fence, detail)
+        ended = await conn.fetchrow(
+            INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL, *fence, detail, native_session_id
+        )
         if ended is None:
             return None
         # The history may lack this prompt, or hold it: a Fork of the chat has it counted.
@@ -655,6 +658,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         idle_timeout_seconds: float,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
+        native_session_id: str | None = None,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if lost and interrupted:
@@ -667,6 +671,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                     activation_generation=activation_generation,
                     detail=detail,
                     idle_timeout_seconds=idle_timeout_seconds,
+                    native_session_id=native_session_id,
                 )
                 if kept is not None:
                     return kept

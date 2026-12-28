@@ -1078,6 +1078,38 @@ def test_a_sandbox_records_an_interrupted_run_in_its_next_checkpoint():
     assert "ajob_cut" not in {named[chat] for chat in named if chat != "athr_source"}
 
 
+def test_a_sandbox_keeps_the_session_an_agent_named_only_during_its_first_turn():
+    """As Claude Code does. No settlement has recorded it."""
+
+    class LateNamingFactory(_TransportFactory):
+        def open(self, spec, launch, *, deadline=None, **options):
+            transport = super().open(spec, launch, deadline=deadline, **options)
+            transport.native_session_id = None
+            return transport
+
+    factory = LateNamingFactory()
+    supervisor = hooked_supervisor(_Manager(), transport_factory=factory)
+    new_chat = [
+        replace(member, native_session_id=None, last_settled_job_id=None) for member in _members()
+    ][:1]
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=False,
+        manifest=new_chat,
+    )
+    launch = _launch("athr_source", native_session_id=None, slot=0)
+    supervisor.ensure_resident("athr_source", lease.token, launch)
+    factory.transports[-1].native_session_id = "native-new"
+
+    left = supervisor.abandon("athr_source", lease.token, lost=False, interrupted_job_id="ajob_cut")
+
+    assert (left.native_session_id, left.last_settled_job_id) == ("native-new", "ajob_cut")
+    assert left.resident_state == "restarting"
+
+
 @pytest.mark.parametrize("runtime", ["claude-code"])
 def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(runtime):
     class WrongResumeFactory(_TransportFactory):

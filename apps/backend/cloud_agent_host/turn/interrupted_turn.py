@@ -14,7 +14,9 @@ if TYPE_CHECKING:
 
 
 def can_go_on(attempt: _SharedLiveAttempt) -> bool:
-    """Whether the agent can go on from the session an earlier turn left in this container.
+    """Whether the agent can go on from the session it saved in this container.
+
+    An earlier turn left it, or this first one had saved it when it was cut short.
 
     The control plane has the last word: it knows if the lease still holds.
     """
@@ -22,7 +24,7 @@ def can_go_on(attempt: _SharedLiveAttempt) -> bool:
         not attempt.turn_admitted
         or attempt.context_invalid
         or attempt.heart.lease_lost
-        or not (attempt.has_context and attempt.native_session_id)
+        or not (attempt.native_session_id if attempt.has_context else attempt.saved_session_id)
         or not runtime_resumes_interrupted(attempt.runtime.name)
     ):
         return False
@@ -46,13 +48,18 @@ def tell_control_plane(
     stopped = str(detail).startswith("cancelled by owner")
     said = interrupted_detail(None if stopped else detail) if goes_on else detail
 
+    going_on: dict[str, Any] = {"interrupted": True} if goes_on else {}
+    if goes_on and not attempt.has_context:
+        # The control plane has no session of a chat whose first turn never settled.
+        going_on["native_session_id"] = attempt.saved_session_id
+
     def abandon() -> dict[str, Any]:
         return attempt.control.abandon_chat_sandbox(
             sandbox_generation=attempt.spec.generation,
             activation_generation=attempt.activation_generation,
             lost=lost,
             detail=said,
-            **({"interrupted": True} if goes_on else {}),
+            **going_on,
             idle_timeout_seconds=attempt.idle_timeout_s,
             checkpoint_valid=attempt.checkpoint_valid,
         )

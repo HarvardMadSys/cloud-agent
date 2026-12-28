@@ -365,12 +365,14 @@ SETTLE_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 RETURNING m.sandbox_id
                 """
 
-#: Ends an admitted turn whose agent was cut short, in a chat that an earlier turn left with a
-#: session. The turn is recorded as settled: the reaper then never queues it again.
+#: Ends an admitted turn whose agent was cut short, in a chat that has a saved session: the one
+#: an earlier turn left, or for the first turn ``$7``. The turn is recorded as settled: the
+#: reaper then never queues it again.
 INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships m
                 SET active_attempt_id = NULL, last_settled_job_id = a.job_id,
                     context_status = 'restored', resident_state = 'restarting',
+                    native_session_id = COALESCE(m.native_session_id, $7), native_state = 'ready',
                     last_error = $6, updated_at = NOW()
                 FROM agent_sandboxes g, agent_attempts a
                 WHERE m.thread_id = $1 AND g.id = m.sandbox_id
@@ -380,9 +382,13 @@ INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL = f"""
                   AND m.activation_generation = $5
                   AND m.active_attempt_id = $2
                   AND m.admitted_job_id = a.job_id
-                  AND m.last_settled_job_id IS NOT NULL
-                  AND m.native_session_id ~ '[^[:space:]]'
-                  AND m.native_state = 'ready' AND m.context_status <> 'lost'
+                  AND (
+                        (m.last_settled_job_id IS NOT NULL AND m.native_state = 'ready'
+                         AND m.native_session_id ~ '[^[:space:]]')
+                        OR (m.last_settled_job_id IS NULL AND m.native_state = 'new'
+                            AND m.native_session_id IS NULL AND $7::text ~ '[^[:space:]]')
+                  )
+                  AND m.context_status <> 'lost'
                   AND {leased_attempt_sql("$2", "$3")}
                   AND (
                       SELECT COUNT(*) FILTER (

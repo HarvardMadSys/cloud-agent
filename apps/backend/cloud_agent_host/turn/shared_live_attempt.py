@@ -11,6 +11,7 @@ import contextlib
 import re
 import time
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -304,6 +305,8 @@ class _SharedLiveAttempt:
         self.restore = restore
         self.has_context = bool(reservation.get("last_settled_job_id"))
         self.native_session_id = str(reservation.get("native_session_id") or "").strip() or None
+        #: The session this turn's agent has saved its prompt in; only a first turn asks for it.
+        self.saved_session_id: str | None = None
         self.manifest = shared_group_manifest(reservation, thread_id=job.thread_id)
         self.supervisor: SandboxManagerClient | None = None
         self.source: GitSourcePrefetch | None = None
@@ -1110,11 +1113,15 @@ class _SharedLiveAttempt:
                 timeout_s=host_setting("agent_timeout_s", self.settings),
                 measurement=self.measurement,
                 on_frozen=frozen,
+                on_saved_session=self._keep_saved_session,
             )
             result_frame = outcome.result_frame
         finally:
             self._report_turn_resources(result_frame)
         return outcome
+
+    def _keep_saved_session(self, session_id: str) -> None:
+        self.saved_session_id = session_id.strip() or None
 
     def _report_turn_resources(self, result_frame: dict[str, Any] | None) -> None:
         # Posted before the terminal transition: both reports are fenced on this
@@ -1414,7 +1421,10 @@ class _SharedLiveAttempt:
                 self.control.flush()  # the answer says whether a Stop was asked for
             except Exception as exc:
                 _log_control_failure("error_event", self.job.job_id, exc)
-        send_failure(self.job.job_id, self.finish_attempt, detail, heart=self.heart)
+        # A prompt that was sent had a workspace, whose base the chat's next message needs.
+        base = {"base_sha": self.base_sha} if self.turn_admitted else {}
+        finish = partial(self.finish_attempt, **base)
+        send_failure(self.job.job_id, finish, detail, heart=self.heart)
 
     def _finish_decided(self, state: str, detail: str, base_sha: str | None) -> None:
         bases = {"repository_bases": self.repository_bases} if self.repository_bases else {}

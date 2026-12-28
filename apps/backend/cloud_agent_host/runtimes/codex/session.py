@@ -413,6 +413,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         #: Whether this process only made a fork, on another connection than the thread's history.
         self._foreign_history = False
 
+    @property
+    def saved_session_id(self) -> str | None:
+        """Named before the first prompt; a resume of one with no rollout is refused."""
+        return self.runtime.session_id
+
     def reserve(self) -> bool:
         """Not for a turn on another connection's history: a new process cleans it first.
 

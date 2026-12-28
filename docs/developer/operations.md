@@ -3407,10 +3407,16 @@ A run can break off while its runner still holds the lease: the CLI or the
 container was killed, the sandbox manager restarted, or a Stop or the time limit
 found a CLI that no longer answered. The turn then fails, or ends as stopped, and
 its prompt is never sent again. The chat keeps its session, and its next message
-starts a new CLI on it, if an earlier turn has settled, the container is the same
-and the agent is Claude Code, Codex, OpenCode, Kilo or Pi. Otherwise the context
-is LOST, and so it is when the three runs before were interrupted too, or when
-the agent answers that it no longer has the session.
+starts a new CLI on it, if the agent has saved a session, the container is the
+same and the agent is Claude Code, Codex, OpenCode, Kilo or Pi. Otherwise the
+context is LOST, and so it is when the three runs before were interrupted too, or
+when the agent answers that it no longer has the session.
+
+A chat's first run counts too, once the agent has saved its prompt. The workspace
+and the setup script are ready by then. Claude Code, Codex, OpenCode and Kilo save
+it before they call the model. Pi saves nothing until the model's first answer or
+tool call is complete, so a first run that breaks off before then still ends the
+chat.
 
 The turn's detail contains `This run was interrupted.`, whatever ends the turn
 after the report. An agent can go on in the sandbox when its sandbox manager

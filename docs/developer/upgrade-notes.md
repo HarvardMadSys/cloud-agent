@@ -64,6 +64,10 @@ has it compare prompts at every Fork, and it refuses Forks of ordinary chats
 whose history it cannot tell apart. An older host under the updated control
 plane goes on as before.
 
+This includes a chat whose very first run was interrupted, if its agent had saved
+the prompt. Such a chat still ends as LOST while the host or the control plane is
+from a release without this.
+
 ### Hosts no longer hold an S3 credential
 
 The control plane now signs each archive request a host makes

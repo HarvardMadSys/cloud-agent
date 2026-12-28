@@ -36085,13 +36085,27 @@
           },
           "interrupted": {
             "default": false,
-            "description": "With lost: the agent can go on from its saved session, so the chat is lost only if no earlier turn settled.",
+            "description": "With lost: the agent can go on from its saved session, so the chat is kept if that session is known.",
             "title": "Interrupted",
             "type": "boolean"
           },
           "lost": {
             "title": "Lost",
             "type": "boolean"
+          },
+          "native_session_id": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in.",
+            "title": "Native Session Id"
           },
           "sandbox_generation": {
             "maximum": 9.223372036854776e+18,

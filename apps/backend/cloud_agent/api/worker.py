@@ -987,6 +987,7 @@ async def worker_abandon_thread_sandbox(
         activation_generation=body.activation_generation,
         lost=body.lost,
         interrupted=body.interrupted,
+        native_session_id=body.native_session_id,
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
         checkpoint_valid=body.checkpoint_valid,

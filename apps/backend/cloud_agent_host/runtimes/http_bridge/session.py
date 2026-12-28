@@ -276,6 +276,14 @@ def _reasoning_part(part: dict[str, Any], line: str) -> HarnessEvent:
 class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     """OpenCode/Kilo serve hidden behind the private loopback bridge."""
 
+    #: Whether the server has reported a message of the session, which it does once it is stored.
+    _holds_a_message = False
+
+    @property
+    def saved_session_id(self) -> str | None:
+        """Named once the prompt is stored: the server creates the session before it."""
+        return self.runtime.session_id if self._holds_a_message else None
+
     def _initialize_protocol(self) -> None:
         ready = self._read_until(lambda value: one_of(value.get("bridge"), {"ready", "fatal"}))
         if self._resume_session_id and ready.get("bridge") != "ready":
@@ -489,6 +497,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         elif event_type == "message.updated":
             info = properties.get("info")
             if isinstance(info, dict) and info.get("id"):
+                self._holds_a_message = True
                 turn.note(turn.message_roles, str(info["id"]), _message_role(info))
         elif event_type == "message.removed":
             # Kilo summarizes a long chat in pieces, each in a message it then removes.

@@ -99,6 +99,11 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         self.runtime.session_id = str(session_id)
         self.saved = self._resume_session_id is not None and state.get("messageCount") != 0
 
+    @property
+    def saved_session_id(self) -> str | None:
+        """Named once an answer is saved: pi opens a session without one as a new, empty one."""
+        return self.runtime.session_id if self.saved else None
+
     def _look_for_numbers(self) -> None:
         """Note that plugins are loaded, and whether the bridge can number the turns."""
         self._plugins = True
