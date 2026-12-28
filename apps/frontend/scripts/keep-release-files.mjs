@@ -45,9 +45,14 @@ function writeWhole(path, write) {
 function readReleases(list) {
   try {
     const releases = JSON.parse(readFileSync(list, 'utf8'));
-    return Array.isArray(releases) ? releases : [];
+    return releases.filter(
+      (past) =>
+        typeof past?.id === 'string' &&
+        Array.isArray(past.files) &&
+        past.files.every((path) => typeof path === 'string'),
+    );
   } catch {
-    // The first start, or a list that cannot be read: the files are then collected anew.
+    // The first start, or a list that is none: the files are then collected anew.
     return [];
   }
 }

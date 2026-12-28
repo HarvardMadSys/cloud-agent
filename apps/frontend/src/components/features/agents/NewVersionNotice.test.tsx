@@ -229,6 +229,23 @@ describe('NewVersionNotice', () => {
     expect(screen.getByRole('status')).toHaveTextContent('This page is from an earlier version.');
   });
 
+  it('keeps Retry while the connection is lost, also when a newer release is known', async () => {
+    mount();
+    render(<PartWaiting failed retry={vi.fn()} />);
+    served.mockReturnValue(NEWER);
+    await focusAfter(DEPLOYMENT_CHECK_GAP_MS);
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    await scriptFails();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('A new version is available.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText(/earlier version/)).not.toBeInTheDocument();
+
+    await scriptFails();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('leaves a part that failed on the current release to its own Retry', async () => {
     mount();
     render(<PartWaiting failed retry={vi.fn()} />);

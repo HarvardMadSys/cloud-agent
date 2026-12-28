@@ -2778,7 +2778,9 @@ Add to such a list only for a control that is something else.
   reloads by itself. If the server runs the same release or does not answer,
   the part keeps its **Retry**. The web server keeps the files of earlier
   releases ([Deployment and rollback](operations.md#deployment-and-rollback)),
-  so an open page needs this only when they are gone. The editor in its own tab
+  so a part rarely fails after an update. One that fails because the connection
+  was lost for a moment also offers **Reload** once the server answers with
+  another release. The editor in its own tab
   and the pages without the task list do not show it.
 - **Reconnecting**: a deploy or a restart can leave the API unanswered for a
   while: the browser gets no response, or the edge answers 502, 503 or 504

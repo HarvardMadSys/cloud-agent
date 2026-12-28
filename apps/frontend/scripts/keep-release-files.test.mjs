@@ -85,6 +85,23 @@ it('starts again in the same container, and goes back to an earlier release', ()
   expect(text(again, '2.js')).toBe('2.js of two');
 });
 
+it('leaves out entries of the list that are no releases', () => {
+  start(container('one', ['1.js']));
+  const list = join(kept, 'releases.json');
+  const good = JSON.parse(readFileSync(list, 'utf8'));
+  const bad = [null, {}, 7, { id: 'x' }, { id: 'x', files: [null] }, { files: ['1.js'] }];
+  writeFileSync(list, JSON.stringify([...bad, ...good]));
+  const two = container('two', ['2.js']);
+  expect(start(two)).toBe(1);
+  expect(text(two, '1.js')).toBe('1.js of one');
+  expect(JSON.parse(readFileSync(list, 'utf8')).map(({ id }) => id)).toEqual(['one', 'two']);
+
+  for (const none of ['{}', 'null', '[null]', '[{}]']) {
+    writeFileSync(list, none);
+    expect(start(container('three', ['3.js']))).toBe(0);
+  }
+});
+
 it('goes on from a list it cannot read, and past a file that is gone', () => {
   start(container('one', ['1.js', 'lost.js']));
   rmSync(join(kept, 'files/lost.js'));

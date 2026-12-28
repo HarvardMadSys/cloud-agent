@@ -77,8 +77,8 @@ function useNewerDeployment(): 'newer' | 'needed' | null {
     const onError = (event: Event) => {
       if (!partFailed(event)) return;
       failed.current = true;
-      if (found) tell();
-      else void ask();
+      // Also when a newer release is known: without an answer it is the connection that failed.
+      void ask();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') check();
