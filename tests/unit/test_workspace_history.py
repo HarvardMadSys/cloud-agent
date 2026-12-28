@@ -267,7 +267,10 @@ def _copied(sandbox: Sandbox, base: Path) -> tuple[Sandbox, int]:
     copy = Sandbox.__new__(Sandbox)
     copy.workspace, copy.store = base / "workspace", base / "store"
     copy.store.chmod(0o700)
-    return copy, time.time_ns()
+    copied_at = time.time_ns()
+    # A capture right after the copy would have the next one read its files again.
+    time.sleep(0.05)
+    return copy, copied_at
 
 
 def _settled_capture(sandbox: Sandbox) -> str:
@@ -316,7 +319,6 @@ def test_what_changed_after_the_copy_is_read(sandbox: Sandbox, tmp_path: Path) -
         sandbox.write(name, "one")
     _settled_capture(sandbox)
     copy, copied_at = _copied(sandbox, tmp_path / "copy")
-    time.sleep(0.05)
     copy.write("same size", "two")
     path = copy.workspace / "same time"
     seen = path.stat()
