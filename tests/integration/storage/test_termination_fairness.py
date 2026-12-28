@@ -69,14 +69,14 @@ def hosts(storage, monkeypatch) -> _Hosts:
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     fake = _Hosts()
 
-    async def get_host(*, host: str) -> str:
-        return host
+    async def get_host(*, host: str) -> dict[str, str]:
+        return {"host": host, "status": "online"}
 
     monkeypatch.setattr(storage.owner_work, "end_owner_work", fake.end_owner_work)
     monkeypatch.setattr(storage.host_pool, "get_host", get_host)
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
-        lambda host: _Manager(host, fake.cleaned),
+        lambda row: _Manager(row["host"], fake.cleaned),
     )
     return fake
 
@@ -158,28 +158,87 @@ async def test_hosts_that_stay_away_use_up_no_pass(storage, hosts, monkeypatch):
     assert sorted(await storage.local_accounts.open_terminations(limit=10)) == sorted(hung)
 
 
-async def test_a_cleanup_that_stays_open_is_reported_and_then_reminded_of(
-    storage, hosts, monkeypatch
+async def _age(pool, account_id: str, *, opened: str, tried: str | None = None) -> None:
+    """Let the record have been opened, and last tried, this long ago."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_local_access_terminations SET created_at = NOW() - $2::text::interval, "
+            "last_attempt_at = NOW() - $3::text::interval WHERE account_id = $1",
+            account_id,
+            opened,
+            tried,
+        )
+
+
+async def test_a_cleanup_that_stays_open_is_reported_until_that_is_delivered(
+    pool, storage, hosts, monkeypatch
 ):
     """A host that never answers must not leave the record open with nobody told."""
     _host_timeout(monkeypatch, 0.01)
-    monkeypatch.setattr(owner_termination, "ALERT_AT_ATTEMPT", 3)
-    monkeypatch.setattr(owner_termination, "ALERT_AGAIN_AFTER", 4)
     told: list[tuple[str, dict[str, str]]] = []
+    away = True
 
     async def deliver(event: str, details: dict[str, str]) -> None:
         told.append((event, details))
-        raise OSError("the webhook is away")
+        if away:
+            raise OSError("the webhook is away")
 
     monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
     account_id, _generation = await _revoked(storage, hosts, "hung", "hung-host")
-    counts = []
-    for _ in range(8):
-        await enforce_ended_access(storage)
+
+    async def told_by_a_pass(opened: str) -> int:
+        await _age(pool, account_id, opened=opened)
+        told.clear()
+        assert await enforce_ended_access(storage) == 1
         await detached_work.finish_detached_work(5)
-        counts.append(len(told))
-    assert counts == [0, 0, 1, 1, 1, 1, 2, 2]
+        return len(told)
+
+    assert await told_by_a_pass("5 minutes") == 0
+    assert await told_by_a_pass("12 minutes") == 1
     assert told[0] == (
         "account_access_cleanup_stalled",
-        {"account": account_id, "attempts": "2", "last_outcome": "terminals_pending"},
+        {"account": account_id, "open_minutes": "12", "last_outcome": "terminals_pending"},
     )
+    # The delivery failed, so the next attempt sends it; and once it arrived, none does for a day.
+    assert await told_by_a_pass("13 minutes") == 1
+    away = False
+    assert await told_by_a_pass("14 minutes") == 1
+    assert await told_by_a_pass("15 minutes") == 0
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_local_access_terminations SET reported_at = NOW() - INTERVAL '25 hours'"
+        )
+    assert await told_by_a_pass("26 hours") == 1
+
+    # Closed and opened again, it is a new cleanup: ten minutes later the operator is told again.
+    hosts.groups[account_id] = ["healthy"]
+    await _age(pool, account_id, opened="26 hours")
+    await enforce_ended_access(storage)
+    assert await storage.local_accounts.open_terminations(limit=10) == []
+    hosts.groups[account_id] = ["hung-host"]
+    assert await storage.local_accounts.reopen_termination(account_id)
+    told.clear()
+    await enforce_ended_access(storage)
+    await detached_work.finish_detached_work(5)
+    assert told == []
+    assert await told_by_a_pass("11 minutes") == 1
+
+
+async def test_a_cleanup_that_stays_open_is_tried_less_and_less_often(pool, storage, hosts):
+    account_id, generation = await _revoked(storage, hosts, "hung", "hung-host")
+    record = [(account_id, generation)]
+    accounts = storage.local_accounts
+    for opened, tried, due in (
+        ("5 minutes", "1 second", record),
+        ("1 hour", "4 minutes", []),
+        ("1 hour", "7 minutes", record),
+        ("3 days", "9 minutes", []),
+        ("3 days", "11 minutes", record),
+        ("3 days", None, record),
+    ):
+        await _age(pool, account_id, opened=opened, tried=tried)
+        assert await accounts.open_terminations(limit=10) == due, (opened, tried)
+    # New work to end does not wait for the next attempt.
+    await _age(pool, account_id, opened="3 days", tried="1 minute")
+    assert await accounts.reopen_termination(account_id)
+    assert await accounts.open_terminations(limit=10) == record

@@ -759,6 +759,17 @@ apply it again. The downgrade drops the columns.
 Hosts and the control plane can be updated in either order. Until a host runs this
 release, a turn that is only starting at such a change can still lose its chat.
 
+### Ending an account's work reports a server that does not answer
+
+A server whose address is refused no longer counts as done when an account loses
+its access. The account's cleanup waits for it, and the operator is
+told after ten minutes ([stopping an account's
+work](local-accounts.md#stopping-an-accounts-work)).
+
+`0189_termination_reported` adds a nullable column to
+`agent_local_access_terminations`. The control plane being replaced serves on the
+revision. The downgrade drops the column.
+
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,

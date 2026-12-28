@@ -16,6 +16,7 @@ newer approval. The operator is alerted when a record stays open. See
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.detached_work import start_detached
@@ -42,15 +43,27 @@ ENFORCEMENT_DEADLINE_S = 60.0
 #: How long one attempt waits for a host to clean up one sandbox group; the next retries it.
 HOST_TIMEOUT_S = 10.0
 GROUP_CLEANUP_CONCURRENCY = 16
-#: The attempt at which a cleanup that is still open is reported: ten minutes of passes.
-ALERT_AT_ATTEMPT = 20
-#: And how many attempts later it is reported again: a day of passes.
-ALERT_AGAIN_AFTER = 2880
+#: How long a cleanup may stay open before the operator is told, and told again.
+ALERT_AFTER = timedelta(minutes=10)
+ALERT_AGAIN_AFTER = timedelta(days=1)
+#: How long a server that was removed and does not answer is still asked.
+REMOVED_HOST_WAIT = timedelta(hours=1)
 STALLED_EVENT = "account_access_cleanup_stalled"
 
 
-async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: str) -> bool:
-    """Freeze, kill and release one group's terminals; whether it was acknowledged."""
+def _is_silent(exc: Exception) -> bool:
+    """Whether the server gave no answer at all, rather than one that refuses."""
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+
+    return isinstance(exc, TimeoutError) or (
+        isinstance(exc, SandboxManagerError) and not exc.answered
+    )
+
+
+async def _end_group_terminals(
+    storage: Storage, group: dict[str, Any], token: str, open_for: timedelta
+) -> bool:
+    """Freeze, kill and release one group's terminals; whether nothing is left to wait for."""
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         sandbox_manager_configuration_error,
@@ -60,10 +73,14 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
     host = await storage.host_pool.get_host(host=str(group["host"]))
     manager = sandbox_manager_for_host(host) if host is not None else None
     if manager is None:
-        if host is None or host["status"] == HOST_DISABLED:
-            # The host left the pool: nothing of the group is reachable to stop.
+        if (
+            host is None
+            or host["status"] == HOST_DISABLED
+            or not (host["sandbox_manager_url"] or "").strip()
+        ):
+            # The host left the pool, or says that it serves no terminals: none can be reached.
             return True
-        # Its address or credential is missing for now, and its terminals may still run.
+        # Its address is refused or its credential missing for now, and its terminals may still run.
         logger.warning(
             "agent_owner_terminal_cleanup_failed",
             extra={
@@ -86,30 +103,40 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
                     if exc.status_code != 404:
                         raise
             await manager.resume_terminals(workspace, job_id=token)
-    except SandboxManagerError as exc:
-        # No such workspace any more: its processes went with it.
-        return exc.status_code == 404
-    except Exception:
-        logger.warning(
-            "agent_owner_terminal_cleanup_failed",
-            exc_info=True,
-            extra={
-                "event": "agent_owner_terminal_cleanup_failed",
-                "sandbox_id": group["sandbox_id"],
-                "host": group["host"],
-            },
+    except Exception as exc:
+        if isinstance(exc, SandboxManagerError) and exc.status_code == 404:
+            # No such workspace any more: its processes went with it.
+            return True
+        # An administrator took the server away, and it is gone.
+        given_up = (
+            open_for >= REMOVED_HOST_WAIT
+            and host is not None
+            and host["status"] == HOST_DISABLED
+            and _is_silent(exc)
         )
-        return False
+        event = (
+            "agent_owner_terminal_cleanup_given_up"
+            if given_up
+            else "agent_owner_terminal_cleanup_failed"
+        )
+        logger.warning(
+            event,
+            exc_info=True,
+            extra={"event": event, "sandbox_id": group["sandbox_id"], "host": group["host"]},
+        )
+        return given_up
     return True
 
 
-async def _end_terminals(storage: Storage, groups: list[dict[str, Any]], token: str) -> bool:
-    """End every group's terminals, a bounded few at a time; whether all acknowledged it."""
+async def _end_terminals(
+    storage: Storage, groups: list[dict[str, Any]], token: str, open_for: timedelta
+) -> bool:
+    """End every group's terminals, a bounded few at a time; whether none is left to wait for."""
     cleaning = asyncio.Semaphore(GROUP_CLEANUP_CONCURRENCY)
 
     async def end_one(group: dict[str, Any]) -> bool:
         async with cleaning:
-            return await _end_group_terminals(storage, group, token)
+            return await _end_group_terminals(storage, group, token, open_for)
 
     # A task group, so no cleanup outlives the attempt and its termination lock.
     async with asyncio.TaskGroup() as tasks:
@@ -132,45 +159,54 @@ async def terminate_owner_access(
         if not held:
             return False
         observed = None
+        open_for = timedelta(0)
         if generation is not None:
             attempt = await storage.local_accounts.begin_termination_attempt(
                 account_id=user_id, generation=generation
             )
             if attempt is not None:
-                observed = attempt.revision
-                _alert_when_stalled(user_id, attempt)
+                observed, open_for = attempt.revision, attempt.open_for
+                _alert_when_stalled(storage, user_id, generation, attempt)
         record = (generation, observed)
         account = await storage.local_accounts.get_account(user_id)
         if account is not None and permissions_for(account):
             # Access was granted again: nothing here may touch what that allows.
             await _record(storage, user_id, record, complete=True, outcome="superseded")
             return True
-        return await _stop_work(storage, user_id, record)
+        return await _stop_work(storage, user_id, record, open_for)
 
 
-def _alert_when_stalled(user_id: str, attempt: TerminationAttempt) -> None:
-    """Tell the operator of a cleanup that stays open: a host may never answer again.
+def _alert_when_stalled(
+    storage: Storage, user_id: str, generation: int, attempt: TerminationAttempt
+) -> None:
+    """Tell the operator of a cleanup that stays open: a server may never answer again.
 
-    Decided by the count the database keeps, so one of several control planes says it, and
-    before the attempt, so one that is cut off each time is reported too.
+    Asked before the attempt, so one that is cut off each time is reported too. Only a delivered
+    alert is noted on the record, so the next attempt sends one that failed, from any control plane.
     """
-    late = attempt.number - ALERT_AT_ATTEMPT
-    if late < 0 or late % ALERT_AGAIN_AFTER:
+    if attempt.open_for < ALERT_AFTER or (
+        attempt.reported_for is not None and attempt.reported_for < ALERT_AGAIN_AFTER
+    ):
         return
     details = {
         "account": user_id,
-        "attempts": str(attempt.number - 1),
+        "open_minutes": str(int(attempt.open_for.total_seconds() // 60)),
         "last_outcome": attempt.last_outcome or "unfinished",
     }
     logger.error(STALLED_EVENT, extra={"event": STALLED_EVENT, **details})
-    start_detached(_deliver_stalled(details))
+    start_detached(_deliver_stalled(storage, user_id, generation, details))
 
 
-async def _deliver_stalled(details: dict[str, str]) -> None:
+async def _deliver_stalled(
+    storage: Storage, user_id: str, generation: int, details: dict[str, str]
+) -> None:
     from cloud_agent.deployment.operational_health import deliver_event
 
     try:
         await deliver_event(STALLED_EVENT, details)
+        await storage.local_accounts.note_termination_reported(
+            account_id=user_id, generation=generation
+        )
     except Exception as exc:
         # A webhook URL often holds a credential: never log the client's message.
         logger.warning(
@@ -179,7 +215,9 @@ async def _deliver_stalled(details: dict[str, str]) -> None:
         )
 
 
-async def _stop_work(storage: Storage, user_id: str, record: tuple[int | None, int | None]) -> bool:
+async def _stop_work(
+    storage: Storage, user_id: str, record: tuple[int | None, int | None], open_for: timedelta
+) -> bool:
     generation = record[0]
     result = await storage.owner_work.end_owner_work(user_id)
     await close_released_residencies(
@@ -188,7 +226,7 @@ async def _stop_work(storage: Storage, user_id: str, record: tuple[int | None, i
         result.get("stopping_turns") or [],
     )
     token = f"account-access:{user_id}:{generation or 0}"
-    groups_done = await _end_terminals(storage, result.get("groups") or [], token)
+    groups_done = await _end_terminals(storage, result.get("groups") or [], token, open_for)
     running = int(result.get("running") or 0)
     complete = groups_done and running == 0
     outcome = "complete" if complete else ("turns_stopping" if groups_done else "terminals_pending")

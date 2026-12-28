@@ -327,7 +327,7 @@ async def test_a_reopen_bumps_the_revision_and_a_stale_close_leaves_it_open(stor
     observed = await accounts.begin_termination_attempt(
         account_id=account_id, generation=generation
     )
-    assert (observed.revision, observed.number, observed.last_outcome) == (1, 1, None)
+    assert (observed.revision, observed.last_outcome) == (1, None)
     assert await accounts.reopen_termination(account_id)
     attempt = await accounts.begin_termination_attempt(account_id=account_id, generation=generation)
     assert attempt.revision == 2

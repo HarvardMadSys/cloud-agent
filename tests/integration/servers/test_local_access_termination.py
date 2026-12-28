@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -47,6 +48,7 @@ from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_fo
 from cloud_agent.domain.execution import CANCELLED, RUNNING
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.storage.repositories import session_fork
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -338,13 +340,49 @@ async def test_a_server_that_cannot_be_addressed_still_owes_its_terminals(api, m
     assert await api.store.local_accounts.open_terminations(limit=10) == []
 
 
-async def test_a_removed_server_without_an_address_is_not_waited_for(api, monkeypatch):
-    job = await api.create()
-    await api.run(job)
+@pytest.mark.parametrize(
+    ("status", "address"), [("online", None), ("disabled", "http://runner.internal:9000")]
+)
+async def test_a_server_that_can_never_be_asked_is_not_waited_for(
+    api, monkeypatch, status, address
+):
+    """It never gave an address, or was removed with one that is refused."""
+    await api.run(await api.create())
     monkeypatch.setattr(sandbox_manager_routing, "sandbox_manager_for_host", ROUTE)
-    await api.pool.execute("UPDATE agent_runner_hosts SET broker_url = NULL, status = 'disabled'")
+    monkeypatch.setenv(sandbox_manager_routing.ENV_SANDBOX_MANAGER_HOSTS, "other.internal")
+    await api.pool.execute(
+        "UPDATE agent_runner_hosts SET broker_url = $1, status = $2", address, status
+    )
     suspended = await act(api.store, OWNER, "suspend")
     assert await terminate_owner_access(api.store, OWNER, suspended.account.version)
+
+
+_SILENT = SandboxManagerError(503, "unavailable", answered=False)
+
+
+@pytest.mark.parametrize(
+    ("status", "failure", "opened", "given_up"),
+    [
+        ("disabled", _SILENT, "2 hours", True),
+        ("disabled", TimeoutError(), "2 hours", True),
+        ("disabled", _SILENT, "30 minutes", False),
+        ("disabled", SandboxManagerError(503, "busy"), "2 hours", False),
+        ("offline", _SILENT, "2 hours", False),
+    ],
+)
+async def test_only_a_removed_server_that_stays_silent_is_given_up(
+    api, monkeypatch, status, failure, opened, given_up
+):
+    """An administrator took it away; any other server may still run the terminals."""
+    await api.run(await api.create())
+    await api.pool.execute("UPDATE agent_runner_hosts SET status = $1", status)
+    monkeypatch.setattr(api.manager, "suspend_terminals", AsyncMock(side_effect=failure))
+    suspended = await act(api.store, OWNER, "suspend")
+    await api.pool.execute(
+        "UPDATE agent_local_access_terminations SET created_at = NOW() - $1::text::interval", opened
+    )
+    ended = await terminate_owner_access(api.store, OWNER, suspended.account.version)
+    assert ended is given_up
 
 
 @pytest.mark.parametrize("child", ["athr_0000000000000000", "athr_ffffffffffffffff"])

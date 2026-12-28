@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.local_accounts import (
     ACCOUNT_FROM,
     BUMP_VERSION_SQL,
     REVOKE_SESSIONS_SQL,
+    TERMINATION_DUE_SQL,
     TERMINATION_OPEN_SQL,
     count_hit,
     delete_login_events,
@@ -1012,11 +1013,15 @@ class PostgresLocalAccountRepository(
             action = {"suspended": "suspend", "deleted": "delete"}.get(current.status, "revoke")
             await conn.execute(
                 """
-                INSERT INTO agent_local_access_terminations (account_id, generation, action)
+                INSERT INTO agent_local_access_terminations AS r (account_id, generation, action)
                 VALUES ($1, $2, $3)
                 ON CONFLICT (account_id, generation)
                 DO UPDATE SET completed_at = NULL, last_outcome = 'reopened',
-                              revision = agent_local_access_terminations.revision + 1
+                              revision = r.revision + 1, last_attempt_at = NULL,
+                              created_at = CASE WHEN r.completed_at IS NULL
+                                                THEN r.created_at ELSE NOW() END,
+                              reported_at = CASE WHEN r.completed_at IS NULL
+                                                 THEN r.reported_at END
                 """,
                 account_id,
                 current.version,
@@ -1029,7 +1034,7 @@ class PostgresLocalAccountRepository(
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT account_id, generation FROM agent_local_access_terminations "
-                "WHERE completed_at IS NULL "
+                f"WHERE completed_at IS NULL AND {TERMINATION_DUE_SQL} "
                 "ORDER BY last_attempt_at NULLS FIRST, created_at, account_id LIMIT $1",
                 limit,
             )
@@ -1044,7 +1049,8 @@ class PostgresLocalAccountRepository(
                 "UPDATE agent_local_access_terminations "
                 "SET attempts = attempts + 1, last_attempt_at = NOW() "
                 "WHERE account_id = $1 AND generation = $2 "
-                "RETURNING revision, attempts, last_outcome",
+                "RETURNING revision, last_outcome, NOW() - created_at AS open_for, "
+                "NOW() - reported_at AS reported_for",
                 account_id,
                 generation,
             )
@@ -1052,9 +1058,20 @@ class PostgresLocalAccountRepository(
             return None
         return TerminationAttempt(
             revision=int(row["revision"]),
-            number=int(row["attempts"]),
             last_outcome=row["last_outcome"],
+            open_for=row["open_for"],
+            reported_for=row["reported_for"],
         )
+
+    @override
+    async def note_termination_reported(self, *, account_id: str, generation: int) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_local_access_terminations SET reported_at = NOW() "
+                "WHERE account_id = $1 AND generation = $2 AND completed_at IS NULL",
+                account_id,
+                generation,
+            )
 
     @override
     async def record_termination_attempt(
