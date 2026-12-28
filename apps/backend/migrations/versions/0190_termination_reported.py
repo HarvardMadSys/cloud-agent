@@ -9,16 +9,16 @@ lock, for which the revision waits at most ``lock_timeout`` (five seconds) and o
 with nothing changed. The control plane this release replaces neither writes nor reads it.
 The downgrade drops it.
 
-Revision ID: 0189_termination_reported
-Revises: 0188_file_restores
+Revision ID: 0190_termination_reported
+Revises: 0189_more_foreign_key_indexes
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0189_termination_reported"
-down_revision = "0188_file_restores"
+revision = "0190_termination_reported"
+down_revision = "0189_more_foreign_key_indexes"
 branch_labels = None
 depends_on = None
 

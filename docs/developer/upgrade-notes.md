@@ -766,7 +766,7 @@ its access. The account's cleanup waits for it, and the operator is
 told after ten minutes ([stopping an account's
 work](local-accounts.md#stopping-an-accounts-work)).
 
-`0189_termination_reported` adds a nullable column to
+`0190_termination_reported` adds a nullable column to
 `agent_local_access_terminations`. The control plane being replaced serves on the
 revision. The downgrade drops the column.
 

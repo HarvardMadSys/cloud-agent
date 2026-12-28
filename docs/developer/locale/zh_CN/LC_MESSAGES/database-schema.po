@@ -733,9 +733,9 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. `reported_at` (`0189_termination_reported.py`) is when the operator was last told that it stays open."
+"One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. `reported_at` (`0190_termination_reported.py`) is when the operator was last told that it stays open."
 msgstr ""
-"一次需要停止正在运行的工作的撤销、停用或删除，连同它产生的账号版本号。完成后仍然保留。`reported_at`（`0189_termination_reported.py`）是上次告知运维人员该记录仍未关闭的时间。"
+"一次需要停止正在运行的工作的撤销、停用或删除，连同它产生的账号版本号。完成后仍然保留。`reported_at`（`0190_termination_reported.py`）是上次告知运维人员该记录仍未关闭的时间。"
 
 #: ../developer/database-schema.md
 msgid "`agent_local_setup`"

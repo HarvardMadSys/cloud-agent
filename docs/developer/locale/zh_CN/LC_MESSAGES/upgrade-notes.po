@@ -1457,9 +1457,9 @@ msgstr ""
 
 #: ../developer/upgrade-notes.md
 msgid ""
-"`0189_termination_reported` adds a nullable column to `agent_local_access_terminations`. The control plane being replaced serves on the revision. The downgrade drops the column."
+"`0190_termination_reported` adds a nullable column to `agent_local_access_terminations`. The control plane being replaced serves on the revision. The downgrade drops the column."
 msgstr ""
-"`0189_termination_reported` 为 `agent_local_access_terminations` 增加一个可为空的列。正在被替换的控制平面可以在该修订版本上运行。降级会删除该列。"
+"`0190_termination_reported` 为 `agent_local_access_terminations` 增加一个可为空的列。正在被替换的控制平面可以在该修订版本上运行。降级会删除该列。"
 
 #: ../developer/upgrade-notes.md:762
 msgid "Host settings that never applied are gone"
