@@ -1706,10 +1706,15 @@ Chrome DevTools presets drive that browser.
   `/run/agent-mcp-slots/<slot>/secrets.json`, which only that runner's user can
   read. Every process of the sandbox can read a server's arguments, so a sealed
   key is refused in one, and a Secret of the chat's environment belongs in an
-  environment value too. A sealed key shorter than 8 characters is refused,
-  because the runner masks only longer keys. An edit keeps the stored keys only
-  while the command and arguments stay the same apart from the package release;
-  any other change must send the keys again.
+  environment value too. Only a `--header` of `mcp-remote` may name a sealed key: that
+  server fills it from its own environment. Where an argument of a pasted server
+  names a readable value of its own environment, the import writes the value there.
+  It also seals a value that carries a credential, such as a `Bearer` token or an
+  address with a password, whatever its name is. A sealed key shorter than 8
+  characters is refused, because the runner masks only longer keys. An import keeps a
+  short setting such as `MAX_TOKENS` readable instead, and says so. An edit keeps the
+  stored keys only while the command and arguments stay the same apart from the
+  package release; any other change must send the keys again.
 - **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root and puts its own `cloud-agent-mcp` into a container whose
   image has another version. It starts that program as the MCP gateway,

@@ -185,12 +185,20 @@ def _check_environment(spec: LaunchSpec) -> None:
 
 
 def _check_no_key_in_arguments(spec: LaunchSpec) -> None:
-    """Refuse a key of the server's own in an argument, which every process of a sandbox can read."""
+    """Refuse a key of the server's own in an argument, which every process of a sandbox can read.
+
+    ``mcp-remote`` fills ``${NAME}`` in a ``--header`` from its environment itself, so there the
+    gateway leaves the name as written.
+    """
     keys = set(declared_secret_names(spec.env))
-    for arg in spec.args:
+    index = package_index(spec.command, spec.args)
+    fills_headers = index is not None and spec.args[index].partition("@")[0] == "mcp-remote"
+    for at, arg in enumerate(spec.args):
+        in_header = fills_headers and at > 0 and spec.args[at - 1] == "--header"
+        kept = {name for name in keys if in_header and spec.env.get(name) == SECRET_PREFIX + name}
         if spec.command == "npx" and _NPM_CREDENTIAL.fullmatch(arg):
             continue
-        named = sorted(keys & environment_references(arg))
+        named = sorted((keys - kept) & environment_references(arg))
         if arg.startswith(SECRET_PREFIX):
             named.append(arg.removeprefix(SECRET_PREFIX)[:64])
         if named:

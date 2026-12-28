@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -22,7 +22,13 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     Transport,
 )
-from cloud_agent_shared.sandbox_mcp import ENV_NAME_PATTERN
+from cloud_agent_shared.sandbox_mcp import (
+    ENV_NAME_PATTERN,
+    ENV_REFERENCE,
+    NPM_CREDENTIAL_PATTERN,
+    SECRET_PREFIX,
+)
+from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS
 from cloud_agent_shared.storable_text import storable_text
 
 _SECRET_NAME = re.compile(
@@ -30,6 +36,54 @@ _SECRET_NAME = re.compile(
     r"|(?:^|[^A-Za-z0-9])pat(?:$|[^A-Za-z0-9])|cookie",
     re.I,
 )
+#: Names that may be a credential's: a value long enough to be sealed is.
+_MAYBE_SECRET_NAME = re.compile(
+    r"passphrase|^pass$|[^A-Za-z0-9](?:pass|pwd)(?:$|[^A-Za-z0-9])"
+    r"|(?:^|[^A-Za-z0-9])auth(?:$|_(?:header|value|string)$)",
+    re.I,
+)
+#: A value that carries a credential whatever its name: an ``Authorization`` value, an address with
+#: a password in it, or a key given by its name, as in a JSON object of headers.
+_CREDENTIAL_VALUE = re.compile(
+    r"^\s*(?:authorization:\s*)?(?:bearer|basic)\s+\S+\s*$"
+    r"|\b(?:bearer|basic)(?:\s|%20|\+)\s{0,9}[A-Za-z0-9._~+/=%-]{8}"
+    r"|://[^\s/?#@:]*:[^\s/?#@]+@"
+    r"|(?:api[-_]?key|token|secret|password)[\"']?\s{0,9}[:=]\s{0,9}[\"']?[^\s\"']{8}",
+    re.I,
+)
+#: The words of a name, and those with "key" or "token" in them that name no credential.
+_NAME_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+_ORDINARY_WORDS = frozenset({"keyboard", "keycloak", "keyword", "keywords", "monkey", "tokenizer"})
+#: With a number as the value, these make the name a count or a limit, such as ``MAX_TOKENS``.
+_COUNT_WORDS = frozenset(
+    {
+        "budget",
+        "count",
+        "expiry",
+        "length",
+        "limit",
+        "max",
+        "maximum",
+        "min",
+        "minimum",
+        "num",
+        "per",
+        "size",
+        "timeout",
+        "ttl",
+    }
+)
+_NUMBER = re.compile(r"\d+(?:\.\d+)?[km]?")
+#: And with 0 or 1, these a switch.
+_SWITCH_WORDS = frozenset(
+    {"allow", "disable", "disabled", "enable", "enabled", "require", "required", "use"}
+)
+#: How an editor or a CLI names the folder it has open, which in a chat is the workspace.
+_WORKSPACE_REFERENCE = re.compile(
+    r"\$\{(?:workspaceFolder(?::[^{}]+)?|workspaceRoot|CLAUDE_PROJECT_DIR(?::-[^{}]*)?)\}"
+)
+_WORKSPACE = "/workspace"
+_IN_WORKSPACE = re.compile(r"(?:^|=)/workspace(?:/|$)")
 #: Without braces, only a word of its own is a reference: inside one, ``$`` is part of the value.
 _ENV_REFERENCE = re.compile(
     r"\$\{(?:input:([^{}]+)|(?:env:)?([A-Za-z_][A-Za-z0-9_]*))\}"
@@ -82,6 +136,8 @@ class ImportSecret:
     name: str
     target: Literal["env", "header"]
     value: str | None = None
+    #: Whether what the user is to give is a key by its input's or its reference's name.
+    is_key: bool = False
 
     def masked(self) -> str:
         """A display form that never contains the whole secret."""
@@ -392,12 +448,15 @@ def _draft(
             # Guessing which half is right would run the wrong thing.
             raise ImportError_(f"the entry declares {declared_type!r} but gives no url to reach")
         command = _filled(command, "command", declared_inputs, warnings)
+        pasted_env = entry["env"] if isinstance(entry.get("env"), Mapping) else {}
+        own = [name for name, value in pasted_env.items() if value not in ("", None)]
         args = tuple(
-            _filled(arg, "args", declared_inputs, warnings)
+            _filled(_in_workspace(arg), "args", declared_inputs, warnings, own=own)
             for arg in _string_list(entry.get("args"), "args")
         )
         env, env_secrets, env_warnings = _env(entry, declared_inputs)
         warnings.extend(env_warnings)
+        args = _with_own_values(command, args, env)
         paths = _paths(args)
         if paths:
             warnings.append(
@@ -530,7 +589,7 @@ def _headers(
             if text is None:
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
                 continue
-            if _SECRET_NAME.search(str(header_name)):
+            if _SECRET_NAME.search(str(header_name)) or _CREDENTIAL_VALUE.search(text):
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=text))
             headers[str(header_name)] = text
     elif raw is not None:
@@ -572,14 +631,86 @@ def _env(
     if not isinstance(raw, Mapping):
         raise ImportError_("env must be an object")
     for key, value in raw.items():
-        text = _resolve_value(str(key), _text(value, "env"), declared_inputs, warnings)
-        if text is None or _SECRET_NAME.search(str(key)):
-            secrets.append(ImportSecret(name=str(key), target="env", value=text))
+        pasted = _in_workspace(_text(value, "env"))
+        text = _resolve_value(str(key), pasted, declared_inputs, warnings)
+        if text is None or _is_key(str(key), text):
+            secrets.append(
+                ImportSecret(
+                    name=str(key),
+                    target="env",
+                    value=text,
+                    is_key=_asks_for_key(pasted, declared_inputs),
+                )
+            )
             # The spec carries a reference, so the literal is stored encrypted.
             env[str(key)] = f"secret://{key}"
         else:
             env[str(key)] = text
+            if _SECRET_NAME.search(str(key)):
+                warnings.append(f"{key} is stored as a plain setting, not as a key")
     return env, tuple(secrets), warnings
+
+
+def is_plain_setting(name: str, value: str) -> bool:
+    """Whether a value too short to be sealed is a setting such as ``MAX_TOKENS``, not a key.
+
+    A key that short is refused, as it could not be masked in the chat's output, so a name with
+    any word for a credential is a key's unless the value shows that it counts or switches.
+    """
+    value = value.strip().lower()
+    if not value or len(value) >= MIN_SECRET_CHARS:
+        return False
+    words = [word.lower() for word in _NAME_WORDS.findall(name)]
+    if value in {"true", "false"} or (value in {"0", "1"} and not _SWITCH_WORDS.isdisjoint(words)):
+        return True
+    if _NUMBER.fullmatch(value) and not _COUNT_WORDS.isdisjoint(words):
+        return True
+    return not _names_a_credential("_".join(w for w in words if w not in _ORDINARY_WORDS))
+
+
+def _names_a_credential(name: str) -> bool:
+    return bool(_SECRET_NAME.search(name) or _MAYBE_SECRET_NAME.search(name))
+
+
+def _is_key(name: str, value: str) -> bool:
+    """Whether a pasted ``env`` value is stored as a key.
+
+    A short value is one only under a name that says so: the server is refused for it.
+    """
+    if len(value.strip()) < MIN_SECRET_CHARS:
+        return bool(_SECRET_NAME.search(name)) and not is_plain_setting(name, value)
+    return _names_a_credential(name) or _CREDENTIAL_VALUE.search(value) is not None
+
+
+def _asks_for_key(raw: str, declared_inputs: Mapping[str, Any]) -> bool:
+    """Whether what the user is to enter for ``raw`` is a key by what the paste says of it."""
+    names = [match[1] or match[2] or match[3] for match in _ENV_REFERENCE.finditer(raw)]
+    return any(
+        declared_inputs.get(name, {}).get("password") or _names_a_credential(name) for name in names
+    )
+
+
+def _in_workspace(text: str) -> str:
+    return _WORKSPACE_REFERENCE.sub(_WORKSPACE, text)
+
+
+def _with_own_values(command: str, args: Iterable[str], env: Mapping[str, str]) -> tuple[str, ...]:
+    """The arguments, with each ``${NAME}`` that the server's own ``env`` gives a readable value.
+
+    An empty value gives none, and the name is filled from the chat's environment, as one that
+    ``env`` does not set.
+    """
+    own = {
+        f"${{{name}}}": value
+        for name, value in env.items()
+        if value and not value.startswith(SECRET_PREFIX)
+    }
+    return tuple(
+        arg
+        if command == "npx" and re.fullmatch(NPM_CREDENTIAL_PATTERN, arg)
+        else ENV_REFERENCE.sub(lambda match: own.get(match[0], match[0]), arg)
+        for arg in args
+    )
 
 
 def _split_scheme(name: str, value: str) -> tuple[str, str]:
@@ -625,12 +756,19 @@ def _resolve_value(
     return None
 
 
-def _filled(text: str, where: str, declared_inputs: Mapping[str, Any], warnings: list[str]) -> str:
+def _filled(
+    text: str,
+    where: str,
+    declared_inputs: Mapping[str, Any],
+    warnings: list[str],
+    *,
+    own: Container[str] = (),
+) -> str:
     """A url, command or argument with its references filled, or refused where nothing fills them.
 
     All three are stored readable, so none may take a secret. Of the three the host fills only
     arguments, where it reads ``${NAME}`` from the chat's environment, so ``${env:NAME}`` is
-    written that way there.
+    written that way there. A name in ``own`` is one that the server's ``env`` sets.
     """
 
     def value(match: re.Match[str]) -> str:
@@ -656,7 +794,7 @@ def _filled(text: str, where: str, declared_inputs: Mapping[str, Any], warnings:
         if kind is None:
             return match[0]
         warning = f"{name} is read from the chat's environment; set it there"
-        if warning not in warnings:
+        if name not in own and warning not in warnings:
             warnings.append(warning)
         return f"${{{name}}}"
 
@@ -665,6 +803,7 @@ def _filled(text: str, where: str, declared_inputs: Mapping[str, Any], warnings:
 
 def _paths(args: Iterable[str]) -> tuple[str, ...]:
     """Local paths an argument vector names, to warn that a chat cannot reach them."""
+    args = [arg for arg in args if not _IN_WORKSPACE.search(arg)]
     found: list[str] = []
     pending_flag = False
     for arg in args:

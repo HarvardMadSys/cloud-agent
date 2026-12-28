@@ -318,6 +318,23 @@ def import_secrets(
     return secrets
 
 
+def _with_settings(
+    draft: config_import.ImportDraft,
+    launch_spec: Mapping[str, Any] | None,
+    secrets: Mapping[str, str],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The launch with each short setting its owner typed in as a plain value, and the keys left."""
+    spec = dict(launch_spec or {})
+    typed = {secret.name for secret in draft.secrets if secret.value is None and not secret.is_key}
+    settings = {
+        name: value
+        for name, value in secrets.items()
+        if name in typed and config_import.is_plain_setting(name, value)
+    }
+    spec["env"] = {**(spec.get("env") or {}), **settings}
+    return spec, {name: value for name, value in secrets.items() if name not in settings}
+
+
 def prepare_import_draft(
     draft: config_import.ImportDraft,
     *,
@@ -357,6 +374,7 @@ def prepare_import_draft(
     auth_config_patch = None
     sealed_spec = None
     if secrets and draft.transport is Transport.STDIO:
+        launch_spec, secrets = _with_settings(draft, launch_spec, secrets)
         sealed_spec = sealed_launch_spec(
             launch_spec, secrets, location=parsed_location, label=draft.label
         )
