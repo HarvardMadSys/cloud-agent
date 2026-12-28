@@ -1626,8 +1626,7 @@ After a restore, the page reads its count of changes, Changes and Files again.
 
 Sources: [`useFileRestores.ts`](../../apps/frontend/src/components/features/agents/restore/useFileRestores.ts),
 [`RunFiles.tsx`](../../apps/frontend/src/components/features/agents/restore/RunFiles.tsx),
-[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx),
-[`RewindDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RewindDialog.tsx)
+[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx)
 and [`restore-files.spec.ts`](../../apps/frontend/e2e/restore-files.spec.ts).
 
 ### Idle sandboxes and tasks that can't continue
