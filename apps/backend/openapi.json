@@ -51687,6 +51687,18 @@
             }
           },
           {
+            "description": "Whether to return the streamed pieces of an answer whose complete message is in the log too. Those of a running turn are always returned.",
+            "in": "query",
+            "name": "replaced_pieces",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Whether to return the streamed pieces of an answer whose complete message is in the log too. Those of a running turn are always returned.",
+              "title": "Replaced Pieces",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,

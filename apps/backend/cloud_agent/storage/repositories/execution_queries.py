@@ -15,6 +15,7 @@ from cloud_agent.storage._sql.attempt_rollups import (
 )
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
+from cloud_agent.storage._sql.thread_event_pages import MAX_SCANS, THREAD_PAGE_SQL, ShownEvents
 
 if TYPE_CHECKING:
     from typing import Any
@@ -34,6 +35,20 @@ _STREAM_PAGE_BYTES = 1024 * 1024
 _STREAM_EVENTS_PER_READ = 16
 
 
+#: The events of a conversation's page, which ``page`` names.
+_THREAD_EVENTS_SQL = """
+    SELECT e.id, e.job_id, j.turn_no, e.attempt_id, e.seq, e.event_type, e.payload, e.created_at
+    FROM page
+    JOIN agent_job_events e USING (id)
+    JOIN agent_jobs j ON j.id = e.job_id
+    ORDER BY e.id
+"""
+_EVENTS_BY_ID_SQL = f"""
+    WITH page AS MATERIALIZED (SELECT id FROM unnest($1::bigint[]) AS id ORDER BY id LIMIT $2)
+    {_THREAD_EVENTS_SQL}
+"""
+
+
 class PostgresExecutionQueries(ExecutionQueries):
     """Reading events, attempts and telemetry for one thread or job."""
 
@@ -50,99 +65,54 @@ class PostgresExecutionQueries(ExecutionQueries):
         after_id: int = 0,
         limit: int = 500,
     ) -> tuple[list[dict[str, Any]], bool] | None:
-        # The page's ids are picked first (issue #810): the events of a thread
-        # are interleaved with every other thread's in `agent_job_events`, so
-        # ordering the full remaining scan fetched nearly every heap row to keep
-        # the first page's worth. Only the picked rows' payloads are fetched.
-        #
-        # The ids are picked per job, on the `(job_id, id)` index, so that a
-        # page costs about its own size: ordering all of the thread's remaining
-        # ids made every page cost the rest of the thread, and reading a long
-        # history quadratic.
-        #
-        # - `bound` caps the page. Any `limit` of the thread's ids after the
-        #   cursor put the page at or below the largest of them; it takes them
-        #   turn by turn from the cursor's turn (from the first turn when the
-        #   cursor is 0), where the next ids normally are. It is NULL, and
-        #   nothing is capped, when those turns hold fewer, or when the cursor
-        #   is not one of the thread's events.
-        # - `page` takes each job's first `limit` ids after the cursor, under
-        #   the cap, then the first `limit` of all of those. Each id of the page
-        #   is among its own job's first `limit`, so this is the page an ordered
-        #   read of every remaining id gives. Every job is probed, because an
-        #   earlier turn can write an event after a later turn's.
         async with self._pool.acquire() as conn:
-            thread_id = await conn.fetchval(
-                "SELECT j.thread_id FROM agent_jobs j "
-                "JOIN agent_threads t ON t.id = j.thread_id "
-                "WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL",
-                job_id,
-                user_id,
-            )
+            thread_id = await _owned_thread(conn, job_id, user_id)
             if thread_id is None:
                 return None
             rows, more = await _bounded_page(
                 conn,
-                """
-                WITH bound AS MATERIALIZED (
-                    SELECT CASE WHEN count(*) = $3 THEN max(taken.id) END AS id
-                    FROM (
-                        SELECT own.id
-                        FROM agent_jobs j
-                        CROSS JOIN LATERAL (
-                            SELECT own.id
-                            FROM agent_job_events own
-                            WHERE own.job_id = j.id AND own.id > $2
-                            ORDER BY own.id
-                            LIMIT $3
-                        ) own
-                        WHERE j.thread_id = $1
-                          AND j.turn_no >= COALESCE(
-                              (
-                                  SELECT c.turn_no
-                                  FROM agent_job_events ce
-                                  JOIN agent_jobs c ON c.id = ce.job_id
-                                  WHERE ce.id = $2 AND c.thread_id = $1
-                              ),
-                              CASE WHEN $2 = 0 THEN 1 END
-                          )
-                        ORDER BY j.turn_no
-                        LIMIT $3
-                    ) taken
-                ),
-                page AS MATERIALIZED (
-                    SELECT e.id
-                    FROM agent_jobs j
-                    CROSS JOIN LATERAL (
-                        SELECT own.id
-                        FROM agent_job_events own
-                        WHERE own.job_id = j.id AND own.id > $2
-                          AND own.id <= COALESCE((SELECT id FROM bound), 9223372036854775807)
-                        ORDER BY own.id
-                        LIMIT $3
-                    ) e
-                    WHERE j.thread_id = $1
-                    ORDER BY e.id
-                    LIMIT $3
-                )
-                SELECT e.id,
-                       e.job_id,
-                       j.turn_no,
-                       e.attempt_id,
-                       e.seq,
-                       e.event_type,
-                       e.payload,
-                       e.created_at
-                FROM page
-                JOIN agent_job_events e USING (id)
-                JOIN agent_jobs j ON j.id = e.job_id
-                ORDER BY e.id
-                """,
+                f"{THREAD_PAGE_SQL} {_THREAD_EVENTS_SQL}",
                 thread_id,
                 after_id,
                 limit=limit,
             )
-        return [{**_stream_event(row), "turn_no": row["turn_no"]} for row in rows], more
+        return _thread_events(rows), more
+
+    @override
+    async def list_shown_thread_events_after(
+        self,
+        *,
+        job_id: str,
+        user_id: str,
+        after_id: int = 0,
+        limit: int = 500,
+    ) -> tuple[list[dict[str, Any]], bool, int] | None:
+        rows: list[Any] = []
+        async with self._pool.acquire() as conn:
+            thread_id = await _owned_thread(conn, job_id, user_id)
+            if thread_id is None:
+                return None
+            search = ShownEvents(conn, thread_id, after_id)
+            size = 0
+            for _ in range(MAX_SCANS):
+                if ids := await search.next_ids():
+                    found, _ = await _bounded_page(
+                        conn,
+                        _EVENTS_BY_ID_SQL,
+                        ids,
+                        limit=limit - len(rows),
+                        max_bytes=EVENT_PAGE_BYTES - size,
+                    )
+                    rows.extend(found)
+                    size += sum(len((row["payload"] or "").encode()) for row in found)
+                    if len(rows) >= limit or size >= EVENT_PAGE_BYTES:
+                        last = rows[-1]["id"]
+                        if last < ids[-1]:
+                            return _thread_events(rows), True, last
+                        break
+                if not search.more:
+                    break
+        return _thread_events(rows), search.more, search.cursor
 
     @override
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
@@ -489,9 +459,9 @@ class PostgresExecutionQueries(ExecutionQueries):
 
 
 async def _bounded_page(
-    conn: Any, statement: str, *args: Any, limit: int
+    conn: Any, statement: str, *args: Any, limit: int, max_bytes: int = EVENT_PAGE_BYTES
 ) -> tuple[list[Any], bool]:
-    """The statement's rows up to ``limit`` or ``EVENT_PAGE_BYTES``, and whether more may follow.
+    """The statement's rows up to ``limit`` or ``max_bytes``, and whether more may follow.
 
     Through a cursor, so that few payloads are printed and sent that the page does not take.
     """
@@ -501,9 +471,25 @@ async def _bounded_page(
         async for row in conn.cursor(statement, *args, limit, prefetch=_EVENTS_PER_READ):
             rows.append(row)
             size += len((row["payload"] or "").encode())
-            if size >= EVENT_PAGE_BYTES:
+            if size >= max_bytes:
                 return rows, True
     return rows, len(rows) == limit
+
+
+async def _owned_thread(conn: Any, job_id: str, user_id: str) -> str | None:
+    """The conversation of the caller's job, unless it is deleted."""
+    thread_id: str | None = await conn.fetchval(
+        "SELECT j.thread_id FROM agent_jobs j "
+        "JOIN agent_threads t ON t.id = j.thread_id "
+        "WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL",
+        job_id,
+        user_id,
+    )
+    return thread_id
+
+
+def _thread_events(rows: list[Any]) -> list[dict[str, Any]]:
+    return [{**_stream_event(row), "turn_no": row["turn_no"]} for row in rows]
 
 
 def _stream_event(row: Any) -> dict[str, Any]:

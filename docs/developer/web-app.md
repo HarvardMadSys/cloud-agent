@@ -350,6 +350,14 @@ page holds at most `limit` events, 500 by default and up to 1,000, and also
 ends once its payloads pass 4 MiB, so one shorter than `limit` need not be the
 last. While `has_more` is true, pass `next_cursor` as `after` to read on.
 
+An answer is stored as the pieces streamed while it was written and as the
+complete message. With `replaced_pieces=false`, `/thread/events` leaves out the
+pieces of ended turns that show nothing beside that message, and `next_cursor`
+can be an event that was left out. A task's page opens with this shorter log.
+When the Trajectory, a step's details or a run's details open, it reads the log
+again with every piece, because **Raw**, the copied records and the downloaded
+log list them. The pieces of an answer that never completed are always sent.
+
 ## New task
 
 The new-task page (`/`) is for its task box. In a 1084 x 685 window the box
