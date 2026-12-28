@@ -231,6 +231,8 @@ const sandbox = (index: number) => ({
   origin_thread_id: `thread-${index}`,
   title: `Fix the flaky scheduler test ${index}`,
   repo: 'example/cloud-agent',
+  project_name: null,
+  project_repositories: [],
   user_id: account(index % 9).id,
   host: hostId(index % 8),
   container_id: `c0ffee${pad(index)}`,

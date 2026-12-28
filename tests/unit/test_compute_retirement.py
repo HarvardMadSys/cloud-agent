@@ -285,10 +285,9 @@ async def test_a_sent_extension_is_not_confirmed_by_a_server_with_another_node(m
     h.allocation["desired_state"] = "absent"
     h.provider.extend.side_effect = ProviderError("result_unknown", "The answer was lost")
     await h.reconciler.execute(h.operation)
-    whole = observed(state="pending", expires=TARGET)
-    other = whole.nodes[0].model_copy(update={"instance_identity": "another-node"})
-    h.provider.inspect.return_value = whole.model_copy(
-        update={"nodes": (other,), "scope_complete": False}
+    other = observed().nodes[0].model_copy(update={"instance_identity": "another-node"})
+    h.provider.inspect.return_value = observed(state="pending", expires=TARGET).model_copy(
+        update={"nodes": (other,)}
     )
 
     await h.reconciler.execute(h.operation)

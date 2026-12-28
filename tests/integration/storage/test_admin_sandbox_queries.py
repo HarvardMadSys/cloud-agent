@@ -483,6 +483,8 @@ async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
         assert values["resource_usage"].pop("age_seconds") >= 0
         # Only a sandbox without a container is waited for.
         assert values.pop("awaited") is None
+        # Its chat works in a repository, so in no project.
+        assert values.pop("project_name") is None
         return values
 
     expected = shown(detail.sandbox)

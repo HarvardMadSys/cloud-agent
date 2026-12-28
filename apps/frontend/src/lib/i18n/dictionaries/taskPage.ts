@@ -103,6 +103,7 @@ export const taskPageEn = english({
   'review.tab': 'Review',
   'review.start': 'Start a code-review subagent',
   'review.unavailable': 'Code review is unavailable for this task.',
+  'review.startFailed': 'Could not start the review. Try again.',
   'review.fix': 'Fix issues',
   'review.fixing': 'Starting fixes…',
   'review.fixHint': 'Ask this review agent to fix its findings in the shared workspace',

@@ -128,3 +128,28 @@ it('ends a terminal that was closed while it opened', async () => {
   expect(streamAgentTerminal).not.toHaveBeenCalled();
   expect(deleteAgentTerminal).toHaveBeenCalledExactlyOnceWith('ajob_1', 'term_1');
 });
+
+it('sends the shell what was typed and the size the panel took while it opened', async () => {
+  let answer!: (opened: Awaited<ReturnType<typeof openAgentTerminal>>) => void;
+  vi.mocked(openAgentTerminal).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const { terminal } = await opened();
+  const started = terminal.start();
+  terminal.input('ls');
+  terminal.input('\r');
+  terminal.resize(160, 50);
+  expect(writeAgentTerminalInput).not.toHaveBeenCalled();
+
+  answer({ terminal: { id: 'term_1' }, stream: {} } as Awaited<
+    ReturnType<typeof openAgentTerminal>
+  >);
+  await started;
+  expect(vi.mocked(writeAgentTerminalInput).mock.calls).toEqual([['ajob_1', 'term_1', 'ls\r']]);
+  expect(vi.mocked(resizeAgentTerminal).mock.calls).toEqual([['ajob_1', 'term_1', 50, 160]]);
+});
+
+it('asks for no second size when the panel kept the one the shell opened with', async () => {
+  const { terminal } = await opened();
+  await terminal.start();
+  expect(resizeAgentTerminal).not.toHaveBeenCalled();
+  expect(writeAgentTerminalInput).not.toHaveBeenCalled();
+});
