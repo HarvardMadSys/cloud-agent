@@ -17,6 +17,7 @@ import {
   queryFromSandboxFilters,
   sandboxFiltersFromQuery,
 } from './filters';
+import { selectSandboxes } from './inventory';
 import AdminSandboxesPage from './page';
 import { SandboxResults } from './SandboxResults';
 
@@ -62,6 +63,8 @@ function sandbox(id: string, overrides: Partial<AdminSandbox> = {}): AdminSandbo
     origin_thread_id: `thread/${id}`,
     title: `Session ${id}`,
     repo: `org/${id}`,
+    project_name: null,
+    project_repositories: [],
     user_id: `owner-${id}`,
     host: 'host-one',
     container_id: `${id}-container-id`,
@@ -149,6 +152,19 @@ describe('the Sandboxes page’s filters', () => {
       direction: 'desc',
     });
   });
+});
+
+it('searches the sandboxes of an API too old to tell their projects', () => {
+  const observations = ROWS.map(({ project_name: _name, project_repositories: _all, ...row }) => ({
+    sandbox: row as AdminSandbox,
+    observedAtMs: Date.parse(observedAt),
+  }));
+  const found = selectSandboxes(
+    observations,
+    { search: 'org/bravo', host: '', activity: 'all' },
+    { key: 'id', direction: 'asc' },
+  );
+  expect(found.map(({ sandbox }) => sandbox.id)).toEqual(['bravo']);
 });
 
 describe('the sandboxes level of Activity', () => {

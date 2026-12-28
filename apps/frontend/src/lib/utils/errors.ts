@@ -73,12 +73,14 @@ export function getErrorMessage(error: unknown): string {
 }
 
 /**
- * Null when the message is blank, or made up by the client for a code it assigned itself ("HTTP
- * 502: ").
+ * Null when the message is blank, made up by the client for a code it assigned itself ("HTTP
+ * 502: "), or the bundler's for a script that did not load, which names its file.
  */
 export function ownWords(cause: unknown): string | null {
   if (cause instanceof APIError && cause.wording) return speak(cause.wording);
-  if (!(cause instanceof Error) || !cause.message.trim()) return null;
+  if (!(cause instanceof Error) || !cause.message.trim() || cause.name === 'ChunkLoadError') {
+    return null;
+  }
   return clientWorded((cause as Error & { code?: unknown }).code) ? null : cause.message;
 }
 

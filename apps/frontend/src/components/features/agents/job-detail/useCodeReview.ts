@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { failure, say } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import type { AgentJob } from '../types';
@@ -37,8 +36,9 @@ export function useCodeReview({
       try {
         const { codeReviewPrompt } = await import('../conversation/reviewPrompt');
         if (mounted.current) latestOpen.current(codeReviewPrompt(job, threadJobs));
-      } catch (cause: unknown) {
-        if (mounted.current) onError(say(t, failure(cause, 'review.startFailed')));
+      } catch {
+        // The browser's own words name a script file, nothing the reader can act on.
+        if (mounted.current) onError(t('review.startFailed'));
       }
     });
   };
