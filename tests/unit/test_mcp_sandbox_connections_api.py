@@ -369,7 +369,7 @@ def test_a_pasted_readme_command_is_shown_and_saved_at_its_current_release(
     assert row["launch_spec"]["args"] == ["@playwright/mcp@0.0.83"]
 
 
-def test_a_pasted_name_npm_would_not_publish_is_shown_as_pasted_and_not_saved(
+def test_a_pasted_name_npm_would_not_publish_is_named_and_not_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Not looked up. This one's address is longer than httpx builds: it was a 500."""
@@ -384,9 +384,11 @@ def test_a_pasted_name_npm_would_not_publish_is_shown_as_pasted_and_not_saved(
         saved = client.post("/v1/agent/mcp/connections/import", json={"text": paste, "save": True})
 
     assert preview.status_code == 200, preview.text
-    (draft,) = preview.json()["drafts"]
-    assert draft["argv"] == ["npx", "-y", name]
-    assert saved.status_code == 400, saved.text
+    for answer in (preview, saved):
+        assert answer.json()["drafts"] == []
+        (rejected,) = answer.json()["rejected"]
+        assert rejected["name"] == "wiki"
+        assert "longer than the sandbox will accept" in rejected["reason"]
     assert not store.connections
 
 
@@ -399,9 +401,11 @@ def test_a_paste_whose_release_cannot_be_looked_up_says_so_and_saves_nothing() -
             "/v1/agent/mcp/connections/import", json={"text": _README_PASTE, "save": True}
         )
 
-    (draft,) = preview.json()["drafts"]
-    assert draft["argv"] == ["npx", "@playwright/mcp@latest"]
-    assert any("could not be looked up" in warning for warning in draft["warnings"])
-    assert saved.status_code == 400
-    assert "exact release" in _message(saved)
+    reason = (
+        "the current release of @playwright/mcp could not be looked up; "
+        "name one, for example @playwright/mcp@1.2.3"
+    )
+    for answer in (preview, saved):
+        assert answer.json()["drafts"] == []
+        assert answer.json()["rejected"] == [{"name": "playwright", "reason": reason}]
     assert not store.connections

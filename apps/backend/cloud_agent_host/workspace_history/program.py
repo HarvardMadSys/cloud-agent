@@ -7,7 +7,6 @@ A failure exits 1 and answers ``{"error": code, "message": ...}``; the codes are
 from __future__ import annotations
 
 import bisect
-import collections
 import contextlib
 import errno
 import gc
@@ -19,16 +18,17 @@ import sys
 import traceback
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.workspace_history import ended
+from cloud_agent_host.workspace_history.ended import describe
 from cloud_agent_host.workspace_history.guest_files import UMASK, HistoryError, printable
 from cloud_agent_host.workspace_history.restoring import (
     Interrupted,
     Restored,
-    applicable,
     finish_pending,
     open_folders,
     restore,
 )
-from cloud_agent_host.workspace_history.store import DIRECTORY, Store, discard
+from cloud_agent_host.workspace_history.store import Store, discard
 from cloud_agent_host.workspace_history.tree import (
     Limits,
     Reading,
@@ -40,41 +40,9 @@ from cloud_agent_host.workspace_history.tree import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent_host.workspace_history.tree import Change
-
-#: Paths an answer names, and their length together; the counts cover all of them.
-_NAMED = 200
-_NAMED_CHARACTERS = 50_000
 #: The room in an answer for the folders that others have to open. A restore that needs more of
 #: them names the rest when it is tried again.
 _CLOSED_CHARACTERS = 500_000
-
-
-def describe(changes: list[Change]) -> dict[str, Any]:
-    """What going from the old to the new tree does, for its owner. Folders are not counted."""
-    counts: collections.Counter[str] = collections.Counter()
-    named: dict[str, list[str]] = {"returns": [], "changes": [], "goes": [], "left_alone": []}
-    characters = 0
-    doing = {change.path for change in applicable(changes)}
-    for change in sorted(changes, key=lambda change: change.path):
-        if change.left_alone:
-            what = "left_alone"
-        elif change.new is None or change.new.kind == DIRECTORY:
-            if change.old is None or change.old.kind == DIRECTORY:
-                continue
-            what = "goes"
-        elif change.path not in doing:
-            # A folder in its place holds something that stays.
-            what = "left_alone"
-        elif change.old is None or change.old.kind == DIRECTORY:
-            what = "returns"
-        else:
-            what = "changes"
-        counts[what] += 1
-        if len(named[what]) < _NAMED and characters < _NAMED_CHARACTERS:
-            named[what].append(printable(change.path))
-            characters += len(change.path)
-    return {what: {"count": counts[what], "paths": paths} for what, paths in named.items()}
 
 
 def _capture(store: Store, workspace: Workspace, request: dict[str, Any]) -> dict[str, Any]:
@@ -157,7 +125,11 @@ def _run_once(request: dict[str, Any]) -> dict[str, Any]:
             # A restore that was cut short comes first: until then the workspace is a mix.
             store.require_time = workspace.require_time
             finished = finish_pending(store, workspace, request.get("id", ""))
+            ended.confirm(store, request.get("confirmed", []))
             answer = _COMMANDS[request["command"]](store, workspace, request)
+            if request["command"] in ("capture", "restore"):
+                # Those before this one, whose requests may never have been answered.
+                answer["ended_restores"] = ended.unconfirmed(store, but=request.get("id", ""))
         finally:
             workspace.close()
     finally:
@@ -174,9 +146,9 @@ def _done(done: Restored) -> dict[str, Any]:
         "before": done.before,
         "now": done.now,
         "repeated": done.repeated,
-        "unequal": [printable(path) for path in done.unequal[:_NAMED]],
-        "unkept": [printable(path) for path in done.unkept[:_NAMED]],
-        **describe(done.changes),
+        "unequal": done.unequal,
+        "unkept": done.unkept,
+        **done.changes,
     }
 
 

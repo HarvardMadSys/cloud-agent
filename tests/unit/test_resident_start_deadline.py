@@ -139,7 +139,7 @@ def test_the_factory_bounds_a_start_nobody_gave_a_deadline(monkeypatch):
     monkeypatch.setattr(resident_transport, "get_driver", lambda _runtime: driver)
     monkeypatch.setattr(resident_transport, "resident_start_deadline", lambda *, plugins: 7.0)
     factory = ResidentTransportFactory(StandInManager())  # type: ignore[arg-type]
-    monkeypatch.setattr(factory, "_member_preparation", lambda *_args: (None, False))
+    monkeypatch.setattr(factory, "_member_preparation", lambda *_args, **_kwargs: (None, False))
     monkeypatch.setattr(factory, "_prepare_before_launch", lambda *_args: False)
     monkeypatch.setattr(factory, "_launch_context", lambda *_args, **_kwargs: None)
     launch = _launch("athr_source", native_session_id="native", slot=0)
@@ -154,11 +154,13 @@ def test_a_start_waits_for_a_held_turn_lock_only_until_its_deadline(monkeypatch)
     deadlines: list[float | None] = []
 
     class _HeldFactory(StandInTransportFactory):
-        def open(self, spec: Any, launch: Any, *, deadline: Any = None) -> StandInTransport:
+        def open(
+            self, spec: Any, launch: Any, *, deadline: Any = None, **options
+        ) -> StandInTransport:
             deadlines.append(deadline)
             entered.set()
             assert release.wait(_WAIT_S)
-            return super().open(spec, launch, deadline=deadline)
+            return super().open(spec, launch, deadline=deadline, **options)
 
     supervisor = hooked_supervisor(
         StandInManager(),  # type: ignore[arg-type]
