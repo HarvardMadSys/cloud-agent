@@ -4566,6 +4566,18 @@ accepted risks.
   out, and the model reasons at its own. A level that a person chose stays, and the
   refusal is shown. A model that refuses tools there in any case fails its
   Chat Completions check, which then names the Responses API, the one Codex uses.
+- **Reasoning that goes back.** DeepSeek and Kimi refuse a tool's result without
+  the `reasoning_content` that the call came with, and other providers refuse that
+  field. The translator adds it only after such a refusal, and then to every
+  earlier answer. Claude Code keeps the text in the conversation. For Codex the
+  translator remembers it while its process lives, and sends a space in place of
+  what it no longer has. The connection check follows the same rule.
+- **Signed tool calls.** Google signs the first tool call of an answer in its
+  `extra_content`, and Gemini 3 and later refuse the call's result without it. The
+  CLIs leave it out, so the translator and `provider-refusals.ts` remember it by the
+  call and put it back. After a restart they no longer have it. Google then refuses
+  once and gets the placeholder that it documents. A provider that never sent the
+  field never gets it.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models
   closes nothing. A turn that is running on such a process is stopped first, as by

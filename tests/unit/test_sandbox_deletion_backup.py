@@ -1486,18 +1486,17 @@ def test_another_sandbox_is_backed_up_while_one_exports(tmp_path):
 
     def export(container_id, output):
         if container_id == "container-0":
-            assert release.wait(10)
+            # A second backup that waits for this one outlasts it, and so fails the test.
+            assert release.wait(30)
         output.write(container_id.encode() * 1_000)
 
     manager, service, identities = _sandboxes(tmp_path, 2, export)
     with ThreadPoolExecutor(1) as pool:
         held = pool.submit(service.prepare, identities[0])
         assert manager.started.acquire(timeout=10)
-        started = time.monotonic()
         receipt = service.prepare(identities[1])
         _upload(service, identities[1], receipt)
         assert service.abort(identities[1])["aborted"]
-        assert time.monotonic() - started < 5
         assert not held.done()
         release.set()
         assert held.result(timeout=10)["request_id"] == "delete-0"

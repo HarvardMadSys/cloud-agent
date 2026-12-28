@@ -124,7 +124,7 @@ _SAVE_RATE_LIMIT_WAIT_S = 30.0
 _CLOCK_SLACK_S = 0.01
 _MAX_MODELS_BYTES = 1024 * 1024
 #: How much of a 429 is read to tell a quota that is used up, and for how long.
-_MAX_REFUSAL_BYTES = 8 * 1024
+_MAX_RATE_LIMIT_BYTES = 8 * 1024
 _REFUSAL_TIMEOUT_S = 5.0
 #: Error codes of a 429 that no wait ends: the account behind the key has nothing left to spend.
 _QUOTA_USED_UP = (b'"insufficient_quota"', b'"exceeded_current_quota_error"')
@@ -323,7 +323,7 @@ async def _asked_wait(response: httpx.Response) -> float | None:
         async with asyncio.timeout(_REFUSAL_TIMEOUT_S):
             async for chunk in iter_response_bytes(response):
                 body += chunk
-                if len(body) >= _MAX_REFUSAL_BYTES:
+                if len(body) >= _MAX_RATE_LIMIT_BYTES:
                     break
     if any(code in body for code in _QUOTA_USED_UP):
         return math.inf
@@ -581,6 +581,8 @@ def _chat_event(turn: StreamedTurn, payload: dict[str, Any]) -> None:
             continue
         if isinstance(delta.get("content"), str):
             turn.text += delta["content"]
+        if isinstance(delta.get("reasoning_content"), str):
+            turn.reasoning += delta["reasoning_content"]
         for position, call in enumerate(event_items(delta, "tool_calls")):
             if not isinstance(call, dict):
                 continue
@@ -680,18 +682,31 @@ def _encoded(body: dict[str, Any]) -> bytes:
         raise CheckStop("invalid_response", http_status=200) from None
 
 
-async def _answer_category(response: httpx.Response) -> str | None:
-    """``_status_category``, with the reason of a refusal; its text is never kept."""
+async def _refusal(response: httpx.Response) -> CheckStop | None:
+    """Why ``response`` is no answer, if it is none; the text of a refusal is never kept."""
     category = _status_category(response.status_code)
-    if category != "request_rejected":
-        return category
-    start = b""
+    if category is None:
+        return None
+    said = await _reason(response) if category == "request_rejected" else b""
+    if refusals.tools_need_responses(said):
+        category = "tools_need_responses"
+    return CheckStop(
+        category,
+        http_status=response.status_code,
+        retry_after=await _asked_wait(response) if category == "rate_limited" else None,
+        wants_reasoning=refusals.wants_reasoning(said),
+    )
+
+
+async def _reason(response: httpx.Response) -> bytes:
+    """The body of a refusal, empty when it is too long or cannot be read."""
+    said = b""
     with contextlib.suppress(CheckStop, httpx.HTTPError, OSError):
         async for chunk in answer_bytes(response):
-            start += chunk
-            if len(start) > _MAX_REFUSAL_BYTES:
-                return category
-    return "tools_need_responses" if refusals.tools_need_responses(start) else category
+            said += chunk
+            if len(said) > _MAX_REFUSAL_BYTES:
+                return b""
+    return said
 
 
 async def _stream(
@@ -717,13 +732,8 @@ async def _stream(
     content = _encoded(body)
     try:
         async with client.stream("POST", url, content=content, headers=headers) as response:
-            category = await _answer_category(response)
-            if category is not None:
-                raise CheckStop(
-                    category,
-                    http_status=response.status_code,
-                    retry_after=await _asked_wait(response) if category == "rate_limited" else None,
-                )
+            if (refusal := await _refusal(response)) is not None:
+                raise refusal
             if accepted is not None:
                 await accepted()
             require_event_stream(response)
@@ -914,9 +924,19 @@ async def _run(
             client, url, api_key, first, dialect, budget=budget, pace=pace
         )
         body = second(turn, _the_call(turn, nonce))
-        final = await _stream_retrying(
-            client, url, api_key, body, dialect, budget=budget, pace=pace
-        )
+        try:
+            final = await _stream_retrying(
+                client, url, api_key, body, dialect, budget=budget, pace=pace
+            )
+        except CheckStop as stop:
+            if not (stop.wants_reasoning and turn.reasoning):
+                raise
+            # Other providers refuse the field. The translator knows such a refusal by the same
+            # words, so a model that passes here works there.
+            body["messages"][1]["reasoning_content"] = turn.reasoning
+            final = await _stream_retrying(
+                client, url, api_key, body, dialect, budget=budget, pace=pace
+            )
     # An answer that asks for another tool has not answered yet.
     if final.calls or nonce not in final.text:
         raise CheckStop("no_final_answer")
