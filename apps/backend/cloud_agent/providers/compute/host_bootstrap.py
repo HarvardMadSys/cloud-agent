@@ -1367,7 +1367,11 @@ class SshHostBootstrap:
         """What the final copy writes to the target's system disk, and what is free there."""
         there = await self._run(source, _ARCHIVE_ROOM, {"host": host}, timeout=60)
         here = await self._run(target, _ARCHIVE_ROOM, {"host": host}, timeout=60)
-        return ArchiveRoom(needed_bytes=int(there["needed"]), free_bytes=int(here["free"]))
+        return ArchiveRoom(
+            needed_bytes=int(there["needed"]),
+            lasting_bytes=int(there["lasting"]),
+            free_bytes=int(here["free"]),
+        )
 
     async def revoke_transfer(
         self, source: NodeObservation | None, target: NodeObservation | None

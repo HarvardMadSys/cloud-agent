@@ -1193,8 +1193,11 @@ database binding, and starts and verifies the replacement. The records of
 checkpoints that this stop left unfinished or unreported are copied too, and the
 replacement stores and reports them. So are first archives that wait for their upload
 and deletions whose archive was already sent. They go to the replacement's system
-disk. If they do not fit there, the move blocks with `replacement_disk_full` before the
-Host is stopped. The Host credential is not copied. Claims
+disk. If they do not fit there, the Host is not stopped: the move waits for archives to
+be stored, looks again every minute, and sends the alert `compute_rotation_waits_for_disk`
+with the missing size. Claims stay open until the drain deadline, when it alerts again.
+40 minutes before the lease ends, or at once if the files that stay do not fit, it blocks
+with `replacement_disk_full`. The Host credential is not copied. Claims
 resume only after the takeover is recorded. A Host that is draining stays draining
 on its new node. Removing the Host before it was stopped ends the move as cancelled
 and releases the replacement; a later removal is finished after the move. If the

@@ -280,11 +280,23 @@ def test_a_stuck_removal_does_not_bring_its_archive_along_or_keep_an_earlier_cop
 
 
 def test_the_room_is_that_of_what_the_final_copy_takes(servers):
-    small = servers.room(servers.source)["needed"]
+    before = servers.room(servers.source)
+    small = before["needed"]
+    assert before["lasting"] == small > 0
     moved = _deletion(servers, *SENT, *ARCHIVE)
     archive = servers.state(servers.source) / "sandbox-archives" / moved.name / ARCHIVE[1]
     archive.write_bytes(os.urandom(3_000_000))
-    assert servers.room(servers.source)["needed"] - small >= 3_000_000
+    with_archive = servers.room(servers.source)
+    assert with_archive["needed"] - small >= 3_000_000
+    # It leaves once it is stored, and so does a first archive that waits for its upload.
+    assert with_archive["lasting"] - small < 1_000_000
+    waiting = servers.state(servers.source) / "sandbox-archives/initial-uploads/namespace/one"
+    waiting.mkdir(parents=True)
+    (waiting / "bundle").write_bytes(os.urandom(3_000_000))
+    with_first = servers.room(servers.source)
+    assert with_first["needed"] - with_archive["needed"] >= 3_000_000
+    assert with_first["lasting"] == with_archive["lasting"]
+    shutil.rmtree(waiting)
     # Its removal is authorized: the archive stays behind.
     (archive.parent / "commit.json").write_text("{}")
     assert servers.room(servers.source)["needed"] - small < 1_000_000

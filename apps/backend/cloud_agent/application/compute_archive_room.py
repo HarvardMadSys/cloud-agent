@@ -4,17 +4,41 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.compute_clock import moment, now
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
+from cloud_agent.ports.external.host_bootstrap import ArchiveRoom
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from cloud_agent.application.compute_rotation import ComputeRotation
+    from cloud_agent.application.compute_steps import OperationSteps
 
 logger = get_logger(__name__)
 
-#: Kept free on the replacement's system disk for the system itself.
+#: Kept free on the replacement's system disk for the system itself, beside large archives.
 _SPARE_BYTES = 2 * 1024**3
 _GIB = 1024**3
+_LOOK_AGAIN_SECONDS = 60
+
+
+async def resume_claims(
+    steps: OperationSteps, operation: dict[str, Any], slot: dict[str, Any]
+) -> None:
+    """Let the old Host take new work again.
+
+    A run cut short between two writes must never leave ``hold_set`` with claims open. So the
+    pause is stored before that mark and lifted after it, and lifted here whatever the mark says.
+    """
+    await steps.checkpoint(operation, operation["step"], {"hold_set": False})
+    await steps.repository.set_rotation_hold(
+        host=slot["host"],
+        allocation_id=operation["allocation_id"],
+        source_id=operation["id"],
+        scope=None,
+        **steps.fence(operation),
+    )
 
 
 async def archives_fit(
@@ -24,33 +48,114 @@ async def archives_fit(
     slot: dict[str, Any],
     candidate: dict[str, Any],
 ) -> bool:
-    """Block the move while the old Host still serves, if its archives do not fit.
+    """Whether the move can stop the old Host; if its archives do not fit, wait or block first.
 
     They go to the replacement's system disk. Without this check the last copy fails after the
-    Host was stopped, and fails again on every later try.
+    Host was stopped, and fails again on every later try. Most of them leave the old server within
+    minutes, once they are stored, so the move looks again until its lease leaves no more time.
     """
-    if operation["result"].get("source_stopping"):
+    result = operation["result"]
+    if result.get("source_stopping"):
         return True
+    room = await _room(rotation, operation, allocation, slot, candidate)
+    if room is None or not _missing(room.needed_bytes, room):
+        if result.get("archive_room"):
+            await rotation.steps.checkpoint(operation, operation["step"], {"archive_room": None})
+        return True
+    expires = moment(allocation.get("expires_at"))
+    until = rotation.switch_deadline(expires) if expires is not None else None
+    if _missing(room.lasting_bytes, room) or (until is not None and now() >= until):
+        await _give_up(rotation, operation, slot, room)
+        return False
+    await _wait(rotation, operation, slot, candidate, room, expires, until)
+    return False
+
+
+async def _room(
+    rotation: ComputeRotation,
+    operation: dict[str, Any],
+    allocation: dict[str, Any],
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+) -> ArchiveRoom | None:
+    """What the servers say; without an answer, what they said last about this replacement."""
     source, _, _ = rotation._source(operation, allocation, slot)
     target, _, _ = rotation._target(operation, candidate)
     try:
-        room = await rotation.bootstrap.archive_room(source, target, host=slot["host"])
+        return await rotation.bootstrap.archive_room(source, target, host=slot["host"])
     except ProviderError as exc:
-        # The next step uses the same connections, and says what is wrong with them.
         logger.warning(
             "compute_rotation_archive_room_unknown",
             extra={"operation_id": operation["id"], "reason": exc.code},
         )
-        return True
-    if not room.needed_bytes or room.needed_bytes + _SPARE_BYTES <= room.free_bytes:
-        return True
+    last = operation["result"].get("archive_room") or {}
+    if last.get("candidate") != candidate["id"]:
+        # No shortfall is known. The next step uses the same connections, and says what is wrong.
+        return None
+    return ArchiveRoom.model_validate(last["room"])
+
+
+def _missing(size: int, room: ArchiveRoom) -> int:
+    """How many bytes the replacement lacks to take archives of this size."""
+    return max(0, size + min(size, _SPARE_BYTES) - room.free_bytes)
+
+
+def _figures(room: ArchiveRoom) -> str:
+    return (
+        f"The old server holds {room.needed_bytes / _GIB:.1f} GiB of archives that have to move "
+        f"along, and the replacement has {room.free_bytes / _GIB:.1f} GiB free on its system disk"
+    )
+
+
+async def _wait(
+    rotation: ComputeRotation,
+    operation: dict[str, Any],
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    room: ArchiveRoom,
+    expires: datetime | None,
+    until: datetime | None,
+) -> None:
+    """Look again later. The old Host works on, until a new turn could outlast its lease."""
+    late = expires is not None and now() >= await rotation._drain_deadline(slot["host"], expires)
+    if not late:
+        await resume_claims(rotation.steps, operation, slot)
+    missing = f"{_missing(room.needed_bytes, room) / _GIB:.1f} GiB"
+    limit = f" by {until:%Y-%m-%d %H:%M} UTC" if until is not None else ""
+    await rotation.steps.alert(
+        operation,
+        "compute_rotation_waits_for_disk",
+        host=slot["host"],
+        reason=f"{missing} missing on the replacement's system disk, needed{limit or ' to go on'}",
+        # Again when the lease is about to end, and for the end of an extended lease.
+        mark=f"compute_rotation_waits_for_disk:{until if late else 'first'}",
+    )
+    paused = " New work is paused." if late else " The Host keeps working on the old server."
+    await rotation.steps.wait(
+        operation,
+        "waiting_for_disk",
+        f"{_figures(room)}, {missing} too little. Waiting for archives to be stored{limit}."
+        + paused,
+        result={
+            "archive_room": {"candidate": candidate["id"], "room": room.model_dump(mode="json")}
+        },
+        retry=_LOOK_AGAIN_SECONDS,
+    )
+
+
+async def _give_up(
+    rotation: ComputeRotation,
+    operation: dict[str, Any],
+    slot: dict[str, Any],
+    room: ArchiveRoom,
+) -> None:
+    """Block while the old Host still serves: these archives stay, or the lease ends too soon."""
+    missing = f"{_missing(room.needed_bytes, room) / _GIB:.1f} GiB"
     await rotation._block(
         operation,
         slot,
         "replacement_disk_full",
-        f"The old server holds {room.needed_bytes / _GIB:.1f} GiB of archives that have to move "
-        f"along, and the replacement has {room.free_bytes / _GIB:.1f} GiB free on its system "
-        "disk. The Host keeps running on the old server. Retry once the archives are uploaded, "
-        "or cancel the move and choose a node type with a larger system disk.",
+        f"{_figures(room)}, {missing} too little. The Host keeps running on the old server. Retry "
+        "once archives are stored, or cancel the move and choose a node type with a larger system "
+        "disk.",
     )
-    return False

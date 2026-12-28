@@ -167,6 +167,8 @@ class ArchiveRoom(ComputeValue):
     """Whether the archives a move copies last fit on the target's system disk."""
 
     needed_bytes: int
+    #: The part of them that does not leave the old server once an archive is stored.
+    lasting_bytes: int = 0
     free_bytes: int
 
 

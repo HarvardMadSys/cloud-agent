@@ -130,6 +130,7 @@ def moved_archives(host):
 
 # Runs as root on both servers: what the final copy will write below cloud-agent, and what is
 # free there. That directory is on the system disk, also where the data disk holds the chats.
+# An archive leaves the server once it is stored, and takes no room then. What stays is lasting.
 _ARCHIVE_ROOM = (
     r"""
 import json, os, sys
@@ -139,20 +140,24 @@ params = json.loads(sys.argv[1])
     + _MOVED_ARCHIVES
     + r"""
 top, sent, left = moved_archives(params['host'])
-needed = 0
-for root in [Path('/var/lib', top, name) for name in ('checkpoints', 'initial-uploads')] + sent:
+needed = lasting = 0
+first = Path('/var/lib', top, 'initial-uploads')
+for root in [Path('/var/lib', top, 'checkpoints'), first] + sent:
     for directory, _, names in os.walk(root):
         for path in (Path(directory, name) for name in names):
             if path not in left:
                 try:
-                    needed += path.lstat().st_blocks * 512
+                    size = path.lstat().st_blocks * 512
                 except FileNotFoundError:
-                    pass
+                    continue
+                needed += size
+                if root != first and path.name not in ('archive.head', 'container-rootfs.tar'):
+                    lasting += size
 place = Path('/var/lib', top)
 while not place.exists():
     place = place.parent
 disk = os.statvfs(place)
-print(json.dumps({'needed': needed, 'free': disk.f_bavail * disk.f_frsize}))
+print(json.dumps({'needed': needed, 'lasting': lasting, 'free': disk.f_bavail * disk.f_frsize}))
 """
 )
 

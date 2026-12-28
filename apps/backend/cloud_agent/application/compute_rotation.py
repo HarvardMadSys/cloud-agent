@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
-from cloud_agent.application.compute_archive_room import archives_fit
+from cloud_agent.application.compute_archive_room import archives_fit, resume_claims
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
 from cloud_agent.application.compute_release import (
@@ -900,9 +900,14 @@ class ComputeRotation:
             return False
         return True
 
+    @staticmethod
+    def switch_deadline(expires: datetime) -> datetime:
+        """The last moment to begin the switch: it and a safety margin end with the lease."""
+        return expires - _SWITCH_ALLOWANCE - _DRAIN_MARGIN
+
     async def _drain_deadline(self, host: str, expires: datetime) -> datetime:
         """Leave time for one whole running turn, the switch and a safety margin."""
-        return expires - await self._turn_limit(host) - _SWITCH_ALLOWANCE - _DRAIN_MARGIN
+        return self.switch_deadline(expires) - await self._turn_limit(host)
 
     async def _pause_claims(
         self, operation: dict[str, Any], allocation: dict[str, Any], slot: dict[str, Any]
@@ -1469,17 +1474,7 @@ class ComputeRotation:
             and not result.get("source_stopping")
             and not result.get("source_stopped")
         ):
-            # A run cut short between two writes must never leave ``hold_set`` with claims
-            # open. So the pause is stored before that mark and lifted after it, and lifted
-            # here whatever the mark says.
-            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
-            await self.repository.set_rotation_hold(
-                host=slot["host"],
-                allocation_id=operation["allocation_id"],
-                source_id=operation["id"],
-                scope=None,
-                **self.steps.fence(operation),
-            )
+            await resume_claims(self.steps, operation, slot)
         await self.steps.alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",
