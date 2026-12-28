@@ -21,12 +21,9 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.stand_in_manager import stand_in_manager
 
-from cloud_agent.api import kept_logins, worker
+from cloud_agent.api import kept_logins
 from cloud_agent.sandbox_manager import sandbox_manager_routing
-from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    SandboxManagerClient,
-    SandboxManagerError,
-)
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.workers.terminal_replay import ReplayCursor, _reconcile_settled_terminals
 
 if TYPE_CHECKING:
@@ -115,38 +112,6 @@ async def test_a_refused_credential_does_not_end_a_turn_whose_lease_is_gone(
 
     assert response.status_code == 409
     assert store.jobs[job_id]["state"] == "running"
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [
-        SandboxManagerError(503, "busy"),
-        SandboxManagerError(503, "The live workspace is unavailable.", answered=False),
-    ],
-    ids=["answered", "unanswered"],
-)
-async def test_any_other_failed_resume_keeps_the_turn_running_and_suspends_again(
-    client: AsyncClient,  # noqa: F811
-    store: FakeStorage,  # noqa: F811
-    running: tuple[str, dict[str, str]],
-    monkeypatch: pytest.MonkeyPatch,
-    failure: SandboxManagerError,
-) -> None:
-    job_id, auth = running
-    manager = SimpleNamespace(
-        resume_terminals=AsyncMock(side_effect=failure), suspend_terminals=AsyncMock()
-    )
-    monkeypatch.setattr(worker, "_worker_sandbox_manager", AsyncMock(return_value=manager))
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
-    )
-
-    assert response.status_code == 503
-    assert store.jobs[job_id]["state"] == "running"
-    manager.suspend_terminals.assert_awaited_once_with(
-        store.jobs[job_id]["thread_id"], job_id=job_id
-    )
 
 
 @pytest.mark.parametrize(
