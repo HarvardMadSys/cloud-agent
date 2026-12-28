@@ -143,7 +143,8 @@ class GroupReconciler:
         """
         with self._state.lock:
             before = {
-                key: (group, group.life.generation) for key, group in self._state.groups.items()
+                key: (group, group.life.generation, group.inspection)
+                for key, group in self._state.groups.items()
             }
         found: builtins.list[SharedSessionDescriptor] = []
         specs: builtins.list[ChatSandboxSpec] = []
@@ -162,6 +163,8 @@ class GroupReconciler:
                         previous is None
                         or previous[0] is not group
                         or previous[1] != group.life.generation
+                        # A start that ended during the listing leaves the generation as it was.
+                        or previous[2] != group.inspection
                     )
                     or group.life.check is not None
                     or group.life.start is not None
