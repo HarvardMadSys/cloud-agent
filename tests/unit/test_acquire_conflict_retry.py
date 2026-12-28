@@ -783,7 +783,7 @@ def test_a_first_request_that_fails_with_a_503_still_fails_the_turn(monkeypatch)
         0,
         None,
         "claude-code",
-        configure=_refuse_first(SandboxManagerError(503, "sandbox manager is shutting down")),
+        configure=_refuse_first(SandboxManagerError(503, "the container could not be created")),
     )
 
     assert result == 2

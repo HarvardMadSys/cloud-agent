@@ -24,7 +24,7 @@ from cloud_agent_host.workspace_history.guest_files import (
     open_beneath,
     split,
 )
-from cloud_agent_host.workspace_history.store import DIRECTORY, FILE
+from cloud_agent_host.workspace_history.store import DIRECTORY, FILE, Unshared
 from cloud_agent_host.workspace_history.tree import (
     Change,
     LeftOut,
@@ -148,8 +148,9 @@ def finish_pending(
         if _used_since(store, present, goal):
             if own:
                 raise HistoryError("used", "the workspace was used since")
+            there = store.contents_of(present)
             store.rollback()
-            _give_up(store, goal)
+            _give_up(store, goal, there)
             return Interrupted(goal.before)
         return _reach(store, unhurried, present, goal)
     except (HistoryError, OSError) as exc:
@@ -168,11 +169,26 @@ def finish_pending(
         unhurried.close()
 
 
-def _give_up(store: Store, goal: _Goal) -> None:
-    store.unshare()
+def _give_up(store: Store, goal: _Goal, there: set[bytes] | None = None) -> None:
+    _end_sharing(store, goal, there)
     store.set_state(_PENDING, None)
     ended.remember(store, Ended(goal.request_id, goal.before, halted=True))
     store.commit()
+
+
+def _end_sharing(store: Store, goal: _Goal, there: set[bytes] | None) -> Unshared:
+    """Have the store's files be its own, and the point before the restore name none it lacks.
+
+    ``lost`` are those it lacks for good. The others that it gave to the workspace are saved again
+    when a capture reads them, if they are ``there``: among what the last reading of it found. A
+    package folder, which is not read, may hold others.
+    """
+    given, lost = store.unshare()
+    if there is not None:
+        lost |= given - there
+    if lost:
+        store.leave_out(goal.before, lost, LeftOut.CHANGING.entry)
+    return Unshared(given, lost)
 
 
 def _used_since(store: Store, present: bytes, goal: _Goal) -> bool:
@@ -221,10 +237,8 @@ def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> R
         unequal += [item.path for item in remaining if item.left_alone and item.path in applied]
         if not unequal:
             break
-    given, lost = store.unshare()
+    given, lost = _end_sharing(store, goal, store.contents_of(present))
     unkept = [change.path for change in done if change.old and change.old.value in lost]
-    if lost:
-        store.leave_out(goal.before, lost, LeftOut.CHANGING.entry)
     now = None if lent or given or lost else store.add_point(present).id
     restored = Restored(goal.before, now, describe(done), named(unequal), named(unkept))
     store.set_state(_PENDING, None)

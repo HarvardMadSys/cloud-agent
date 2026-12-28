@@ -55,7 +55,15 @@ class _Manager:
     async def register_shared_sandbox(self, _sandbox: Any) -> None:
         return None
 
-    async def files(self, _workspace: str, path: str, *, profiling: Any = None, closed: Any = ()):
+    async def files(
+        self,
+        _workspace: str,
+        path: str,
+        *,
+        profiling: Any = None,
+        closed: Any = (),
+        editing: bool = False,
+    ):
         self.asked.append((path, list(closed)))
         if self.refuses:
             raise SandboxManagerError(self.refuses, "closed")
@@ -66,6 +74,8 @@ class _Manager:
 
     async def write_file(self, _workspace: str, path: str, content: str, *, closed: Any = ()):
         self.asked.append((path, list(closed)))
+        if self.refuses:
+            raise SandboxManagerError(self.refuses, "closed")
         return {"path": path, "kind": "file", "content": content}
 
     async def git(self, _workspace: str, base_sha: Any = None, *, mounts: Any = None):
@@ -184,10 +194,18 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
     open_chat.delete("web")
     open_chat.manager.refuses = 423
 
-    led = await open_chat.get("files", path="moved/index.html")
+    path = {"path": "moved/index.html"}
+    read = await open_chat.get("files", **path)
+    # As the editor opens and saves it.
+    edited = await open_chat.get("files", **path, editing="true")
+    url = f"/v1/agent/jobs/{open_chat.job_id}/files"
+    saved = await open_chat.client.put(url, params=path, json={"content": "x"})
 
-    assert led.status_code == 403
-    assert "'owner/web'" in _error(led)[1]
+    for led in (read, edited, saved):
+        assert led.status_code == 403
+        assert "'owner/web'" in _error(led)[1]
+    closed = ["+api=owner/api", "web=owner/web"]
+    assert open_chat.manager.asked == [("moved/index.html", closed)] * 3
 
 
 class _PreviousHost(_Manager):

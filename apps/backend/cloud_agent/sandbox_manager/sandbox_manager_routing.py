@@ -23,7 +23,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 from cloud_agent.sandbox_manager.sandbox_manager_pool import SandboxManagerPoolLease
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token, signing_key_configured
-from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -191,6 +190,7 @@ def retire_sandbox_manager_hosts(hosts: Iterable[str]) -> None:
     """Forget removed hosts immediately, draining requests already in flight."""
     for host in hosts:
         _PROBE_CACHE.pop(host, None)
+        _NOT_REFUSING.pop(host, None)
         cached = _POOLS.pop(host, None)
         if cached is not None:
             _retire(cached[1])
@@ -210,9 +210,10 @@ def sweep_sandbox_manager_clients() -> None:
         and now - lease.last_used >= SANDBOX_MANAGER_POOL_IDLE_S
     ]
     retire_sandbox_manager_hosts(stale)
-    for host, (expires, _) in list(_PROBE_CACHE.items()):
-        if expires <= now:
-            _PROBE_CACHE.pop(host, None)
+    for cache in (_PROBE_CACHE, _NOT_REFUSING):
+        for host, (expires, _) in list(cache.items()):
+            if expires <= now:
+                cache.pop(host, None)
 
 
 def _pool_for(host: str, url: str) -> httpx.AsyncClient:
@@ -239,6 +240,7 @@ async def close_sandbox_manager_clients() -> None:
     global _NEXT_POOL_SWEEP
     retire_sandbox_manager_hosts(list(_POOLS))
     _PROBE_CACHE.clear()
+    _NOT_REFUSING.clear()
     _NEXT_POOL_SWEEP = 0.0
     retiring = list(_RETIRING)
     if retiring:
@@ -326,6 +328,9 @@ SANDBOX_MANAGER_PROBE_INTERVAL_S = 60.0
 #: ``{host: (monotonic_deadline, url_probed)}``
 _PROBE_CACHE: dict[str, tuple[float, str]] = {}
 
+#: ``{host: (expires, url)}``: hosts lately seen not to refuse the credential, reachable or not.
+_NOT_REFUSING: dict[str, tuple[float, str]] = {}
+
 #: Probe answers about this deployment's own configuration.
 PROBE_NO_URL = "host did not advertise a sandbox manager URL"
 PROBE_NO_CREDENTIAL = "control plane has no signing key for sandbox manager credentials"
@@ -354,6 +359,38 @@ def probe_error_for_host(error: str | None) -> str | None:
     if error is None or error in (PROBE_NO_URL, PROBE_NO_CREDENTIAL, PROBE_REFUSED_BY_POLICY):
         return error
     return PROBE_FAILED_FOR_HOST
+
+
+async def refuses_our_credential(host: Mapping[str, Any]) -> bool:
+    """Whether a host's sandbox manager refuses the credential, as it does until its update.
+
+    A refusal is never remembered, so the host is served again as soon as it takes the
+    credential. Every other answer, and none, holds for the probe interval: a manager that does
+    not answer delays one caller in each.
+    """
+    name, url = str(host.get("host") or "").strip(), str(host.get("sandbox_manager_url") or "")
+    now = time.monotonic()
+    for expires, seen in filter(None, (_PROBE_CACHE.get(name), _NOT_REFUSING.get(name))):
+        if expires > now and seen == url.strip():
+            return False
+    client = _client_for(dict(host))
+    if client is None:
+        return False
+    try:
+        await client.health()
+    except SandboxManagerError as exc:
+        if exc.credential_refused:
+            _PROBE_CACHE.pop(name, None)
+            _NOT_REFUSING.pop(name, None)
+            return True
+    except Exception:
+        logger.warning(
+            "agent_sandbox_manager_ask_failed",
+            exc_info=True,
+            extra={"event": "agent_sandbox_manager_ask_failed", "host": name},
+        )
+    _NOT_REFUSING[name] = (now + SANDBOX_MANAGER_PROBE_INTERVAL_S, url.strip())
+    return False
 
 
 async def probe_sandbox_manager(
@@ -387,13 +424,10 @@ async def probe_sandbox_manager(
         await client.health()
     except SandboxManagerError as exc:
         _PROBE_CACHE.pop(host, None)
-        # Another service or a proxy at that address may answer 401 too, in other words.
-        refused = (
-            exc.answered
-            and exc.status_code == 401
-            and SANDBOX_MANAGER_REFUSAL in (exc.log_reason or exc.message)
-        )
-        return f"{PROBE_CREDENTIAL_REFUSED if refused else exc.message} ({url})"
+        if exc.credential_refused:
+            _NOT_REFUSING.pop(host, None)
+        refused = PROBE_CREDENTIAL_REFUSED if exc.credential_refused else exc.message
+        return f"{refused} ({url})"
     except Exception as exc:
         _PROBE_CACHE.pop(host, None)
         return f"{type(exc).__name__}: {exc} ({url})"

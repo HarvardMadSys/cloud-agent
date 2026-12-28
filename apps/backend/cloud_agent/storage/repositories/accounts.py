@@ -20,6 +20,7 @@ from cloud_agent.domain.accounts import (
     AccountTransitionRefused,
     AccountVersionConflict,
     IdentifierTaken,
+    SandboxCopiesHeld,
     permissions_for,
     plan_admin_action,
     plan_self_deletion,
@@ -35,7 +36,7 @@ from cloud_agent.ports.accounts import (
     PasswordLogin,
 )
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
-from cloud_agent.storage._sql.erasure_leftovers import require_holders_settled
+from cloud_agent.storage._sql.erasure_leftovers import account_holders, record_no_copies
 from cloud_agent.storage._sql.local_accounts import (
     ACCESS_ENDED_SQL,
     ACCOUNT_COLUMNS,
@@ -777,20 +778,26 @@ class PostgresLocalAccountRepository(
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
-        cleared: Collection[tuple[str, str]] = (),
     ) -> ErasureResult:
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 current = await _lock_target_and_actor(conn, account_id, actor_account_id)
                 await _require_erasable(conn, current)
+                closed_at = await conn.fetchval(
+                    "SELECT deleted_at FROM agent_local_accounts WHERE id = $1", account_id
+                )
                 await require_hosts_clean(conn, account_id)
                 teams = await settle_teams(conn, account_id)
                 retained = await retained_archives(conn, account_id)
                 snapshots = await retained_snapshots(conn, account_id)
                 await require_sandboxes_deleted(conn, account_id)
-                left = await require_holders_settled(conn, account_id, cleared)
+                holders = await account_holders(conn, account_id)
                 deleted = await erase_owner_rows(conn, account_id)
                 await self._erase_identity(conn, account_id)
+                if holders.asked:
+                    # The rows can go, so the containers may be deleted; this erasure is undone.
+                    await conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                    raise SandboxCopiesHeld(holders.asked, closed_at)
                 await write_audit(
                     conn,
                     action="agent.local_account.erase",
@@ -802,7 +809,7 @@ class PostgresLocalAccountRepository(
                         "rows": deleted,
                         "retained_archives": retained,
                         "retained_snapshots": snapshots,
-                        "left_on_removed_hosts": left,
+                        "left_on_removed_hosts": holders.left,
                         **teams,
                     },
                 )
@@ -811,7 +818,7 @@ class PostgresLocalAccountRepository(
                     deleted=deleted,
                     retained_archives=retained,
                     retained_snapshots=snapshots,
-                    left_on_removed_hosts=left,
+                    left_on_removed_hosts=holders.left,
                     deleted_teams=teams["deleted_teams"],
                     handed_environments=teams["handed_environments"],
                 )
@@ -825,6 +832,15 @@ class PostgresLocalAccountRepository(
                 + " and cannot be erased.",
                 code="erase_blocked",
             ) from None
+
+    @override
+    async def record_no_copies(
+        self, *, account_id: str, closed_at: datetime, host: str, sandboxes: Collection[str]
+    ) -> None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await record_no_copies(
+                conn, account_id, closed_at=closed_at, host=host, sandboxes=sandboxes
+            )
 
     async def _erase_identity(self, conn: Any, account_id: str) -> None:
         # Before the identities, which name the events recorded without the account.

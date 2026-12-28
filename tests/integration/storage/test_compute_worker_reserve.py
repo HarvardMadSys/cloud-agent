@@ -43,8 +43,9 @@ async def _expire_lease(db, operation_id: str) -> None:
         )
 
 
-async def test_servers_are_read_while_every_other_worker_waits_for_a_deployment(
-    host_pool_store, hosts, monkeypatch
+@pytest.mark.parametrize("kind", ["inspect", "rotate"])
+async def test_a_server_is_read_or_moved_while_updates_wait_for_turns(
+    host_pool_store, hosts, monkeypatch, kind
 ):
     repo = host_pool_store.compute_resources
     turns_ended = asyncio.Event()
@@ -60,7 +61,7 @@ async def test_servers_are_read_while_every_other_worker_waits_for_a_deployment(
             state="succeeded",
             step="done",
         )
-        if operation["kind"] == "inspect":
+        if operation["kind"] == kind:
             read.set()
 
     # More rollouts than workers, and a read of a server that is not part of them.
@@ -71,7 +72,7 @@ async def test_servers_are_read_while_every_other_worker_waits_for_a_deployment(
     other, _, _ = await resource(host_pool_store, hosts, name="other")
     for allocation_id in moving:
         await _queue(repo, allocation_id, "upgrade")
-    await _queue(repo, other, "inspect")
+    await _queue(repo, other, kind)
     reconciler = SimpleNamespace(
         execute=execute,
         repository=repo,
