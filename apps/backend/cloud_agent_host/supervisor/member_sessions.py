@@ -63,6 +63,10 @@ from cloud_agent_host.supervisor.shared_session_state import (
     container_has_ended,
 )
 from cloud_agent_host.supervisor.turn_arming import TurnFences, arm_turn
+from cloud_agent_host.supervisor.turn_leftovers import (
+    enforce_activation_boundary,
+    known_to_have_ended,
+)
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, EnvironmentSnapshotRef
 from cloud_agent_shared.operation_profiling import (
@@ -102,16 +106,6 @@ class SharedTurnTelemetry:
     tool_marks: tuple[ToolMark, ...] = ()
     #: The whole-turn member execution window; None is "not measured here", never a zero.
     turn_resources: dict[str, Any] | None = None
-
-
-def _known_to_have_ended(transport: ResidentTransport[DialectRuntime] | None) -> bool:
-    """Whether a turn's CLI has ended for certain.
-
-    Without a transport nothing is known: its residency was lost, and a newer CLI may run.
-    """
-    with contextlib.suppress(Exception):
-        return transport is not None and not transport.alive
-    return False
 
 
 class SharedTurnBoundaryError(SandboxError):
@@ -717,14 +711,15 @@ class MemberSessions:
             turn_resources=turn_resources,
         )
         commands_left = turn.commands_left()
-        boundary_error = self._enforce_activation_boundary(
+        boundary_error = enforce_activation_boundary(
+            self._manager,
             group,
             thread_id,
             slot_id=slot_id,
             activation_processes=activation_processes,
             resident_processes=resident_processes,
             commands_left=commands_left,
-            cli_ended=_known_to_have_ended(running_on),
+            cli_ended=known_to_have_ended(running_on),
         )
         detached = False
         lost_turn: _LostTurn | None = None
@@ -822,78 +817,6 @@ class MemberSessions:
         except Exception as exc:
             observation = GuestObservation.unavailable(str(exc))
         return replace(observation, source=observation.source or GUEST_OBSERVER_SOURCE)
-
-    def _enforce_activation_boundary(
-        self,
-        group: _Group,
-        thread_id: str,
-        *,
-        slot_id: int,
-        activation_processes: tuple[tuple[int, int], ...] | None,
-        resident_processes: tuple[tuple[int, int], ...] | None,
-        commands_left: CommandsLeft,
-        cli_ended: bool,
-    ) -> Exception | None:
-        """Reap the member's leftover processes and normalize its files.
-
-        Commands the turn says it left in the background and an open sign-in keep running. Once the
-        CLI has ended no command does, those of earlier turns included: spared by the census alone,
-        one that starts processes of its own would hold up the reaper until it gives up. Returns
-        the failure: the caller must still detach the turn before it fails closed.
-        """
-        try:
-            if activation_processes is None:
-                raise SandboxError("member activation process baseline is missing")
-            if cli_ended:
-                self._manager.reap_member_processes_except(
-                    group.spec,
-                    slot_id=slot_id,
-                    user_uid=MEMBER_UID_BASE + slot_id,
-                    user_gid=self._manager.backend.gid,
-                    baseline=(),
-                    # A sign-in in the Terminal stays, also one from before the first prompt, which
-                    # the census names beside the CLI. The CLI itself has ended.
-                    resident=(),
-                )
-            elif commands_left is CommandsLeft.NONE or resident_processes is None:
-                self._manager.reap_member_processes_except(
-                    group.spec,
-                    slot_id=slot_id,
-                    user_uid=MEMBER_UID_BASE + slot_id,
-                    user_gid=self._manager.backend.gid,
-                    baseline=activation_processes,
-                    resident=resident_processes,
-                )
-            else:
-                self._manager.reap_member_processes_leaving_commands(
-                    group.spec,
-                    slot_id=slot_id,
-                    user_uid=MEMBER_UID_BASE + slot_id,
-                    user_gid=self._manager.backend.gid,
-                    resident=resident_processes,
-                    baseline=activation_processes,
-                    started_too=commands_left is CommandsLeft.ALL,
-                )
-            self._manager.normalize_member_files(
-                group.spec,
-                slot_id=slot_id,
-                user_uid=MEMBER_UID_BASE + slot_id,
-                user_gid=self._manager.backend.gid,
-            )
-        except Exception as exc:
-            logger.warning(
-                "shared member activation boundary failed for %s: %s",
-                thread_id,
-                exc,
-                extra={
-                    "event": "shared_member_activation_boundary_failed",
-                    "thread_id": thread_id,
-                    "resident_slot_id": slot_id,
-                },
-                exc_info=True,
-            )
-            return exc
-        return None
 
     def interrupt(self, thread_id: str, token: str) -> None:
         """Interrupt the exact member activation, leaving siblings untouched."""
