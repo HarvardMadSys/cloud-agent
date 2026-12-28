@@ -131,10 +131,10 @@ def _message_delta(turn: MessagesTurn, payload: dict[str, Any]) -> None:
         raise _invalid()
     turn.delta_seen = True
     reason = _object(payload, "delta").get("stop_reason")
-    if reason in _FINISHED:
+    if isinstance(reason, str) and reason in _FINISHED:
         turn.stop_reason_ok = True
     elif reason is not None:
-        # Cut short or declined: never a finished answer.
+        # Cut short, declined or no reason at all: never a finished answer.
         turn.failed = True
 
 

@@ -9,15 +9,16 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.runner_fakes import lease_heart
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 from tests.unit.test_runner_host_service import _queue, _serve, _SettingsSandboxManager, service
 from tests.unit.test_runner_restore_handback import _restoring_turn
 
-from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import host_service
 from cloud_agent_host.session_lifecycle import MANAGER_NOT_READY, MANAGER_STOPPING
-from cloud_agent_host.turn import run_failure, shared_live_attempt
+from cloud_agent_host.turn import run_failure, shared_live_attempt, turn_child
 from cloud_agent_host.turn.startup_requests import (
     CONTROL_PLANE_UNAVAILABLE,
     UNSERVED_LIMIT_S,
@@ -216,3 +217,31 @@ def test_a_sandbox_manager_is_ready_when_it_serves_chats(answer, ready):
     client._client = httpx.Client(transport=httpx.MockTransport(handle))
 
     assert client.ready() is ready
+
+
+@pytest.mark.parametrize(("ready", "admitted"), [(False, False), (True, False), (False, True)])
+def test_a_turn_that_fails_before_its_sandbox_goes_back_too(monkeypatch, ready, admitted):
+    """Its host could not read the sandbox image, as while Docker restarts with the manager."""
+    backend = ContainerBackend(image="img")
+    monkeypatch.setattr(backend, "version_stamp", Mock(side_effect=SandboxError("no Docker")))
+    control = Mock(cancel_requested=False, admission_asked=admitted)
+    monkeypatch.setattr(turn_child, "ControlPlane", Mock(return_value=control))
+    monkeypatch.setattr(
+        turn_child, "Heartbeater", Mock(return_value=lease_heart(start=Mock(), stop=Mock()))
+    )
+    manager = Mock(**{"ready.return_value": ready})
+    monkeypatch.setattr(turn_child, "sandbox_manager_from_env", Mock(return_value=manager))
+
+    code = turn_child.run_turn(
+        _JOB, base_url="http://control", worker_id="runner-1", backend=backend, host="host-a"
+    )
+
+    if ready or admitted:
+        assert code == 2
+        control.release_turn.assert_not_called()
+        control.finish.assert_called_once_with("failed", "attempt dispatch failed (SandboxError)")
+    else:
+        assert code == 0
+        assert control.release_turn.call_args.args == ("sandbox_manager_unavailable",)
+        control.finish.assert_not_called()
+    assert manager.close.called is not admitted

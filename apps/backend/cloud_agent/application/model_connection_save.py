@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 
 #: Past it the save fails and writes nothing. A proxy in front must allow more.
 SAVE_TIMEOUT_S = 240.0
+#: How long the checks of a request that sends nothing until its answer may take, for proxies
+#: commonly end one that is silent for 100 s. Those not finished by then count as failed.
+SILENT_TIMEOUT_S = 75.0
 
 
 class CheckLimitReached(Exception):
@@ -172,8 +175,14 @@ async def _verify_and_read(
     report: ReportProgress | None = None,
     found: FoundModel | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Each model's native facts and what both listings say of it, within ``SAVE_TIMEOUT_S``."""
-    deadline = asyncio.get_running_loop().time() + SAVE_TIMEOUT_S
+    """Each model's native facts and what both listings say of it, in time.
+
+    A caller that is not told the progress has them after ``SILENT_TIMEOUT_S``, whether or not
+    every check finished.
+    """
+    silent = report is None and found is None
+    now = asyncio.get_running_loop().time()
+    read_by = now + (min(SAVE_TIMEOUT_S, SILENT_TIMEOUT_S) if silent else SAVE_TIMEOUT_S)
     listed: dict[str, dict[str, Any]] = {}
 
     async def listings() -> EffortRead:
@@ -186,10 +195,15 @@ async def _verify_and_read(
             found(model, {**entry, **listed.get(model, {})})
 
     try:
-        async with asyncio.timeout_at(deadline):
+        async with asyncio.timeout_at(now + SAVE_TIMEOUT_S):
             results, read = await asyncio.gather(
                 verify_models(
-                    base_url=base_url, api_key=api_key, models=models, report=report, found=tell
+                    base_url=base_url,
+                    api_key=api_key,
+                    models=models,
+                    report=report,
+                    found=tell,
+                    within_s=SILENT_TIMEOUT_S if silent else None,
                 ),
                 listings(),
             )
@@ -200,7 +214,7 @@ async def _verify_and_read(
         # The checks may have taken longer than the provider asked to wait. What they found
         # stands, whether or not there is time left to read a listing.
         with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout_at(deadline):
+            async with asyncio.timeout_at(read_by):
                 read = await read_effort_facts(base_url=base_url, api_key=api_key, models=models)
                 facts = with_kept_efforts(read.facts, facts)
     return results, facts

@@ -9,6 +9,7 @@ the old state; a new key does not, as no process holds it.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
@@ -231,10 +232,16 @@ async def _name_taken(store: _Storage, name: str, *, other_than: str = "") -> bo
     return any(row["name"].lower() == name.lower() and row["id"] != other_than for row in rows)
 
 
+#: How long a listing is read for a request that may verify its models next: with
+#: ``SILENT_TIMEOUT_S``, less than proxies commonly wait for an answer.
+_LISTING_TIMEOUT_S = 15.0
+
+
 async def _listing(*, base_url: str, api_key: str) -> list[ListedModel]:
     """What the provider lists for this key, or the refusal that saves nothing."""
     try:
-        listed = await discover_listing(base_url=base_url, api_key=api_key)
+        async with asyncio.timeout(_LISTING_TIMEOUT_S):
+            listed = await discover_listing(base_url=base_url, api_key=api_key)
     except CheckStop as stop:
         raise typed_error(
             422,
