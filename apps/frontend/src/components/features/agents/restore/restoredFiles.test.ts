@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 
+import type { FileRestoreApi } from '@/lib/api/agents/fileRestores';
 import { fileChanges, fileRestore } from '@/test/fileRestores';
-import { repeatableRestore, restoreKinds, restoresByRun, undoableRestore } from './restoredFiles';
+import { restoresByRun } from './restoredFiles';
+import { repeatableRestore, restoreKinds, undoableRestore } from './reversals';
 
 const RUNS = [
   { id: 'run-1', created_at: '2026-12-27T10:00:00Z' },
@@ -18,6 +20,35 @@ it('puts each restore after the run it followed, in the order they were made', (
       ['run-2', ['11:30', '12:00']],
     ],
   );
+});
+
+it('shows a fork the restore it was made right after', () => {
+  const copy = (turn: number) => ({
+    id: `copy-${turn}`,
+    turn_no: turn,
+    created_at: '2026-12-27T11:00:00Z',
+    forked_from_job_id: `run-${turn}`,
+  });
+  const before = (turn_no: number, id: string, reverses: string | null = null) =>
+    fileRestore({
+      id,
+      turn_no,
+      reverses,
+      requested_at: '2026-12-27T10:59:30Z',
+      finished_at: '2026-12-27T10:59:31Z',
+    });
+  const shown = (restores: FileRestoreApi[]) =>
+    restoresByRun([copy(1), copy(2)], restores)
+      .get('copy-2')
+      ?.map((restore) => restore.id);
+  expect(shown([at('11:30'), before(3, 'rewind')])).toEqual(['rewind', '11:30']);
+  // Too long before, so that runs may have come between.
+  const early = { requested_at: '2026-12-27T10:30:00Z', finished_at: '2026-12-27T10:30:01Z' };
+  expect(shown([{ ...before(3, 'early'), ...early }])).toBeUndefined();
+  // To another point, undone since, or not the last one.
+  expect(shown([before(2, 'other')])).toBeUndefined();
+  expect(shown([before(3, 'undone', 'rewind'), before(3, 'rewind')])).toBeUndefined();
+  expect(shown([before(1, 'later'), before(3, 'rewind')])).toBeUndefined();
 });
 
 it('leaves out a restore that did nothing, but not one whose answer never came', () => {

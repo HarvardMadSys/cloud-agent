@@ -207,14 +207,17 @@ const LOST = fileRestore({
 
 it('compares before it sends a restore again whose answer never came', async () => {
   vi.mocked(listFileRestores).mockResolvedValue([LOST]);
-  vi.mocked(restoreFiles).mockResolvedValue(fileRestore({ id: 'lost' }));
+  vi.mocked(restoreFiles).mockImplementationOnce(async () => {
+    const restored = fileRestore({ id: 'lost' });
+    vi.mocked(listFileRestores).mockResolvedValue([restored]);
+    return restored;
+  });
   render(page());
   expect(await screen.findByText(/It is not known whether/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await opened();
   await within(dialog()).findByText('1,200 files will be deleted');
   expect(restoreFiles).not.toHaveBeenCalled();
-  vi.mocked(listFileRestores).mockResolvedValue([fileRestore({ id: 'lost' })]);
   fireEvent.click(inDialog('Restore files'));
   expect(await screen.findByText(/Files restored to before run 1\./)).toBeInTheDocument();
   expect(restoreFiles).toHaveBeenCalledExactlyOnceWith('ajob_1', 'lost', null);

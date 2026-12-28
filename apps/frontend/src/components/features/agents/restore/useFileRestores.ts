@@ -9,28 +9,21 @@ import { usePoll } from '@/lib/usePoll';
 import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
-import {
-  repeatableRestore,
-  restoreKinds,
-  restoresByRun,
-  undoableRestore,
-  type RestoreKind,
-  type RestoreRequest,
-} from './restoredFiles';
+import { restoresByRun, type RestoreRequest } from './restoredFiles';
 
 export interface FileRestores {
   threadId?: string;
   /** The page's turn, whose files are those of every turn. */
   jobId: string;
-  /** The conversation's runs whose files the service saved, or says why not, by id. */
+  /** The conversation's runs, oldest first. */
+  rows: readonly AgentJobApi[];
+  /** Those whose files the service saved, or says why not, by id. */
   runs: ReadonlyMap<string, AgentJobApi>;
   /** Why no run's files can be restored now, or null. */
   blocked: TranslationKey | null;
+  /** Newest first. */
+  restores: readonly FileRestoreApi[];
   after: ReadonlyMap<string, FileRestoreApi[]>;
-  kinds: ReadonlyMap<string, RestoreKind>;
-  undoable: string | null;
-  /** The restore whose answer never came, while nothing came after it. */
-  repeatable: string | null;
   asked: RestoreRequest | null;
   ask: (request: RestoreRequest | null) => void;
   /** To call once a restore ended, whatever came of it. */
@@ -106,10 +99,7 @@ export function useFileRestores(
     !saves || !read ? null : restores[0]?.finished_at === null ? READ_UNFINISHED_MS : READ_MS,
     { everyReturn: true },
   );
-  const kinds = useMemo(() => restoreKinds(restores), [restores]);
   const after = useMemo(() => restoresByRun(threadJobs, restores), [threadJobs, restores]);
-  const undoable = useMemo(() => undoableRestore(restores), [restores]);
-  const repeatable = useMemo(() => repeatableRestore(threadJobs, restores), [threadJobs, restores]);
   const blocked = isActiveJobState(state)
     ? 'fork.blocked.running'
     : job.archivedAt
@@ -119,12 +109,11 @@ export function useFileRestores(
     () => ({
       threadId,
       jobId,
+      rows: threadJobs,
       runs,
       blocked,
+      restores,
       after,
-      kinds,
-      undoable,
-      repeatable,
       asked,
       ask,
       settled,
@@ -132,19 +121,6 @@ export function useFileRestores(
       version,
       justDone,
     }),
-    [
-      threadId,
-      jobId,
-      runs,
-      blocked,
-      after,
-      kinds,
-      undoable,
-      repeatable,
-      asked,
-      settled,
-      done,
-      version,
-    ],
+    [threadId, jobId, threadJobs, runs, blocked, restores, after, asked, settled, done, version],
   );
 }

@@ -1,7 +1,9 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { useT } from '@/components/providers';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ConfirmDialog, type ConfirmDialogProps } from '@/components/ui/ConfirmDialog';
 import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
 import { Callout } from '@/components/ui/Callout';
 
@@ -9,17 +11,19 @@ export type ForkKind = 'fork' | 'rewind';
 
 /**
  * A fork has its own agent session but shares this task's files, so rewinding undoes no file
- * change.
+ * change, unless `files` offers to.
  */
 export function ForkConfirmDialog({
   kind,
-  onCancel,
-  onConfirm,
+  files,
+  confirmLabel,
+  ...dialog
 }: {
   kind: ForkKind;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
+  /** The choice to restore the files too, where there is one. */
+  files?: ReactNode;
+  confirmLabel?: string;
+} & Pick<ConfirmDialogProps, 'waiting' | 'busy' | 'error' | 'onCancel' | 'onConfirm'>) {
   const t = useT();
   const rewind = kind === 'rewind';
   return (
@@ -27,16 +31,18 @@ export function ForkConfirmDialog({
       title={t(rewind ? 'fork.dialog.rewindTitle' : 'fork.dialog.forkTitle')}
       icon={rewind ? <RewindIcon /> : <ForkIcon />}
       cancelLabel={t('fork.dialog.cancel')}
-      confirmLabel={t(rewind ? 'fork.dialog.confirmRewind' : 'fork.dialog.confirmFork')}
+      confirmLabel={
+        confirmLabel ?? t(rewind ? 'fork.dialog.confirmRewind' : 'fork.dialog.confirmFork')
+      }
       initialFocus="confirm"
-      onCancel={onCancel}
-      onConfirm={onConfirm}
+      {...dialog}
     >
       <p>{t(rewind ? 'fork.dialog.rewindBody' : 'fork.dialog.forkBody')}</p>
       <Callout className="space-y-2">
         <p>{t('fork.dialog.shared')}</p>
-        {rewind ? <p>{t('fork.dialog.rewindFiles')}</p> : null}
+        {rewind && !files ? <p>{t('fork.dialog.rewindFiles')}</p> : null}
       </Callout>
+      {files}
     </ConfirmDialog>
   );
 }

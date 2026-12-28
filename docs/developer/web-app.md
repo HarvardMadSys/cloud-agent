@@ -1540,7 +1540,8 @@ the settled turn before it and carries the prompt
 ([Sandbox groups and Fork](context-recall.md#sandbox-groups-and-fork)). Each
 asks first, in the page's own dialog, and nothing is sent before the owner
 confirms. The dialog says that the new task shares this task's workspace, and
-for a rewind that rewinding undoes no file change.
+for a rewind that rewinding undoes no file change, or offers to
+[restore the files too](#restoring-files).
 
 While the fork is created, the control that asked shows a spinner and is named
 **Creating fork…**, the other Fork controls wait, and a toast says so. When the
@@ -1612,11 +1613,23 @@ another run or restore came after it, **Retry** compares the files and sends the
 same request again, which the server does not do twice. One that changed nothing
 has no line.
 
+**Edit & rewind** asks with a checkbox, off at first, whether to restore the
+files as well. They go back to before the run that follows the last one the new
+task keeps, so the changes of a failed run in between are undone too. Checked,
+the dialog compares the files as above. The restore comes first, and the task
+is forked only when every file is back; a restore that fails leaves the dialog
+open. Where the files before that run were not saved, the checkbox is disabled
+and says why; for a run that has neither files nor a reason, such as one from
+before the service saved any, there is no checkbox. The new task shows the
+restore under the last run it copied, so **Put back** is there too. Leaving the
+page while the files are restored forks nothing.
+
 After a restore, the page reads its count of changes, Changes and Files again.
 
 Sources: [`useFileRestores.ts`](../../apps/frontend/src/components/features/agents/restore/useFileRestores.ts),
 [`RunFiles.tsx`](../../apps/frontend/src/components/features/agents/restore/RunFiles.tsx),
-[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx)
+[`RestoreFilesDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RestoreFilesDialog.tsx),
+[`RewindDialog.tsx`](../../apps/frontend/src/components/features/agents/restore/RewindDialog.tsx)
 and [`restore-files.spec.ts`](../../apps/frontend/e2e/restore-files.spec.ts).
 
 ### Idle sandboxes and tasks that can't continue

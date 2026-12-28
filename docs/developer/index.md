@@ -21,7 +21,7 @@ under the MIT license; bugs and questions go to its
 A task starts on the new-task page: a prompt, the repository and branch it
 works on, and the agent and model that run it.
 
-![The new-task page: the task list on the left, and in the middle a prompt box with the project, branch, agent and model under it and a Run button](images/new-task.png)
+![The new-task page: the task list on the left, and in the middle a prompt box with the project, branch, agent and model under it and a Run button](../../.github/readme/new-task-light.png)
 
 A task's page shows the conversation beside its workspace, here the Git
 diff of the agent's change.
