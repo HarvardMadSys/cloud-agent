@@ -397,6 +397,7 @@ class ForkService:
             residency_generation=target_launch.residency_generation,
             process_generation=1,
         )
+        child.cli_container = self._state.container_now(group)
         child.transport = self._transport_factory.open(group.spec, child_launch)
         child.resident_state = "live"
 

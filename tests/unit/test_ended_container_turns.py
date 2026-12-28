@@ -281,3 +281,75 @@ def test_the_cli_is_closed_without_the_state_lock() -> None:
     supervisor.inventory()
 
     assert free == [True]
+
+
+def _idle_chat() -> tuple[_Manager, StandInTransportFactory, Any]:
+    """A chat whose turn has ended, its CLI kept for the next message."""
+    manager, factory, supervisor = _host()
+    lease = _open_chat(supervisor)
+    supervisor.settle("athr_source", lease.token, job_id="job", context_status="live")
+    return manager, factory, supervisor
+
+
+def _next_message(supervisor: Any) -> Any:
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:next",
+        activation_generation=2,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+    supervisor.ensure_resident(
+        "athr_source",
+        lease.token,
+        _launch("athr_source", native_session_id="native-source", slot=0),
+    )
+    return lease
+
+
+@pytest.mark.parametrize("swept", [False, True])
+def test_a_message_after_an_idle_container_ended_gets_a_new_cli(swept: bool) -> None:
+    """The client of the old CLI still waits, so it reads as alive in the container's next run."""
+    manager, factory, supervisor = _idle_chat()
+    old = factory.transports[-1]
+    manager.now = _stopped(manager.now)
+    if swept:
+        supervisor.inventory()
+    assert old.alive
+
+    lease = _next_message(supervisor)
+
+    assert not old.alive, "the old client is closed"
+    assert len(factory.transports) == 2
+    assert factory.transports[-1].launch.native_session_id == "native-source"
+    turn = _start_turn(supervisor, lease)
+    supervisor.inventory()
+    assert factory.transports[-1].alive
+    supervisor.complete_turn("athr_source", lease.token, turn)
+
+
+def test_a_message_keeps_the_cli_of_a_container_that_runs_on() -> None:
+    _manager, factory, supervisor = _idle_chat()
+
+    _next_message(supervisor)
+
+    assert len(factory.transports) == 1
+
+
+def test_a_message_keeps_the_cli_when_docker_does_not_say() -> None:
+    """A listing that shows the container started again is not proof enough to end the CLI."""
+    manager, factory, supervisor = _idle_chat()
+    lease = _next_message(supervisor)
+    supervisor.settle("athr_source", lease.token, job_id="job", context_status="live")
+    group = supervisor.state.members["athr_source"]
+    group.inspection = replace(group.inspection, started_at=SECOND_START)
+    _failed_look(manager)
+
+    supervisor._sessions.ensure_transport(
+        group,
+        group.members["athr_source"],
+        _launch("athr_source", native_session_id="native-source", slot=0),
+    )
+
+    assert len(factory.transports) == 1
