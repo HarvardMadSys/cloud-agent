@@ -31,6 +31,7 @@ from cloud_agent.storage._sql.local_erasure import (
     _references,
     owner_tables,
 )
+from cloud_agent_host.environment_tests import environment_run_spec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -221,14 +222,15 @@ async def _chat_and_unclean_run(api: Api, monkeypatch) -> tuple[str, dict[str, A
     async with api.pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_environment_runs (id, user_id, repo, base_sha, binding_id, host, "
-            "state) SELECT 'run-left', $1, 'o/r', 'sha', t.environment_binding_id, $2, 'failed' "
+            "state, lease_generation) SELECT 'run-left', $1, 'o/r', 'sha', "
+            "t.environment_binding_id, $2, 'failed', 1 "
             "FROM agent_threads t WHERE t.id = $3",
             owner,
             queue._HOST,
             job["thread_id"],
         )
         sandbox = await conn.fetchrow(
-            "SELECT id, container_name FROM agent_sandboxes WHERE user_id = $1", owner
+            "SELECT id, container_name, generation FROM agent_sandboxes WHERE user_id = $1", owner
         )
     await act(api.store, owner, "delete")
     await finish_termination(api.store, owner)
@@ -242,7 +244,9 @@ async def test_what_a_removed_server_still_holds_is_named_and_does_not_stop_an_e
     # Nobody can delete it: the sandbox still counts as running, and nobody answers for it.
     assert await api.store.host_pool.remove_host(host=queue._HOST, allow_unmoved=True) == "ok"
     assert await request_delete(api.store, sandbox["id"], discard=True) == "not_stopped"
-    left = [{"host": queue._HOST, "sandboxes": [sandbox], "environment_runs": ["run-left"]}]
+    spec = environment_run_spec("run-left", 1, None)
+    run = {"id": "run-left", "container_name": spec.container_name, "generation": 1}
+    left = [{"host": queue._HOST, "sandboxes": [sandbox], "environment_runs": [run]}]
     impact = await api.store.admin_account_impact.account_impact(owner)
     assert impact["left_on_removed_hosts"] == left
     assert impact["sandboxes"] == impact["unsettled_environment_runs"] == 0

@@ -131,7 +131,7 @@ describe('account decisions', () => {
       left_on_removed_hosts: [
         {
           host: 'gpu-3',
-          sandboxes: [{ id: 'asbx_1', container_name: 'chat-1' }],
+          sandboxes: [{ id: 'asbx_1', container_name: 'chat-1', generation: 1 }],
           environment_runs: [],
         },
       ],

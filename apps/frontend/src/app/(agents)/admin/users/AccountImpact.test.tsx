@@ -255,10 +255,10 @@ describe('the erasure of a closed account', () => {
         {
           host: 'gpu-3',
           sandboxes: [
-            { id: 'asbx_1', container_name: 'chat-1' },
-            { id: 'asbx_2', container_name: 'chat-2' },
+            { id: 'asbx_1', container_name: 'chat-1', generation: 1 },
+            { id: 'asbx_2', container_name: 'chat-2', generation: 2 },
           ],
-          environment_runs: ['erun_1'],
+          environment_runs: [{ id: 'erun_1', container_name: 'chat-3', generation: 1 }],
         },
       ],
       termination_open: true,
@@ -279,7 +279,7 @@ describe('the erasure of a closed account', () => {
     expect(marked('1 environment snapshot stays in object storage')).toBe(false);
     expect(
       marked(
-        'The removed server gpu-3 may still hold files, which cannot be deleted from here. Sandboxes: asbx_1 (chat-1), asbx_2 (chat-2). Environment runs: erun_1.',
+        'The removed server gpu-3 may still hold files, which cannot be deleted from here. Sandboxes: asbx_1 (chat-1), asbx_2 (chat-2). Environment runs: erun_1 (chat-3).',
       ),
     ).toBe(false);
   });

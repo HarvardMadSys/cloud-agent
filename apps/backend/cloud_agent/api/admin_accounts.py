@@ -27,6 +27,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application import account_erasure
 from cloud_agent.application.account_credentials import connected_credentials
 from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exception_saved
@@ -424,7 +425,8 @@ async def erase_account(
     """
     if body.confirm.strip() != account_id:
         raise typed_error(400, "confirmation_mismatch", "Type the account id to confirm.")
-    result = await local_accounts(request).erase_account(
+    result = await account_erasure.erase_account(
+        require_store(app_storage(request)),
         account_id=account_id,
         actor_id=admin,
         actor_account_id=_actor_account(admin),

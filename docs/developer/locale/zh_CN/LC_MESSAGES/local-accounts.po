@@ -2125,9 +2125,15 @@ msgstr ""
 
 #: ../developer/local-accounts.md
 msgid ""
-"A server removed from the pool is never asked again, so erasure does not wait for it. The files it still holds cannot be deleted from here. The panel, before and after the erasure, and the erasure's audit row (`left_on_removed_hosts`) name each such server, its sandboxes with the names of their containers, and the environment runs it never reported clean. Delete those containers on the server, or wipe its disk, to finish the erasure. A server that is only offline is still waited for: bring it back, or remove it from the pool if it will not return."
+"A sandbox that moved to another server may have left its container on each server it was on. Once nothing else is in the way, erasure has those servers delete it. One that does not confirm it refuses the erasure with `host_cleanup_pending`, which names it: erase again once it is online, or remove it from the pool if it will not return."
 msgstr ""
-"已从资源池移除的服务器不会再被询问，因此擦除不会等待它。它仍保存的文件无法从这里删除。擦除前后的面板，以及擦除的审计记录（`left_on_removed_hosts`），会列出每台这样的服务器、其中的沙箱及其容器名称，以及它从未报告已清理的环境运行。请在该服务器上删除这些容器，或清空它的磁盘，以完成擦除。仅仅离线的服务器仍会被等待：请让它恢复运行；如果它不会再回来，请将它从资源池移除。"
+"移动到其他服务器的沙箱，可能在它待过的每台服务器上都留下了容器。当没有其他阻碍时，擦除会让这些服务器删除它。未确认删除的服务器会使擦除以 `host_cleanup_pending` 被拒绝，并列出该服务器：请在它上线后再次擦除；如果它不会再回来，请将它从资源池移除。"
+
+#: ../developer/local-accounts.md
+msgid ""
+"A server removed from the pool is never asked again, so erasure does not wait for it. The files it still holds cannot be deleted from here. The panel, before and after the erasure, and the erasure's audit row (`left_on_removed_hosts`) name each such server, with the containers of the sandboxes that were on it and of the environment runs it never reported clean. Delete those containers on the server, or wipe its disk, to finish the erasure. Wipe a removed server before enrolling it again: the control plane no longer knows the containers of an erased account and does not delete them. A server whose machine the provider confirmed gone is not named while its record is kept."
+msgstr ""
+"已从资源池移除的服务器不会再被询问，因此擦除不会等待它。它仍保存的文件无法从这里删除。擦除前后的面板，以及擦除的审计记录（`left_on_removed_hosts`），会列出每台这样的服务器，以及曾在其上的沙箱和它从未报告已清理的环境运行的容器。请在该服务器上删除这些容器，或清空它的磁盘，以完成擦除。重新注册已移除的服务器之前，请先清空它：控制平面不再知道已擦除账号的容器，也不会删除它们。如果提供商已确认服务器的机器不复存在，则在其记录保留期间不会列出它。"
 
 #: ../developer/local-accounts.md:733
 msgid ""

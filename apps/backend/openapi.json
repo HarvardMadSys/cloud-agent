@@ -22512,12 +22512,36 @@
         "title": "LatestEnvironmentTest",
         "type": "object"
       },
+      "LeftContainer": {
+        "description": "A sandbox or an environment run left on a removed server, and its container there.",
+        "properties": {
+          "container_name": {
+            "title": "Container Name",
+            "type": "string"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "container_name",
+          "generation"
+        ],
+        "title": "LeftContainer",
+        "type": "object"
+      },
       "LeftOnRemovedHost": {
         "description": "What a server removed from the pool may still hold, which cannot be deleted from here.",
         "properties": {
           "environment_runs": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/LeftContainer"
             },
             "title": "Environment Runs",
             "type": "array"
@@ -22528,7 +22552,7 @@
           },
           "sandboxes": {
             "items": {
-              "$ref": "#/components/schemas/LeftSandbox"
+              "$ref": "#/components/schemas/LeftContainer"
             },
             "title": "Sandboxes",
             "type": "array"
@@ -22540,25 +22564,6 @@
           "environment_runs"
         ],
         "title": "LeftOnRemovedHost",
-        "type": "object"
-      },
-      "LeftSandbox": {
-        "description": "A sandbox left on a removed server, and the name of its container there.",
-        "properties": {
-          "container_name": {
-            "title": "Container Name",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "container_name"
-        ],
-        "title": "LeftSandbox",
         "type": "object"
       },
       "ListAgentRunnerHostsResponse": {

@@ -94,14 +94,13 @@ export function leftOnRemovedHosts(
   t: Translator,
   left: ApiSchemas['LeftOnRemovedHost'][],
 ): string[] {
+  const named = (containers: ApiSchemas['LeftContainer'][]) =>
+    containers.map(({ id, container_name: name }) => `${id} (${name})`).join(', ');
   return left.map(({ host, sandboxes, environment_runs: runs }) =>
     [
       t('adminAccounts.leftOnHost.server', { host }),
-      sandboxes.length > 0 &&
-        t('adminAccounts.leftOnHost.sandboxes', {
-          ids: sandboxes.map((left) => `${left.id} (${left.container_name})`).join(', '),
-        }),
-      runs.length > 0 && t('adminAccounts.leftOnHost.runs', { ids: runs.join(', ') }),
+      sandboxes.length > 0 && t('adminAccounts.leftOnHost.sandboxes', { ids: named(sandboxes) }),
+      runs.length > 0 && t('adminAccounts.leftOnHost.runs', { ids: named(runs) }),
     ]
       .filter(Boolean)
       .join(' '),

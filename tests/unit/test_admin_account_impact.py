@@ -36,8 +36,8 @@ _COUNTS: dict[str, Any] = {
     "left_on_removed_hosts": [
         {
             "host": "gpu-3",
-            "sandboxes": [{"id": "asbx_1", "container_name": "chat-1"}],
-            "environment_runs": ["erun_1"],
+            "sandboxes": [{"id": "asbx_1", "container_name": "chat-1", "generation": 1}],
+            "environment_runs": [],
         }
     ],
     "team_environments": 1,

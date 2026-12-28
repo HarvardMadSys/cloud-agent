@@ -741,13 +741,20 @@ runs and hosts, while a host still has to clean up one of the account's
 environment runs, or one of its environment actions is still running; an
 offline host does so when it reconnects.
 
+A sandbox that moved to another server may have left its container on each server
+it was on. Once nothing else is in the way, erasure has those servers delete it. One
+that does not confirm it refuses the erasure with `host_cleanup_pending`, which names
+it: erase again once it is online, or remove it from the pool if it will not return.
+
 A server removed from the pool is never asked again, so erasure does not wait for
 it. The files it still holds cannot be deleted from here. The panel, before and
 after the erasure, and the erasure's audit row (`left_on_removed_hosts`) name each
-such server, its sandboxes with the names of their containers, and the environment
-runs it never reported clean. Delete those containers on the server, or wipe its
-disk, to finish the erasure. A server that is only offline is still waited for:
-bring it back, or remove it from the pool if it will not return.
+such server, with the containers of the sandboxes that were on it and of the
+environment runs it never reported clean. Delete those containers on the server, or
+wipe its disk, to finish the erasure. Wipe a removed server before enrolling it
+again: the control plane no longer knows the containers of an erased account and
+does not delete them. A server whose machine the provider confirmed gone is not
+named while its record is kept.
 
 Teams are settled first. A team the account owns alone is deleted. A team
 other members still use refuses erasure (`team_transfer_required`) until an

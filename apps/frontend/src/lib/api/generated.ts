@@ -3823,16 +3823,17 @@ export interface ApiSchemas {
     revision: number;
     state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   };
+  /** A sandbox or an environment run left on a removed server, and its container there. */
+  LeftContainer: {
+    container_name: string;
+    generation: number;
+    id: string;
+  };
   /** What a server removed from the pool may still hold, which cannot be deleted from here. */
   LeftOnRemovedHost: {
-    environment_runs: string[];
+    environment_runs: ApiSchemas['LeftContainer'][];
     host: string;
-    sandboxes: ApiSchemas['LeftSandbox'][];
-  };
-  /** A sandbox left on a removed server, and the name of its container there. */
-  LeftSandbox: {
-    container_name: string;
-    id: string;
+    sandboxes: ApiSchemas['LeftContainer'][];
   };
   /** Runner pool, new-chat placement, and selected CLI versions. */
   ListAgentRunnerHostsResponse: {

@@ -494,19 +494,20 @@ class ConnectedCredentialsResponse(BaseModel):
     credentials: list[ConnectedCredential]
 
 
-class LeftSandbox(BaseModel):
-    """A sandbox left on a removed server, and the name of its container there."""
+class LeftContainer(BaseModel):
+    """A sandbox or an environment run left on a removed server, and its container there."""
 
     id: str
     container_name: str
+    generation: int
 
 
 class LeftOnRemovedHost(BaseModel):
     """What a server removed from the pool may still hold, which cannot be deleted from here."""
 
     host: str
-    sandboxes: list[LeftSandbox]
-    environment_runs: list[str]
+    sandboxes: list[LeftContainer]
+    environment_runs: list[LeftContainer]
 
 
 class AccountImpactResponse(BaseModel):
