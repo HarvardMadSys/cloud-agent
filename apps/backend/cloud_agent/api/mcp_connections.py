@@ -551,7 +551,7 @@ async def import_connections(
     except config_import.ImportError_ as exc:
         raise _bad_request(str(exc)) from exc
     result = await pin_import(result)  # a bare package name, at its current release
-    result = inputs.without_short_keys(result, body.locations)
+    result = inputs.without_unusable_keys(result, body.locations)
 
     preview = [ImportDraftView.model_validate(draft.summary()) for draft in result.drafts]
     rejected = [ImportRejection(name=name, reason=reason) for name, reason in result.rejected]

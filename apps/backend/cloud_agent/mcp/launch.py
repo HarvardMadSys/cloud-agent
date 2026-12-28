@@ -185,13 +185,24 @@ def _check_environment(spec: LaunchSpec) -> None:
 
 
 def _check_no_key_in_arguments(spec: LaunchSpec) -> None:
-    """Refuse a key of the server's own in an argument, which every process of a sandbox can read.
+    """Refuse a key of the server's own in an argument, which every process of a sandbox can read."""
+    if name := key_in_an_argument(spec):
+        raise LaunchPlanError(
+            f"the key {name} is given to a sandbox server in its environment, never in an argument"
+        )
+
+
+def key_in_an_argument(spec: LaunchSpec) -> str | None:
+    """The first of the server's own keys that an argument names, where it may not.
 
     ``mcp-remote`` fills ``${NAME}`` in a ``--header`` from its environment itself, so there the
     gateway leaves the name as written.
     """
     keys = set(declared_secret_names(spec.env))
-    index = package_index(spec.command, spec.args)
+    index = None
+    if spec.command in SANDBOX_MCP_COMMANDS:
+        with suppress(LaunchPlanError):  # an option no launch may give, which check_launch refuses
+            index = package_index(spec.command, spec.args)
     fills_headers = index is not None and spec.args[index].partition("@")[0] == "mcp-remote"
     for at, arg in enumerate(spec.args):
         in_header = fills_headers and at > 0 and spec.args[at - 1] == "--header"
@@ -202,10 +213,8 @@ def _check_no_key_in_arguments(spec: LaunchSpec) -> None:
         if arg.startswith(SECRET_PREFIX):
             named.append(arg.removeprefix(SECRET_PREFIX)[:64])
         if named:
-            raise LaunchPlanError(
-                f"the key {named[0]} is given to a sandbox server in its environment, "
-                "never in an argument"
-            )
+            return named[0]
+    return None
 
 
 def package_index(command: str, args: Sequence[str]) -> int | None:

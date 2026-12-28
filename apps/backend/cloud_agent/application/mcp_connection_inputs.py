@@ -284,10 +284,13 @@ def edited_launch_spec(
     return launch_spec
 
 
-def without_short_keys(
+def without_unusable_keys(
     result: config_import.ImportResult, locations: dict[str, str]
 ) -> config_import.ImportResult:
-    """The paste, with each program whose pasted key is too short moved to ``rejected``."""
+    """The paste, with each program that cannot be given its key as written moved to ``rejected``.
+
+    Such a program would otherwise refuse the save of the whole paste.
+    """
     drafts: list[config_import.ImportDraft] = []
     rejected = list(result.rejected)
     for draft in result.drafts:
@@ -298,6 +301,12 @@ def without_short_keys(
         }
         location = parse_location(locations.get(draft.label, draft.location))  # as at the save
         refusal = sandbox.short_key_refusal(location, pasted)
+        if draft.launch is not None and (key := launch.key_in_an_argument(draft.launch)):
+            refusal = (
+                f"an argument names {key}, which is stored as a key, and every process of the "
+                f"sandbox can read an argument; take ${{{key}}} out of args and use a server or "
+                f"an option that reads {key} from its environment"
+            )
         if refusal:
             rejected.append((draft.label, refusal))
         else:

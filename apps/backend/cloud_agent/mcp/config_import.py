@@ -46,7 +46,9 @@ _MAYBE_SECRET_NAME = re.compile(
 #: a password in it, or a key given by its name, as in a JSON object of headers.
 _CREDENTIAL_VALUE = re.compile(
     r"^\s*(?:authorization:\s*)?(?:bearer|basic)\s+\S+\s*$"
-    r"|\b(?:bearer|basic)(?:\s|%20|\+)\s{0,9}[A-Za-z0-9._~+/=%-]{8}"
+    # Not a plain word, as in "basic authentication".
+    r"|\b(?:bearer|basic)(?:\s|%20|\+)\s{0,9}"
+    r"(?!(?-i:[a-z]{1,19})(?![\w.~+/=%-]))[A-Za-z0-9._~+/=%-]{8}"
     r"|://[^\s/?#@:]*:[^\s/?#@]+@"
     r"|(?:api[-_]?key|token|secret|password)[\"']?\s{0,9}[:=]\s{0,9}[\"']?[^\s\"']{8}",
     re.I,

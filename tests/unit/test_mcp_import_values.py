@@ -105,6 +105,34 @@ def test_a_key_anywhere_else_in_an_argument_is_refused_in_the_form_too(args: Any
     assert "never in an argument" in response.text
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("DATABASE_URL", f"postgresql://app:{_LONG}@db.example.com/app"),
+        ("API_KEY", _LONG),
+        ("API_KEY", "${env:API_KEY}"),
+    ],
+)
+def test_a_server_with_a_key_in_an_argument_does_not_stop_the_others(name: str, value: str) -> None:
+    """The preview says it already, and what to do, and the save takes the servers around it."""
+    good = {"command": "npx", "args": ["pkg@1.2.3"]}
+    bad = {**good, "args": ["pkg@1.2.3", f"${{{name}}}"], "env": {name: value}}
+    text = json.dumps({"mcpServers": {"first": good, "bad": bad, "last": good}})
+    for save in (False, True):
+        store = FakeStore()
+        with _client(store) as client:
+            response = client.post(_IMPORT, json={"text": text, "save": save})
+        assert response.status_code == 200, response.text
+        answer = response.json()
+        assert [draft["label"] for draft in answer["drafts"]] == ["first", "last"]
+        (rejected,) = answer["rejected"]
+        assert rejected["name"] == "bad"
+        assert f"take ${{{name}}} out of args" in rejected["reason"]
+        assert _LONG not in response.text
+        saved = [row["label"] for row in store.connections.values()]
+        assert saved == (["first", "last"] if save else [])
+
+
 def test_an_argument_takes_a_plain_value_of_the_servers_own_environment() -> None:
     draft = _draft("--site", "${env:SITE}", "--team=${TEAM}", SITE="https://a.example")
     args, _env = _started(draft, {"SITE": "https://chat.example", "TEAM": "red"})
@@ -195,6 +223,8 @@ def _kept(name: str, value: Any) -> str:
         ("SITE", "https://example.com/a:b@c", "plain", "plain"),
         ("PROXY", "http://user@example.com:8080", "plain", "plain"),
         ("TITLE", "Basic of the day", "plain", "plain"),
+        ("PROMPT", "Use basic authentication for the site", "plain", "plain"),
+        ("EXTRA", "use basic dXNlcjpwYXNz here", "plain", "sealed"),
         ("AUTHOR", "Bearer", "plain", "plain"),
         ("PASS_THROUGH_HEADERS", "accept,user-agent", "plain", "plain"),
         ("ROOT", "", "plain", "plain"),
