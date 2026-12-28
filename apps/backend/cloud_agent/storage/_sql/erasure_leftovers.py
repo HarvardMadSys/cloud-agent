@@ -17,6 +17,7 @@ from cloud_agent_shared.shared_protocol import chat_container_name, environment_
 
 if TYPE_CHECKING:
     from collections.abc import Collection
+    from datetime import datetime
 
 #: Environment run ``r`` ended without the cleanup only its host can report.
 UNCLEANED_RUN_SQL = (
@@ -45,10 +46,14 @@ _MACHINE_GONE = """EXISTS (
     WHERE gone.host = held.host AND gone_machine.observed_state IN ('terminated', 'absent')
 )"""
 
+#: A host confirmed holding no container of the sandbox: it counts until the account is reopened.
+_NO_COPY = "erasure_copy_absent"
+
 #: Each host that may hold a container of the account's sandboxes, once per sandbox. A sandbox was
 #: on a host that recorded a checkpoint of it, that ran a turn of one of its conversations, or that
 #: was asked to remove its container. Left out are the host that deleted the sandbox or proved
-#: having none, one that confirmed such a removal, and machines that are gone.
+#: having none, one that confirmed such a removal, one that confirmed holding nothing since the
+#: account was closed, and machines that are gone.
 _HOLDERS_SQL = f"""
 SELECT held.host, g.id, g.container_name, g.generation,
        held.host = g.host AND g.deletion_state <> {DeletionState.DELETED.sql} AS undeleted,
@@ -72,7 +77,12 @@ WHERE g.user_id = $1
        OR NOT ({_MACHINE_GONE}
                OR EXISTS (SELECT 1 FROM agent_superseded_container_removals r
                           WHERE r.sandbox_id = g.id AND r.host = held.host
-                            AND r.removed_at IS NOT NULL)))
+                            AND r.removed_at IS NOT NULL)
+               OR EXISTS (SELECT 1 FROM agent_sandbox_events e
+                          JOIN agent_local_accounts closed ON closed.id = g.user_id
+                          WHERE e.sandbox_id = g.id AND e.event_type = '{_NO_COPY}'
+                            AND e.details->>'host' = held.host
+                            AND closed.status = 'deleted' AND e.created_at > closed.deleted_at)))
 ORDER BY held.host, g.id
 """
 _LEFT_RUNS_SQL = f"""
@@ -94,18 +104,39 @@ class Holders:
     left: list[dict[str, Any]]
 
 
-async def account_holders(
-    conn: Any, account_id: str, cleared: Collection[tuple[str, str]] = ()
-) -> Holders:
+async def record_no_copies(
+    conn: Any, account_id: str, *, closed_at: datetime, host: str, sandboxes: Collection[str]
+) -> None:
+    """Note that ``host`` confirmed holding no container of ``sandboxes``.
+
+    Nothing is noted once the account is no longer closed since ``closed_at``: a sandbox may have
+    moved to the host after its answer.
+    """
+    await conn.execute(
+        f"""
+        INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source, details)
+        SELECT g.id, g.generation, '{_NO_COPY}', 'host', jsonb_build_object('host', $3::text)
+        FROM (SELECT id FROM agent_local_accounts
+              WHERE id = $1 AND status = 'deleted' AND deleted_at = $2 FOR SHARE) closed
+        JOIN agent_sandboxes g ON g.user_id = closed.id
+        WHERE g.id = ANY($4::text[])
+        """,
+        account_id,
+        closed_at,
+        host,
+        sorted(sandboxes),
+    )
+
+
+async def account_holders(conn: Any, account_id: str) -> Holders:
     """The hosts that may still hold something of the account.
 
-    ``cleared`` is each host and sandbox that the host confirmed holding nothing of. A sandbox not
-    yet deleted on a host in the pool is not counted there: it is to be deleted first.
+    A sandbox not yet deleted on a host in the pool is not counted there: it is deleted first.
     """
     rows = await conn.fetch(_HOLDERS_SQL, account_id)
     asked: dict[str, list[str]] = {}
     for row in rows:
-        if not (row["removed"] or row["undeleted"] or (row["host"], row["id"]) in cleared):
+        if not (row["removed"] or row["undeleted"]):
             asked.setdefault(row["host"], []).append(row["id"])
     return Holders(asked, await _left(conn, account_id, [row for row in rows if row["removed"]]))
 

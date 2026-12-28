@@ -781,7 +781,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         actor_id: str,
         actor_account_id: str | None,
         admin_ip: str,
-        cleared: Collection[tuple[str, str]] = (),
     ) -> ErasureResult:
         """Erase a deleted account and all its Agent data; its id stays as a tombstone.
 
@@ -791,9 +790,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         was removed from the pool, or when erasing would
         touch another owner's row; (``host_cleanup_pending``) while a host
         still has to clean up one of its environment runs, or may hold a
-        container one of its sandboxes left there when it moved and is not in
-        ``cleared``, the pairs of host and sandbox that
-        :func:`cloud_agent.application.account_erasure.erase_account` settled; and
+        container one of its sandboxes left there when it moved
+        (:func:`cloud_agent.application.account_erasure.erase_account` asks it); and
         (``team_transfer_required``) while it owns a team other members use.
         Then, in one transaction, its teams are settled and every row of its
         Agent data goes (:mod:`cloud_agent.storage._sql.local_erasure`), with
@@ -808,6 +806,16 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
             SandboxCopiesHeld: Only containers that moved sandboxes left are in the way: every
                 row could be erased, and none was.
             AccountTransitionRefused: The codes above.
+        """
+        ...
+
+    async def record_no_copies(
+        self, *, account_id: str, closed_at: datetime, host: str, sandboxes: Collection[str]
+    ) -> None:
+        """Note that ``host`` confirmed holding no container of the account's ``sandboxes``.
+
+        Erasure does not ask it about them again. Counts only while the account stays closed since
+        ``closed_at``: a sandbox of a reopened account may move to the host again.
         """
         ...
 

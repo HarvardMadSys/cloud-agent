@@ -8,10 +8,11 @@ could not be restored elsewhere, and the account's owner loses it only with ever
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.superseded_removal import discard_container
-from cloud_agent.domain.accounts import AccountTransitionRefused, SandboxCopiesHeld
+from cloud_agent.domain.accounts import AccountTransitionRefused, SandboxCopiesHeld, listed
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
@@ -26,9 +27,15 @@ logger = get_logger(__name__)
 SERVERS_TIMEOUT_S = 45.0
 SERVERS_AT_ONCE = 8
 
-#: The running containers a server still has, which it does not delete; ``None`` when it did not
-#: confirm that nothing else is left.
-type _Left = list[str] | None
+
+@dataclass(frozen=True)
+class _Left:
+    """What a server may still have after it was asked."""
+
+    #: The running containers, which are not deleted from here.
+    running: list[str] = field(default_factory=list)
+    #: It did not answer, or has a stopped container that was not deleted.
+    unconfirmed: bool = False
 
 
 async def erase_account(
@@ -46,54 +53,55 @@ async def erase_account(
             names the servers that did not confirm holding nothing of the account.
     """
 
-    async def erase(cleared: frozenset[tuple[str, str]]) -> ErasureResult:
+    async def erase() -> ErasureResult:
         return await storage.local_accounts.erase_account(
             account_id=account_id,
             actor_id=actor_id,
             actor_account_id=actor_account_id,
             admin_ip=admin_ip,
-            cleared=cleared,
         )
 
     try:
-        return await erase(frozenset())
-    except SandboxCopiesHeld as held:
-        copies = held.copies
+        return await erase()
+    except SandboxCopiesHeld as exc:
+        held = exc
     limit = asyncio.Semaphore(SERVERS_AT_ONCE)
 
     async def left_on(host: str) -> _Left:
         async with limit:
-            return await _clear(storage, host, set(copies[host]))
+            return await _clear(storage, account_id, held, host)
 
-    hosts = sorted(copies)
+    hosts = sorted(held.copies)
     left = dict(zip(hosts, await asyncio.gather(*(left_on(host) for host in hosts)), strict=True))
-    unconfirmed = [host for host in hosts if left[host] is None]
-    running = [f"{host} ({', '.join(ids)})" for host, ids in left.items() if ids]
+    unconfirmed = [host for host in hosts if left[host].unconfirmed]
+    running = [f"{container} on {host}" for host in hosts for container in left[host].running]
     refusals = []
     if unconfirmed:
         refusals.append(
             "Servers that may still hold files of the account did not delete them: "
-            f"{', '.join(unconfirmed)}. Erase again once they are online; remove a server that "
+            f"{listed(unconfirmed)}. Erase again once they are online; remove a server that "
             "will not return from the pool."
         )
     if running:
         refusals.append(
             "Containers that moved sandboxes of the account left behind are still running: "
-            f"{', '.join(running)}. Stop them on their servers, then erase again."
+            f"{listed(running)}. Stop them on their servers, then erase again."
         )
     if refusals:
         raise AccountTransitionRefused(" ".join(refusals), code="host_cleanup_pending")
-    return await erase(
-        frozenset((host, sandbox) for host, held_ in copies.items() for sandbox in held_)
-    )
+    return await erase()
 
 
-async def _clear(storage: Storage, host: str, sandboxes: set[str]) -> _Left:
-    """Delete the stopped containers ``host`` has of ``sandboxes``; what it has of them then."""
+async def _clear(storage: Storage, account_id: str, asked: SandboxCopiesHeld, host: str) -> _Left:
+    """Delete the stopped containers ``host`` has of the account; what it has of them then.
+
+    Each sandbox it confirms having none of is recorded, so that it is not asked again.
+    """
+    sandboxes = set(asked.copies[host])
     row = await storage.host_pool.get_host(host=host)
     manager = sandbox_manager_for_host(row) if row is not None else None
     if manager is None:
-        return None
+        return _Left(unconfirmed=True)
 
     async def held() -> list[dict[str, Any]]:
         return [row for row in await manager.list_sandboxes() if row.get("sandbox_id") in sandboxes]
@@ -101,8 +109,6 @@ async def _clear(storage: Storage, host: str, sandboxes: set[str]) -> _Left:
     try:
         async with asyncio.timeout(SERVERS_TIMEOUT_S):
             containers = await held()
-            if not containers:
-                return []
             stopped = [
                 item
                 for item in containers
@@ -113,20 +119,31 @@ async def _clear(storage: Storage, host: str, sandboxes: set[str]) -> _Left:
                     for key in ("container_id", "origin_thread_id")
                 )
             ]
-            for item in await storage.compute_resources.authorize_erased_removals(
-                host=host, containers=stopped
-            ):
+            removals = (
+                await storage.compute_resources.authorize_erased_removals(
+                    host=host, containers=stopped
+                )
+                if stopped
+                else []
+            )
+            for item in removals:
                 if await discard_container(manager, item):
                     await storage.compute_resources.record_superseded_removal(
                         request_id=item["request_id"]
                     )
-            after = await held()
+            after = await held() if containers else []
+            await storage.local_accounts.record_no_copies(
+                account_id=account_id,
+                closed_at=asked.closed_at,
+                host=host,
+                sandboxes=sandboxes - {str(item["sandbox_id"]) for item in after},
+            )
             running = [str(item.get("container_id"))[:12] for item in after if item.get("running")]
-            return running if len(running) == len(after) else None
+            return _Left(running, unconfirmed=len(running) < len(after))
     except (SandboxManagerError, TimeoutError):
         logger.warning(
             "agent_account_erasure_server_failed",
             exc_info=True,
             extra={"event": "agent_account_erasure_server_failed", "host": host},
         )
-        return None
+        return _Left(unconfirmed=True)

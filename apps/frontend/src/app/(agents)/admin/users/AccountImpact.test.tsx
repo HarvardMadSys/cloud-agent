@@ -281,7 +281,7 @@ describe('the erasure of a closed account', () => {
     expect(marked('1 environment snapshot stays in object storage')).toBe(false);
     expect(
       marked(
-        'Deletes the copies moved sandboxes left on these servers, which must be online: gpu-1, gpu-2',
+        'Asks these servers to delete any copies moved sandboxes left there; they must be online: gpu-1, gpu-2',
       ),
     ).toBe(false);
     expect(
@@ -309,7 +309,7 @@ describe('the erasure of a closed account', () => {
       'No team environments it made',
       'No sandbox archives',
       'No environment snapshots',
-      'No copies left on servers by moved sandboxes',
+      'No servers to ask about copies of moved sandboxes',
       'No files left on removed servers',
     ]);
   });

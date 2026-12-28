@@ -177,7 +177,10 @@ async def test_an_erasure_waits_for_the_silent_server_a_sandbox_came_from(
     assert "runner-a" in str(refused.value) and "runner-b" not in str(refused.value)
     assert (await job_store.local_accounts.get_account(OWNER)).erased_at is None
 
-    servers.silent = set()
+    # B confirmed holding nothing any more, so it may be away for the next try.
+    impact = await job_store.admin_account_impact.account_impact(OWNER)
+    assert impact["hosts_to_clear"] == ["runner-a"]
+    servers.silent = {"runner-b"}
     assert (await _erase(job_store)).account.erased_at is not None
     assert not _own(servers, "runner-a") and not _own(servers, "runner-b")
 
@@ -208,11 +211,53 @@ async def test_a_running_copy_and_a_refused_erasure_delete_nothing(job_pool, job
         await _erase(job_store)
     assert refused.value.code == "host_cleanup_pending" and _own(servers, "runner-a")
     # The server is online and answered: what is left to do is to stop the container there.
-    assert "still running: runner-a (container-ru)" in str(refused.value)
+    assert "still running: container-ru on runner-a" in str(refused.value)
     assert "online" not in str(refused.value)
 
     servers.held["runner-a"][0]["running"] = False
     assert (await _erase(job_store)).account.erased_at is not None
+
+
+async def test_a_server_with_a_running_and_an_undeleted_copy_is_told_as_both(
+    job_pool, job_store, servers
+):
+    await _moved_from_a_to_b_to_c(job_pool, job_store, servers)
+    await _close(job_store)
+    await _remove(job_pool, "runner-c")
+    [copy] = _own(servers, "runner-a")
+    # The generation is unreadable, so this one is not asked to be deleted.
+    servers.held["runner-a"].append({**copy, "container_id": "odd", "generation": None})
+    servers.held["runner-a"] += [
+        {**copy, "container_id": f"running-{n}", "running": True} for n in range(7)
+    ]
+    with pytest.raises(AccountTransitionRefused) as refused:
+        await _erase(job_store)
+    assert "did not delete them: runner-a." in str(refused.value)
+    assert "running-4 on runner-a and 2 more. Stop them" in str(refused.value)
+
+
+async def test_a_server_is_asked_again_once_the_account_was_reopened(job_pool, job_store, servers):
+    """While it was open, its sandbox may have moved back to a server that had held nothing."""
+    await _moved_from_a_to_b_to_c(job_pool, job_store, servers)
+    await _close(job_store)
+    await _remove(job_pool, "runner-c")
+    servers.silent = {"runner-a"}
+    with pytest.raises(AccountTransitionRefused):
+        await _erase(job_store)
+    async with job_pool.acquire() as conn:
+        before = await conn.fetchval("SELECT deleted_at FROM agent_local_accounts")
+        # B never had to delete anything: only its answer is on record.
+        await conn.execute("DELETE FROM agent_superseded_container_removals")
+
+    await act(job_store, OWNER, "resume")
+    await _close(job_store)
+    impact = await job_store.admin_account_impact.account_impact(OWNER)
+    assert impact["hosts_to_clear"] == ["runner-a", "runner-b"]
+    # An answer from before the reopening that is written down late does not count either.
+    await job_store.local_accounts.record_no_copies(
+        account_id=OWNER, closed_at=before, host="runner-b", sandboxes=[SANDBOX]
+    )
+    assert await job_store.admin_account_impact.account_impact(OWNER) == impact
 
 
 async def test_an_erasure_the_rows_refuse_deletes_no_copy(job_pool, job_store, servers):

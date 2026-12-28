@@ -531,7 +531,7 @@ class AccountImpactResponse(BaseModel):
         description="Environment snapshots that stay in storage after erasure."
     )
     hosts_to_clear: list[str] = Field(
-        description="Servers erasure has delete the containers that moved sandboxes left there."
+        description="Servers erasure asks to delete any containers moved sandboxes left there."
     )
     left_on_removed_hosts: list[LeftOnRemovedHost] = Field(
         description="What removed servers may still hold, which erasure does not wait for."

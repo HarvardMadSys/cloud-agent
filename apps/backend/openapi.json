@@ -370,7 +370,7 @@
             "type": "integer"
           },
           "hosts_to_clear": {
-            "description": "Servers erasure has delete the containers that moved sandboxes left there.",
+            "description": "Servers erasure asks to delete any containers moved sandboxes left there.",
             "items": {
               "type": "string"
             },

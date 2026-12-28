@@ -60,9 +60,9 @@ export const accountImpactZhCN: Record<keyof typeof accountImpactEn, string> = {
   'adminAccounts.impact.erase.snapshotsNone': '没有环境快照',
   'adminAccounts.impact.erase.snapshotsOne': '1 个环境快照保留在对象存储中',
   'adminAccounts.impact.erase.snapshots': '{count} 个环境快照保留在对象存储中',
-  'adminAccounts.impact.erase.clearsNone': '没有沙箱移动时留在服务器上的副本',
+  'adminAccounts.impact.erase.clearsNone': '没有需要询问沙箱副本的服务器',
   'adminAccounts.impact.erase.clears':
-    '删除沙箱移动时留在这些服务器上的副本，服务器必须在线：{hosts}',
+    '要求这些服务器删除沙箱移动时可能留下的副本，服务器必须在线：{hosts}',
   'adminAccounts.leftOnHost.none': '没有文件留在已移除的服务器上',
   'adminAccounts.leftOnHost.server': '已移除的服务器 {host} 上可能仍有文件，无法从这里删除。',
   'adminAccounts.leftOnHost.sandboxes': '沙箱：{ids}。',

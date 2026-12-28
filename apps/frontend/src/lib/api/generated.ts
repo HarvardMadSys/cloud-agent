@@ -66,7 +66,7 @@ export interface ApiSchemas {
     environment_actions: number;
     /** Environment tests and prebuilds queued or running. */
     environment_runs: number;
-    /** Servers erasure has delete the containers that moved sandboxes left there. */
+    /** Servers erasure asks to delete any containers moved sandboxes left there. */
     hosts_to_clear: string[];
     /** What removed servers may still hold, which erasure does not wait for. */
     left_on_removed_hosts: ApiSchemas['LeftOnRemovedHost'][];
