@@ -255,6 +255,82 @@ def test_an_unchanged_workspace_keeps_its_point_and_reads_nothing(sandbox: Sandb
     assert (second["point"], second["read"]) == (first["point"], 0)
 
 
+def _copied(sandbox: Sandbox, base: Path) -> tuple[Sandbox, int]:
+    """The sandbox's files and history elsewhere, as ``docker cp`` copies them, and until when."""
+    base.mkdir()
+    for name in ("workspace", "store"):
+        shutil.copytree(getattr(sandbox, name), base / name, symlinks=True)
+        for path in (base / name).rglob("*"):
+            seen = path.lstat()
+            whole = seen.st_mtime_ns // 1_000_000_000
+            os.utime(path, (whole, whole), follow_symlinks=False)
+    copy = Sandbox.__new__(Sandbox)
+    copy.workspace, copy.store = base / "workspace", base / "store"
+    copy.store.chmod(0o700)
+    return copy, time.time_ns()
+
+
+def _settled_capture(sandbox: Sandbox) -> str:
+    """A capture that no file's own change is too close to."""
+    time.sleep(0.05)
+    return sandbox.capture()
+
+
+def test_a_copy_of_the_files_is_known_without_reading_them(
+    sandbox: Sandbox, tmp_path: Path
+) -> None:
+    for number in range(20):
+        sandbox.write(f"src/{number}.py", f"file {number}")
+    sandbox.write("large", os.urandom(LARGE + 5))
+    first, state = _settled_capture(sandbox), sandbox.state()
+    sandbox.write("src/3.py", "edited")
+    sandbox.write("src/new.py", "new")
+    latest = _settled_capture(sandbox)
+    copy, copied_at = _copied(sandbox, tmp_path / "copy")
+
+    known = copy.run("capture", copied_at=copied_at)
+
+    assert (known["point"], known["read"]) == (latest, 0)
+    assert copy.run("capture")["read"] == 0, "the copy is known by its own times from then on"
+    copy.run("restore", point=first)
+    assert copy.state() == state
+    assert sandbox.state() != state, "the files it was copied from stay as they are"
+
+
+def test_a_copy_goes_to_an_earlier_point_at_once(sandbox: Sandbox, tmp_path: Path) -> None:
+    sandbox.write("kept", "kept")
+    sandbox.write("changed", "before")
+    first, state = _settled_capture(sandbox), sandbox.state()
+    sandbox.write("changed", "after")
+    _settled_capture(sandbox)
+    copy, copied_at = _copied(sandbox, tmp_path / "copy")
+
+    done = copy.run("restore", point=first, copied_at=copied_at)
+
+    assert copy.state() == state
+    assert done["changes"]["paths"] == ["changed"]
+
+
+def test_what_changed_after_the_copy_is_read(sandbox: Sandbox, tmp_path: Path) -> None:
+    for name in ("same size", "same time", "untouched"):
+        sandbox.write(name, "one")
+    _settled_capture(sandbox)
+    copy, copied_at = _copied(sandbox, tmp_path / "copy")
+    time.sleep(0.05)
+    copy.write("same size", "two")
+    path = copy.workspace / "same time"
+    seen = path.stat()
+    path.write_text("two")
+    os.utime(path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+
+    done = copy.run("capture", copied_at=copied_at)
+
+    assert done["read"] == 2
+    copy.write("same time", "three")
+    copy.run("restore", point=done["point"])
+    assert path.read_text() == "two"
+
+
 def test_changes_that_leave_no_trace_in_a_files_times_are_seen(sandbox: Sandbox) -> None:
     file = sandbox.write("tick", "0000")
     for number in range(20):

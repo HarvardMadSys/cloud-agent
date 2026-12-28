@@ -7,10 +7,11 @@ the run that asks waits for a capture, and a run without a point goes ahead.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import SandboxError
@@ -276,73 +277,97 @@ class WorkspaceHistory:
             last = group.history.last_restore
             if last is not None and last[0] == request_id:
                 return {**last[1], "repeated": True}
-        finish_thaw(self._state, group)
-        self._lifecycle.ensure_running(group, start_seq=start_seq)
-        with self._state.lock:
-            group, _member = self._state.member(thread_id)
-            group.lifecycle.admit(Operation.MUTATION)
-            if not group.inspection.running:
-                raise SessionInTransition("the sandbox has just stopped")
-            if any(
-                member.lease_token is not None or member.current_turn is not None
-                for member in group.members.values()
-            ):
-                raise SessionBusy("a restore waits for the workspace's runs to end")
-            self._state.join_run_locked(group, start_seq)
-            hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
-            group.idle_deadline = None
-            container_id = group.inspection.container_id
-            slots = [member.resident_slot_id for member in group.members.values()]
-            try:
-                self._state.wait_while_locked(
-                    lambda: "the workspace is still in use" if group.operation_tokens else None,
-                    deadline=time.monotonic() + DRAIN_S,
-                )
-            except BaseException:
-                group.life.end_exclusive_locked(hold)
-                self._state.arm_idle_if_quiescent(group)
-                raise
-        manifest: str | None = None
         answer: dict[str, Any] = {}
-        try:
-            manifest = freeze_writers(
-                self._state, group, group.spec, slots=slots, expected_container_id=container_id
-            )
-            answer = self._program(
-                self._state.manager,
-                group.spec,
-                "restore",
-                seconds=RESTORE_S,
-                expected_container_id=container_id,
-                point=point,
-                id=request_id,
-            )
-            return answer
-        except SandboxError as exc:
-            raise HistoryError("not_started", "the sandbox could not be held still") from exc
-        finally:
-            with self._state.lock:
-                # The answer holds until the writers go on.
-                group.history.use()
-                uses = group.history.uses
+        with held_still(self._state, self._lifecycle, thread_id, start_seq=start_seq) as held:
+            group, container_id = held
             try:
-                if manifest is not None:
-                    thaw_writers(
-                        self._state,
-                        group,
-                        slots=slots,
-                        manifest=manifest,
-                        require_exact_census=False,
-                        expected_container_id=container_id,
-                    )
+                answer = self._program(
+                    self._state.manager,
+                    group.spec,
+                    "restore",
+                    seconds=RESTORE_S,
+                    expected_container_id=container_id,
+                    point=point,
+                    id=request_id,
+                )
+            except SandboxError as exc:
+                raise HistoryError("not_started", "the restore could not be run") from exc
             finally:
                 with self._state.lock:
+                    # The answer holds until the writers go on.
+                    group.history.use()
                     if answer:
                         group.history.last_restore = (request_id, answer)
                     if answer.get("now") is not None and not answer.get("repeated"):
-                        group.history.saved(answer["now"], uses, container_id)
-                    group.life.end_exclusive_locked(hold)
-                    self._state.arm_idle_if_quiescent(group)
+                        group.history.saved(answer["now"], group.history.uses, container_id)
+        return answer
+
+
+@contextlib.contextmanager
+def held_still(
+    state: SharedSessionState,
+    lifecycle: GroupLifecycleController,
+    thread_id: str,
+    *,
+    start_seq: int | None,
+) -> Iterator[tuple[_Group, str]]:
+    """The member's group and its container, running, with nothing in it changing the workspace.
+
+    Refused while a member runs a turn. Terminals and services stop meanwhile and go on afterwards.
+    Raises ``not_started`` when they could not be stopped, before the caller did anything.
+    """
+    with state.lock:
+        group, _member = state.member(thread_id)
+    finish_thaw(state, group)
+    lifecycle.ensure_running(group, start_seq=start_seq)
+    with state.lock:
+        group, _member = state.member(thread_id)
+        group.lifecycle.admit(Operation.MUTATION)
+        if not group.inspection.running:
+            raise SessionInTransition("the sandbox has just stopped")
+        if any(
+            member.lease_token is not None or member.current_turn is not None
+            for member in group.members.values()
+        ):
+            raise SessionBusy("this waits for the workspace's runs to end")
+        state.join_run_locked(group, start_seq)
+        hold = group.life.begin_exclusive_locked(ExclusiveHolder.HISTORY)
+        group.idle_deadline = None
+        container_id = group.inspection.container_id
+        slots = [member.resident_slot_id for member in group.members.values()]
+        try:
+            state.wait_while_locked(
+                lambda: "the workspace is still in use" if group.operation_tokens else None,
+                deadline=time.monotonic() + DRAIN_S,
+            )
+        except BaseException:
+            group.life.end_exclusive_locked(hold)
+            state.arm_idle_if_quiescent(group)
+            raise
+    try:
+        try:
+            manifest = freeze_writers(
+                state, group, group.spec, slots=slots, expected_container_id=container_id
+            )
+        except SandboxError as exc:
+            with state.lock:
+                group.history.use()
+            raise HistoryError("not_started", "the sandbox could not be held still") from exc
+        try:
+            yield group, container_id
+        finally:
+            thaw_writers(
+                state,
+                group,
+                slots=slots,
+                manifest=manifest,
+                require_exact_census=False,
+                expected_container_id=container_id,
+            )
+    finally:
+        with state.lock:
+            group.life.end_exclusive_locked(hold)
+            state.arm_idle_if_quiescent(group)
 
 
 def _in_use_locked(group: _Group) -> str | None:

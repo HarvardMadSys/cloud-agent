@@ -55,6 +55,7 @@ PACKAGES = frozenset(
 )
 #: Two writes this close together can leave the same time on a file.
 _CLOCK_TICK_NS = 20_000_000
+_SECOND_NS = 1_000_000_000
 #: How often a file that changes while it is read is read again.
 _READS = 3
 _BATCH = 512
@@ -120,8 +121,12 @@ class _Found(NamedTuple):
 class Workspace:
     """The folder being saved, and the time and threads one command may use on it."""
 
-    def __init__(self, path: str, *, threads: int, limits: Limits) -> None:
+    def __init__(
+        self, path: str, *, threads: int, limits: Limits, copied_at: int | None = None
+    ) -> None:
         self.path = path
+        #: Up to when this folder is an exact copy of the one the last capture read, if it is one.
+        self.copied_at = copied_at
         self.root = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         self.threads = threads
         # Reading waits for the host more than scanning does. One thread is best on a local disk.
@@ -299,7 +304,7 @@ class Reading:
         flush(self.workspace.root)
         read_at = self.store.disk_time()
         found = self.workspace.scan()
-        changed = self._recall(found)
+        changed = self._recall(found, read_at)
         self.read = len(changed)
         if self.most_bytes is not None and self.most_bytes < sum(
             item.seen.st_size for item in changed
@@ -319,7 +324,9 @@ class Reading:
             self.store.set_known_files(self._known)
         return root
 
-    def _recall(self, found: dict[str, dict[str, os.stat_result | LeftOut]]) -> list[_Found]:
+    def _recall(
+        self, found: dict[str, dict[str, os.stat_result | LeftOut]], read_at: int
+    ) -> list[_Found]:
         """Take the files whose times say they are unchanged as known; the others."""
         before = self.store.known_files()
         changed = []
@@ -339,9 +346,26 @@ class Reading:
                     and known.changed < known.read_at - _CLOCK_TICK_NS
                 ):
                     self._remember(path, known, seen.st_mode)
+                elif known is not None and self._is_copy(known, seen):
+                    copy = _known(seen, known.hash)._replace(read_at=read_at)
+                    self._remember(path, copy, seen.st_mode)
                 else:
                     changed.append(_Found(path, seen))
         return changed
+
+    def _is_copy(self, known: Known, seen: os.stat_result) -> bool:
+        """Whether a file is the copy of a known one, which only its inode and times tell apart.
+
+        ``docker cp`` keeps the whole seconds of a file's time. A file changed after the copy has
+        a later change time, which no program can set.
+        """
+        return (
+            self.workspace.copied_at is not None
+            and seen.st_ctime_ns <= self.workspace.copied_at
+            and known.size == seen.st_size
+            and known.modified // _SECOND_NS == seen.st_mtime_ns // _SECOND_NS
+            and known.changed < known.read_at - _CLOCK_TICK_NS
+        )
 
     def _remember(self, path: str, known: Known, mode: int) -> None:
         # No filesystem's own clock says such a time, but any agent can set it.

@@ -134,7 +134,10 @@ def _run_once(request: dict[str, Any]) -> dict[str, Any]:
     try:
         limits = Limits(**request.get("limits", {}))
         workspace = Workspace(
-            request["workspace"], threads=request.get("threads", 1), limits=limits
+            request["workspace"],
+            threads=request.get("threads", 1),
+            limits=limits,
+            copied_at=request.get("copied_at"),
         )
         try:
             # A restore that was cut short comes first: until then the workspace is a mix.
