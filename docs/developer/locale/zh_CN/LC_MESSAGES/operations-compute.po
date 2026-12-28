@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 06:07+0000\n"
+"POT-Creation-Date: 2026-12-28 07:05+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -2903,16 +2903,13 @@ msgid ""
 "copies the final changes, transfers the database binding, and starts and "
 "verifies the replacement. The records of checkpoints that this stop left "
 "unfinished or unreported are copied too, and the replacement stores and "
-"reports them; the Host credential is not copied. Claims resume only after"
-" the takeover is recorded."
+"reports them. So are first archives that wait for their upload and "
+"deletions whose archive was already sent. The Host credential is not "
+"copied. Claims resume only after the takeover is recorded."
 msgstr ""
-"候选节点安装主机配方，并在不注册、不认领的情况下接收一次实时预复制；之后源节点等待一个空闲时刻。到了排空截止时间（默认轮次时限为两小时时，即到期前"
-" 160 分钟），即使候选节点还在准备，新的认领也会暂停。正在运行的轮次照常完成，新消息排队等待；迁移绝不会终止正在运行的轮次。随后 worker"
-" 先停止 runner，再停止 sandbox manager，最多等 10 "
-"分钟（它会干净地停止每个沙箱，开启了生命周期归档时还会保存最终归档），然后停止其余容器和守护进程。它复制最后的改动，转移数据库绑定，启动并验证替换节点。这次停止时尚未完成或尚未上报的检查点，其记录也会一并复制，由替换节点保存并上报；Host"
-" 凭据不会复制。只有接管被记录下来之后，认领才会恢复。"
+"候选节点安装主机配方，并在不注册、不认领的情况下接收一次实时预复制；之后源节点等待一个空闲时刻。到了排空截止时间（默认轮次时限为两小时时，即到期前 160 分钟），即使候选节点还在准备，新的认领也会暂停。正在运行的轮次照常完成，新消息排队等待；迁移绝不会终止正在运行的轮次。随后 worker 先停止 runner，再停止 sandbox manager，最多等 10 分钟（它会干净地停止每个沙箱，开启了生命周期归档时还会保存最终归档），然后停止其余容器和守护进程。它复制最后的改动，转移数据库绑定，启动并验证替换节点。这次停止时尚未完成或尚未上报的检查点，其记录也会一并复制，由替换节点保存并上报。等待上传的初始归档，以及归档已发送的删除请求，也会一并复制。Host 凭据不会复制。只有接管被记录下来之后，认领才会恢复。"
 
-#: ../developer/operations-compute.md:1192
+#: ../developer/operations-compute.md:1193
 msgid ""
 "Before the takeover, a failure restores the source. If the connection was"
 " lost while the source stopped, its restart waits until the grace period "
@@ -2926,12 +2923,12 @@ msgid ""
 "failures retry without interrupting the replacement, and releasing the "
 "source still passes the retained-state and allocation guards."
 msgstr ""
-"接管之前出现失败会恢复源节点。如果连接在源节点停止期间断开，重启会等到那里正在进行的宽限期结束，那次停止余下的步骤不再执行。如果无法确认替换节点已停止，认领保持暂停，操作受阻。源节点重启时 SSH "
-"断开或超时，会重试十分钟；仍然失败，或者源节点开始停止后出现任何意外错误，都会受阻并发出紧急的 `compute_rotation_failed`"
-" "
+"接管之前出现失败会恢复源节点。如果连接在源节点停止期间断开，重启会等到那里正在进行的宽限期结束，那次停止余下的步骤不再执行。如果无法确认替换节点已停止，认领保持暂停，操作受阻。源节点重启时"
+" SSH 断开或超时，会重试十分钟；仍然失败，或者源节点开始停止后出现任何意外错误，都会受阻并发出紧急的 "
+"`compute_rotation_failed` "
 "告警，认领保持暂停。停止之前出现的意外错误会受阻并恢复认领。停止开始之前都可以取消。清理失败会重试，但不会打断替换；释放源节点仍然要通过保留状态和分配的检查。"
 
-#: ../developer/operations-compute.md:1203
+#: ../developer/operations-compute.md:1204
 msgid ""
 "A source whose provider confirms it gone before the takeover is verified "
 "ends the move, and no other type is tried. Each case sends "
@@ -2940,13 +2937,13 @@ msgstr ""
 "接管得到验证之前，如果服务商确认源节点已经不存在，这次迁移就此结束，不再尝试其他类型。以下每种情况都会发出 "
 "`compute_rotation_failed`："
 
-#: ../developer/operations-compute.md:1207
+#: ../developer/operations-compute.md:1208
 msgid ""
 "The replacement holds no copy: it is released and the move ends as "
 "`failed` (`source_ended`)."
 msgstr "替换节点上没有副本：释放它，迁移以 `failed` 结束（`source_ended`）。"
 
-#: ../developer/operations-compute.md:1209
+#: ../developer/operations-compute.md:1210
 msgid ""
 "It holds an earlier copy, whole or partial: that may be the last copy of "
 "the Host's files, so it stays leased and the move blocks "
@@ -2964,13 +2961,13 @@ msgstr ""
 "会在你确认删除后释放它并删除这份副本。如果迁移在发现源节点结束之前就已受阻，要先用 **Retry** 完成这项检查，之后才接受 "
 "**Cancel**。"
 
-#: ../developer/operations-compute.md:1217
+#: ../developer/operations-compute.md:1218
 msgid ""
 "It holds the final copy but did not start: the move blocks with the same "
 "code and claims stay paused. **Retry** starts the Host there."
 msgstr "替换节点上有最终副本，但 Host 没有启动：迁移以同样的代码受阻，认领保持暂停。**Retry** 会在替换节点上启动 Host。"
 
-#: ../developer/operations-compute.md:1220
+#: ../developer/operations-compute.md:1221
 msgid ""
 "A replacement that failed after its copy began is released only once a "
 "heartbeat of the source Host has arrived after the failure, or the source"
@@ -2987,7 +2984,7 @@ msgstr ""
 "秒没有心跳，迁移会保留替换节点并受阻（`source_silent_copy_kept`）：服务商可能还没有报告源节点已结束。等 Host "
 "恢复应答后用 **Retry**，或者用 **Cancel** 并作同样的确认，释放替换节点并删除它的副本。"
 
-#: ../developer/operations-compute.md:1229
+#: ../developer/operations-compute.md:1230
 msgid ""
 "For both codes the operation carries the reason as "
 "`cancel_acknowledgement`, and the API accepts a cancel only with that "
@@ -3004,7 +3001,7 @@ msgstr ""
 "被拒绝，副本保留。迁移之后以其他代码再次受阻时，操作仍保留这个原因。如果迁移以其他代码受阻，而源节点的 Host "
 "处于静默，操作也会带上这个原因。放弃该替换节点后，或者迁移再次运行且源节点的 Host 恢复应答后，这个原因才会消失。"
 
-#: ../developer/operations-compute.md:1238
+#: ../developer/operations-compute.md:1239
 msgid ""
 "A replacement that its provider ends after the takeover, before the old "
 "copy is deleted, leaves the old server with the last copy of the Host's "
@@ -3025,7 +3022,7 @@ msgstr ""
 "启动它，再删除沙箱容器及其网络和卷，以及 `/var/lib/cloud-agent` 下该 Host "
 "的文件，然后释放这台服务器。只有在这次释放开始之后，才能移除已结束的替换节点的记录。"
 
-#: ../developer/operations-compute.md:1250
+#: ../developer/operations-compute.md:1251
 msgid ""
 "A server whose Host is moving is not released, and a server that is being"
 " released is not moved. Cancel the one before you ask for the other, or "
@@ -3042,13 +3039,13 @@ msgstr ""
 " **Cancel** 时，由管理员请求的释放。遇到这种迁移，请先重试。如果一直失败，再释放旧服务器。Host "
 "仍属于旧服务器时，它的对话会像在任何服务器上一样阻止释放。Host 已经迁走时："
 
-#: ../developer/operations-compute.md:1259
+#: ../developer/operations-compute.md:1260
 msgid ""
 "Start the release. The move stopped Docker on the old node, so the "
 "release waits (`host_quiesce_failed`)."
 msgstr "开始释放。迁移已停止旧节点上的 Docker，因此释放会等待（`host_quiesce_failed`）。"
 
-#: ../developer/operations-compute.md:1261
+#: ../developer/operations-compute.md:1262
 msgid ""
 "Save what you need from that node: it has the original files, and the "
 "copy on the replacement may not start. Start Docker and empty the node as"
@@ -3058,17 +3055,17 @@ msgstr ""
 "先从该节点保存需要的内容：那里是原始文件，而替换节点上的副本可能无法启动。按上文 `replacement_ended` 的说明启动 Docker"
 " 并清空该节点。被迁移停止的容器会保持停止。如果 `docker ps` 仍列出某个容器，先停止它。"
 
-#: ../developer/operations-compute.md:1265
+#: ../developer/operations-compute.md:1266
 msgid ""
 "A release that found something on the node blocks "
 "(`inventory_not_empty`). Retry it once the node is empty."
 msgstr "如果释放在节点上发现了内容，它会受阻（`inventory_not_empty`）。节点清空后重试释放操作。"
 
-#: ../developer/operations-compute.md:1267
+#: ../developer/operations-compute.md:1268
 msgid "When the release is finished, cancel the move."
 msgstr "释放完成后，取消迁移。"
 
-#: ../developer/operations-compute.md:1269
+#: ../developer/operations-compute.md:1270
 msgid ""
 "A move that is still open when its old server has been released cannot go"
 " on, unless only its cleanup is left. Once that release is finished, "
@@ -3085,24 +3082,24 @@ msgstr ""
 "Agent 登录所用账号的 `~/.ssh/authorized_keys` 中删除 `ca-transfer` "
 "那一行。不再需要时，像释放其他服务器一样释放它。"
 
-#: ../developer/operations-compute.md:1278
+#: ../developer/operations-compute.md:1279
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 
-#: ../developer/operations-compute.md:1280
+#: ../developer/operations-compute.md:1281
 msgid ""
 "Use disposable staging conversations and dedicated profiles. Record "
 "operation IDs, node identities, the release revision and the observed "
 "pause, without credentials."
 msgstr "使用一次性的预发布对话和专用的部署配置。记录操作 ID、节点身份、版本号和观察到的暂停时长，不要记录凭据。"
 
-#: ../developer/operations-compute.md:1284
+#: ../developer/operations-compute.md:1285
 msgid ""
 "Create a node through the deployed registration endpoint and check that "
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:1286
+#: ../developer/operations-compute.md:1287
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
 "markers, use **Replace node now**, and check native continuation, Fork "
@@ -3111,13 +3108,13 @@ msgstr ""
 "用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
 "now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
-#: ../developer/operations-compute.md:1289
+#: ../developer/operations-compute.md:1290
 msgid ""
 "Send a message while claims are paused; it must queue and run once after "
 "takeover, and the source must no longer authenticate."
 msgstr "在认领暂停期间发送一条消息；它必须排队，并在接管后只运行一次，源节点也必须无法再通过认证。"
 
-#: ../developer/operations-compute.md:1291
+#: ../developer/operations-compute.md:1292
 msgid ""
 "Exercise refused renewal, an unavailable first hardware type, a failed "
 "final copy, a failed target start and a control-plane restart. Check "
@@ -3125,13 +3122,13 @@ msgid ""
 "and that no allocation or serving copy is duplicated."
 msgstr "演练续期被拒绝、首选硬件类型不可用、最终复制失败、目标启动失败和控制平面重启。检查已保存的步骤能回滚或继续、失败的候选节点会被释放，并且没有重复的分配或同时服务的副本。"
 
-#: ../developer/operations-compute.md:1295
+#: ../developer/operations-compute.md:1296
 msgid ""
 "Run the policy for **two weeks with at least two automatic moves**, "
 "checking alerts, cleanup and retained chats."
 msgstr "让这个策略运行**两周，期间至少自动迁移两次**，检查告警、清理和保留的对话。"
 
-#: ../developer/operations-compute.md:1298
+#: ../developer/operations-compute.md:1299
 msgid ""
 "Losing the only source disk, or having no replacement capacity before "
 "expiry, can still lose sessions; keep off-node backups where required. "

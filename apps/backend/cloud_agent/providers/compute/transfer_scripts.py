@@ -121,11 +121,13 @@ _REVOKE_TRANSFER_TARGET = (
 # more stream carries everything else. -x keeps each stream on the data disk:
 # running containers' merged root file systems are mounted under
 # /var/lib/docker/rootfs and must never be copied as files.
-# The final copy also takes the Host's checkpoint records: the checkpoints its
-# last stops still owe, and the receipts nobody has read yet. They go with the
-# containers, whose ids and start times they name. Only that directory is named,
-# below /var/lib, which the key already receives into; the credential two levels
-# up stays on the source.
+# The final copy also takes what the Host's archives still need, below
+# sandbox-archives: the checkpoint records, that is the checkpoints its last
+# stops still owe and the receipts nobody has read yet; the first archives that
+# wait for their upload and exist nowhere else; and each deletion whose archive
+# was sent. They go with the containers, whose ids and start times they name.
+# Only these are named, below /var/lib, which the key already receives into;
+# the credential stays on the source.
 _PUSH = r"""
 import json, os, re, subprocess, sys, tempfile, threading
 from pathlib import Path
@@ -189,12 +191,23 @@ for command in cleanup:
 # path component). The job leaves out the large directories' contents, so
 # it is short.
 run(jobs.pop(0))
-checkpoints = '/cloud-agent/' + params['host'] + '/sandbox-archives/checkpoints'
-if final and os.path.isdir('/var/lib' + checkpoints):
-    # -R creates the directories above it on the target, and copies nothing else in them.
+archives = '/cloud-agent/' + params['host'] + '/sandbox-archives'
+if final:
+    # -R creates the directories above on the target, and copies nothing else in them.
     # An interrupted write leaves a temporary file. It means nothing, and would block the
     # release of the target.
-    jobs.append(['rsync', '-a', '-R', *common, '--exclude=.*.tmp', '/var/lib/.' + checkpoints, destination + '/var/lib/'])
+    for name, unfinished in (('/checkpoints', '.*.tmp'), ('/initial-uploads', '.staging-*')):
+        if os.path.isdir('/var/lib' + archives + name):
+            jobs.append(['rsync', '-a', '-R', *common, '--exclude=' + unfinished, '/var/lib/.' + archives + name, destination + '/var/lib/'])
+    # The control plane may still ask about an archive that was sent, up to the answer that its
+    # container is gone. One that was not sent is packed again on the target.
+    sent = sorted(str(path.parent.relative_to('/var/lib')) for path in Path('/var/lib' + archives).glob('*/upload.json'))
+    if sent:
+        listing = tempfile.NamedTemporaryFile('w', dir=work, delete=False)
+        listing.write('\n'.join(sent) + '\n')
+        listing.close()
+        lists.append(listing.name)
+        jobs.append(['rsync', '-a', '-r', *common, '--exclude=.receipt-*', '--files-from=' + listing.name, '/var/lib/', destination + '/var/lib/'])
 pending = list(jobs)
 def worker():
     while True:
