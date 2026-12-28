@@ -342,6 +342,8 @@ class LaunchContext:
     member_login_dir: str | None = None
     #: The model's context size in tokens, as its provider lists it; ``None`` if unknown.
     model_context_length: int | None = None
+    #: The model connection, at the revision of its key (``ResidentLaunch.inference_source``).
+    model_connection: str = ""
     #: Whether the deployment keeps that login across its owner's chats.
     keeps_sign_in: bool = False
     #: The CLI version this member runs, which decides the flags a launch may pass.
@@ -594,9 +596,8 @@ class HarnessTurn(Generic[_RuntimeT]):
         yield self.finish_event()
 
     def opening_events(self) -> list[HarnessEvent]:
-        """What the session learned before this turn's first line: the models its CLI listed."""
-        listed = self._session.take_listed_models()
-        return [] if listed is None else [listed]
+        """What the session learned before this turn's first line."""
+        return self._session.take_opening_events()
 
     def events_for_line(self, line: str) -> list[HarnessEvent]:
         """Every event one stdout line stands for; usually exactly one."""
@@ -726,6 +727,11 @@ class HarnessSession(Generic[_RuntimeT]):
             LIFECYCLE,
             {"phase": MODELS_LISTED, "runtime": self.runtime.name, "models": list(models)},
         )
+
+    def take_opening_events(self) -> list[HarnessEvent]:
+        """What the CLI's start told, reported once: the models it listed."""
+        listed = self.take_listed_models()
+        return [] if listed is None else [listed]
 
     @property
     def runtime(self) -> _RuntimeT:
