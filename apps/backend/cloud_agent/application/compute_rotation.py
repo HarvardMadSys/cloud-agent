@@ -398,6 +398,8 @@ class ComputeRotation:
         if allocation.get("observed_state") in ENDED and not result.get("final_copied"):
             await self.ended_source.settle(operation)
             return
+        if await self.ended_source.host_removed(operation, allocation):
+            return
         slot = result.get("slot") or await self._begin(operation, allocation)
         if slot is None:
             return
@@ -416,6 +418,8 @@ class ComputeRotation:
                 return
             try:
                 await self._refresh_copy(operation, allocation, slot, candidate)
+                if await self.ended_source.host_removed(operation, allocation):
+                    return
                 # The stop may take effect even when SSH reports a failure.
                 await self.steps.checkpoint(operation, "stopping_source", {"source_stopping": True})
                 await self.bootstrap.stop(*self._source(operation, allocation, slot))
@@ -971,6 +975,10 @@ class ComputeRotation:
         slot = result["slot"]
         candidate = await self.steps.allocation(result["candidate"]["id"])
         target, profile, intent = self._target(operation, candidate)
+        if result.get("target_started") and await self.ended_source.credential_revoked(slot):
+            again = {"target_started": False, "reenroll_target": True}
+            await self.steps.checkpoint(operation, "starting_target", again)
+            result = operation["result"]
         if not result.get("target_started"):
             token, _ = await HostCommands(self.host_pool).enroll_token(
                 host=slot["host"],
@@ -1042,7 +1050,7 @@ class ComputeRotation:
         if (
             not readiness.ready
             or row is None
-            or row.get("status") != "online"
+            or row.get("status") not in ("online", "draining")
             or not row.get("enrolled")
             or heartbeat is None
             # The heartbeat carries the database's clock, ``since`` this process's.
@@ -1237,6 +1245,8 @@ class ComputeRotation:
                 operation, "rolling_back", {"rebound": False, "rollback": rollback}
             )
         if result.get("source_stopping") or result.get("source_stopped"):
+            if await self.ended_source.credential_revoked(slot):
+                rollback.update(reenroll=True, restart_completed=False)
             if not rollback.get("restart_completed"):
                 token: SecretStr | None = None
                 if rollback.get("reenroll"):

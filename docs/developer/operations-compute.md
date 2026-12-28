@@ -1187,7 +1187,9 @@ remaining containers and daemons. It copies the final changes, transfers the
 database binding, and starts and verifies the replacement. The records of
 checkpoints that this stop left unfinished or unreported are copied too, and the
 replacement stores and reports them; the Host credential is not copied. Claims
-resume only after the takeover is recorded.
+resume only after the takeover is recorded. A Host that is draining stays draining
+on its new node. Removing the Host before it was stopped ends the move as cancelled
+and releases the replacement; a later removal is finished after the move.
 
 Before the takeover, a failure restores the source. If the connection was lost while the
 source stopped, its restart waits until the grace period that is running there ends,

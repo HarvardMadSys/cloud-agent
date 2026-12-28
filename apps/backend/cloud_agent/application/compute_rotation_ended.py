@@ -129,6 +129,62 @@ class EndedSource:
             result={"blocked_reasons": [{"code": "source_ended", "message": message}]},
         )
 
+    async def credential_revoked(self, slot: dict[str, Any]) -> bool:
+        """Whether a forced removal during the move ended the credential on the Host's node.
+
+        The move enrolls the Host again, on its way out, and the removal is finished after it.
+        """
+        row = await self.rotation.host_pool.get_host(host=slot["host"])
+        return row is not None and not row.get("enrolled")
+
+    async def host_removed(self, operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
+        """End a move whose Host was removed before it was stopped: nothing is left to move.
+
+        The old server keeps its files, so the replacement and its copy are released. Where that
+        copy is already known to be perhaps the last one, the move goes on to its own answer.
+        """
+        result, hosts = operation["result"], allocation.get("hosts") or []
+        if (
+            len(hosts) != 1
+            or result.get("last_copy")
+            or any(result.get(key) for key in ("source_stopping", "source_stopped"))
+            or not await self.credential_revoked(hosts[0])
+        ):
+            return False
+        current = result.get("candidate") or await self.rotation._unrecorded_candidate(operation)
+        if current:
+            current = await self.rotation._with_queued_release(operation, current)
+        if current and not current.get("discard_id"):
+            acquire = await self.rotation.repository.get_operation(current["operation_id"])
+            if acquire is not None and acquire["state"] == "unknown":
+                await self.rotation._block_unknown_candidate(operation, result.get("slot"))
+                return True
+            discard = await self.rotation._abandon(operation, current)
+            if discard is None:
+                await self.steps.wait(
+                    operation,
+                    "releasing_candidate",
+                    "The Host was removed. Waiting to release its replacement node.",
+                )
+                return True
+            current = {**current, "discard_id": discard["id"]}
+            await self.steps.checkpoint(operation, "releasing_candidate", {"candidate": current})
+        await self.rotation.repository.set_rotation_hold(
+            host=hosts[0]["host"],
+            allocation_id=operation["allocation_id"],
+            source_id=operation["id"],
+            scope=None,
+            **self.steps.fence(operation),
+        )
+        await self.steps.finish(
+            operation,
+            "cancelled",
+            "host_removed",
+            "The Host was removed, so its server is not replaced.",
+            result={"hold_set": False, "blocked_reasons": []},
+        )
+        return True
+
     async def keeps_last_copy(
         self,
         operation: dict[str, Any],
