@@ -852,7 +852,7 @@ class ResidentTransportFactory:
             ),
             member_config_dir=steps.config_dir(launch),
             model_context_length=launch.inference_context_length,
-            model_connection=launch.inference_source,
+            forks_on=launch.inference_source if launch.only_forks else "",
             platform_instructions=instructions,
             keeps_sign_in=launch.keeps_sign_in,
             member_login_dir=(

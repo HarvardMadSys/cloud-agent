@@ -252,7 +252,7 @@ def clean_history_step(source: str, home: str) -> MemberStep:
     """Make the history in ``home`` one that the connection ``source`` can read.
 
     A failure is logged and does not cost the launch. The home then still names the other
-    connection, so the next launch tries again.
+    connection, so the next launch tries again; until then this process serves the chat.
     """
     script = (
         f'set -eu; source="$1"; target="$2"; {_NAME_CONNECTION}'
