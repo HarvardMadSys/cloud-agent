@@ -90,7 +90,6 @@ async def env(monkeypatch, db):
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": "onboarding-test-connection-key",
         "AGENT_MODEL_CONNECTIONS_ENABLED": "true",
         "AGENT_CONTROL_TOKEN_SECRET": "onboarding-control-secret",
-        "AGENT_SANDBOX_MANAGER_TOKEN": "onboarding-sandbox-manager-secret",
         "ADMIN_TOKEN": _ADMIN,
     }.items():
         monkeypatch.setenv(key, value)

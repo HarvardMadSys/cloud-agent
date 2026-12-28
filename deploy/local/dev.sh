@@ -23,7 +23,9 @@ compose() {
   # default would be used.
   AGENT_MODEL_RELAY_PORT=$(env_file_value AGENT_MODEL_RELAY_PORT)
   AGENT_MODEL_RELAY_PORT=${AGENT_MODEL_RELAY_PORT:-18002}
+  AGENT_SANDBOX_MANAGER_TOKEN=$(local_sandbox_manager_token)
   export LOCAL_SANDBOX_IMAGE LOCAL_HOST_SLOTS AGENT_DEPLOYMENT_SHA AGENT_MODEL_RELAY_PORT
+  export AGENT_SANDBOX_MANAGER_TOKEN
   # The browser's one origin: the production file's edge, which a profile turns on.
   profiles=$(env_file_value COMPOSE_PROFILES)
   profiles=edge${profiles:+,$profiles}
@@ -43,6 +45,16 @@ configure_browser_urls() {
   AGENT_EDGE_BIND=127.0.0.1
   AGENT_EDGE_PORT=$edge_port
   export AGENT_WEB_BASE_URL AGENT_PUBLIC_API_URL AGENT_EDGE_BIND AGENT_EDGE_PORT
+}
+
+# What the control plane derives for the host this stack enrolls, `local-docker`
+# (sandbox_manager_token in cloud_agent/tokens.py). Server setup writes it on a
+# real host.
+local_sandbox_manager_token() {
+  signing_key=$(printf 'agent-job-worker-token:v1%s' "$(env_file_value AGENT_CONTROL_TOKEN_SECRET)" \
+    | openssl dgst -sha256 -r | awk '{print $1}')
+  printf 'sandbox-manager-credential:v1:local-docker' \
+    | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$signing_key" -r | awk '{print $1}'
 }
 
 local_project_name() {
@@ -210,7 +222,6 @@ ensure_env() {
   settings_key=$(random_hex)
   control_secret=$(random_hex)
   source_secret=$(random_hex)
-  sandbox_manager_token=$(random_hex)
 
   {
     printf '%s\n' \
@@ -223,7 +234,6 @@ ensure_env() {
       "AGENT_SETTINGS_ENCRYPTION_KEY=$settings_key" \
       "AGENT_CONTROL_TOKEN_SECRET=$control_secret" \
       "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY=$source_secret" \
-      "AGENT_SANDBOX_MANAGER_TOKEN=$sandbox_manager_token" \
       "LOCAL_ENROLL_TOKEN=$enroll_token" \
       "LOCAL_ENROLL_TOKEN_SHA256=$enroll_hash" \
       'AGENT_SESSION_COOKIE_SECURE=false' \
@@ -261,6 +271,11 @@ env_file_value() {
   value=$(printenv "$name" 2>/dev/null || true)
   if [ -z "$value" ] && [ -f "$ENV_FILE" ]; then
     value=$(sed -n "s/^${name}=//p" "$ENV_FILE" | tail -n 1)
+    # As Compose reads the file.
+    case "$value" in
+      \"*\") value=${value#\"}; value=${value%\"} ;;
+      \'*\') value=${value#\'}; value=${value%\'} ;;
+    esac
   fi
   printf '%s' "$value"
 }

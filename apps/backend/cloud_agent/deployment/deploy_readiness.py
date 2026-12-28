@@ -25,7 +25,6 @@ import asyncpg
 
 from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
-    ENV_SANDBOX_MANAGER_TOKEN,
     probe_sandbox_manager,
 )
 from cloud_agent_shared.shared_protocol import (
@@ -374,7 +373,6 @@ async def shared_live_readiness(
     store: HostPoolRepository,
     *,
     not_before: datetime,
-    sandbox_manager_token: str,
     expected_deployment_sha: str,
     draining_host: str | None = None,
     sandbox_manager_probe: SandboxManagerProbe = probe_sandbox_manager,
@@ -388,11 +386,6 @@ async def shared_live_readiness(
     expected_deployment_sha = expected_deployment_sha.strip()
     if not expected_deployment_sha:
         return SharedLiveReadiness(False, "target deployment SHA is empty")
-    if not sandbox_manager_token.strip():
-        return SharedLiveReadiness(
-            False,
-            f"control plane has no {ENV_SANDBOX_MANAGER_TOKEN}; sandbox manager operations cannot authenticate",
-        )
     if draining_host is not None:
         draining_host = draining_host.strip()
         if not draining_host:
@@ -502,15 +495,15 @@ async def wait_for_shared_live(
     store = storage.host_pool
     last_detail = ""
     try:
-        from cloud_agent.settings import initialize_settings, setting_env
+        from cloud_agent.settings import initialize_settings
+        from cloud_agent.tokens import signing_key_configured
 
         # This runs with the control-plane service's environment, before the new API: it
         # must seed a missing settings row itself, or activation would deadlock.
         await initialize_settings(storage.settings, seed=True)
-        sandbox_manager_token = (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip()
-        if not sandbox_manager_token:
+        if not signing_key_configured():
             print(
-                "[deploy-readiness] ERROR: set the sandbox manager credential in Admin Settings",
+                "[deploy-readiness] ERROR: save the host and worker signing key in Admin Settings",
                 file=sys.stderr,
             )
             return False
@@ -519,7 +512,6 @@ async def wait_for_shared_live(
                 verdict = await shared_live_readiness(
                     store,
                     not_before=not_before,
-                    sandbox_manager_token=sandbox_manager_token,
                     expected_deployment_sha=expected_deployment_sha,
                     draining_host=draining_host,
                 )

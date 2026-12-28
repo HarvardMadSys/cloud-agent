@@ -281,47 +281,38 @@ environment when the control plane starts: a setting they lack takes its
 default until it is saved in Admin → Settings. Review the settings page after
 upgrading.
 
-The Sandbox Manager credential and its allowed hosts, which earlier releases
-saved as `workspace_broker_token` and `broker_url_allowed_hosts`, are now read
-only as `sandbox_manager_token` and `sandbox_manager_url_allowed_hosts`. Until
-they are saved under those names, the deployment's readiness check stops with
-`set the sandbox manager credential in Admin Settings`, and the control plane
-being replaced cannot save them under the new names. Before deploying, run the
-script below once with this release's control-plane image and the
-control-plane service's environment, with `SANDBOX_MANAGER_TOKEN` set to the
-credential the hosts hold (their `AGENT_SANDBOX_MANAGER_TOKEN`) and
-`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` to the saved allowlist, or empty to accept
-any hostname. The control plane being replaced ignores both new entries.
+The Sandbox Manager's allowed hosts, which earlier releases saved as
+`broker_url_allowed_hosts`, are now read only as
+`sandbox_manager_url_allowed_hosts`. Save them again as **Sandbox manager host
+allowlist** in Admin → Settings: until then, the control plane accepts any
+hostname.
 
-```python
-import asyncio
-import os
+### Each host has its own sandbox manager credential
 
-import asyncpg
+One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held
+by every host. The control plane now derives one for each host from the host and
+worker signing key and the host's name, and server setup writes it. The saved
+setting is no longer read, and the variable can be removed from the control
+plane's environment.
 
-from cloud_agent import settings
-from cloud_agent.storage.repositories.settings import PostgresSettingsRepository
+A host gets its own when it is next updated. Until then its sandbox manager
+refuses the control plane with 401: files, terminals and **Stop** do not work for
+the chats it runs, and it takes no new ones. Update every host right after the
+control plane, when few turns are running.
 
+The control plane updates only the hosts it installed. For a host with an `.env`
+you keep yourself, put its credential there before you activate the host. After
+`deploy.sh --phase prepare`, print it with the new image, on the control-plane
+machine, in the deployment's directory:
 
-async def main() -> None:
-    pool = await asyncpg.create_pool(os.environ["AGENT_DATABASE_URL"], min_size=1, max_size=1)
-    try:
-        await PostgresSettingsRepository(pool).update_settings(
-            settings.encode_changes(
-                {
-                    "sandbox_manager_token": os.environ["SANDBOX_MANAGER_TOKEN"],
-                    "sandbox_manager_url_allowed_hosts": os.environ.get(
-                        "SANDBOX_MANAGER_URL_ALLOWED_HOSTS", ""
-                    ),
-                }
-            )
-        )
-    finally:
-        await pool.close()
-
-
-asyncio.run(main())
+```bash
+AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
+  -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
+  python -m cloud_agent.deployment.host_manager_token <host>
 ```
+
+An earlier release cannot update a server whose setup was prepared on this one:
+it stops with `deployment_profile_invalid`.
 
 ### CloudLab servers without SSH host-key checking
 
@@ -606,6 +597,13 @@ every Fork that exists, and those are failed 15 minutes after their last request
 as before. The control plane being replaced serves on the revision. The revision
 waits at most five seconds for its lock and fails without a change when it cannot
 get it; apply it again. The downgrade drops the column.
+
+### A Fork with a copy of the files needs an updated host
+
+**Fork** and **Edit & rewind** now give the new chat a copy of the files. A host
+that has not been updated cannot make one, and they are refused there with
+`workspace_copy_unavailable`. Side chats and **New chat in this workspace** work
+on it as before. Forks made earlier go on sharing their source's files.
 
 ### Repeated sends of a message that is gone
 

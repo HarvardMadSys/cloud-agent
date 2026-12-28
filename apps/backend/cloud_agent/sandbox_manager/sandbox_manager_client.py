@@ -182,7 +182,7 @@ class SandboxManagerClient:
         borrow: Callable[[str | None, float], AbstractAsyncContextManager[httpx.AsyncClient]]
         | None = None,
     ) -> None:
-        """Address one sandbox manager with the pool's shared credential.
+        """Address one sandbox manager with its host's own credential.
 
         ``client`` is a pool the caller keeps and closes, as these objects are built per
         request; without one, each call opens its own connection. ``borrow`` leases that

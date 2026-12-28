@@ -142,7 +142,7 @@ services:
       # `sandbox-manager`, and without this every sandbox manager call answers
       # 503.
       # Bind the far host's docker bridge gateway, not 0.0.0.0: a sandbox
-      # manager published to the LAN is one shared token away from anyone on it.
+      # manager published to the LAN is one token away from anyone on it.
       TUNNEL_REVERSE_BIND: ${AGENT_SANDBOX_MANAGER_REVERSE_BIND:-}
       TUNNEL_REVERSE_PORT: ${AGENT_SANDBOX_MANAGER_REVERSE_PORT:-}
       TUNNEL_REVERSE_TARGET_HOST: ${AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST:-sandbox-manager}

@@ -123,7 +123,6 @@ async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChai
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "acceptance-credential-key-of-32-bytes"
     )
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "acceptance-sandbox-manager-token")
     monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
     # A stale descriptor outside environment mode must start no experiment.
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)

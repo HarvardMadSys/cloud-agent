@@ -75,7 +75,7 @@ def test_local_dev_script_uses_an_existing_env_without_rotating_it(tmp_path: Pat
     dotenv = script.parent / ".env.local"
     written = (
         "AGENT_LOCAL_SESSION_SECRET=keep-this-secret\n"
-        "AGENT_SANDBOX_MANAGER_TOKEN=keep-this-sandbox-manager-token\n"
+        "AGENT_CONTROL_TOKEN_SECRET=keep-this-signing-key\n"
         "AGENT_DEPLOYMENT_SHA=unknown\n"
         "LOCAL_EDGE_PORT=23002\n"
         "AGENT_WEB_BASE_URL=http://127.0.0.1:23002\n"
@@ -235,7 +235,7 @@ def test_local_up_stops_before_full_stack_when_retained_database_auth_fails(
     (script.parent / ".env.local").write_text(
         "AGENT_POSTGRES_PASSWORD=wrong-retained-password\n"
         "AGENT_DATABASE_URL=postgresql://cloudagent:wrong-retained-password@postgres/cloudagent\n"
-        "AGENT_SANDBOX_MANAGER_TOKEN=keep\n"
+        "AGENT_CONTROL_TOKEN_SECRET=keep\n"
         "LOCAL_PROJECT_NAME=freeinference-local\n"
         "LOCAL_RELAY_NETWORK=freeinference-local-agent-relays\n"
         "LOCAL_CHAT_NETWORK_POOL=10.240.0.0/16\n"

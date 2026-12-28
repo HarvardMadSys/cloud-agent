@@ -45,10 +45,9 @@ ESSENTIAL_LOOPS = frozenset(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S)
 
 DATABASE = "database"
 BACKGROUND_LOOPS = "background_loops"
-#: The sandbox manager credential or the host and worker signing key is empty,
-#: so every claim is refused and no turn can start. A deployment rolled out
-#: without ``deploy.sh``, whose readiness command refuses this, ran no turn for
-#: 57 hours with nothing failing here (#1532).
+#: The host and worker signing key is empty, so every claim is refused and no turn
+#: can start. A deployment rolled out without ``deploy.sh``, whose readiness command
+#: refuses this, ran no turn for 57 hours with nothing failing here (#1532).
 EXECUTION = "execution"
 
 

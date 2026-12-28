@@ -36,7 +36,6 @@ _STARTING = {
 @pytest.fixture()
 def app(monkeypatch):
     use_session_secret(monkeypatch)
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
     monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
     application = FastAPI()
     application.include_router(queue_status.router)
@@ -95,8 +94,9 @@ async def test_owner_reads_null_while_turns_start_and_never_a_cached_answer(app)
     assert (await _get(app, OWNER_PATH, signed_in=False)).status_code == 401
 
 
-async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monkeypatch):
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "")
+async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch):
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
+    # Said even while the queue cannot be read.
     app.state.host_pool.queue_health.side_effect = RuntimeError("database down")
     assert (await _get(app, OWNER_PATH)).json() == {
         "stalled": "execution_unconfigured",
@@ -107,22 +107,7 @@ async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monke
     }
     admin = (await _get(app, ADMIN_PATH)).json()
     assert admin["alarm"] == "execution_unconfigured"
-    assert admin["queue"]["sandbox_manager_credential_missing"] == 1
-
-
-async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch):
-    monkeypatch.delenv(ENV_SIGNING_SECRET)
-    assert (await _get(app, OWNER_PATH)).json() == {
-        "stalled": "execution_unconfigured",
-        "at_running_turn_cap": False,
-        "waits_for_disk_space": False,
-        "waits_for_sandbox_storage": False,
-        "sandbox_restore_failed": False,
-    }
-    admin = (await _get(app, ADMIN_PATH)).json()
-    assert admin["alarm"] == "execution_unconfigured"
     assert admin["queue"]["control_signing_key_missing"] == 1
-    assert "sandbox_manager_credential_missing" not in admin["queue"]
 
 
 async def test_a_failed_read_is_no_outage_to_the_owner_but_is_one_to_the_admin(app):
@@ -151,7 +136,6 @@ async def test_readers_within_the_ttl_share_one_look(app):
 
 async def test_a_look_older_than_the_ttl_is_taken_again(monkeypatch):
     monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
     store = SimpleNamespace(
         queue_health=AsyncMock(
             side_effect=[

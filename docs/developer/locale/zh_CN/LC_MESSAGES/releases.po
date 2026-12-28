@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:12+0000\n"
+"POT-Creation-Date: 2026-12-28 01:55+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -220,7 +220,9 @@ msgid ""
 " is cancelled by the next push, and nothing is built for that commit. The"
 " workflow:"
 msgstr ""
-"[发布工作流](../../.github/workflows/publish.yml)在推送到 `dev`、CI 成功完成时运行，也可以对 CI 已成功的 `dev` 提交手动触发。推送触发的构建与 CI 并行，但只有该提交最新一次推送触发的 CI 成功后才会发布。构建从该次 CI 运行轮到执行时开始。仍在等待前一次运行的 CI 会被下一次推送取消，这样的提交不会构建任何产物。工作流的步骤："
+"[发布工作流](../../.github/workflows/publish.yml)在推送到 `dev`、CI 成功完成时运行，也可以对 CI"
+" 已成功的 `dev` 提交手动触发。推送触发的构建与 CI 并行，但只有该提交最新一次推送触发的 CI 成功后才会发布。构建从该次 CI "
+"运行轮到执行时开始。仍在等待前一次运行的 CI 会被下一次推送取消，这样的提交不会构建任何产物。工作流的步骤："
 
 #: ../../deploy/release/README.md:73
 msgid ""
@@ -262,7 +264,8 @@ msgid ""
 "release. The workflow has no pull-request trigger, and it publishes "
 "artifacts without deploying any environment."
 msgstr ""
-"CI 失败，或在开始之后被取消时，已构建的镜像会留在镜像仓库中，但没有清单。CI 从未开始的提交没有镜像，所以从源码部署这样的提交时要自行构建沙箱镜像，而配置为拉取该镜像的主机无法部署它：请部署已有发布的提交。该工作流没有拉取请求触发器，它只发布产物，不部署任何环境。"
+"CI 失败，或在开始之后被取消时，已构建的镜像会留在镜像仓库中，但没有清单。CI "
+"从未开始的提交没有镜像，所以从源码部署这样的提交时要自行构建沙箱镜像，而配置为拉取该镜像的主机无法部署它：请部署已有发布的提交。该工作流没有拉取请求触发器，它只发布产物，不部署任何环境。"
 
 #: ../../deploy/release/README.md:90
 msgid ""
@@ -499,11 +502,11 @@ msgstr ""
 "digest，所以运行上一版本的主机只拉取变化的部分。在镜像仓库之间搬迁镜像时，要确认副本保留了原来的 index "
 "digest：重新创建或转换格式的 index 会得到新 digest，需要经审查的锁文件更新。在回滚窗口结束前保留旧地址。"
 
-#: ../../deploy/release/README.md:182
+#: ../../deploy/release/README.md:183
 msgid "Deployment protocol"
 msgstr "部署协议"
 
-#: ../../deploy/release/README.md:184
+#: ../../deploy/release/README.md:185
 msgid ""
 "The protocol is `shared-live-exact-sha-v4` (`deploy/DEPLOY_PROTOCOL`). It"
 " requires `AGENT_EGRESS_CHAT_NETWORK_POOL` and `AGENT_EGRESS_DNS_SERVER` "
@@ -515,11 +518,11 @@ msgstr ""
 "主机设置 `AGENT_EGRESS_CHAT_NETWORK_POOL` 和 `AGENT_EGRESS_DNS_SERVER`。运行时标签沿用"
 " `org.freeinference.runtime.*` 命名空间；重命名需要单独做一次双读迁移。"
 
-#: ../../deploy/release/README.md:189
+#: ../../deploy/release/README.md:190
 msgid "Deploying a recipe"
 msgstr "部署 recipe"
 
-#: ../../deploy/release/README.md:191
+#: ../../deploy/release/README.md:192
 msgid ""
 "Before replacing services, verify the manifest against the downstream "
 "lock, the recipe's SHA-256 against the manifest, and the image digests. "
@@ -529,7 +532,7 @@ msgstr ""
 "替换服务之前，先用下游锁文件核对清单，用清单核对配方的 SHA-256，并核实镜像 digest。解压 `recipe.tar.gz` 会得到一个"
 " `recipe/` 目录，其中有部署辅助脚本、示例和不含 `build:` 条目的 Compose 模板。"
 
-#: ../../deploy/release/README.md:196
+#: ../../deploy/release/README.md:197
 msgid ""
 "Both machines need Bash, Docker with Compose v2, and Python 3.12 or "
 "newer. The execution host also needs its Kata provisioning; deployment "
@@ -539,7 +542,7 @@ msgstr ""
 "两台机器都需要 Bash、带 Compose v2 的 Docker，以及 Python 3.12 或更新版本。执行主机还需要事先完成 Kata "
 "配置；部署不会安装沙箱运行时。在每台机器上安装辅助脚本的依赖："
 
-#: ../../deploy/release/README.md:206
+#: ../../deploy/release/README.md:207
 msgid ""
 "Keep `DEPLOY_ROOT` the same across releases: its optional `.env`, "
 "`.deployed-sha` and `.shared-live-ready` describe the deployment, while "
@@ -610,16 +613,20 @@ msgstr "在控制平面机器上准备数据库。这一步执行迁移；在冷
 #: ../../deploy/release/README.md:259
 msgid ""
 "Activate the execution host. It drains and replaces runners, checks the "
-"replacement, records the deployment and publishes its generation."
-msgstr "激活执行主机。它排空并替换 runner，检查替换结果，记录部署并发布其 generation。"
+"replacement, records the deployment and publishes its generation. Its "
+"`.env` needs the `AGENT_SANDBOX_MANAGER_TOKEN` of this host, which "
+"`python -m cloud_agent.deployment.host_manager_token <host>` prints in "
+"the control-plane container; with another value the fence of step 4 never"
+" passes."
+msgstr "激活执行主机。它排空并替换 runner，检查替换结果，记录部署并发布其 generation。它的 `.env` 需要这台主机自己的 `AGENT_SANDBOX_MANAGER_TOKEN`，在控制平面容器中运行 `python -m cloud_agent.deployment.host_manager_token <host>` 即可打印；如果填的是别的值，第 4 步的就绪栅栏永远不会通过。"
 
-#: ../../deploy/release/README.md:266
+#: ../../deploy/release/README.md:269
 msgid ""
 "Activate the control plane. The readiness fence must pass before public "
 "services switch."
 msgstr "激活控制平面：必须先通过就绪栅栏，对外的服务才会切换过去。"
 
-#: ../../deploy/release/README.md:273
+#: ../../deploy/release/README.md:276
 msgid ""
 "Without `--phase`, a script runs all its phases, which cannot express "
 "this cross-machine order. Phases can be retried: database preparation "
@@ -632,7 +639,7 @@ msgstr ""
 "不带 `--phase` "
 "时，脚本会运行它的所有阶段，这样无法表达跨机器的顺序。各阶段可以重试：数据库准备会记住它启动过的监听器，激活会重新启动上次失败尝试停掉的监听器，让它们能接收栅栏需要的心跳。如果另一台机器失败而你放弃了这次部署，请删除仅为这次冷部署启动的监听器；正在服务的监听器不受影响："
 
-#: ../../deploy/release/README.md:284
+#: ../../deploy/release/README.md:287
 msgid ""
 "Image pulls and host Kata checks run before runners drain. A failed "
 "readiness check keeps the replacement control-plane stack from "
@@ -644,23 +651,23 @@ msgstr ""
 "镜像拉取和主机 Kata 检查在排空 runner 之前进行。就绪检查失败时，替换用的控制平面不会被激活。脚本测试会运行解压出的配方，记录 "
 "Docker 调用并注入故障；它们不能证明某台具体主机、实际运行的 Kata 或镜像仓库中的发布是否可用，所以切换环境时要核实这些。"
 
-#: ../../deploy/release/README.md:290
+#: ../../deploy/release/README.md:293
 msgid "What a downstream deployment still owns"
 msgstr "下游部署仍要自己负责的事"
 
-#: ../../deploy/release/README.md:292
+#: ../../deploy/release/README.md:295
 msgid ""
 "This repository publishes artifacts and deploys nothing. A consuming "
 "distribution must:"
 msgstr "本仓库只发布产物，不部署任何东西。使用它的发行版必须："
 
-#: ../../deploy/release/README.md:295
+#: ../../deploy/release/README.md:298
 msgid ""
 "pin the exact manifest bytes in a reviewed lock and verify the schema, "
 "recipe hash, registry digests, image labels and platforms;"
 msgstr "在经过审查的锁文件中固定清单的原始字节，并核实 schema、配方哈希、镜像仓库 digest、镜像标签和平台；"
 
-#: ../../deploy/release/README.md:297
+#: ../../deploy/release/README.md:300
 msgid ""
 "check protocol compatibility and the manifest's `verified_upgrade_from` "
 "and `verified_rollback_to` records, where an empty list means the path "
@@ -669,17 +676,17 @@ msgstr ""
 "检查协议兼容性以及清单中的 `verified_upgrade_from` 和 `verified_rollback_to` "
 "记录，空列表表示该路径未经验证；"
 
-#: ../../deploy/release/README.md:300
+#: ../../deploy/release/README.md:303
 msgid "run preparation, Kata checks and environment acceptance on its own hosts;"
 msgstr "在自己的主机上运行准备、Kata 检查和环境验收；"
 
-#: ../../deploy/release/README.md:301
+#: ../../deploy/release/README.md:304
 msgid ""
 "keep environment configuration, deployment records and recovery material "
 "outside this repository."
 msgstr "把环境配置、部署记录和恢复材料保存在本仓库之外。"
 
-#: ../../deploy/release/README.md:304
+#: ../../deploy/release/README.md:307
 msgid ""
 "Keep previous verified manifests, recipes, hashes and digest-addressed "
 "images apart from the deployment roots. An artifact-mode host rollout "
@@ -693,3 +700,9 @@ msgstr ""
 "寻址的镜像与部署根目录分开保存。产物模式下的主机部署只接收一个清单，不能自行选择更早的发布；而且之前的发布并不自动兼容较新的迁移。要回滚，请按照[恢复之前的产物发布](../../docs/developer"
 "/disaster-recovery.md#recover-a-previous-artifact-release)操作。"
 
+#~ msgid ""
+#~ "Activate the execution host. It drains"
+#~ " and replaces runners, checks the "
+#~ "replacement, records the deployment and "
+#~ "publishes its generation."
+#~ msgstr "激活执行主机。它排空并替换 runner，检查替换结果，记录部署并发布其 generation。"

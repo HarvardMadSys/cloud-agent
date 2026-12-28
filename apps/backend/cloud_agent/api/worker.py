@@ -56,7 +56,6 @@ from cloud_agent.measurement.measurement_ingest import Owner
 from cloud_agent.measurement.measurement_persistence import persist_measurement
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
-    ENV_SANDBOX_MANAGER_TOKEN,
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_attempt,
 )
@@ -299,14 +298,8 @@ async def worker_claim(
     deadline = asyncio.get_running_loop().time() + CLAIM_HAND_OVER_DEADLINE_S
     job_store = require_store(store)
     from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
-    from cloud_agent.settings import integer_setting, setting_env
+    from cloud_agent.settings import integer_setting
 
-    if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
-        raise typed_error(
-            503,
-            "workspace_unavailable",
-            "The retained sandbox manager credential is not configured.",
-        )
     claim = await job_store.attempt_commands.claim_job(
         worker_id=body.worker_id,
         lease_ttl_seconds=body.lease_ttl_seconds,

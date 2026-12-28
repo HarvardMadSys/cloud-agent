@@ -335,7 +335,7 @@ export interface ApiSchemas {
     /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queued_without_storage`, `queue_not_starting`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`; when the host and worker signing key is, `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
   };
   /** One user turn, without its prompt, result, raw error or caller metadata. */

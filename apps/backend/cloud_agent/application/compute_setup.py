@@ -31,6 +31,7 @@ from cloud_agent.providers.compute.setup_tunnels import (
     tunnel_username,
 )
 from cloud_agent.settings import text_setting
+from cloud_agent.tokens import signing_key_configured
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -230,11 +231,11 @@ class AutomaticComputeSetup:
                     "message": "Configure the compute credential encryption key in this deployment.",
                 }
             )
-        if not text_setting("sandbox_manager_token"):
+        if not signing_key_configured():
             blocked.append(
                 {
-                    "code": "sandbox_manager_credential_missing",
-                    "message": "Configure the existing sandbox manager credential in Admin Settings.",
+                    "code": "host_signing_key_missing",
+                    "message": "Save the host and worker signing key in Admin Settings.",
                 }
             )
         return blocked
@@ -334,7 +335,6 @@ class AutomaticComputeSetup:
             # checkpoints. Without one the Host builds its own and its chats stay on it.
             "AGENT_SANDBOX_IMAGE": sandbox_image or "cloud-agent-sandbox:" + profile_id,
             **({"AGENT_SANDBOX_IMAGE_PULL": "true"} if sandbox_image else {}),
-            "AGENT_SANDBOX_MANAGER_TOKEN": text_setting("sandbox_manager_token"),
             "AGENT_SANDBOX_MANAGER_REVERSE_BIND": endpoint.gateway_ip,
             "AGENT_SANDBOX_MANAGER_REVERSE_PORT": str(reverse_port),
             "AGENT_SANDBOX_MANAGER_ADVERTISE_URL": f"http://{endpoint.gateway_ip}:{reverse_port}",

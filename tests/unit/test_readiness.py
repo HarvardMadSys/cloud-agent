@@ -11,11 +11,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, Readiness, unconfigured_execution
-from cloud_agent.deployment import operational_health
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 
 if TYPE_CHECKING:
@@ -182,18 +182,17 @@ async def test_the_log_names_the_stopped_loop_once_per_change(
     assert record.stopped_loops == ["reaper_task"]
 
 
-async def test_an_empty_sandbox_manager_credential_is_not_ready(
+async def test_an_empty_signing_key_is_not_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No claim can succeed, so no turn starts, however healthy the rest is (#1532)."""
-    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
-    monkeypatch.delenv(operational_health.ENV_SANDBOX_MANAGER_TOKEN, raising=False)
+    monkeypatch.delenv(ENV_SIGNING_SECRET, raising=False)
     readiness = _readiness(unconfigured=unconfigured_execution)
     response = await _get(readiness)
     assert response.status_code == 503
     assert response.json() == {"status": "unavailable", "failed": ["execution"]}
 
-    monkeypatch.setenv(operational_health.ENV_SANDBOX_MANAGER_TOKEN, "saved-in-admin-settings")
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "saved-in-admin-settings")
     response = await _get(readiness)
     assert (response.status_code, response.json()) == (200, _READY)
 
@@ -202,9 +201,8 @@ async def test_a_credential_only_the_environment_holds_is_still_not_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The saved setting wins, so an empty one hides the environment's value."""
-    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
-    monkeypatch.setenv(operational_health.ENV_SANDBOX_MANAGER_TOKEN, "only-in-the-environment")
-    monkeypatch.setattr(operational_health, "setting_env", lambda _name, default=None: "")
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "only-in-the-environment")
+    monkeypatch.setattr(settings, "setting_env", lambda _name, default=None: "")
     response = await _get(_readiness(unconfigured=unconfigured_execution))
     assert response.status_code == 503
     assert response.json()["failed"] == ["execution"]
@@ -219,8 +217,8 @@ async def test_the_control_plane_checks_its_execution_configuration_by_default()
 
 async def test_the_log_names_what_is_unconfigured(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="cloud_agent.app")
-    readiness = _readiness(unconfigured=lambda: ["sandbox_manager_credential_missing"])
+    readiness = _readiness(unconfigured=lambda: ["control_signing_key_missing"])
     await readiness.failed_checks()
     [record] = [r for r in caplog.records if getattr(r, "event", "") == "agent_not_ready"]
     assert record.failed == ["execution"]
-    assert record.unconfigured == ["sandbox_manager_credential_missing"]
+    assert record.unconfigured == ["control_signing_key_missing"]

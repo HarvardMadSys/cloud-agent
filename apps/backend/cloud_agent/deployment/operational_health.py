@@ -24,7 +24,6 @@ from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.mcp.net_policy import protected_policy
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
-from cloud_agent.sandbox_manager.sandbox_manager_routing import ENV_SANDBOX_MANAGER_TOKEN
 from cloud_agent.settings import integer_setting, number_setting, setting_env
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
@@ -56,30 +55,16 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
 
 
-#: The deployment cannot hand any turn to a host: its sandbox manager credential or its host and
-#: worker signing key is empty, and every claim is refused.
+#: The deployment cannot hand any turn to a host: its host and worker signing key is empty, and
+#: every claim is refused.
 EXECUTION_UNCONFIGURED = "execution_unconfigured"
 
 
-def _unconfigured_fix(configuration: dict[str, int]) -> str:
-    """What an operator is told to do about it, in the log line."""
-    steps = [
-        f"the {name} is empty; save it in Admin > Settings ({label})"
-        for count, name, label in (
-            (
-                "sandbox_manager_credential_missing",
-                "sandbox manager credential",
-                "Sandbox manager credential",
-            ),
-            (
-                "control_signing_key_missing",
-                "host and worker signing key",
-                "Host and worker signing key",
-            ),
-        )
-        if configuration.get(count)
-    ]
-    return f"no agent turn can start: {'; '.join(steps)}"
+#: What an operator is told to do about it, in the log line.
+_UNCONFIGURED_FIX = (
+    "no agent turn can start: the host and worker signing key is empty; save it in "
+    "Admin > Settings (Host and worker signing key)"
+)
 
 
 def execution_configuration() -> dict[str, int]:
@@ -90,11 +75,6 @@ def execution_configuration() -> dict[str, int]:
     environment has one (#1532). The environment's is reported too: it is the one to save.
     """
     missing: dict[str, int] = {}
-    if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
-        missing["sandbox_manager_credential_missing"] = 1
-        missing["sandbox_manager_credential_in_environment"] = int(
-            bool((os.environ.get(ENV_SANDBOX_MANAGER_TOKEN) or "").strip())
-        )
     if not signing_key_configured():
         missing["control_signing_key_missing"] = 1
         missing["control_signing_key_in_environment"] = int(
@@ -105,9 +85,7 @@ def execution_configuration() -> dict[str, int]:
 
 def queue_alarm(snapshot: dict[str, int]) -> str:
     """Separate missing execution capacity from normal occupied slots."""
-    if snapshot.get("sandbox_manager_credential_missing") or snapshot.get(
-        "control_signing_key_missing"
-    ):
+    if snapshot.get("control_signing_key_missing"):
         return EXECUTION_UNCONFIGURED
     if snapshot["unavailable"]:
         return "queued_without_host"
@@ -266,7 +244,7 @@ async def monitor_queue(
         notification = event or _RECOVERY_EVENTS.get(previous, "queue_recovered")
         logger.log(
             logging.ERROR if event else logging.INFO,
-            f"{notification}: {_unconfigured_fix(snapshot)}"
+            f"{notification}: {_UNCONFIGURED_FIX}"
             if event == EXECUTION_UNCONFIGURED
             else notification,
             extra={"event": notification, "queue": snapshot},
@@ -286,6 +264,6 @@ def _report_unconfigured_execution() -> None:
     configuration = execution_configuration()
     if configuration:
         logger.error(
-            f"{EXECUTION_UNCONFIGURED}: {_unconfigured_fix(configuration)}",
+            f"{EXECUTION_UNCONFIGURED}: {_UNCONFIGURED_FIX}",
             extra={"event": EXECUTION_UNCONFIGURED, **configuration},
         )
