@@ -314,7 +314,9 @@ def test_a_restarted_sandbox_manager_sends_the_turn_back_to_the_queue(monkeypatc
     host = _Host(monkeypatch)
     host.answers = [
         SandboxManagerError(503, "sandbox manager is unavailable"),
-        SandboxManagerError(409, "shared member activation lease is stale", conflict="lease_lost"),
+        SandboxManagerError(
+            409, "shared member activation lease is stale", conflict="activation_unknown"
+        ),
     ]
     result, control, finish = host.run(monkeypatch)
     assert result == 0
@@ -673,7 +675,7 @@ def test_an_unknown_chat_or_an_old_lease_is_a_lost_lease(manager) -> None:
         manager.supervisor.sign_in_wait("athr_gone", "lease")
     with pytest.raises(SandboxManagerError) as refused:
         manager.client.sign_in_wait("athr_gone", token="lease")
-    assert (refused.value.status_code, refused.value.conflict) == (409, "lease_lost")
+    assert (refused.value.status_code, refused.value.conflict) == (409, "activation_unknown")
 
 
 def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:

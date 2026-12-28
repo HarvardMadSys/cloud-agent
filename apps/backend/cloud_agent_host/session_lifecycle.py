@@ -37,6 +37,16 @@ class SessionChanged(SessionLeaseLost):
     """The group changed while a request worked outside the lock; the same request may be retried."""
 
 
+class ActivationUnknown(SessionLeaseLost):
+    """The token is no activation of the chat: it was released, or this process started since.
+
+    Nothing was done for it, and a new activation may serve the same turn.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("shared member activation lease is stale")
+
+
 class StaleStartFence(SessionLeaseLost):
     """A request would start a stopped group under a start fence already sealed.
 
@@ -60,6 +70,7 @@ CONFLICT_TRANSITION = "transition"
 CONFLICT_BUSY = "busy"
 CONFLICT_CHANGED = "changed"
 CONFLICT_LEASE_LOST = "lease_lost"
+CONFLICT_ACTIVATION_UNKNOWN = "activation_unknown"
 CONFLICT_DISK_FULL = "disk_full"
 CONFLICTS = frozenset(
     {
@@ -67,6 +78,7 @@ CONFLICTS = frozenset(
         CONFLICT_BUSY,
         CONFLICT_CHANGED,
         CONFLICT_LEASE_LOST,
+        CONFLICT_ACTIVATION_UNKNOWN,
         CONFLICT_DISK_FULL,
     }
 )
@@ -127,4 +139,6 @@ def conflict_kind(exc: SessionBusy | SessionLeaseLost) -> str:
         return CONFLICT_DISK_FULL if exc.disk_full else CONFLICT_BUSY
     if isinstance(exc, SessionChanged):
         return CONFLICT_CHANGED
+    if isinstance(exc, ActivationUnknown):
+        return CONFLICT_ACTIVATION_UNKNOWN
     return CONFLICT_LEASE_LOST

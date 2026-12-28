@@ -42,6 +42,7 @@ from cloud_agent_host.observe.guest_observer import (
 from cloud_agent_host.resident_probe import borrowed_secrets, probe_refusal_message
 from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_NONE,
+    ActivationUnknown,
     SessionBusy,
     SessionChanged,
     SessionLeaseLost,
@@ -1290,7 +1291,7 @@ class MemberSessions:
             if current_group is not group or current_member is not member:
                 raise SessionLeaseLost("member identity changed before process launch")
             if lease_token is not None and member.lease_token != lease_token:
-                raise SessionLeaseLost("shared member activation lease is stale")
+                raise ActivationUnknown
             group.lifecycle.admit(Operation.MUTATION)
             # An omitted locator must not turn a restart into a fresh chat.
             if member.native_session_id:

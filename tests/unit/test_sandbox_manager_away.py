@@ -9,15 +9,23 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.runner_fakes import lease_heart
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 from tests.unit.test_runner_host_service import _queue, _serve, _SettingsSandboxManager, service
 from tests.unit.test_runner_restore_handback import _restoring_turn
+from tests.unit.test_shared_session_supervisor import _launch, _Manager, _members, _spec
 
+from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import host_service
-from cloud_agent_host.session_lifecycle import MANAGER_NOT_READY, MANAGER_STOPPING
+from cloud_agent_host.session_lifecycle import (
+    CONFLICT_ACTIVATION_UNKNOWN,
+    MANAGER_NOT_READY,
+    MANAGER_STOPPING,
+    ActivationUnknown,
+)
 from cloud_agent_host.turn import run_failure, shared_live_attempt, turn_child
 from cloud_agent_host.turn.startup_requests import (
     CONTROL_PLANE_UNAVAILABLE,
@@ -37,6 +45,12 @@ def _lost(cause: Exception, **facts: Any) -> SandboxManagerError:
 
 
 _REFUSED = _lost(httpx.ConnectError("connection refused"))
+_FORGOTTEN = SandboxManagerError(
+    409,
+    "shared member activation lease is stale",
+    conflict=CONFLICT_ACTIVATION_UNKNOWN,
+    owner_readable=True,
+)
 _SLOW = _lost(httpx.ReadTimeout("no answer"), timed_out=True)
 
 
@@ -60,6 +74,7 @@ def _turn(monkeypatch: pytest.MonkeyPatch, error: Exception, *, ready: bool, **j
         pytest.param(httpx.ReadError("connection reset"), True, id="broken"),
         pytest.param(SandboxManagerError(503, MANAGER_NOT_READY), True, id="just-started"),
         pytest.param(SandboxManagerError(503, MANAGER_STOPPING), True, id="stopping"),
+        pytest.param(_FORGOTTEN, True, id="restarted-since"),
         pytest.param(_SLOW, False, id="silent"),
         pytest.param(SandboxError("docker is not running"), False, id="docker-too"),
     ],
@@ -94,8 +109,9 @@ def test_a_reason_written_for_the_owner_is_kept(monkeypatch):
     assert turn.finish.call_args.args[:2] == ("failed", "sign in to Claude first")
 
 
-def test_a_message_that_never_finds_its_sandbox_manager_fails_in_the_end(monkeypatch):
-    turn = _turn(monkeypatch, _REFUSED, ready=False, unserved_s=UNSERVED_LIMIT_S)
+@pytest.mark.parametrize(("error", "ready"), [(_REFUSED, False), (_FORGOTTEN, True)])
+def test_a_message_that_never_finds_its_sandbox_manager_fails_in_the_end(monkeypatch, error, ready):
+    turn = _turn(monkeypatch, error, ready=ready, unserved_s=UNSERVED_LIMIT_S)
 
     turn.control.release_turn.assert_not_called()
     assert turn.finish.call_args.args[:2] == ("failed", run_failure.SERVER_AWAY)
@@ -125,11 +141,12 @@ def test_an_outage_uses_up_no_other_limit(unserved, goes_back):
     assert fails_instead(job, unanswered) is not goes_back
 
 
-def test_a_message_the_agent_may_have_is_never_sent_again(monkeypatch):
+@pytest.mark.parametrize("error", [_REFUSED, _FORGOTTEN])
+def test_a_message_the_agent_may_have_is_never_sent_again(monkeypatch, error):
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
         supervisor.ready.return_value = False
         monkeypatch.setattr(
-            shared_live_attempt, "_stream_shared_agent_turn", Mock(side_effect=_REFUSED)
+            shared_live_attempt, "_stream_shared_agent_turn", Mock(side_effect=error)
         )
 
     _result, control, _supervisor, finish = _run_shared_boundary_case(
@@ -138,6 +155,30 @@ def test_a_message_the_agent_may_have_is_never_sent_again(monkeypatch):
 
     control.release_turn.assert_not_called()
     assert finish.call_args.args[0] == "failed"
+
+
+@pytest.mark.parametrize("answer", ["lost", "refused"])
+def test_an_admission_without_an_answer_is_left_to_the_control_plane(monkeypatch, answer):
+    """It knows whether the message was admitted, and takes no admitted one back."""
+    sent = Mock()
+
+    def configure(control: Any, supervisor: Any, _finish: Any) -> None:
+        control.admit_chat_turn.side_effect = (
+            httpx.ReadError("connection reset") if answer == "lost" else _FORGOTTEN
+        )
+        control.release_turn.side_effect = LeaseLost("the message was admitted")
+        supervisor.ready.return_value = True
+        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", sent)
+
+    _result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=lease_heart(ttl=0.0)
+    )
+
+    # The prompt goes to the agent after a confirmed admission only.
+    sent.assert_not_called()
+    assert finish.call_args.args[0] == "failed"
+    reasons = [call.args[0] for call in control.release_turn.call_args_list]
+    assert set(reasons) == ({CONTROL_PLANE_UNAVAILABLE} if answer == "lost" else set())
 
 
 def test_a_restore_that_never_reached_the_sandbox_manager_is_no_failed_restore(monkeypatch):
@@ -245,3 +286,24 @@ def test_a_turn_that_fails_before_its_sandbox_goes_back_too(monkeypatch, ready, 
         assert control.release_turn.call_args.args == ("sandbox_manager_unavailable",)
         control.finish.assert_not_called()
     assert manager.close.called is not admitted
+
+
+@pytest.mark.parametrize("thread_id", ["athr_source", "athr_peer"])
+def test_a_restarted_supervisor_says_that_it_does_not_know_an_activation(thread_id):
+    """Of a chat it found again by its container, and of one no manifest has named yet."""
+    manager = _Manager()
+    lease = hooked_supervisor(manager).acquire(
+        _spec(),
+        thread_id=thread_id,
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=False,
+        manifest=_members(),
+    )
+    restarted = hooked_supervisor(manager)
+    restarted.reconcile()
+
+    with pytest.raises(ActivationUnknown):
+        restarted.ensure_resident(
+            thread_id, lease.token, _launch(thread_id, native_session_id=None, slot=0)
+        )

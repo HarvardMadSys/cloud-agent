@@ -21,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import (
+    ActivationUnknown,
     SessionBusy,
     SessionInTransition,
     SessionLeaseLost,
@@ -547,9 +548,12 @@ class SharedSessionState:
 
     def leased_member(self, thread_id: str, token: str) -> tuple[_Group, _Member]:
         """As :meth:`member`, only while ``token`` is the member's activation lease."""
+        # A chat whose container was not found after a restart is no member any more.
+        if thread_id not in self.members:
+            raise ActivationUnknown
         group, member = self.member(thread_id)
         if not token or member.lease_token != token:
-            raise SessionLeaseLost("shared member activation lease is stale")
+            raise ActivationUnknown
         return group, member
 
     def descriptors(self, group: _Group) -> builtins.list[SharedSessionDescriptor]:
