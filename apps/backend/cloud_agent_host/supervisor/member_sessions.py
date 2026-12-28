@@ -102,6 +102,16 @@ class SharedTurnTelemetry:
     turn_resources: dict[str, Any] | None = None
 
 
+def _known_to_have_ended(transport: ResidentTransport[DialectRuntime] | None) -> bool:
+    """Whether a turn's CLI has ended for certain.
+
+    Without a transport nothing is known: its residency was lost, and a newer CLI may run.
+    """
+    with contextlib.suppress(Exception):
+        return transport is not None and not transport.alive
+    return False
+
+
 class SharedTurnBoundaryError(SandboxError):
     """A failed activation boundary that still carries its closed telemetry."""
 
@@ -684,9 +694,8 @@ class MemberSessions:
             observer_cursor = member.observer_cursor
             tool_mark_reader = member.tool_mark_reader
             window = member.window
-            resident_processes = (
-                None if member.transport is None else member.transport.resident_processes
-            )
+            running_on = member.transport
+            resident_processes = None if running_on is None else running_on.resident_processes
             closing_census = window.number_closing_census() if window is not None else 0
         # The closing census must land inside the journal slice the observation freezes.
         if window is not None:
@@ -711,6 +720,7 @@ class MemberSessions:
             activation_processes=activation_processes,
             resident_processes=resident_processes,
             commands_left=commands_left,
+            cli_ended=_known_to_have_ended(running_on),
         )
         detached = False
         lost_turn: _LostTurn | None = None
@@ -818,16 +828,29 @@ class MemberSessions:
         activation_processes: tuple[tuple[int, int], ...] | None,
         resident_processes: tuple[tuple[int, int], ...] | None,
         commands_left: CommandsLeft,
+        cli_ended: bool,
     ) -> Exception | None:
         """Reap the member's leftover processes and normalize its files.
 
-        Commands the turn says it left in the background and an open sign-in keep running. Returns
+        Commands the turn says it left in the background and an open sign-in keep running. Once the
+        CLI has ended no command does, those of earlier turns included: spared by the census alone,
+        one that starts processes of its own would hold up the reaper until it gives up. Returns
         the failure: the caller must still detach the turn before it fails closed.
         """
         try:
             if activation_processes is None:
                 raise SandboxError("member activation process baseline is missing")
-            if commands_left is CommandsLeft.NONE or resident_processes is None:
+            if cli_ended:
+                self._manager.reap_member_processes_except(
+                    group.spec,
+                    slot_id=slot_id,
+                    user_uid=MEMBER_UID_BASE + slot_id,
+                    user_gid=self._manager.backend.gid,
+                    baseline=(),
+                    # Told apart from a sign-in in the Terminal, which stays.
+                    resident=resident_processes or activation_processes,
+                )
+            elif commands_left is CommandsLeft.NONE or resident_processes is None:
                 self._manager.reap_member_processes_except(
                     group.spec,
                     slot_id=slot_id,
