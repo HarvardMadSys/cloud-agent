@@ -19,6 +19,7 @@ from cloud_agent.mcp import config_import, launch, sandbox_servers as sandbox
 from cloud_agent.mcp.launch import LaunchPlanError, check_launch, plain_args
 from cloud_agent.mcp.models import (
     AuthKind,
+    ConnectionStatus,
     ExecutionLocation,
     HeaderAuth,
     InvalidEnvironmentName,
@@ -30,6 +31,8 @@ from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent_shared.sandbox_mcp import MAX_SECRET_BYTES
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from cloud_agent.ports import McpConnectionRepository
 
 
@@ -291,21 +294,67 @@ def edited_launch_spec(
 
 
 def without_unusable(
-    result: config_import.ImportResult, locations: Mapping[str, str]
+    result: config_import.ImportResult,
+    locations: Mapping[str, str],
+    existing: Sequence[Mapping[str, Any]],
 ) -> config_import.ImportResult:
     """The paste, with each server that a save would refuse moved to ``rejected`` with the reason.
 
-    Left to the save are the values its owner has still to give.
+    So is one that ``existing``, the owner's connections, already holds. Left to the save are the
+    values its owner has still to give.
     """
     drafts: list[config_import.ImportDraft] = []
     rejected = list(result.rejected)
     for draft in result.drafts:
         location = parse_location(locations.get(draft.label, draft.location))
-        if refusal := _draft_refusal(draft, location):
+        if refusal := _already_added(draft, existing) or _draft_refusal(draft, location):
             rejected.append((draft.label, refusal))
         else:
             drafts.append(draft)
     return replace(result, drafts=tuple(drafts), rejected=tuple(rejected))
+
+
+def _already_added(
+    draft: config_import.ImportDraft, existing: Sequence[Mapping[str, Any]]
+) -> str | None:
+    """Why ``draft`` is not added a second time, or ``None``.
+
+    A connection of its name and target keeps the key it has: a paste replaces none.
+    """
+    if not any(row["label"] == draft.label and _same_target(draft, row) for row in existing):
+        return None
+    if draft.secrets:
+        return (
+            "already added, and it keeps the key stored with it; to use another key, "
+            "disconnect it first or give this entry another name"
+        )
+    return "already added; to add it a second time, give this entry another name"
+
+
+def _same_target(draft: config_import.ImportDraft, row: Mapping[str, Any]) -> bool:
+    """Whether ``row`` reaches what ``draft`` does, and a save would not resume its setup."""
+    if draft.launch is not None:
+        entry = {
+            "command": draft.launch.command,
+            "args": draft.launch.args,
+            "env": draft.launch.env,
+        }
+        stored = row["launch_spec"]
+        return bool(stored) and launch.same_server(entry, stored)
+    try:
+        url, _launch = _draft_target(draft, ExecutionLocation.REMOTE)
+    except Refused:
+        return False
+    # What create_mcp_connections resumes in place of adding: a sign-in never finished.
+    resumed = (
+        not draft.secrets
+        and row["auth_kind"] in {AuthKind.NONE, AuthKind.OAUTH}
+        and row["access_token_ciphertext"] is None
+        and row["refresh_token_ciphertext"] is None
+        and row["account_label"] is None
+        and row["status"] != ConnectionStatus.ACTIVE
+    )
+    return row["url"] == url and not resumed
 
 
 def _draft_refusal(draft: config_import.ImportDraft, location: ExecutionLocation) -> str | None:
@@ -320,8 +369,9 @@ def _draft_refusal(draft: config_import.ImportDraft, location: ExecutionLocation
     if draft.transport is Transport.STDIO:
         return _key_refusal(location, pasted)
     try:
-        for value in pasted.values():
-            draft.header_auth.render(value)
+        for secret in draft.secrets:
+            # One still to be given stands in as "x": what may be wrong already is its header.
+            draft.header_auth.render(secret.value or "x")
     except EndpointRejected as exc:
         return str(exc)
     return None

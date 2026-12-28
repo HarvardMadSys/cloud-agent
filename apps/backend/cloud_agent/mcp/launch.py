@@ -295,6 +295,22 @@ def _program(spec: Mapping[str, Any]) -> tuple[str, ...]:
     return (command, *args)
 
 
+def same_server(launch: Mapping[str, Any], stored: Mapping[str, Any]) -> bool:
+    """Whether two launches start one server: the same program with the same settings.
+
+    Neither the package's release nor a key's value is compared.
+    """
+    env, other = launch.get("env") or {}, stored.get("env") or {}
+    return (
+        _program(launch) == _program(stored)
+        and env.keys() == other.keys()
+        and all(
+            value == other[name] or SECRET_PREFIX in (value + other[name])
+            for name, value in env.items()
+        )
+    )
+
+
 def edited_secret_env(
     row: Mapping[str, Any], rendered: Mapping[str, Any] | None, keys: Mapping[str, str]
 ) -> tuple[dict[str, Any], dict[str, str]]:

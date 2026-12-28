@@ -348,7 +348,10 @@ export function McpConnectionsSection({
       ],
       templates: current?.templates ?? [],
     }));
+    // A sign-in leaves the page, so it waits for the owner where there is a refusal to read.
+    const signIn = !refused.length;
     if (
+      signIn &&
       connections.length === 1 &&
       connections[0].auth_kind === 'oauth' &&
       !connections[0].has_credential
@@ -356,9 +359,9 @@ export function McpConnectionsSection({
       await authorize(connections[0]);
     } else {
       const authorizationNeeded = await check(connections);
-      if (authorizationNeeded) await authorize(authorizationNeeded);
+      if (authorizationNeeded && signIn) await authorize(authorizationNeeded);
     }
-    // Last, as the calls above replace what is shown.
+    // Last, as the check replaces what is shown.
     if (refused.length) {
       const missed = refused.map(
         ({ name, reason }): Said =>

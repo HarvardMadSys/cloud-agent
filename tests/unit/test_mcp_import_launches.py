@@ -180,3 +180,40 @@ def test_a_pypi_release_is_asked_for_as_uvx_writes_it() -> None:
     with _client(FakeStore()) as client:
         response = client.post("/v1/agent/mcp/connections", json=body)
     assert "for example fetch==1.2.3" in response.json()["detail"]["error"]["message"]
+
+
+@pytest.mark.parametrize("name", ["Cookie", "Proxy-Authorization"])
+def test_a_header_no_connection_can_carry_is_refused_before_its_value_is_given(name: str) -> None:
+    entry = {"url": "https://a.example.com/mcp", "headers": {name: "${env:VALUE}"}}
+    with _client(FakeStore()) as client:
+        preview = client.post(_IMPORT, json={"text": _paste(docs=entry)})
+    assert preview.json()["drafts"] == []
+    (rejected,) = preview.json()["rejected"]
+    assert rejected["name"] == "docs"
+
+
+def test_a_save_adds_only_the_servers_the_owner_was_shown() -> None:
+    """A lookup that failed at the preview may answer at the save."""
+    text = _paste(browser=_BROWSER, late={"command": "npx", "args": ["late"]})
+    store = FakeStore()
+    with _client(store) as client:
+        saved = client.post(_IMPORT, json={"text": text, "save": True, "servers": ["browser"]})
+    assert [draft["label"] for draft in saved.json()["drafts"]] == ["browser"]
+    assert [row["label"] for row in store.connections.values()] == ["browser"]
+
+
+def test_an_entry_that_differs_in_more_than_its_key_and_release_is_another_server() -> None:
+    first = {"command": "npx", "args": ["a@1.0.0"], "env": {"API_KEY": "0123456789", "MODE": "x"}}
+    changed: list[dict[str, Any]] = [
+        {**first, "args": ["b@1.0.0"]},
+        {**first, "args": ["a@1.0.0", "--all"]},
+        {**first, "env": {**first["env"], "MODE": "y"}},
+        {**first, "env": {"API_KEY": "0123456789"}},
+        {"url": "https://a.example.com/mcp"},
+    ]
+    with _client(FakeStore()) as client:
+        client.post(_IMPORT, json={"text": _paste(tasks=first), "save": True})
+        for entry in changed:
+            assert not client.post(_IMPORT, json={"text": _paste(tasks=entry)}).json()["rejected"]
+        renamed = client.post(_IMPORT, json={"text": _paste(more=first)})
+    assert renamed.json()["rejected"] == []

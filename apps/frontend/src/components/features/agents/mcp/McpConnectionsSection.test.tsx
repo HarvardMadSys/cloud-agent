@@ -135,6 +135,34 @@ describe('McpConnectionsSection', () => {
     );
   });
 
+  it('stays on the page for a refusal before it starts a sign-in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const saved = mcpConnection({ id: 9, label: 'docs', auth_kind: 'none', has_credential: false });
+    const drafts = [mcpImportDraft({ label: 'docs' })];
+    vi.mocked(previewMcpImport).mockResolvedValue({ rejected: [], saved: [], drafts });
+    vi.mocked(saveMcpImport).mockResolvedValue({
+      rejected: [{ name: 'browser', reason: 'no release' }],
+      drafts,
+      saved: [saved],
+    });
+    mockedTest.mockResolvedValue({
+      ok: false,
+      message: 'Sign in first',
+      error_kind: 'needs_authorization',
+    });
+    render(<McpConnectionsSection />);
+    await screen.findByText(connection.label);
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'JSON configuration' }));
+    fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: '{}' } });
+    await skipPreviewDebounce();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 1 server' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/^browser: no release docs: Sign in/),
+    );
+    expect(mockedAuthorize).not.toHaveBeenCalled();
+  });
+
   it('refreshes a connected server and reports discovered tools', async () => {
     mockedList.mockResolvedValue({
       ...api,

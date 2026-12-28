@@ -3903,14 +3903,16 @@ msgid ""
 "name, or a tag such as `latest`, to the release the public registry names"
 " at that moment (`cloud_agent/mcp/package_pins.py`); a range or an "
 "unknown package is refused. A pasted server that cannot run is named with"
-" the reason, and the others of the same configuration can be added."
+" the reason, and the others of the same configuration can be added. One "
+"that the account already has, with the same name and target, is left out "
+"and keeps its stored key."
 msgstr ""
 "**可以运行什么**。由 `npx` 或 `uvx` 启动的、版本精确固定的单个软件包，不带挂载和工作目录。在软件包之前（使用 `npx "
 "--package` 或 `uvx --from` "
 "时，则是在该软件包的命令之前），只接受与软件包仓库、Python、缓存和输出有关的运行器选项（`cloud_agent/mcp/launch.py`）；会安装其他软件包、从文件读取选项或运行命令的选项会被拒绝。导入时，裸包名或"
 " `latest` "
 "之类的标签会被固定为公共仓库当时给出的版本（`cloud_agent/mcp/package_pins.py`）；版本范围或找不到的软件包会被拒绝。"
-"粘贴的配置中无法运行的服务器会连同原因列出，同一配置中的其他服务器仍可添加。"
+"粘贴的配置中无法运行的服务器会连同原因列出，同一配置中的其他服务器仍可添加。账户中已有名称和目标都相同的服务器时，不会重复添加，已保存的密钥也保持不变。"
 
 #: ../developer/operations.md:1692
 #, python-brace-format
