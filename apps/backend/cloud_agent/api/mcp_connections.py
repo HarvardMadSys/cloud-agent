@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -285,6 +286,8 @@ class ImportRequest(BaseModel):
     locations: dict[str, str] = Field(default_factory=dict)
     #: Keyed by server, even when several use the same name.
     server_secrets: dict[str, dict[str, str]] = Field(default_factory=dict)
+    #: The labels of the drafts its preview offered, so that a save adds no other. ``None`` is all.
+    servers: list[str] | None = None
 
 
 class ImportSecretView(BaseModel):
@@ -551,7 +554,11 @@ async def import_connections(
     except config_import.ImportError_ as exc:
         raise _bad_request(str(exc)) from exc
     result = await pin_import(result)  # a bare package name, at its current release
-    result = inputs.without_short_keys(result, body.locations)
+    existing = await job_store.mcp.list_mcp_connections(user_id=user["user_id"])
+    result = inputs.without_unusable(result, body.locations, existing)
+    if body.servers is not None:
+        confirmed = tuple(draft for draft in result.drafts if draft.label in body.servers)
+        result = replace(result, drafts=confirmed)
 
     preview = [ImportDraftView.model_validate(draft.summary()) for draft in result.drafts]
     rejected = [ImportRejection(name=name, reason=reason) for name, reason in result.rejected]

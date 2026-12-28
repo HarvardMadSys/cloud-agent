@@ -1585,11 +1585,11 @@ class TestImport:
         [
             ({"url": "https://wiki.example.com/mcp"}, {"wiki": "sandbox"}, "stdio"),
             ({"command": "npx", "args": ["-y", "@scope/wiki@1.0.0"]}, {"wiki": "remote"}, "stdio"),
-            ({"command": "npx", "args": ["-y", "@scope/wiki"]}, {}, "pin"),
+            ({"command": "npx", "args": ["-y", "@scope/wiki"]}, {}, "could not be looked up"),
             ({"command": "bash", "args": ["-c", "npx -y @scope/wiki@1.0.0"]}, {}, "npx or uvx"),
         ],
     )
-    def test_a_draft_that_create_would_refuse_saves_nothing(
+    def test_a_draft_that_create_would_refuse_is_named_and_not_saved(
         self, entry: dict[str, Any], locations: dict[str, str], refusal: str
     ) -> None:
         """Saving checks each draft the way adding one by hand does."""
@@ -1600,10 +1600,11 @@ class TestImport:
                 "/v1/agent/mcp/connections/import",
                 json={"text": json.dumps(paste), "save": True, "locations": locations},
             )
-        assert response.status_code == 400
-        assert refusal in response.json()["detail"]["error"]["message"]
-        assert store.connections == {}
-        assert store.created == []
+        assert response.status_code == 200, response.text
+        (rejected,) = response.json()["rejected"]
+        assert rejected["name"] == "wiki"
+        assert refusal in rejected["reason"]
+        assert [row["label"] for row in store.connections.values()] == ["public"]
 
     def test_a_saved_draft_is_stored_in_the_form_create_stores(self) -> None:
         """The address normalised, and a program's paths left as arguments, never mounts."""

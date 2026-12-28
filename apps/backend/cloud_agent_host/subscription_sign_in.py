@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     MEMBER_TMPFS_ROOT,
+    SIGN_IN_ENV,
     antigravity_member_home,
     claude_member_config_dir,
     grok_member_home,
@@ -325,6 +326,7 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
         **dict(vendor.cli_env),
         vendor.home_env: home,
         **login_env(vendor, login_dir),
+        SIGN_IN_ENV: login_dir,
     }
     command = sign_in_argv(sign_in.runtime_id, get_runtime(sign_in.runtime_id).binary, login_dir)
     if vendor.kept_login_file:

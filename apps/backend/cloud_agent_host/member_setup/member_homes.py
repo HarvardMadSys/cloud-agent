@@ -8,14 +8,19 @@ prologues, so every start judges the home the same way.
 from __future__ import annotations
 
 import hashlib
+import re
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
 from cloud_agent_host.container.chat_sandbox_workspace import PRIVATE_MEMBER_HOME_COLLECTIONS
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.member_setup.member_preparation import MemberStep, run_member_steps
+from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch
@@ -26,6 +31,9 @@ if TYPE_CHECKING:
 PRIVATE_MEMBER_STATE_ROOTS = dict(
     zip(("codex", "opencode", "kilo"), PRIVATE_MEMBER_HOME_COLLECTIONS, strict=True)
 )
+
+#: The owner and the name of a home, as they are listed.
+_LISTED_HOME = re.compile(r"(?P<uid>[0-9]{1,9}) (?P<key>[0-9a-f]{64})")
 
 #: Exit status of a member script that found its collection untrusted. The caller secures
 #: the collections as the sandbox user and asks once more.
@@ -80,8 +88,60 @@ def member_state_dir(launch: ResidentLaunch) -> str:
     root = PRIVATE_MEMBER_STATE_ROOTS.get(launch.runtime_id)
     if root is None:
         return CHAT_STATE_DIR
-    member_key = hashlib.sha256(launch.thread_id.encode("utf-8")).hexdigest()
-    return f"{root}/{member_key}"
+    return f"{root}/{member_key(launch.thread_id)}"
+
+
+def member_key(thread_id: str) -> str:
+    """The name of the chat's private provider home in its collection."""
+    return hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
+
+
+def remove_member_homes(
+    manager: ChatSandboxManager,
+    spec: ChatSandboxSpec,
+    unwanted: Callable[[str], bool],
+    *,
+    timeout_s: float,
+) -> None:
+    """Remove the private provider homes whose :func:`member_key` is ``unwanted``.
+
+    Only its own UID can open a home, so each owner removes its own.
+    """
+    collection = PRIVATE_MEMBER_STATE_ROOTS.get(spec.runtime_id)
+    if collection is None:
+        return
+    listed = manager.exec_capture(
+        spec,
+        [
+            "/bin/sh", "-c",
+            'test ! -d "$1" || exec find "$1" -mindepth 1 -maxdepth 1 -type d -printf "%U %f\\n"',
+            "sh", collection,
+        ],
+        workdir="/",
+        timeout_s=timeout_s,
+    )  # fmt: skip
+    if listed.returncode != 0:
+        raise SandboxError("private member homes could not be listed")
+    owned: dict[int, list[str]] = defaultdict(list)
+    for line in listed.stdout.decode("ascii", "replace").splitlines():
+        home = _LISTED_HOME.fullmatch(line)
+        if home is not None and unwanted(home["key"]):
+            owned[int(home["uid"])].append(f"{collection}/{home['key']}")
+    members = range(MEMBER_UID_BASE, MEMBER_UID_BASE + spec.resident_slot_capacity)
+    for uid in sorted(owned.keys() & members):
+        removed = manager.exec_capture(
+            spec,
+            ["rm", "-rf", "--", *owned[uid]],
+            workdir="/",
+            timeout_s=timeout_s,
+            user_uid=uid,
+            user_gid=manager.backend.gid,
+        )
+        if removed.returncode != 0:
+            raise SandboxError(
+                "a private member home could not be removed: "
+                + removed.stderr.decode("utf-8", "replace")[-300:]
+            )
 
 
 #: Closes the image-created home, open to the group as ``useradd`` leaves it, and gives the CLI a

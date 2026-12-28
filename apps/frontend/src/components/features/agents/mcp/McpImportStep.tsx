@@ -22,11 +22,17 @@ import { Callout } from '@/components/ui/Callout';
 import '@/lib/i18n/dictionaries/mcpAdd';
 import '@/lib/i18n/dictionaries/mcpServers';
 
+/** What was added, and each server the save refused after the preview had offered it. */
+export type McpAdded = (
+  connections: McpConnectionApi[],
+  refused?: McpImportPreviewApi['rejected'],
+) => void;
+
 /** What the service puts where a pasted secret has no value. */
 const NOT_PROVIDED = '(not provided)';
 
 /** A blank name shows as its card does once added. */
-function shownName(t: Translator, name: string): string {
+export function shownName(t: Translator, name: string): string {
   return name || t('mcpAdd.json.unnamed');
 }
 
@@ -90,7 +96,7 @@ export function McpImportStep({
   onBusyChange,
   initialText = '',
 }: {
-  onAdded: (connections: McpConnectionApi[]) => void;
+  onAdded: McpAdded;
   onBusyChange?: (busy: boolean) => void;
   initialText?: string;
 }) {
@@ -168,7 +174,11 @@ export function McpImportStep({
         if (!result.rejected.length) throw new Refusal('mcpAdd.json.noneAdded');
         throw new Error(result.rejected.map(rejection).join(' '));
       }
-      onAdded(result.saved);
+      const known = new Set(preview?.rejected.map(rejection));
+      onAdded(
+        result.saved,
+        result.rejected.filter((entry) => !known.has(rejection(entry))),
+      );
     } finally {
       onBusyChange?.(false);
     }
