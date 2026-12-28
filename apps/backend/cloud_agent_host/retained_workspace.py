@@ -10,8 +10,9 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.manager_api.workspace_commands import log_command_failure
 from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
@@ -104,14 +105,38 @@ def within_closed(fd, folder):
     return identity(os.fstat(fd)) in closed or any(map(leads_into_closed, git_folders(folder)))
 """
 
+#: Why the programs may not open or change something, and who can put it right: only the user that
+#: a file or folder belongs to. The agents' users start at ``MEMBER_UID_BASE``.
+_REFUSALS = (
+    f"AGENTS = range({MEMBER_UID_BASE}, {MEMBER_UID_BASE + 100})"
+    r"""
+import os
+
+def refusal(kind, info, what, bits):
+    if info.st_uid == os.getuid():
+        remedy = "Run chmod u+%s on it in a terminal." % bits
+    elif info.st_uid in AGENTS:
+        remedy = "Ask the agent to run chmod g+%s on it." % bits
+    else:
+        remedy = "The script or program that made it has to run chmod g+%s on it." % bits
+    return "The permissions of this %s %s. %s" % (kind, what, remedy)
+
+def private(kind, info, bits):
+    return refusal(kind, info, "keep it closed to you", bits)
+"""
+)
+
 _READ_PROGRAM = (
     _CLOSED_FOLDERS
+    + _REFUSALS
     + r"""
 import base64, json, os, stat, sys
 
 root_path, relative, max_raw, entries_raw, *rest = sys.argv[1:]
 mode = rest[:1]
-closed = identities(root_path, rest[1:])
+# The users whose files the owner's save may change (_savers).
+savers = rest[1].split(",") if rest[1:] else []
+closed = identities(root_path, rest[2:])
 max_bytes = int(max_raw)
 max_entries = int(entries_raw)
 # "images": answer only a passive raster image, under its own larger bound.
@@ -125,6 +150,12 @@ def emit(value):
 def fail(code, message):
     emit({"error": message})
     raise SystemExit(code)
+
+def can_save(fd, info):
+    # A save runs as this user or, for a file it may only read, as the user the file belongs to.
+    if os.access("/proc/self/fd/%d" % fd, os.W_OK):
+        return True
+    return str(info.st_uid) in savers and bool(info.st_mode & stat.S_IWUSR)
 
 parts = [] if not relative else relative.split("/")
 if any(not part or part in (".", "..") for part in parts):
@@ -142,6 +173,11 @@ try:
                 os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                 dir_fd=parent_fd,
             )
+        except PermissionError:
+            info = os.stat(part, dir_fd=parent_fd, follow_symlinks=False)
+            if identity(info) in closed:
+                fail(45, "workspace path is in a repository that is closed")
+            fail(49, private("folder", info, "rwx"))
         except OSError:
             fail(40, "workspace path crosses an invalid directory")
         opened.append(parent_fd)
@@ -155,6 +191,8 @@ try:
         )
     except FileNotFoundError:
         fail(44, "workspace path does not exist")
+    except PermissionError:
+        fail(49, private("folder", os.fstat(parent_fd), "rwx"))
     except OSError:
         fail(49, "workspace path cannot be read")
 
@@ -174,6 +212,10 @@ try:
                 os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                 dir_fd=parent_fd,
             )
+        except PermissionError:
+            if identity(info) in closed:
+                fail(45, "workspace path is in a repository that is closed")
+            fail(49, private("folder", info, "rwx"))
         except OSError:
             fail(49, "workspace directory cannot be read")
         if directory_fd != parent_fd:
@@ -224,7 +266,7 @@ try:
             "kind": "directory",
             "entries": entries,
             "truncated": omitted or len(children) > max_entries,
-            "writable": True,
+            "writable": os.access("/proc/self/fd/%d" % directory_fd, os.W_OK),
             "source": "workspace",
         })
     elif not stat.S_ISREG(info.st_mode):
@@ -241,6 +283,8 @@ try:
             file_fd = os.open(
                 name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd
             )
+        except PermissionError:
+            fail(49, private("file", info, "rw"))
         except OSError:
             fail(49, "workspace file cannot be read")
         opened.append(file_fd)
@@ -301,7 +345,8 @@ try:
                     if binary or media_type else None,
                 "media_type": media_type,
                 "size": len(raw), "binary": binary, "truncated": False,
-                "writable": not binary, "source": "workspace",
+                "writable": not binary and can_save(file_fd, opened_info),
+                "source": "workspace",
                 "omitted_reason": "binary" if binary else None,
             })
 finally:
@@ -404,10 +449,14 @@ print(json.dumps({"images": images[:max_images], "truncated": truncated},
 
 _WRITE_PROGRAM = (
     _CLOSED_FOLDERS
+    + _REFUSALS
     + r"""
-import errno, os, stat, sys
+import errno, json, os, stat, sys
 
-root_path, relative, max_raw, *names = sys.argv[1:]
+# savers: the users whose files the owner's save may change (_savers).
+# expected: empty, or the file that a save as its own user has to find.
+root_path, relative, max_raw, *rest = sys.argv[1:]
+savers, expected, *names = rest or ("", "")
 closed = identities(root_path, names)
 max_bytes = int(max_raw)
 # Fork siblings use distinct UIDs and one shared GID, so every owner-authored
@@ -422,6 +471,39 @@ raw = sys.stdin.buffer.read(max_bytes + 1)
 if len(raw) > max_bytes:
     raise SystemExit(43)
 opened = []
+
+def refuse(message):
+    print(json.dumps({"error": message}))
+    raise SystemExit(49)
+
+def refuse_change(info):
+    refuse(refusal("file", info, "do not let you change it", "rw"))
+
+def named(info):
+    return "%d:%d" % identity(info)
+
+def open_readable(parent_fd):
+    fd = os.open(
+        parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd
+    )
+    opened.append(fd)
+    return fd, os.fstat(fd)
+
+def hand_over(parent_fd, existing):
+    # This user may not write the file. The user it belongs to may, if it is one of savers.
+    try:
+        _, info = open_readable(parent_fd)
+    except OSError:
+        refuse(private("file", existing, "rw"))
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or str(info.st_uid) not in savers.split(",")
+        or not info.st_mode & stat.S_IWUSR
+    ):
+        refuse_change(info)
+    print(json.dumps({"owner": info.st_uid, "file": named(info)}))
+    raise SystemExit(0)
+
 try:
     parent_fd = os.open(root_path, os.O_RDONLY | os.O_DIRECTORY)
     opened.append(parent_fd)
@@ -433,6 +515,11 @@ try:
                 os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                 dir_fd=parent_fd,
             )
+        except PermissionError:
+            info = os.stat(part, dir_fd=parent_fd, follow_symlinks=False)
+            if identity(info) in closed:
+                raise SystemExit(45)
+            refuse(private("folder", info, "rwx"))
         except OSError:
             raise SystemExit(40)
         opened.append(parent_fd)
@@ -443,8 +530,12 @@ try:
         existing = os.stat(parts[-1], dir_fd=parent_fd, follow_symlinks=False)
     except FileNotFoundError:
         existing = None
+    except PermissionError:
+        refuse(private("folder", os.fstat(parent_fd), "rwx"))
     except OSError:
         raise SystemExit(49)
+    if expected and existing is None:
+        raise SystemExit(42)
     if existing is not None and not stat.S_ISREG(existing.st_mode):
         raise SystemExit(49)
     # No O_TRUNC: the old content stays until the new content has room.
@@ -456,7 +547,22 @@ try:
     if existing is None:
         flags |= os.O_EXCL
     try:
-        file_fd = os.open(parts[-1], flags, create_mode, dir_fd=parent_fd)
+        if expected:
+            readable_fd, found = open_readable(parent_fd)
+            if named(found) != expected or found.st_uid != os.getuid():
+                raise SystemExit(42)
+            # The very file that was compared, whatever its name leads to by now.
+            file_fd = os.open("/proc/self/fd/%d" % readable_fd, os.O_RDWR | os.O_NONBLOCK)
+        else:
+            file_fd = os.open(parts[-1], flags, create_mode, dir_fd=parent_fd)
+    except PermissionError:
+        if existing is None:
+            refuse(
+                refusal("folder", os.fstat(parent_fd), "do not let you make files in it", "rwx")
+            )
+        if expected:
+            refuse_change(existing)
+        hand_over(parent_fd, existing)
     except OSError as exc:
         raise SystemExit(47 if exc.errno in no_room else 49)
     opened.append(file_fd)
@@ -519,6 +625,7 @@ def _read_reply_limit(relative: str, *, max_preview_bytes: int, max_directory_en
 def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> RetainedWorkspaceError:
     messages = {
         40: (400, "workspace path crosses an invalid directory"),
+        42: (409, "The file was replaced while it was saved. Open it again and save once more."),
         43: (413, "file exceeds the workspace write limit"),
         44: (404, "workspace path does not exist"),
         45: (CLOSED_REPOSITORY_STATUS, "workspace path is in a repository that is closed"),
@@ -535,6 +642,16 @@ def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> Retaine
     elif status == 502:
         log_command_failure(returncode, stderr.decode("utf-8", "replace"))
     return RetainedWorkspaceError(status, message)
+
+
+def _savers(backend: RetainedChatBackend) -> tuple[int, ...]:
+    """The users whose files an owner's save may change: the sandbox's agents and environment."""
+    members = range(MEMBER_UID_BASE, MEMBER_UID_BASE + backend.spec.resident_slot_capacity)
+    return (*members, *ENVIRONMENT_UIDS, *ACTION_UIDS)
+
+
+def _listed(uids: tuple[int, ...]) -> str:
+    return ",".join(map(str, uids))
 
 
 def _run_program(
@@ -580,7 +697,8 @@ def read_retained_file(
         relative,
         str(max_preview_bytes),
         str(max_directory_entries),
-        "",
+        "text",
+        _listed(_savers(backend)),
         *closed,
         observer=observer,
         max_stdout_bytes=_read_reply_limit(
@@ -604,6 +722,7 @@ def _read_whole(
         str(IMAGE_MAX_BYTES),
         "1",
         mode,
+        "",
         *closed,
         max_stdout_bytes=_IMAGE_REPLY_BYTES,
     )
@@ -665,13 +784,30 @@ def write_retained_file(
     A full disk or quota answers 507 and leaves the file as it was; on copy-on-write storage
     room can still run out during the overwrite, which answers 507 saying so. Not atomic: a
     concurrent reader can see a part-written file.
+
+    The programs run as the sandbox's own user, which shares only a group with the agents. A
+    file that this user may read and not write, because a tool gave it a mode of its own, is
+    written as the user it belongs to (:func:`_savers`), if that one may write it.
     """
     encoded = content.encode("utf-8")
     if len(encoded) > max_write_bytes:
         raise RetainedWorkspaceError(413, "file exceeds the workspace write limit")
-    _run_program(
-        backend, _WRITE_PROGRAM, relative, str(max_write_bytes), *closed, input_bytes=encoded
-    )
+    savers = _savers(backend)
+    arguments = (_WRITE_PROGRAM, relative, str(max_write_bytes), _listed(savers))
+    owned = _run_program(backend, *arguments, "", *closed, input_bytes=encoded)
+    if owned is not None:
+        owner, file = owned.get("owner"), owned.get("file")
+        if owner not in savers or not isinstance(file, str) or not file:
+            raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
+        _run_program(
+            backend,
+            *arguments,
+            file,
+            *closed,
+            input_bytes=encoded,
+            user_uid=owner,
+            user_gid=backend.manager.backend.gid,
+        )
     return read_retained_file(
         backend,
         relative,

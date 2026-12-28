@@ -49236,6 +49236,18 @@
             }
           },
           {
+            "description": "Open a file up to the size a save accepts, not a preview's.",
+            "in": "query",
+            "name": "editing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Open a file up to the size a save accepts, not a preview's.",
+              "title": "Editing",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
