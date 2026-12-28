@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import threading
 from datetime import UTC, date, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.run_sums import run_parts
 from tests.support.usage import attempt_row
 
 from cloud_agent.api import admin_usage
@@ -21,6 +21,7 @@ from cloud_agent.ports.admin_queries import (
     UsageQueryTooLarge,
     UsageQueryUnavailable,
 )
+from cloud_agent.usage import usage_batches
 from cloud_agent.usage.admin_usage import MAX_USAGE_RESPONSE_BYTES, MAX_USAGE_RUNS
 
 ADMIN = {"Authorization": "Bearer admin-usage-test"}
@@ -63,18 +64,34 @@ def usage_for(job_id: str, *, output: int = 10) -> dict:
     return attempt_row(job_id, 101, counts)
 
 
+class FakeQueries:
+    """A query layer that records exactly what the route asked for."""
+
+    def __init__(self) -> None:
+        #: The selected jobs and their attempts' usage.
+        self.selected: tuple[list[dict], list[dict]] = ([row()], [usage_for("ajob_one")])
+        #: Whether the database can sum them, or hands them out as a batch.
+        self.summed = True
+        self.error: Exception | None = None
+        self.asked: list[dict] = []
+        # No ranked owner is a local account, and the relay recorded nothing.
+        self.account_states = AsyncMock(return_value={})
+        self.provided_cost = AsyncMock(return_value=[])
+
+    async def run_sums(self, **kwargs):
+        self.asked.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        jobs, rows = self.selected
+        whole = [{**job, "usage": [r for r in rows if r["job_id"] == job["id"]]} for job in jobs]
+        summed, unsummed = (whole, []) if self.summed else ([], whole)
+        for part in run_parts(summed, unsummed, max_runs=kwargs["max_runs"]):
+            yield part
+
+
 @pytest.fixture
 def queries():
-    """A stub query layer that records exactly what the route asked for."""
-    stub = SimpleNamespace(
-        # One call, one read view: the cohort and its usage rows come back
-        # together so the route cannot count a run and sum another's usage.
-        selection=AsyncMock(return_value=([row()], [usage_for("ajob_one")])),
-        # No ranked owner is a local account, and the relay recorded nothing.
-        account_states=AsyncMock(return_value={}),
-        provided_cost=AsyncMock(return_value=[]),
-    )
-    return stub
+    return FakeQueries()
 
 
 @pytest.fixture(scope="module")
@@ -123,7 +140,7 @@ async def test_an_administrator_reads_totals_days_and_both_breakdowns(setup):
 async def test_defaults_are_the_last_seven_days_and_filters_pass_through(setup):
     app, queries = setup
     await get(app, f"{PATH}?user_id=owner-two&model=model-b&runtime=codex&repo=org/repo")
-    kwargs = queries.selection.await_args.kwargs
+    (kwargs,) = queries.asked
     assert kwargs["user_id"] == "owner-two"
     assert kwargs["model"] == "model-b"
     assert kwargs["runtime"] == "codex"
@@ -151,12 +168,12 @@ async def test_an_unusable_filter_is_rejected_before_any_query(setup, query):
     app, queries = setup
     response = await get(app, f"{PATH}?{query}")
     assert response.status_code == 422
-    queries.selection.assert_not_awaited()
+    assert not queries.asked
 
 
 async def test_a_window_ending_on_the_calendars_last_day_is_read(setup):
     app, queries = setup
-    queries.selection.return_value = ([], [])
+    queries.selected = ([], [])
     response = await get(app, f"{PATH}?since=9999-12-30T00:00:00Z&until=9999-12-31T23:59:59Z")
     assert response.status_code == 200
     assert [day["date"] for day in response.json()["days"]] == ["9999-12-30", "9999-12-31"]
@@ -173,21 +190,18 @@ async def test_a_naive_or_unknown_bound_is_rejected_before_any_query(setup):
     ):
         response = await get(app, f"{PATH}?{query}")
         assert response.status_code == 422, query
-    queries.selection.assert_not_awaited()
+    assert not queries.asked
 
 
-async def test_too_many_runs_refuses_the_whole_selection_without_totals(setup):
+async def test_a_selection_the_store_refuses_answers_without_totals(setup):
     app, queries = setup
-    # The store refuses from inside its own read view, before it projects a
-    # single snapshot, so the route can only answer with that refusal.
-    queries.selection.side_effect = UsageQueryTooLarge
+    queries.error = UsageQueryTooLarge()
     response = await get(app, PATH)
     assert response.status_code == 422
     detail = response.json()["detail"]["error"]
     assert detail["type"] == "usage_query_too_large"
     assert detail["code"] == 422
     assert "totals" not in response.json()
-    assert MAX_USAGE_RUNS == 10_000
 
 
 async def test_a_response_over_its_byte_budget_is_refused_whole(setup, monkeypatch):
@@ -203,10 +217,11 @@ async def test_a_response_over_its_byte_budget_is_refused_whole(setup, monkeypat
 
 async def test_the_reduction_runs_without_holding_the_event_loop(setup, monkeypatch):
     """Host heartbeats, claims and streams share this loop with a wide selection."""
-    app, _ = setup
+    app, queries = setup
+    queries.summed = False
     reducing, served = threading.Event(), threading.Event()
     answered: list[bool] = []
-    original = admin_usage.prepare_jobs
+    original = usage_batches.prepare_jobs
 
     def prepare_jobs(*args, **kwargs):
         reducing.set()
@@ -219,7 +234,7 @@ async def test_the_reduction_runs_without_holding_the_event_loop(setup, monkeypa
             await asyncio.sleep(0.001)
         served.set()
 
-    monkeypatch.setattr(admin_usage, "prepare_jobs", prepare_jobs)
+    monkeypatch.setattr(usage_batches, "prepare_jobs", prepare_jobs)
     server = asyncio.create_task(serve())
     response = await get(app, PATH)
     await asyncio.wait_for(server, timeout=5)
@@ -230,7 +245,7 @@ async def test_the_reduction_runs_without_holding_the_event_loop(setup, monkeypa
 
 async def test_an_unreadable_selection_returns_503_not_a_partial_total(setup):
     app, queries = setup
-    queries.selection.side_effect = UsageQueryUnavailable
+    queries.error = UsageQueryUnavailable()
     response = await get(app, PATH)
     assert response.status_code == 503
     assert response.json()["detail"]["error"]["type"] == "usage_temporarily_unavailable"
@@ -241,7 +256,7 @@ async def test_a_non_administrator_is_refused_without_running_the_query(setup, h
     app, queries = setup
     response = await get(app, PATH, headers=headers)
     assert response.status_code in (401, 403)
-    queries.selection.assert_not_awaited()
+    assert not queries.asked
     queries.account_states.assert_not_awaited()
     queries.provided_cost.assert_not_awaited()
 
@@ -249,7 +264,7 @@ async def test_a_non_administrator_is_refused_without_running_the_query(setup, h
 async def test_jobs_are_paired_with_their_own_usage_rows(setup):
     """A job's usage must never be attributed to a neighbouring run."""
     app, queries = setup
-    queries.selection.return_value = (
+    queries.selected = (
         [
             row(job_id="ajob_one", user_id="owner-one", model="model-a"),
             row(job_id="ajob_two", user_id="owner-two", model="model-b"),
@@ -269,7 +284,7 @@ async def test_jobs_are_paired_with_their_own_usage_rows(setup):
 
 async def test_days_cover_the_selection_and_empty_days_stay_visible(setup):
     app, queries = setup
-    queries.selection.return_value = (
+    queries.selected = (
         [row(created_at=datetime(2026, 9, 8, 12, tzinfo=UTC))],
         [usage_for("ajob_one")],
     )
@@ -284,7 +299,7 @@ async def test_days_cover_the_selection_and_empty_days_stay_visible(setup):
 
 async def test_unstarted_terminal_runs_count_as_unavailable_not_as_zero(setup):
     app, queries = setup
-    queries.selection.return_value = ([row(state="cancelled")], [])
+    queries.selected = ([row(state="cancelled")], [])
     response = await get(app, PATH)
     body = response.json()
     assert body["summary"]["run_count"] == 1
@@ -295,7 +310,7 @@ async def test_unstarted_terminal_runs_count_as_unavailable_not_as_zero(setup):
 async def test_each_ranked_account_carries_the_states_people_shows(setup):
     """A suspended or withdrawn account is marked where it ranks; a non-account is absent."""
     app, queries = setup
-    queries.selection.return_value = (
+    queries.selected = (
         [
             row(job_id="ajob_one", user_id="owner-one"),
             row(job_id="ajob_two", user_id="owner-two"),
@@ -322,7 +337,7 @@ async def test_each_ranked_account_carries_the_states_people_shows(setup):
 
 async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_days(setup):
     app, queries = setup
-    queries.selection.return_value = (
+    queries.selected = (
         [
             row(job_id="ajob_one", user_id="owner-one", model="model-a"),
             row(job_id="ajob_two", user_id="owner-two", model="model-b"),

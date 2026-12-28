@@ -19,8 +19,8 @@ from cloud_agent.schemas.admin_overview import (
     OverviewPendingApplications,
     OverviewTopUsers,
 )
-from cloud_agent.usage.admin_usage import DEFAULT_USAGE_WINDOW_DAYS
-from cloud_agent.usage.usage_batches import top_users
+from cloud_agent.usage.admin_usage import DEFAULT_USAGE_WINDOW_DAYS, ranked_breakdown
+from cloud_agent.usage.usage_batches import window_usage
 
 if TYPE_CHECKING:
     from cloud_agent.ports import AuditLogQueries
@@ -89,7 +89,7 @@ async def get_overview_top_users(
     until = datetime.now(UTC)
     since = until - TOP_USERS_WINDOW
     try:
-        ranked = await top_users(store.admin_usage, since=since, until=until, top=TOP_USERS)
+        usage = await window_usage(store.admin_usage, since=since, until=until)
     except UsageQueryTooLarge:
         raise usage_error(422, "usage_query_too_large", "This usage is too large to sum.") from None
     except UsageQueryUnavailable:
@@ -103,6 +103,6 @@ async def get_overview_top_users(
         since=since,
         until=until,
         generated_at=until,
-        summary=ranked.summary,
-        by_user=ranked.by_user,
+        summary=usage.summary,
+        by_user=ranked_breakdown(usage.by_user, top=TOP_USERS),
     )
