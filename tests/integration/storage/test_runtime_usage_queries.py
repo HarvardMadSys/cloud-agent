@@ -32,6 +32,7 @@ from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.ports import admin_queries
 from cloud_agent.storage._sql.attempt_rollups import RefreshedRollups
 from cloud_agent.storage.repositories.admin._common import read_view
+from cloud_agent.usage import usage_batches
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_ATTEMPTS,
     MAX_USAGE_RUNS,
@@ -795,6 +796,26 @@ async def test_a_read_past_its_deadline_keeps_what_it_reduced(ledger_db, ledger_
             await window_usage(queries, **window)
     usage = await window_usage(queries, **window)
     assert (reduced, usage.batches, usage.summary.run_count) == (3, 0, 3)
+
+
+async def test_a_range_too_large_for_one_read_is_read_when_opened_again(
+    ledger_db, ledger_store, monkeypatch
+):
+    """Every read here ends early, waiting behind other large reads, until little is left."""
+    monkeypatch.setattr(usage_batches, "_SLOTS", asyncio.Semaphore(0))
+    for minute in range(5):
+        await _turn(ledger_db, ledger_store, created_at=START + timedelta(minutes=minute))
+    window = {"since": START, "until": START + timedelta(days=1), "max_runs": 1}
+    queries = ledger_store.admin_usage
+    stored = []
+    for _ in range(2):
+        with pytest.raises(admin_queries.UsageQueryUnavailable):
+            await window_usage(queries, **window, deadline_s=1)
+        stored.append(await ledger_db.fetchval("SELECT count(*) FROM agent_attempt_thread_stats"))
+        # Its view of the database is closed with it, not when the generator is collected.
+        assert ledger_db.get_idle_size() == ledger_db.get_size()
+    usage = await window_usage(queries, **window)
+    assert (stored, usage.batches, usage.summary.run_count) == ([2, 4], 1, 5)
 
 
 async def test_the_sums_may_run_until_the_deadline_and_no_longer(ledger_db, ledger_store):

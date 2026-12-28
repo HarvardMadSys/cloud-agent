@@ -364,6 +364,18 @@ class _KeptCodex(_Codex):
     def __init__(self, home: Path) -> None:
         super().__init__()
         self.error, self.home = None, home
+        #: What the agent left running, which ends with the CLI.
+        self.command: subprocess.Popen[bytes] | None = None
+
+    def close_stdin(self) -> None:
+        super().close_stdin()
+        self.kill()
+
+    def kill(self) -> None:
+        super().kill()
+        if self.command is not None:
+            self.command.kill()
+            self.command.wait()
 
     def _file(self, thread_id: str) -> Path:
         return self.home / "sessions/2026/12/28" / f"rollout-{thread_id}.jsonl"
@@ -434,7 +446,8 @@ class _Sandbox(_LocalMemberShell):
 
     def spawn(self, _spec, _argv, *, env, **_kwargs):
         self.did.append("cli")
-        return _KeptCodex(self.local(env["CODEX_HOME"]))
+        self.cli = _KeptCodex(self.local(env["CODEX_HOME"]))
+        return self.cli
 
     def __getattr__(self, name: str):
         if name.startswith(("ensure_", "await_", "normalize_", "write_", "reap_")):
@@ -571,11 +584,39 @@ def test_a_file_that_cannot_be_cleaned_does_not_keep_the_others(chats, capsys):
     assert _SECRET not in history.read_text() and _SECRET in stuck.read_text()
     said = capsys.readouterr().err
     assert "codex history not cleaned" in said and "rollout-0.jsonl: IsADirectoryError" in said
-    # The home still names the other connection, so the next message tries again.
+    # The home still names the other connection, so the next process tries again.
     obstacle.rmdir()
+    chats.supervisor.state.member("athr_source")[1].transport.close()
     assert chats.open(then) == "resume"
     assert _SECRET not in stuck.read_text()
     assert chats.open(then) == "reuse"
+
+
+def test_a_file_that_can_never_be_cleaned_does_not_end_the_background_commands(chats):
+    """A new process at every message would end them each time, and wait for the same failure."""
+    then = chats.launch(_FIRST, "athr_source", _THREAD, 0)
+    [history] = (chats.home(then) / "sessions").rglob(f"*{_THREAD}.jsonl")
+    stuck = history.with_name("rollout-0.jsonl")
+    stuck.write_bytes(history.read_bytes())
+    stuck.with_name(stuck.name + ".cleaning").mkdir()
+    member = chats.supervisor.state.member("athr_source")[1]
+    how = []
+    with subprocess.Popen(["sleep", "60"]) as command:
+        try:
+            for number in range(3):
+                how.append(chats.open(then))
+                if number == 0:
+                    chats.sandbox.cli.command = command
+                turn = member.transport.start_turn(
+                    prompt="go", model=then.model, reasoning_effort=None
+                )
+                list(turn.iter_events())
+                assert turn.wait().status == "completed"
+            assert command.poll() is None
+        finally:
+            command.kill()
+    assert how == ["resume", "reuse", "reuse"]
+    assert chats.sandbox.did.count("clean") == 2, "once for each connection's process"
 
 
 def test_a_chat_that_stays_starts_when_nothing_can_be_written(chats):

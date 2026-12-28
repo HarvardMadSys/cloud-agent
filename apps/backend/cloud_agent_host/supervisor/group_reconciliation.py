@@ -42,6 +42,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _Group,
     _LifecycleCheck,
     _Member,
+    container_has_ended,
 )
 
 if TYPE_CHECKING:
@@ -86,18 +87,6 @@ def _may_hold_unflushed_history(inspection: ChatSandboxInspection, bridge: str) 
     return inspection.status is not ChatSandboxStatus.CREATED and (
         inspection.running or bridge in inspection.networks
     )
-
-
-def _has_ended(ran: ChatSandboxInspection, now: ChatSandboxInspection | None) -> bool:
-    """Whether the container a turn began in has stopped since, or was stopped and started again.
-
-    Only the same container can tell. One that is missing or replaced is a lost sandbox.
-    """
-    if now is None or now.container_id != ran.container_id:
-        return False
-    if now.status in (ChatSandboxStatus.STOPPED, ChatSandboxStatus.DEAD):
-        return True
-    return now.running and bool(ran.started_at) and now.started_at not in ("", ran.started_at)
 
 
 def _log_finalization_pending(spec: ChatSandboxSpec, exc: Exception) -> None:
@@ -659,7 +648,7 @@ class GroupReconciler:
                 if group.life.start is None and group.life.stop is None
                 for member in group.members.values()
                 if member.turn_container is not None
-                and _has_ended(member.turn_container, group.inspection)
+                and container_has_ended(member.turn_container, group.inspection)
             ]
         for group, member, turn, ran in suspects:
             # The listing may be older than the turn. This look is not: the turn is running already.
@@ -668,7 +657,11 @@ class GroupReconciler:
             except SandboxError:
                 continue
             with self._state.lock:
-                if ran is None or member.current_turn is not turn or not _has_ended(ran, now):
+                if (
+                    ran is None
+                    or member.current_turn is not turn
+                    or not container_has_ended(ran, now)
+                ):
                     continue
                 transport = member.transport
             logger.warning(
