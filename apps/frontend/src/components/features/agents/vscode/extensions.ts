@@ -10,11 +10,13 @@ import {
   getBuiltinExtensions,
   type IExtensionManifest,
 } from '@codingame/monaco-vscode-api/extensions';
-import type { IEditorOverrideServices } from '@codingame/monaco-vscode-api/services';
+import type {
+  IEditorOverrideServices,
+  IWorkbenchConstructionOptions,
+} from '@codingame/monaco-vscode-api/services';
 import { Event } from '@codingame/monaco-vscode-api/vscode/vs/base/common/event';
 import { MarkdownString } from '@codingame/monaco-vscode-api/vscode/vs/base/common/htmlContent';
 import { InMemoryStorageDatabase } from '@codingame/monaco-vscode-api/vscode/vs/base/parts/storage/common/storage';
-import type { IProductConfiguration } from '@codingame/monaco-vscode-api/vscode/vs/base/common/product';
 import { IAllowedExtensionsService } from '@codingame/monaco-vscode-api/vscode/vs/platform/extensionManagement/common/extensionManagement.service';
 import { StorageScope } from '@codingame/monaco-vscode-api/vscode/vs/platform/storage/common/storage';
 import getGalleryServiceOverride from '@codingame/monaco-vscode-extension-gallery-service-override';
@@ -34,15 +36,30 @@ export const extensionHostWorkerUrl = new WorkerUrl(
   new URL('@codingame/monaco-vscode-api/workers/extensionHost.worker', import.meta.url),
 ).href;
 
-export const productConfiguration: Partial<IProductConfiguration> = {
-  extensionsGallery: {
-    serviceUrl: `${EXTENSION_REGISTRY}/vscode/gallery`,
-    extensionUrlTemplate: `${EXTENSION_REGISTRY}/vscode/gallery/{publisher}/{name}/latest`,
-    resourceUrlTemplate: `${EXTENSION_REGISTRY}/vscode/unpkg/{publisher}/{name}/{version}/{path}`,
-    controlUrl: '',
-    nlsBaseUrl: '',
-  },
-};
+/**
+ * Every owner has these from the start, while the administrator allows them. One that belongs here
+ * waits for a command, and changes neither the look nor the typing.
+ */
+const INCLUDED = ['esbenp.prettier-vscode'];
+
+export function extensionOptions(allowed: string[]): IWorkbenchConstructionOptions {
+  return {
+    additionalBuiltinExtensions: INCLUDED.filter((id) => isAllowedExtension(id, allowed)).map(
+      (id) => ({ id }),
+    ),
+    productConfiguration: {
+      extensionsGallery: {
+        serviceUrl: `${EXTENSION_REGISTRY}/vscode/gallery`,
+        extensionUrlTemplate: `${EXTENSION_REGISTRY}/vscode/gallery/{publisher}/{name}/latest`,
+        resourceUrlTemplate: `${EXTENSION_REGISTRY}/vscode/unpkg/{publisher}/{name}/{version}/{path}`,
+        controlUrl: '',
+        nlsBaseUrl: '',
+      },
+      // What the Extensions view recommends.
+      webExtensionTips: allowed.filter((name) => name.includes('.')),
+    },
+  };
+}
 
 /** What runs extensions, and keeps the installed ones and their settings in this browser. */
 export async function extensionServices(

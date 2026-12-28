@@ -485,6 +485,7 @@ def test_source_control_urls_their_flows_accept_can_be_saved(key, url):
     ("value", "valid"),
     [
         ("", True),
+        (settings.DEFAULT_VSCODE_EXTENSIONS, True),
         ("vscodevim.vim, dracula-theme,*", True),
         ("vscodevim.vim dracula-theme", False),
         ("vscodevim.", False),

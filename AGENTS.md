@@ -654,9 +654,9 @@ decide whether a deployment may turn it on
 
 ### VS Code extensions
 
-An administrator may let owners install VS Code extensions from Open VSX, which
-run in the owner's browser. None is allowed by default
-([operations](docs/developer/operations.md#extensions)).
+Owners have the VS Code extensions an administrator lists, from Open VSX, which
+run in the owner's browser. A few are listed by default, and one of those needs no
+install ([operations](docs/developer/operations.md#extensions)).
 
 - An extension runs in a frame with an opaque origin (`extensionHostPolicy`), so
   it never holds the owner's session or reads the page. VS Code's own modules

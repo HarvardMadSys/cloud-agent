@@ -2,17 +2,18 @@ import type { Page } from '@playwright/test';
 
 const REGISTRY = 'https://open-vsx.org/vscode';
 
-/** Stands in for Open VSX, with one extension: `acme.probe`, made of `scripts`. */
-export async function serveRegistry(page: Page, scripts: Record<string, string>) {
+/** Stands in for Open VSX, with one extension: `id`, made of `scripts`. */
+export async function serveRegistry(page: Page, id: string, scripts: Record<string, string>) {
+  const [publisher, name] = id.split('.');
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-  const assets = `${REGISTRY}/asset/acme/probe/1.0.0`;
-  const files = `${REGISTRY}/unpkg/acme/probe/1.0.0/extension`;
+  const assets = `${REGISTRY}/asset/${publisher}/${name}/1.0.0`;
+  const files = `${REGISTRY}/unpkg/${publisher}/${name}/1.0.0/extension`;
   const MANIFEST = 'Microsoft.VisualStudio.Code.Manifest';
   // VS Code offers no extension without one, and in a browser does not read it.
   const SIGNATURE = 'Microsoft.VisualStudio.Services.VsixSignature';
   const manifest = {
-    name: 'probe',
-    publisher: 'acme',
+    name,
+    publisher,
     displayName: 'Probe',
     version: '1.0.0',
     engines: { vscode: '^1.90.0' },
@@ -21,13 +22,13 @@ export async function serveRegistry(page: Page, scripts: Record<string, string>)
   };
   const extension = {
     extensionId: '6f1c1f0e-0000-4000-8000-000000000001',
-    extensionName: 'probe',
+    extensionName: name,
     displayName: 'Probe',
     shortDescription: 'Says what it can reach',
     publisher: {
       displayName: 'Acme',
       publisherId: '6f1c1f0e-0000-4000-8000-000000000002',
-      publisherName: 'acme',
+      publisherName: publisher,
     },
     versions: [
       {

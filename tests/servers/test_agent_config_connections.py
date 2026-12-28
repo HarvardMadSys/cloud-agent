@@ -161,6 +161,8 @@ async def test_vs_code_is_offered_only_once_an_administrator_turns_it_on(monkeyp
 
 
 async def test_vs_code_extensions_are_the_administrators_list(monkeypatch) -> None:
+    assert "esbenp.prettier-vscode" in (await _config(lambda user: []))["vscode_extensions"]
+    adopt_settings(monkeypatch, {"vscode_extensions": ""})
     assert (await _config(lambda user: []))["vscode_extensions"] == []
     adopt_settings(monkeypatch, {"vscode_extensions": "vscodevim.vim, dracula-theme"})
     assert (await _config(lambda user: []))["vscode_extensions"] == [

@@ -132,7 +132,7 @@ export async function startEditor(
         'workbench.startupEditor': 'none',
         'files.autoSave': 'off',
       },
-      productConfiguration: support?.productConfiguration,
+      ...support?.extensionOptions(extensions),
       workspaceProvider: {
         trusted: false,
         workspace: { folderUri: files.root },
