@@ -29,8 +29,14 @@ class AdminRun(BaseModel):
     title: str | None = None
     turn_no: int
     user_id: str
-    #: Null for a temporary workspace.
+    #: Null for a temporary workspace and for a chat of a project.
     repo: str | None
+    project_name: str | None = Field(
+        default=None, description="The project the chat works in; null outside of one."
+    )
+    project_repositories: list[str] = Field(
+        default_factory=list, description="The project's repositories, as the chat has them."
+    )
     runtime: str
     model: str
     reasoning_effort: str | None = None

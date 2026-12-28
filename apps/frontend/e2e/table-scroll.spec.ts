@@ -21,6 +21,8 @@ const turns = {
     turn_no: index + 1,
     user_id: '01JF8Z6Q3V0R5K7N2M4P6T8000',
     repo: 'example/cloud-agent',
+    project_name: null,
+    project_repositories: [],
     runtime: 'claude-code',
     model: 'claude-sonnet-4-5-20250929',
     reasoning_effort: null,

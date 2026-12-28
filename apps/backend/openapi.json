@@ -1430,6 +1430,26 @@
             "title": "Latest Turn State",
             "type": "string"
           },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
+          },
           "repo": {
             "anyOf": [
               {
@@ -1620,6 +1640,26 @@
             "title": "Latest Turn State",
             "type": "string"
           },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
+          },
           "repo": {
             "anyOf": [
               {
@@ -1725,6 +1765,26 @@
               "type": "string"
             },
             "title": "Physical Hosts",
+            "type": "array"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
             "type": "array"
           },
           "reasoning_effort": {
@@ -1921,6 +1981,26 @@
               "type": "string"
             },
             "title": "Physical Hosts",
+            "type": "array"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
             "type": "array"
           },
           "reasoning_effort": {
@@ -2465,6 +2545,26 @@
               }
             ],
             "title": "Physical Host"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project the chat works in; null outside of one.",
+            "title": "Project Name"
+          },
+          "project_repositories": {
+            "description": "The project's repositories, as the chat has them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Project Repositories",
+            "type": "array"
           },
           "repo": {
             "anyOf": [
