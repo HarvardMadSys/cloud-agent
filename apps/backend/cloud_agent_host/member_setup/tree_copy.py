@@ -13,7 +13,7 @@ from cloud_agent_host.runtime_images import SOURCE_LABEL
 from cloud_agent_shared.errors import SandboxError
 
 #: What Docker says of a copy that found the disk or the sandbox's quota full.
-_DISK_FULL = (b"no space left on device", b"disk quota exceeded")
+_DISK_FULL = ("no space left on device", "disk quota exceeded")
 #: What Docker says of a source that is not in the container.
 _NO_SUCH_SOURCE = b"could not find the file"
 
@@ -21,6 +21,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+
+
+class DiskFull(SandboxError):
+    """A copy found the disk, or the sandbox's share of it, full."""
+
+
+class CopyTooSlow(SandboxError):
+    """A copy did not end in its time."""
+
+
+def says_disk_full(output: str) -> bool:
+    """Whether this output of Docker says that a write found the disk or its quota full."""
+    return any(words in output.lower() for words in _DISK_FULL)
 
 
 def has_root_marker(
@@ -81,6 +94,10 @@ def copy_tree(
             timeout=timeout_s,
             stdin=cast("BinaryIO", reader.stdout),
         )
+    except SandboxError as exc:
+        if isinstance(exc.__cause__, subprocess.TimeoutExpired):
+            raise CopyTooSlow(f"{failure} in time") from exc
+        raise
     finally:
         if reader.stdout is not None:
             reader.stdout.close()
@@ -96,8 +113,9 @@ def copy_tree(
     if may_be_missing and read != 0 and _NO_SUCH_SOURCE in said.lower():
         return
     if read != 0 or copied.returncode != 0:
-        full = any(words in copied.stderr.lower() for words in _DISK_FULL)
-        raise SandboxError(f"{failure}: the disk is full" if full else failure)
+        if says_disk_full(copied.stderr.decode("utf-8", "replace")):
+            raise DiskFull(f"{failure}: the disk is full")
+        raise SandboxError(failure)
 
 
 @contextmanager

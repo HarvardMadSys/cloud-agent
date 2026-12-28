@@ -726,6 +726,54 @@ def test_the_program_runs_as_the_sandbox_user_within_its_time(
     }
 
 
+def test_a_restore_in_a_workspace_that_can_be_thrown_away_ends_within_its_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(history_program, "install_once", lambda *_args: None)
+    monkeypatch.setattr(history_program, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    execs = _Execs(b"{}", 0, "runc")
+    for within in (None, 60.0):
+        history_program.run_history(
+            execs,  # type: ignore[arg-type]
+            _spec(),
+            "restore",
+            seconds=120,
+            expected_container_id="c",
+            within=within,
+        )
+
+    allowed = [(a["timeout_s"], json.loads(a["argv"][-1])["ends_after"]) for a in execs.asked]
+    assert allowed == [(1020, 1015), (60, 55)]
+    assert "within" not in json.loads(execs.asked[1]["argv"][-1])
+
+    # The tries after the owners have opened their folders share that time.
+    answers = [
+        (1, {"error": "not_writable", "message": "x", "closed": {11001: ["a"]}}),
+        (0, {}),
+        (0, {"replaced": 1}),
+    ]
+
+    def slow(_spec: Any, argv: list[str], **kwargs: Any) -> Any:
+        execs.asked.append(kwargs)
+        clock[0] += 20
+        returncode, said = answers.pop(0)
+        return subprocess.CompletedProcess([], returncode, json.dumps(said).encode(), b"")
+
+    execs.asked.clear()
+    execs.backend.gid = 10001
+    monkeypatch.setattr(execs, "exec_capture", slow)
+    history_program.run_history(
+        execs,  # type: ignore[arg-type]
+        _spec(),
+        "restore",
+        seconds=120,
+        expected_container_id="c",
+        within=60.0,
+    )
+    assert [asked["timeout_s"] for asked in execs.asked] == [60, 40, 20]
+
+
 @pytest.mark.parametrize(
     ("stdout", "returncode", "code"),
     [

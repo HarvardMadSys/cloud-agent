@@ -10,17 +10,19 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { useT } from '@/components/providers/LocaleProvider';
 import { hasLostContext, isBusyJob, latestJob } from '../conversationJob';
 import { sideChatKeys } from './sideChatStorage';
+import { forkRefused } from '../fork/forkRefused';
 import { sideChatAnchor, type SideChatTab } from '../workspace/useWorkspaceTabs';
 import type { AgentJob } from '../types';
 
 /**
- * The error's own words (`ownWords`), or else `fallback`: an empty message would show no alert.
+ * The key of a sentence about forks, the error's own words (`ownWords`), or else `fallback`: an
+ * empty message would show no alert.
  */
 export function sideChatFailure(
   cause: unknown,
   fallback: Extract<TranslationKey, `sideChat.${string}`>,
 ): string {
-  return ownWords(cause) ?? fallback;
+  return forkRefused(cause) ?? ownWords(cause) ?? fallback;
 }
 
 export type SideChatSource = Pick<

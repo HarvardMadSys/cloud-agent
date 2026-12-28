@@ -15,6 +15,11 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { forkRefusedEn } from '@/lib/i18n/dictionaries/forkRefused';
+import { forkRefusedZhCN } from '@/lib/i18n/dictionaries/forkRefused.zh-CN';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { composerDraftStorageKey } from './composer/useComposerDraft';
@@ -67,6 +72,22 @@ afterEach(() => {
 });
 
 describe('confirming a fork', () => {
+  it('says why the service could not make it, in the reader’s language', async () => {
+    const message = forkRefusedEn['fork.refused.diskFull'];
+    vi.mocked(forkAgentJob).mockRejectedValue(new APIError('native_fork_failed', message, 409));
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    await loadDictionary('zh-CN');
+    render(
+      <LocaleProvider>
+        <JobDetail job={makeJob()} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '从这里 Fork' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork' }));
+
+    expect(await screen.findByText(forkRefusedZhCN['fork.refused.diskFull'])).toBeInTheDocument();
+  });
+
   it('asks in the page’s own dialog, says which files it copies, and creates nothing until confirmed', async () => {
     const confirm = vi.spyOn(globalThis, 'confirm');
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork' } as never);

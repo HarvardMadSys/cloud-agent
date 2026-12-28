@@ -56,7 +56,11 @@ class CopyingManager(StandInManager):
 
     def run(self, argv: Any = (), *_args: Any, **_kwargs: Any) -> Any:
         if "--size" in argv:
-            return SimpleNamespace(returncode=0, stdout=f"{self.size}\n")
+            # As Docker counts them: with the image each was made from.
+            sizes = [int(self.size) if name != argv[-1] else 0 for name in argv[-2:]]
+            return SimpleNamespace(
+                returncode=0, stdout="".join(f"{5000 + size}\n" for size in sizes)
+            )
         return super().run()
 
     def forget(self, _spec: ChatSandboxSpec) -> None:

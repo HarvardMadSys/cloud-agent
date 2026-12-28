@@ -67,7 +67,11 @@ export async function fetchWithProgress(
       for await (const { event, data } of events(resp.body, connection)) {
         if (event === 'progress') onProgress(data);
         else if (event === 'answer' && typeof data.status === 'number') {
-          return new Response(JSON.stringify(data.body), { status: data.status });
+          // JSON as the plain one is, which tells it from an edge proxy's own page.
+          return new Response(JSON.stringify(data.body), {
+            status: data.status,
+            headers: { 'Content-Type': 'application/json' },
+          });
         }
       }
     } catch (cause) {

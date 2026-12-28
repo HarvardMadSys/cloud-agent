@@ -36,6 +36,7 @@ from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL
 from cloud_agent.workers.sandbox_deletion import retire_deleted_session_sandboxes
+from cloud_agent_host.member_setup.tree_copy import DiskFull
 from cloud_agent_host.supervisor import workspace_copy
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
@@ -235,13 +236,17 @@ async def test_a_copy_that_fails_leaves_nothing(
     job = await _chat(api)
 
     def full(*_args: Any, **_request: Any) -> None:
-        raise workspace_copy.SandboxError("the disk is full")
+        raise DiskFull("cp: no space left on device")
 
     with monkeypatch.context() as failing:
         failing.setattr(host.supervisor._forks._copies, "_copy", full)
         refused = await _refused(api, job, "one")
 
-    assert refused["type"] == "native_fork_failed"
+    assert refused == {
+        "type": "native_fork_failed",
+        "message": "The disk is too full for a copy of the files. Try again later, or start a new "
+        "chat in the same workspace.",
+    }
     assert await _forks(api) == ["failed"]
     assert await _open_residencies(api) == 0
     assert set(host.supervisor.state.members) == {job["thread_id"]}
@@ -261,6 +266,18 @@ async def test_a_copy_that_fails_leaves_nothing(
 
     await _forked(api, job, "two")
     assert await _claimed_next(api, job["thread_id"])
+
+
+async def test_a_fork_of_a_full_workspace_says_what_makes_room(api: Api, host: _Host) -> None:
+    job = await _chat(api)
+    slots = await api.pool.fetchval("SELECT resident_slot_capacity FROM agent_sandboxes")
+    for number in range(slots - 1):
+        await _forked(api, job, f"beside-{number}", workspace="shared")
+
+    refused = await _refused(api, job, "one")
+
+    assert refused["type"] == "resident_capacity_exhausted"
+    assert "Delete a chat that shares the workspace, or start a new task" in refused["message"]
 
 
 async def test_a_fork_whose_answer_was_lost_is_ended_with_its_sandbox(

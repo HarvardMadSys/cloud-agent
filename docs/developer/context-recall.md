@@ -82,6 +82,11 @@ host first makes the new chat's folder in the source's container. It removes tha
 folder there once the files are copied, or when it ends a failed Fork, and the
 new container keeps no other chat's folder.
 
+Once the new container exists, the host checks that its disk has room for what
+the source holds beyond a new container. The files may take 5 minutes in all, and
+the control plane waits longer than that. The owner reads whether the disk had no
+room, the copy took too long, or a file could not be put back.
+
 If any step fails, the host removes the new container and the source goes on.
 The new group's row is then `lost`, and the pass over the groups of deleted
 chats takes it, together with a container that a host which stopped answering
@@ -100,14 +105,20 @@ the new chat. The host is asked at once to end the Fork, which closes the new
 chat if it was made. Until the host confirms that, the source chat waits, and
 the control plane asks again about once a minute. A host that never confirms it,
 as one with an older sandbox manager, holds the chat for about 15 minutes, or up
-to about 17 when the chat has plugins. The time counts from when the Fork was
+to about 25 when the chat has plugins. The time counts from when the Fork was
 given up, and asking again does not extend it. The Fork then fails, and the
 control plane has the host stop its processes.
 
 If the control plane stopped while the host was forking, or a repeated request
 fails before it reaches the Fork, the source chat waits too. The same request
 sent again then returns the chat the host made. A Fork that no host ends and no
-request finishes is given up after 15 minutes or more.
+request finishes is given up after about 15 minutes, or 25 when the chat has
+plugins.
+
+A copy can take longer than a proxy in front of the control plane waits for an
+answer. A client that accepts `text/event-stream` is answered with a stream that
+begins at once and ends with the answer. If the answer is still lost, the web app
+sends the same request again until it knows what became of the Fork.
 
 The container's writable layer holds the workspace and the members' native
 sessions; nothing is mounted from the host. When an idle group stops and how
