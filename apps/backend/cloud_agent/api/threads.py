@@ -225,17 +225,32 @@ async def list_agent_thread_events(
         DbBigint, Query(ge=0, description="Return events with a global id greater than this.")
     ] = 0,
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
+    replaced_pieces: Annotated[
+        bool,
+        Query(
+            description="Whether to return the streamed pieces of an answer whose complete "
+            "message is in the log too. Those of a running turn are always returned."
+        ),
+    ] = True,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
 ) -> Response:
     """Page every turn's event log, with payloads and turn labels intact."""
-    job_store = require_store(store)
-    page = await job_store.execution_queries.list_thread_events_after(
-        job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
-    )
-    if page is None:
-        raise HTTPException(status_code=404, detail="job not found")
-    return _events_page(request, page, after)
+    queries = require_store(store).execution_queries
+    if replaced_pieces:
+        page = await queries.list_thread_events_after(
+            job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
+        )
+        if page is not None:
+            return _events_page(request, page, after)
+    else:
+        shown = await queries.list_shown_thread_events_after(
+            job_id=job_id, user_id=user["user_id"], after_id=after, limit=limit
+        )
+        if shown is not None:
+            events, more, cursor = shown
+            return _events_page(request, (events, more), after, cursor=cursor)
+    raise HTTPException(status_code=404, detail="job not found")
 
 
 @router.get("/jobs/{job_id}/events", response_model=AgentJobEventsResponse)
@@ -258,11 +273,21 @@ async def list_agent_job_events(
     return _events_page(request, page, after)
 
 
-def _events_page(request: Request, page: tuple[list[dict[str, Any]], bool], after: int) -> Response:
-    """The events read after ``after``, and whether more may follow, as either page's JSON."""
+def _events_page(
+    request: Request,
+    page: tuple[list[dict[str, Any]], bool],
+    after: int,
+    *,
+    cursor: int | None = None,
+) -> Response:
+    """The events read after ``after``, and whether more may follow, as either page's JSON.
+
+    ``cursor`` is the event to read on after, when it is not the last one here.
+    """
     events, more = page
     items = ",".join(map(_event_json, events))
-    cursor = events[-1]["id"] if events else after
+    if cursor is None:
+        cursor = events[-1]["id"] if events else after
     content = f'{{"events":[{items}],"next_cursor":{cursor:d},"has_more":{json.dumps(more)}}}'
     return revalidated_json(request, content.encode())
 

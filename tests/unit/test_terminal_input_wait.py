@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import pty
+import signal
 import subprocess
 import sys
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -192,6 +195,255 @@ def test_closing_a_terminal_does_not_wait_for_its_input():
         assert _ends(_started(session.close), 10)
         assert ended == [True]
     assert refused == ["terminal is closed"]
+
+
+def _run_here(_spec, argv, **options):
+    """An exec whose program runs on this machine."""
+    argv = [sys.executable, *argv[1:]] if argv[0] == "python3" else argv
+    return subprocess.run(argv, capture_output=True, timeout=options["timeout_s"], check=False)
+
+
+@contextmanager
+def _closable(tmp_path, *command: str, canonical: bool = False):
+    """A session whose close runs its real programs, on the process that ``command`` starts."""
+    pidfile = tmp_path / "terminal-1.pid"
+    with _terminal(*command) as session:
+        process = session._process
+        if canonical:
+            subprocess.run(["stty", "sane", "-echo"], stdin=process._input_fd, check=True)
+        pidfile.write_text(f"{process._process.pid}\n")
+        process._pidfile = str(pidfile)
+        process._manager.exec_capture = _run_here
+        yield session
+
+
+def test_a_close_throws_away_what_no_program_read(tmp_path):
+    """Kata starts no command in a sandbox whose ended terminal still has unread input."""
+    with _closable(tmp_path, "sleep", "60") as session:
+        session.write(b"typed", now=time.monotonic())
+        # What Kata's agent does with the input that reached the sandbox: it waits to write it.
+        inside = os.dup(session._process._input_fd)
+        os.set_blocking(inside, True)
+        pending = _started(os.write, inside, _PASTE * 10)
+        time.sleep(0.3)
+        assert pending.is_alive()
+        session.close()
+        assert _ends(pending, 5)
+        os.close(inside)
+        # The rest of its paste is gone, so the program did not run again.
+        assert session._process.wait() == -signal.SIGKILL
+    assert not (tmp_path / "terminal-1.pid").exists()
+
+
+_WORKS = 'while read -r line; do echo "$line" >> "$0"; done'
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        _WORKS,
+        f"set -m; bash -c '{_WORKS}' \"$0\"",
+        f"cat | {_WORKS}",
+        'while read -r line; do sh -c "echo $line >> $0" < /dev/null; done',
+        f"setsid -w bash -c '{_WORKS}' \"$0\"",
+        f"trap '' HUP; {_WORKS}",
+    ],
+    ids=["read", "own group", "pipeline", "children", "own session", "ignores hangup"],
+)
+def test_a_close_leaves_no_program_a_part_of_a_line(tmp_path, program):
+    """A command that lost its end can be another command."""
+    done = tmp_path / "done.txt"
+    lines = [f"line-{number:05d}-abcdefghijklmnopqrstuvwxyz-end" for number in range(20_000)]
+    with _closable(tmp_path, "bash", "-c", program, str(done), canonical=True) as session:
+        session.write(b"line-start\n", now=time.monotonic())
+        # Most of a paste waits outside the terminal, and follows as soon as there is room.
+        inside = os.dup(session._process._input_fd)
+        os.set_blocking(inside, True)
+        paste = "\n".join([*lines, ""]).encode()
+        writing = _started(os.write, inside, paste)
+        while not done.exists() or done.stat().st_size < 1000:
+            time.sleep(0.01)
+        assert writing.is_alive()
+        session.close()
+        assert _ends(writing, 5)
+        os.close(inside)
+        first, *ran = done.read_text().splitlines()
+        time.sleep(0.2)
+    assert first == "line-start"
+    assert ran == lines[: len(ran)]
+    assert done.read_text().splitlines()[1:] == ran, "it went on after the close"
+
+
+@pytest.mark.parametrize("signal_name", ["HUP", ""])
+def test_a_program_that_was_sent_little_still_ends_itself(tmp_path, signal_name):
+    """The Enter that a server never read is no paste that was cut.
+
+    An action gets its signal from the caller, and must be there to act on it.
+    """
+    said = tmp_path / "said"
+    program = 'trap "echo ended > $0; exit 0" HUP; echo up > "$0"; while :; do sleep 0.05; done'
+    with _closable(tmp_path, "bash", "-c", program, str(said), canonical=True) as session:
+        while not said.exists() or not said.read_text():
+            time.sleep(0.01)
+        session.write(b"\n", now=time.monotonic())
+        assert session._process._end_with_input(signal_name)
+        if not signal_name:
+            time.sleep(0.2)
+            assert said.read_text() == "up\n"
+            session._process._process.send_signal(signal.SIGHUP)
+        assert session._process.wait() == 0
+    assert said.read_text() == "ended\n"
+
+
+#: Jobs of a terminal that has bash's own descriptors of it, as every job there does. The last one
+#: writes to the terminal, from a session of its own.
+_JOBS = """
+exec 30<&0 31>&1
+nohup sleep 600 < /dev/null > /dev/null 2>&1 & echo $! >> "$0"
+setsid sleep 600 < /dev/null > /dev/null 2>&1 & echo $! >> "$0"
+setsid sleep 600 < /dev/null & echo $! >> "$0"
+echo ready >> "$0"
+exec sleep 600
+"""
+
+
+def _job_states(pids: list[int]) -> str:
+    def state(pid: int) -> str:
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            return "-"
+
+    return "".join(state(pid) for pid in pids).replace("Z", "-")
+
+
+@contextmanager
+def _beside_jobs(tmp_path, *, cut: bool):
+    listed = tmp_path / "jobs"
+    pids: list[int] = []
+    with _closable(tmp_path, "bash", "-c", _JOBS, str(listed), canonical=True) as session:
+        while not listed.exists() or "ready" not in listed.read_text():
+            time.sleep(0.01)
+        pids = [int(pid) for pid in listed.read_text().split()[:-1]]
+        time.sleep(0.2)
+        session.write(b"\n", now=time.monotonic())
+        if cut:
+            inside = os.dup(session._process._input_fd)
+            os.set_blocking(inside, True)
+            pending = _started(os.write, inside, _PASTE)
+            time.sleep(0.2)
+            assert pending.is_alive()
+        try:
+            yield session, pids
+        finally:
+            for pid in pids:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            if cut:
+                assert _ends(pending, 5)
+                os.close(inside)
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["key", "cut paste"])
+def test_a_close_leaves_the_jobs_that_outlive_a_terminal(tmp_path, cut):
+    with _beside_jobs(tmp_path, cut=cut) as (session, jobs):
+        session.close()
+        time.sleep(0.1)
+        assert _job_states(jobs) == "SSS"
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["key", "cut paste"])
+def test_a_close_of_a_paused_terminal_leaves_nothing_paused(tmp_path, cut):
+    """Its whole process group was paused, so that is what has to end."""
+    with _beside_jobs(tmp_path, cut=cut) as (session, jobs):
+        session.suspend()
+        assert _job_states(jobs)[0] == "T"
+        session.close()
+        time.sleep(0.1)
+        assert _job_states(jobs) == "-SS"
+
+
+@pytest.mark.parametrize("fault", ["raise MemoryError", "os.kill(os.getpid(), signal.SIGKILL)"])
+def test_nothing_stays_stopped_when_the_close_is_interrupted(tmp_path, monkeypatch, fault):
+    program = chat_sandbox_terminal._END_WITH_INPUT
+    assert "    cut = discard()\n" in program
+    monkeypatch.setattr(
+        chat_sandbox_terminal,
+        "_END_WITH_INPUT",
+        program.replace("    cut = discard()\n", f"    {fault}\n"),
+    )
+    with _beside_jobs(tmp_path, cut=False) as (session, jobs):
+        session.close()
+        time.sleep(0.1)
+        assert session._process.wait() == -signal.SIGHUP
+        assert _job_states(jobs) == "SSS"
+
+
+def test_input_stays_when_its_readers_cannot_be_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_sandbox_terminal, "_END_INPUT_S", 0)
+    got = tmp_path / "got"
+    with _closable(
+        tmp_path, "sh", "-c", 'sleep 1; head -c 5 > "$0"; sleep 60', str(got)
+    ) as session:
+        session.write(b"typed", now=time.monotonic())
+        assert not session._process._end_with_input("HUP")
+        while not got.exists() or got.stat().st_size < 5:
+            time.sleep(0.01)
+    assert got.read_bytes() == b"typed"
+
+
+def test_a_pause_waits_for_a_close():
+    """The turn that asks for the pause must not start beside a program that still runs."""
+    with _terminal("sleep", "60") as session:
+        order: list[str] = []
+        closing = threading.Event()
+
+        def kill() -> None:
+            closing.set()
+            time.sleep(0.3)
+            order.append("closed")
+
+        session._process.kill = kill
+        close = _started(session.close)
+        assert closing.wait(5)
+        session.suspend()
+        order.append("paused")
+        assert _ends(close, 5)
+    assert order == ["closed", "paused"]
+
+
+def test_a_terminal_whose_shell_is_gone_closes_although_its_client_stays(tmp_path):
+    """Docker's client can outlive the shell it attached to, and the shell removed its pidfile."""
+    pidfile = tmp_path / "terminal-1.pid"
+    shell = subprocess.Popen(
+        [
+            "sh",
+            "-c",
+            'trap "rm -f $0; exit 0" HUP; echo $$ > "$0"; while :; do sleep 0.05; done',
+            str(pidfile),
+        ],
+        start_new_session=True,
+    )
+    with _terminal("sleep", "60") as client:
+        process = client._process
+        process._pidfile = str(pidfile)
+        process._manager.exec_capture = _run_here
+        client.close()
+        assert client.state == "closed"
+        assert process._process.poll() is not None
+    assert shell.wait(5) == 0
+
+
+def test_a_terminal_whose_shell_ended_by_itself_closes_although_its_client_stays(tmp_path):
+    shell = subprocess.Popen(["true"], start_new_session=True)
+    shell.wait()
+    pidfile = tmp_path / "terminal-1.pid"
+    pidfile.write_text(f"{shell.pid}\n")
+    with _terminal("sleep", "60") as client:
+        client._process._pidfile = str(pidfile)
+        client._process._manager.exec_capture = _run_here
+        client.close()
+        assert client.state == "closed"
 
 
 def test_a_resize_does_not_wait_for_input():
