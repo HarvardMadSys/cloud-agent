@@ -9,7 +9,7 @@ export function SessionReviewBadge({
 }) {
   const t = useT();
   if (!shown) return null;
-  const reason = t('sidebar.waitingForAnswer');
+  const reason = t('conversation.state.review');
   return (
     <span
       role="status"

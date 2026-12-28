@@ -1,4 +1,4 @@
-import { Spinner } from '@/components/ui/Spinner';
+import { StatusGlyph } from '@/components/ui/StatusGlyph';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useEffect, useId, useState, type ComponentProps, type HTMLAttributes } from 'react';
@@ -254,15 +254,11 @@ export interface RowActions {
 function rowAriaLabel(
   row: SidebarConversation,
   tree: TreeRow | undefined,
-  flat: boolean,
+  place: string | false,
   t: ReturnType<typeof useT>,
 ): string {
   const title = rowTitle(row, tree, t);
-  if (!flat) return title;
-  const project = projectTitle(row.job.repo, t, row.job.projectName, row.job.repositories);
-  return row.archived
-    ? `${title} · ${project} · ${t('sidebar.archived')}`
-    : `${title} · ${project}`;
+  return place ? `${title} · ${place}` : title;
 }
 
 /** Which of a row's actions are off, because one of them is in flight. */
@@ -317,6 +313,9 @@ export function TaskRow({
     forksUnread,
     since: row.lastActivityAt,
   });
+  const project = projectTitle(job.repo, t, job.projectName, job.repositories);
+  // In a flat list the row says its project, and that it is archived.
+  const place = row.archived ? `${project} · ${t('sidebar.archived')}` : project;
   const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
   const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
   const archive = () => onArchive(key, job.id, job.title);
@@ -341,12 +340,12 @@ export function TaskRow({
           onRead(row);
           opening.open(event);
         }}
-        aria-label={rowAriaLabel(row, tree, flat, t)}
+        aria-label={rowAriaLabel(row, tree, flat && place, t)}
         aria-current={isActive ? 'page' : undefined}
         aria-describedby={statusId}
         data-search-result={search ? 'true' : undefined}
         // The status too: with a mouse, the row's buttons cover its mark.
-        title={`${projectTitle(job.repo, t, job.projectName, job.repositories)} · ${job.title}\n${label}`}
+        title={`${project} · ${job.title}\n${label}`}
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
         {isActive ? <ActiveRowBar /> : null}
@@ -360,11 +359,8 @@ export function TaskRow({
             <SessionReviewBadge shown={needsReview} className="block truncate text-[12px]" />
             {flat && (
               <span className="mt-0.5 block truncate text-[12px] font-normal text-secondary">
-                <Highlight
-                  text={projectTitle(job.repo, t, job.projectName, job.repositories)}
-                  query={query}
-                />
-                {row.archived ? ` · ${t('sidebar.archived')}` : ''}
+                <Highlight text={project} query={query} />
+                {place.slice(project.length)}
               </span>
             )}
           </span>
@@ -539,10 +535,9 @@ function ProjectFolderHeader({
           </span>
         ) : null}
         {!expanded && activeCount > 0 ? (
-          <Spinner
-            label={t('sidebar.runningOrQueued', { count: activeCount })}
-            className="text-muted"
-          />
+          <span role="img" aria-label={t('sidebar.runningOrQueued', { count: activeCount })}>
+            <StatusGlyph mark="running" />
+          </span>
         ) : null}
       </button>
       {named && folder.project_id ? (

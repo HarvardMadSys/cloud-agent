@@ -68,13 +68,13 @@ test('the sidebar’s rows share their edges and marks, and a row stays tinted u
   const row = sidebar.getByRole('link', { name: /^Other conversation/ });
   await expect(row).toBeVisible();
 
-  // The unread dot is smaller than the failed cross; their centers are in one column.
-  const center = async (mark: string) => {
-    const drawing = sidebar.locator(`[data-mark="${mark}"] svg > *`);
+  // The marks are of one size, in one column.
+  const place = async (mark: string) => {
+    const drawing = sidebar.locator(`[data-mark="${mark}"] svg`);
     const box = (await drawing.boundingBox())!;
-    return box.x + box.width / 2;
+    return [box.x, box.width, box.height];
   };
-  expect(await center('unread')).toBeCloseTo(await center('failed'), 1);
+  expect(await place('unread')).toEqual(await place('failed'));
 
   const wrapper = row.locator('..');
   await row.hover({ position: { x: 40, y: 10 } });

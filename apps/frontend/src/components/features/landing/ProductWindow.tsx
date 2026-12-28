@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { StatusGlyph } from '@/components/ui/StatusGlyph';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
   AGENT_IDS,
@@ -147,7 +148,7 @@ function ListedTasks({ tasks }: { tasks: ListedTask[] }) {
       {tasks.map((task) => (
         <span key={task.title} className={styles.task}>
           <span>{t(task.title)}</span>
-          {task.unread ? <i className={styles.taskUnread} /> : null}
+          {task.unread ? <StatusGlyph mark="unread" size="h-3 w-3" /> : null}
         </span>
       ))}
     </>
@@ -191,7 +192,7 @@ function Sidebar({ frame, example }: WindowProps) {
       <Project name="web" />
       <span className={`${styles.task} ${styles.taskHere}`} data-in={frame.sent}>
         <span>{example.title}</span>
-        {running ? <i className={styles.taskRunning} /> : null}
+        {running ? <StatusGlyph mark="running" size="h-3 w-3" /> : null}
       </span>
       <ListedTasks tasks={WEB_TASKS} />
       <Project name="simulator" />

@@ -44,15 +44,18 @@ these that holds.
 
 | Mark | Meaning |
 |---|---|
-| Amber disc with an exclamation mark | The run waits for its owner: an answer to a question, or a sign-in |
-| Grey spinning ring | Running |
-| Grey clock | Queued |
-| Red cross | The latest turn failed |
-| Blue dot | An unread result |
+| Amber, an exclamation mark | The run waits for its owner: an answer to a question, or a sign-in |
+| Grey, turning | Running |
+| Grey, a clock's hands | Queued |
+| Red, a cross | The latest turn failed |
+| Blue, a check | An unread result |
 
-A turn that is done or was stopped has no mark once it is read, since it asks
-for nothing. A mark has a colour only where the owner has something to do or
-read, and each has its own shape, so none depends on colour alone. The mark's
+All are one 14px circle with one line in it, in the 1.2px outline of the
+sidebar's other icons (`StatusGlyph.tsx`). A mark has a colour where the owner
+has something to do or read, and is grey while the task goes on by itself.
+Each has its own line, so none depends on colour alone. A turn that is done
+has no mark once it is read, and one that was stopped has none, since they ask
+for nothing. The mark's
 label says the rest: whether the result is unread, the state and when the
 conversation last moved, such as "Unread result. Done · 3m ago". Screen
 readers read it as the row link's description, with or without a mark, and it
@@ -191,7 +194,7 @@ layout. Opening a conversation unfolds the families it is in, once: folded
 again while it stays open, they stay so. While folded, the row's mark counts
 its hidden forks too. One that waits for an answer or a sign-in comes first.
 The row's own run or place in the queue is next, drawn as running when a fork
-runs, then an unread result, its own or a fork's, then a fork that runs or is
+runs, then a new failure or an unread result, its own or a fork's, then a fork that runs or is
 queued, and last the row's own failure once it is read. The label says all of
 it and adds the row's own state. A project's first 15 rows, and each 15 that
 **Show more** adds, are the rows drawn: a nested fork counts as one and a
@@ -707,7 +710,7 @@ its start to its end once it has ended. A turn that ended because its agent
 was not signed in to its owner's own plan reads **Waiting for sign-in** while
 it is still the conversation's latest turn, as its sidebar row does: signing
 in is the owner's next step, and the turn's card offers it. While the agent waits for an answer to a
-question it reads **Needs review**, as the row does. Its dot has the colour of the sidebar row's icon
+question it reads **Needs review**. Its dot has the colour of the state
 (blue while the run is under way, green when done, amber when stopped or waiting for a sign-in or an
 answer, red when failed, grey while queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,

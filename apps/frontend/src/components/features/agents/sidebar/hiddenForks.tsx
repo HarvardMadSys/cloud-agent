@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { isActiveConversationState } from '../conversationJob';
 import { runWaitsForSignIn } from '../runState';
-import type { ForksStatus } from './ConversationStatusIcon';
+import type { ForksStatus, ForksUnread } from './ConversationStatusIcon';
 import type { ShownRun } from '../shownRun';
 import type { TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
@@ -13,13 +13,15 @@ interface OwnRun {
   review?: boolean;
 }
 
-/** Whether a fork that the row's fold hides has a result to read. The open one is being read. */
+/** The result to read of a fork that the row's fold hides. The open one is being read. */
 export function hiddenUnread(
   tree: TreeRow | undefined,
   activeKey: string | null,
   isUnread: (row: SidebarConversation) => boolean,
-): boolean {
-  return (tree?.hidden ?? []).some((fork) => fork.key !== activeKey && isUnread(fork));
+): ForksUnread | undefined {
+  const unread = (tree?.hidden ?? []).filter((fork) => fork.key !== activeKey && isUnread(fork));
+  if (unread.some((fork) => fork.job.conversationState === 'failed')) return 'failed';
+  return unread.length ? 'unread' : undefined;
 }
 
 /**

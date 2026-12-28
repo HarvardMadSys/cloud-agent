@@ -2,12 +2,11 @@
 
 import { useRef } from 'react';
 import { useT } from '@/components/providers';
-import { Spinner } from '@/components/ui/Spinner';
+import { StatusGlyph, type StatusMark } from '@/components/ui/StatusGlyph';
 
 import { isSuccessfulState } from '../conversationJob';
 import { runWaitsForSignIn, waitsForSignIn } from '../runState';
 import { useRowRun, type ShownRun } from '../shownRun';
-import { TONE_TEXT } from '../stateTones';
 import { activityLabel } from './relativeTime';
 
 type RowStatus =
@@ -23,12 +22,8 @@ type RowStatus =
 /** What a row's folded forks are doing, when that counts for the row's mark. */
 export type ForksStatus = 'review' | 'signIn' | 'running' | 'queued';
 
-const FORKS_STATUS_KEYS = {
-  review: 'sidebar.forkWaiting',
-  signIn: 'sidebar.forkSignIn',
-  running: 'sidebar.forkRunning',
-  queued: 'sidebar.forkQueued',
-} as const;
+/** Whether one of the results to read is a failure. */
+export type ForksUnread = 'failed' | 'unread';
 
 type StatusJob = Pick<ShownRun, 'state' | 'conversationState' | 'failureCause' | 'signInWait'>;
 
@@ -44,83 +39,34 @@ function rowStatus(job: StatusJob): RowStatus {
   return 'idle';
 }
 
-type RowMark = 'needsYou' | 'failed' | 'unread' | 'running' | 'queued';
-
 interface RowNews {
   /** The run waits for an answer to a question. */
   review?: boolean;
   /** The latest turn ended and its owner has not opened it since. */
   unread?: boolean;
   forks?: ForksStatus;
-  /** Whether a folded fork has a result to read. */
-  forksUnread?: boolean;
+  /** A result to read that a folded fork has. */
+  forksUnread?: ForksUnread;
   /** When the conversation last moved; the words leave the time out when unknown. */
   since?: string | null;
 }
 
+const waits = (status?: string) => status === 'review' || status === 'signIn';
+
 /**
  * The one mark a row has: the first of what its owner should know that holds. Nothing for a turn
- * that is done or was stopped once it is read, since neither asks for anything. A failure that was
- * read gives way to the folded forks' news.
+ * that is done once it is read, or that its owner stopped, since neither asks for anything. A
+ * failure that was read gives way to the folded forks' news.
  */
-function rowMark(own: RowStatus, { unread, forks, forksUnread }: RowNews): RowMark | null {
-  if (own === 'review' || own === 'signIn' || forks === 'review' || forks === 'signIn')
-    return 'needsYou';
-  if (own === 'running') return 'running';
-  if (own === 'queued') return forks ?? 'queued';
-  if (own === 'failed' && unread) return 'failed';
-  if (unread || forksUnread) return 'unread';
-  if (forks) return forks;
-  return own === 'failed' ? 'failed' : null;
+function rowMark(own: RowStatus, { unread, forks, forksUnread }: RowNews): StatusMark | null {
+  if (waits(own) || waits(forks)) return 'needsYou';
+  if (own === 'running') return own;
+  if (own === 'queued') return forks ?? own;
+  if (own === 'failed' && unread) return own;
+  if (forksUnread) return forksUnread;
+  if (unread && own !== 'stopped') return 'unread';
+  return forks ?? (own === 'failed' ? own : null);
 }
-
-/** Every mark is centred in one 12px box, so they stand in a column. */
-const SLOT = 'flex h-3 w-3 shrink-0 items-center justify-center';
-
-function glyph(className: string, shape: React.ReactNode) {
-  return (
-    <svg
-      className={`h-3 w-3 ${className}`}
-      viewBox="0 0 12 12"
-      fill="none"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      {shape}
-    </svg>
-  );
-}
-
-/**
- * Told apart by shape as well as colour. Only a mark that asks for its owner has a colour; one of
- * work that goes on by itself is quiet, and turns as a folded project's does.
- */
-const GLYPHS: Record<RowMark, React.ReactNode> = {
-  // The `!` is cut out of the disc, so it is legible on every ground in both themes.
-  needsYou: glyph(
-    TONE_TEXT.warning,
-    <path
-      fill="currentColor"
-      fillRule="evenodd"
-      d="M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0Zm0 2.6a.8.8 0 0 0-.8.8v2.9a.8.8 0 0 0 1.6 0V3.4a.8.8 0 0 0-.8-.8Zm0 5.2a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"
-    />,
-  ),
-  failed: glyph(
-    TONE_TEXT.error,
-    <path d="m2.75 2.75 6.5 6.5m0-6.5-6.5 6.5" stroke="currentColor" strokeWidth={1.75} />,
-  ),
-  unread: glyph('text-status-info', <circle cx="6" cy="6" r="4" fill="currentColor" />),
-  running: <Spinner className={TONE_TEXT.quiet} />,
-  queued: glyph(
-    TONE_TEXT.quiet,
-    <path
-      d="M6 .6a5.4 5.4 0 1 1 0 10.8A5.4 5.4 0 0 1 6 .6Zm0 2.65V6l1.75 1.25"
-      stroke="currentColor"
-      strokeWidth={1.2}
-      strokeLinejoin="round"
-    />,
-  ),
-};
 
 /**
  * How a row stands: its own state, its one mark, and the words that say everything the mark leaves
@@ -132,16 +78,14 @@ export function useRowState(job: ShownRun, news: RowNews) {
   const rested = rowStatus(useRowRun(job));
   const status = news.review ? 'review' : rested;
   const { since, unread, forks, forksUnread } = news;
-  const state = t(
-    status === 'review' ? 'sidebar.waitingForAnswer' : `conversation.state.${status}`,
-  );
+  const state = t(`conversation.state.${status}`);
   const time = activityLabel(since, Date.now(), t, 'ago');
   const then = (first: string, rest: string) => t('sidebar.statusThen', { first, rest });
   let label = time ? t('sidebar.statusAt', { state, time }) : state;
   if (unread) label = then(t('sidebar.unread'), label);
   if (forks || forksUnread) label = t('sidebar.ownStatus', { own: label });
-  if (forksUnread) label = then(t('sidebar.forkUnread'), label);
-  if (forks) label = then(t(FORKS_STATUS_KEYS[forks]), label);
+  if (forksUnread) label = then(t(`sidebar.fork.${forksUnread}`), label);
+  if (forks) label = then(t(`sidebar.fork.${forks}`), label);
   return { status, mark: rowMark(status, news), label };
 }
 
@@ -155,16 +99,12 @@ export function ConversationStatusIcon({
   label,
 }: {
   id?: string;
-  mark: RowMark | null;
+  mark: StatusMark | null;
   label: string;
 }) {
   // A mark that takes another's place arrives; those a list opens with are just there.
-  const last = useRef(mark);
-  const changed = useRef(false);
-  if (last.current !== mark) {
-    last.current = mark;
-    changed.current = true;
-  }
+  const seen = useRef(new Set<StatusMark | null>()).current;
+  seen.add(mark);
   if (!mark) {
     return (
       <span id={id} className="sr-only">
@@ -173,9 +113,9 @@ export function ConversationStatusIcon({
     );
   }
   return (
-    <span id={id} role="img" aria-label={label} title={label} data-mark={mark} className={SLOT}>
-      <span key={mark} className={changed.current ? 'ui-icon-in' : undefined}>
-        {GLYPHS[mark]}
+    <span id={id} role="img" aria-label={label} title={label} data-mark={mark} className="shrink-0">
+      <span key={mark} className={seen.size > 1 ? 'block ui-icon-in' : 'block'}>
+        <StatusGlyph mark={mark} />
       </span>
     </span>
   );

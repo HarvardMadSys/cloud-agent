@@ -21,7 +21,7 @@ vi.mock('./useSessionReview', () => ({
   },
 }));
 import { RowMark } from '@/test/rowMark';
-import { useHiddenForks } from './hiddenForks';
+import { hiddenUnread, useHiddenForks } from './hiddenForks';
 import { forkTree, type TreeRow } from './sidebarTree';
 import { conversationRow } from './useConversationList';
 
@@ -104,11 +104,17 @@ it.each([
 });
 
 it.each([
-  ['its own run, before a fork’s unread result', 'running', { forksUnread: true }, [], 'running'],
+  [
+    'its own run, before a fork’s unread result',
+    'running',
+    { forksUnread: 'unread' },
+    [],
+    'running',
+  ],
   [
     'a fork’s unread result, before one that runs',
     'idle',
-    { forksUnread: true },
+    { forksUnread: 'unread' },
     ['one'],
     'unread',
   ],
@@ -120,14 +126,21 @@ it.each([
   [
     'a fork’s unread result, before its own failure that was read',
     'failed',
-    { forksUnread: true },
+    { forksUnread: 'unread' },
     [],
     'unread',
   ],
   [
+    'a fork’s new failure, before its own unread result',
+    'idle',
+    { unread: true, forksUnread: 'failed' },
+    ['one'],
+    'failed',
+  ],
+  [
     'its own new failure, before a fork’s unread result',
     'failed',
-    { unread: true, forksUnread: true },
+    { unread: true, forksUnread: 'unread' },
     ['one'],
     'failed',
   ],
@@ -138,6 +151,14 @@ it.each([
   });
   render(<FamilyMark tree={tree} job={parent.job} {...news} />);
   expect(screen.getByRole('img')).toHaveAttribute('data-mark', expected);
+});
+
+it('tells a hidden fork’s failure from a result, and leaves out the open fork and what was read', () => {
+  const forks = [row('done', 'root', 'idle'), row('failed', 'root', 'failed')];
+  const [tree] = forkTree([row('root', null, 'idle'), ...forks], { folded: ['root'] });
+  expect(hiddenUnread(tree, null, () => true)).toBe('failed');
+  expect(hiddenUnread(tree, forks[1].key, () => true)).toBe('unread');
+  expect(hiddenUnread(tree, null, () => false)).toBeUndefined();
 });
 
 it('fades a mark in only where it takes another’s place', () => {

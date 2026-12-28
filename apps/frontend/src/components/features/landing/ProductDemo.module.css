@@ -441,27 +441,6 @@
   opacity: 0;
 }
 
-/* At work, in the app's turning ring. */
-.taskRunning {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border: 1.5px solid rgb(var(--ui-muted));
-  border-top-color: transparent;
-  border-radius: 999px;
-  animation: spin 1s linear infinite;
-}
-
-/* A result to read, centred under the ring. */
-.taskUnread {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  margin: 0 1.5px;
-  border-radius: 999px;
-  background: rgb(var(--ui-status-info));
-}
-
 .sideFoot {
   display: flex;
   flex: none;
@@ -2068,7 +2047,6 @@ button.tab:hover {
   .liveDot,
   .caret,
   .checksSpin,
-  .taskRunning,
   .rewriteSpin,
   .rewrite[data-state='done'] .rewriteApplied,
   .terminal > div {

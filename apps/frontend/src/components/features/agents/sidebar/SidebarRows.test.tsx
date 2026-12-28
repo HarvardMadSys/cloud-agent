@@ -95,7 +95,7 @@ describe('conversation status in sidebar rows', () => {
 
   it.each([
     ['failed', 'failed', 'Failed', 'failed', 'failed'],
-    ['cancelled', 'idle', 'Stopped', undefined, 'unread'],
+    ['cancelled', 'idle', 'Stopped', undefined, undefined],
     ['done', 'idle', 'Done', undefined, 'unread'],
     ['needs_review', 'idle', 'Done', undefined, 'unread'],
     ['running', 'idle', 'Idle', undefined, 'unread'],
@@ -114,7 +114,7 @@ describe('conversation status in sidebar rows', () => {
       shownRow({ state, conversationState }, true);
       const inProgress = conversationState === 'running' || conversationState === 'queued';
       const words = inProgress ? label : `Unread result. ${label}`;
-      expect(marks()).toEqual([unread]);
+      expect(marks()).toEqual(unread ? [unread] : []);
       expect(link()).toHaveAccessibleDescription(words);
       expect(link().title).toBe(`owner/repo · ${JOB.title}\n${words}`);
     },
@@ -126,7 +126,7 @@ describe('conversation status in sidebar rows', () => {
     expect(screen.getByRole('link')).toHaveAccessibleDescription('Done');
   });
 
-  it('draws every mark with its own shape, and colours only those that ask for the owner', () => {
+  it('draws every mark in one circle with its own line, and colours only those that ask for the owner', () => {
     const cases = [
       [{ state: 'running', conversationState: 'running', signInWait: true }, 'text-status-warning'],
       [{ state: 'failed', conversationState: 'failed' }, 'text-status-error'],
@@ -138,7 +138,9 @@ describe('conversation status in sidebar rows', () => {
       const { unmount } = shownRow(job, true);
       const drawing = screen.getByRole('img').firstElementChild!.firstElementChild!;
       expect(drawing).toHaveClass(colour);
-      const shape = drawing.outerHTML.replaceAll(colour, '');
+      const [circle, line] = drawing.children;
+      expect(circle).toHaveAttribute('r', '6.4');
+      const shape = line.getAttribute('d');
       unmount();
       return shape;
     });

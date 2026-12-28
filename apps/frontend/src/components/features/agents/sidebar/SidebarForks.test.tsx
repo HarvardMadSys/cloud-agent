@@ -283,7 +283,7 @@ describe('folding a family', () => {
     expect(rowLink('root')).toHaveAccessibleDescription(/^Running/);
   });
 
-  it('shows on the folded row that a fork has a result to read', async () => {
+  it('shows on the folded row that a fork has failed', async () => {
     remember({ foldedForks: ['root'] });
     const at = { state: 'succeeded', conversation_state: 'idle' } as const;
     receipts.mockResolvedValue({
@@ -304,18 +304,18 @@ describe('folding a family', () => {
     ];
     await shown();
     await waitFor(() =>
-      expect(within(rowLink('root')).getByTitle(/A fork has an unread result/)).toHaveAttribute(
+      expect(within(rowLink('root')).getByTitle(/A fork failed/)).toHaveAttribute(
         'data-mark',
-        'unread',
+        'failed',
       ),
     );
     expect(rowLink('root')).toHaveAccessibleDescription(
-      /^A fork is running\. A fork has an unread result\. This task: Done/,
+      /^A fork is running\. A fork failed\. This task: Done/,
     );
     expect(within(rowLink('other')).queryByTitle(/unread/)).toBeNull();
-    // Unfolding reads nothing: the dot goes to the fork's own row.
+    // Unfolding reads nothing: the mark goes to the fork's own row.
     fireEvent.click(chevron('root'));
-    expect(within(rowLink('root')).queryByTitle(/unread/)).toBeNull();
+    expect(within(rowLink('root')).queryByRole('img')).toBeNull();
     expect(within(rowLink('failed')).getByTitle(/^Unread result\. Failed/)).toHaveAttribute(
       'data-mark',
       'failed',
