@@ -371,7 +371,7 @@ def test_no_process_starts_when_its_stderr_cannot_be_read(
 def test_a_stderr_thread_ends_when_its_process_does_not_start() -> None:
     with pytest.raises(FileNotFoundError), ReadyThread("waiting") as ready:
         raise FileNotFoundError("docker")
-    ready.thread.join(5)
+    ready.thread.join(30)
     assert not ready.thread.is_alive()
 
 

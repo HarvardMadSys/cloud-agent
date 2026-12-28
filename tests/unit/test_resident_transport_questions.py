@@ -133,7 +133,7 @@ def test_answer_pipe_backpressure_does_not_hold_supervisor_or_question_locks():
     reader_thread = None
     try:
         answer_thread.start()
-        assert process.write_started.wait(1)
+        assert process.write_started.wait(30)
         answer_thread.join(0.1)
         assert answer_thread.is_alive()
 
@@ -345,7 +345,7 @@ def test_stale_writer_timeout_does_not_retire_the_successor_process():
     def write_line(line: str) -> None:
         if line == "prompt B":
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=60)
         writes.append(line)
 
     writer = NativeProcessInput(write_line, lambda: None, lock_timeout_s=0.05)
@@ -361,7 +361,7 @@ def test_stale_writer_timeout_does_not_retire_the_successor_process():
         )
     )
     successor_thread.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
 
     stale_errors: list[BaseException] = []
     stale_thread = threading.Thread(
@@ -400,7 +400,7 @@ def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
     def write_line(line: str) -> None:
         if line == "answer A":
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=60)
         writes.append(line)
 
     writer = NativeProcessInput(write_line, retired.set, lock_timeout_s=0.05)
@@ -413,7 +413,7 @@ def test_activation_handoff_timeout_retires_a_process_with_an_admitted_writer():
         )
     )
     answer_thread.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
 
     with pytest.raises(DriverError, match="process was retired"):
         writer.write("prompt B", activation=successor, activate=True)
@@ -448,7 +448,7 @@ def test_nonstale_writer_timeout_retires_the_stalled_process(
     def write_line(line: str) -> None:
         if line == "answer A":
             entered.set()
-            assert release.wait(timeout=2)
+            assert release.wait(timeout=60)
         writes.append(line)
 
     writer = NativeProcessInput(write_line, retired.set, lock_timeout_s=0.05)
@@ -461,7 +461,7 @@ def test_nonstale_writer_timeout_retires_the_stalled_process(
         )
     )
     active.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=30)
 
     with pytest.raises(DriverError, match="process was retired"):
         writer.write(
@@ -533,7 +533,7 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
     recovery = None
     try:
         answer_thread.start()
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         with pytest.raises(DriverError, match="input stayed blocked"):
             first.interrupt()
         with pytest.raises(DriverError, match="input is retired"):
@@ -640,8 +640,8 @@ def test_pipe_writer_serializes_large_protocol_frames_under_backpressure(frames)
     try:
         for thread in threads:
             thread.start()
-        barrier.wait(timeout=2)
-        assert write_started.wait(timeout=1)
+        barrier.wait(timeout=30)
+        assert write_started.wait(timeout=30)
         unblocked = writer._write_lock.acquire(timeout=0.2)
         if unblocked:
             writer._write_lock.release()

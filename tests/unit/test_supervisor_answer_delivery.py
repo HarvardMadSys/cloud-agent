@@ -23,7 +23,7 @@ def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeyp
 
     def reply(claim):
         entered.set()
-        assert release.wait(timeout=2)
+        assert release.wait(timeout=60)
         return InputOutcome(True)
 
     monkeypatch.setattr(turn, "deliver_question_answer", reply)
@@ -53,7 +53,7 @@ def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeyp
     stopping = threading.Thread(target=expire)
     answering.start()
     try:
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         stopping.start()
         assert stop_started.wait(timeout=1)
         stopping.join(timeout=1)

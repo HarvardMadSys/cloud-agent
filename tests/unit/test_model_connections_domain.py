@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.virtual_clock import VirtualClockLoop
 
 from cloud_agent.application import model_connection_check, model_connection_save
 from cloud_agent.application.model_connection_check import (
@@ -363,6 +364,22 @@ async def test_the_responses_protocol_is_checked_with_its_own_events():
         ([httpx.Response(503, text=f"upstream said {_KEY}")], "failed", "upstream_error"),
         ([httpx.Response(404, text="no such model")], "unsupported", "endpoint_missing"),
         ([httpx.Response(400, text="tools unsupported")], "unsupported", "request_rejected"),
+        (
+            [
+                httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "Function tools with reasoning_effort are not supported "
+                            "for gpt-6-sol in /v1/chat/completions. To use function tools, use "
+                            "/v1/responses or set reasoning_effort to 'none'."
+                        }
+                    },
+                )
+            ],
+            "unsupported",
+            "tools_need_responses",
+        ),
         ([httpx.Response(200, json={"choices": []})], "unsupported", "not_streaming"),
         (
             [
@@ -607,24 +624,6 @@ async def test_a_save_verifies_more_models_once_the_provider_takes_the_first(
     assert model_connection_check.MOST_MODELS_AT_ONCE == 8
 
 
-class _VirtualClockLoop(asyncio.SelectorEventLoop):
-    """An event loop whose waits take no real time, so a check may last as long as a real one."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._virtual = 0.0
-        select = self._selector.select
-
-        def skip(timeout: float | None = None) -> Any:
-            self._virtual += timeout or 0.0
-            return select(0)
-
-        self._selector.select = skip
-
-    def time(self) -> float:
-        return self._virtual
-
-
 def _save(
     monkeypatch,
     *,
@@ -677,7 +676,7 @@ def _save(
         ]
         return found, asyncio.get_running_loop().time()
 
-    with asyncio.Runner(loop_factory=_VirtualClockLoop) as runner:
+    with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
         return runner.run(save())
 
 

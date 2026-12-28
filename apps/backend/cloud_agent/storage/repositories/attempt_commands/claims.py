@@ -86,6 +86,9 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+#: The longest pause between two hand-backs for an absent sandbox manager that belong to one
+#: absence, in seconds: the longest wait a host asks for, four minutes, and a claim that then fails.
+_UNSERVED_RUN_GAP_S = 600.0
 #: How long a claim waits for its turn's conversation at one ask, in milliseconds. The claim
 #: holds the turn by then, out of the lock order, so it waits only briefly.
 CLAIM_CONVERSATION_WAIT_MS = 200
@@ -740,10 +743,16 @@ async def _start_attempt(
                   (SELECT COUNT(*) FROM agent_job_events e
                    WHERE e.job_id = $1 AND e.event_type = $14
                      AND e.payload->>'reason' = $15) AS unserved_attempts,
-                  (SELECT COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - MIN(e.created_at)), 0)
-                   FROM agent_job_events e
-                   WHERE e.job_id = $1 AND e.event_type = $14
-                     AND e.payload->>'reason' = $15)::float8 AS unserved_seconds
+                  -- Since the first of those that followed each other closely: after a longer
+                  -- pause, this claim's included, the manager has answered in between.
+                  (SELECT EXTRACT(EPOCH FROM MAX(at) - MAX(at) FILTER (WHERE first))
+                   FROM (SELECT at, COALESCE(at - LAG(at) OVER (ORDER BY at)
+                                             > make_interval(secs => $16), TRUE) AS first
+                         FROM (SELECT e.created_at AS at FROM agent_job_events e
+                               WHERE e.job_id = $1 AND e.event_type = $14
+                                 AND e.payload->>'reason' = $15
+                               UNION ALL SELECT clock_timestamp()) backs) runs
+                  )::float8 AS unserved_seconds
         """,
         job_id,
         next_no,
@@ -760,6 +769,7 @@ async def _start_attempt(
         job_row["thread_id"],
         EVENT_ATTEMPT_ABORTED,
         SANDBOX_MANAGER_UNAVAILABLE,
+        _UNSERVED_RUN_GAP_S,
     )
     await conn.execute(
         "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2, "

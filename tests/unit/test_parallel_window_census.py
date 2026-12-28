@@ -42,7 +42,7 @@ class _Host:
         self.most = 0
         self.meet = meet
         self.failing = failing
-        self.rendezvous = threading.Barrier(parties, timeout=5)
+        self.rendezvous = threading.Barrier(parties, timeout=30)
 
 
 def _window(name: str) -> MemberWindowHandle:

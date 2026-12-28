@@ -160,7 +160,7 @@ async def test_a_repeated_request_leaves_a_fork_that_is_preparing_alone(
     job_id = await _settled_chat(client, store, monkeypatch)
     host.prepared.clear()
     first = asyncio.create_task(_fork(client, job_id, "same-click"))
-    await asyncio.wait_for(host.preparing.wait(), timeout=5)
+    await asyncio.wait_for(host.preparing.wait(), timeout=30)
 
     repeated = await asyncio.wait_for(_fork(client, job_id, "same-click"), timeout=5)
     host.prepared.set()

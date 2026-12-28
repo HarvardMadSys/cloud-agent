@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 
 class NoRuntimeDownloads:
@@ -55,3 +57,10 @@ class SettingsSandboxManager:
 
     def close(self) -> None:
         pass
+
+
+def lease_heart(**changes: Any) -> SimpleNamespace:
+    """A turn's heartbeat whose lease holds, with ``changes``."""
+    ttl = HOST_SETTINGS_BY_KEY["lease_ttl_s"].default
+    state = {"cancel_requested": False, "lease_lost": False, "ttl": ttl}
+    return SimpleNamespace(**{**state, "let_lease_end": lambda: None, **changes})

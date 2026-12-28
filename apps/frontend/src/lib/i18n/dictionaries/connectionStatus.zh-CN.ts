@@ -6,6 +6,7 @@ export const connectionStatusZhCN: Record<keyof typeof connectionStatusEn, strin
   'connections.reason.blocked_address':
     '地址指向私有、保留或受保护的网络，或没有可用的公网 IPv4 地址。',
   'connections.reason.unreachable': '无法连接服务商，或服务商未及时响应。',
+  'connections.reason.too_slow': '服务商响应太慢，未能在限定时间内完成验证，请稍后重试。',
   'connections.reason.tls': '无法验证服务商的 TLS 证书。',
   'connections.reason.redirected': '服务商返回了重定向，请填写最终的 Base URL。',
   'connections.reason.auth': '服务商拒绝了 API key（401/403），请检查密钥。',
@@ -15,6 +16,8 @@ export const connectionStatusZhCN: Record<keyof typeof connectionStatusEn, strin
   'connections.reason.endpoint_missing': '未找到接口或模型（404），请检查地址和模型 ID。',
   'connections.reason.request_rejected':
     '服务商拒绝了流式工具调用请求（400/422），此模型可能不支持工具调用。',
+  'connections.reason.tools_need_responses':
+    '此模型进行推理时，服务商不接受 Chat Completions 上的工具调用。使用 Responses API 的 Agent（例如 Codex）可以使用它。',
   'connections.reason.not_streaming': '服务商未返回流式回复。',
   'connections.reason.no_tool_call': '模型未按要求调用工具。',
   'connections.reason.missing_call_id': '工具调用缺少调用 ID。',

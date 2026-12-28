@@ -1,6 +1,7 @@
 """Which refusals of a Chat Completions provider name a reason that can be acted on.
 
-One is a full context, one a model that takes no images, and two are about the longest
+One is a full context, one a model that takes no images, one a model whose tools need the
+Responses API, and two are about the longest
 answer a request asks for: its field has another name for the model, or it is too long.
 
 Claude Code and Codex know a full context only by the words of their own provider's API.
@@ -84,6 +85,11 @@ _LONGEST_ANSWER = re.compile(
 _OTHER_NAME = re.compile(
     r"\bmax_tokens is not supported with this model\. use max_completion_tokens instead"
 )
+#: OpenAI's text for a model whose tools need the Responses API: "Function tools with
+#: reasoning_effort are not supported for <model> in /v1/chat/completions. To use function
+#: tools, use /v1/responses or set reasoning_effort to 'none'."
+#: (learn.microsoft.com/azure/foundry/openai/how-to/reasoning)
+_TOOLS_NEED_RESPONSES = re.compile(r"\bfunction tools\b.{0,200}\buse /v1/responses\b", re.DOTALL)
 #: The statuses a provider refuses an image with: OpenRouter's is 404, llama.cpp's 500.
 NO_IMAGE_STATUSES = frozenset({400, 404, 415, 422, 500, 501})
 _IMAGES = r"(?:images?|image_url|input_image|vision|multi-?modal)(?: (?:inputs?|contents?|data))?"
@@ -282,3 +288,8 @@ def longest_answer(answer: Any, asked: Any) -> str | None:
 def takes_completion_tokens(answer: Any) -> bool:
     """Whether an error answer asks for ``max_completion_tokens`` in place of ``max_tokens``."""
     return any(map(_OTHER_NAME.search, _unquoted(answer)))
+
+
+def tools_need_responses(answer: Any) -> bool:
+    """Whether an error answer names the Responses API as the one with tools for its model."""
+    return any(map(_TOOLS_NEED_RESPONSES.search, _unquoted(answer)))

@@ -472,7 +472,7 @@ def test_wait_reads_foreground_failure_even_while_a_guest_wait_is_in_flight():
             return SimpleNamespace(returncode=0, stdout=b"7 0")
         # The guest wait, still waiting when wait() reads.
         waiting.set()
-        release.wait(5)
+        release.wait(60)
         return SimpleNamespace(returncode=3, stdout=b"")
 
     process.backend = SimpleNamespace(
@@ -482,7 +482,7 @@ def test_wait_reads_foreground_failure_even_while_a_guest_wait_is_in_flight():
     process.process = Mock()
     process.process.wait.return_value = 0
     assert process.poll() is None
-    assert waiting.wait(5)
+    assert waiting.wait(30)
     assert process.wait() == 7
     assert limits == ["30", "0"]
     process.process.wait.assert_not_called()

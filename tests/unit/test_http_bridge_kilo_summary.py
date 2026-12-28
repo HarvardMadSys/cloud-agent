@@ -34,6 +34,8 @@ class Kilo(Server):
         #: How many requests to store a message fail.
         self.failures = 0
         self.working = self.aborting = self.broken = False
+        #: Whether anything ran. A Stop aborts until the bridge has seen the summary end.
+        self.ran = False
         super().__init__("kilo")
         self.bridge._get_bounded = lambda path: self._request("GET", path)
         self.bridge._abort_session = lambda **_options: self._abort()
@@ -80,7 +82,7 @@ class Kilo(Server):
     def _abort(self) -> None:
         if self.working:
             self.aborting = True
-        else:
+        elif not self.ran:
             self.broken = True
 
     def stop(self) -> threading.Thread:
@@ -101,7 +103,7 @@ class Kilo(Server):
         if self.kept_from is not None:
             part["tail_start_id"] = self.kept_from
         request = self.add("user", [part])
-        self.working = True
+        self.working = self.ran = True
         self.status("busy")
         self.event("message.part.updated", part={**request["parts"][0], "sessionID": "session-a"})
         summary = self.add("assistant", [], summary=True, parentID=request["info"]["id"])["info"]

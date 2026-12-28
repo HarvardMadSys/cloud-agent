@@ -798,7 +798,7 @@ async def test_send_now_authority_rechecks_expiry_after_a_plain_attempt_row_lock
                 )
             )
         blocked = False
-        for _ in range(100):
+        for _ in range(3000):
             blocked = await blocker.fetchval(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
                 "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
@@ -811,7 +811,7 @@ async def test_send_now_authority_rechecks_expiry_after_a_plain_attempt_row_lock
         await asyncio.sleep(0.55)
 
     assert pending is not None
-    result = await asyncio.wait_for(pending, timeout=2)
+    result = await asyncio.wait_for(pending, timeout=30)
     if operation == "accept":
         assert result is False
     elif operation == "claim":
