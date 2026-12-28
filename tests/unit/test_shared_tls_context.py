@@ -232,11 +232,12 @@ async def test_clients_built_in_a_row_share_it_and_keep_their_own_pools_and_pins
     try:
         async with SandboxManagerClient("http://sandbox-manager", "secret")._http(3.0) as request:
             clients = [*sessions, *streams, request]
-            # A stream or request client still honours a proxy the environment
-            # names, as before; its proxy transport verifies the far end with
-            # the same context.
-            mounted = [proxy for client in clients[2:] for proxy in client._mounts.values()]
-            assert len(mounted) == 3
+            # A stream dials the manager itself, to check the address it reaches.
+            assert not any(client._mounts for client in streams)
+            # A request client of no pool still honours a proxy the environment
+            # names; its proxy transport verifies the far end with the same context.
+            mounted = list(request._mounts.values())
+            assert len(mounted) == 1
             # One pool per transport, each client's own and each proxy's, and
             # every one hands its handshakes the shared context.
             assert len(pools) == len(clients) + len(mounted)

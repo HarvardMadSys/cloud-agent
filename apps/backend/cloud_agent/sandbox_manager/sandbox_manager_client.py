@@ -13,6 +13,7 @@ import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.operation_profiling import (
@@ -94,7 +95,7 @@ def _stream_client() -> httpx.AsyncClient:
     """A client of one stream's own: no read deadline, and the stream closes it."""
     return httpx.AsyncClient(
         timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0),
-        verify=shared_tls_context(),
+        transport=manager_transport(),
     )
 
 
