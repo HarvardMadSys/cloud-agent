@@ -16,6 +16,7 @@ from cloud_agent_host.bounded_output import (
     OutputPump,
     ReadyThread,
     TextTail,
+    begins_output,
     capture_bounded,
     protocol_lines,
     stderr_tails,
@@ -32,6 +33,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxSpec,
     MemberProcessReceiptMissing,
 )
+from cloud_agent_host.container.exec_input import rest_of_file, with_counted_input
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import (
     SANDBOX_PIDS_LIMIT,
@@ -689,11 +691,19 @@ class MemberExecMixin(GuestRootExec):
         (:mod:`.process_headroom`), unless ``headroom`` is false.
         """
         current, proven = self.exact.exec_target(spec, expected_container_id)
-        # Attaching and immediately closing an empty stdin can wedge the Kata shim; without an
-        # interactive source the command reads /dev/null.
-        interactive = stdin is not None or (
-            input_bytes is not None and (bool(input_bytes) or self.backend.runtime != KATA_RUNTIME)
-        )
+        data: bytes | memoryview | None = input_bytes
+        # On Kata the end of an input ends the outputs too, so it is not passed on (:mod:`.exec_input`).
+        counted = self.backend.runtime == KATA_RUNTIME
+        if counted:
+            if stdin is not None:
+                data, stdin = rest_of_file(stdin), None
+            if data:
+                argv = with_counted_input(argv, len(data))
+            else:
+                # Attaching and closing an empty stdin can wedge the shim: the command reads
+                # /dev/null.
+                data = None
+        interactive = stdin is not None or data is not None
         command = self.build_exec_command(
             spec,
             argv,
@@ -708,8 +718,9 @@ class MemberExecMixin(GuestRootExec):
             capture_bounded,
             command,
             env=self.exec_client_env(env),
-            input=input_bytes,
+            input=data,
             stdin=stdin,
+            keep_input_open=counted,
             timeout=timeout_s,
             max_stdout_bytes=max_stdout_bytes,
             max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
@@ -745,6 +756,10 @@ class MemberExecMixin(GuestRootExec):
         They meet only in a pipe on this host, so a file private to one member UID reaches another
         without being widened in the container or staged where a sibling could read it. Returns
         ``(source, target)`` results carrying each command's bounded stderr tail.
+
+        The target starts once the source has written. Input that ends empty while Kata starts the
+        command wedges its shim: every later call into that sandbox hangs, its removal included, and
+        Docker then removes no image either.
         """
         current, proven = self.exact.exec_target(spec)
         commands = (
@@ -781,6 +796,19 @@ class MemberExecMixin(GuestRootExec):
                 )
                 running.callback(source.kill)
                 assert source.stdout is not None
+                said = bytearray()
+                if not begins_output(source, said, deadline=deadline, timeout=timeout_s):
+                    [tail] = stderr_tails(
+                        (source,), deadline=deadline, timeout=timeout_s, first=said
+                    )
+                    code = source.wait(timeout=max(0.0, deadline - time.monotonic()))
+                    self.exact.checked_exec(
+                        spec, proven, subprocess.CompletedProcess(commands[0], code, b"", tail)
+                    )
+                    raise SandboxError(
+                        f"chat sandbox member pipe got nothing to copy (exit {code}): "
+                        + tail.decode("utf-8", "replace")[-300:]
+                    )
                 try:
                     target = running.enter_context(
                         subprocess.Popen(
@@ -796,7 +824,9 @@ class MemberExecMixin(GuestRootExec):
                     # The target owns the read end; one that exits early ends the source on a broken
                     # pipe.
                     source.stdout.close()
-                tails = stderr_tails((source, target), deadline=deadline, timeout=timeout_s)
+                tails = stderr_tails(
+                    (source, target), deadline=deadline, timeout=timeout_s, first=said
+                )
                 codes = [
                     process.wait(timeout=max(0.0, deadline - time.monotonic()))
                     for process in (source, target)

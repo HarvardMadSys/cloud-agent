@@ -12,7 +12,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
-from cloud_agent.storage._sql.hosts import MOVE_KEEPS_FILES_SQL, REMOVED_HOST_SQL
+from cloud_agent.storage._sql.hosts import (
+    COPIED_SERVERS_SQL,
+    MOVE_KEEPS_FILES_SQL,
+    REMOVED_HOST_SQL,
+)
 from cloud_agent_shared.shared_protocol import chat_container_name, environment_run_ids
 
 if TYPE_CHECKING:
@@ -53,8 +57,8 @@ _NO_COPY = "erasure_copy_absent"
 #: Host ``held.host`` deleted its container of sandbox ``g``, or confirmed holding none, and the
 #: sandbox was not there again since. Only a turn places a sandbox on a host, so one that ended
 #: before the answer placed it there before the answer. A checkpoint taken there says the same, and
-#: keeps the host's name when the turns lose it.
-_CLEARED = f"""EXISTS (
+#: keeps the host's name when the turns lose it. ``{before}`` limits when it answered.
+_CLEARED_SQL = f"""EXISTS (
     SELECT 1 FROM (
         SELECT r.removed_at AS at FROM agent_superseded_container_removals r
         WHERE r.sandbox_id = g.id AND r.host = held.host AND r.removed_at IS NOT NULL
@@ -63,7 +67,7 @@ _CLEARED = f"""EXISTS (
         WHERE e.sandbox_id = g.id AND e.event_type = '{_NO_COPY}'
           AND e.details->>'host' = held.host
     ) AS answer
-    WHERE NOT EXISTS (
+    WHERE {{before}} NOT EXISTS (
         SELECT 1 FROM agent_thread_sandbox_memberships m
         JOIN agent_attempts a ON a.thread_id = m.thread_id
         WHERE m.sandbox_id = g.id AND a.host_id = held.host
@@ -73,6 +77,32 @@ _CLEARED = f"""EXISTS (
         WHERE c.sandbox_id = g.id AND c.host = held.host AND c.recorded_at >= answer.at
     )
 )"""
+_CLEARED = _CLEARED_SQL.format(before="")
+
+#: Each host ``held`` that sandbox ``g`` was on.
+_HELD_SQL = """(
+    SELECT g.host
+    UNION SELECT c.host FROM agent_sandbox_checkpoints c WHERE c.sandbox_id = g.id
+    UNION SELECT r.host FROM agent_superseded_container_removals r WHERE r.sandbox_id = g.id
+    UNION SELECT a.host_id FROM agent_thread_sandbox_memberships m
+          JOIN agent_attempts a ON a.thread_id = m.thread_id
+          WHERE m.sandbox_id = g.id AND a.host_id IS NOT NULL
+) AS held(host)"""
+
+#: The servers a move left with a copy of a host that one of the account's sandboxes was on. A
+#: sandbox deleted there before the move began is not in the copy.
+_COPIES_SQL = f"""
+SELECT DISTINCT copy.name FROM agent_sandboxes g
+CROSS JOIN LATERAL {_HELD_SQL}
+JOIN {COPIED_SERVERS_SQL} copy ON copy.host = held.host
+WHERE g.user_id = $1
+  AND NOT (held.host = g.host AND g.deletion_state = {DeletionState.DELETED.sql} AND EXISTS (
+      SELECT 1 FROM agent_sandbox_events e
+      WHERE e.sandbox_id = g.id AND e.event_type = 'deletion_completed'
+        AND e.created_at < copy.since))
+  AND NOT {_CLEARED_SQL.format(before="answer.at < copy.since AND")}
+ORDER BY copy.name
+"""
 
 #: Each host that may hold a container of the account's sandboxes, once per sandbox. A sandbox was
 #: on a host that recorded a checkpoint of it, that ran a turn of one of its conversations, or that
@@ -83,14 +113,7 @@ SELECT held.host, g.id, g.container_name, g.generation,
        held.host = g.host AND g.deletion_state <> {DeletionState.DELETED.sql} AS undeleted,
        {REMOVED_HOST_SQL.format(host="held.host")} AS removed
 FROM agent_sandboxes g
-CROSS JOIN LATERAL (
-    SELECT g.host
-    UNION SELECT c.host FROM agent_sandbox_checkpoints c WHERE c.sandbox_id = g.id
-    UNION SELECT r.host FROM agent_superseded_container_removals r WHERE r.sandbox_id = g.id
-    UNION SELECT a.host_id FROM agent_thread_sandbox_memberships m
-          JOIN agent_attempts a ON a.thread_id = m.thread_id
-          WHERE m.sandbox_id = g.id AND a.host_id IS NOT NULL
-) AS held(host)
+CROSS JOIN LATERAL {_HELD_SQL}
 WHERE g.user_id = $1
   AND NOT (held.host = g.host AND g.deletion_state = {DeletionState.DELETED.sql}
            AND (g.deletion_container_id IS NOT NULL
@@ -142,6 +165,11 @@ async def record_no_copies(
         host,
         sorted(sandboxes),
     )
+
+
+async def servers_with_copies(conn: Any, account_id: str) -> list[str]:
+    """The names of the servers that a move left with files of the account."""
+    return [row["name"] for row in await conn.fetch(_COPIES_SQL, account_id)]
 
 
 async def account_holders(conn: Any, account_id: str) -> Holders:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -327,6 +329,27 @@ def test_remote_provision_is_atomic_idempotent_and_refuses_key_conflicts(tmp_pat
     assert writes == ["restricted public-key marker\n"]
     with pytest.raises(namespace["Blocked"], match="setup_key_conflict"):
         namespace["provision_account"]("ca-m-test", "different public-key marker", 8101)
+
+
+def test_keys_that_cannot_be_read_are_not_replaced(tmp_path, monkeypatch):
+    """From Python 3.14 on ``Path.exists`` answers False when the disk cannot be read."""
+    namespace, path, stat = remote(), tmp_path / "authorized_keys", os.stat
+    path.write_text("another setup's key\n")
+    namespace["key_path"] = lambda username: (path, SimpleNamespace(pw_uid=1000, pw_gid=1000))
+    namespace["ensure_policy"] = lambda *args: None
+    namespace["atomic_write"] = lambda target, content, *_: target.write_text(content)
+
+    def unreadable(name, *args, **kwargs):
+        if str(name) == str(path):
+            raise OSError(errno.EIO, "Input/output error")
+        return stat(name, *args, **kwargs)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(os, "stat", unreadable)
+        broken.setattr(Path, "exists", os.path.exists)
+        with pytest.raises(OSError, match="Input/output error"):
+            namespace["provision_account"]("ca-m-test", "restricted public-key marker", 8101)
+    assert path.read_text() == "another setup's key\n"
 
 
 def test_reverse_port_must_be_free_but_saved_setup_retry_preserves_live_tunnel(tmp_path):

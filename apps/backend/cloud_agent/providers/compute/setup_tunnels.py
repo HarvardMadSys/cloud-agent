@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from pydantic import Field, SecretStr, ValidationError, field_validator
 
 from cloud_agent.ports.external.compute_provider import ComputeValue, ProviderError
+from cloud_agent.providers.compute.keep_scripts import THERE
 
 if TYPE_CHECKING:
     from cloud_agent.ports.external.compute_provider import SshConnection
@@ -245,7 +246,9 @@ def _validate_identity(setup_id: str, public_key: str) -> None:
 
 # This script is trusted application code. It never reads Docker Config.Env,
 # accepts commands from stdin, prints subprocess diagnostics, or returns keys.
-_REMOTE_SCRIPT = r"""
+_REMOTE_SCRIPT = (
+    THERE
+    + r"""
 import fcntl
 import glob
 import grp
@@ -510,7 +513,7 @@ def check_conditional_policy(username, groups, desired):
                     for included in sorted(names):
                         if included == own_file:
                             own_read.append(True)
-                        if os.path.exists(included):
+                        if there(Path(included)):
                             inspect(Path(included), context, depth + 1)
             elif context[0] and context[1]:
                 if keyword in admission or (keyword in desired and ' '.join(values) != desired[keyword]):
@@ -581,7 +584,7 @@ def ensure_policy(username, port, reverse=None):
     path = directory / policy_name(username)
     if path.is_symlink():
         refuse('ssh_config_unsupported')
-    previous = path.read_bytes() if path.exists() else None
+    previous = path.read_bytes() if there(path) else None
     try:
         atomic_write(path, content, 0, 0, 0o600)
         validate_reload_policy(username, groups, required)
@@ -603,8 +606,7 @@ def atomic_write(path, content, uid, gid, mode):
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        Path(temporary).unlink(missing_ok=True)
 
 def key_path(username):
     base = Path('/var/lib/cloud-agent-tunnels')
@@ -636,7 +638,7 @@ def key_path(username):
     path = directory / 'authorized_keys'
     if path.is_symlink():
         refuse('unsafe_key_file')
-    if path.exists():
+    if there(path):
         info = path.stat()
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                 or info.st_uid not in (0, user.pw_uid) or info.st_mode & 0o022):
@@ -656,7 +658,7 @@ def entries(params):
 
 def provision_account(username, entry, port, reverse=None):
     path, user = key_path(username)
-    current = path.read_text() if path.exists() else ''
+    current = path.read_text() if there(path) else ''
     if current.strip() and current.splitlines() != [entry]:
         refuse('setup_key_conflict')
     already = current.splitlines() == [entry]
@@ -776,7 +778,7 @@ def persist_firewall():
     unit = Path(FIREWALL_UNIT)
     if unit.is_symlink():
         refuse('tunnel_firewall_failed')
-    if not unit.exists() or unit.read_text() != content:
+    if not there(unit) or unit.read_text() != content:
         atomic_write(unit, content, 0, 0, 0o644)
         systemctl(['daemon-reload'])
     systemctl(['enable', unit.name])
@@ -789,7 +791,7 @@ def ensure_firewall(gateway):
     path = Path(FIREWALL_RULES)
     if path.is_symlink():
         refuse('tunnel_firewall_failed')
-    previous = path.read_text() if path.exists() else None
+    previous = path.read_text() if there(path) else None
     gateways = firewall_gateways(previous) | {str(ipaddress.IPv4Address(gateway))}
     content = firewall_rules(gateways, ssh_ports())
     loaded = False
@@ -860,3 +862,4 @@ def main():
 if __name__ == '__main__':
     main()
 """
+)

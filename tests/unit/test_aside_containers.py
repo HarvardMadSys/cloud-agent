@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -245,7 +247,7 @@ def _docker_knows(machine: Path, name: str, driver: str) -> None:
     (place / "config.v2.json").write_text(json.dumps({"ID": name, "Driver": driver}))
 
 
-@pytest.mark.parametrize("script", [_SET_ASIDE, _PUT_BACK])
+@pytest.mark.parametrize("script", [_SET_ASIDE, _PUT_BACK], ids=["set-aside", "put-back"])
 def test_a_containerd_that_does_not_say_what_it_has_ends_the_copy(replacement, script):
     """Nothing is deleted then: the copy that would delete the containers comes after this."""
     if script is _SET_ASIDE:
@@ -257,7 +259,7 @@ def test_a_containerd_that_does_not_say_what_it_has_ends_the_copy(replacement, s
     assert (place / "own/upper/secret.txt").exists()
 
 
-@pytest.mark.parametrize("script", [_SET_ASIDE, _PUT_BACK])
+@pytest.mark.parametrize("script", [_SET_ASIDE, _PUT_BACK], ids=["set-aside", "put-back"])
 def test_without_containerd_nothing_is_copied_over_the_containers(replacement, script):
     _set_aside(replacement.machine / "var/lib/containerd" / KEPT, "container-1")
     with pytest.raises(SystemExit, match="containerd is not ready"):
@@ -289,6 +291,26 @@ def test_only_the_files_of_deleted_sandboxes_are_dropped(replacement):
     assert {place.name for place in aside.iterdir()} == {"resumed", "lost", "unreadable"}
     assert (aside / "resumed/own/upper/secret.txt").exists()
     assert (answer["back"], answer["aside"], answer["gone"]) == ([], ["lost"], [])
+
+
+@pytest.mark.parametrize("script", [_SET_ASIDE, _PUT_BACK], ids=["set-aside", "put-back"])
+def test_a_mark_that_cannot_be_read_drops_nothing(replacement, monkeypatch, script):
+    """From Python 3.14 on ``Path.exists`` answers False when the disk cannot be read."""
+    place = _set_aside(replacement.machine / "var/lib/containerd" / KEPT, "container-1")
+    _docker_knows(replacement.machine, "container-2", "overlayfs")
+    stat = os.stat
+
+    def unreadable(path, *args, **kwargs):
+        if str(path).endswith("/complete"):
+            raise OSError(errno.EIO, "Input/output error")
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", unreadable)
+    monkeypatch.setattr(Path, "exists", os.path.exists)
+
+    replacement(script, "container-1")
+
+    assert (place / "own/upper/secret.txt").read_text() == "the owner's file"
 
 
 def test_a_server_without_files_set_aside_lists_none(replacement):

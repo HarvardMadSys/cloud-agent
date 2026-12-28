@@ -77,10 +77,10 @@ from pathlib import Path
 def storage_fstab_entries(base, text=None):
     try:
         fstab = Path('/etc/fstab')
-        if fstab.is_symlink() or fstab.resolve() != fstab or fstab.exists() and not fstab.is_file():
+        if fstab.is_symlink() or fstab.resolve() != fstab or there(fstab) and not fstab.is_file():
             return None
         if text is None:
-            text = fstab.read_text() if fstab.exists() else ''
+            text = fstab.read_text() if there(fstab) else ''
         targets = {Path('/var/lib') / name: name for name in ('docker', 'containerd')}
         entries = set()
         for line in text.splitlines():
@@ -121,11 +121,11 @@ def storage_mount_units_compatible():
             # activate an operator override absent from current unit metadata.
             for directory in native:
                 path = Path(directory) / unit
-                if path.exists() or path.is_symlink():
+                if there(path) or path.is_symlink():
                     return False
             for directory in native + generated:
                 path = Path(directory) / (unit + '.d')
-                if path.is_symlink() or path.exists() and (not path.is_dir() or any(path.iterdir())):
+                if path.is_symlink() or there(path) and (not path.is_dir() or any(path.iterdir())):
                     return False
             shown = subprocess.run(['systemctl', 'show', unit, '--property=LoadState', '--property=FragmentPath', '--property=DropInPaths'], capture_output=True, text=True)
             properties = dict(line.split('=', 1) for line in shown.stdout.splitlines() if '=' in line)
@@ -159,7 +159,7 @@ def storage_layout_compatible(base):
             return False
         for name in ('docker', 'containerd'):
             source, target = base / name, Path('/var/lib') / name
-            if any(path.is_symlink() or path.resolve() != path or path.exists() and not path.is_dir() for path in (source, target)):
+            if any(path.is_symlink() or path.resolve() != path or there(path) and not path.is_dir() for path in (source, target)):
                 return False
             if store_mounted(target) and (not source.is_dir() or not os.path.samefile(source, target)):
                 return False
@@ -169,7 +169,7 @@ def storage_layout_compatible(base):
 def storage_data_releasable(base, owned):
     # A link in a store's place is the layout's conflict, never read as data.
     try:
-        nonempty = any(path.is_dir() and not path.is_symlink() and any(path.iterdir()) for name in ('docker', 'containerd') for path in (base / name, Path('/var/lib') / name))
+        nonempty = any(there(path) and path.is_dir() and not path.is_symlink() and any(path.iterdir()) for name in ('docker', 'containerd') for path in (base / name, Path('/var/lib') / name))
         # A marker alone cannot authorize a newly substituted disk. Both daemon
         # stores must already be bound to this exact managed deployment.
         return not nonempty or owned and all(store_mounted(Path('/var/lib') / name) for name in ('docker', 'containerd'))
@@ -197,7 +197,7 @@ def _toml_key_path(value):
 def _daemon_config_default(path, daemon, explicit=False):
     try:
         config = Path(path)
-        if not config.exists():
+        if not there(config):
             return not explicit
         if not config.is_file():
             return False
@@ -517,7 +517,7 @@ with open(lock_path, 'a') as lock:
     advancing = False
     # A first deployment that was killed may leave this file and nothing else. It proves nothing.
     unwritten = root / '.compute-identity.json.new'
-    if root.exists() and any(path != unwritten for path in root.iterdir()):
+    if there(root) and any(path != unwritten for path in root.iterdir()):
         if not marker.is_file() or marker.is_symlink():
             blocked('deployment_identity_conflict')
         try:
@@ -579,7 +579,7 @@ with open(lock_path, 'a') as lock:
             source, target = base / name, Path('/var/lib') / name
             if source.is_symlink() or source.resolve() != source or target.is_symlink() or target.resolve() != target:
                 blocked('data_mount_conflict')
-            if (source.exists() and not source.is_dir()) or (target.exists() and not target.is_dir()):
+            if (there(source) and not source.is_dir()) or (there(target) and not target.is_dir()):
                 blocked('data_mount_conflict')
             source.mkdir(mode=0o711, exist_ok=True)
             target.mkdir(mode=0o711, exist_ok=True)
@@ -612,7 +612,7 @@ with open(lock_path, 'a') as lock:
                 run('data_mount_failed', ['mount', '--bind', str(source), str(target)])
         # Re-read operator configuration after mounting and immediately before
         # persistence. Equivalent existing entries are reused without rewriting.
-        current = fstab.read_text() if fstab.exists() else ''
+        current = fstab.read_text() if there(fstab) else ''
         existing = storage_fstab_entries(base, current)
         if existing is None or not storage_mount_units_compatible():
             if active_daemons:
@@ -844,6 +844,7 @@ _REMOTE_REASONS = frozenset(
         "host_quiesce_failed",
         "transfer_failed",
         "host_inventory_unavailable",
+        "host_state_unreadable",
         "retained_containers_present",
         "unmanaged_containers_present",
         "orphan_state_present",
@@ -1244,8 +1245,15 @@ class SshHostBootstrap:
         result = await self._run(
             node, _INVENTORY, self._params(profile, intent), stdin=records, timeout=60
         )
+        path = result.get("unreadable")
         return HostInventory.model_validate(
-            {**result, "blocked_reasons": _remote_reasons(result.get("blocked_reasons"))}
+            {
+                **result,
+                "blocked_reasons": _remote_reasons(result.get("blocked_reasons")),
+                "unreadable": path
+                if isinstance(path, str) and re.fullmatch(r"/[A-Za-z0-9_./:-]{1,300}", path)
+                else "",
+            }
         )
 
     async def quiesce(

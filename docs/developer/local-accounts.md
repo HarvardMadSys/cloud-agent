@@ -750,6 +750,11 @@ deleted: the refusal names it, to be stopped on its server first. A server that
 confirmed holding nothing is asked again only if the sandbox was on it again since,
 as after the account was reopened.
 
+A move of a server can leave another server with a copy of its files. Erasure is then
+refused with `host_cleanup_pending`, which names that server, until the move has deleted the
+copy or the server has ended. See
+[replacing a server](operations-compute.md).
+
 A server removed from the pool is never asked again, so erasure does not wait for
 it. The files it still holds cannot be deleted from here. The panel, before and
 after the erasure, and the erasure's audit row (`left_on_removed_hosts`) name each

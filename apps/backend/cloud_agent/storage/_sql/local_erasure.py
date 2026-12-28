@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cloud_agent.domain.accounts import listed
+from cloud_agent.domain.compute import ENDING_A_COPY
 from cloud_agent.storage._sql.environment_snapshots import (
     discard_environment_snapshots,
     lock_team_environment_snapshots,
@@ -52,6 +53,7 @@ from cloud_agent.storage._sql.erasure_leftovers import (
     RUN_ON_REMOVED_HOST_SQL,
     UNCLEANED_RUN_SQL,
     UNDELETED_SANDBOXES_SQL,
+    servers_with_copies,
 )
 
 #: Tables erased by the account flow itself, not by this walk.
@@ -349,6 +351,24 @@ async def require_sandboxes_deleted(conn: Any, account_id: str) -> None:
         raise ErasureBlocked(
             "Delete the account's sandboxes first (Admin → Sandboxes); a host still holds them.",
             "agent_sandboxes",
+        )
+
+
+async def require_no_copies(conn: Any, account_id: str) -> None:
+    """Refuse while a server that a move left has a copy of the account's files.
+
+    Raises:
+        ErasureBlocked: ``host_cleanup_pending``, naming the servers.
+    """
+    servers = await servers_with_copies(conn, account_id)
+    if servers:
+        raise ErasureBlocked(
+            "Servers that a move left still have copies of the account's files: "
+            f"{listed(servers)}. Erase again once the move and these servers have ended. An old "
+            "server can be released once it is empty. For any other one: "
+            f"{ENDING_A_COPY}",
+            "agent_compute_allocations",
+            code="host_cleanup_pending",
         )
 
 
