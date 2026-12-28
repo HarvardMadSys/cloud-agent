@@ -7,7 +7,7 @@ import { contrast, NON_TEXT, THEMES, themeColor } from '@/styles/colorTestSuppor
 import { RunStatusPill } from './job-detail/RunStatusPill';
 import { runState } from './runState';
 import { RUN_STATE_TONES, TONE_FILL } from './stateTones';
-import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
+import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 
 afterEach(cleanup);
@@ -44,7 +44,7 @@ it.each([
     render(
       <LocaleProvider>
         <RunStatusPill job={job} run={runState(job, { latest: true })} />
-        <ConversationStatusIcon job={job} />
+        <RowMark job={job} />
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
@@ -71,7 +71,7 @@ it('names and colours a running turn that waits for a sign-in alike in both', ()
   render(
     <LocaleProvider>
       <RunStatusPill job={job} run={runState(job, { latest: true })} />
-      <ConversationStatusIcon job={job} />
+      <RowMark job={job} />
     </LocaleProvider>,
   );
   const pill = screen.getByRole('group', { name: 'Run status' });
@@ -98,7 +98,7 @@ it.each([
     render(
       <LocaleProvider>
         <RunStatusPill job={job} run={runState(job, { latest: true })} />
-        <ConversationStatusIcon job={job} />
+        <RowMark job={job} />
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
@@ -137,7 +137,7 @@ it.each([
     render(
       <LocaleProvider>
         <RunStatusPill job={job} run={runState(job, { latest: job === second })} />
-        <ConversationStatusIcon job={second} />
+        <RowMark job={second} />
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });

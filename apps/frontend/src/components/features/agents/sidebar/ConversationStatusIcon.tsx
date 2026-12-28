@@ -55,14 +55,6 @@ function rowStatus(job: StatusJob): RowStatus {
   return 'idle';
 }
 
-/**
- * The row of the conversation the task page shows follows the page's turn (`shownRun`), so the two
- * show a run's end together.
- */
-export function useRowStatus(job: ShownRun): RowStatus {
-  return rowStatus(useRowRun(job));
-}
-
 type RowMark = 'needsYou' | 'failed' | 'unread' | 'running' | 'queued';
 
 interface RowNews {
@@ -73,6 +65,8 @@ interface RowNews {
   forks?: ForksStatus;
   /** Whether a folded fork has a result to read. */
   forksUnread?: boolean;
+  /** When the conversation last moved; the words leave the time out when unknown. */
+  since?: string | null;
 }
 
 /**
@@ -142,52 +136,40 @@ const GLYPHS: Record<RowMark, React.ReactNode> = {
   ),
 };
 
-/** How a row stands in words, such as `Unread result. Done · 3m ago`. */
-export function useRowLabel({
-  own,
-  since,
-  unread,
-  forks,
-  forksUnread,
-}: Omit<RowNews, 'review'> & { own: RowStatus; since?: string | null }): string {
+/**
+ * How a row stands: its own state, its one mark, and the words that say everything the mark leaves
+ * out, such as `Unread result. Done · 3m ago`. The row of the conversation the task page shows
+ * follows the page's turn (`shownRun`), so the two show a run's end together.
+ */
+export function useRowState(job: ShownRun, news: RowNews) {
   const t = useT();
-  const state = t(ROW_STATUS_KEYS[own]);
+  const rested = rowStatus(useRowRun(job));
+  const status = news.review ? 'review' : rested;
+  const { since, unread, forks, forksUnread } = news;
+  const state = t(ROW_STATUS_KEYS[status]);
   const time = activityLabel(since, Date.now(), t, 'ago');
-  const at = time ? t('sidebar.statusAt', { state, time }) : state;
-  const ownLabel = unread ? t('sidebar.statusThen', { first: t('sidebar.unread'), rest: at }) : at;
-  return [
-    ...(forks ? [t(FORKS_STATUS_KEYS[forks])] : []),
-    ...(forksUnread ? [t('sidebar.forkUnread')] : []),
-  ].reduceRight(
-    (rest, first) => t('sidebar.statusThen', { first, rest }),
-    forks || forksUnread ? t('sidebar.ownStatus', { own: ownLabel }) : ownLabel,
-  );
+  const then = (first: string, rest: string) => t('sidebar.statusThen', { first, rest });
+  let label = time ? t('sidebar.statusAt', { state, time }) : state;
+  if (unread) label = then(t('sidebar.unread'), label);
+  if (forks || forksUnread) label = t('sidebar.ownStatus', { own: label });
+  if (forksUnread) label = then(t('sidebar.forkUnread'), label);
+  if (forks) label = then(t(FORKS_STATUS_KEYS[forks]), label);
+  return { status, mark: rowMark(status, news), label };
 }
 
 /**
- * The mark at the end of a sidebar row. Its label, also its tooltip, says everything the mark
- * leaves out: how the row stands, whether its result is unread, what its folded forks are doing and
- * when it last moved. A row without a mark keeps the label for screen readers; `id` lets the row's
- * link take it as its description.
+ * The mark at the end of a sidebar row. A row without one keeps its words for screen readers; `id`
+ * lets the row's link take them as its description.
  */
 export function ConversationStatusIcon({
-  job,
-  since,
   id,
-  review = false,
-  unread = false,
-  forks,
-  forksUnread = false,
+  mark,
+  label,
 }: {
-  job: ShownRun;
-  /** When the conversation last moved; the label leaves the time out when unknown. */
-  since?: string | null;
   id?: string;
-} & RowNews) {
-  const rested = useRowStatus(job);
-  const own = review ? 'review' : rested;
-  const mark = rowMark(own, { unread, forks, forksUnread });
-  const label = useRowLabel({ own, since, unread, forks, forksUnread });
+  mark: RowMark | null;
+  label: string;
+}) {
   // A mark that takes another's place arrives; those a list opens with are just there.
   const last = useRef(mark);
   const changed = useRef(false);

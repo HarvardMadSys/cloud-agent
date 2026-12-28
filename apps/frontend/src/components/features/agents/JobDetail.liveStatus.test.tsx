@@ -16,7 +16,7 @@ import { displayEvents } from './adapt/transcriptFold';
 import { AgentReadProvider } from './AgentReadProvider';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
-import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
+import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 
 answerQueue('ajob_1', 'running');
@@ -143,9 +143,7 @@ describe('the end of a run', () => {
   };
   const page = (state: 'running' | 'succeeded') => (
     <>
-      <ConversationStatusIcon
-        job={{ ...toDisplayJob(row), conversationState: 'running', state: 'running' }}
-      />
+      <RowMark job={{ ...toDisplayJob(row), conversationState: 'running', state: 'running' }} />
       <JobDetail
         job={toDisplayJob(
           { ...row, state, conversation_state: state === 'running' ? 'running' : 'idle' },

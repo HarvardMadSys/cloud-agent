@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
-import { ConversationStatusIcon, useRowLabel, useRowStatus } from './ConversationStatusIcon';
+import { ConversationStatusIcon, useRowState } from './ConversationStatusIcon';
 import { hiddenUnread, useHiddenForks } from './hiddenForks';
 import { ForkChevron, forkIndent, parentLayout } from './ForkChevron';
 import { activityLabel } from './relativeTime';
@@ -296,7 +296,6 @@ export function TaskRow({
   const isActive = key === activeKey;
   const inProgress = isActiveConversationState(job.conversationState);
   const needsReview = useSessionReview(job);
-  const status = useRowStatus(job);
   const statusId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const off = rowActionsOff(row, actions);
@@ -311,11 +310,12 @@ export function TaskRow({
   const unread = !inProgress && !isActive && isUnread(row);
   const forksUnread = hiddenUnread(tree, activeKey, isUnread);
   const { forks: forksStatus, reads } = useHiddenForks(tree, { job, review: needsReview });
-  const news = { unread, forks: forksStatus, forksUnread };
-  const label = useRowLabel({
-    own: needsReview ? 'review' : status,
+  const { status, mark, label } = useRowState(job, {
+    review: needsReview,
+    unread,
+    forks: forksStatus,
+    forksUnread,
     since: row.lastActivityAt,
-    ...news,
   });
   const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
   const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
@@ -369,13 +369,7 @@ export function TaskRow({
             )}
           </span>
           {reads}
-          <ConversationStatusIcon
-            job={job}
-            since={row.lastActivityAt}
-            review={needsReview}
-            {...news}
-            id={statusId}
-          />
+          <ConversationStatusIcon id={statusId} mark={mark} label={label} />
           {activity && (
             <span
               aria-hidden="true"

@@ -20,7 +20,7 @@ vi.mock('./useSessionReview', () => ({
     return waits;
   },
 }));
-import { ConversationStatusIcon } from './ConversationStatusIcon';
+import { RowMark } from '@/test/rowMark';
 import { useHiddenForks } from './hiddenForks';
 import { forkTree, type TreeRow } from './sidebarTree';
 import { conversationRow } from './useConversationList';
@@ -31,12 +31,12 @@ afterEach(cleanup);
 function FamilyMark({
   tree,
   ...own
-}: ComponentProps<typeof ConversationStatusIcon> & { tree: TreeRow | undefined }) {
+}: ComponentProps<typeof RowMark> & { tree: TreeRow | undefined }) {
   const { forks, reads } = useHiddenForks(tree, own);
   return (
     <>
       {reads}
-      <ConversationStatusIcon {...own} forks={forks} />
+      <RowMark {...own} forks={forks} />
     </>
   );
 }
