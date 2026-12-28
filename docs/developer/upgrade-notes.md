@@ -613,6 +613,24 @@ that has not been updated cannot make one, and they are refused there with
 `workspace_copy_unavailable`. Side chats and **New chat in this workspace** work
 on it as before. Forks made earlier go on sharing their source's files.
 
+### Memory cannot be switched between the migration and the new control plane
+
+`0186_project_env_and_memory` gives named projects their own environment and
+memories, and changes the primary keys of `agent_memory_settings` and
+`agent_native_memory_imports`. From then until the new control plane runs, the one
+being replaced answers `500` when an owner switches memory on or off, and does not
+import the notes that agents saved. Saved memories are kept, and everything else
+goes on. `deploy.sh` may wait up to `SHARED_READY_TIMEOUT`, 15 minutes by default,
+between the two. The revision waits at most five seconds for each lock; apply it
+again when it fails.
+
+### Restored files are recorded
+
+`0188_file_restores` adds a table with each request to put a chat's files back. The
+control plane being replaced serves on the revision. The revision waits at most five
+seconds for its locks on `agent_sandboxes` and `agent_jobs` and fails without a
+change when it cannot get them; apply it again. The downgrade drops the table.
+
 ### Repeated sends of a message that is gone
 
 `0177_spent_message_keys` adds a table with the `Idempotency-Key` of each message
@@ -758,24 +776,6 @@ apply it again. The downgrade drops the columns.
 
 Hosts and the control plane can be updated in either order. Until a host runs this
 release, a turn that is only starting at such a change can still lose its chat.
-
-### Memory cannot be switched between the migration and the new control plane
-
-`0186_project_env_and_memory` gives named projects their own environment and
-memories, and changes the primary keys of `agent_memory_settings` and
-`agent_native_memory_imports`. From then until the new control plane runs, the one
-being replaced answers `500` when an owner switches memory on or off, and does not
-import the notes that agents saved. Saved memories are kept, and everything else
-goes on. `deploy.sh` may wait up to `SHARED_READY_TIMEOUT`, 15 minutes by default,
-between the two. The revision waits at most five seconds for each lock; apply it
-again when it fails.
-
-### Restored files are recorded
-
-`0188_file_restores` adds a table with each request to put a chat's files back. The
-control plane being replaced serves on the revision. The revision waits at most five
-seconds for its locks on `agent_sandboxes` and `agent_jobs` and fails without a
-change when it cannot get them; apply it again. The downgrade drops the table.
 
 ### Host settings that never applied are gone
 
