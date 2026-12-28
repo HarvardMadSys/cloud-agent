@@ -19,7 +19,7 @@ export const mcpServiceZhCN: Record<keyof typeof mcpServiceEn, string> = {
   'mcpService.sandboxBrowserNote': '它操作的是对话及其 Fork 共用的浏览器。',
 
   'mcpService.startsWithChat': '此服务器随对话启动。对话使用过它之后，这里才会显示它的工具。',
-  'mcpService.commandRefused': '此命令不能再在对话中运行：请指定 npx 或 uvx 软件包的精确版本。',
+  'mcpService.commandRefused': '此命令不能再在对话中运行。请编辑并保存，以查看需要更改的内容。',
   'mcpService.clientRequired': '此服务器不支持自动注册客户端。请提供客户端 ID。',
   'mcpService.clientAndSecretRequired': '此服务器不支持自动注册客户端。请提供客户端 ID 和密钥。',
   'mcpService.clientSecretMissing': '此授权服务器需要客户端密钥。请提供已注册客户端的密钥。',

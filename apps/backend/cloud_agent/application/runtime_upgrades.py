@@ -48,6 +48,8 @@ REGISTRY_FAILURE_CACHE_S = 60.0
 _REGISTRY_TIMEOUT_S = 10.0
 #: A version list is one large document; opencode's is about 15 MB.
 _VERSIONS_TIMEOUT_S = 30.0
+#: No answer is held past this, uncompressed: four times the largest version list.
+_MAX_ANSWER_BYTES = 64 * 1024 * 1024
 #: npm's abbreviated document: every version, without each one's readme.
 _ABBREVIATED = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8"
 #: A release, not ``-alpha.1`` or ``-beta``: the menu lists only these.
@@ -132,6 +134,17 @@ def stable_versions(document: object) -> tuple[list[str], str | None]:
     return found, (package_note if package_deprecated else None)
 
 
+class _AnswerTooLarge(ValueError):
+    """A registry answer past ``_MAX_ANSWER_BYTES``."""
+
+
+def _unread(package: str, exc: Exception) -> str:
+    """Why a registry read gave nothing, as the page shows it."""
+    if isinstance(exc, _AnswerTooLarge):
+        return f"npm's answer for {package} is too large"
+    return f"could not reach the npm registry: {exc.__class__.__name__}"
+
+
 class RegistryClient:
     """The latest version of each agent package, cached for an hour. Never raises."""
 
@@ -164,6 +177,28 @@ class RegistryClient:
             headers={"accept": "application/json"},
         )
 
+    async def _get(
+        self,
+        registry: str,
+        path: str,
+        *,
+        accept: str = "application/json",
+        timeout_s: float = _REGISTRY_TIMEOUT_S,
+    ) -> tuple[int, bytes]:
+        """The status, and the body of a 200, read no further than ``_MAX_ANSWER_BYTES``."""
+        async with (
+            self._client(registry) as client,
+            client.stream("GET", path, headers={"accept": accept}, timeout=timeout_s) as response,
+        ):
+            if response.status_code != 200:
+                return response.status_code, b""
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > _MAX_ANSWER_BYTES:
+                    raise _AnswerTooLarge
+            return 200, bytes(body)
+
     def _stamp(self, *, ok: bool) -> float:
         """A failure is cached briefly, so an outage does not slow every poll of the page."""
         return self._clock() - (0 if ok else REGISTRY_CACHE_S - REGISTRY_FAILURE_CACHE_S)
@@ -179,18 +214,17 @@ class RegistryClient:
         version: str | None = None
         error: str | None = None
         try:
-            async with self._client(registry) as client:
-                response = await client.get(f"/{_package_path(package)}/latest")
-            if response.status_code != 200:
-                error = f"npm answered {response.status_code} for {package}"
+            status, body = await self._get(registry, f"/{_package_path(package)}/latest")
+            if status != 200:
+                error = f"npm answered {status} for {package}"
             else:
-                value = response.json().get("version")
+                value = json.loads(body).get("version")
                 if is_exact_version(value):
                     version = value
                 else:
                     error = f"npm returned no usable version for {package}"
         except (httpx.HTTPError, ValueError, AttributeError) as exc:
-            error = f"could not reach the npm registry: {exc.__class__.__name__}"
+            error = _unread(package, exc)
         async with self._lock:
             self._latest[key] = (self._stamp(ok=version is not None), version, error)
         return version, error
@@ -213,20 +247,18 @@ class RegistryClient:
 
     async def _read_versions(self, package: str, registry: str) -> NpmVersions:
         try:
-            async with self._client(registry) as client:
-                response = await client.get(
-                    f"/{_package_path(package)}",
-                    headers={"accept": _ABBREVIATED},
-                    timeout=_VERSIONS_TIMEOUT_S,
-                )
-            if response.status_code != 200:
-                return NpmVersions([], error=f"npm answered {response.status_code} for {package}")
-            # Off the event loop: the document can be many megabytes.
-            document = await asyncio.to_thread(json.loads, response.content)
-        except (httpx.HTTPError, ValueError) as exc:
-            return NpmVersions(
-                [], error=f"could not reach the npm registry: {exc.__class__.__name__}"
+            status, body = await self._get(
+                registry,
+                f"/{_package_path(package)}",
+                accept=_ABBREVIATED,
+                timeout_s=_VERSIONS_TIMEOUT_S,
             )
+            if status != 200:
+                return NpmVersions([], error=f"npm answered {status} for {package}")
+            # Off the event loop: the document can be many megabytes.
+            document = await asyncio.to_thread(json.loads, body)
+        except (httpx.HTTPError, ValueError) as exc:
+            return NpmVersions([], error=_unread(package, exc))
         found, deprecated = stable_versions(document)
         if not found:
             return NpmVersions([], error=f"npm lists no stable release of {package}")
@@ -235,13 +267,14 @@ class RegistryClient:
     async def has_version(self, package: str, version: str) -> bool | None:
         """Whether npm publishes ``package@version``; None if npm cannot say."""
         try:
-            async with self._client(self._registry()) as client:
-                response = await client.get(f"/{_package_path(package)}/{quote(version)}")
-        except httpx.HTTPError:
+            status, _ = await self._get(
+                self._registry(), f"/{_package_path(package)}/{quote(version)}"
+            )
+        except (httpx.HTTPError, _AnswerTooLarge):
             return None
-        if response.status_code == 404:
+        if status == 404:
             return False
-        return True if response.status_code == 200 else None
+        return True if status == 200 else None
 
 
 @dataclass(frozen=True)

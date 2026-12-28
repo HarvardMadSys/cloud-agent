@@ -1087,6 +1087,45 @@ async def test_a_branch_push_is_forwarded_byte_for_byte_as_the_owner():
     assert github.requests[0].headers["authorization"] == _basic(_OWNER_TOKEN)
 
 
+@pytest.mark.parametrize("fate", ["ended", "another", "running"])
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        (
+            "https://github.com/owner/repo.git/git-receive-pack",
+            _pkt(f"{_ZERO} {_OID} refs/heads/fix\0report-status\n") + b"0000PACK-bytes",
+        ),
+        (
+            "https://api.github.com/repos/owner/repo/git/refs",
+            json.dumps({"ref": "refs/heads/x", "sha": _OID}).encode(),
+        ),
+    ],
+    ids=["push", "json"],
+)
+async def test_a_checked_body_slow_to_arrive_goes_on_only_for_the_turn_that_sent_it(
+    monkeypatch, url, body, fate
+):
+    monkeypatch.setattr(github_relay, "_TURN_FRESH_S", 0.01)
+    store, github, limits = _Store(), _GitHub(), RelayLimits()
+    resolve = store.github_relay.resolve_github_caller
+
+    async def later(**residency):
+        caller = await resolve(**residency)
+        return None if fate == "ended" else {**caller, "attempt_id": 1 + (fate == "another")}
+
+    async def slowly():
+        yield body[:10]
+        monkeypatch.setattr(store.github_relay, "resolve_github_caller", later)
+        await asyncio.sleep(0.05)
+        yield body[10:]
+
+    auth = _basic(_placeholder()) if "receive-pack" in url else f"token {_placeholder()}"
+    response = await _send(store, github, "POST", url, auth=auth, content=slowly(), limits=limits)
+    assert response.status_code == (200 if fate == "running" else 401)
+    assert github.bodies == ([body] if fate == "running" else [])
+    assert limits.in_flight == 0
+
+
 @pytest.mark.parametrize(
     ("command", "encoding", "status"),
     [

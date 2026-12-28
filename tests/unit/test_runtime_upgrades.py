@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 from pathlib import Path
 
 import httpx
 import pytest
 
+from cloud_agent.application import runtime_upgrades
 from cloud_agent.application.runtime_upgrades import (
     REGISTRY_CACHE_S,
     STATE_DOWNLOADING,
@@ -459,6 +461,34 @@ async def test_the_version_list_is_read_abbreviated_once_an_hour_and_once_at_a_t
     clock.now += REGISTRY_CACHE_S + 1
     await registry.versions("@anthropic-ai/claude-code")
     assert len(asked) == 2
+
+
+async def test_a_registry_answer_is_read_up_to_a_size_and_no_further(monkeypatch):
+    document = json.dumps(_document({"1.0.0": {}}, latest="1.0.0")).encode()
+    sent = 0
+
+    async def endless():
+        nonlocal sent
+        while True:
+            sent += 1
+            yield b" " * 1024
+
+    def registry(answer) -> RegistryClient:
+        return RegistryClient(
+            base_url="https://registry.test", transport=httpx.MockTransport(answer)
+        )
+
+    monkeypatch.setattr(runtime_upgrades, "_MAX_ANSWER_BYTES", len(document))
+    whole = registry(lambda _request: httpx.Response(200, content=document))
+    assert (await whole.versions("opencode-ai")).versions == ["1.0.0"]
+
+    long = registry(lambda _request: httpx.Response(200, content=endless()))
+    refused = "npm's answer for opencode-ai is too large"
+    assert (await long.versions("opencode-ai")).error == refused
+    assert await long.latest("opencode-ai") == (None, refused)
+    assert await long.has_version("opencode-ai", "1.0.0") is None
+    # Each of the three stopped at its first chunk, already past the size.
+    assert sent == 3
 
 
 async def test_an_unreadable_version_list_is_a_message_and_is_asked_again_soon():

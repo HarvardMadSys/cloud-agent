@@ -246,6 +246,18 @@ def test_relays_are_exact_in_both_the_routed_and_the_bridged_path() -> None:
     assert bridged[-1].endswith("counter drop")
 
 
+def test_a_relay_is_reached_but_never_opens_a_connection_to_its_group() -> None:
+    """Both tables accept a relay's segments, except the one that opens a connection."""
+    text = render_ruleset(_network())
+    for chain, bridge in (("within_groups", "iifname"), ("within_group", "meta ibrname")):
+        accepts = [line.split(f" {chain} ", 1)[1] for line in _rules(text, chain)]
+        assert [rule for rule in accepts if "@relays" in rule] == [
+            f"{bridge} . ip daddr . tcp dport @relays accept",
+            f"{bridge} . ip saddr . tcp sport @relays tcp flags & (syn | ack) != syn accept",
+        ], chain
+        assert accepts[-1] == "counter drop", chain
+
+
 def test_ssh_targets_sit_between_the_protected_set_and_the_public_ports() -> None:
     network = _network()
     text = render_ruleset(network)

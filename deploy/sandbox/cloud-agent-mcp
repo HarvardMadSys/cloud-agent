@@ -36,12 +36,17 @@ A server's arguments and environment may name ``${CLOUD_AGENT_BROWSER_CDP}``,
 replaced at start with the sandbox browser's CDP URL. An ``env`` value
 ``secret://NAME`` and a ``${NAME}`` anywhere are filled from the values the host
 gave this slot's runner alone (``runner start`` reads them on stdin). Neither
-the admission nor the gateway ever holds one.
+the admission nor the gateway ever holds one. Every process of the sandbox can
+read another's arguments, so a ``secret://NAME`` value is never filled into one,
+and npm gets a registry's credential as an environment value.
 
-Installs run with npm's ``ignore-scripts`` on; the host has already refused a
-package without an exact version. A server runs in the workspace, but ``npx``
-starts in the runner's home (``script_shell``). This program runs isolated
-(``-I``) and uses the standard library only.
+Installs run with npm's ``ignore-scripts`` on, unless the server's owner sets
+``npm_config_ignore_scripts`` in its environment. Which package and options a
+runner is given is not judged again here: the control plane does it for each
+turn (``check_launch`` in ``cloud_agent.mcp.launch``), and only root, the host,
+writes an admission. A server runs in the workspace, but ``npx`` starts in the
+runner's home (``script_shell``). This program runs isolated (``-I``) and uses
+the standard library only.
 """
 
 from __future__ import annotations
@@ -139,6 +144,11 @@ ALLOWED_COMMANDS = frozenset({"npx", "uvx"})
 _ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
 _NAME_SAFE = re.compile(r"[^A-Za-z0-9_-]")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+#: As cloud_agent_shared.sandbox_mcp.RESERVED_ENV_PATTERN.
+_RESERVED_ENV = re.compile(
+    r"^(?:PATH|HOME|LD_.*|(?i:npm_config_(?:call|package|prefix))"
+    r"|UV_(?:CONFIG_FILE|ENV_FILE|FIND_LINKS|OVERRIDE))$"
+)
 SANDBOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 WORKSPACE = "/workspace"
 #: npm's ``script-shell`` setting as an environment variable, which no .npmrc overrides.
@@ -423,6 +433,8 @@ def parse_admission(slot: int, document: Any) -> Admission:
             for key, value in env.items()
         ):
             raise GatewayError(f"{alias}: env must map variable names to strings")
+        if reserved := [key for key in env if _RESERVED_ENV.match(key)]:
+            raise GatewayError(f"{alias}: env cannot set {', '.join(reserved)}")
         servers.append(ServerSpec(alias, command, tuple(args), tuple(sorted(env.items()))))
     if len({server.alias for server in servers}) != len(servers):
         raise GatewayError("aliases must be distinct")
@@ -603,6 +615,14 @@ def browser_endpoint() -> str:
 
 _REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]{0,127})\}")
 SECRET_PREFIX = "secret://"
+#: As cloud_agent_shared.sandbox_mcp.NPM_CREDENTIAL_PATTERN.
+_NPM_CREDENTIAL = re.compile(r"--(//[^=\s]+:(?:_authToken|_auth|_password|username))=(.+)")
+
+
+def names_a_key(spec: ServerSpec, arg: str) -> bool:
+    """Whether an argument holds one of the server's own keys (``env``'s ``secret://NAME``)."""
+    keys = {f"{SECRET_PREFIX}{name}" for name in _REFERENCE.findall(arg)}
+    return arg.startswith(SECRET_PREFIX) or not keys.isdisjoint(value for _, value in spec.env)
 
 
 def server_argv_env(
@@ -627,7 +647,8 @@ def server_argv_env(
         "PATH": SANDBOX_PATH,
         "HOME": home,
         "LANG": "C.UTF-8",
-        # No install hook of any package runs, here or in its dependencies.
+        # No install hook of any package runs, here or in its dependencies, unless the owner
+        # sets this name themselves.
         "npm_config_ignore_scripts": "true",
         "npm_config_yes": "true",
         "npm_config_update_notifier": "false",
@@ -636,10 +657,21 @@ def server_argv_env(
         "CHROME_PATH": os.environ.get("CHROME_PATH", "/usr/bin/chromium"),
     }
     env.update({key: fill(value) for key, value in spec.env})
+    argv = [spec.command]
+    for arg in spec.args:
+        credential = _NPM_CREDENTIAL.fullmatch(arg) if spec.command == "npx" else None
+        if credential:
+            env[f"npm_config_{credential[1]}"] = fill(credential[2])
+        elif names_a_key(spec, arg):
+            raise GatewayError(f"{spec.alias}: a key goes in the environment, not an argument")
+        else:
+            argv.append(fill(arg))
     if spec.command == "npx":
-        # Last: with a shell the owner names, the server would stay where npx started.
+        # Last, and in place of any spelling npm reads: with a shell the owner names, the server
+        # would stay where npx started.
+        env = {key: value for key, value in env.items() if key.lower() != SCRIPT_SHELL}
         env[SCRIPT_SHELL] = os.path.abspath(__file__)
-    return [spec.command, *(fill(arg) for arg in spec.args)], env
+    return argv, env
 
 
 def server_directory() -> str:
@@ -1659,7 +1691,10 @@ async def read_http_request(reader: asyncio.StreamReader) -> HttpRequest | None:
             return None
         headers[name.strip().lower()] = value.strip()
     if "chunked" in headers.get("transfer-encoding", "").lower():
-        body = await _read_chunked(reader)
+        chunked = await _read_chunked(reader)
+        if chunked is None:
+            return None
+        body = chunked
     else:
         try:
             length = int(headers.get("content-length", "0"))
@@ -1671,11 +1706,15 @@ async def read_http_request(reader: asyncio.StreamReader) -> HttpRequest | None:
     return HttpRequest(parts[0], parts[1], headers, body)
 
 
-async def _read_chunked(reader: asyncio.StreamReader) -> bytes:
+async def _read_chunked(reader: asyncio.StreamReader) -> bytes | None:
+    """The body, or ``None`` when a chunk's size is not plain hexadecimal digits."""
     body = bytearray()
     while True:
         size_line = await reader.readuntil(b"\r\n")
-        size = int(size_line.split(b";", 1)[0].strip() or b"0", 16)
+        digits = size_line.split(b";", 1)[0].strip()
+        if not re.fullmatch(rb"[0-9A-Fa-f]+", digits):
+            return None
+        size = int(digits, 16)
         if size == 0:
             await reader.readuntil(b"\r\n")
             return bytes(body)

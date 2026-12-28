@@ -281,18 +281,15 @@ class PostgresSshServerRepository(SshServerRepository):
         return _server(row)
 
     @override
-    async def record_ssh_check(
-        self, *, user_id: str, server_id: str, kind: str, detail: dict[str, Any]
-    ) -> None:
-        if kind not in CHECK_EVENTS:
-            raise ValueError(f"{kind!r} is not a check event")
-        async with self._pool.acquire() as conn:
-            await _event(conn, user_id=user_id, server_id=server_id, kind=kind, detail=detail)
-
-    @override
-    async def count_recent_checks(self, *, user_id: str, seconds: int) -> int:
-        async with self._pool.acquire() as conn:
-            count = await conn.fetchval(
+    async def reserve_ssh_check(
+        self, *, user_id: str, server_id: str, step: str, limit: int, seconds: int
+    ) -> int | None:
+        async with self._pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"agent-ssh-server-check:{user_id}",
+            )
+            used = await conn.fetchval(
                 """
                 SELECT count(*) FROM agent_ssh_server_events
                 WHERE user_id = $1 AND kind = ANY($2::text[])
@@ -302,7 +299,31 @@ class PostgresSshServerRepository(SshServerRepository):
                 list(CHECK_EVENTS),
                 float(seconds),
             )
-        return int(count or 0)
+            if int(used or 0) >= limit:
+                return None
+            check_id = await conn.fetchval(
+                """
+                INSERT INTO agent_ssh_server_events (user_id, server_id, kind, detail)
+                VALUES ($1, $2::uuid, 'check_failed', $3::jsonb)
+                RETURNING id
+                """,
+                user_id,
+                server_id,
+                json.dumps({"step": step, "error": "unfinished"}),
+            )
+        return int(check_id)
+
+    @override
+    async def finish_ssh_check(self, *, check_id: int, kind: str, detail: dict[str, Any]) -> None:
+        if kind not in CHECK_EVENTS:
+            raise ValueError(f"{kind!r} is not a check event")
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_ssh_server_events SET kind = $2, detail = $3::jsonb WHERE id = $1",
+                check_id,
+                kind,
+                json.dumps(detail),
+            )
 
     @override
     async def list_thread_ssh_bindings(

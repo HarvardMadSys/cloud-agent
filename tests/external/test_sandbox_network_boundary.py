@@ -83,6 +83,7 @@ def echo(conn):
 def serve(port):
     server = socket.socket()
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
     server.bind(("0.0.0.0", port))
     server.listen(64)
     while True:
@@ -116,6 +117,21 @@ for host, port, proto in json.loads(sys.argv[1]):
     except OSError as exc:
         verdicts[key] = "refused:" + errno.errorcode.get(exc.errno or 0, str(exc.errno))
 print(json.dumps(verdicts))
+"""
+
+# One connection from a given source port.
+CALL = """
+import socket, sys
+conn = socket.socket()
+conn.settimeout(4)
+conn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+conn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+conn.bind(("0.0.0.0", int(sys.argv[3])))
+try:
+    conn.connect((sys.argv[1], int(sys.argv[2])))
+    print("open")
+except TimeoutError:
+    print("timeout")
 """
 
 # A two-way flow, a line per tick. "ready" once it has echoed ten in a row.
@@ -503,6 +519,16 @@ def test_a_relay_answers_only_on_its_service_port_and_its_own_bridge(lab: Lab) -
     assert verdicts[_key(lab.relays["mcp"], MCP_PORT)] == "open"
     assert verdicts[_key(own, GATEWAY_OTHER_PORT)] != "open", verdicts
     assert verdicts[_key(other_bridge, GATEWAY_PORT)] != "open", verdicts
+
+
+def test_a_relay_answers_its_group_and_never_calls_it(lab: Lab) -> None:
+    target = (lab.addresses["a"], LISTEN_PORT, "tcp")
+    assert lab.control([target])[_key(*target)] == "open"
+    called = _docker(
+        "exec", lab.relays["gateway"], "python3", "-c", CALL,
+        lab.addresses["a"], str(LISTEN_PORT), str(GATEWAY_PORT),
+    )  # fmt: skip
+    assert called.stdout.strip() == "timeout"
 
 
 def test_ipv6_goes_nowhere(lab: Lab) -> None:

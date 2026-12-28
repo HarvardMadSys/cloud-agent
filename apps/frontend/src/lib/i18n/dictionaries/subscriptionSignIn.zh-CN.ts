@@ -2,7 +2,6 @@ import type { subscriptionSignInEn } from './subscriptionSignIn';
 
 export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, string> = {
   'subscription.plan': '你的 {account} 套餐',
-  'subscription.own': '你自己的套餐',
   'subscription.planOnly': '只能用你自己的 {account} 套餐运行',
   'subscription.signInAction': '登录',
   'subscription.perTaskSignIn': '按任务登录',

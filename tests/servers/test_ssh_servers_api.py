@@ -122,16 +122,23 @@ class FakeSshServers:
         self._event(user_id, server_id, "archived")
         return copy.deepcopy(row)
 
-    async def record_ssh_check(self, *, user_id, server_id, kind, detail):
-        assert kind in CHECK_EVENTS
-        self._event(user_id, server_id, kind, detail=detail)
-
-    async def count_recent_checks(self, *, user_id, seconds):
-        return sum(
+    async def reserve_ssh_check(self, *, user_id, server_id, step, limit, seconds):
+        used = sum(
             1
             for event in self.events
             if event["user_id"] == user_id and event["kind"] in CHECK_EVENTS
         )
+        if used >= limit:
+            return None
+        self._event(
+            user_id, server_id, "check_failed", detail={"step": step, "error": "unfinished"}
+        )
+        return len(self.events) - 1
+
+    async def finish_ssh_check(self, *, check_id, kind, detail):
+        assert kind in CHECK_EVENTS
+        assert self.events[check_id]["detail"]["error"] == "unfinished"
+        self.events[check_id].update(kind=kind, detail=detail)
 
     async def list_thread_ssh_bindings(self, *, user_id, thread_id):
         if self.threads.get(thread_id) != user_id:
@@ -470,6 +477,7 @@ async def test_a_check_pins_the_confirmed_key_and_address_and_pushes(
     assert pushes == [{"server_id": server["id"]}]
     kinds = [event["kind"] for event in repository.events]
     assert "scanned" in kinds and "verified" in kinds
+    assert "check_failed" not in kinds
 
 
 async def test_a_failed_check_is_recorded_and_explained_without_the_remotes_output(
@@ -505,6 +513,41 @@ async def test_checks_are_limited_per_owner_per_hour(app, monkeypatch, repositor
     assert limited.status_code == 429
     assert limited.json()["detail"]["error"]["type"] == "ssh_check_limit"
     assert elsewhere.status_code == 200
+
+
+@pytest.mark.parametrize("step", ["scan", "login"])
+async def test_a_check_is_counted_before_it_dials_however_it_ends(
+    app, monkeypatch, repository, step
+):
+    async with client(app) as http:
+        server = await _create(http)
+        _checks(monkeypatch)
+        sid, revision = server["id"], server["revision"]
+        path, body = f"{PATH}/{sid}/scan", {"revision": revision}
+        if step == "login":
+            scanned = await http.post(path, json=body, headers=headers())
+            path = f"{PATH}/{sid}/verify"
+            body = {
+                "revision": scanned.json()["revision"],
+                "fingerprint": "SHA256:abcdefgh",
+            }
+        before = len(repository.events)
+        # Ends the way a request cut off does: with nothing said about the server.
+        cut = RuntimeError("cut off")
+        _checks(monkeypatch, **{"scan" if step == "scan" else "login": cut})
+        with pytest.raises(RuntimeError, match="cut off"):
+            await http.post(path, json=body, headers=headers())
+        (event,) = repository.events[before:]
+        assert event["kind"] == "check_failed"
+        assert event["detail"] == {"step": step, "error": "unfinished"}
+
+        while len(repository.events) < before + api.CHECKS_PER_HOUR:
+            repository._event("owner-1", sid, "verified")
+        dialled = _checks(monkeypatch)
+        limited = await http.post(path, json=body, headers=headers())
+    assert limited.status_code == 429
+    assert limited.json()["detail"]["error"]["type"] == "ssh_check_limit"
+    assert dialled == []
 
 
 async def test_changing_how_to_reach_a_server_sends_it_back_to_checking(app, monkeypatch, pushes):

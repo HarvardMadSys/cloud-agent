@@ -23,6 +23,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import re
 import select
 import socket
 import ssl
@@ -68,6 +69,8 @@ MAX_FORWARD_BODY_BYTES = 128 * 1024 * 1024
 #: What one read of an answer relays at most.
 RELAY_CHUNK_BYTES = 64 * 1024
 MAX_CHUNK_LINE_BYTES = 4096
+#: A chunk's size: hexadecimal digits alone, without a sign, a prefix or an underscore.
+_CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]+")
 #: Headers that belong to one hop (RFC 9110 section 7.6.1), or that this hop writes itself.
 _HOP_HEADERS = frozenset(
     {
@@ -252,10 +255,10 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             line = self.rfile.readline(MAX_CHUNK_LINE_BYTES + 1)
             if not line or len(line) > MAX_CHUNK_LINE_BYTES:
                 raise _Refused(400, "The request's chunked body could not be read.")
-            try:
-                size = int(line.split(b";", 1)[0].strip(), 16)
-            except ValueError:
-                raise _Refused(400, "The request's chunked body could not be read.") from None
+            digits = line.split(b";", 1)[0].strip()
+            if not _CHUNK_SIZE.fullmatch(digits):
+                raise _Refused(400, "The request's chunked body could not be read.")
+            size = int(digits, 16)
             if size == 0:
                 break
             if len(body) + size > MAX_FORWARD_BODY_BYTES:

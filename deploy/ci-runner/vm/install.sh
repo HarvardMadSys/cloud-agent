@@ -51,9 +51,10 @@ OVERHEAD_GIB=1
 # The image in use, its successor, and the one being built.
 HOST_DISK_GIB=40
 
-# Loopback, private, carrier, link-local (cloud metadata is there), multicast and
-# reserved addresses, and all of IPv6, which the VMs do not have.
-DENIED=(127.0.0.0/8 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3 ::/0)
+# "This network", loopback, private, carrier, link-local (cloud metadata is
+# there), multicast and reserved addresses, and all of IPv6, which the VMs do not
+# have.
+DENIED=(0.0.0.0/8 127.0.0.0/8 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/3 ::/0)
 
 log() { printf '[ci-vm] %s\n' "$*"; }
 die() {

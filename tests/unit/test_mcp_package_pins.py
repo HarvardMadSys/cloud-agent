@@ -11,7 +11,7 @@ import pytest
 
 from cloud_agent.mcp import package_pins
 from cloud_agent.mcp.config_import import ImportResult, parse_import
-from cloud_agent.mcp.launch import check_launch
+from cloud_agent.mcp.launch import LaunchPlanError, check_launch
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -101,6 +101,31 @@ async def test_a_bare_pypi_name_is_pinned_with_double_equals(
     assert pinned in draft.launch.args
     assert asked == [f"https://pypi.org/pypi/{url}/json"]
     check_launch(draft.launch)
+
+
+async def test_a_package_is_pinned_behind_the_options_a_sandbox_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _registry(monkeypatch, _pypi("2025.4.7"))
+    draft = await _pinned("uvx", "--python", "3.12", "mcp-server-fetch", "--with", "x")
+
+    assert draft.launch is not None
+    assert draft.launch.args == ("--python", "3.12", "mcp-server-fetch==2025.4.7", "--with", "x")
+    check_launch(draft.launch)
+    assert len(asked) == 1
+
+
+async def test_an_option_a_sandbox_does_not_take_leaves_the_command_as_pasted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _registry(monkeypatch, _pypi("2025.4.7"))
+    draft = _draft("uvx", "--with", "other", "mcp-server-fetch")
+
+    assert await _pin(draft) == draft
+    assert asked == []
+    assert draft.launch is not None
+    with pytest.raises(LaunchPlanError, match="--with"):
+        check_launch(draft.launch)
 
 
 async def test_uv_at_syntax_is_rewritten_without_a_lookup(monkeypatch: pytest.MonkeyPatch) -> None:

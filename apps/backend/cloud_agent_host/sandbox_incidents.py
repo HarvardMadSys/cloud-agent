@@ -16,7 +16,7 @@ plane's unique index makes a resend a no-op.
 
 A slot is reused, so a member-scoped row is attributed by the credential digest the runner
 journaled (:data:`MEMBER_CREDENTIALS`), never by who holds the slot. A failure whose
-credential the host never admitted is not recorded.
+credential the host never admitted to that slot is not recorded.
 """
 
 from __future__ import annotations
@@ -231,11 +231,14 @@ class MemberCredentials:
             while len(self._members) > self._limit:
                 self._members.popitem(last=False)
 
-    def thread(self, sandbox_id: str, digest: str) -> str | None:
-        """The chat whose credential ``digest`` is, in that sandbox; ``None`` if unknown."""
+    def thread(self, sandbox_id: str, digest: str, *, slot: int | None = None) -> str | None:
+        """The chat whose credential ``digest`` is, in that sandbox; ``None`` if unknown.
+
+        With ``slot``, also ``None`` unless it was admitted there.
+        """
         with self._lock:
             found = self._members.get((sandbox_id, digest))
-        return None if found is None else found[0]
+        return None if found is None or slot not in (None, found[1]) else found[0]
 
     def slots(self, sandbox_id: str) -> set[int]:
         """Every slot a member of the sandbox was admitted to."""
@@ -780,9 +783,10 @@ class SandboxIncidents:
         alias = entry.get("alias")
         phase = entry.get("phase")
         member = entry.get("member")
-        if _slot_of(path) is None or not isinstance(alias, str) or phase not in MCP_PHASES:
+        slot = _slot_of(path)
+        if slot is None or not isinstance(alias, str) or phase not in MCP_PHASES:
             return
-        thread_id = self._members.thread(target.sandbox_id, member) if member else None
+        thread_id = self._members.thread(target.sandbox_id, member, slot=slot) if member else None
         self.outbox.observe(
             target.sandbox_id,
             "mcp_server_failed",

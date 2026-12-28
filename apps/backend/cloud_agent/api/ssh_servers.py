@@ -1,7 +1,8 @@
 """Owner routes for SSH servers and each chat's selection of them.
 
-No route ever returns a private key. A check dials an address the owner typed, so checks are
-serialized per owner and counted against an hourly limit shared by every replica.
+No route ever returns a private key. A check dials an address the owner typed, so it is
+recorded before it dials, against an hourly limit shared by every replica, and an owner runs one
+at a time on each.
 """
 
 from __future__ import annotations
@@ -350,44 +351,59 @@ async def _update(
 
 
 class _CheckSlot:
-    """One check at a time per owner on this replica, within the hourly limit."""
+    """One check at a time per owner on this replica, taken from the hourly limit as it begins.
 
-    def __init__(self, store: _Storage, user_id: str) -> None:
+    Entering it names the check, for ``finish_ssh_check``.
+    """
+
+    def __init__(self, store: _Storage, user_id: str, server_id: str, step: str) -> None:
         self._store = store
         self._user_id = user_id
+        self._server_id = server_id
+        self._step = step
         lock = _check_locks.get(user_id)
         if lock is None:
             lock = _check_locks[user_id] = asyncio.Lock()
         self._lock = lock
 
-    async def __aenter__(self) -> None:
+    async def __aenter__(self) -> int:
         if self._lock.locked():
             raise typed_error(429, "ssh_check_busy", "Another check is still running.")
         await self._lock.acquire()
         try:
-            recent = await self._store.ssh_servers.count_recent_checks(
-                user_id=self._user_id, seconds=3600
+            check_id = await self._store.ssh_servers.reserve_ssh_check(
+                user_id=self._user_id,
+                server_id=self._server_id,
+                step=self._step,
+                limit=CHECKS_PER_HOUR,
+                seconds=3600,
             )
         except BaseException:
             self._lock.release()
             raise
-        if recent >= CHECKS_PER_HOUR:
+        if check_id is None:
             self._lock.release()
             raise typed_error(
                 429, "ssh_check_limit", "Too many checks in the last hour. Try again later."
             )
+        return check_id
 
     async def __aexit__(self, *_exc: object) -> None:
         self._lock.release()
 
 
 async def _check_failed(
-    store: _Storage, user_id: str, row: dict[str, Any], failure: CheckFailed, step: str
+    store: _Storage,
+    user_id: str,
+    row: dict[str, Any],
+    failure: CheckFailed,
+    *,
+    check_id: int,
+    step: str,
 ) -> HTTPException:
     """Record a failed check and answer with its owner-facing reason."""
-    await store.ssh_servers.record_ssh_check(
-        user_id=user_id,
-        server_id=row["id"],
+    await store.ssh_servers.finish_ssh_check(
+        check_id=check_id,
         kind="check_failed",
         detail={"step": step, "error": failure.error},
     )
@@ -512,15 +528,16 @@ async def scan_server(
     row = await _server(store, user["user_id"], server_id)
     if row["revision"] != body.revision:
         raise _changed()
-    async with _CheckSlot(store, user["user_id"]):
+    async with _CheckSlot(store, user["user_id"], server_id, "scan") as check_id:
         try:
             ipv4 = await resolve_public_ipv4(row["address"])
             keys = await scan_host_keys(ipv4, row["port"])
         except CheckFailed as failure:
-            raise await _check_failed(store, user["user_id"], row, failure, "scan") from None
-        await store.ssh_servers.record_ssh_check(
-            user_id=user["user_id"],
-            server_id=server_id,
+            raise await _check_failed(
+                store, user["user_id"], row, failure, check_id=check_id, step="scan"
+            ) from None
+        await store.ssh_servers.finish_ssh_check(
+            check_id=check_id,
             kind="scanned",
             detail={"address": ipv4, "fingerprints": [key["fingerprint"] for key in keys]},
         )
@@ -586,7 +603,7 @@ async def verify_server(
         raise typed_error(
             409, "ssh_key_missing", "This server has no key to test. Generate a new one."
         )
-    async with _CheckSlot(store, user["user_id"]):
+    async with _CheckSlot(store, user["user_id"], server_id, "login") as check_id:
         try:
             await check_login(
                 ipv4=ipv4,
@@ -597,10 +614,11 @@ async def verify_server(
                 private_key=cipher.decrypt(ciphertext),
             )
         except CheckFailed as failure:
-            raise await _check_failed(store, user["user_id"], row, failure, "login") from None
-        await store.ssh_servers.record_ssh_check(
-            user_id=user["user_id"],
-            server_id=server_id,
+            raise await _check_failed(
+                store, user["user_id"], row, failure, check_id=check_id, step="login"
+            ) from None
+        await store.ssh_servers.finish_ssh_check(
+            check_id=check_id,
             kind="verified",
             detail={"address": ipv4, "fingerprint": body.fingerprint, "rotated": rotating},
         )

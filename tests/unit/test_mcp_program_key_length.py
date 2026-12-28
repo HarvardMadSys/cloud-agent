@@ -18,6 +18,7 @@ from cloud_agent.mcp.models import (
     Transport,
 )
 from cloud_agent.mcp.registry import mcp_cipher
+from cloud_agent_shared.sandbox_mcp import MAX_SECRET_BYTES
 
 _REFUSAL = (
     "Secret API_KEY must contain at least 8 characters; "
@@ -76,6 +77,52 @@ def test_a_new_program_with_a_short_key_is_refused(value: str) -> None:
         "message": _REFUSAL,
     }
     assert not store.connections
+
+
+@pytest.mark.parametrize(
+    "value", ["x" * (MAX_SECRET_BYTES + 1), "\u00e9" * (MAX_SECRET_BYTES // 2 + 1)]
+)
+def test_a_key_longer_than_the_host_takes_is_refused_at_every_save(value: str) -> None:
+    """The host refuses the same length, in bytes, when a chat starts the program."""
+    store = FakeStore()
+    connection_id = _seed(
+        store,
+        transport="stdio",
+        location="sandbox",
+        url=None,
+        launch_spec={**_LAUNCH, "mounts": []},
+        auth_kind="none",
+        auth_config={},
+        access_token_ciphertext=None,
+    )
+    before = dict(store.connections)
+    connections = "/v1/agent/mcp/connections"
+    imported = {
+        "text": _paste({"API_KEY": "${env:API_KEY}"}),
+        "save": True,
+        "server_secrets": {"search": {"API_KEY": value}},
+    }
+    edit = {"expected_config_revision": 1, "env_secrets": {"API_KEY": value}}
+    with _client(store) as client:
+        answers = [
+            client.post(connections, json={**_PROGRAM, "env_secrets": {"API_KEY": value}}),
+            client.post(f"{connections}/import", json=imported),
+            client.patch(f"{connections}/{connection_id}", json=edit),
+        ]
+
+    for answer in answers:
+        assert answer.status_code == 400, answer.text
+        assert "Secret API_KEY must be at most 32768 bytes" in answer.text
+        assert value[:64] not in answer.text
+    assert store.connections == before
+
+
+def test_the_longest_key_the_host_takes_is_saved() -> None:
+    store = FakeStore()
+    key = {"API_KEY": "x" * MAX_SECRET_BYTES}
+    with _client(store) as client:
+        response = client.post("/v1/agent/mcp/connections", json={**_PROGRAM, "env_secrets": key})
+    assert response.status_code == 201, response.text
 
 
 def test_a_supplied_value_the_launch_does_not_name_is_not_judged() -> None:

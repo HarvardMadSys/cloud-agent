@@ -10,9 +10,18 @@ import re
 import shlex
 from collections.abc import Mapping
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_COMMANDS, SECRET_PREFIX
+from cloud_agent_shared.sandbox_mcp import (
+    MAX_SANDBOX_MCP_ARGS,
+    MAX_SANDBOX_MCP_ENV_VALUE,
+    NPM_CREDENTIAL_PATTERN,
+    RESERVED_ENV_PATTERN,
+    SANDBOX_MCP_COMMANDS,
+    SECRET_PREFIX,
+    environment_references,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,6 +40,60 @@ _PINNED_PYPI = re.compile(
 _EXACT_VERSION = re.compile(
     r"^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){1,3}(?:[-+.][0-9A-Za-z.-]+)?$"
 )
+
+
+#: The one form of a pinned package that each runner reads as a release of its registry.
+_REFERENCE = {
+    # npm reads ``1.2`` as a range.
+    "npx": re.compile(
+        r"(?:@[\w][\w.~-]*/)?[A-Za-z0-9][\w.~-]*@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?",
+        re.ASCII,
+    ),
+    "uvx": re.compile(
+        r"[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9._,-]+\])?\s*==\s*[0-9A-Za-z.+-]+"
+    ),
+}
+
+
+@dataclass(frozen=True)
+class _Options:
+    """What a launch may give a runner before the package or its command.
+
+    None installs another package, reads options from a file or runs a command of its own.
+    """
+
+    #: Name the package as their next argument; one of its commands follows.
+    package: frozenset[str]
+    flags: frozenset[str]
+    #: Take a value, after ``=`` or as the next argument.
+    valued: frozenset[str]
+
+
+_OPTIONS = {
+    "npx": _Options(
+        package=frozenset({"-p", "--package"}),
+        flags=frozenset(
+            {"-y", "--yes", "-q", "--quiet", "-s", "--silent", "--prefer-online"}
+            | {"--prefer-offline", "--ignore-scripts", "--no-install", "--no-audit", "--no-fund"}
+        ),
+        valued=frozenset({"--loglevel", "--registry"}),
+    ),
+    "uvx": _Options(
+        package=frozenset({"--from"}),
+        flags=frozenset(
+            {"-q", "--quiet", "-v", "--verbose", "-n", "--no-cache", "--isolated", "--refresh"}
+            | {"--offline", "--no-config", "--no-progress", "--native-tls", "--system-certs"}
+            | {"--managed-python", "--no-managed-python", "--no-python-downloads", "--no-build"}
+        ),
+        valued=frozenset(
+            {"-p", "--python", "--prerelease", "--index", "--default-index", "-i", "--index-url"}
+            | {"--extra-index-url", "--index-strategy", "--python-preference"}
+        ),
+    ),
+}
+#: npm's options for one scope or one registry host, which hold that name themselves.
+_NPM_SCOPE = re.compile(r"--@[^=/\s]+:registry=.+")
+_NPM_CREDENTIAL = re.compile(NPM_CREDENTIAL_PATTERN)
 
 
 def is_exact_release(version: str) -> bool:
@@ -75,13 +138,17 @@ def check_launch(spec: LaunchSpec) -> None:
         )
     if spec.cwd:
         raise LaunchPlanError("a sandbox server runs in the workspace; it takes no cwd")
-    if len(shlex.join(spec.argv()).encode()) > MAX_ARGV_BYTES:
+    if len(spec.args) > MAX_SANDBOX_MCP_ARGS or (
+        len(shlex.join(spec.argv()).encode()) > MAX_ARGV_BYTES
+    ):
         raise LaunchPlanError("this launch command is longer than the sandbox will accept")
-    if len(spec.env) > MAX_ENV_ENTRIES:
-        raise LaunchPlanError("this launch command sets more environment variables than allowed")
-    index = package_index(spec.args)
+    _check_environment(spec)
+    _check_no_key_in_arguments(spec)
+    index = package_index(spec.command, spec.args)
     if index is None:
-        raise LaunchPlanError(f"{spec.command} needs a package to run")
+        raise LaunchPlanError(
+            f"{spec.command} needs a package to run, and its command where an option names it"
+        )
     reference = spec.args[index]
     package, version = split_package_reference(reference)
     if version is None:
@@ -96,15 +163,83 @@ def check_launch(spec: LaunchSpec) -> None:
             f"pin {package!r} to an exact release (for example {package}@1.2.3), not {version!r}",
             kind="unpinned_package",
         )
-    if spec.command == "uvx" and "==" not in reference:
+    if not _REFERENCE[spec.command].fullmatch(reference):
+        example = "name==1.2.3" if spec.command == "uvx" else "name@1.2.3"
         raise LaunchPlanError(
-            f"pin {package!r} with == to an exact release", kind="unpinned_package"
+            f"name the package {spec.command} runs as {example}, not {reference!r}",
+            kind="unpinned_package",
         )
 
 
-def package_index(args: Sequence[str]) -> int | None:
-    """Which argument names a runner's package: the first that is not a flag (``npx -y pkg``)."""
-    return next((i for i, arg in enumerate(args) if not arg.startswith("-")), None)
+def _check_environment(spec: LaunchSpec) -> None:
+    """Refuse an environment the host would not take, or one that sets what is not the server's."""
+    if len(spec.env) > MAX_ENV_ENTRIES:
+        raise LaunchPlanError("this launch command sets more environment variables than allowed")
+    if reserved := [name for name in spec.env if re.match(RESERVED_ENV_PATTERN, name)]:
+        raise LaunchPlanError(f"a sandbox server cannot set {', '.join(reserved)}; remove it")
+    for name, value in spec.env.items():
+        if len(value) > MAX_SANDBOX_MCP_ENV_VALUE:
+            raise LaunchPlanError(
+                f"the value of {name[:64]} is longer than {MAX_SANDBOX_MCP_ENV_VALUE} characters"
+            )
+
+
+def _check_no_key_in_arguments(spec: LaunchSpec) -> None:
+    """Refuse a key of the server's own in an argument, which every process of a sandbox can read."""
+    keys = set(declared_secret_names(spec.env))
+    for arg in spec.args:
+        if spec.command == "npx" and _NPM_CREDENTIAL.fullmatch(arg):
+            continue
+        named = sorted(keys & environment_references(arg))
+        if arg.startswith(SECRET_PREFIX):
+            named.append(arg.removeprefix(SECRET_PREFIX)[:64])
+        if named:
+            raise LaunchPlanError(
+                f"the key {named[0]} is given to a sandbox server in its environment, "
+                "never in an argument"
+            )
+
+
+def package_index(command: str, args: Sequence[str]) -> int | None:
+    """Which argument names the one package that ``command``, a runner's name, installs.
+
+    It is the first that is no option (``npx -y pkg``), or the one ``--from`` or ``--package``
+    names, with a command of that package after it. The rest is the server's own. An option
+    that a launch may not give is refused.
+    """
+    named: int | None = None
+    at = 0
+    while at < len(args) and args[at].startswith("-"):
+        if args[at] == "--":
+            at += 1
+            break
+        if args[at] in _OPTIONS[command].package and named is None:
+            named = at + 1
+            at += 2
+        else:
+            at += _option_length(command, args[at : at + 2])
+    if at >= len(args):  # no package, or none of its commands
+        return None
+    return at if named is None else named
+
+
+def _option_length(command: str, args: Sequence[str]) -> int:
+    """How many arguments the option that ``args`` begins with takes, itself included."""
+    options = _OPTIONS[command]
+    name, has_value, _value = args[0].partition("=")
+    if name in options.valued:
+        if has_value:
+            return 1
+        if not args[-1].startswith("-"):
+            return 2
+        raise LaunchPlanError(f"the {command} option {name} needs a value")
+    if args[0] in options.flags:
+        return 1
+    if command == "npx" and (_NPM_SCOPE.fullmatch(args[0]) or _NPM_CREDENTIAL.fullmatch(args[0])):
+        return 1
+    if name in options.package:
+        raise LaunchPlanError(f"give {command} one package, as an argument of its own after {name}")
+    raise LaunchPlanError(f"a sandbox server cannot give {command} the option {name[:64]!r}")
 
 
 def declared_secret_names(env: Mapping[str, str]) -> list[str]:
@@ -122,9 +257,9 @@ def _program(spec: Mapping[str, Any]) -> tuple[str, ...]:
     """What an edit must leave alone for a program to keep its keys: all but the package's release."""
     command = str(spec.get("command") or "")
     args = tuple(str(arg) for arg in spec.get("args") or ())
-    index = package_index(args) if command in SANDBOX_MCP_COMMANDS else None
-    if index is not None:
-        with suppress(LaunchPlanError):
+    with suppress(LaunchPlanError):
+        index = package_index(command, args) if command in SANDBOX_MCP_COMMANDS else None
+        if index is not None:
             package = split_package_reference(args[index])[0]
             return (command, *args[:index], package, *args[index + 1 :])
     return (command, *args)

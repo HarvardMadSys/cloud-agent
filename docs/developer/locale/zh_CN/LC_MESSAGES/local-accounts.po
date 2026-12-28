@@ -488,6 +488,23 @@ msgid "Mail to accounts"
 msgstr "发送邮件给账号"
 
 #: ../developer/local-accounts.md
+msgid "`/admin/agent/teams`"
+msgstr "`/admin/agent/teams`"
+
+#: ../developer/local-accounts.md
+msgid "Each team's people, by name and email"
+msgstr "每个团队有哪些人，包括名字和邮箱"
+
+#: ../developer/local-accounts.md
+#, python-brace-format
+msgid "`/admin/agent/operator-model-connections/{connection_id}/usage`"
+msgstr "`/admin/agent/operator-model-connections/{connection_id}/usage`"
+
+#: ../developer/local-accounts.md
+msgid "Who used a provided model, by email"
+msgstr "哪些人用过部署提供的模型，包括邮箱"
+
+#: ../developer/local-accounts.md
 msgid "`/admin/agent/admin-tokens`"
 msgstr "`/admin/agent/admin-tokens`"
 
@@ -513,6 +530,13 @@ msgstr "`/admin/agent/conversations`、`/admin/agent/sandboxes/{sandbox_id}/traj
 #: ../developer/local-accounts.md
 msgid "What people wrote"
 msgstr "用户写下的内容"
+
+#: ../developer/local-accounts.md:202
+msgid ""
+"Three reads that stay open name accounts as the audit trail recorded "
+"them: the Audit log, the Overview's recent actions, and who added each "
+"cloud account and SSH key."
+msgstr "有三处仍可读取的内容会显示账号的名字，以审计记录写下的为准：Audit log、Overview 中最近的操作，以及每个云账号和 SSH 密钥由谁添加。"
 
 #: ../developer/local-accounts.md:200
 msgid "The writes each scope allows:"
@@ -1549,6 +1573,15 @@ msgid ""
 "accepted. The limits per address come first, so they also bound the "
 "captcha checks."
 msgstr "只有在真的会给某个邮箱发信时，注册才计入该邮箱的限制：条款、人机验证、地址和密码都通过之后。按客户端地址的限制先计入，所以也限制了人机验证的检查次数。"
+
+#: ../developer/local-accounts.md:643
+msgid ""
+"A phone-code request counts before its captcha is checked, in a window of"
+" its own: three times the codes its address may ask for in an hour. That "
+"bounds the captcha checks, and a failed one uses up none of the address's"
+" codes. A request without an address of its own has no such window "
+"either."
+msgstr "请求手机验证码时，先计入一个单独的窗口，再检查人机验证；这个窗口的上限是该地址每小时可请求验证码次数的三倍。这样既限制了人机验证的检查次数，验证失败也不会占用该地址的验证码次数。没有自己地址的请求同样没有这个窗口。"
 
 #: ../developer/local-accounts.md:635
 msgid ""

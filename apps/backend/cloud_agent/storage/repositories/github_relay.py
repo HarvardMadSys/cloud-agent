@@ -26,9 +26,10 @@ class PostgresGitHubRelayRepository(GitHubRelayRepository):
     ) -> dict[str, Any] | None:
         # One statement holds both halves the MCP relay checks in two
         # (``resolve_residency_attempt``, then ``resolve_model_credential``). A
-        # GitHub request is a single forwarded call, so there is no later moment
-        # that would need the fence read again. Both relays build their fence from
-        # the same fragments (:mod:`cloud_agent.storage._sql.fences`).
+        # GitHub request is a single forwarded call, so the relay reads the fence
+        # again only when the body it checks first was slow to arrive. Both relays
+        # build their fence from the same fragments
+        # (:mod:`cloud_agent.storage._sql.fences`).
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""

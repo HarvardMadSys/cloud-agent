@@ -114,17 +114,22 @@ def install_command(public_key: str) -> str:
     )
 
 
+def _protected() -> tuple[ipaddress.IPv4Network, ...]:
+    """The deployment's own protected ranges; a check fails while they cannot be read."""
+    try:
+        return protected_cidrs()
+    except SandboxNetworkError:
+        # A protected list nobody could read cannot say an address is public.
+        raise CheckFailed("failed") from None
+
+
 async def resolve_public_ipv4(address: str) -> str:
     """The one public IPv4 address a server is pinned to.
 
     A name with any private, reserved or protected address is refused whole. Only a name a
     save would accept now is resolved.
     """
-    try:
-        extra = protected_cidrs()
-    except SandboxNetworkError:
-        # A protected list nobody could read cannot say an address is public.
-        raise CheckFailed("failed") from None
+    extra = _protected()
     try:
         literal = ipaddress.ip_address(address)
     except ValueError:
@@ -298,7 +303,14 @@ async def check_login(
     host_key: str,
     private_key: str,
 ) -> None:
-    """Log in once with the platform's key against the confirmed host key, and run ``true``."""
+    """Log in once with the platform's key against the confirmed host key, and run ``true``.
+
+    ``ipv4`` was stored by an earlier check, so it is held to the ranges protected now.
+    """
+    try:
+        ipv4 = require_public_ipv4(ipv4, _protected())
+    except SshAccessError:
+        raise CheckFailed("not_public") from None
     require_host_key(host_key_type, host_key)
     alias = "cloud-agent-ssh-check"
     with tempfile.TemporaryDirectory(prefix="agent-ssh-check-") as home:

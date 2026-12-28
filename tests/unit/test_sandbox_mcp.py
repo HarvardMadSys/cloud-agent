@@ -41,6 +41,8 @@ from cloud_agent_host.runtimes import ClaudeCodeRuntime, ExactBaseUrl, PiRuntime
 from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_shared.sandbox_mcp import (
+    MAX_SANDBOX_MCP_ARGS,
+    MAX_SANDBOX_MCP_ENV_VALUE,
     MAX_SECRET_BYTES,
     SANDBOX_MCP_URL,
     SANDBOX_TOOLS_LIMIT_S,
@@ -82,6 +84,135 @@ def test_anything_else_is_refused(command, args, kind):
     with pytest.raises(LaunchPlanError) as refused:
         _check(command, *args)
     assert refused.value.kind == kind
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("npx", ("pkg@1.2.3",)),
+        ("npx", ("-y", "--prefer-offline", "@scope/pkg@1.2.3-rc.1", "--package=other", "-c", "x")),
+        ("npx", ("--no-install", "--no-audit", "--no-fund", "@_scope/pkg@1.2.3")),
+        ("uvx", ("--no-build", "--python-preference", "only-managed", "pkg==1.2.3")),
+        ("npx", ("-y", "--", "pkg@1.2.3", "--with", "other")),
+        ("npx", ("-y", "--package", "@scope/pkg@1.2.3", "pkg-server", "--stdio")),
+        ("npx", ("--registry=https://npm.example/", "pkg@1.2.3")),
+        ("npx", ("--loglevel", "error", "--registry", "https://npm.example/", "pkg@1.2.3")),
+        (
+            "npx",
+            (
+                "--@scope:registry=https://npm.example/",
+                "--//npm.example/:_authToken=${NPM_KEY}",
+                "@scope/pkg@1.2.3",
+            ),
+        ),
+        ("uvx", ("--python", "3.12", "pkg[cli]==1.2", "--from", "other")),
+        ("uvx", ("--python=3.12", "-q", "--from", "pkg==1.2.3", "pkg-server", "--with", "x")),
+        ("uvx", ("--index", "https://pypi.example/simple", "pkg==1.2.3")),
+    ],
+)
+def test_a_runner_may_be_given_options_that_leave_the_package_as_it_is(command, args):
+    """What follows the package, or its command, is the server's own."""
+    _check(command, *args)
+
+
+@pytest.mark.parametrize(
+    ("command", "args", "option"),
+    [
+        ("npx", ("--package=other", "pkg@1.2.3"), "--package"),
+        ("npx", ("-p", "pkg@1.2.3", "--package", "other@1.2.3", "server"), "--package"),
+        ("npx", ("--call=other", "pkg@1.2.3"), "--call"),
+        ("npx", ("-y", "--package", "pkg@1.2.3", "-c", "other"), "-c"),
+        ("npx", ("--userconfig=/workspace/.npmrc", "pkg@1.2.3"), "--userconfig"),
+        ("npx", ("--registry", "--call", "pkg@1.2.3"), "--registry"),
+        ("npx", ("-yc", "pkg@1.2.3"), "-yc"),
+        ("uvx", ("--from=other==1.2.3", "pkg==1.2.3"), "--from"),
+        ("uvx", ("--with=other", "pkg==1.2.3"), "--with"),
+        ("uvx", ("--from", "pkg==1.2.3", "--with", "other", "server"), "--with"),
+        ("uvx", ("--with-requirements=/workspace/r.txt", "pkg==1.2.3"), "--with-requirements"),
+        ("uvx", ("--find-links=/workspace", "pkg==1.2.3"), "--find-links"),
+        ("uvx", ("-y", "pkg==1.2.3"), "-y"),
+    ],
+)
+def test_a_runner_is_given_one_package_and_no_command_of_its_own(command, args, option):
+    with pytest.raises(LaunchPlanError, match=rf"{option}\b"):
+        _check(command, *args)
+
+
+@pytest.mark.parametrize(
+    ("command", "reference"),
+    [
+        ("npx", "pkg==1.2.3"),
+        ("npx", "pkg@1.2"),
+        ("npx", "./pkg@1.2.3"),
+        ("npx", "owner/pkg@1.2.3"),
+        ("npx", "github:owner/pkg@1.2.3"),
+        ("npx", "git+https://git.example/pkg@1.2.3"),
+        ("uvx", "pkg@1.2.3"),
+        ("uvx", "pkg==1.2.3@1.2.3"),
+        ("uvx", "git+https://git.example/pkg@1.2.3"),
+    ],
+)
+def test_a_package_is_a_release_of_the_runners_registry(command, reference):
+    with pytest.raises(LaunchPlanError) as refused:
+        _check(command, reference)
+    assert refused.value.kind == "unpinned_package"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "PATH",
+        "HOME",
+        "LD_PRELOAD",
+        "npm_config_package",
+        "NPM_CONFIG_CALL",
+        "npm_config_prefix",
+        "UV_OVERRIDE",
+        "UV_FIND_LINKS",
+        "UV_CONFIG_FILE",
+        "UV_ENV_FILE",
+    ],
+)
+def test_a_launch_does_not_set_what_the_sandbox_or_the_pinned_package_decides(name):
+    with pytest.raises(LaunchPlanError, match=f"cannot set {name}"):
+        _check("npx", "pkg@1.2.3", env={"MODE": "fast", name: "/workspace/x"})
+
+
+def test_a_launch_may_set_its_servers_and_runners_other_settings():
+    names = ["npm_config_registry", "npm_config_userconfig", "npm_config_ignore_scripts", "path"]
+    names += ["NODE_OPTIONS", "UV_DEFAULT_INDEX", "UV_INDEX_CORP_PASSWORD", "PYTHONPATH"]
+    _check("npx", "pkg@1.2.3", env=dict.fromkeys(names, "x"))
+
+
+def test_a_launch_is_no_larger_than_the_host_takes():
+    values = {"MODE": "x" * MAX_SANDBOX_MCP_ENV_VALUE}
+    args = ["pkg@1.2.3", *["x"] * (MAX_SANDBOX_MCP_ARGS - 1)]
+    _check("npx", *args, env=values)
+    SandboxMcpServer(alias="a", command="npx", args=tuple(args), env=values)
+    with pytest.raises(LaunchPlanError, match="longer than the sandbox will accept"):
+        _check("npx", *args, "x")
+    with pytest.raises(LaunchPlanError, match="the value of MODE is longer than 4096"):
+        _check("npx", "pkg@1.2.3", env={"MODE": values["MODE"] + "x"})
+
+
+@pytest.mark.parametrize("arg", ["secret://KEY", "--key=${KEY}"])
+def test_a_servers_own_key_is_refused_in_an_argument(arg):
+    """Every process of a sandbox can read an argument; a variable of the chat may be one."""
+    env = {"TOKEN": "secret://KEY", "SITE": "${SITE}"}
+    _check("npx", "pkg@1.2.3", "--site=${SITE}", "${CLOUD_AGENT_BROWSER_CDP}", env=env)
+    with pytest.raises(LaunchPlanError, match="the key KEY is given to a sandbox server in its"):
+        _check("npx", "pkg@1.2.3", arg, env=env)
+
+
+def test_npms_own_option_for_a_registrys_credential_may_name_a_key():
+    option = "--//npm.example/:_authToken=${KEY}"
+    _check("npx", option, "pkg@1.2.3", env={"KEY": "secret://KEY"})
+
+
+@pytest.mark.parametrize("args", [(), ("-y",), ("--package", "pkg@1.2.3"), ("--package",)])
+def test_a_runner_needs_a_package_and_a_command_of_one_that_an_option_names(args):
+    with pytest.raises(LaunchPlanError, match="needs a package"):
+        _check("npx", *args)
 
 
 def test_a_sandbox_server_takes_keys_but_no_working_directory():

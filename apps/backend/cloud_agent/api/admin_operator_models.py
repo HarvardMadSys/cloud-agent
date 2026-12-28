@@ -514,11 +514,10 @@ async def set_model_notes(
 async def _commit(
     store: _Storage, row: dict[str, Any], plan: EditPlan, settings: dict[str, Any]
 ) -> dict[str, Any]:
-    """Apply an edit: what it adds is verified first, the rest needs no provider call."""
+    """Apply an edit in one write: what it adds is verified first, the rest needs no provider call."""
     connection_id = row["id"]
     changes = {**plan.changes, **settings}
     if plan.verify:
-        changes = {name: value for name, value in changes.items() if name not in settings}
         fresh = await _verified(
             base_url=plan.changes.get("base_url", row["base_url"]),
             api_key=plan.new_key if plan.new_key is not None else _key(row),
@@ -535,10 +534,9 @@ async def _commit(
             )
         except ModelConnectionModelTaken as taken:
             raise _provided_elsewhere(taken.model, taken.name) from None
-        changes = settings
+    elif not changes:
+        return row
     else:
-        updated = row
-    if updated is not None and changes:
         updated = await store.operator_models.update_operator_connection(
             connection_id=connection_id, changes=changes
         )

@@ -1682,17 +1682,23 @@ reaches the task's `localhost`, files and the sandbox browser; the Playwright an
 Chrome DevTools presets drive that browser.
 
 - **What may run.** One exactly pinned package started by `npx` or `uvx`, with no
-  mount or working directory. An import pins a bare name, or a tag such as
-  `latest`, to the release the public registry names at that moment
-  (`cloud_agent/mcp/package_pins.py`); a range or an unknown package is refused.
+  mount or working directory. Before the package, or in `npx --package` and
+  `uvx --from` before the package's command, only a runner's registry, Python,
+  cache and output options are taken (`cloud_agent/mcp/launch.py`); one that
+  installs another package, reads options from a file or runs a command is
+  refused. An import pins a bare name, or a tag such as `latest`, to the release
+  the public registry names at that moment (`cloud_agent/mcp/package_pins.py`); a
+  range or an unknown package is refused.
 - **Credentials.** Keys pasted with it are sealed at rest and named
   `secret://NAME`, and `${NAME}` is filled from the chat's environment. The host
   hands both only to the slot's runner, in
   `/run/agent-mcp-slots/<slot>/secrets.json`, which only that runner's user can
-  read. A sealed key shorter than 8 characters is refused, because the runner
-  masks only longer keys. An edit keeps the stored keys only while the command
-  and arguments stay the same apart from the package release; any other change
-  must send the keys again.
+  read. Every process of the sandbox can read a server's arguments, so a sealed
+  key is refused in one, and a Secret of the chat's environment belongs in an
+  environment value too. A sealed key shorter than 8 characters is refused,
+  because the runner masks only longer keys. An edit keeps the stored keys only
+  while the command and arguments stay the same apart from the package release;
+  any other change must send the keys again.
 - **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root and puts its own `cloud-agent-mcp` into a container whose
   image has another version. It starts that program as the MCP gateway,
@@ -1708,10 +1714,14 @@ Chrome DevTools presets drive that browser.
   no project's settings either. Name a private registry in the connection, as the
   environment value `npm_config_registry` or the argument
   `--@scope:registry=<url>` before the package, and its token as the argument
-  `--//<host>/:_authToken=${NAME}`; otherwise `npx` asks the public registry. npm's
-  and Node's own settings, such as `npm_config_userconfig` and `NODE_OPTIONS`, are
-  read before the server starts, so write a path in them in full. What the server
-  itself reads from its working directory is the project's.
+  `--//<host>/:_authToken=${NAME}`, which the gateway gives npm as an environment
+  value; otherwise `npx` asks the public registry. npm's and Node's own settings,
+  such as `npm_config_userconfig` and `NODE_OPTIONS`, are read before the server
+  starts, so write a path in them in full. A package's install scripts do not run unless the connection sets the environment value
+  `npm_config_ignore_scripts` to `false`. A connection cannot set `PATH`, `HOME`,
+  an `LD_` name, or an npm or uv setting that names another package, command or
+  source (`RESERVED_ENV_PATTERN` in `cloud_agent_shared/sandbox_mcp.py`). What the
+  server itself reads from its working directory is the project's.
 - **A server that is not ready.** Servers start when they are admitted, before the
   CLI asks for their tools. The gateway's answer leaves out a server whose program
   runs for a minute without answering, for example because it waits for a login,
@@ -5178,7 +5188,8 @@ capped (`api/_model_relay_limits.py`):
 
 - A request's placeholder is checked against its turn before any of its body is
   read. A placeholder never expires, but one from a turn that is over costs a
-  lookup and nothing more.
+  lookup and nothing more. If reading the body takes more than a second, the turn
+  and its connection are checked again before the request goes on.
 - At most 32 requests are in flight per residency, and 1,000 in all, as many as
   the relay keeps connections to providers. Each counts until its answer has
   been relayed.
@@ -5192,8 +5203,10 @@ arrives, and one that does not arrive in time is answered 408. The agent CLIs
 retry both. A body larger than 16 KB is decoded in a
 process of the relay's own, one body at a time and one per residency at a time,
 so a large or deliberately costly body never pauses the relay's other answers,
-and one that exhausts memory ends that process, not the relay. The caps are per
-process: run one `model-relay` replica, or expect each replica to keep its own.
+and one that exhausts memory ends that process, not the relay. Bodies larger
+than 4 MB have a second such process, so that another task's usual ones never
+wait for them. The caps are per process: run one `model-relay` replica, or
+expect each replica to keep its own.
 
 **Setting it up.** The control plane always runs the `model-relay` service on
 `127.0.0.1:8002` (`AGENT_MODEL_RELAY_BIND` / `AGENT_MODEL_RELAY_PORT`; keep it off

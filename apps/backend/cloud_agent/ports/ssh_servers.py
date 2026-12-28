@@ -45,14 +45,18 @@ class SshServerRepository(Protocol):
         """Archive a server and erase its key material; ``None`` if it was not found."""
         ...
 
-    async def record_ssh_check(
-        self, *, user_id: str, server_id: str, kind: str, detail: dict[str, Any]
-    ) -> None:
-        """Record one check against the server (counted by :meth:`count_recent_checks`)."""
+    async def reserve_ssh_check(
+        self, *, user_id: str, server_id: str, step: str, limit: int, seconds: int
+    ) -> int | None:
+        """Record a check about to begin and name it, unless ``limit`` of the last ``seconds`` is used.
+
+        Atomic per owner across replicas. Until :meth:`finish_ssh_check` says how it ended, the
+        check reads as failed at ``step``, unfinished; it counts either way.
+        """
         ...
 
-    async def count_recent_checks(self, *, user_id: str, seconds: int) -> int:
-        """How many checks this owner ran in the last ``seconds``."""
+    async def finish_ssh_check(self, *, check_id: int, kind: str, detail: dict[str, Any]) -> None:
+        """Record how a check :meth:`reserve_ssh_check` named ended."""
         ...
 
     async def list_thread_ssh_bindings(
