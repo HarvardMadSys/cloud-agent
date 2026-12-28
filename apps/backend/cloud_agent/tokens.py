@@ -31,6 +31,9 @@ from cloud_agent_shared.shared_protocol import (
 
 ENV_SIGNING_SECRET = "AGENT_CONTROL_TOKEN_SECRET"
 _SIGNING_CONTEXT = b"agent-job-worker-token:v1"
+#: Never the start of a minted token's payload, which is a JSON object. ``deploy/local/dev.sh``
+#: derives the same credential for its one host.
+_SANDBOX_MANAGER_CONTEXT = b"sandbox-manager-credential:v1:"
 
 _TOKEN_PREFIX = "ajt"
 _HOST_TOKEN_PREFIX = "aht"
@@ -162,6 +165,19 @@ def mint_host_token(*, host: str) -> str:
     every enrollment's credential different, so re-issuing cannot hand back a revoked one.
     """
     return _mint(_HOST_TOKEN_PREFIX, {"h": host, "n": secrets.token_hex(8), "s": SCOPE_HOST})
+
+
+def sandbox_manager_token(*, host: str) -> str:
+    """The credential one host's sandbox manager accepts, and no other host's.
+
+    Derived rather than stored: server setup writes it into the host's configuration, and the
+    control plane derives it again for every call. A host learns its own only, so an address it
+    advertises can receive nothing that opens another machine.
+    """
+    if not host:
+        raise ValueError("a sandbox manager credential needs a host")
+    message = _SANDBOX_MANAGER_CONTEXT + host.encode()
+    return hmac.new(_signing_key(), message, hashlib.sha256).hexdigest()
 
 
 def parse_host_token(token: str) -> dict[str, Any]:

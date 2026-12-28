@@ -49,7 +49,6 @@ async def http(pool, monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "person-bodies-key")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", _REPO)
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "person-bodies-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "person-bodies-sandbox-manager")
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
     store = Storage(pool)
     # The owner's verified connection, the one `on_connection` names.

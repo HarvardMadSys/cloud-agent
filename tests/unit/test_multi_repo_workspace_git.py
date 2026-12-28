@@ -227,7 +227,6 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
     use_session_secret(monkeypatch)
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-a/api,org-b/web")
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _MCP_ENCRYPTION_KEY)

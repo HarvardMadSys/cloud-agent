@@ -12,6 +12,7 @@ import httpcore
 import httpx
 import pytest
 
+from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 
@@ -74,7 +75,6 @@ def test_queue_alarm(snapshot, expected):
 async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     monkeypatch, counts, alarm, ended
 ):
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
     failed = {"queued": 0, "unavailable": 0, "running": 0} | counts
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     samples = [failed, failed, failed, failed, healthy, healthy]
@@ -99,47 +99,24 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     ]
 
 
-def test_an_empty_sandbox_manager_credential_comes_before_the_queue(monkeypatch):
-    monkeypatch.delenv(health.ENV_SANDBOX_MANAGER_TOKEN, raising=False)
+def test_an_empty_signing_key_comes_before_the_queue(monkeypatch):
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
     missing = health.execution_configuration()
-    assert missing == {
-        "sandbox_manager_credential_missing": 1,
-        "sandbox_manager_credential_in_environment": 0,
-    }
+    assert missing == {"control_signing_key_missing": 1, "control_signing_key_in_environment": 0}
     snapshot = {"queued": 2, "unavailable": 1, "running": 0, **missing}
     assert health.queue_alarm(snapshot) == "execution_unconfigured"
     # Nothing queued is no comfort: no turn sent now could start either.
     assert health.queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **missing}) == (
         "execution_unconfigured"
     )
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "configured")
     assert health.execution_configuration() == {}
 
 
-def test_a_credential_only_in_the_environment_is_named(monkeypatch):
+def test_a_signing_key_only_in_the_environment_is_named(monkeypatch):
     """The trap behind #1532: the saved setting wins, empty, over the environment's."""
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "in-the-environment")
-    monkeypatch.setattr(health, "setting_env", lambda _name, default=None: "")
-    assert health.execution_configuration() == {
-        "sandbox_manager_credential_missing": 1,
-        "sandbox_manager_credential_in_environment": 1,
-    }
-
-
-def test_an_empty_signing_key_stops_execution_too(monkeypatch):
-    """Every host's claim is refused without it, whatever the sandbox manager credential is."""
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
-    monkeypatch.delenv(ENV_SIGNING_SECRET)
-    missing = health.execution_configuration()
-    assert missing == {"control_signing_key_missing": 1, "control_signing_key_in_environment": 0}
-    assert health.queue_alarm({"queued": 0, "unavailable": 0, "running": 1, **missing}) == (
-        "execution_unconfigured"
-    )
-    # Cleared in Admin while the environment still has the value once imported.
     monkeypatch.setenv(ENV_SIGNING_SECRET, "in-the-environment")
-    saved = {health.ENV_SANDBOX_MANAGER_TOKEN: "saved"}
-    monkeypatch.setattr(health, "setting_env", lambda name, default=None: saved.get(name, ""))
-    monkeypatch.setattr(health, "signing_key_configured", lambda: False)
+    monkeypatch.setattr(settings, "setting_env", lambda _name, default=None: "")
     assert health.execution_configuration() == {
         "control_signing_key_missing": 1,
         "control_signing_key_in_environment": 1,
@@ -147,7 +124,6 @@ def test_an_empty_signing_key_stops_execution_too(monkeypatch):
 
 
 async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypatch, caplog):
-    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
     monkeypatch.delenv(ENV_SIGNING_SECRET)
 
     async def stop(_):
@@ -167,7 +143,7 @@ async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypa
 
 
 async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkeypatch, caplog):
-    monkeypatch.delenv(health.ENV_SANDBOX_MANAGER_TOKEN, raising=False)
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
     empty = {"queued": 1, "unavailable": 0, "running": 0}
     store = SimpleNamespace(queue_health=AsyncMock(return_value=empty))
     send = AsyncMock()
@@ -176,7 +152,7 @@ async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkey
 
     async def tick(_):
         if passes["n"] == 2:
-            monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "saved")
+            monkeypatch.setenv(ENV_SIGNING_SECRET, "saved")
         if passes["n"] == 4:
             raise asyncio.CancelledError
         passes["n"] += 1
@@ -189,13 +165,13 @@ async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkey
     assert first.levelname == "ERROR"
     assert first.getMessage().startswith("execution_unconfigured: no agent turn can start")
     assert "Admin > Settings" in first.getMessage()
-    assert first.sandbox_manager_credential_missing == 1
+    assert first.control_signing_key_missing == 1
     assert [call.args[0] for call in send.await_args_list] == [
         "execution_unconfigured",
         "queue_not_starting",
     ]
     alerted = send.await_args_list[0].args[1]
-    assert alerted["sandbox_manager_credential_missing"] == 1
+    assert alerted["control_signing_key_missing"] == 1
 
 
 async def test_delivery_has_no_user_data_and_no_redirects(monkeypatch):

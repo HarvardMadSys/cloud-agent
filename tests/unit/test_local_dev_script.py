@@ -16,7 +16,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
+from cloud_agent.tokens import ENV_SIGNING_SECRET, sandbox_manager_token
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 _LOCAL_DEV_SCRIPT = Path(__file__).resolve().parents[2] / "deploy/local/dev.sh"
@@ -25,7 +27,7 @@ _LOCAL_DEV_SCRIPT = Path(__file__).resolve().parents[2] / "deploy/local/dev.sh"
 _RETAINED_LOCAL_ENV = (
     "AGENT_POSTGRES_PASSWORD=retained-password\n"
     "AGENT_DATABASE_URL=postgresql://cloudagent:retained-password@postgres/cloudagent\n"
-    "AGENT_SANDBOX_MANAGER_TOKEN=keep\n"
+    "AGENT_CONTROL_TOKEN_SECRET=keep\n"
     "LOCAL_PROJECT_NAME=freeinference-local\n"
     "LOCAL_RELAY_NETWORK=freeinference-local-agent-relays\n"
     "LOCAL_CHAT_NETWORK_POOL=10.240.0.0/16\n"
@@ -132,6 +134,30 @@ def test_the_browser_reaches_the_stack_through_the_production_edge(
     assert seen.read_text() == f"{profiles} 127.0.0.1:13002"
 
 
+def test_the_local_host_is_given_the_credential_the_control_plane_derives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script stands in for server setup, so it repeats the derivation in shell."""
+    script, fake_bin = _local_checkout(tmp_path)
+    seen = tmp_path / "credential"
+    (fake_bin / "docker-compose").write_text(
+        f'#!/bin/sh\nprintf "%s" "$AGENT_SANDBOX_MANAGER_TOKEN" >"{seen}"\n'
+    )
+    # A value an earlier release wrote to the file, or one in the caller's shell, is not used.
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "from-the-shell")
+    assert _local_config(script, fake_bin).returncode == 0
+
+    values = _env_values(script.parent / ".env.local")
+    monkeypatch.setenv(ENV_SIGNING_SECRET, values[ENV_SIGNING_SECRET])
+    compose = yaml.safe_load((_LOCAL_DEV_SCRIPT.parent / "docker-compose.yml").read_text())
+    hosts = {
+        service["environment"]["AGENT_RUNNER_HOST"]
+        for service in compose["services"].values()
+        if "AGENT_RUNNER_HOST" in service.get("environment", {})
+    }
+    assert [seen.read_text()] == [sandbox_manager_token(host=host) for host in hosts]
+
+
 def _local_config(script: Path, fake_bin: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["sh", str(script), "config"],
@@ -172,7 +198,6 @@ _SECRET_NAMES = (
     "AGENT_SETTINGS_ENCRYPTION_KEY",
     "AGENT_CONTROL_TOKEN_SECRET",
     "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
-    "AGENT_SANDBOX_MANAGER_TOKEN",
     "LOCAL_ENROLL_TOKEN",
 )
 

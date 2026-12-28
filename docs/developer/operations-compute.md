@@ -26,7 +26,7 @@ Do not reuse account, settings, enrollment or sandbox manager keys. Compute
 management credentials never enter sandboxes or the deployed Host.
 
 The Host needs its own tunnel credentials and `AGENT_SANDBOX_MANAGER_TOKEN`,
-which is pool-wide: every deployment profile uses the control plane's value.
+which the bootstrap writes for that Host alone; a deployment profile holds none.
 
 ## Supported initial deployment
 
@@ -268,8 +268,8 @@ the disk and bind mounts are present. A request that omits
 Open **Admin → Settings → Compute** and, under **Server setup**, use
 **Automatic setup**. The
 control-plane image carries the Host source bundle for its own release. The
-application supplies the revision, environment and sandbox manager token,
-generates three tunnel keys per setup slot (control, MCP and model; see
+application supplies the revision and environment, generates three tunnel keys
+per setup slot (control, MCP and model; see
 [Tunnels and the sandbox manager route](#tunnels-and-the-sandbox-manager-route)),
 and discovers the control-plane
 listener ports and Docker bridge. Supply these once:
@@ -302,8 +302,8 @@ broadening them.
 Each reverse route listens on the control-plane Docker bridge gateway, on a port
 from 20000–49999. Linux accepts a packet for any of its addresses on any
 interface, so the bind address alone does not keep out a LAN neighbour that
-routes the gateway address to the machine, and every sandbox manager accepts
-the one pool-wide token. Before it authorizes any key, setup therefore installs
+routes the gateway address to the machine, and only the host's token would then
+protect its sandbox manager. Before it authorizes any key, setup therefore installs
 a firewall table of its own, `ip cloud_agent_tunnels`, and reads it back. The
 table drops TCP to that gateway on those ports unless the packet arrives on the
 interface that holds the address (the bridge, which carries the control plane's
@@ -400,8 +400,8 @@ gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<di
 ```
 
 Automatic setup needs a control-plane image built with its full release
-revision, plus the compute encryption key and the sandbox manager token, which a
-new deployment generates. The form shows missing prerequisites; deploy an image
+revision, plus the compute encryption key and the host and worker signing key,
+which a new deployment generates. The form shows missing prerequisites; deploy an image
 built with its release revision, or use manual setup.
 
 ### Manual setup
@@ -524,7 +524,7 @@ sandbox manager for every file listing, terminal keystroke and `git status`.
 Both directions are HTTP requests (HTTPS through the GitHub relay), each with
 its own credential: the
 enrolled host's credential, a job's capability token, a residency token, or the
-pool-wide sandbox manager token. SSH is only the transport under them.
+host's sandbox manager token. SSH is only the transport under them.
 
 The server dials, rather than the control plane, for three reasons:
 
@@ -560,8 +560,7 @@ Two alternatives were considered and not adopted (December 2026):
   its own restarts, and servers it cannot reach could no longer join.
 - **HTTPS instead of SSH.** The server's requests could go to the public API
   directly, but the control plane's requests to the sandbox manager would need a
-  connection the server holds open, and a per-server token in place of the
-  pool-wide sandbox manager token.
+  connection the server holds open.
 
 #### The tunnels
 

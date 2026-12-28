@@ -1213,7 +1213,7 @@ async def test_force_delete_explains_configuration_failure_without_contacting_sa
 ):
     app, _, commands, host_pool, sandbox_manager, _ = terminal_probe
     host = {"host": "runner-one", "sandbox_manager_url": "http://sandbox-manager-one:8092"}
-    settings = {sandbox_manager_routing.ENV_SANDBOX_MANAGER_TOKEN: "PRIVATE sandbox manager token"}
+    settings = {}
     if failure == "missing_host":
         host_pool.get_host.return_value = None
     else:

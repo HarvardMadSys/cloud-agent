@@ -317,7 +317,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: 'Sandbox managers',
-    keys: ['sandbox_manager_token', 'sandbox_manager_url_allowed_hosts'],
+    keys: ['sandbox_manager_url_allowed_hosts'],
   },
   {
     title: 'CloudLab API',

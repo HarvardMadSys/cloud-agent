@@ -105,7 +105,7 @@ the facts it is worded from. The checks and when each fails are listed once, in
 
 The response never holds a secret. For a secret setting it says only whether
 it is set; for a short credential, only its name. Required setup that is
-missing, such as the sandbox manager credential, is not repeated here: the
+missing, such as the host and worker signing key, is not repeated here: the
 setup notice at the foot of every admin page names it.
 
 ## Admin Settings
@@ -185,8 +185,8 @@ The import refuses an `AGENT_CONTROL_TOKEN_SECRET` or
 `AGENT_GITHUB_API` that is not an `https://` address without a user name,
 password, query or fragment, and an `AGENT_GITLAB_OAUTH_REDIRECT_URI` that is
 not HTTPS (HTTP on localhost is allowed). The listener stops with an error naming the variable before anything is
-written, so rolling back is safe. Replacing the control key means re-enrolling
-hosts, and a new encryption key orphans saved user connections.
+written, so rolling back is safe. Replacing the control key means setting the
+hosts up again, and a new encryption key orphans saved user connections.
 
 When a release narrows what a setting accepts, a saved value it refuses does not
 stop the listeners. Each logs `saved setting not applied as stored: …` once per
@@ -229,8 +229,8 @@ so you can delete the lines after one start. Back the keys up apart from the
 database ([Disaster recovery](disaster-recovery.md)): the settings root key
 decrypts every saved secret.
 
-On its first start, the control plane generates its host signing key, credential
-encryption keys and sandbox manager credential, and logs a one-time setup code
+On its first start, the control plane generates its host signing key and
+credential encryption keys, and logs a one-time setup code
 (`agent_local_setup_pending`). Then:
 
 1. Open `/setup/administrator`, enter the code and create the first
@@ -1886,11 +1886,25 @@ a long-lived credential bound to that host, stored under `AGENT_HOST_STATE_ROOT`
 which every heartbeat and claim then uses. A host name in a request is never
 identity by itself.
 
-**Sandbox manager credential.** One `AGENT_SANDBOX_MANAGER_TOKEN` per
-environment, with the same value on the control plane and every host's Sandbox
-Manager. A new installation generates it, and server setup writes it into the
-hosts it sets up. It authorizes file, terminal, Git and session-lifecycle calls,
-is not a claim credential, and never enters a chat container.
+**Sandbox manager credential.** Each host has its own
+`AGENT_SANDBOX_MANAGER_TOKEN`, which no other host's sandbox manager accepts. The
+control plane derives it from the host and worker signing key and the host's
+name, and server setup writes it into the host's `.env`. It authorizes file,
+terminal, Git and session-lifecycle calls, is not a claim credential, and never
+enters a chat container. After the signing key changes, every host must be set up
+again to get its new one.
+
+The credential follows the host's name: a node that replaces another under the
+same name gets the same one. When a host was compromised, add its replacement
+under a new name.
+
+A host that `deploy/host/deploy.sh` deploys with an `.env` you keep yourself
+needs this value there. Print it on the control-plane machine, and treat the
+output as a secret:
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.host_manager_token <host>
+```
 
 **Creating the GitHub App from the dashboard.** On github.com, an
 administrator can skip registering the App by hand: **Admin → Settings →
@@ -2216,14 +2230,14 @@ Run the host agent as a **standing service**, so queued jobs are claimed after
 crashes and reboots. **Add server** writes the host's `.env` and runs the
 commands below for you; installing a host from a hand-written `.env` is not
 supported, and this section is for operating a host that exists. Its `.env` holds
-the enrollment token and the shared sandbox manager token. The example below
+the enrollment token and the host's sandbox manager token. The example below
 includes the shared-kernel setting for trusted internal repositories; untrusted
 repositories need the default `kata` backend and
 [Kata provisioning](#provisioning-kata-on-a-runner-host).
 
 ```bash
 AGENT_ENROLL_TOKEN="<single-use token for this host>"
-AGENT_SANDBOX_MANAGER_TOKEN="<same environment value as the control plane>"
+AGENT_SANDBOX_MANAGER_TOKEN="<this host's token, written by Add server>"
 AGENT_SANDBOX_BACKEND=container  # explicit trusted-repository downgrade
 ```
 
@@ -3902,7 +3916,7 @@ Set all three of these; an advertise URL with no tunnel behind it gives the same
 
 | Variable | Value |
 | --- | --- |
-| `AGENT_SANDBOX_MANAGER_REVERSE_BIND` | The **control plane host's Docker bridge gateway**. Not `127.0.0.1`, which its containers cannot see, and not `0.0.0.0`, which publishes the sandbox manager to that machine's whole network behind one shared token. Find it with `docker network inspect <net> --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` |
+| `AGENT_SANDBOX_MANAGER_REVERSE_BIND` | The **control plane host's Docker bridge gateway**. Not `127.0.0.1`, which its containers cannot see, and not `0.0.0.0`, which publishes the sandbox manager to that machine's whole network behind one token. Find it with `docker network inspect <net> --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` |
 | `AGENT_SANDBOX_MANAGER_REVERSE_PORT` | A free port on that host |
 | `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` | `http://<bind>:<port>`: what the runner reports, and what the control plane dials |
 
@@ -3913,7 +3927,7 @@ does, with that account's `PermitListen` and the key's `permitlisten` naming thi
 exact address and port. Never set it to `yes`: sshd then binds every remote
 forward to the wildcard address, whatever the client asked for, and still
 reports success, so each host's sandbox manager is published on all of that
-machine's interfaces behind one shared token. With the default, `no`, sshd binds
+machine's interfaces behind one token. With the default, `no`, sshd binds
 the forward to loopback, where the control plane's containers cannot reach it. A
 listener that sshd refuses outright (a port in use, or one `PermitListen` does
 not allow) makes ssh exit under `ExitOnForwardFailure` and the container restart;

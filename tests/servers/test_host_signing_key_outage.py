@@ -30,7 +30,6 @@ _HOST = "runner-a"
 def control_plane(monkeypatch) -> Iterator[tuple[str, ClaimRecorder, list[int]]]:
     """The host and worker routes on a real port; and each heartbeat's status."""
     monkeypatch.setenv(ENV_SIGNING_SECRET, _KEY)
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "host-outage-test-manager-credential")
     store = ClaimRecorder()
     beats: list[int] = []
     app = FastAPI()

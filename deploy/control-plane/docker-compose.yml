@@ -259,11 +259,8 @@ services:
       AGENT_MODEL_CONNECTIONS_ENABLED: ${AGENT_MODEL_CONNECTIONS_ENABLED:-}
 
       # --- Workspaces ---
-      # Authorizes this service to the hosts' sandbox managers.
-      AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:-}
-      # Which hosts a registering machine may name as its sandbox manager. The
-      # token above is shared across the pool, so a multi-host pool should name
-      # its machines. Unset means any.
+      # Which hosts a registering machine may name as its sandbox manager. Unset
+      # means any.
       AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS: ${AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS:-}
     volumes:
       - agent-keys:/run/cloud-agent/keys:ro
