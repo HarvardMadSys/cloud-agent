@@ -155,12 +155,24 @@ def default_namespace(node_id: str) -> str:
     return "ca-" + node_id.replace("-", "").lower()
 
 
+class LeftArchives(ComputeValue):
+    """What the final copy left on the source, because the target's system disk had no room."""
+
+    #: First archives that waited for their upload. They exist nowhere else.
+    first: int = 0
+    first_bytes: int = 0
+    sandbox_ids: tuple[str, ...] = ()
+    #: Archives of deletions. The target packs them again.
+    packed: int = 0
+
+
 class TransferResult(ComputeValue):
     """What one node-to-node copy of a Host's container state moved."""
 
     bytes_transferred: int = 0
     seconds: float = 0.0
     streams: int = 1
+    left: LeftArchives = LeftArchives()
 
 
 class ArchiveRoom(ComputeValue):
@@ -351,6 +363,7 @@ class HostBootstrap(Protocol):
         *,
         final: bool,
         first: bool = False,
+        room: int | None = None,
     ) -> TransferResult:
         """Copy Docker's and containerd's state directly from source to target.
 

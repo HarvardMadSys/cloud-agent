@@ -19,11 +19,16 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
-from cloud_agent.application.compute_archive_room import archives_fit, resume_claims
+from cloud_agent.application.compute_archive_room import (
+    archives_fit,
+    resume_claims,
+    tell_what_stays,
+)
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
 from cloud_agent.application.compute_release import (
@@ -57,7 +62,7 @@ from cloud_agent.schemas.compute import RenewalPolicy, RetireComputeRequest
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from cloud_agent.application.compute_reconcile import ComputeReconciler
     from cloud_agent.application.compute_setup import HostRelease
@@ -181,22 +186,6 @@ async def load_host_release_for_allocations(
     ):
         return None
     return await asyncio.to_thread(loader)
-
-
-def newest_upgrade(operations: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """A server's newest rollout; its operations come newest first."""
-    return next((op for op in operations if op.get("kind") == "upgrade"), None)
-
-
-def host_release_blocks_rotation(
-    operations: list[dict[str, Any]], release: HostRelease | None
-) -> bool:
-    """Whether an unfinished upgrade for this release must hold rotation."""
-    upgrade = newest_upgrade(operations)
-    if release is None or upgrade is None:
-        return False
-    unfinished = upgrade.get("state") not in {"succeeded", "cancelled"}
-    return unfinished and (upgrade.get("parameters") or {}).get("deployment_sha") == release.sha
 
 
 class ComputeRotation:
@@ -420,10 +409,11 @@ class ComputeRotation:
             ):
                 await self._pause_claims(operation, allocation, slot)
             candidate = await self._prepared_candidate(operation, allocation, slot)
-            if (
-                candidate is None
-                or not await self._drained(operation, allocation, slot)
-                or not await archives_fit(self, operation, allocation, slot, candidate)
+            if candidate is None or not await self._drained(
+                operation,
+                allocation,
+                slot,
+                partial(archives_fit, self, operation, allocation, slot, candidate),
             ):
                 return
             try:
@@ -863,9 +853,14 @@ class ComputeRotation:
         operation: dict[str, Any],
         allocation: dict[str, Any],
         slot: dict[str, Any],
+        fits: Callable[[], Awaitable[bool]],
     ) -> bool:
-        """Pause claims at a quiet moment, or at the deadline, and wait for running turns."""
+        """Pause claims at a quiet moment, or at the deadline, and wait for running turns.
+
+        ``fits`` asks the servers, which may hang, so it goes before the pause where it can.
+        """
         result = operation["result"]
+        held = bool(result.get("hold_set"))
         host = slot["host"]
         now = _now()
         expires = _moment(allocation.get("expires_at"))
@@ -879,6 +874,8 @@ class ComputeRotation:
                     f"Waiting for a moment with no running turn (until {deadline:%H:%M} UTC).",
                     retry=15,
                 )
+                return False
+            if not await fits():
                 return False
             await self._pause_claims(operation, allocation, slot)
             running = await self.repository.running_attempts(host=host)
@@ -898,7 +895,7 @@ class ComputeRotation:
                 retry=15,
             )
             return False
-        return True
+        return not held or await fits()
 
     @staticmethod
     def switch_deadline(expires: datetime) -> datetime:
@@ -966,12 +963,16 @@ class ComputeRotation:
         target, profile, intent = self._target(operation, candidate)
         if not result.get("final_copied"):
             source, _, _ = self._source(operation, allocation, slot)
-            copied = await self.bootstrap.transfer(source, target, profile, intent, final=True)
+            copied = await self.bootstrap.transfer(
+                source, target, profile, intent, final=True, room=result.get("archive_budget")
+            )
+            left = await tell_what_stays(self.steps, operation, slot, copied.left)
             await self.steps.checkpoint(
                 operation,
                 "handing_over",
                 {
                     "final_copied": True,
+                    "archives_left": left,
                     "final_copy_seconds": copied.seconds,
                     "final_copy_bytes": copied.bytes_transferred,
                 },
@@ -1122,7 +1123,7 @@ class ComputeRotation:
             "succeeded",
             "rotated",
             f"The Host moved to {candidate['name']}. The old server "
-            f"{'has ended' if ended else 'is being released'}.",
+            f"{'has ended' if ended else 'is being released'}. {result.get('archives_left') or ''}".strip(),
             result={"blocked_reasons": [], "external_pending": False},
         )
         logger.warning(

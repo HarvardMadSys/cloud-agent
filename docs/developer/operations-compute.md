@@ -1195,9 +1195,14 @@ replacement stores and reports them. So are first archives that wait for their u
 and deletions whose archive was already sent. They go to the replacement's system
 disk. If they do not fit there, the Host is not stopped: the move waits for archives to
 be stored, looks again every minute, and sends the alert `compute_rotation_waits_for_disk`
-with the missing size. Claims stay open until the drain deadline, when it alerts again.
-40 minutes before the lease ends, or at once if the files that stay do not fit, it blocks
-with `replacement_disk_full`. The Host credential is not copied. Claims
+with the missing size, and again every day. Claims stay open until the drain deadline,
+when it alerts again. 40 minutes before the lease ends the move goes on and leaves behind
+what does not fit. An archive of a deletion is packed again on the replacement. A first
+archive that waits for its upload is lost, and the alert `compute_rotation_archives_left`
+and the finished move name its sandbox. If the files that never leave the old server do
+not fit, the move blocks at once with `replacement_disk_full`. A Host that waits gets no
+update until the move ends: after a control-plane update it takes no new chats. The Host
+credential is not copied. Claims
 resume only after the takeover is recorded. A Host that is draining stays draining
 on its new node. Removing the Host before it was stopped ends the move as cancelled
 and releases the replacement; a later removal is finished after the move. If the

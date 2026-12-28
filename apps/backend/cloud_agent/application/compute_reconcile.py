@@ -39,11 +39,14 @@ from cloud_agent.application.compute_retirement import (
 )
 from cloud_agent.application.compute_rotation import (
     ComputeRotation,
-    host_release_blocks_rotation,
     load_host_release_for_allocations,
+)
+from cloud_agent.application.compute_setup import (
+    HostRelease,
+    host_release_blocks_rotation,
+    load_control_plane_host_release,
     newest_upgrade,
 )
-from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.application.compute_source_files import bootstrap_intent, node_observation
 from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.application.compute_update_recovery import (

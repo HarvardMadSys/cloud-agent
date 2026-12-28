@@ -635,3 +635,19 @@ class AutomaticComputeSetup:
             request_fingerprint=request_fingerprint,
         )
         return {"profiles": [{"id": row["id"], "label": row["label"]} for row in rows]}
+
+
+def newest_upgrade(operations: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A server's newest rollout; its operations come newest first."""
+    return next((op for op in operations if op.get("kind") == "upgrade"), None)
+
+
+def host_release_blocks_rotation(
+    operations: list[dict[str, Any]], release: HostRelease | None
+) -> bool:
+    """Whether an unfinished upgrade for this release must hold rotation."""
+    upgrade = newest_upgrade(operations)
+    if release is None or upgrade is None:
+        return False
+    unfinished = upgrade.get("state") not in {"succeeded", "cancelled"}
+    return unfinished and (upgrade.get("parameters") or {}).get("deployment_sha") == release.sha

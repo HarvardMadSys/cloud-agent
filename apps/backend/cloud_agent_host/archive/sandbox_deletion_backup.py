@@ -400,6 +400,8 @@ class SandboxDeletionBackupService:
         if not (directory / "prepare.json").exists():
             return None
         _directory, record = self._prepared(identity)
+        if self._left_behind(directory):
+            return None
         if not (directory / "deleted.json").exists():
             self._supervisor.begin_archive(
                 identity.thread_id,
@@ -408,6 +410,16 @@ class SandboxDeletionBackupService:
                 container_id=identity.expected_container_id,
             )
         return self._prepare_answer(record, list(self._uploads(directory)))
+
+    @staticmethod
+    def _left_behind(directory: Path) -> bool:
+        """Whether a move of the Host brought the receipts of a sent archive without the archive.
+
+        A commit needs only the receipts. A request that is prepared again needs a new archive.
+        """
+        return not any(
+            (directory / name).exists() for name in ("commit.json", "deleted.json", _ROOTFS_MEMBER)
+        )
 
     @staticmethod
     def _prepare_answer(record: dict[str, Any], uploads: list[str]) -> dict[str, Any]:
@@ -434,6 +446,10 @@ class SandboxDeletionBackupService:
             receipt = self._prepared_receipt(identity)
             if receipt is not None:
                 return receipt
+            # Those of an archive left behind by a move. ``sent.json`` stays: its uploads are
+            # still to be dropped.
+            for name in ("upload.json", "prepare.json"):
+                (self._directory(identity) / name).unlink(missing_ok=True)
             self._state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             with self._archive_slot(identity.request_id) as record:
                 return self._prepare_new(identity, self._directory(identity), record)
@@ -490,7 +506,7 @@ class SandboxDeletionBackupService:
                 "parts": asdict(parts),
             }
             record(directory / "prepare.json", prepared)
-            return self._prepare_answer(prepared, [])
+            return self._prepare_answer(prepared, list(self._uploads(directory)))
         except BaseException:
             self._remove_archive(directory)
             self._supervisor.abort_archive(

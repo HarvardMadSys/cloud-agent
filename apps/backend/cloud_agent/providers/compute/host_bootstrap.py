@@ -27,6 +27,7 @@ from cloud_agent.ports.external.host_bootstrap import (
     ArchiveRoom,
     BootstrapResult,
     HostInventory,
+    LeftArchives,
     PreflightResult,
     RecordedHostState,
     TransferResult,
@@ -884,6 +885,17 @@ def _check_single_line(values: dict[str, str | None]) -> None:
             raise _invalid_profile("Deployment environment must contain single-line values")
 
 
+def _left_archives(answer: dict[str, Any]) -> LeftArchives:
+    """Read what the source says it kept. Its text reaches alerts only as sandbox ids."""
+    ids = [str(value) for value in answer.get("sandbox_ids") or ()]
+    return LeftArchives(
+        first=int(answer.get("first", 0)),
+        first_bytes=int(answer.get("first_bytes", 0)),
+        sandbox_ids=tuple(value for value in ids if re.fullmatch(r"asbx_[0-9a-f]{32}", value)),
+        packed=int(answer.get("packed", 0)),
+    )
+
+
 class SshHostBootstrap:
     """Install and verify the existing host deployment recipe through SSH."""
 
@@ -1295,13 +1307,15 @@ class SshHostBootstrap:
         *,
         final: bool,
         first: bool = False,
+        room: int | None = None,
     ) -> TransferResult:
         """Copy Docker's and containerd's state, and at last the checkpoint records, to the target.
 
         The source pushes over its own SSH session with a key made for this transfer
         only, checking the target against the host key this control plane pinned.
         ``first`` empties the staged target's fresh daemons before the copy;
-        ``final`` runs on a stopped source and deletes what it no longer has.
+        ``final`` runs on a stopped source and deletes what it no longer has. ``room`` limits, in
+        bytes, the archives it takes beside the files that last; by default it takes all.
         """
         source_connection, target_connection = self._connection(source), self._connection(target)
         if target_connection.host_key:
@@ -1340,6 +1354,7 @@ class SshHostBootstrap:
             "port": target_connection.port,
             "user": target_connection.username,
             "final": final,
+            "room": room,
             "streams": _TRANSFER_STREAMS,
             "host": target_intent.host,
         }
@@ -1359,6 +1374,7 @@ class SshHostBootstrap:
             bytes_transferred=int(result.get("bytes", 0)),
             seconds=round(time.monotonic() - started, 1),
             streams=int(result.get("streams", 1)),
+            left=_left_archives(result.get("left") or {}),
         )
 
     async def archive_room(

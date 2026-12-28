@@ -120,7 +120,29 @@ _REVOKE_TRANSFER_TARGET = (
 # The control plane may still ask about an archive that was sent, up to the answer that its
 # container is gone. One that was not sent is packed again on the target. Once its removal is
 # authorized only the receipts are read, so the archive itself is left behind.
+# When not everything fits, ``params['room']`` says how many bytes may go beside the files that
+# last. The first archives go before the deletions' archives, which the target packs again from
+# the containers: it needs only their receipts.
 _MOVED_ARCHIVES = r"""
+def used(path):
+    try:
+        return path.lstat().st_blocks * 512
+    except FileNotFoundError:
+        return 0
+
+def over_the_room(host, room):
+    top, sent, left = moved_archives(host)
+    first = [(sum(used(path) for path in entry.rglob('*')), entry) for entry in Path('/var/lib', top, 'initial-uploads').glob('*/*') if not entry.name.startswith('.')]
+    packed = [(sum(used(path / name) for name in ('archive.head', 'container-rootfs.tar')), path) for path in sent if path / 'archive.head' not in left]
+    behind = []
+    for kind in (first, packed):
+        for size, entry in sorted(kind):
+            if size > room:
+                behind.append((size, entry))
+            else:
+                room -= size
+    return [item for item in behind if item in first], [item for item in behind if item in packed]
+
 def moved_archives(host):
     top = 'cloud-agent/' + host + '/sandbox-archives'
     sent = sorted(path.parent for path in Path('/var/lib', top).glob('*/upload.json'))
@@ -146,10 +168,7 @@ for root in [Path('/var/lib', top, 'checkpoints'), first] + sent:
     for directory, _, names in os.walk(root):
         for path in (Path(directory, name) for name in names):
             if path not in left:
-                try:
-                    size = path.lstat().st_blocks * 512
-                except FileNotFoundError:
-                    continue
+                size = used(path)
                 needed += size
                 if root != first and path.name not in ('archive.head', 'container-rootfs.tar'):
                     lasting += size
@@ -240,15 +259,30 @@ for command in cleanup:
 # path component). The job leaves out the large directories' contents, so
 # it is short.
 run(jobs.pop(0))
+behind = {}
 if final:
     top, sent, left = moved_archives(params['host'])
+    waiting = []
+    if params.get('room') is not None:
+        first, packed = over_the_room(params['host'], params['room'])
+        waiting = [entry for _, entry in first]
+        left += [entry / name for _, entry in packed for name in ('archive.head', 'container-rootfs.tar')]
+        ids = []
+        for entry in waiting:
+            try:
+                ids.append(json.loads((entry / 'marker.json').read_text())['sandbox_id'])
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        behind = {'first': len(first), 'first_bytes': sum(size for size, _ in first), 'sandbox_ids': ids, 'packed': len(packed)}
     archives = '/' + top
     # -R creates the directories above on the target, and copies nothing else in them.
     # An interrupted write leaves a temporary file. It means nothing, and would block the
     # release of the target.
     for name, unfinished in (('/checkpoints', '.*.tmp'), ('/initial-uploads', '.staging-*')):
         if os.path.isdir('/var/lib' + archives + name):
-            jobs.append(['rsync', '-a', '-R', *common, '--exclude=' + unfinished, '/var/lib/.' + archives + name, destination + '/var/lib/'])
+            # Hidden, not excluded: --delete removes what an earlier copy brought.
+            stay = ['--filter=H /' + str(path.relative_to('/var/lib')) for path in waiting]
+            jobs.append(['rsync', '-a', '-R', *common, '--exclude=' + unfinished, *stay, '/var/lib/.' + archives + name, destination + '/var/lib/'])
     if sent:
         listing = tempfile.NamedTemporaryFile('w', dir=work, delete=False)
         listing.write('\n'.join(str(path.relative_to('/var/lib')) for path in sent) + '\n')
@@ -281,6 +315,6 @@ for result in results:
     match = re.search(r'Total transferred file size: ([0-9,]+)', result.stdout)
     if match:
         total += int(match.group(1).replace(',', ''))
-print(json.dumps({'copied': copied, 'bytes': total, 'streams': len(threads)}))
+print(json.dumps({'copied': copied, 'bytes': total, 'streams': len(threads), **({'left': behind} if behind else {})}))
 """
 )

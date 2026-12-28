@@ -198,6 +198,24 @@ def test_discard_refuses_a_request_whose_archive_was_committed(archive_setup):
     assert manager.removals == 1
 
 
+def test_an_archive_that_a_move_left_behind_is_packed_again(archive_setup):
+    """The new server has the receipts of the archive that was sent, and not the archive."""
+    manager, _supervisor, service, identity, _spec, _members = archive_setup
+    first = service.prepare(identity)
+    _upload(service, identity, first)
+    service._remove_archive(service._directory(identity))
+    service = _next_manager(archive_setup)
+
+    again = service.prepare(identity)
+
+    assert manager.exports == 2
+    # The control plane drops the upload it lost sight of, and starts another.
+    assert again["upload_ids"] == ["upload-1"]
+    _upload(service, identity, again, upload_id="upload-2")
+    done = service.commit(identity, sha256=again["sha256"], size_bytes=again["size_bytes"])
+    assert done["deleted"] is True
+
+
 @pytest.mark.parametrize("before", ["packed", "sent", "aborted", "restarted"])
 def test_discard_takes_over_a_request_that_packed_an_archive(archive_setup, monkeypatch, before):
     """The administrator gave up the archive: it goes first, then the container."""
