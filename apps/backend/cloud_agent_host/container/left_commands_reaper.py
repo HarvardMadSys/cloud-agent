@@ -15,6 +15,8 @@ background has anyway: it runs as the same member, and ends with the CLI.
 A sign-in that the owner has open in the Terminal stays too, whenever it was opened. The host starts
 it on a terminal, and starts nothing else as a member that way (:func:`open_sign_ins`).
 
+Before a new CLI starts the program can end all that runs in its slot but a sign-in for its chat.
+
 A command outlives a CLI that is killed. Once the CLI has closed, the same program ends whatever it
 left: every process of the member that is not under an exec of the host's.
 """
@@ -132,6 +134,15 @@ def open_sign_ins(processes: dict[int, Process], *, resident: set[Identity]) -> 
     )
 
 
+def has_environment(pid: int, entry: str) -> bool:
+    """Whether process ``pid`` was started with ``entry`` (``NAME=value``) in its environment."""
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            return entry.encode() in handle.read().split(b"\0")
+    except OSError:
+        return False
+
+
 def kept_by_census(processes: dict[int, Process], *, baseline: set[Identity]) -> set[int]:
     """The PIDs a turn's end that leaves no command leaves running: what ran before the turn."""
     return {pid for pid, process in processes.items() if (pid, process.started) in baseline}
@@ -247,6 +258,21 @@ def main(argv: list[str]) -> int:
         if request["cli_closed"] is True:
             require_under_the_host(os.getuid())
             keep = under_the_host
+        elif request.get("cli_starts") is True:
+            # The steps that prepare the member run in one exec, this program among them.
+            own = read_process(os.getppid(), os.getuid())
+            runner = {os.getppid()} if own is not None else set()
+            sign_in = str(request["sign_in"])
+
+            def keep(processes: dict[int, Process]) -> set[int]:
+                # A sign-in for a chat that held the slot before has another login dir.
+                others = {
+                    (pid, process.started)
+                    for pid, process in processes.items()
+                    if process.parent == 0 and not has_environment(pid, sign_in)
+                }
+                return runner | open_sign_ins(processes, resident=others)
+
         else:
             baseline = {(int(pid), int(started)) for pid, started in request["baseline"]}
             resident = {(int(pid), int(started)) for pid, started in request["resident"]}

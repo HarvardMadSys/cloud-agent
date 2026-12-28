@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
+from tests.servers.test_file_restores_api import _DONE, _REQUEST, POINT, _Restores
 from tests.servers.test_renamed_repository import (  # noqa: F401 - shared pytest fixtures
     _GitHub,
     _Repository,
@@ -54,7 +55,15 @@ class _Manager:
     async def register_shared_sandbox(self, _sandbox: Any) -> None:
         return None
 
-    async def files(self, _workspace: str, path: str, *, profiling: Any = None, closed: Any = ()):
+    async def files(
+        self,
+        _workspace: str,
+        path: str,
+        *,
+        profiling: Any = None,
+        closed: Any = (),
+        editing: bool = False,
+    ):
         self.asked.append((path, list(closed)))
         if self.refuses:
             raise SandboxManagerError(self.refuses, "closed")
@@ -65,6 +74,8 @@ class _Manager:
 
     async def write_file(self, _workspace: str, path: str, content: str, *, closed: Any = ()):
         self.asked.append((path, list(closed)))
+        if self.refuses:
+            raise SandboxManagerError(self.refuses, "closed")
         return {"path": path, "kind": "file", "content": content}
 
     async def git(self, _workspace: str, base_sha: Any = None, *, mounts: Any = None):
@@ -168,9 +179,10 @@ async def test_a_deleted_repository_closes_its_own_folder_alone(chat: Callable[.
     assert "remove it from the project 'Shop'" in message
     assert diff.status_code == 200
     # The host is told each time: it alone sees where a path leads. The refused path never got there.
+    named = ["+api=owner/api", "web=owner/web"]
     assert open_chat.manager.asked == [
-        ("", ["web"]),
-        ("api/main.py", ["web"]),
+        ("", named),
+        ("api/main.py", named),
         ("git", {"api": None, "web": "no_access"}),
     ]
 
@@ -182,10 +194,18 @@ async def test_a_path_that_leads_into_the_closed_folder_is_refused_as_that_repos
     open_chat.delete("web")
     open_chat.manager.refuses = 423
 
-    led = await open_chat.get("files", path="moved/index.html")
+    path = {"path": "moved/index.html"}
+    read = await open_chat.get("files", **path)
+    # As the editor opens and saves it.
+    edited = await open_chat.get("files", **path, editing="true")
+    url = f"/v1/agent/jobs/{open_chat.job_id}/files"
+    saved = await open_chat.client.put(url, params=path, json={"content": "x"})
 
-    assert led.status_code == 403
-    assert "'owner/web'" in _error(led)[1]
+    for led in (read, edited, saved):
+        assert led.status_code == 403
+        assert "'owner/web'" in _error(led)[1]
+    closed = ["+api=owner/api", "web=owner/web"]
+    assert open_chat.manager.asked == [("moved/index.html", closed)] * 3
 
 
 class _PreviousHost(_Manager):
@@ -269,7 +289,7 @@ async def test_saving_a_file_asks_for_the_repository_it_is_in(chat: Callable[...
     web = await open_chat.client.put(files, params={"path": "web/a"}, json={"content": "x"})
 
     assert (api.status_code, web.status_code) == (200, 403)
-    assert open_chat.manager.asked == [("api/a", ["web"])]
+    assert open_chat.manager.asked == [("api/a", ["+api=owner/api", "web=owner/web"])]
 
 
 async def test_what_shows_every_file_needs_every_repository(chat: Callable[..., Any]) -> None:
@@ -360,3 +380,28 @@ async def test_a_rename_tells_a_projects_owner_to_change_the_project(
     assert "Edit the project 'Shop': replace 'owner/web' with 'owner/frontend'" in json.dumps(
         refused.json(), ensure_ascii=False
     )
+
+
+async def test_a_repeated_restore_says_nothing_of_a_repository_that_was_lost_since(
+    chat: Callable[..., Any],
+) -> None:
+    open_chat = await chat("api", "web")
+    open_chat.store.jobs[open_chat.job_id]["files_point"] = POINT
+    open_chat.store.file_restores = _Restores()  # type: ignore[attr-defined]
+    open_chat.manager.restore_files = AsyncMock(return_value=_DONE)  # type: ignore[attr-defined]
+
+    async def restore() -> httpx.Response:
+        return await open_chat.client.post(
+            f"/v1/agent/jobs/{open_chat.job_id}/files/restore", json={"request_id": _REQUEST}
+        )
+
+    done = await restore()
+    assert (done.status_code, (await restore()).json()) == (200, done.json())
+    open_chat.delete("web")
+
+    again = await restore()
+
+    assert again.status_code == 403
+    assert _error(again)[0] == "repo_not_allowed"
+    assert "'owner/web'" in _error(again)[1]
+    open_chat.manager.restore_files.assert_awaited_once()  # type: ignore[attr-defined]

@@ -102,7 +102,7 @@ function BackHome() {
 function AgentJobView({
   jobId,
   userId,
-  read: { job, events, threadJobs, history, loading, error, reload },
+  read: { job, events, threadJobs, history, loading, error, reload, readWhole },
 }: {
   jobId: string;
   userId?: string;
@@ -160,6 +160,7 @@ function AgentJobView({
         eventsLoading={loading}
         eventsFailed={Boolean(error)}
         onReload={reload}
+        onReadWhole={readWhole}
       />
     </>
   );

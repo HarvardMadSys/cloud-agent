@@ -579,15 +579,18 @@ msgstr ""
 "中，由所有主机共同持有。现在，控制平面根据主机和 worker "
 "签名密钥以及主机名为每台主机推导出一个，由服务器设置写入主机。已保存的设置不再被读取，也可以把这个变量从控制平面的环境变量中删除。"
 
-#: ../developer/upgrade-notes.md:303
+#: ../developer/upgrade-notes.md:298
 msgid ""
 "A host gets its own when it is next updated. Until then its sandbox "
 "manager refuses the control plane with 401: files, terminals and **Stop**"
-" do not work for the chats it runs, and it takes no new ones. Update "
-"every host right after the control plane, when few turns are running."
+" do not work for the chats it runs, and it takes no new ones. A turn that"
+" was running ends as usual. Every other turn of these chats waits in the "
+"queue until the host is updated, and its page says so. Update every host "
+"right after the control plane, when few turns are running."
 msgstr ""
 "主机在下一次更新时得到自己的凭据。在此之前，它的 sandbox manager 会以 401 拒绝控制平面：它正在运行的对话无法使用文件、终端和"
-" **Stop**，它也不接收新对话。请在运行中的轮次较少时更新控制平面，并紧接着更新每台主机。"
+" "
+"**Stop**，它也不接收新对话。正在运行的轮次照常结束。这些对话的其他轮次都在队列中等待主机更新，任务页面会说明原因。请在运行中的轮次较少时更新控制平面，并紧接着更新每台主机。"
 
 #: ../developer/upgrade-notes.md:308
 msgid ""
@@ -610,6 +613,25 @@ msgid ""
 "An earlier release cannot update a server whose setup was prepared on "
 "this one: it stops with `deployment_profile_invalid`."
 msgstr "如果服务器的设置是在本版本上准备的，更早的版本就无法更新它，会以 `deployment_profile_invalid` 停止。"
+
+#: ../developer/upgrade-notes.md:322
+msgid "The control plane reaches hosts without a proxy"
+msgstr "控制平面不经代理连接主机"
+
+#: ../developer/upgrade-notes.md:324
+msgid ""
+"The control plane now connects to every sandbox manager directly. It "
+"ignores `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` for these "
+"connections, because it checks the address it is connected to. If it "
+"reached a host through a proxy before, open a direct route from the "
+"control plane to that host's sandbox manager before you upgrade. Without "
+"one, files and terminals of the host's chats do not work and its turns "
+"fail. The control plane's log names each host it cannot reach, as "
+"`agent_host_sandbox_manager_unreachable`."
+msgstr ""
+"控制平面现在直接连接每个 sandbox manager。它会检查实际连接到的地址，因此这些连接忽略 `HTTP_PROXY`、`HTTPS_PROXY` 和 "
+"`ALL_PROXY`。如果以前是通过代理访问某台主机，请在升级之前打通控制平面到该主机 sandbox manager 的直连。"
+"否则，该主机上对话的文件和终端无法使用，轮次也会失败。控制平面的日志以 `agent_host_sandbox_manager_unreachable` 指出每台连接不上的主机。"
 
 #: ../developer/upgrade-notes.md:325
 msgid "CloudLab servers without SSH host-key checking"
