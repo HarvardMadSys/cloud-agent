@@ -16,6 +16,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxManager,
     ChatSandboxSpec,
+    ChatSandboxStatus,
     RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import SandboxError
@@ -54,6 +55,18 @@ _SAME_RUN: Final = _SameRun.SAME_RUN
 
 #: How long a caller that removes a container waits for the retry of its checkpoint to end.
 CHECKPOINT_RETRY_END_S: Final = 5.0
+
+
+def container_has_ended(ran: ChatSandboxInspection, now: ChatSandboxInspection | None) -> bool:
+    """Whether the container ``ran`` shows has stopped since, or was stopped and started again.
+
+    Only the same container can tell. One that is missing or replaced is a lost sandbox.
+    """
+    if now is None or now.container_id != ran.container_id:
+        return False
+    if now.status in (ChatSandboxStatus.STOPPED, ChatSandboxStatus.DEAD):
+        return True
+    return now.running and bool(ran.started_at) and now.started_at not in ("", ran.started_at)
 
 
 @dataclass(frozen=True)
@@ -180,7 +193,11 @@ class _Member:
     # Only the last completed activation can replay its acknowledgement.
     settlement_receipt: tuple[str, SharedSessionDescriptor] | None = field(default=None, repr=False)
     transport: ResidentTransport[DialectRuntime] | None = None
+    #: The container ``transport`` was opened in, as it was then, or ``None`` if Docker did not say.
+    cli_container: ChatSandboxInspection | None = None
     current_turn: HarnessTurn[DialectRuntime] | None = None
+    #: The container the running turn began in, as it was then.
+    turn_container: ChatSandboxInspection | None = None
     activation_processes: tuple[tuple[int, int], ...] | None = None
     observer_cursor: GuestObserverCursor | None = None
     tool_mark_reader: ToolMarkReader | None = None
@@ -205,6 +222,7 @@ class _Member:
     def clear_turn(self) -> None:
         """Forget the turn, its fences and its measurement window."""
         self.current_turn = None
+        self.turn_container = None
         self.activation_processes = None
         self.observer_cursor = None
         self.tool_mark_reader = None
@@ -375,6 +393,17 @@ class SharedSessionState:
         group.idle_deadline = None
         for member in group.members.values():
             member.lose()
+
+    def container_now(self, group: _Group) -> ChatSandboxInspection | None:
+        """The group's container as Docker has it now, or ``None`` if Docker does not say.
+
+        ``group.inspection`` may be older than the container's last start.
+        """
+        try:
+            return self.manager.inspect(group.spec.container_name)
+        except Exception:
+            # Only tells whether a CLI's container has ended since; its stream says so too.
+            return None
 
     def accept_inspection_locked(
         self,

@@ -18,7 +18,13 @@ import { APIError, worded } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DETAIL_COLUMN, Notice } from '../console';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
-import { ENDS_ACCESS, ImpactList, stillStopping, useAccountImpact } from './AccountImpact';
+import {
+  ENDS_ACCESS,
+  ImpactList,
+  leftOnRemovedHosts,
+  stillStopping,
+  useAccountImpact,
+} from './AccountImpact';
 import { ActionComparison } from './ActionComparison';
 import { FLAT_CONFIRMATION, RESULT_NOTE } from './detail';
 import { accountLabel } from './naming';
@@ -109,7 +115,7 @@ function RetainedKeys({ label, keys }: { label: string; keys: string[] }) {
   );
 }
 
-/** What an erasure removed and what it left for the operator, object keys included. */
+/** What an erasure removed, and what it left for the operator in storage and on removed servers. */
 export function ErasureSummary({ result }: { result: ErasureResult }) {
   const t = useT();
   useAdminDictionary();
@@ -140,6 +146,11 @@ export function ErasureSummary({ result }: { result: ErasureResult }) {
       <p>{parts.join(' ')}</p>
       <RetainedKeys label={t('adminAccounts.erase.archiveList')} keys={archives} />
       <RetainedKeys label={t('adminAccounts.erase.snapshotList')} keys={snapshots} />
+      {leftOnRemovedHosts(t, result.left_on_removed_hosts ?? []).map((text) => (
+        <p key={text} className="break-words">
+          {text}
+        </p>
+      ))}
     </div>
   );
 }

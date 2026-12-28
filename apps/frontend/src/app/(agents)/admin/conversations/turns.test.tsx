@@ -89,6 +89,8 @@ function run(overrides: Partial<AdminRun> = {}): AdminRun {
     turn_no: 2,
     user_id: 'other-user',
     repo: 'org/repo',
+    project_name: null,
+    project_repositories: [],
     runtime: 'claude-code',
     model: 'model-a',
     reasoning_effort: null,
