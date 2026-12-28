@@ -45,7 +45,7 @@ Everything in `/workspace`, `.git` and ignored files included, except:
 
 A restore never touches these, nor deletes a folder that holds one. `rm -rf node_modules` is therefore not undone, and neither is a change to a `node_modules` that a repository commits.
 
-Times, the permissions of folders and hard links are not saved. The program does not own the agents' folders, so it could not set those. A restored file gets the present time: with its old one, `make` skipped a rebuild it needed.
+Times, the permissions of folders and hard links are not saved. The program does not own the agents' folders, so it could not set those. A folder that a restore has to change may afterwards be writable for the agents' group where it was not, and without its sticky bit. A restored file gets the present time: with its old one, `make` skipped a rebuild it needed.
 
 ## The program
 
@@ -69,7 +69,7 @@ staging/    files on their way into the workspace or the store
 **Restore**
 
 1. Save the present state. Large files are linked where the filesystem allows it, not copied, so this needs little room.
-2. Put every file that is needed into `staging/`, check its hash, and check that every folder can be written to. Until here a failure leaves the workspace as it was.
+2. Put every file that is needed into `staging/`, check its hash, and check that every folder can be written to. Until here a failure leaves the files as they were. `tar`, `unzip` and `cp -r` make folders that only the agent that ran them may change. The program names those it needs with their owners, the host runs it once as each owner to add the group's rights (`open`), and the restore begins again. Everything is still held off meanwhile. These folders keep the new rights, also when the restore is then refused for another reason, such as a full disk.
 3. Record which point the workspace is on its way to. Then delete, make folders and rename the files into place.
 4. Scan again and compare, up to three times. Copy what was linked in step 1, since a program that has such a file open still writes to it. Then clear the record.
 
@@ -125,6 +125,7 @@ A rewind gives the new task a copy of the files of that point and leaves this on
 
 ## Limits
 
+- A folder that belongs to root, or to a user as whom the host runs nothing, refuses a restore that has to change it. Nothing is replaced then, and the message names the folder.
 - A restored file belongs to the sandbox user. Agents can edit or replace it through the group, but cannot `chmod` it.
 - A program that stays open keeps the old version of a file it holds open. A database in the workspace should be stopped first.
 - A secret deleted from the workspace stays in the history until its point is dropped or the task is deleted.

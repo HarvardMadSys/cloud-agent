@@ -19,10 +19,16 @@ import cloud_agent_host
 import cloud_agent_host.workspace_history as workspace_history
 from cloud_agent_host.bounded_output import OutputLimitExceeded
 from cloud_agent_host.container.chat_sandbox_exec import install_once
-from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_WORKDIR,
+    MCP_RUNNER_UID_BASE,
+    MEMBER_UID_BASE,
+)
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
-from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_host.workspace_history.guest_files import HistoryError, printable
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,8 +53,21 @@ _EXTRA_S = 15.0
 #: The same for a restore, whose time ends when it begins to replace files. Then it goes on to the
 #: end, however large they are, and nothing else may use the workspace before that.
 _REPLACING_S = 900.0
+#: The same for the owner of folders that opens them.
+_OPEN_S = 60.0
 #: How long before the host gives up on a command its program ends itself.
 _LAST_S = 5.0
+
+#: Whom the host runs programs as that may write to the workspace; never root. A copied workspace
+#: may have folders of a member whose slot the copy lacks.
+_WORKSPACE_UIDS = frozenset(
+    (
+        *range(MEMBER_UID_BASE, MEMBER_UID_BASE + MAX_RESIDENT_SLOTS),
+        *range(MCP_RUNNER_UID_BASE, MCP_RUNNER_UID_BASE + MAX_RESIDENT_SLOTS),
+        *ENVIRONMENT_UIDS,
+        *ACTION_UIDS,
+    )
+)
 
 _MAIN = (
     b"import os, sys\n"
@@ -96,6 +115,9 @@ def run_history(
 ) -> dict[str, Any]:
     """Run one command of the program and return its answer.
 
+    A restore that is refused over folders which only their owners can change has these open them,
+    and is tried again: the caller holds every other writer still meanwhile.
+
     Raises :class:`HistoryError` with the program's own code, or ``failed`` when it gave no answer.
     A :class:`SandboxError` means that it never ran.
     """
@@ -113,13 +135,70 @@ def run_history(
             what="workspace history program",
         ),
     )
+    request |= {"command": command, "store": STORE_PATH}
     timeout_s = seconds + (_REPLACING_S if command == "restore" else _EXTRA_S)
-    request |= {
-        "command": command,
+    ask = functools.partial(
+        _ask, manager, spec, seconds=seconds, expected_container_id=expected_container_id
+    )
+    opened: set[str] = set()
+    while True:
+        try:
+            return ask(request, timeout_s=timeout_s)
+        except HistoryError as refused:
+            if refused.code != "not_writable":
+                raise
+            _open_folders(ask, manager.backend.gid, refused, opened)
+
+
+def _open_folders(
+    ask: Callable[..., dict[str, Any]], gid: int, refused: HistoryError, opened: set[str]
+) -> None:
+    """Have the owners of the folders that ``refused`` a restore open them to the group.
+
+    Raises ``refused`` where that cannot help: a folder is of root or of nobody the host runs
+    programs as, which leaves the others as they are, or was ``opened`` before. Raises ``not_opened``
+    where an owner's step failed, which another try may not.
+    """
+    for owner, folders in refused.closed.items():
+        if owner not in _WORKSPACE_UIDS:
+            refused.path = printable(folders[0])
+            raise refused
+    left = {folder for folders in refused.closed.values() for folder in folders}
+    if not left - opened:
+        raise refused
+    opened |= left
+    for owner, folders in sorted(refused.closed.items()):
+        try:
+            ask(
+                {"command": "open"},
+                timeout_s=_OPEN_S,
+                user_uid=owner,
+                user_gid=gid,
+                # Too many for an argument.
+                input_bytes=json.dumps(folders).encode(),
+            )
+        except HistoryError as exc:
+            raise HistoryError(
+                "not_opened", "an owner could not open its folders", path=refused.path
+            ) from exc
+
+
+def _ask(
+    manager: ChatSandboxManager,
+    spec: ChatSandboxSpec,
+    request: dict[str, Any],
+    *,
+    seconds: float,
+    timeout_s: float,
+    expected_container_id: str,
+    **run_as: Any,
+) -> dict[str, Any]:
+    """Run the installed program once, as the sandbox user unless ``run_as`` says otherwise."""
+    request = {
+        **request,
         # The end of a timed-out exec leaves its process running in the container.
         "ends_after": int(timeout_s - _LAST_S),
         "workspace": CHAT_WORKDIR,
-        "store": STORE_PATH,
         "threads": _KATA_THREADS if manager.backend.runtime == KATA_RUNTIME else 1,
         "limits": {"seconds": seconds},
     }
@@ -130,6 +209,7 @@ def run_history(
             workdir="/",
             timeout_s=timeout_s,
             expected_container_id=expected_container_id,
+            **run_as,
         )
         answer = json.loads(done.stdout)
     except (SandboxError, OutputLimitExceeded, ValueError) as exc:
@@ -142,6 +222,7 @@ def run_history(
             str(answer.get("message", "")),
             path=answer.get("path"),
             before=answer.get("before"),
+            closed={int(owner): folders for owner, folders in answer.get("closed", {}).items()},
         )
     return answer
 

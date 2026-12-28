@@ -658,6 +658,82 @@ def test_a_program_that_fails_is_named_by_its_code(
     assert failed.value.code == code
 
 
+class _Closed:
+    """A manager whose restore needs folders that others have to open."""
+
+    def __init__(self, *rounds: dict[int, list[str]], opens: bool = True) -> None:
+        self.backend = SimpleNamespace(runtime="runc", gid=10001)
+        self.rounds = list(rounds)
+        self.opens = opens
+        self.calls: list[tuple[Any, ...]] = []
+
+    def exec_capture(self, _spec: Any, argv: list[str], **kwargs: Any) -> Any:
+        request = json.loads(argv[-1])
+        answer: dict[str, Any] = {"before": "p"}
+        if request["command"] == "open":
+            folders = json.loads(kwargs["input_bytes"])
+            self.calls.append((kwargs["user_uid"], kwargs["user_gid"], *folders))
+            if not self.opens:
+                raise SandboxError("no answer")
+        else:
+            assert "user_uid" not in kwargs
+            self.calls.append((request["command"],))
+            if self.rounds:
+                closed = self.rounds.pop(0)
+                answer = {"error": "not_writable", "message": "m", "path": "a", "closed": closed}
+        done = json.dumps(answer).encode()
+        return subprocess.CompletedProcess([], int("error" in answer), done, b"")
+
+
+def _restore(monkeypatch: pytest.MonkeyPatch, closed: _Closed) -> dict[str, Any]:
+    monkeypatch.setattr(history_program, "install_once", lambda *_args: None)
+    manager: Any = closed
+    return history_program.run_history(
+        manager, _spec(), "restore", seconds=5, expected_container_id="c", point="p"
+    )
+
+
+def test_the_owners_of_closed_folders_open_them_and_the_restore_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An answer has room for some of them; the next one names the others.
+    closed = _Closed({11002: ["b"], 11001: ["a", "\udcff"]}, {11001: ["c"], 30000: ["d"]})
+    assert _restore(monkeypatch, closed) == {"before": "p"}
+    assert closed.calls == [
+        ("restore",),
+        (11001, 10001, "a", "\udcff"),
+        (11002, 10001, "b"),
+        ("restore",),
+        (11001, 10001, "c"),
+        (30000, 10001, "d"),
+        ("restore",),
+    ]
+
+
+@pytest.mark.parametrize("stranger", [0, 1000, 10001, 11001 + 128])
+def test_a_folder_of_root_or_a_stranger_keeps_every_folder_closed(
+    monkeypatch: pytest.MonkeyPatch, stranger: int
+) -> None:
+    closed = _Closed({11001: ["a"], stranger: ["b"]})
+    with pytest.raises(HistoryError) as refused:
+        _restore(monkeypatch, closed)
+    assert (refused.value.code, refused.value.path) == ("not_writable", "b")
+    assert closed.calls == [("restore",)]
+
+
+def test_a_folder_that_stays_closed_refuses_the_restore(monkeypatch: pytest.MonkeyPatch) -> None:
+    closed = _Closed({11001: ["a"]}, {11001: ["a"]}, {11001: ["a"]})
+    with pytest.raises(HistoryError, match="m") as refused:
+        _restore(monkeypatch, closed)
+    assert refused.value.code == "not_writable"
+    assert closed.calls == [("restore",), (11001, 10001, "a"), ("restore",)]
+
+    closed = _Closed({11001: ["a"]}, opens=False)
+    with pytest.raises(HistoryError) as refused:
+        _restore(monkeypatch, closed)
+    assert refused.value.code == "not_opened", "another try may work"
+
+
 def test_an_owner_reads_the_code_and_not_the_message() -> None:
     def refuse() -> dict[str, Any]:
         raise HistoryError("not_writable", "internal words", path="a/b", before="p")
