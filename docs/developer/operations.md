@@ -4243,7 +4243,7 @@ The control plane refuses the same blocks when its API and MCP relay dial an MCP
 server or its OAuth endpoints, and when it checks an owner's SSH server or model
 connection, even with private MCP targets allowed; give its services the hosts'
 value. They do not start with a value they cannot read, and `deploy.sh` stops
-before it replaces the running services.
+before it migrates the database.
 
 #### When something is refused
 

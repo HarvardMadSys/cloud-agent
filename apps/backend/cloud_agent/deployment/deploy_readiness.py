@@ -697,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         protected_cidrs()
     except SandboxNetworkError as exc:
-        # The target API refuses to start with it, so nothing may be replaced.
+        # Changed since `deploy.sh` checked it. The target API does not start with it.
         print(f"[deploy-readiness] ERROR: {exc}", file=sys.stderr)
         return 1
     return (

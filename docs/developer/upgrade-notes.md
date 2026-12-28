@@ -764,7 +764,22 @@ release, a turn that is only starting at such a change can still lose its chat.
 The control plane and its relays do not start when `AGENT_EGRESS_PROTECTED_CIDRS`
 holds anything but valid IPv4 blocks, such as `10.0.0.0/33` or an IPv6 block. They used to
 start and refuse every model provider, MCP server and alert webhook. `deploy.sh`
-names the value and stops before it replaces the running services.
+names the value and stops before it migrates the database.
+
+Check the value before you update, on the control-plane machine, in the
+deployment's directory. The command works on an earlier release too, and changes
+nothing:
+
+```bash
+AGENT_DEPLOYMENT_SHA="$(cat .deployed-sha)" docker compose -p <project> --env-file .env \
+  -f deploy/control-plane/docker-compose.yml run --rm --no-deps control-plane \
+  python -c 'import ipaddress, os, re
+for block in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS", "")):
+    if block: print(block, flush=True); ipaddress.IPv4Network(block)'
+```
+
+It prints each block. An error follows the first block it cannot read. If your
+deployment has a private Compose override, add it with a second `-f`.
 
 ### Host settings that never applied are gone
 
