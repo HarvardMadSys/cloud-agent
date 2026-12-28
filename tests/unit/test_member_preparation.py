@@ -32,6 +32,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    SIGN_IN_ENV,
     RetainedChatLost,
     claude_member_config_dir,
 )
@@ -56,6 +57,7 @@ from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.pi import member as pi_member
 from cloud_agent_host.sandbox_browser import LAUNCHER
 from cloud_agent_host.sandbox_mcp import GATEWAY
+from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.sandbox_mcp import (
     SANDBOX_MCP_SERVER_NAME,
@@ -609,12 +611,15 @@ class _Guest:
 
     def __init__(self, statuses: dict[str, list[int]] | None = None) -> None:
         self.events: list[tuple[str, Any, int | None]] = []
+        #: What each step of a runner's queue reads.
+        self.inputs: list[bytes] = []
         self.statuses = statuses or {}
 
     def exec_capture(self, _spec, argv, **kwargs):
         if argv == ["python3", "-I", "-c", RUNNER]:
             steps = json.loads(kwargs["env"][REQUEST_ENV])
             names = [_name(step["argv"]) for step in steps]
+            self.inputs += [base64.b64decode(step["input"] or "") for step in steps]
             self.events.append(("runner", names, kwargs["user_uid"]))
             reports = []
             for name in names:
@@ -757,6 +762,10 @@ def test_a_launch_beside_an_open_sign_in_leaves_it_open(driver, runtime_id):
     ResidentTransportFactory(_manager(guest)).open(_SPEC, _launch(runtime_id), sign_in_open=True)
 
     runner, spawn = _launched(guest)
+    login = member_login_dir(1, "athr_member")
+    assert {"cli_closed": False, "cli_starts": True, "sign_in": f"{SIGN_IN_ENV}={login}"} in [
+        json.loads(sent) for sent in guest.inputs if sent.startswith(b"{")
+    ]
     assert "reap" not in runner[1]
     assert runner[1].count("reap-but-sign-in") == 1
     assert runner[1].index("stale") == runner[1].index("reap-but-sign-in") + 1

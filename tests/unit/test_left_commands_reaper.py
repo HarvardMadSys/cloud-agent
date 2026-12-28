@@ -362,6 +362,21 @@ def test_the_program_reaps_nothing_on_a_request_it_cannot_read(monkeypatch, requ
     assert reaper.main(["-c", "11001"]) == 45
 
 
+def test_a_process_tells_the_environment_it_was_started_with():
+    with subprocess.Popen(
+        ["/bin/sh", "-c", "echo; exec sleep 60"],
+        env={"PATH": os.environ["PATH"], "SIGN_IN": "/logins/one"},
+        stdout=subprocess.PIPE,
+    ) as process:
+        try:
+            assert process.stdout is not None and process.stdout.readline()
+            assert reaper.has_environment(process.pid, "SIGN_IN=/logins/one")
+            assert not reaper.has_environment(process.pid, "SIGN_IN=/logins")
+        finally:
+            process.kill()
+    assert not reaper.has_environment(process.pid, "SIGN_IN=/logins/one"), "it has ended"
+
+
 def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkeypatch):
     """The steps of a launch run in one exec: this program ends neither them nor the sign-in."""
     left = {50: Process(500, _CLI, 50), 60: Process(600, _INIT, 60)}
@@ -369,14 +384,19 @@ def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkey
     runner = {_RUNNER: Process(900, _OUTSIDE, _RUNNER)}
     # A terminal the agent opened is none of the owner's.
     agents_terminal = {70: Process(700, _INIT, 70, _TERMINAL)}
-    table = {**_RESIDENT, **left, **sign_in, **runner, **agents_terminal}
+    # One for a chat that was deleted while it signed in, and that held the slot before.
+    earlier_chats = {20: Process(200, _OUTSIDE, 20, _TERMINAL), 21: Process(210, 20, 20, _TERMINAL)}
+    table = {**_RESIDENT, **left, **sign_in, **runner, **agents_terminal, **earlier_chats}
+    monkeypatch.setattr(
+        reaper, "has_environment", lambda pid, entry: (pid, entry) == (30, "SIGN_IN=/logins/this")
+    )
     kept: list[set[int]] = []
     monkeypatch.setattr(
         reaper,
         "Reaper",
         lambda _uid, keep: SimpleNamespace(reap=lambda: kept.append(keep(dict(table)))),
     )
-    body = b'{"cli_closed": false, "cli_starts": true}'
+    body = b'{"cli_closed": false, "cli_starts": true, "sign_in": "SIGN_IN=/logins/this"}'
     # In an exec of its own the program's parent is outside the sandbox.
     for parent in (runner[_RUNNER], None):
         monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid, found=parent: found)
