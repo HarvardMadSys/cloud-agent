@@ -928,7 +928,12 @@ async def start_action(
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
 ) -> dict[str, Any]:
-    """Execute a saved command through the retained owner's PTY mechanism."""
+    """Execute a saved command through the retained owner's PTY mechanism.
+
+    A refusal that proves the command did not start is the run's result: ``failed``, with the
+    reason as its output. While the command may still start or be running, the run stays
+    ``starting``, and the same key asks for it again. A read of the run settles it.
+    """
     from cloud_agent.api._owner_auth import _owned_job
     from cloud_agent.api.workspace import _terminal_owner_workspace
 
@@ -943,25 +948,47 @@ async def start_action(
         action_id,
         idempotency_key,
     )
+    created = run.pop("created", False)
     if run["state"] != "starting":
         return run
-    job, broker = await _terminal_owner_workspace(
-        job_id=job_id, user=user, store=store, app_credentials=credentials, require_ready=True
-    )
+    try:
+        job, broker = await _terminal_owner_workspace(
+            job_id=job_id, user=user, store=store, app_credentials=credentials, require_ready=True
+        )
+    except (HTTPException, SandboxManagerError) as exc:
+        # An earlier request with this key may have started the command.
+        if not created:
+            raise
+        return await store.environments.update_environment_action_run(
+            user["user_id"], run["id"], _refused_action_result(exc)
+        )
     bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
     broker = _fenced_sandbox_manager(store, job, broker)
-    async with terminal_open_fence(
-        store, str(user["user_id"]), broker, str(job["thread_id"])
-    ) as opened:
-        terminal = await broker.create_terminal(
+    try:
+        async with terminal_open_fence(
+            store, str(user["user_id"]), broker, str(job["thread_id"])
+        ) as opened:
+            terminal = await broker.create_terminal(
+                str(job["thread_id"]),
+                rows=24,
+                cols=100,
+                environment=bound,
+                action_id=action_id,
+                run_id=run["id"],
+            )
+            opened["terminal"] = terminal
+    except (HTTPException, SandboxManagerError) as exc:
+        result = await _result_after_refusal(
+            broker,
             str(job["thread_id"]),
-            rows=24,
-            cols=100,
-            environment=bound,
-            action_id=action_id,
-            run_id=run["id"],
+            run["id"],
+            exc,
+            created=created,
+            opened="terminal" in opened,
         )
-        opened["terminal"] = terminal
+        return await store.environments.update_environment_action_run(
+            user["user_id"], run["id"], result
+        )
     updated = await store.environments.update_environment_action_run(
         user["user_id"], run["id"], {"terminal_id": terminal["id"], **_action_result(terminal)}
     )
@@ -974,6 +1001,52 @@ async def start_action(
             if exc.status_code != 404:
                 raise
     return updated
+
+
+def _refused_action_result(exc: HTTPException | SandboxManagerError) -> dict[str, Any]:
+    """The result of a run whose command was never started, with the reason as its output."""
+    reason: Any = exc.message if isinstance(exc, SandboxManagerError) else exc.detail
+    if isinstance(reason, dict):
+        reason = (reason.get("error") or {}).get("message")
+    return {"state": "failed", "output": str(reason or "The action could not be started.")}
+
+
+async def _result_after_refusal(
+    broker: Any,
+    thread_id: str,
+    run_id: str,
+    refusal: HTTPException | SandboxManagerError,
+    *,
+    created: bool,
+    opened: bool,
+) -> dict[str, Any]:
+    """What is known of a run whose start was refused, or ``refusal`` again when it may go on.
+
+    ``created`` is false for a repeat of the request. The first one may be starting the command, so
+    only what the host says settles that run.
+    """
+    if isinstance(refusal, HTTPException):
+        # The fence's: before the request was sent, or for a terminal that it ended itself.
+        if created and not opened:
+            return _refused_action_result(refusal)
+        raise refusal
+    if created and (not refusal.sent or refusal.credential_refused):
+        return _refused_action_result(refusal)
+    if not refusal.answered:
+        raise refusal
+    # The host records a run before its command can start, and reads that record as ``unknown``
+    # until the command runs. While a request may still be under way, neither that nor a missing
+    # record settles the run. So it is when a gateway answered in the host's place.
+    gateway = refusal.status_code == 504 or (refusal.status_code >= 500 and not refusal.explained)
+    try:
+        result = _action_result(await broker.terminal_output(thread_id, "term_" + run_id))
+    except SandboxManagerError as exc:
+        if exc.status_code != 404 or gateway or not created:
+            raise refusal from exc
+        return _refused_action_result(refusal)
+    if result["state"] == "unknown" and (gateway or not created):
+        raise refusal
+    return result
 
 
 def _action_result(terminal: dict[str, Any]) -> dict[str, Any]:

@@ -51693,7 +51693,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/environment/actions/{action_id}/runs": {
       "post": {
-        "description": "Execute a saved command through the retained owner's PTY mechanism.",
+        "description": "Execute a saved command through the retained owner's PTY mechanism.\n\nA refusal that proves the command did not start is the run's result: ``failed``, with the\nreason as its output. While the command may still start or be running, the run stays\n``starting``, and the same key asks for it again. A read of the run settles it.",
         "operationId": "start_action_v1_agent_jobs__job_id__thread_environment_actions__action_id__runs_post",
         "parameters": [
           {

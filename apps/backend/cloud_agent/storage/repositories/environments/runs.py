@@ -243,17 +243,16 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
                 binding_id,
             ):
                 raise EnvironmentNotFound("Workspace binding not found")
-            return dict(
-                await conn.fetchrow(
-                    "INSERT INTO agent_environment_action_runs(id,user_id,thread_id,binding_id,action_id,idempotency_key) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
-                    _id(),
-                    user_id,
-                    thread_id,
-                    binding_id,
-                    action_id,
-                    key,
-                )
+            row = await conn.fetchrow(
+                "INSERT INTO agent_environment_action_runs(id,user_id,thread_id,binding_id,action_id,idempotency_key) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+                _id(),
+                user_id,
+                thread_id,
+                binding_id,
+                action_id,
+                key,
             )
+            return {**row, "created": True}
 
     @override
     async def get_environment_action_run(self, user_id: str, run_id: str) -> dict[str, Any]:
