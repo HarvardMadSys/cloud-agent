@@ -64,8 +64,10 @@ from cloud_agent_host.member_setup.member_homes import (
     UNTRUSTED_COLLECTION_EXIT,
     close_member_home_step,
     member_home,
+    member_key,
     member_state_dir,
     member_tmpdir,
+    remove_member_homes,
 )
 from cloud_agent_host.member_setup.member_preparation import (
     MemberPreparation,
@@ -117,6 +119,8 @@ MEMBER_CLI_UMASK = 0o002
 PLATFORM_STATE_DIR = "/home/agent/.freeinference-platform"
 #: The most a native Fork's journal holds, a Codex one's rollout inventory included.
 FORK_JOURNAL_MAX_BYTES = codex_member.INVENTORY_MAX_BYTES + 64 * 1024
+#: Seconds for each step of forgetting a Fork: whoever ends one waits for the answer.
+_FORGET_S = 5
 #: The journal read's exit status for a path that is not a regular file.
 _JOURNAL_NOT_A_FILE = 3
 
@@ -925,6 +929,33 @@ class ResidentTransportFactory:
             spec, operation_id, {**expected, "state": "ready", "target_session_id": child_id}
         )
         return child_id
+
+    def forget_fork(self, spec: ChatSandboxSpec, operation_id: str, target_thread_id: str) -> None:
+        """Remove what a Fork left for its child in the source's sandbox, where it has no use.
+
+        For one whose child has a sandbox of its own, or that has ended. The journal goes first: it
+        promises the child's home to a repeated request.
+        """
+        if spec.runtime_id not in PRIVATE_MEMBER_STATE_ROOTS:
+            return
+        path = f"{PLATFORM_STATE_DIR}/session-forks/{self._journal_key(operation_id)}.json"
+        removed = self._manager.exec_capture(
+            spec,
+            ["rm", "-f", "--", path],
+            workdir="/",
+            timeout_s=_FORGET_S,
+            user_uid=self._manager.backend.uid,
+            user_gid=self._manager.backend.gid,
+        )
+        if removed.returncode != 0:
+            raise DriverError("native fork journal could not be removed")
+        child = member_key(target_thread_id)
+        remove_member_homes(self._manager, spec, lambda key: key == child, timeout_s=_FORGET_S)
+
+    def remove_other_homes(self, spec: ChatSandboxSpec, thread_id: str) -> None:
+        """Remove the provider homes of other chats that a copied sandbox came with."""
+        own = member_key(thread_id)
+        remove_member_homes(self._manager, spec, lambda key: key != own, timeout_s=60)
 
     @staticmethod
     def _check_fork_request(
