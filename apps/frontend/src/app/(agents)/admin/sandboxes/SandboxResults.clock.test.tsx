@@ -38,6 +38,8 @@ function sandbox(index: number, age = 5): AdminSandbox {
     origin_thread_id: `thread-${index}`,
     title: `Session ${index}`,
     repo: 'org/repo',
+    project_name: null,
+    project_repositories: [],
     user_id: 'owner',
     host: 'host',
     container_id: `container-${index}`,

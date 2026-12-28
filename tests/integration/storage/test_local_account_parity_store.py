@@ -1052,6 +1052,9 @@ async def test_erasing_refuses_while_a_sandbox_of_the_account_still_exists(stora
             "SELECT id FROM agent_threads WHERE user_id = $1", account_id
         )
         await conn.execute(
+            "INSERT INTO agent_runner_hosts (host, status) VALUES ('runner-one', 'online')"
+        )
+        await conn.execute(
             """INSERT INTO agent_sandboxes
                (id, user_id, origin_thread_id, host, container_id, container_name,
                 runtime_id, execution_profile, memory_limit, cpu_limit, disk_limit_mib,

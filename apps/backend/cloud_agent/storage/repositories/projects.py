@@ -144,6 +144,24 @@ async def _lock_project_conversations(
         await savepoint.rollback()
 
 
+async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> None:
+    """Have an open admin list read the project's sandboxes again, which show its name.
+
+    The last thing a rename does, in id order, since it locks each sandbox's marker.
+    """
+    await conn.execute(
+        """
+        SELECT agent_mark_admin_sandbox_change('sandbox', shown.id)
+        FROM (
+            SELECT g.id FROM agent_threads t JOIN agent_sandboxes g ON g.origin_thread_id = t.id
+            WHERE t.project_id = $1
+            ORDER BY g.id
+        ) shown
+        """,
+        project_id,
+    )
+
+
 class PostgresProjectRepository(ProjectRepository):
     """Named project CRUD and frozen per-thread repository snapshots."""
 
@@ -221,7 +239,7 @@ class PostgresProjectRepository(ProjectRepository):
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 existing = await conn.fetchrow(
-                    "SELECT revision, deleted_at FROM agent_projects "
+                    "SELECT revision, deleted_at, name FROM agent_projects "
                     "WHERE id = $1 AND user_id = $2 FOR UPDATE",
                     project_id,
                     user_id,
@@ -249,6 +267,8 @@ class PostgresProjectRepository(ProjectRepository):
                 row = await conn.fetchrow(
                     f"{_PROJECT_SELECT} WHERE p.user_id = $1 AND p.id = $2", user_id, project_id
                 )
+                if existing["name"] != trimmed:
+                    await _mark_admin_sandboxes(conn, project_id)
         except asyncpg.UniqueViolationError as exc:
             if exc.constraint_name == "uq_agent_projects_active_name":
                 raise ProjectNameTaken(f"A project named {trimmed!r} already exists.") from None

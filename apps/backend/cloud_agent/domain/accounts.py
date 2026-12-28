@@ -74,6 +74,18 @@ class AccountTransitionRefused(Exception):
         self.code = code
 
 
+class SandboxCopiesHeld(AccountTransitionRefused):
+    """Servers in the pool may still hold containers of the account's sandboxes."""
+
+    def __init__(self, copies: dict[str, list[str]]) -> None:
+        #: The sandboxes each server is to be asked about.
+        self.copies = copies
+        super().__init__(
+            f"Servers may still hold files of the account: {', '.join(sorted(copies))}.",
+            code="host_cleanup_pending",
+        )
+
+
 class WaitlistNotResubmittable(Exception):
     """An approved account has nothing to apply for."""
 

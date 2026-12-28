@@ -210,6 +210,24 @@ async def test_a_host_that_appears_during_the_probes_has_to_prove_the_target() -
 
 
 @pytest.mark.asyncio
+async def test_a_managed_host_that_comes_online_during_the_probes_is_named_as_such() -> None:
+    store = _Store([_managed()])
+
+    async def probe(host: str, url: str, *, force: bool = False) -> None:
+        store.rows.append(_managed("late"))
+
+    verdict = await shared_live_readiness(
+        store,
+        not_before=STARTED,
+        expected_deployment_sha=DEPLOYMENT_SHA,
+        sandbox_manager_probe=probe,
+    )
+
+    assert verdict.ready, verdict.detail
+    assert verdict.detail.endswith("not checked: late (came online during the check)")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("rows", "answers", "reason"),
     [
