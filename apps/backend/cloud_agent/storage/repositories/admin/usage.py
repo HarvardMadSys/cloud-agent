@@ -1,9 +1,9 @@
 """Bounded Postgres reads for cross-task usage aggregation.
 
-A selection reads a job cohort and its attempts' usage in one repeatable-read view. An
-attempt's usage is its thread-stats rollup, cached against its newest event; a missing or
-stale one is reduced in the same read and stored afterwards. Every owner's sums come from
-one statement over the rollups that are current, and only the other runs are read as rows.
+A read has one repeatable-read view. An attempt's usage is its thread-stats rollup, cached
+against its newest event; a missing or stale one is reduced in the same read and stored
+afterwards. The sums of a window come from one statement over the rollups that are current,
+and only the other runs are read as rows.
 
 The statements are module constants so that a plan review exercises what the route runs.
 """
@@ -23,7 +23,7 @@ from cloud_agent.domain.thread_stats import (
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
     AdminUsageQueries,
-    OwnerSumsPart,
+    RunSumsPart,
     UsageQueryTooLarge,
     UsageQueryUnavailable,
 )
@@ -69,15 +69,8 @@ _SELECTED_RUNS_SQL = f"""
     {_FILTERS_SQL}
 """
 
-_COHORT_SQL = f"""
-    SELECT {_JOB_COLUMNS}
-    {_SELECTED_RUNS_SQL}
-    ORDER BY j.created_at, j.id
-    LIMIT $7
-"""
-
-#: The same cohort in ``(created_at, id)`` order after a keyset, optionally narrowed to some
-#: conversations or runs, for a history too large for one selection.
+#: The selected runs in ``(created_at, id)`` order after a keyset, optionally narrowed to some
+#: conversations or runs.
 _COHORT_BATCH_SQL = f"""
     SELECT {_JOB_COLUMNS}
     {_SELECTED_RUNS_SQL}
@@ -128,11 +121,11 @@ def _counter_sql(name: str) -> str:
 
 
 #: What one reporting attempt adds to each metric, as ``summarize_runtime_job`` counts it:
-#: the input its runtime's convention (``$4`` inclusive, ``$5`` disjoint) establishes.
+#: the input its runtime's convention (``$8`` inclusive, ``$9`` disjoint) establishes.
 _METRICS_SQL = {
     "tokens_in": f"""CASE
-                       WHEN j.runtime = ANY($4::text[]) THEN {_counter_sql("inclusive_input_tokens")}
-                       WHEN j.runtime = ANY($5::text[]) THEN {_counter_sql("disjoint_input_tokens")}
+                       WHEN j.runtime = ANY($8::text[]) THEN {_counter_sql("inclusive_input_tokens")}
+                       WHEN j.runtime = ANY($9::text[]) THEN {_counter_sql("disjoint_input_tokens")}
                    END""",
     "tokens_out": _counter_sql("output_tokens"),
     "cache_read": _counter_sql("cache_read_tokens"),
@@ -140,18 +133,23 @@ _METRICS_SQL = {
     "reasoning": _counter_sql("reasoning_tokens"),
 }
 
-#: Each owner's runs created in ``[$1, $2)``, summed as ``AdminUsageAggregate`` counts them, a
-#: Fork's copies left out. A run is summed here only when the rollup of every attempt with events
-#: is current; the ids of an owner's other runs come in a row of their own (``stale``).
-_OWNER_SUMS_SQL = f"""
+#: The selected runs summed as ``AdminUsageAggregate`` counts them: all of them, and those of each
+#: owner, each model and each UTC creation day. A run is summed here only when the rollup of every
+#: attempt with events is current; the others' ids come in a row of their own (``stale``).
+_RUN_SUMS_SQL = f"""
     WITH runs AS (
-        SELECT j.id, NULLIF(j.user_id, '') AS user_id, j.state = ANY($3::text[]) AS ended, usage.*
-        FROM agent_jobs j
+        SELECT j.id,
+               NULLIF(j.user_id, '') AS user_id,
+               NULLIF(j.model, '') AS model,
+               (j.created_at AT TIME ZONE 'UTC')::date AS day,
+               j.state = ANY($7::text[]) AS ended,
+               usage.*
+        FROM (SELECT j.* {_SELECTED_RUNS_SQL}) j
         CROSS JOIN LATERAL (
             SELECT COALESCE(BOOL_OR(
                        latest.event_seq IS NOT NULL
                        AND (r.event_seq IS DISTINCT FROM latest.event_seq
-                            OR r.reducer_version <> $6
+                            OR r.reducer_version <> $10
                             OR jsonb_typeof(r.rollup->'saw_usage') IS DISTINCT FROM 'boolean')
                    ), FALSE) AS stale,
                    COUNT(*) AS attempts,
@@ -172,10 +170,13 @@ _OWNER_SUMS_SQL = f"""
             ) report ON TRUE
             WHERE a.job_id = j.id
         ) usage
-        WHERE j.created_at >= $1 AND j.created_at < $2
-          AND j.fork_source_job_id IS NULL
     )
-    SELECT user_id,
+    SELECT CASE GROUPING(user_id, model, day)
+               WHEN 7 THEN 'all' WHEN 3 THEN 'user_id' WHEN 5 THEN 'model' ELSE 'day'
+           END AS level,
+           user_id,
+           model,
+           day,
            stale,
            COUNT(*) AS run_count,
            COUNT(*) FILTER (WHERE NOT ended) AS active_runs,
@@ -186,7 +187,7 @@ _OWNER_SUMS_SQL = f"""
            {", ".join(f"SUM({m}) AS {m}, SUM({m}_known) AS {m}_known" for m in _METRICS_SQL)},
            ARRAY_AGG(id) FILTER (WHERE stale) AS stale_ids
     FROM runs
-    GROUP BY user_id, stale
+    GROUP BY GROUPING SETS ((stale), (stale, user_id), (stale, model), (stale, day))
 """
 
 #: The two states People shows for each account a user breakdown names.
@@ -219,6 +220,8 @@ _PROVIDED_COST_SQL = """
 """
 
 
+#: Rollups stored in one statement: encoding them holds the event loop for some milliseconds.
+_STORED_AT_ONCE = 500
 #: The smallest batch a batched read shrinks to before refusing.
 MIN_BATCH_RUNS = 100
 
@@ -229,40 +232,6 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Reuse the pool the rest of the control plane already holds."""
         self._pool = pool
-
-    @override
-    async def selection(
-        self,
-        *,
-        since: datetime,
-        until: datetime,
-        user_id: str | None,
-        model: str | None,
-        runtime: str | None,
-        repo: str | None,
-        max_runs: int,
-        max_attempts: int,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        try:
-            async with read_view(self._pool) as conn:
-                cohort = [
-                    dict(row)
-                    for row in await conn.fetch(
-                        _COHORT_SQL, since, until, user_id, model, runtime, repo, max_runs + 1
-                    )
-                ]
-                if len(cohort) > max_runs:
-                    raise UsageQueryTooLarge
-                attempts, rollups, stale = await self._attempt_usage(
-                    conn, cohort=cohort, max_attempts=max_attempts
-                )
-        except UsageQueryTooLarge:
-            raise
-        except Exception as error:
-            raise UsageQueryUnavailable from error
-        if stale:
-            await self._keep_rollups(stale, rollups)
-        return cohort, _attempt_rows(attempts, rollups)
 
     async def _attempt_usage(
         self,
@@ -383,20 +352,24 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
             after = (cohort[-1]["created_at"], cohort[-1]["id"])
 
     @override
-    async def owner_sums(
+    async def run_sums(
         self,
         *,
         since: datetime,
         until: datetime,
+        user_id: str | None = None,
+        model: str | None = None,
+        runtime: str | None = None,
+        repo: str | None = None,
         max_runs: int,
         max_attempts: int,
         deadline: float,
-    ) -> AsyncIterator[OwnerSumsPart]:
+    ) -> AsyncIterator[RunSumsPart]:
         refreshed = RefreshedRollups()
         try:
             async with read_view(self._pool) as conn:
                 sums, stale_ids = await self._current_sums(
-                    conn, since=since, until=until, deadline=deadline
+                    conn, (since, until, user_id, model, runtime, repo), deadline=deadline
                 )
                 yield sums, [], []
                 if stale_ids:
@@ -414,17 +387,20 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
                     ) as batches:
                         async for cohort, rows in batches:
                             yield [], cohort, rows
-        except (UsageQueryTooLarge, UsageQueryUnavailable):
-            raise
         except Exception as error:
+            # Kept, so that the next read has less to reduce and can end in time.
+            if refreshed.targets:
+                await self._keep_rollups(refreshed.targets, refreshed.rollups)
+            if isinstance(error, UsageQueryTooLarge | UsageQueryUnavailable):
+                raise
             raise UsageQueryUnavailable from error
         if refreshed.targets:
             await self._keep_rollups(refreshed.targets, refreshed.rollups)
 
     async def _current_sums(
-        self, conn: asyncpg.Connection, *, since: datetime, until: datetime, deadline: float
+        self, conn: asyncpg.Connection, selection: tuple[Any, ...], *, deadline: float
     ) -> tuple[list[dict[str, Any]], list[str]]:
-        """Each owner's sums, and the runs they leave out because a rollup is not current.
+        """The sums of ``selection``, ``$1`` to ``$6`` of the statement, and the runs left out.
 
         One statement reads the whole window, so it may run until the read's own deadline.
         """
@@ -434,9 +410,8 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         timeout = await conn.fetchval("SHOW statement_timeout")
         await conn.execute("SELECT set_config('statement_timeout', $1, TRUE)", f"{remaining_ms}ms")
         rows = await conn.fetch(
-            _OWNER_SUMS_SQL,
-            since,
-            until,
+            _RUN_SUMS_SQL,
+            *selection,
             list(TERMINAL_STATES),
             sorted(INCLUSIVE_INPUT_RUNTIMES),
             sorted(DISJOINT_INPUT_RUNTIMES),
@@ -444,8 +419,13 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         )
         await conn.execute("SELECT set_config('statement_timeout', $1, TRUE)", timeout)
         return (
-            [_owner_row(row) for row in rows if not row["stale"]],
-            [job_id for row in rows if row["stale"] for job_id in row["stale_ids"]],
+            [_sums_row(row) for row in rows if not row["stale"]],
+            [
+                job_id
+                for row in rows
+                if row["stale"] and row["level"] == "all"
+                for job_id in row["stale_ids"]
+            ],
         )
 
     @override
@@ -483,12 +463,14 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         self, stale: list[dict[str, Any]], rollups: list[AttemptStatsRollup]
     ) -> None:
         """Store the rollups this read reduced; a failure only costs the next read."""
-        refreshed = {target["attempt_id"] for target in stale}
+        reduced = {rollup.attempt_id: rollup for rollup in rollups}
         try:
             async with self._pool.acquire() as conn:
-                await store_attempt_rollups(
-                    conn, stale, [rollup for rollup in rollups if rollup.attempt_id in refreshed]
-                )
+                for start in range(0, len(stale), _STORED_AT_ONCE):
+                    targets = stale[start : start + _STORED_AT_ONCE]
+                    await store_attempt_rollups(
+                        conn, targets, [reduced[target["attempt_id"]] for target in targets]
+                    )
         except Exception:
             logger.warning("agent_usage_rollup_store_failed", exc_info=True)
 
@@ -501,13 +483,16 @@ def _attempt_rows(
     return [{**attempt, "rollup": by_attempt.get(attempt["attempt_id"])} for attempt in attempts]
 
 
-def _owner_row(row: Any) -> dict[str, Any]:
-    """One owner's sums, under the names of ``AdminUsageAggregate``'s fields."""
+def _sums_row(row: Any) -> dict[str, Any]:
+    """One group's sums, under the names of ``AdminUsageAggregate``'s fields."""
+    level = str(row["level"])
+    key = None if level == "all" or row[level] is None else str(row[level])
     reports = int(row["reports"])
     settled = {status: int(row[status]) for status in ("partial", "pending", "unavailable")}
     known = {name: int(row[f"{name}_known"]) for name in USAGE_METRICS}
     return {
-        "user_id": row["user_id"],
+        "level": level,
+        "key": key,
         "run_count": int(row["run_count"]),
         "active_runs": int(row["active_runs"]),
         "status_counts": {

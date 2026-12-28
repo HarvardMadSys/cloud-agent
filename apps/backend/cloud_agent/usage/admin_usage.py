@@ -23,12 +23,12 @@ if TYPE_CHECKING:
 MAX_USAGE_WINDOW_DAYS = 90
 #: Default window when neither boundary is given.
 DEFAULT_USAGE_WINDOW_DAYS = 7
-#: Jobs in one selection, before the query is refused.
+#: Runs read as rows in one batch.
 MAX_USAGE_RUNS = 10_000
-#: Attempts in one selection, before the query is refused.
+#: Attempts read as rows in one batch, which is made smaller to stay under it.
 MAX_USAGE_ATTEMPTS = 50_000
-#: Bytes of the serialized response one selection may return: no per-row budget
-#: bounds a sum of wide counters. The measured worst case was 429 KiB.
+#: Bytes of the serialized response one selection may return: nothing else bounds
+#: a sum of wide counters. The measured worst case was 429 KiB.
 MAX_USAGE_RESPONSE_BYTES = 1024 * 1024
 #: Groups shown per breakdown before the remainder is combined.
 BREAKDOWN_TOP_GROUPS = 20
@@ -39,7 +39,6 @@ UsageStatus = Literal["pending", "available", "partial", "unavailable"]
 #: An account's own state and its application's, as the People page names them.
 AccountStatus = Literal["active", "suspended", "deleted"]
 AccountAdmission = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
-BreakdownDimension = Literal["user_id", "model"]
 DayBucket = tuple[datetime, datetime]
 
 
@@ -286,11 +285,6 @@ def prepare_jobs(rows: list[dict[str, Any]], *, terminal_states: tuple[str, ...]
     return prepared
 
 
-def aggregate_prepared(prepared: list[Prepared]) -> AdminUsageAggregate:
-    """Account for jobs whose usage this request already reduced."""
-    return merge_aggregates([usage for _, usage in prepared])
-
-
 def _key_order(key: str | None) -> tuple[int, bytes]:
     """Order groups by their complete key, with an unknown key last."""
     return (1, b"") if key is None else (0, key.encode("utf-8"))
@@ -338,16 +332,10 @@ def grouped_aggregates(
     return {name: merge_aggregates(group) for name, group in cohorts.items()}
 
 
-def breakdown(prepared: list[Prepared], *, dimension: BreakdownDimension) -> AdminUsageBreakdown:
-    """Group a cohort by one stored job field; a missing or empty key is one unknown group."""
-    return ranked_breakdown(
-        grouped_aggregates(prepared, lambda row: row.get(dimension) or UNKNOWN_MODEL_GROUP)
-    )
-
-
-def days_breakdown(prepared: list[Prepared], *, buckets: list[DayBucket]) -> list[AdminUsageDay]:
-    """Bucket a cohort by UTC creation day, keeping empty days visible."""
-    by_day = grouped_aggregates(prepared, lambda row: day_key(row["created_at"]))
+def days_breakdown(
+    by_day: dict[str, AdminUsageAggregate], *, buckets: list[DayBucket]
+) -> list[AdminUsageDay]:
+    """The aggregates of :func:`day_key` days in calendar order, keeping empty days visible."""
     return [
         AdminUsageDay(
             date=day_key(start),
