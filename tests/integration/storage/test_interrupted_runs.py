@@ -21,6 +21,7 @@ from tests.support import sandbox_restores as restores
 from tests.support.agent_jobs import expire_attempt
 from tests.support.follow_ups import append_follow_up
 
+from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,
     RUN_INTERRUPTED,
@@ -81,9 +82,12 @@ async def _fork(pool: Any, store: Any, job: Any) -> Any:
     )
 
 
-async def _interrupt(store: Any, job: Any, claim: Any, sandbox: Any) -> Any:
+async def _interrupt(
+    store: Any, job: Any, claim: Any, sandbox: Any, session: str | None = None
+) -> Any:
     return await store.sandbox.abandon_thread_sandbox(
         **_fence(job, claim, sandbox),
+        native_session_id=session,
         lost=True,
         interrupted=True,
         detail=RUN_INTERRUPTED_GUIDANCE,
@@ -149,13 +153,103 @@ async def test_a_settled_run_starts_the_count_again(job_pool, job_store):
         await _admit(job_store, job, claim, sandbox)
 
 
-async def test_the_first_turn_of_a_chat_has_no_session_to_go_on_from(job_pool, job_store):
-    job, claim, sandbox = await _first_turn(job_store)
-    await _admit(job_store, job, claim, sandbox)
+async def _running_first_turn(store: Any) -> tuple[Any, Any, Any]:
+    job, claim, sandbox = await _first_turn(store)
+    await _admit(store, job, claim, sandbox)
+    return job, claim, sandbox
 
-    left = await _interrupt(job_store, job, claim, sandbox)
+
+@pytest.mark.parametrize("session", [None, " "])
+async def test_a_first_turn_that_saved_no_session_loses_the_chat(job_pool, job_store, session):
+    job, claim, sandbox = await _running_first_turn(job_store)
+
+    left = await _interrupt(job_store, job, claim, sandbox, session)
 
     assert left["context_status"] == "lost"
+
+
+async def test_a_first_turn_goes_on_from_the_session_its_agent_had_saved(job_pool, job_store):
+    job, claim, sandbox = await _running_first_turn(job_store)
+
+    # Twice, as a runner does that lost the first answer.
+    for _ in range(2):
+        left = await _interrupt(job_store, job, claim, sandbox, "native-1")
+        assert (left["context_status"], left["native_session_id"]) == ("restored", "native-1")
+        assert (left["native_state"], left["last_settled_job_id"]) == ("ready", job["id"])
+        assert left["state"] == "running"
+    await _finish(job_store, job, claim, "failed")
+
+    # Nobody sends the prompt again, and the next message is a follow-up in that session.
+    assert await _claim(job_store) is None
+    after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+    assert (sandbox["native_session_id"], sandbox["context_status"]) == ("native-1", "restored")
+    await _settle(job_store, after, claim, sandbox, lost=False)
+    assert await _numbers(job_pool, job) == [1, 2]
+
+
+async def test_a_runner_that_dies_after_it_reported_a_first_turn(job_pool, job_store):
+    job, claim, sandbox = await _running_first_turn(job_store)
+    assert await _interrupt(job_store, job, claim, sandbox, "native-1")
+
+    await expire_attempt(job_pool, job_store, claim["attempt_id"])
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
+
+    assert [action["action"] for action in actions] == ["failed"]
+    assert await _claim(job_store) is None
+    assert await _detail(job_pool, job) == RUN_INTERRUPTED_GUIDANCE
+    kept = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    assert (kept["context_status"], kept["native_session_id"]) == ("restored", "native-1")
+
+
+async def test_a_chat_with_no_settled_turn_is_given_up_after_as_many_runs(job_pool, job_store):
+    job, claim, sandbox = await _running_first_turn(job_store)
+    for _ in range(MAX_INTERRUPTED_IN_A_ROW):
+        left = await _interrupt(job_store, job, claim, sandbox, "native-1")
+        assert left["context_status"] == "restored"
+        await _finish(job_store, job, claim, "failed")
+        job, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+        await _admit(job_store, job, claim, sandbox)
+
+    left = await _interrupt(job_store, job, claim, sandbox, "native-1")
+    assert left["context_status"] == "lost"
+
+
+async def test_a_later_turn_cannot_replace_the_chats_session(job_pool, job_store):
+    _first, job, claim, sandbox = await _running_second_turn(job_pool, job_store)
+
+    left = await _interrupt(job_store, job, claim, sandbox, "native-other")
+
+    assert (left["context_status"], left["native_session_id"]) == ("restored", "native-1")
+
+
+async def test_a_chat_with_no_settled_turn_has_no_message_to_fork_at(job_pool, job_store):
+    job, claim, sandbox = await _running_first_turn(job_store)
+    assert await _interrupt(job_store, job, claim, sandbox, "native-1")
+    await _finish(job_store, job, claim, "failed")
+
+    with pytest.raises(ForkRefused) as refused:
+        await _fork(job_pool, job_store, job)
+    assert refused.value.code == "anchor_not_settled"
+
+    # It can be forked at the first message that was answered, whose place the Fork is told.
+    after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+    await _settle(job_store, after, claim, sandbox, lost=False)
+    operation = await _fork(job_pool, job_store, after)
+    assert (operation["interrupted_run"], operation["latest_native_turn_no"]) == (True, 2)
+
+
+async def test_a_chat_with_no_settled_turn_is_archived_and_opened_again(job_pool, job_store):
+    job, claim, sandbox = await _running_first_turn(job_store)
+    assert await _interrupt(job_store, job, claim, sandbox, "native-1")
+    await _finish(job_store, job, claim, "failed")
+    for archived in (True, False):
+        await job_store.conversation_commands.set_sessions_archived(
+            thread_ids=[job["thread_id"]], user_id=job["user_id"], archived=archived
+        )
+
+    _after, _claimed, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+
+    assert sandbox["native_session_id"] == "native-1"
 
 
 @pytest.mark.parametrize("why", ["expired", "container gone", "not admitted"])
@@ -243,6 +337,45 @@ async def _run_on_a_movable_group(pool: Any, store: Any, parent: Any) -> tuple[A
     )
     await _admit(store, job, claim, {**sandbox, "residency_generation": residency["generation"]})
     return job, claim, sandbox
+
+
+async def _first_run_on_a_movable_group(pool: Any, store: Any) -> tuple[Any, Any, Any]:
+    """A chat's first turn, admitted in its new container on ``runner-a``: turn, claim, sandbox."""
+    await restores.enable_archives(store)
+    await restores.enrol_host(store, "runner-a", restores.ARCHIVE_HOST)
+    job = await restores._create_job(store)
+    claim = await restores.claim_on_host(store, "runner-a", restores.ARCHIVE_HOST)
+    sandbox = await restores.reserve(store, job, claim, "runner-a", "asbx_restore")
+    residency = await store.residency.establish_residency(
+        thread_id=job["thread_id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        host="runner-a",
+        sandbox_id=sandbox["sandbox_id"],
+        ttl_seconds=1800,
+    )
+    assert await store.sandbox.mark_thread_sandbox_running(
+        **_fence(job, claim, sandbox), container_id="container-aa", context_status="new"
+    )
+    await _admit(store, job, claim, {**sandbox, "residency_generation": residency["generation"]})
+    return job, claim, sandbox
+
+
+async def test_a_chat_with_no_settled_turn_moves_to_another_host(job_pool, job_store):
+    job, claim, sandbox = await _first_run_on_a_movable_group(job_pool, job_store)
+    left = await _interrupt(job_store, job, claim, sandbox, "native-restore")
+    assert left["context_status"] == "restored"
+    await _finish(job_store, job, claim, "failed")
+    await _stopped_with_a_checkpoint(job_pool, job_store, job, job)
+    after = await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="on")
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await restores.enrol_host(job_store, "runner-c", restores.RESTORE_HOST)
+
+    moved = await restores.claim_on_host(job_store, "runner-c", restores.RESTORE_HOST)
+
+    assert moved is not None and moved["id"] == after["id"]
+    assert moved["thread_sandbox"]["state"] == "restoring"
+    assert moved["thread_sandbox"]["native_session_id"] == "native-restore"
 
 
 async def _stopped_with_a_checkpoint(pool: Any, store: Any, first: Any, job: Any) -> None:

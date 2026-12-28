@@ -193,7 +193,9 @@ class _TurnRelay:
         heart: Heartbeater,
         interrupter: _Interrupter,
         timeout_s: float,
+        on_saved_session: Callable[[str], None] | None = None,
     ) -> None:
+        self._on_saved_session = on_saved_session
         self._control = control
         self._heart = heart
         self._interrupter = interrupter
@@ -304,6 +306,8 @@ class _TurnRelay:
 
     def _relay_event(self, frame: dict[str, Any]) -> None:
         """Relay one event of the CLI, noting a failed tool call or the CLI's own error."""
+        if self._on_saved_session is not None and frame.get("saved_session_id"):
+            self._on_saved_session(str(frame["saved_session_id"]))
         event_type = str(frame.get("event_type") or "")
         payload = _relayed_payload(self._control, frame.get("payload"))
         # A call stopped on purpose, or an edit with nothing to change, did not fail.
@@ -393,10 +397,12 @@ def _stream_shared_agent_turn(
     timeout_s: float,
     measurement: operation_profiling.Measurement | None = None,
     on_frozen: Callable[[operation_profiling.Measurement], None] | None = None,
+    on_saved_session: Callable[[str], None] | None = None,
 ) -> _TurnOutcome:
     """Relay exactly one sandbox-manager-framed member turn under its attempt fence.
 
-    Handing the prompt over closes the startup measurement.
+    Handing the prompt over closes the startup measurement. ``on_saved_session`` hears of the
+    session that the agent has saved the prompt in, as soon as the sandbox manager names it.
     """
     stream = supervisor.start_shared_turn(
         job.thread_id,
@@ -417,6 +423,7 @@ def _stream_shared_agent_turn(
         heart=heart,
         interrupter=_Interrupter(supervisor, job, lease_token),
         timeout_s=timeout_s,
+        on_saved_session=on_saved_session,
     )
     frames: OutputPump[dict[str, Any]] | None = None
     hint_relay: question_change_signals.QuestionHintRelay | None = None

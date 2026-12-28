@@ -6318,9 +6318,11 @@ export interface ApiSchemas {
     checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
-    /** With lost: the agent can go on from its saved session, so the chat is lost only if no earlier turn settled. */
+    /** With lost: the agent can go on from its saved session, so the chat is kept if that session is known. */
     interrupted?: boolean;
     lost: boolean;
+    /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */
+    native_session_id?: string | null;
     sandbox_generation: number;
   };
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */

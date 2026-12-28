@@ -171,6 +171,9 @@ def session_descriptor(thread_id: str = "athr_source") -> SharedSessionDescripto
 class QuestionlessTurn:
     """A member turn whose agent asks nothing, and with no update held back."""
 
+    #: Its agent never says that it saved the prompt.
+    saved_session_id: str | None = None
+
     @staticmethod
     def overdue_events(_caught_up: object) -> list[object]:
         """No update waits for its time."""

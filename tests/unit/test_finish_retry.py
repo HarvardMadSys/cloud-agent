@@ -113,7 +113,7 @@ def test_a_turn_that_fails_after_a_stop_is_cancelled(monkeypatch):
         monkeypatch, 0, None, "claude-code", configure=configure, heart=heart
     )
 
-    finish.assert_called_once_with("cancelled", "cancelled by owner")
+    finish.assert_called_once_with("cancelled", "cancelled by owner", base_sha="a" * 40)
     assert _errors(control) == []
 
 
@@ -220,7 +220,7 @@ def test_only_a_lost_connection_is_reported_as_a_silent_sandbox_service(monkeypa
     )
 
     reason = run_failure.SANDBOX_SERVICE_SILENT if cause else run_failure.UNEXPECTED
-    finish.assert_called_once_with("failed", reason)
+    finish.assert_called_once_with("failed", reason, base_sha="a" * 40)
     assert _errors(control) == [reason]
 
 
@@ -306,7 +306,7 @@ def test_a_complete_answer_is_not_called_unfinished(monkeypatch):
         monkeypatch, 0, None, "claude-code", configure=configure, heart=lease_heart()
     )
 
-    finish.assert_called_once_with("failed", run_failure.UNEXPECTED)
+    finish.assert_called_once_with("failed", run_failure.UNEXPECTED, base_sha="a" * 40)
 
 
 @pytest.mark.parametrize("busy_s", [90, 10_000])

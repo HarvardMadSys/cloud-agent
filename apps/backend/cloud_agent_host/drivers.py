@@ -596,6 +596,11 @@ class HarnessTurn(Generic[_RuntimeT]):
             raise
         yield self.finish_event()
 
+    @property
+    def saved_session_id(self) -> str | None:
+        """See :attr:`HarnessSession.saved_session_id`."""
+        return self._session.saved_session_id
+
     def opening_events(self) -> list[HarnessEvent]:
         """What the session learned before this turn's first line."""
         return self._session.take_opening_events()
@@ -743,6 +748,17 @@ class HarnessSession(Generic[_RuntimeT]):
     def closed(self) -> bool:
         """Whether :meth:`close` has ended this session."""
         return self._closed
+
+    @property
+    def saved_session_id(self) -> str | None:
+        """The session a new process can go on with, though its first turn has not ended.
+
+        Named once the agent's files hold the chat's first prompt. Named earlier only for an agent
+        that refuses to resume a session without it (``session_gone``): one that opened an empty
+        session instead would seem to remember the chat. That a resume succeeds proves nothing;
+        look for the prompt in the next request to the model.
+        """
+        return None
 
     @property
     def leaves_commands(self) -> bool:

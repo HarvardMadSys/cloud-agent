@@ -412,6 +412,13 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         self._summary_replaced = False
         #: Whether this process only made a fork, on another connection than the thread's history.
         self._foreign_history = False
+        #: Whether Codex has reported a message of the owner's, which it does once it is written.
+        self._holds_the_prompt = False
+
+    @property
+    def saved_session_id(self) -> str | None:
+        """Named once the rollout holds the prompt: Codex resumes one without it as a new thread."""
+        return self.runtime.session_id if self._holds_the_prompt else None
 
     def reserve(self) -> bool:
         """Not for a turn on another connection's history: a new process cleans it first.
@@ -690,7 +697,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         )
 
     def _note_answered(self, value: dict[str, Any]) -> None:
-        """Remember that a model has answered since the thread was last shortened."""
+        """Remember that the prompt is written, and that a model has answered since a shortening."""
         params = _mapping(value.get("params"))
         method = value.get("method")
         if method not in ("item/started", "item/completed") or self._thread_owner(params):
@@ -698,6 +705,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         kind = _mapping(params.get("item")).get("type")
         if kind != "userMessage":
             self._just_shortened = False
+        elif method == "item/completed":
+            self._holds_the_prompt = True
         if kind == "contextCompaction":
             self._shortens_by_itself = method == "item/started"
 

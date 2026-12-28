@@ -1047,6 +1047,11 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._handover_by = math.inf
         self._idle_choice = threading.Lock()
 
+    @property
+    def saved_session_id(self) -> str | None:
+        """Named with the first prompt; a resume of a session without it is refused."""
+        return self.runtime.session_id
+
     def _write_line(
         self,
         line: str,

@@ -447,7 +447,12 @@ class WorkerSandboxAbandonRequest(BaseModel):
     lost: bool
     interrupted: bool = Field(
         False,
-        description="With lost: the agent can go on from its saved session, so the chat is lost only if no earlier turn settled.",
+        description="With lost: the agent can go on from its saved session, so the chat is kept if that session is known.",
+    )
+    native_session_id: StorableName | None = Field(
+        None,
+        max_length=512,
+        description="With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in.",
     )
     checkpoint_valid: bool | None = Field(
         None,

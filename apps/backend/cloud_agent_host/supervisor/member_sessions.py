@@ -1148,6 +1148,11 @@ class MemberSessions:
             if lost:
                 member.lose()
             else:
+                if interrupted_job_id is not None and transport is not None:
+                    # Claude Code names a new chat's session only during its first turn.
+                    member.native_session_id = (
+                        member.native_session_id or transport.native_session_id
+                    )
                 member.resident_state = "restarting" if member.native_session_id else "stopped"
                 member.last_settled_job_id = interrupted_job_id or member.last_settled_job_id
             self._state.arm_idle_if_quiescent(group)
