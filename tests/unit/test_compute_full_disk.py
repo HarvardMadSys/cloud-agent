@@ -59,7 +59,7 @@ def deploy(tmp_path, before: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize(
-    "what", [".deploy.compute-latest", ".deploy.compute-identity", "archive", ".deployed-sha"]
+    "what", [".deploy.compute-latest", ".compute-identity.json.new", "archive", ".deployed-sha"]
 )
 def test_a_full_disk_is_named_and_the_same_deployment_works_once_there_is_room(tmp_path, what):
     refused = deploy(tmp_path, f"WHAT = {what!r}\n{FULL}")
@@ -86,8 +86,34 @@ def test_a_full_disk_leaves_the_identity_file_readable(tmp_path):
         "pathlib.Path.write_text = partly\n"
     )
     assert json.loads(deploy(tmp_path, partly).stdout)["blocked_reasons"] == ["host_disk_full"]
+    assert not (tmp_path / "deploy/.compute-identity.json.new").exists()
     assert marker.read_text() == before
     assert json.loads(deploy(tmp_path, "").stdout)["ready"]
+
+
+def test_a_first_deployment_that_was_killed_is_repeated(tmp_path):
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy/.compute-identity.json.new").write_text('{"ho')
+    assert json.loads(deploy(tmp_path, "").stdout)["ready"]
+    assert not (tmp_path / "deploy/.compute-identity.json.new").exists()
+
+    # Beside anything else it is no proof that the root is ours.
+    (tmp_path / "deploy/.compute-identity.json").unlink()
+    (tmp_path / "deploy/.compute-identity.json.new").write_text("{}")
+    refused = json.loads(deploy(tmp_path, "").stdout)
+    assert refused["blocked_reasons"] == ["deployment_identity_conflict"]
+
+
+def test_a_root_that_is_a_disk_of_its_own_is_deployed_to(tmp_path):
+    """The kernel refuses to move a file between two disks."""
+    disks = (
+        "import os\nreplace = os.replace\n"
+        "def within(source, target):\n"
+        "    if os.path.dirname(source) != os.path.dirname(target): raise OSError(18, 'EXDEV')\n"
+        "    replace(source, target)\n"
+        "os.replace = within\n"
+    )
+    assert json.loads(deploy(tmp_path, disks).stdout)["ready"]
 
 
 def test_another_error_is_not_taken_for_a_full_disk(tmp_path):

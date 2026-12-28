@@ -512,7 +512,9 @@ with open(lock_path, 'a') as lock:
     if params.get('data_mount') and not storage_state_compatible(Path(params['data_mount']), owned_storage):
         blocked('data_mount_conflict')
     advancing = False
-    if root.exists() and any(root.iterdir()):
+    # A first deployment that was killed may leave this file and nothing else. It proves nothing.
+    unwritten = root / '.compute-identity.json.new'
+    if root.exists() and any(path != unwritten for path in root.iterdir()):
         if not marker.is_file() or marker.is_symlink():
             blocked('deployment_identity_conflict')
         try:
@@ -529,12 +531,16 @@ with open(lock_path, 'a') as lock:
     root.chmod(0o700)
     def commit_identity():
         # Whole or not at all: every later script refuses a node whose marker it cannot read.
-        # Beside the root, where a file left by a killed run is not taken for a deployment.
-        written = root.parent / ('.' + root.name + '.compute-identity')
-        written.unlink(missing_ok=True)
-        written.write_text(json.dumps(identity))
-        written.chmod(0o600)
-        os.replace(written, marker)
+        # Inside the root, which may be a disk of its own: a file moves whole only within one.
+        unwritten.unlink(missing_ok=True)
+        try:
+            unwritten.write_text(json.dumps(identity))
+            unwritten.chmod(0o600)
+            os.replace(unwritten, marker)
+        except OSError:
+            # With no marker beside it, the release of this node would take it for a deployment.
+            unwritten.unlink(missing_ok=True)
+            raise
     # A release change keeps the previous stamp until the recipe succeeds.
     if not advancing:
         commit_identity()

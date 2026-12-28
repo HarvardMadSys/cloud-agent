@@ -186,6 +186,29 @@ async def test_a_failed_update_puts_the_old_release_back_also_during_a_removal(
     assert (await server.update())["step"] == "restored"
 
 
+async def _update_beside_a_move(server, db, state: str, result: dict) -> dict:
+    """Run only the update that is due, while a move is in this state."""
+    async with db.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_compute_operations(id,request_id,fingerprint,kind,allocation_id,"
+            "parameters,state,step,result,next_attempt_at) "
+            "VALUES ('move','move','move','rotate',$1,'{}',$2,'x',$3::jsonb,"
+            "NOW()+INTERVAL '1 day')",
+            server.allocation_id,
+            state,
+            json.dumps(result),
+        )
+        await conn.execute(
+            "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE kind='upgrade'"
+        )
+    while (
+        claimed := await server.repo.claim_operation(worker_id="w", kinds=("upgrade",))
+    ) is not None:
+        await server.worker.execute_claimed(claimed)
+    [update] = await server.repo.list_operations(kinds=["upgrade"])
+    return update
+
+
 @pytest.mark.parametrize(
     ("state", "result", "waits"),
     [
@@ -200,27 +223,29 @@ async def test_an_update_waits_for_a_move_that_works_on_the_server(
 ):
     """Deploying would start the Host that the move has stopped."""
 
-    async def a_move_begins():
-        async with host_pool_db.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO agent_compute_operations(id,request_id,fingerprint,kind,allocation_id,"
-                "parameters,state,step,result,next_attempt_at) "
-                "VALUES ('move','move','move','rotate',$1,'{}',$2,'x',$3::jsonb,"
-                "NOW()+INTERVAL '1 day')",
-                server.allocation_id,
-                state,
-                json.dumps(result),
-            )
-
-    await _queue_then(server, a_move_begins)
-    async with host_pool_db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE kind='upgrade'"
-        )
-    while (
-        claimed := await server.repo.claim_operation(worker_id="w", kinds=("upgrade",))
-    ) is not None:
-        await server.worker.execute_claimed(claimed)
-    [update] = await server.repo.list_operations(kinds=["upgrade"])
+    await server.worker.reconciler.schedule()
+    update = await _update_beside_a_move(server, host_pool_db, state, result)
     assert (update["step"] == "waiting_for_move") is waits
     assert (server.deployed == []) is waits
+
+
+@pytest.mark.parametrize(
+    ("state", "result", "restored"),
+    [
+        ("waiting", {"slot": {"host": "h"}}, True),
+        ("waiting", {"source_stopping": True}, False),
+        ("blocked", {"source_stopped": True}, False),
+    ],
+)
+async def test_a_server_that_an_update_took_down_is_put_back_before_a_move_stops_it(
+    server, host_pool_db, state, result, restored
+):
+    dark = {"blocked_reasons": ("host_deployment_failed",), "advertising": False}
+    server.refusals += [dark, FULL]
+    await server.update()
+    assert len(server.deployed) == 2
+
+    update = await _update_beside_a_move(server, host_pool_db, state, result)
+
+    assert update["step"] == ("restored" if restored else "waiting_for_move")
+    assert len(server.deployed) == (3 if restored else 2)

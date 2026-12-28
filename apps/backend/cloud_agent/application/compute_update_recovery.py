@@ -52,11 +52,15 @@ def rollout_unanswered(upgrade: dict[str, Any]) -> bool:
     )
 
 
-def _moves(rotation: dict[str, Any]) -> bool:
-    """Whether a move works on the server, or stopped with the Host down."""
-    if rotation["state"] in {"blocked", "unknown"}:
+def _moves(rotation: dict[str, Any], *, restores: bool) -> bool:
+    """Whether a move works on the server, or stopped with the Host down.
+
+    One that has not begun to stop the Host does not hold up an update that ``restores`` it.
+    """
+    state = rotation["state"]
+    if (restores and state in {"pending", "running", "waiting"}) or state in {"blocked", "unknown"}:
         return rotation_switching(rotation.get("result") or {})
-    return rotation["state"] in {"pending", "running", "waiting"}
+    return state in {"pending", "running", "waiting"}
 
 
 def host_answers(host: dict[str, Any]) -> bool:
@@ -108,7 +112,8 @@ class ComputeUpdateRecovery:
     ) -> bool:
         """End the update of a removed Host, and wait while a move works on its server.
 
-        A deployment would start a Host that the move has stopped.
+        A deployment would start a Host that the move has stopped. Until the move stops it, a Host
+        that an update took down is put back all the same: it may be down for long otherwise.
         """
         if host is not None and host.get("status") == "disabled":
             await self.steps.finish(
@@ -118,7 +123,8 @@ class ComputeUpdateRecovery:
         moves = await self.reconciler.repository.list_operations(
             allocation_id=operation["allocation_id"], kinds=["rotate"]
         )
-        if not any(_moves(move) for move in moves):
+        restores = bool((operation.get("result") or {}).get(RESTORE_UNANSWERED))
+        if not any(_moves(move, restores=restores) for move in moves):
             return False
         await self.steps.wait(
             operation, "waiting_for_move", "Waiting for the move of this server.", retry=60
