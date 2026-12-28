@@ -24,7 +24,7 @@ from tests.unit.test_agent_runner import (
 
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service import runner_stop
+from cloud_agent_host.service import attempt_lease, runner_stop
 from cloud_agent_host.service.attempt_lease import HEARTBEAT_INTERVAL_S, Heartbeater, send_finish
 from cloud_agent_host.turn import run_failure, shared_live_attempt
 from cloud_agent_host.turn.group_reservation import GroupRefused
@@ -307,3 +307,42 @@ def test_a_complete_answer_is_not_called_unfinished(monkeypatch):
     )
 
     finish.assert_called_once_with("failed", run_failure.UNEXPECTED)
+
+
+@pytest.mark.parametrize("busy_s", [90, 10_000])
+def test_a_finished_answer_waits_for_a_busy_sandbox_manager(monkeypatch, busy_s):
+    """Three tries lost the turn and its chat, although the agent had answered."""
+    clock = _virtual_clock(monkeypatch)
+
+    def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
+        settled = supervisor.settle_shared.return_value
+
+        def settle(*_args: Any, **_kwargs: Any) -> Any:
+            if clock.now >= busy_s:
+                return settled
+            clock.now += 10
+            raise SandboxManagerError(503, "did not answer in time", timed_out=True)
+
+        supervisor.settle_shared.side_effect = settle
+
+    _result, _control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=lease_heart()
+    )
+
+    finish.assert_called_once()
+    assert finish.call_args.args[0] == ("succeeded" if busy_s == 90 else "failed")
+    assert clock.now < _LEASE_TTL_S + 30
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_a_settlement_is_not_repeated_without_the_lease_or_the_session(monkeypatch, lost):
+    _virtual_clock(monkeypatch)
+    failure = SandboxManagerError(503, "sandbox manager is unavailable", timed_out=lost)
+    settle = Mock(side_effect=failure)
+
+    with pytest.raises(LeaseLost if lost else SandboxManagerError):
+        attempt_lease._retry_lifecycle_receipt(
+            "settle", "ajob_1", settle, heart=lease_heart(lease_lost=lost)
+        )
+
+    assert settle.call_count == (1 if lost else 3)
