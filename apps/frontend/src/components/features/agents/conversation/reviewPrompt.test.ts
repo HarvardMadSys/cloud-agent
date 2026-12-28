@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJob } from '../types';
-import { codeReviewPrompt } from './codeReview';
+import { codeReviewPrompt } from './reviewPrompt';
 
 const API_BASE = 'a'.repeat(40);
 const WEB_BASE = 'b'.repeat(40);
@@ -39,7 +39,7 @@ describe('codeReviewPrompt', () => {
     expect(prompt).toContain(
       '- org/docs in `/workspace/docs`; original source base not recorded; no pull request',
     );
-    expect(prompt).toContain('git reflog show agent/athr_1');
+    expect(prompt).toContain('git -C <folder> rev-list --walk-reflogs HEAD | tail -n 1');
     expect(prompt).not.toContain(':project:');
     expect(prompt).not.toContain('undefined');
     expect(prompt).not.toContain('git diff `');

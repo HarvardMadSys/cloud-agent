@@ -99,6 +99,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'review.tab': '审查',
   'review.start': '启动代码审查子代理',
   'review.unavailable': '此任务无法进行代码审查。',
+  'review.startFailed': '无法启动代码审查，请重试。',
   'review.fix': '修复问题',
   'review.fixing': '正在启动修复…',
   'review.fixHint': '让此审查 Agent 在共享工作区中修复发现的问题',
