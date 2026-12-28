@@ -397,7 +397,7 @@ export interface ApiSchemas {
   AdminRunFailure: {
     /** The exit code the message names, for an agent or setup exit. */
     exit_code?: number | null;
-    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'sandbox_service_silent' | 'sandbox_not_prepared' | 'sandbox_processes_full' | 'sandbox_disk_full' | 'agent_not_started' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
+    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'sandbox_service_silent' | 'sandbox_not_prepared' | 'sandbox_processes_full' | 'sandbox_disk_full' | 'agent_not_started' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'interrupted' | 'unrecognized' | 'not_recorded';
   };
   /** A stable creation-time window and a keyset page within it. */
   AdminRunList: {
@@ -6318,6 +6318,8 @@ export interface ApiSchemas {
     checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
+    /** With lost: the agent can go on from its saved session, so the chat is lost only if no earlier turn settled. */
+    interrupted?: boolean;
     lost: boolean;
     sandbox_generation: number;
   };

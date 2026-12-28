@@ -64,6 +64,11 @@ class _TurnOutcome(NamedTuple):
     reported_failure: str | None
 
     @property
+    def session_gone(self) -> bool:
+        """Whether the agent has lost the chat's session, or answered from another."""
+        return isinstance(self.result_frame, dict) and self.result_frame.get("session_gone") is True
+
+    @property
     def native_boundary(self) -> bool:
         """Whether the CLI ended the turn at its own boundary, history and process intact.
 
@@ -275,7 +280,10 @@ class _TurnRelay:
         if kind == "error":
             self._result_frame = frame
             detail = str(frame.get("detail") or "shared turn failed")
-            if frame.get("owner_readable") is True:
+            if frame.get("session_gone") is True:
+                self._agent_error = ""
+                self._sandbox_error = self._control.redactor.head(detail, 900)
+            elif frame.get("owner_readable") is True:
                 self._sandbox_error = f"sandbox failed: {self._control.redactor.head(detail, 900)}"
             else:
                 self._sandbox_error = SANDBOX_FAILED

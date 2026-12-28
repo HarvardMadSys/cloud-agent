@@ -150,7 +150,7 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
 
     class SandboxManager(_RegisteringManager):
         def __init__(self) -> None:
-            self.native_turns: list[tuple[int, int]] = []
+            self.native_turns: list[tuple[int, int | None]] = []
             self.copies: list[dict[str, Any] | None] = []
 
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
@@ -220,7 +220,8 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
     forked = store.jobs[response.json()["id"]]
     assert forked["turn_no"] == 1
     assert forked["fork_source_job_id"] == first_id
-    assert sandbox_manager.native_turns == [(1, 2)]
+    # No run was cut short, so the agent's history is taken as it is.
+    assert sandbox_manager.native_turns == [(1, None)]
     assert sandbox_manager.copies == [{"sandbox_id": "asbx_own", "start_seq": 1, "point": point}]
     assert response.json()["fork_files"] == files
     assert second["thread_id"] == first["thread_id"]

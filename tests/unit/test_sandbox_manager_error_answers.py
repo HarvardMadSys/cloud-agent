@@ -235,7 +235,7 @@ ROUTES = (
         f"{_MEMBER}/settle",
         {**_LEASE, "job_id": "ajob_1", "context_status": "live"},
         "settle",
-        _SANDBOX_VALUE,
+        _ALL_THREE,
     ),
     Route("POST", f"{_MEMBER}/kept-login", _LEASE, "kept_login", _SANDBOX_VALUE),
     Route(

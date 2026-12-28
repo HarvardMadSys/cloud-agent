@@ -157,14 +157,11 @@ def test_a_preparing_journal_is_refused_for_a_runtime_that_cannot_recover_it(
     assert writes == []
 
 
-@pytest.mark.parametrize(
-    ("runtime_id", "counted"), [("opencode", True), ("kilo", True), ("pi", False)]
-)
-def test_only_a_cli_that_counts_its_turns_so_is_told_the_highest_number(
+@pytest.mark.parametrize("runtime_id", ["opencode", "kilo", "pi"])
+def test_the_session_is_told_how_many_prompts_its_history_holds(
     factory: tuple[ResidentTransportFactory, list[Any]],
     monkeypatch: pytest.MonkeyPatch,
     runtime_id: str,
-    counted: bool,
 ) -> None:
     transport, _writes = factory
     monkeypatch.setattr(transport, "_settle_forked_state", lambda *_args: None)
@@ -179,8 +176,7 @@ def test_only_a_cli_that_counts_its_turns_so_is_told_the_highest_number(
     target = replace(_launch("athr_child", native_session_id=None, slot=2), runtime_id=runtime_id)
 
     assert transport.fork_native(_spec(), source, _OPERATION, target, 1, 4) == "native-child"
-    assert asked[0].get("latest_native_turn_no") == (4 if counted else None)
-    assert ("latest_native_turn_no" in asked[0]) is counted
+    assert asked[0]["latest_native_turn_no"] == 4
 
 
 def test_a_fork_that_answers_with_its_own_source_is_never_marked_ready(

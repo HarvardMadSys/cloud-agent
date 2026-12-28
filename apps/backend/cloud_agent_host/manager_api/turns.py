@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse  # noqa: TC002 — FastAPI resol
 
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.harness_event import LINE
 from cloud_agent_host.logging_utils import get_logger
@@ -232,6 +233,7 @@ class _TurnStream:
                     "kind": "error",
                     "detail": str(exc),  # Whole, for the same reason.
                     "owner_readable": owner_readable(exc),
+                    "session_gone": isinstance(exc, NativeSessionGone),
                     "resources": resources
                     or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
                 }

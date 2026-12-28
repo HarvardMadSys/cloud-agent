@@ -7,7 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import ForkPointUnknown
+from cloud_agent_host.driver_errors import ForkPointUnknown, session_gone
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -278,13 +278,17 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
 
     def _initialize_protocol(self) -> None:
         ready = self._read_until(lambda value: one_of(value.get("bridge"), {"ready", "fatal"}))
+        if self._resume_session_id and ready.get("bridge") != "ready":
+            missing = f"GET /session/{self._resume_session_id} returned 404"
+            if missing in str(ready.get("detail")):
+                raise session_gone(self.runtime.name)
         if ready.get("bridge") != "ready":
             raise DriverError(f"{self.runtime.name} live bridge failed: {ready.get('detail')}")
         session_id = str(ready.get("session_id") or "")
         if not session_id:
             raise DriverError(f"{self.runtime.name} bridge returned no session id")
         if self._resume_session_id and session_id != self._resume_session_id:
-            raise DriverError(f"{self.runtime.name} resumed a different native session")
+            raise session_gone(self.runtime.name)
         self.runtime.session_id = session_id
 
     def _new_turn(self) -> HttpAgentLiveTurn:

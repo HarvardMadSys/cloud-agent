@@ -2689,7 +2689,7 @@ def test_claude_fork_flushes_the_source_before_reading_its_historical_boundary(m
     monkeypatch.setattr(factory, "_read_fork_journal", lambda *_args: None)
     monkeypatch.setattr(factory, "_write_fork_journal", lambda *_args: None)
 
-    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no):
+    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, _latest):
         assert lifecycle == ["flush"]
         assert spec == _spec()
         assert launch == source_launch

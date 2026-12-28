@@ -310,6 +310,7 @@ class SharedSessionRoutes:
             lambda owner: owner.settle(
                 thread_id, body.token, job_id=body.job_id, context_status=body.context_status
             ),
+            DriverError,
             SandboxError,
             ValueError,
             executor=self._context.container_pool,
@@ -385,7 +386,12 @@ class SharedSessionRoutes:
     ) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
         descriptor = await self._context.supervisor_call(
-            lambda owner: owner.abandon(thread_id, body.token, lost=body.lost),
+            lambda owner: owner.abandon(
+                thread_id,
+                body.token,
+                lost=body.lost,
+                interrupted_job_id=body.interrupted_job_id,
+            ),
             SandboxError,
             executor=self._context.container_pool,
         )

@@ -337,8 +337,10 @@ _UNTOUCHED_FORK_SQL = """(
 #: Whether stopped group ``g`` moves through its checkpoint: the restore point
 #: of exactly this container, generation and start, taken from an image another
 #: host can pull, recording every member's last settled turn (or that it is an
-#: ``_UNTOUCHED_FORK_SQL``), with no fork or turn in flight. Every hand-over, and every count of what a hand-over would
-#: leave behind, uses this one condition.
+#: ``_UNTOUCHED_FORK_SQL``), with no fork or turn in flight. A lost chat has no
+#: context left to move, and the host can name the turn that lost it as settled: it
+#: hears of an interrupted run before this database gives the chat up. Every hand-over,
+#: and every count of what a hand-over would leave behind, uses this one condition.
 COVERED_GROUP_SQL = f"""(
     g.state = {GroupState.STOPPED.sql}
     AND {UNDELETED_GROUP_SQL}
@@ -360,6 +362,7 @@ COVERED_GROUP_SQL = f"""(
                     OR (
                         m.native_session_id IS NOT NULL
                         AND m.resident_slot_id IS NOT NULL
+                        AND m.context_status <> 'lost'
                         AND NOT c.members @> jsonb_build_array(
                             jsonb_build_object(
                                 'thread_id', m.thread_id,

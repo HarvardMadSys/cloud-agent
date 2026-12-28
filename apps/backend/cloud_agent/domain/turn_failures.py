@@ -31,6 +31,7 @@ TurnFailureReason = Literal[
     "sandbox_not_restored",
     "finalization_expired",
     "server_lost",
+    "interrupted",
     # A message none of the patterns names, and a failed turn with none.
     "unrecognized",
     "not_recorded",
@@ -61,6 +62,7 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("site_misconfigured", r"^Site misconfigured: "),
     ("agent_missing", r"^runtime binary .+ is not installed$"),
     ("dispatch_failed", r"^attempt dispatch failed"),
+    ("interrupted", r"^This run was interrupted\."),
     (
         "sandbox_not_restored",
         r"^(sandbox restore failed|not run because the sandbox could not be restored"

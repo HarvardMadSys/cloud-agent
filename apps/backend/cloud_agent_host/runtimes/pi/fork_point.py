@@ -25,6 +25,11 @@ def has_numbers(session: dict[str, Any]) -> bool:
     return any(entry["turn"] is not None for entry in session[TURNS_COMMAND])
 
 
+def highest_turn(session: dict[str, Any]) -> int:
+    """The highest number a turn of the session has; 0 if none has one."""
+    return max((entry["turn"] or 0 for entry in session[TURNS_COMMAND]), default=0)
+
+
 def end_of_turn(session: dict[str, Any], turn_no: int) -> str | None:
     """The last entry of turn ``turn_no``; ``None`` if the session does not tell it for certain.
 

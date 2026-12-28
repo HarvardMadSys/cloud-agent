@@ -671,9 +671,12 @@ class ControlPlane:
         detail: str | None,
         idle_timeout_seconds: float,
         checkpoint_valid: bool | None = None,
+        interrupted: bool = False,
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
+        ``interrupted``, with ``lost``, says that the agent can go on from its saved session. An
+        older control plane does not read it and gives the chat up.
         The control plane refuses the whole release for a longer reason than its limit.
         """
         return self._post(
@@ -682,6 +685,7 @@ class ControlPlane:
                 "sandbox_generation": sandbox_generation,
                 "activation_generation": activation_generation,
                 "lost": lost,
+                **({"interrupted": True} if interrupted else {}),
                 "checkpoint_valid": checkpoint_valid,
                 "detail": (
                     None

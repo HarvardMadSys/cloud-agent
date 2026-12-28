@@ -43,7 +43,9 @@ class RuntimeDefinition:
     Build is a binary the image pins. ``releases`` are vendor builds no image
     may carry, newest first. ``fork`` is false for the runtimes on ACP, which
     has none. ``reset_commands`` are the messages on which the CLI drops the
-    session and starts another, which no chat survives.
+    session and starts another, which no chat survives. ``resumes_interrupted`` says that the CLI
+    goes on from its session file after it, its container or the sandbox manager was killed in the
+    middle of a turn. It is true only where that was tested with the real CLI.
     """
 
     name: str
@@ -55,6 +57,7 @@ class RuntimeDefinition:
     releases: tuple[RuntimeRelease, ...] = ()
     publisher: str = ""
     reset_commands: tuple[str, ...] = ()
+    resumes_interrupted: bool = False
 
     def resets_session(self, message: str) -> bool:
         """Whether the CLI would run ``message`` as one of its ``reset_commands``.
@@ -72,6 +75,7 @@ CLAUDE_CODE = RuntimeDefinition(
     npm_package="@anthropic-ai/claude-code",
     binary="claude",
     reset_commands=("clear", "new", "reset"),
+    resumes_interrupted=True,
 )
 CODEX = RuntimeDefinition(
     name="codex",
@@ -79,6 +83,7 @@ CODEX = RuntimeDefinition(
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     npm_package="@openai/codex",
     binary="codex",
+    resumes_interrupted=True,
 )
 #: The image's 0.73.1 is the last release under the old name,
 #: ``@mariozechner/pi-coding-agent``; updates come from this package.
@@ -88,6 +93,7 @@ PI = RuntimeDefinition(
     reasoning_efforts=("minimal", "low", "medium", "high"),
     npm_package="@earendil-works/pi-coding-agent",
     binary="pi",
+    resumes_interrupted=True,
 )
 OPENCODE = RuntimeDefinition(
     name="opencode",
@@ -95,11 +101,13 @@ OPENCODE = RuntimeDefinition(
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
     npm_package="opencode-ai",
     binary="opencode",
+    resumes_interrupted=True,
 )
 KILO = RuntimeDefinition(
     name="kilo",
     mcp=True,
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+    resumes_interrupted=True,
 )
 
 #: xAI's coding agent over ACP, on its owner's own Grok sign-in only.
@@ -196,6 +204,14 @@ def runtimes_supporting_mcp() -> list[str]:
 def runtime_forks(runtime: str) -> bool:
     """Whether a chat on ``runtime`` can be forked; an unknown runtime cannot."""
     return any(definition.name == runtime and definition.fork for definition in RUNTIME_CATALOG)
+
+
+def runtime_resumes_interrupted(runtime: str) -> bool:
+    """Whether a chat on ``runtime`` goes on after a turn that was cut short."""
+    return any(
+        definition.name == runtime and definition.resumes_interrupted
+        for definition in RUNTIME_CATALOG
+    )
 
 
 def downloadable_runtimes() -> dict[str, RuntimeDefinition]:

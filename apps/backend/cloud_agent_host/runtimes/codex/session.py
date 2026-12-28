@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
-from cloud_agent_host.driver_errors import ForkPointTooFar
+from cloud_agent_host.driver_errors import ForkPointTooFar, place_in_history, session_gone
 from cloud_agent_host.drivers import (
     INTERRUPT_REQUEST_PREFIX,
     STEER_REQUEST_PREFIX,
@@ -107,6 +108,21 @@ def _mapping(value: Any) -> dict[str, Any]:
 
 def _is_request_id(value: Any) -> bool:
     return isinstance(value, (str, int)) and not isinstance(value, bool)
+
+
+#: How Codex 0.174.0 refuses to resume a thread whose file is not there, or whose beginning is
+#: destroyed: it calls a file without one whole line "empty". It opens one damaged further on.
+_ROLLOUT_GONE = re.compile(
+    r"failed to resolve rollout path .*: file does not exist|no rollout found for thread id"
+    r"|rollout at .* is empty|rollout at .* does not start with session metadata"
+    r"|failed to read session metadata .*: stream did not contain valid UTF-8",
+    re.DOTALL,
+)
+
+
+def _rollout_gone(error: Any) -> bool:
+    """Whether an error answering a resume says that the thread's file is gone or destroyed."""
+    return bool(_ROLLOUT_GONE.search(str(_mapping(error).get("message") or "")))
 
 
 @dataclass(frozen=True)
@@ -461,7 +477,10 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
 
         It says of itself when its lists lost elements to the limit on a line's length.
         """
-        answer = self._call(label, method, params, activation=activation)
+        return self._result_of(method, self._call(label, method, params, activation=activation))
+
+    @staticmethod
+    def _result_of(method: str, answer: dict[str, Any]) -> dict[str, Any]:
         if answer.get("error") is not None:
             raise DriverError(f"Codex {method} failed: {answer['error']}")
         result = _mapping(answer.get("result"))
@@ -502,12 +521,15 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             # 0.158.0 a thread named no mode is paginated instead; a resumed or forked
             # thread keeps its source's mode.
             params["historyMode"] = "legacy"
-        thread = _mapping(self._result("thread", method, params).get("thread"))
+        opened = self._call("thread", method, params)
+        if self._resume_session_id and _rollout_gone(opened.get("error")):
+            raise session_gone(self.runtime.name)
+        thread = _mapping(self._result_of(method, opened).get("thread"))
         session_id = thread.get("id")
         if not session_id:
             raise DriverError(f"Codex {method} returned no thread id")
         if self._resume_session_id and session_id != self._resume_session_id:
-            raise DriverError("Codex resumed a different native thread")
+            raise session_gone(self.runtime.name)
         self.runtime.session_id = str(session_id)
         if self._resume_session_id and thread.get("path"):
             self._read_history(str(session_id), str(thread["path"]))
@@ -1061,8 +1083,12 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         source_session_id: str,
         operation_id: str,
         source_native_turn_no: int,
+        latest_native_turn_no: int | None = None,
     ) -> str:
-        """Fork Codex through the requested settled native turn, inclusive."""
+        """Fork Codex through the requested settled native turn, inclusive.
+
+        Refused if the thread does not hold ``latest_native_turn_no`` turns.
+        """
         if source_session_id != self.runtime.session_id:
             raise DriverError("Codex fork source no longer matches the live thread")
         if source_native_turn_no < 1:
@@ -1078,8 +1104,16 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         if isinstance(turns, list):
             # The last turn of a list that was cut may have lost its items.
             turns = message_turns(turns[:-1] if cut else turns)
-        if cut and source_native_turn_no > len(turns or []):
-            turns = self._list_turns(source_session_id, operation_id, source_native_turn_no)
+        # One more than there should be tells a thread that holds too many.
+        wanted = (
+            source_native_turn_no if latest_native_turn_no is None else latest_native_turn_no + 1
+        )
+        if cut and wanted > len(turns or []):
+            turns = self._list_turns(source_session_id, operation_id, wanted)
+        if latest_native_turn_no is not None and isinstance(turns, list):
+            source_native_turn_no = place_in_history(
+                source_native_turn_no, prompts=len(turns), numbered=latest_native_turn_no
+            )
         if not isinstance(turns, list) or source_native_turn_no > len(turns):
             raise DriverError(
                 "Codex native history does not contain the requested fork turn "

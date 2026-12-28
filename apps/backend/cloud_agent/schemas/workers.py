@@ -445,6 +445,10 @@ class WorkerSandboxAbandonRequest(BaseModel):
     sandbox_generation: DbBigint = Field(..., ge=1)
     activation_generation: DbBigint = Field(..., ge=1)
     lost: bool
+    interrupted: bool = Field(
+        False,
+        description="With lost: the agent can go on from its saved session, so the chat is lost only if no earlier turn settled.",
+    )
     checkpoint_valid: bool | None = Field(
         None,
         description="Whether the stored checkpoint is what its record says, as far as a failed restore got.",

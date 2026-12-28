@@ -699,8 +699,14 @@ class SandboxRepository(Protocol):
         detail: str | None,
         idle_timeout_seconds: float,
         checkpoint_valid: bool | None = None,
+        interrupted: bool = False,
     ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it.
+
+        ``interrupted``, with ``lost``, is the host's word that the agent can go on from its saved
+        session. The chat then keeps its context if the attempt still holds its lease and an
+        earlier turn settled in this container. The turn counts as settled, so nothing ever
+        sends its prompt again. Otherwise the chat is lost.
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.

@@ -381,6 +381,20 @@ async def _end_given_up_fork(
         )
 
 
+#: The agents whose own histories the host always counts before it forks one.
+_COUNTED_RUNTIMES = frozenset({"opencode", "kilo"})
+
+
+def _prompts_to_count(operation: dict[str, Any]) -> int | None:
+    """How many prompts the source's history has to hold, or ``None`` to take it as it is.
+
+    A run that was cut short has a number, though its prompt may not have reached the history.
+    """
+    if operation.get("interrupted_run") or operation["runtime_id"] in _COUNTED_RUNTIMES:
+        return int(operation["latest_native_turn_no"])
+    return None
+
+
 async def materialize_session_fork(
     operation: dict[str, Any],
     *,
@@ -495,7 +509,7 @@ async def materialize_session_fork(
             operation_id=operation_id,
             source_native_session_id=str(operation["source_native_session_id"]),
             source_native_turn_no=int(operation["source_native_turn_no"]),
-            latest_native_turn_no=int(operation["latest_native_turn_no"]),
+            latest_native_turn_no=_prompts_to_count(operation),
             target_thread_id=str(operation["target_thread_id"]),
             target_slot_id=int(operation["target_resident_slot_id"]),
             source_launch={

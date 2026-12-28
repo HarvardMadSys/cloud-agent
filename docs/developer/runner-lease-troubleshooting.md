@@ -113,7 +113,8 @@ The control plane's admission and settlement receipts are retried **for as long
 as the lease holds**, with ten-second timeouts and delays doubling from one
 second to eight, which rides out a recreated control-plane container. A turn the
 control plane admitted but never saw settle is marked LOST, even if the
-supervisor settled it. Retries stop when the heartbeat loses the lease, or after
+supervisor settled it, unless the runner can still report it as an
+[interrupted run](operations.md#interrupted-runs). Retries stop when the heartbeat loses the lease, or after
 a whole lease of failures from a control plane that keeps renewing it; a failed
 receipt never tears down a session the supervisor settled. Supervisor settlement
 is repeated for one lease length while the sandbox manager does not answer in

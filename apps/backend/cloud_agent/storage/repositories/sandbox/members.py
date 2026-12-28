@@ -27,6 +27,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     ADMIT_THREAD_SANDBOX_TURN_MEMBERS_SQL,
     INSERT_SANDBOX_GROUP_SQL,
     INSERT_SANDBOX_MEMBERSHIP_SQL,
+    INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL,
     MARK_THREAD_SANDBOX_RUNNING_GROUP_AND_MEMBERS_SQL,
     RECORD_SHARED_THREAD_RESIDENCY_MEMBERS_SQL,
     RECORD_THREAD_SANDBOX_PROCESS_MEMBERS_SQL,
@@ -46,6 +47,7 @@ from cloud_agent_shared.host_settings import (
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
 )
+from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED_GUIDANCE
 
 if TYPE_CHECKING:
     from cloud_agent.domain.sandbox_group import ThreadSandboxRow
@@ -71,6 +73,96 @@ _OPEN_RESIDENCY_SQL = """
     SELECT residency_status = 'hot' AND residency_lease_expires_at > clock_timestamp()
     FROM agent_thread_sandbox_memberships WHERE thread_id = $1
 """
+
+
+async def _number_turn(conn: Any, thread_id: str, job_id: str) -> int | None:
+    """Give a turn its ordinal in the CLI's history, once; a later Fork finds the turn by it."""
+    number = await conn.fetchval(
+        """
+        UPDATE agent_jobs current_job
+        SET native_turn_no = COALESCE(
+            current_job.native_turn_no,
+            (
+                SELECT COALESCE(MAX(previous.native_turn_no), 0) + 1
+                FROM agent_jobs previous
+                WHERE previous.thread_id = $1
+                  AND previous.turn_no < current_job.turn_no
+            )
+        )
+        WHERE current_job.id = $2 AND current_job.thread_id = $1
+        RETURNING native_turn_no
+        """,
+        thread_id,
+        job_id,
+    )
+    return None if number is None else int(number)
+
+
+#: The boundary an interrupted turn already left, for a report sent again after a lost answer.
+_INTERRUPTED_ALREADY_SQL = """
+    SELECT 1
+    FROM agent_thread_sandbox_memberships m
+    JOIN agent_sandboxes g ON g.id = m.sandbox_id
+    JOIN agent_attempts a ON a.id = $2 AND a.lease_generation = $3
+    WHERE m.thread_id = $1 AND g.generation = $4 AND m.activation_generation = $5
+      AND m.active_attempt_id IS NULL
+      AND m.admitted_job_id = a.job_id AND m.last_settled_job_id = a.job_id
+      AND m.native_state = 'ready' AND m.context_status <> 'lost'
+"""
+
+
+async def _interrupt_turn(
+    conn: Any,
+    *,
+    thread_id: str,
+    attempt_id: int,
+    lease_generation: int,
+    sandbox_generation: int,
+    activation_generation: int,
+    detail: str | None,
+    idle_timeout_seconds: float,
+) -> ThreadSandboxRow | None:
+    """End an admitted turn whose agent was cut short, keeping its chat; ``None`` if it cannot.
+
+    Refused, it has written nothing. It takes attempt, conversation, job, membership and group
+    in the order every writer that ends a turn does.
+    """
+    fence = (thread_id, attempt_id, lease_generation, sandbox_generation, activation_generation)
+    job_id = await conn.fetchval(
+        "SELECT job_id FROM agent_attempts WHERE id = $1 FOR NO KEY UPDATE", attempt_id
+    )
+    await conn.execute("SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id)
+    await conn.execute(
+        "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR NO KEY UPDATE",
+        job_id,
+        thread_id,
+    )
+    if not await conn.fetchval(_INTERRUPTED_ALREADY_SQL, *fence):
+        ended = await conn.fetchrow(INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL, *fence, detail)
+        if ended is None:
+            return None
+        # The history may lack this prompt, or hold it: a Fork of the chat has it counted.
+        await _number_turn(conn, thread_id, ended["job_id"])
+        await conn.execute(
+            ABANDON_THREAD_SANDBOX_GROUP_SQL,
+            ended["sandbox_id"],
+            idle_timeout_seconds,
+            False,
+            detail,
+            thread_id,
+            None,
+        )
+        # Kept where the turn's end cannot replace it: the runner may die before it reports one, and
+        # a later Fork has to know. It follows the reason of a turn that the platform stopped.
+        await conn.execute(
+            "UPDATE agent_jobs SET stop_reason = CONCAT_WS(' ', stop_reason, $2::text) WHERE id = $1",
+            ended["job_id"],
+            detail or RUN_INTERRUPTED_GUIDANCE,
+        )
+    row = await conn.fetchrow(
+        f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1", thread_id
+    )
+    return None if row is None else sandbox_row_to_dict(row)
 
 
 class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
@@ -513,24 +605,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if shared is None:
                 return None
-            if not prompt_lost and not await conn.fetchval(
-                """
-                UPDATE agent_jobs current_job
-                SET native_turn_no = COALESCE(
-                    current_job.native_turn_no,
-                    (
-                        SELECT COALESCE(MAX(previous.native_turn_no), 0) + 1
-                        FROM agent_jobs previous
-                        WHERE previous.thread_id = $1
-                          AND previous.turn_no < current_job.turn_no
-                    )
-                )
-                WHERE current_job.id = $2 AND current_job.thread_id = $1
-                RETURNING native_turn_no
-                """,
-                thread_id,
-                job_id,
-            ):
+            if not prompt_lost and not await _number_turn(conn, thread_id, job_id):
                 raise ValueError("shared workspace settlement has no native turn ordinal")
             if base_sha is None:
                 base_sha = await conn.fetchval(
@@ -579,8 +654,22 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         detail: str | None,
         idle_timeout_seconds: float,
         checkpoint_valid: bool | None = None,
+        interrupted: bool = False,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
+            if lost and interrupted:
+                kept = await _interrupt_turn(
+                    conn,
+                    thread_id=thread_id,
+                    attempt_id=attempt_id,
+                    lease_generation=lease_generation,
+                    sandbox_generation=sandbox_generation,
+                    activation_generation=activation_generation,
+                    detail=detail,
+                    idle_timeout_seconds=idle_timeout_seconds,
+                )
+                if kept is not None:
+                    return kept
             if lost:
                 # Marking its context lost writes the attempt, so it comes before its
                 # membership and group, as the reaper takes it.

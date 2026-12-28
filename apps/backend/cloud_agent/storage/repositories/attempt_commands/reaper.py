@@ -22,7 +22,7 @@ from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import fail_discontinuous_follow_ups, fail_unrunnable_follow_ups
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.residency_ends import (
-    STOP_REASON_FIRST,
+    ended_detail,
     release_due_residencies,
     say_chat_lost,
 )
@@ -204,8 +204,7 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
             f"""
             UPDATE agent_jobs j
             SET state = $2,
-                detail = CASE WHEN $2 = 'cancelled' THEN {STOP_REASON_FIRST.format(detail="$3")}
-                              ELSE COALESCE($3, j.detail) END,
+                detail = {ended_detail("$2", "$3")},
                 terminal_resume_pending = TRUE,
                 updated_at = NOW()
             WHERE j.id = $1

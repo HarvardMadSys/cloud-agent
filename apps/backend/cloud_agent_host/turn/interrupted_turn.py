@@ -1,0 +1,76 @@
+"""Whether a turn that was cut short leaves a chat that can go on, and what it then says."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent_host.control_plane_client import _log_control_failure
+from cloud_agent_host.service.attempt_lease import _retry_control_receipt
+from cloud_agent_shared.interrupted_runs import interrupted_detail
+from cloud_agent_shared.runtime_catalog import runtime_resumes_interrupted
+
+if TYPE_CHECKING:
+    from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
+
+
+def can_go_on(attempt: _SharedLiveAttempt) -> bool:
+    """Whether the agent can go on from the session an earlier turn left in this container.
+
+    The control plane has the last word: it knows if the lease still holds.
+    """
+    if (
+        not attempt.turn_admitted
+        or attempt.context_invalid
+        or attempt.heart.lease_lost
+        or not (attempt.has_context and attempt.native_session_id)
+        or not runtime_resumes_interrupted(attempt.runtime.name)
+    ):
+        return False
+    try:
+        found = attempt.manager.inspect(attempt.spec.container_name, verify_mounts=False)
+    except Exception as exc:
+        # Docker did not answer. The next message finds out if the container is still there.
+        _log_control_failure("interrupted_container_check", attempt.job.job_id, exc)
+        return True
+    return found is not None and found.container_id == str(attempt.lease["container_id"])
+
+
+def tell_control_plane(
+    attempt: _SharedLiveAttempt, *, lost: bool, goes_on: bool, detail: str | None
+) -> dict[str, Any]:
+    """Report the release of the activation; the group as it is left, ``{}`` if unknown.
+
+    ``goes_on`` is what :func:`can_go_on` said of a chat that would be lost.
+    """
+    # A Stop needs no reason: the page says that the owner stopped the run.
+    stopped = str(detail).startswith("cancelled by owner")
+    said = interrupted_detail(None if stopped else detail) if goes_on else detail
+
+    def abandon() -> dict[str, Any]:
+        return attempt.control.abandon_chat_sandbox(
+            sandbox_generation=attempt.spec.generation,
+            activation_generation=attempt.activation_generation,
+            lost=lost,
+            detail=said,
+            **({"interrupted": True} if goes_on else {}),
+            idle_timeout_seconds=attempt.idle_timeout_s,
+            checkpoint_valid=attempt.checkpoint_valid,
+        )
+
+    try:
+        if attempt.turn_admitted and not goes_on:
+            group = abandon()
+        else:
+            # The chat goes on only if this, or the end of the turn, lands under the lease.
+            group = _retry_control_receipt(
+                "sandbox_abandon_retry", attempt.job.job_id, abandon, heart=attempt.heart
+            )
+    except Exception as exc:
+        _log_control_failure("sandbox_abandon", attempt.job.job_id, exc)
+        return {}
+    if not isinstance(group, dict):
+        return {}
+    # An older control plane gives the chat up, and then nothing here says that it goes on.
+    if goes_on and group.get("context_status") == "restored":
+        attempt.failure_detail = said
+    return group

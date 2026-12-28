@@ -30,6 +30,7 @@ from tests.unit.test_shared_session_supervisor import (
 from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.container.left_commands_reaper import Process, open_sign_ins
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
+from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
 from cloud_agent_host.resident_transport import ResidentTransport
@@ -1056,6 +1057,27 @@ def test_missing_launch_locator_restores_the_known_member_instead_of_starting_fr
     assert restored.context_status == "restored"
 
 
+def test_a_sandbox_records_an_interrupted_run_in_its_next_checkpoint():
+    supervisor = hooked_supervisor(_Manager())
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+    supervisor.abandon("athr_source", lease.token, lost=False, interrupted_job_id="ajob_cut")
+
+    group, _member = supervisor._state.member("athr_source")
+    named = {
+        chat.thread_id: chat.last_settled_job_id
+        for chat in supervisor._state.archive_members_locked(group)
+    }
+    assert named["athr_source"] == "ajob_cut"
+    assert "ajob_cut" not in {named[chat] for chat in named if chat != "athr_source"}
+
+
 @pytest.mark.parametrize("runtime", ["claude-code"])
 def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(runtime):
     class WrongResumeFactory(_TransportFactory):
@@ -1074,7 +1096,7 @@ def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(run
         has_settled_context=True,
         manifest=_members(),
     )
-    with pytest.raises(SandboxError, match="different native session"):
+    with pytest.raises(NativeSessionGone, match="no longer has this chat's session"):
         supervisor.ensure_resident(
             "athr_source",
             lease.token,
@@ -1105,7 +1127,7 @@ def test_settlement_cannot_overwrite_the_previously_retained_native_session():
         _launch("athr_source", native_session_id="native-source", slot=0),
     )
     factory.transports[-1].native_session_id = "unexpected-new-session"
-    with pytest.raises(SandboxError, match="different native session"):
+    with pytest.raises(NativeSessionGone, match="no longer has this chat's session"):
         supervisor.settle(
             "athr_source",
             lease.token,

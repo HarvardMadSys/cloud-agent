@@ -29,6 +29,8 @@ const REASONS: Record<AdminRunFailureReason, string> = {
   host_error: 'The server hit an unexpected error while it ran the turn.',
   sandbox_not_restored: 'The session’s sandbox could not be restored.',
   finalization_expired: 'The agent finished, but the server did not record the end in time.',
+  interrupted:
+    'The agent, its sandbox or the server’s sandbox manager was cut short during the turn. The session can go on.',
   server_lost: 'The server stopped reporting on the turn before it finished.',
   unrecognized: 'Its stored reason is not one this page can name.',
   not_recorded: 'No reason was recorded.',

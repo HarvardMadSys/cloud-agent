@@ -179,6 +179,8 @@ class SharedAbandonRequest(SharedLeaseRequest):
     """Release a failed local admission without claiming a settled context."""
 
     lost: bool = False
+    #: The run that was cut short in a chat that goes on: the sandbox's checkpoints hold it.
+    interrupted_job_id: str | None = None
 
 
 class SharedIdleStopRequest(BaseModel):
