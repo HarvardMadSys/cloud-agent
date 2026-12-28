@@ -3003,8 +3003,8 @@ export interface ApiSchemas {
   };
   /** A restore as the host that did it reports it. */
   EndedFileRestore: {
-    /** The state it replaced. */
-    before: string;
+    /** The state it replaced, while that is saved. */
+    before?: string | null;
     /** Files that go back to their earlier contents. */
     changes?: ApiSchemas['ChangedFiles'];
     /** Why it stopped half way. */
@@ -6267,7 +6267,7 @@ export interface ApiSchemas {
     activation_generation: number;
     files_point?: string | null;
     files_point_reason?: string | null;
-    files_restore?: ApiSchemas['EndedFileRestore'] | null;
+    files_restores?: ApiSchemas['EndedFileRestore'][];
     residency_generation: number;
     sandbox_generation: number;
   };

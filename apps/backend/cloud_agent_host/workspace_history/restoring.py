@@ -13,8 +13,10 @@ import functools
 import os
 import stat
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
+from cloud_agent_host.workspace_history import ended
+from cloud_agent_host.workspace_history.ended import Ended, applicable, describe, named
 from cloud_agent_host.workspace_history.guest_files import (
     MOVED,
     HistoryError,
@@ -42,10 +44,6 @@ if TYPE_CHECKING:
 _ROUNDS = 3
 _BATCH = 512
 _PENDING = "pending"
-#: The last restore that ended, so that a repeat of its request is answered and not done again.
-_LAST = "last"
-#: The last restore that was given up half way, unless another one ended since.
-_HALTED = "halted"
 
 
 class Restored(NamedTuple):
@@ -55,7 +53,8 @@ class Restored(NamedTuple):
     before: str
     #: A point of the workspace as it is now; ``None`` when there was no room to make one.
     now: str | None
-    changes: list[Change]
+    #: How many files it changed, and some of their paths (:func:`.ended.describe`).
+    changes: dict[str, Any]
     #: Paths that could not be made equal, because something kept writing them.
     unequal: list[str]
     #: Paths whose replaced contents ``before`` lacks, because something wrote to them meanwhile.
@@ -94,11 +93,18 @@ class _Staged(NamedTuple):
 def restore(store: Store, workspace: Workspace, point_id: str, request_id: str = "") -> Restored:
     """Save the present state as a point, then make the workspace equal to ``point_id``.
 
-    A ``request_id`` that names the last restore is answered with what that one did.
+    A ``request_id`` that names an earlier restore is answered with what that one did. If it was
+    given up half way, that is its answer: done anew, its point before would be of the mix.
     """
-    last = store.state(_LAST)
-    if request_id and last is not None and _ended(last)[0].request_id == request_id:
-        return _again(store, last)
+    if (earlier := ended.find(store, request_id)) is not None:
+        if not earlier.halted:
+            return Restored(
+                earlier.before, earlier.now, earlier.changes, earlier.unequal, earlier.unkept, True
+            )
+        if ended.is_kept(store, earlier.before):
+            raise HistoryError(
+                "unfinished_restore", "the restore was given up half way", before=earlier.before
+            )
     target = store.point(point_id).root
     present = Reading(store, workspace, Saving.LINK).run()
     before = store.add_point(present).id
@@ -114,37 +120,6 @@ def restore(store: Store, workspace: Workspace, point_id: str, request_id: str =
         raise HistoryError(
             "unfinished_restore", f"the restore stopped half way: {exc}", before=before
         ) from exc
-
-
-def _ended(last: bytes) -> tuple[_Goal, str | None]:
-    """The restore that ``last`` remembers, and the point of the workspace after it."""
-    now, _, data = last.partition(b" ")
-    return _Goal.decode(data), now.decode() or None
-
-
-def _again(store: Store, last: bytes) -> Restored:
-    """What the restore that ``last`` remembers did."""
-    goal, now = _ended(last)
-    changes = compare(store, store.point(goal.before).root, goal.target)
-    return Restored(goal.before, now, changes, [], [], True)
-
-
-def earlier_restore(store: Store, known: set[str]) -> tuple[str, Restored | Interrupted] | None:
-    """The last restore that ended or was given up, with its request, unless that is ``known``.
-
-    Whoever asked for it may never have heard of its end.
-    """
-    halted, last = store.state(_HALTED), store.state(_LAST)
-    goal = _Goal.decode(halted) if halted else _ended(last)[0] if last else None
-    if goal is None or not goal.request_id or goal.request_id in known:
-        return None
-    if halted or last is None:
-        return goal.request_id, Interrupted(goal.before)
-    try:
-        return goal.request_id, _again(store, last)
-    except HistoryError:
-        # The point before it was dropped since.
-        return None
 
 
 def finish_pending(
@@ -196,7 +171,7 @@ def finish_pending(
 def _give_up(store: Store, goal: _Goal) -> None:
     store.unshare()
     store.set_state(_PENDING, None)
-    store.set_state(_HALTED, goal.encode())
+    ended.remember(store, Ended(goal.request_id, goal.before, halted=True))
     store.commit()
 
 
@@ -251,31 +226,21 @@ def _reach(store: Store, workspace: Workspace, present: bytes, goal: _Goal) -> R
     if lost:
         store.leave_out(goal.before, lost, LeftOut.CHANGING.entry)
     now = None if lent or given or lost else store.add_point(present).id
+    restored = Restored(goal.before, now, describe(done), named(unequal), named(unkept))
     store.set_state(_PENDING, None)
-    store.set_state(_LAST, f"{now or ''} ".encode() + goal.encode())
-    store.set_state(_HALTED, None)
+    ended.remember(
+        store,
+        Ended(
+            goal.request_id,
+            goal.before,
+            now=now,
+            changes=restored.changes,
+            unequal=restored.unequal,
+            unkept=restored.unkept,
+        ),
+    )
     store.commit()
-    return Restored(goal.before, now, done, unequal, unkept)
-
-
-def applicable(changes: list[Change]) -> list[Change]:
-    """What a restore does of ``changes``.
-
-    Not what is left alone, and not what would replace a folder that holds something left alone.
-    """
-    kept = set()
-    for change in changes:
-        if change.left_alone and change.old is not None:
-            folder = split(change.path)[0]
-            while folder:
-                kept.add(folder)
-                folder = split(folder)[0]
-    return [
-        change
-        for change in changes
-        if not change.left_alone
-        and not (change.path in kept and change.old and change.old.kind == DIRECTORY)
-    ]
+    return restored
 
 
 @contextlib.contextmanager

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from cloud_agent_host.supervisor.shared_session_state import _Member
 
 #: The programs an environment's start script left running, among what may change the workspace.
 SERVICES = "environment services"
@@ -32,14 +35,44 @@ class GroupHistory:
     #: Captures in a row that made no point, and when the next one may be tried after too many.
     misses: int = 0
     retry_at: float = 0.0
-    #: The last restore's request and answer, for a repeat of it, and for the control plane, which
-    #: may not have got it.
+    #: The last restore's request and answer, for a repeat of it.
     last_restore: tuple[str, dict[str, Any]] | None = None
+    #: Restores whose end the control plane may not know, by request, and those it knows of that the
+    #: program still has to be told of.
+    unconfirmed: dict[str, dict[str, Any]] = field(default_factory=dict)
+    confirmed: set[str] = field(default_factory=set)
+    #: The member and the lease whose run brings the control plane some of them.
+    bringing: list[tuple[_Member, str, frozenset[str]]] = field(default_factory=list)
     #: Until when, on the host's clock in nanoseconds, this container's files are an exact copy of
     #: ones the history knows, while it has not looked at the copy itself.
     copied_at: int | None = None
     #: Whether a point was ever made in this container, as far as this host knows.
     begun: bool = False
+
+    def ended(self, restores: list[dict[str, Any]], confirmed: list[str]) -> None:
+        """Note the program's own list, which it gave knowing that these are ``confirmed``."""
+        self.confirmed.difference_update(confirmed)
+        self.unconfirmed = {
+            restore["id"]: restore for restore in restores if restore["id"] not in self.confirmed
+        }
+
+    def bring(self, member: _Member) -> list[dict[str, Any]]:
+        """The restores that the member's run is to tell the control plane of.
+
+        It has told of them once its prompt was sent: the turn's admission comes before that.
+        """
+        waiting = []
+        for bringer, lease, requests in self.bringing:
+            if bringer.prompted_lease == lease:
+                self.confirmed |= requests & self.unconfirmed.keys()
+                for request in requests:
+                    self.unconfirmed.pop(request, None)
+            elif bringer.lease_token == lease:
+                waiting.append((bringer, lease, requests))
+        if self.unconfirmed and member.lease_token is not None:
+            waiting.append((member, member.lease_token, frozenset(self.unconfirmed)))
+        self.bringing = waiting
+        return list(self.unconfirmed.values())
 
     def use(self) -> None:
         """Note that something may have changed the workspace; the lock is held."""

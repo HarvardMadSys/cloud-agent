@@ -823,11 +823,11 @@ async def worker_admit_thread_sandbox_turn(
     )
     if not recorded:
         raise _lease_lost()
-    if body.files_restore is not None:
+    for restore in body.files_restores:
         await record_ended_restore(
             job_store.file_restores,
-            body.files_restore.id,
-            body.files_restore.model_dump(exclude={"id"}, exclude_none=True),
+            restore.id,
+            restore.model_dump(exclude={"id"}, exclude_none=True),
             thread_id=thread_id,
         )
     return WorkerAckResponse(ok=True)

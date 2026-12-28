@@ -54,12 +54,11 @@ def test_the_point_is_recorded_with_the_prompts_admission(run) -> None:
 
 def test_the_last_restore_goes_with_it(run) -> None:
     restore = {"id": "r1", "before": "fedcba9876543210"}
-    assert _admitted_with(run([{**_ANSWER, "restore": restore}])).restore == restore
+    assert _admitted_with(run([{**_ANSWER, "restores": [restore]}])).restores == [restore]
 
 
-@pytest.mark.parametrize("restore", [{"id": "r1", "before": "fedcba9876543210"}, None])
 def test_the_control_plane_gets_what_it_knows_by_these_names(
-    monkeypatch: pytest.MonkeyPatch, restore: Any
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: list[dict[str, Any]] = []
     control = ControlPlane("http://control", "credential")
@@ -68,11 +67,11 @@ def test_the_control_plane_gets_what_it_knows_by_these_names(
         sandbox_generation=1,
         activation_generation=1,
         residency_generation=1,
-        restore_point=RestorePoint(None, "other_run", restore),
+        restore_point=RestorePoint(None, "other_run", [{"id": "r1", "before": None}]),
     )
     admission = WorkerSandboxAdmissionRequest.model_validate(sent[0])
     assert admission.files_point_reason == "other_run"
-    assert (admission.files_restore and admission.files_restore.id) == (restore and "r1")
+    assert [restore.id for restore in admission.files_restores] == ["r1"]
 
 
 def test_nothing_is_asked_where_an_admin_has_points_off(run) -> None:

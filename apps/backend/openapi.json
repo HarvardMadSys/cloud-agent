@@ -12734,6 +12734,8 @@
         "properties": {
           "count": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
             "title": "Count",
             "type": "integer"
           },
@@ -17949,10 +17951,17 @@
         "description": "A restore as the host that did it reports it.",
         "properties": {
           "before": {
-            "description": "The state it replaced.",
-            "pattern": "^[0-9a-f]{16}$",
-            "title": "Before",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{16}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state it replaced, while that is saved.",
+            "title": "Before"
           },
           "changes": {
             "$ref": "#/components/schemas/ChangedFiles",
@@ -17998,8 +18007,7 @@
           }
         },
         "required": [
-          "id",
-          "before"
+          "id"
         ],
         "title": "EndedFileRestore",
         "type": "object"
@@ -35861,15 +35869,13 @@
             ],
             "title": "Files Point Reason"
           },
-          "files_restore": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EndedFileRestore"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "files_restores": {
+            "items": {
+              "$ref": "#/components/schemas/EndedFileRestore"
+            },
+            "maxItems": 32,
+            "title": "Files Restores",
+            "type": "array"
           },
           "residency_generation": {
             "maximum": 9.223372036854776e+18,

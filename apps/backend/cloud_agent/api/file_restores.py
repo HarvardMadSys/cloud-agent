@@ -168,7 +168,14 @@ async def restore_files(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
+    # Before a repeat's answer as well: it names files, also of a repository closed since.
     sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
+    done = await job_store.file_restores.get(
+        restore_id=body.request_id, sandbox_id=str(_sandbox_id(job))
+    )
+    if done is not None and done["finished_at"] is not None and done["point"] == target.point:
+        # Whatever uses the files now does not matter to a repeat.
+        return _view(done)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
@@ -206,8 +213,8 @@ async def restore_files(
         await restores.drop(restore_id=body.request_id)
         raise _refusal(answer)
     thread_id = str(job["thread_id"])
-    # The one before it may have ended without an answer.
-    if earlier := answer.get("earlier_restore"):
+    # Those before it may have ended without an answer.
+    for earlier in answer.get("ended_restores") or ():
         await record_ended_restore(restores, earlier["id"], earlier, thread_id=thread_id)
     finished = await record_ended_restore(restores, body.request_id, answer, thread_id=thread_id)
     logger.info(

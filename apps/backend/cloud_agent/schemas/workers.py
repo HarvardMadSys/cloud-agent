@@ -390,8 +390,8 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     #: where an admin has restore points off.
     files_point: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
     files_point_reason: str | None = Field(None, pattern=r"^[a-z_]{1,64}$")
-    #: The last restore of these files, in case its own answer was lost.
-    files_restore: EndedFileRestore | None = None
+    #: Restores of these files that ended, in case their own answers were lost. Oldest first.
+    files_restores: list[EndedFileRestore] = Field(default_factory=list, max_length=32)
 
 
 class WorkerSandboxSettleRequest(BaseModel):

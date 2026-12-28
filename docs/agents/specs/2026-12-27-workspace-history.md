@@ -73,7 +73,7 @@ staging/    files on their way into the workspace or the store
 3. Record which point the workspace is on its way to. Then delete, make folders and rename the files into place.
 4. Scan again and compare, up to three times. Copy what was linked in step 1, since a program that has such a file open still writes to it. Then clear the record.
 
-The limit on time ends with step 2: stopping later would leave a mix. A request may be sent again under the same id. The last one is then answered with what it did, not done twice.
+The limit on time ends with step 2: stopping later would leave a mix. A request may be sent again under the same id. It is then answered with what it did, not done twice, and one that was given up with the point before it.
 
 A restore killed after step 3 began is finished by the next command, whatever that is, unless a path is neither as it was nor as the restore makes it. Then a run went ahead meanwhile, and finishing would undo its work. The record is cleared instead, and the answer names the point that puts everything back. The same holds when finishing fails, and for the same request sent again.
 
@@ -116,7 +116,7 @@ Each turn keeps the name of its point, or the reason it has none, from its first
 
 - **Preview**: `GET /jobs/{id}/files/restore`. **Restore**: `POST` to the same path. **Undo**: the same two with `reverses`, the restore to undo, which is itself a restore to the point that one left behind.
 - A request is recorded before the host is asked, and forgotten only if the host says that it changed nothing. One whose answer never came, or came as a fault that says nothing of how far it got, stays in the list, unfinished. It can be sent again under its id until another run or restore came after it, which doing it then would undo.
-- The store remembers the last restore, whether it ended or was given up. A run's point, and the answer of a later restore, bring what became of it, so that a request without an answer is finished then and can be undone.
+- The store remembers the last eight restores, whether they ended or were given up. A run's point, and the answer of a later restore, bring what became of them, so that a request without an answer is finished then and can be undone. Each is told again until a run that brought it has sent its prompt, since the turn's admission comes first.
 - **The agents** that share the files are told in their next prompt when it happened and what changed, or that it stopped half way, or that nobody knows. The note goes the way of the sandbox incidents, which are told to each conversation once. The one that says that nobody knows is written with the request and counts while the restore is unfinished, so a control plane that stops in between loses nothing. A note escapes file names, which an agent chose.
 - **The queue needs nothing of its own.** A restore waits for every run to end, and a message that still waits then is one whose queue is paused already.
 

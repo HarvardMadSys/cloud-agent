@@ -6,11 +6,13 @@ from datetime import datetime  # noqa: TC003 — Pydantic resolves the field typ
 
 from pydantic import BaseModel, Field
 
+from cloud_agent_shared.storable_fields import DbBigint
+
 
 class ChangedFiles(BaseModel):
     """Some files, by path from ``/workspace``. The count covers those not listed too."""
 
-    count: int = 0
+    count: DbBigint = Field(default=0, ge=0)
     paths: list[str] = Field(default_factory=list)
 
 
@@ -36,7 +38,9 @@ class EndedFileRestore(FileChanges):
     """A restore as the host that did it reports it."""
 
     id: str = Field(..., max_length=64)
-    before: str = Field(..., pattern=r"^[0-9a-f]{16}$", description="The state it replaced.")
+    before: str | None = Field(
+        None, pattern=r"^[0-9a-f]{16}$", description="The state it replaced, while that is saved."
+    )
     error: str | None = Field(
         None, pattern=r"^[a-z_]{1,64}$", description="Why it stopped half way."
     )

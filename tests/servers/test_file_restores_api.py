@@ -249,12 +249,12 @@ async def test_an_unanswered_restore_is_not_done_after_something_else_was(page: 
 async def test_a_later_restore_brings_the_end_of_an_unanswered_one(page: _Page) -> None:
     page.host.answer = SandboxManagerError(503, "no answer", answered=False)
     await page.restore()
-    page.host.answer = {**_DONE, "earlier_restore": {"id": _REQUEST, **_DONE, "before": POINT}}
+    page.host.answer = {**_DONE, "ended_restores": [{"id": _REQUEST, **_DONE, "before": POINT}]}
     assert (await page.restore("request-9876543210")).status_code == 200
     later, earlier = await page.listed()
     assert (earlier["id"], earlier["complete"], earlier["reversible"]) == (_REQUEST, True, True)
     assert page.restores.rows[_REQUEST]["before_point"] == POINT
-    assert "earlier_restore" not in page.restores.rows[later["id"]]["result"]
+    assert "ended_restores" not in page.restores.rows[later["id"]]["result"]
     assert page.restores.told == [_REQUEST, later["id"]]
 
 
@@ -272,7 +272,7 @@ async def test_the_next_run_brings_the_end_of_an_unanswered_restore(page: _Page)
             "activation_generation": 1,
             "residency_generation": 1,
             "files_point": POINT,
-            "files_restore": {"id": _REQUEST, "before": BEFORE, **_CHANGES},
+            "files_restores": [{"id": _REQUEST, "before": BEFORE, **_CHANGES}],
         },
         headers={"Authorization": f"Bearer {claimed.json()['worker_token']}"},
     )
@@ -303,6 +303,13 @@ async def test_what_cannot_be_asked(page: _Page) -> None:
     for answer in (await page.preview(), await page.restore()):
         assert answer.status_code == 404
     assert len(page.host.calls) == 1
+
+
+async def test_a_repeat_is_answered_while_the_next_run_works(page: _Page) -> None:
+    done = (await page.restore()).json()
+    page.store.thread_workspace_readiness[page.workspace_id] = False
+    again = await page.restore()
+    assert (again.status_code, again.json()) == (200, done)
 
 
 async def test_a_restore_waits_for_a_run_of_any_chat_of_the_files(page: _Page) -> None:

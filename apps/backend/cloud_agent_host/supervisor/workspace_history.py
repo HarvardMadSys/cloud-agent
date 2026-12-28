@@ -57,8 +57,8 @@ DRAIN_S = 50.0
 MOST_BYTES = 512 * 1024 * 1024
 DISK_SHARE = 4
 
-#: Paths that a restore could not make equal, of those a run's request for its point is answered with.
-_UNEQUAL_NAMED = 20
+#: The paths of each kind that a run's request for its point names of a restore.
+_NAMED = 20
 
 #: Why a run has no restore point (the ``files_before`` reasons of the wire).
 OTHER_RUN = "other_run"
@@ -87,7 +87,7 @@ class WorkspaceHistory:
     ) -> dict[str, Any]:
         """The restore point the leased member's next prompt starts from, or why there is none.
 
-        ``restore`` is the last restore of the files with its request's ``id``, if there was one.
+        ``restores`` are those of the files whose end the control plane may not know.
         ``changed`` says that the run itself wrote to the workspace while it prepared.
         """
         with self._state.lock:
@@ -131,13 +131,14 @@ class WorkspaceHistory:
         """Let the member's run begin: from here on it may change the workspace."""
         member.history_lease = member.lease_token
         group.history.use()
-        return {"point": point, "reason": reason, "restore": _reported(group.history.last_restore)}
+        return {"point": point, "reason": reason, "restores": group.history.bring(member)}
 
     def _capture(self, group: _Group, container_id: str, most_points: int) -> str | None:
         """Make a point, with ``running`` set by the caller; why there is none."""
         history = group.history
         with self._state.lock:
             uses, generation = history.uses, group.life.generation
+            confirmed = sorted(history.confirmed)
         began = time.monotonic()
         reason: str | None = None
         answer: dict[str, Any] = {}
@@ -151,7 +152,7 @@ class WorkspaceHistory:
                 most_bytes=most_bytes(group.spec.disk_limit_mib),
                 most_points=most_points,
                 copied_at=history.copied_at,
-                known_restore=history.last_restore[0] if history.last_restore else "",
+                confirmed=confirmed,
             )
         except HistoryError as exc:
             reason = exc.code
@@ -172,8 +173,7 @@ class WorkspaceHistory:
                 history.running = False
                 if answer:
                     history.saved(answer["point"], uses, container_id)
-                    if earlier := answer.get("earlier_restore"):
-                        history.last_restore = (earlier["id"], earlier)
+                    history.ended(answer["ended_restores"], confirmed)
                 elif group.life.generation == generation:
                     # A stop of the sandbox ends a capture, which says nothing about the next.
                     history.missed(time.monotonic())
@@ -279,8 +279,8 @@ class WorkspaceHistory:
         """Make the workspace equal to ``point``, with every writer held off meanwhile.
 
         A repeated ``request_id`` answers with what the first one did. Raises ``not_started``
-        when the sandbox failed before anything was done to its files. ``earlier_restore`` is the
-        one before this, which the control plane may not know the end of.
+        when the sandbox failed before anything was done to its files. ``ended_restores``
+        are those before this one whose end the control plane may not know.
         """
         with self._state.lock:
             group, _member = self._state.member(thread_id)
@@ -309,6 +309,9 @@ class WorkspaceHistory:
                     group.history.use()
                     if answer:
                         group.history.last_restore = (request_id, answer)
+                        group.history.ended(
+                            [*answer["ended_restores"], _own(request_id, answer)], []
+                        )
                     if answer.get("now") is not None and not answer.get("repeated"):
                         group.history.saved(answer["now"], group.history.uses, container_id)
         return answer
@@ -391,16 +394,17 @@ def held_still(
             state.arm_idle_if_quiescent(group)
 
 
-def _reported(restore: tuple[str, dict[str, Any]] | None) -> dict[str, Any] | None:
-    """The part of a restore's answer that is recorded of it."""
-    if restore is None:
-        return None
-    request_id, answer = restore
-    kept = ("error", "before", "returns", "changes", "goes", "left_alone")
+def _own(request_id: str, answer: dict[str, Any]) -> dict[str, Any]:
+    """The restore of this ``answer``, as the program lists those that ended."""
+    changes = {
+        what: {"count": answer[what]["count"], "paths": answer[what]["paths"][:_NAMED]}
+        for what in ("returns", "changes", "goes", "left_alone")
+    }
     return {
         "id": request_id,
-        **{name: answer[name] for name in kept if answer.get(name) is not None},
-        "unequal": (answer.get("unequal") or [])[:_UNEQUAL_NAMED],
+        "before": answer["before"],
+        **changes,
+        "unequal": answer["unequal"][:_NAMED],
     }
 
 

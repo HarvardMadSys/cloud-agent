@@ -208,6 +208,19 @@ async def test_the_agents_are_told_of_a_restore_until_its_end_is_known(job_store
     assert text.count("stopped half way") == 1
 
 
+async def test_a_late_report_tells_the_time_of_the_restore(job_store, job_pool):
+    job, claim, sandbox_id = await _chat(job_store)
+    await _begin(job_store, job, sandbox_id)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_file_restores SET requested_at = '2026-01-02 03:04:05+00' WHERE id = 'r1'"
+        )
+    await job_store.file_restores.finish(
+        restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=True
+    )
+    assert "At 03:04 UTC the user put the files" in await _told(job_store, job, claim)
+
+
 async def test_the_agents_are_not_told_of_a_request_that_was_refused(job_store):
     job, claim, sandbox_id = await _chat(job_store)
     await _begin(job_store, job, sandbox_id)
