@@ -92,14 +92,12 @@ function editName(value: string) {
 beforeEach(() => {
   auth.user = { id: 'admin-a', agent_access: ADMIN };
   readSettings.mockReset().mockResolvedValue(settings('Sign-in'));
-  readQueue
-    .mockReset()
-    .mockResolvedValue({
-      alarm: 'queue_not_starting',
-      queue: { queued: 1 },
-      servers_to_update: [],
-      checked_at: CHECKED,
-    });
+  readQueue.mockReset().mockResolvedValue({
+    alarm: 'queue_not_starting',
+    queue: { queued: 1 },
+    servers_to_update: [],
+    checked_at: CHECKED,
+  });
   saveSettings.mockReset();
 });
 
