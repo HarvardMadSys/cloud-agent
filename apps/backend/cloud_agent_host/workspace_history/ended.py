@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import bisect
 import collections
+import hashlib
 import itertools
 import json
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.workspace_history.guest_files import printable, split
@@ -29,7 +30,9 @@ _KEPT = 8
 _KEPT_NAMES = 20
 _KEPT_CHARACTERS = 4_000
 _STATE = "ended"
+#: Beside the list and not in it, so that an earlier release of this program can still read that.
 _HEARD = "heard"
+_ASKED = "asked"
 
 
 @dataclass(frozen=True)
@@ -39,12 +42,18 @@ class Heard:
     A restore asked for up to ``until`` that is not on the list is refused from now on. If it was
     asked for after ``since`` too, it was not done either. Of an earlier one the list cannot tell:
     the restore was forgotten, or done in another container, whose files and history this one took
-    over from a checkpoint made before it. ``since`` is 0 until this container heard of a time.
+    over from a checkpoint made before it, or done by an earlier release, which drops restores from
+    the list without a word here. ``since`` is 0 while no time is known from which the list is whole.
     """
 
     container_id: str = ""
     since: int = 0
     until: int = 0
+    #: Whether ``since`` begins with the second time to come and not the first: the run that brings
+    #: the first may have been reserved before a restore of the time that the list cannot tell of.
+    again: bool = False
+    #: The list as this release left it (:func:`_digest`).
+    ended: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,26 +68,42 @@ class Ended:
     changes: dict[str, Any] = field(default_factory=dict)
     unequal: list[str] = field(default_factory=list)
     unkept: list[str] = field(default_factory=list)
-    #: When it was asked for; 0 if that is not known.
-    asked_at: int = 0
+    #: What an earlier release noted of a restore that it need not tell of. It means nothing here.
+    confirmed: bool = False
 
 
 def _load(store: Store) -> list[Ended]:
     data = store.state(_STATE)
-    items = [] if data is None else json.loads(data)
-    known = {each.name for each in fields(Ended)}
-    # An earlier version of this program stored more.
-    return [Ended(**{key: item[key] for key in item.keys() & known}) for item in items]
+    return [] if data is None else [Ended(**item) for item in json.loads(data)]
+
+
+def _digest(store: Store) -> str:
+    data = store.state(_STATE)
+    return "" if data is None else hashlib.sha256(data).hexdigest()
+
+
+def _asked(store: Store) -> dict[str, int]:
+    """When restores were asked for, by request."""
+    data = store.state(_ASKED)
+    return {} if data is None else json.loads(data)
+
+
+def ask(store: Store, request_id: str, asked_at: int) -> None:
+    """Note when a restore was asked for, with whatever commit comes first of its own."""
+    store.set_state(_ASKED, json.dumps({**_asked(store), request_id: asked_at}).encode())
 
 
 def _save(store: Store, restores: list[Ended]) -> None:
-    known = heard(store)
+    known, asked = heard(store), _asked(store)
     if known.since:
         # Those asked for up to one that is forgotten here can no longer be told from it.
-        forgotten = [item.asked_at or known.until for item in restores[:-_KEPT]]
-        _set_heard(store, replace(known, since=max(known.since, *forgotten, 0)))
-    data = json.dumps([asdict(item) for item in restores[-_KEPT:]])
-    store.set_state(_STATE, data.encode())
+        forgotten = [asked.get(item.id, known.until) for item in restores[:-_KEPT]]
+        known = replace(known, since=max(known.since, *forgotten, 0))
+    kept = restores[-_KEPT:]
+    store.set_state(_STATE, json.dumps([asdict(item) for item in kept]).encode())
+    times = {item.id: asked[item.id] for item in kept if item.id in asked}
+    store.set_state(_ASKED, json.dumps(times).encode())
+    _set_heard(store, known)
 
 
 def remember(store: Store, restore: Ended) -> None:
@@ -103,10 +128,12 @@ def _some(paths: list[str]) -> list[str]:
 def heard(store: Store) -> Heard:
     """What the list of ended restores covers."""
     data = store.state(_HEARD)
-    return Heard() if data is None else Heard(**json.loads(data))
+    known = Heard() if data is None else Heard(**json.loads(data))
+    return known if known.ended == _digest(store) else replace(known, since=0, again=True)
 
 
 def _set_heard(store: Store, known: Heard) -> None:
+    known = replace(known, ended=_digest(store))
     store.set_state(_HEARD, json.dumps(asdict(known)).encode())
 
 
@@ -114,9 +141,11 @@ def hear(store: Store, until: int, container_id: str) -> None:
     """Refuse every restore asked for up to ``until`` from now on, unless it was done."""
     known = heard(store)
     if known.container_id != container_id:
-        known = Heard(container_id, until=known.until)
+        # A new chat has no container before this one.
+        known = Heard(container_id, until=known.until, again=bool(known.container_id))
     if until > known.until:
-        known = replace(known, since=known.since or until, until=until)
+        since = known.since or (0 if known.again else until)
+        known = replace(known, since=since, until=until, again=False)
     _set_heard(store, known)
 
 

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import errno
 import hashlib
 import json
 import mmap
 import os
 import random
+import re
 import shutil
 import signal
 import sqlite3
@@ -19,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -32,6 +34,9 @@ from cloud_agent_host.workspace_history import (
 )
 from cloud_agent_host.workspace_history.guest_files import HistoryError, open_beneath
 from cloud_agent_host.workspace_history.store import LARGE, Store
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 BACKEND = Path(__file__).resolve().parents[2] / "apps/backend"
 
@@ -882,11 +887,11 @@ def test_a_repeated_request_is_answered_after_a_kill(sandbox: Sandbox) -> None:
     assert (sandbox.workspace / "a").read_text() == "2"
 
 
-def _cut_short(sandbox: Sandbox, point: str, request_id: str) -> None:
+def _cut_short(sandbox: Sandbox, point: str, request_id: str, **asked: int) -> None:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(restoring, "_apply", _killed)
         with pytest.raises(KeyboardInterrupt):
-            sandbox.run("restore", point=point, id=request_id)
+            sandbox.run("restore", point=point, id=request_id, **asked)
 
 
 def _ended(answer: dict[str, Any]) -> list[str]:
@@ -970,26 +975,82 @@ def test_a_history_from_a_checkpoint_cannot_tell_of_restores_after_it(sandbox: S
     # Saved after a run, whose end brings no time.
     saved = sandbox.run("capture", container_id="second")
     assert (_ended(saved), saved["heard"]) == (["r1"], {"since": 19, "until": 19})
-    heard = sandbox.run("capture", asked_until=40, container_id="second")["heard"]
-    assert heard == {"since": 40, "until": 40}
-    assert sandbox.run("capture", asked_until=50, container_id="second")["heard"]["since"] == 40
+    # That run may have been reserved before a restore in the first container, asked for at 41.
+    for until, since in ((40, 40), (50, 50), (60, 50)):
+        heard = sandbox.run("capture", asked_until=until, container_id="second")["heard"]
+        assert heard == {"since": since, "until": until}
 
 
-def test_a_restore_that_an_earlier_version_stored_is_told(sandbox: Sandbox) -> None:
-    point = sandbox.capture()
-    sandbox.run("restore", point=point, id="r1")
-    with contextlib.closing(sqlite3.connect(sandbox.store / "db")) as database, database:
-        (stored,) = database.execute("select value from state where name='ended'").fetchone()
-        (item,) = json.loads(stored)
-        del item["asked_at"]
-        database.execute(
-            "update state set value=? where name='ended'",
-            [json.dumps([{**item, "confirmed": True}]).encode()],
+#: What a stored restore consists of in the release before restores had a time. It reads no other.
+_EARLIER = ["id", "before", "halted", "now", "changes", "unequal", "unkept", "confirmed"]
+
+
+@contextlib.contextmanager
+def _earlier_release() -> Iterator[None]:
+    """Have the program keep its list as the release before restores had a time did."""
+
+    def save(store: Store, restores: list[ended.Ended]) -> None:
+        kept = [item for item in restores[:-1] if not item.confirmed] + restores[-1:]
+        store.set_state(
+            ended._STATE, json.dumps([dataclasses.asdict(item) for item in kept[-8:]]).encode()
         )
-    assert _ended(sandbox.run("capture")) == ["r1"]
-    earlier = restoring._Goal.decode(bytes(32) + b"0123456789abcdef r1")
-    assert (earlier.request_id, earlier.asked_at) == ("r1", 0)
-    assert restoring._Goal.decode(earlier.encode()) == earlier
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ended, "_save", save)
+        for name in ("hear", "ask"):
+            patch.setattr(ended, name, lambda *_: None)
+        patch.setattr(ended, "covered", lambda _store: None)
+        yield
+
+
+def _state(sandbox: Sandbox, name: str) -> bytes | None:
+    store = Store(str(sandbox.store))
+    try:
+        return store.state(name)
+    finally:
+        store.close()
+
+
+def test_an_earlier_release_can_read_what_this_one_stores(sandbox: Sandbox) -> None:
+    """It fails for a field that it does not know, and with it every command."""
+    sandbox.write("a", "1")
+    point = sandbox.run("capture", asked_until=10)["point"]
+    sandbox.write("a", "2")
+    sandbox.run("restore", point=point, id="r1", asked_at=20)
+    assert [list(item) for item in json.loads(_state(sandbox, "ended") or b"")] == [_EARLIER]
+    sandbox.write("a", "3")
+    _cut_short(sandbox, point, "r2", asked_at=30)
+    pending = _state(sandbox, "pending") or b""
+    assert re.fullmatch(rb"[0-9a-f]{16} r2", pending[32:])
+
+
+@pytest.mark.parametrize("cut_short", [True, False])
+def test_a_restore_that_an_earlier_release_did_is_not_called_undone(
+    sandbox: Sandbox, cut_short: bool
+) -> None:
+    """After its host went back to that release and forward again."""
+    sandbox.write("a", "1")
+    point = sandbox.run("capture", asked_until=10)["point"]
+    sandbox.write("a", "2")
+    if cut_short:
+        _cut_short(sandbox, point, "r1", asked_at=20)
+    else:
+        sandbox.run("restore", point=point, id="r1", asked_at=20)
+    with _earlier_release():
+        assert _ended(sandbox.run("capture")) == ["r1"]
+        sandbox.run("restore", point=point, id="r2")
+        sandbox.run("restore", point=point, id="r3")
+    items = json.loads(_state(sandbox, "ended") or b"")
+    with contextlib.closing(sqlite3.connect(sandbox.store / "db")) as database, database:
+        # Those that it had told of.
+        database.execute(
+            "update state set value=? where name='ended'", [json.dumps(items[2:]).encode()]
+        )
+
+    told = sandbox.run("capture", asked_until=60)
+    assert (_ended(told), told["heard"]) == (["r3"], {"since": 60, "until": 60})
+    assert sandbox.run("capture", asked_until=70)["heard"] == {"since": 70, "until": 70}
+    assert sandbox.run("capture", asked_until=80)["heard"] == {"since": 70, "until": 80}
 
 
 @pytest.mark.parametrize("found_by", ["compare", "capture", "restore"])
