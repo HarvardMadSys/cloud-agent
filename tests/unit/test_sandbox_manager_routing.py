@@ -11,7 +11,10 @@ import pytest
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.sandbox_manager import manager_address, sandbox_manager_routing
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_attempt,
@@ -240,7 +243,8 @@ class TestSandboxManagerProbe:
     @pytest.mark.asyncio
     async def test_a_refused_credential_is_reported_with_its_address(self, monkeypatch) -> None:
         """Why the probe uses an authenticated endpoint."""
-        self._health(monkeypatch, SandboxManagerError(401, "invalid sandbox manager credential"))
+        answer = b'{"detail": "invalid sandbox manager credential"}'
+        self._health(monkeypatch, SandboxManagerClient._response_error(401, answer))
 
         error = await sandbox_manager_routing.probe_sandbox_manager(
             "h1", "http://sandbox-manager:8092"
