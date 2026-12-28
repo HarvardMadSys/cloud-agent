@@ -20,17 +20,22 @@ KEPT = "cloud-agent-kept"
 
 _COMMON = r"""
 import contextlib, json, re, shutil, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 params = json.loads(sys.argv[1])
 containers = Path('/var/lib/docker/containers')
 kept = Path('/var/lib/containerd/KEPT')
 def ctr(*args):
     return subprocess.run(['ctr', '-n', 'moby', *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
-def info(key):
-    try:
-        return json.loads(ctr('snapshots', 'info', key))
-    except subprocess.CalledProcessError:
-        return None
+def snapshots():
+    # Each snapshot and the one it is made from. All in one answer, which fails as a whole: what is
+    # not in it is not there.
+    rows = [line.split() for line in ctr('snapshots', 'ls').splitlines()[1:]]
+    return {row[0]: row[1] if len(row) == 3 else '' for row in rows}
+def each(work, names):
+    # The Host is stopped meanwhile, and most of the time goes into starting programs.
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(work, names))
 def files(key):
     return Path(re.search(r'upperdir=([^,\s]+)', ctr('snapshots', 'mounts', '/mnt', key))[1])
 def link(source, target):
@@ -45,6 +50,8 @@ def containerd():
                 break
             except subprocess.CalledProcessError:
                 time.sleep(1)
+        else:
+            raise SystemExit('containerd is not ready')
         yield
     finally:
         subprocess.run(['systemctl', 'stop', 'containerd'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
@@ -55,24 +62,26 @@ def containerd():
 _SET_ASIDE = (
     _COMMON
     + r"""
+def keep(name):
+    place = kept / name
+    if (place / 'complete').exists():
+        return
+    if name not in known or name + '-init' not in known or not (containers / name).is_dir():
+        # Made after the earlier copy, or lost before it: there is nothing to keep.
+        return
+    shutil.rmtree(place, ignore_errors=True)
+    place.mkdir(mode=0o700)
+    # A committed snapshot has no mounts of its own: it is the first one below the container's.
+    mounted = ctr('snapshots', 'mounts', '/mnt', name)
+    link(re.search(r'upperdir=([^,\s]+)', mounted)[1], place / 'own')
+    link(re.search(r'lowerdir=([^:,\s]+)', mounted)[1], place / 'init')
+    shutil.copytree(containers / name, place / 'container', symlinks=True)
+    (place / 'parent').write_text(known[name + '-init'])
+    (place / 'complete').write_text('')
+kept.mkdir(mode=0o700, parents=True, exist_ok=True)
 with containerd():
-    for name in params['containers']:
-        place = kept / name
-        if (place / 'complete').exists():
-            continue
-        own, init = info(name), info(name + '-init')
-        if own is None or init is None or not (containers / name).is_dir():
-            # Made after the earlier copy, or lost before it: there is nothing to keep.
-            continue
-        shutil.rmtree(place, ignore_errors=True)
-        place.mkdir(mode=0o700, parents=True)
-        link(files(name), place / 'own')
-        # A committed snapshot has no mounts of its own: it is the first one below the container's.
-        below = re.search(r'lowerdir=([^:,\s]+)', ctr('snapshots', 'mounts', '/mnt', name))[1]
-        link(below, place / 'init')
-        shutil.copytree(containers / name, place / 'container', symlinks=True)
-        (place / 'parent').write_text(init['Parent'])
-        (place / 'complete').write_text('')
+    known = snapshots()
+    each(keep, params['containers'])
 print(json.dumps({'set_aside': True}))
 """
 )
@@ -99,44 +108,57 @@ def fill(key, source):
     target = files(key)
     target.rmdir()
     link(source, target)
-back, aside = [], []
+def put_back(place):
+    name = place.name
+    # The source may have lost only Docker's record. Its own files are the newer ones then.
+    missing = name not in known
+    try:
+        if missing:
+            ctr('snapshots', 'prepare', name + '-kept', (place / 'parent').read_text())
+            fill(name + '-kept', place / 'init')
+            ctr('snapshots', 'commit', name + '-init', name + '-kept')
+            ctr('snapshots', 'prepare', name, name + '-init')
+            fill(name, place / 'own')
+            # Docker keeps a container's files with a lease of this name, and deletes the lease
+            # with the container. ctr marks what it makes as kept for ever: that mark goes.
+            ctr('leases', 'create', '--expires', '0s', '--id', name)
+            hold(name)
+            for key in (name, name + '-init'):
+                ctr('snapshots', 'label', key, 'containerd.io/gc.root=')
+        shutil.copytree(place / 'container', containers / name, symlinks=True)
+    except (subprocess.SubprocessError, OSError, TypeError):
+        # Docker finds a container by this directory. Without it the files only lie aside.
+        shutil.rmtree(containers / name, ignore_errors=True)
+        for undo in [('leases', 'rm', name), *(('snapshots', 'rm', name + end) for end in ('', '-init', '-kept'))] if missing else ():
+            with contextlib.suppress(subprocess.SubprocessError):
+                ctr(*undo)
+        return False
+    shutil.rmtree(place)
+    return True
 places = sorted(kept.iterdir()) if kept.exists() else []
-for place in list(places):
-    # The source has it after all, or its chat was deleted since.
-    if (containers / place.name).exists() or place.name not in params['containers'] or not (place / 'complete').exists():
-        shutil.rmtree(place)
-        places.remove(place)
-with containerd() if places else contextlib.nullcontext():
-    for place in places:
-        name = place.name
-        # The source may have lost only Docker's record. Its own files are the newer ones then.
-        missing = info(name) is None
-        try:
-            if missing:
-                ctr('snapshots', 'prepare', name + '-kept', (place / 'parent').read_text())
-                fill(name + '-kept', place / 'init')
-                ctr('snapshots', 'commit', name + '-init', name + '-kept')
-                ctr('snapshots', 'prepare', name, name + '-init')
-                fill(name, place / 'own')
-                # Docker keeps a container's files with a lease of this name, and deletes the lease
-                # with the container. ctr marks what it makes as kept for ever: that mark goes.
-                ctr('leases', 'create', '--expires', '0s', '--id', name)
-                hold(name)
-                for key in (name, name + '-init'):
-                    ctr('snapshots', 'label', key, 'containerd.io/gc.root=')
-            shutil.copytree(place / 'container', containers / name, symlinks=True)
-        except (subprocess.SubprocessError, OSError, TypeError):
-            # Docker finds a container by this directory. Without it the files only lie aside.
-            shutil.rmtree(containers / name, ignore_errors=True)
-            for undo in [('leases', 'rm', name), *(('snapshots', 'rm', name + end) for end in ('', '-init', '-kept'))] if missing else ():
-                with contextlib.suppress(subprocess.SubprocessError):
-                    ctr(*undo)
-            aside.append(name)
-            continue
-        shutil.rmtree(place)
-        back.append(name)
+# The source has it after all, its chat was deleted since, or it is not whole.
+dropped = [
+    place for place in places
+    if (containers / place.name).exists() or place.name not in params['containers'] or not (place / 'complete').exists()
+]
+each(shutil.rmtree, dropped)
+places = [place for place in places if place not in dropped]
+returned = []
+if places:
+    with containerd():
+        known = snapshots()
+        returned = each(put_back, places)
+back = [place.name for place, done in zip(places, returned) if done]
+aside = [place.name for place, done in zip(places, returned) if not done]
 if kept.exists() and not any(kept.iterdir()):
     kept.rmdir()
-print(json.dumps({'back': back, 'aside': aside}))
+# What the source has not and no copy kept. Docker's classic store has no snapshots to keep: a node
+# that uses it shows that in the records of its other containers.
+gone = [name for name in params['containers'] if name not in aside and not (containers / name).exists()]
+def driver(place):
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return json.loads((place / 'config.v2.json').read_text()).get('Driver')
+classic = bool(gone) and any(driver(place) == 'overlay2' for place in containers.iterdir())
+print(json.dumps({'back': back, 'aside': aside, 'gone': gone, 'classic_store': classic}))
 """
 )

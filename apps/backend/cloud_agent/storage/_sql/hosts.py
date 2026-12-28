@@ -743,18 +743,27 @@ REVOKED_HOST_SQL = """EXISTS (
 )"""
 
 
+# A Host whose server is being replaced: it stops on one node and enrolls again on another.
+# ``{host}`` names the Host column.
+CHANGING_NODE_SQL = """EXISTS (
+    SELECT 1 FROM agent_host_admission_holds node_move
+    WHERE node_move.host = {host} AND node_move.purpose = 'rotation'
+)"""
+
+
 #: Whether host ``{host}`` runs on a machine its provider confirmed
-#: ``terminated`` and has been silent for ``{quiet}`` seconds.
-RECLAIMED_HOST_SQL = """EXISTS (
+#: ``terminated`` and has been silent for ``{quiet}`` seconds. While the host changes servers this
+#: is false: the server it moves to may hold copies of its containers already.
+RECLAIMED_HOST_SQL = f"""(NOT {CHANGING_NODE_SQL} AND EXISTS (
     SELECT 1 FROM agent_runner_hosts reclaimed
     JOIN agent_compute_nodes reclaimed_node ON reclaimed_node.id = reclaimed.compute_node_id
     JOIN agent_compute_allocations reclaimed_machine
         ON reclaimed_machine.id = reclaimed_node.allocation_id
-    WHERE reclaimed.host = {host}
+    WHERE reclaimed.host = {{host}}
       AND reclaimed_machine.observed_state = 'terminated'
       AND (reclaimed.last_heartbeat_at IS NULL
-           OR reclaimed.last_heartbeat_at < NOW() - make_interval(secs => {quiet}))
-)"""
+           OR reclaimed.last_heartbeat_at < NOW() - make_interval(secs => {{quiet}}))
+))"""
 
 
 #: Whether host ``{host}`` is gone: no longer registered (forgotten), removed
@@ -801,13 +810,6 @@ async def refuse_start_on_revoked_host(conn: Any, group: Any) -> str | None:
         return "cold"
     return "host_revoked"
 
-
-# A Host whose server is being replaced: it stops on one node and enrolls again on another.
-# ``{host}`` names the Host column.
-CHANGING_NODE_SQL = """EXISTS (
-    SELECT 1 FROM agent_host_admission_holds node_move
-    WHERE node_move.host = {host} AND node_move.purpose = 'rotation'
-)"""
 
 # A Host moving out, in its lease window or because an administrator removes
 # it: no claims, and each group stopped and handed to another Host through its

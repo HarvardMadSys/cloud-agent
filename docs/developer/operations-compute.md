@@ -1263,8 +1263,18 @@ the replacement, stays there and is entered into Docker again under its own id. 
 goes on with the files of that copy, without later changes. The alert
 `compute_rotation_containers_missing` and the finished move name it. If Docker cannot take
 it back, for example because its image is gone, the move goes on and its files stay below
-`/var/lib/containerd/cloud-agent-kept` on the replacement. A container whose chat was
-deleted is not kept.
+`/var/lib/containerd/cloud-agent-kept` on the replacement. Deleting the chat or erasing its
+account deletes them, and a server that still has such files is not released. The alert also
+names a lost container that no earlier copy brought. A container cannot be kept on a node
+whose Docker uses the `overlay2` storage driver, and the alert says so there. A container
+whose chat was deleted is not kept, also when the chat is deleted while the source stops.
+While a Host changes servers, the end of its old server does not finish a deletion: the Host
+does that on its new server.
+
+When the source gives no answer, the replacement sets all recorded containers aside for the
+last copy, while the Host is stopped, and deletes afterwards what it did not need. On a
+virtual machine with four cores and its files in memory this took 17 seconds for 200
+containers with 4,000 files each. On a disk it takes longer.
 
 For both codes the operation carries the reason as `cancel_acknowledgement`,
 and the API accepts a cancel only with that value as `acknowledged_reason`. A

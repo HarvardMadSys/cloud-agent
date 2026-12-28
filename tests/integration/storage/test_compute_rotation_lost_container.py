@@ -7,8 +7,10 @@ from datetime import timedelta
 import pytest
 from tests.integration.storage.test_compute_rotation_cancel import move as move
 from tests.support.compute_rotation import rotation_of
+from tests.support.sandbox_deletions import request_delete, worker_fence
 
 from cloud_agent.application import compute_rotation, compute_steps
+from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import HostInventory
 
@@ -117,3 +119,103 @@ async def test_without_an_answer_every_recorded_container_is_kept(move, dockers,
     assert asked and set(asked) == {(CONTAINER,)}
     assert dockers.listed["t1-node"] == {CONTAINER}
     assert (await rotation_of(move.r, move.r.allocation_id))["result"]["copy_notes"] == alerts[0]
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["lost-there", "no-answer"])
+@pytest.mark.parametrize("finished", [False, True], ids=["requested", "finished"])
+async def test_a_chat_deleted_while_the_old_host_stops_does_not_come_back(
+    move, dockers, alerts, answers, finished
+):
+    """The Host serves deletions until it has stopped, after the containers to keep were listed."""
+    dockers.listed["first-node"] = set()
+    dockers.answers = answers
+    stop = move.r.nodes.stop
+
+    async def deletes_until_it_stops(*args):
+        assert await request_delete(move.store, "sandbox", discard=True) == "accepted"
+        if finished:
+            claim = await move.store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=60)
+            assert await move.store.sandbox.complete_admin_sandbox_discard(**worker_fence(claim))
+        await stop(*args)
+        dockers.answers = True
+
+    move.r.nodes.stop = deletes_until_it_stops
+
+    assert (await move.settle())["state"] == "succeeded"
+    assert dockers.listed["t1-node"] == set()
+    assert alerts == []
+
+
+async def _finish_deletion(move, dockers) -> None:
+    """The worker asks the Host, which now has the container on its new server."""
+    claim = await move.store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=60)
+    assert claim["container_id"] == CONTAINER
+    node = (await move.hosts.get_host(host=claim["host"]))["compute_node_id"]
+    assert node != move.source["nodes"][0]["id"]
+    dockers.listed["t1-node"].remove(claim["container_id"])
+    assert await move.store.sandbox.complete_admin_sandbox_discard(**worker_fence(claim))
+
+
+async def test_a_chat_deleted_during_the_last_copy_is_deleted_on_the_new_server(move, dockers):
+    dockers.listed["first-node"] = set()
+    inner = dockers.inner
+
+    async def deleted_meanwhile(*args, final, **kwargs):
+        if final:
+            assert await request_delete(move.store, "sandbox", discard=True) == "accepted"
+        return await inner(*args, final=final, **kwargs)
+
+    dockers.inner = deleted_meanwhile
+
+    assert (await move.settle())["state"] == "succeeded"
+    assert dockers.listed["t1-node"] == {CONTAINER}
+    await _finish_deletion(move, dockers)
+
+
+async def test_the_old_servers_end_does_not_complete_a_deletion_before_the_name_moves(
+    move, dockers
+):
+    """The replacement has the container by then, and no Host has been asked to delete it."""
+    dockers.listed["first-node"] = set()
+    rebind = move.r.repo.rebind_slot_host
+    looked = []
+
+    async def the_old_server_ends_first(**kwargs):
+        assert await request_delete(move.store, "sandbox", discard=True) == "accepted"
+        await move.machine_ends("ended")
+        await move.sql("UPDATE agent_runner_hosts SET last_heartbeat_at=NOW()-INTERVAL '1 day'")
+        claim = await move.store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=60)
+        gone = {"reclaimed_quiet_seconds": RECLAIMED_QUIET_SECONDS}
+        looked.append(
+            await move.store.sandbox.complete_admin_sandbox_discard(**worker_fence(claim), **gone)
+        )
+        await move.sql(
+            "UPDATE agent_sandboxes SET deletion_retry_exhausted_at=NOW(),"
+            "deletion_claim_expires_at=NULL"
+        )
+        looked.append(await move.store.sandbox.recover_reclaimed_admin_sandbox_discard(**gone))
+        await move.sql("UPDATE agent_sandboxes SET deletion_retry_exhausted_at=NULL")
+        await rebind(**kwargs)
+
+    move.r.repo.rebind_slot_host = the_old_server_ends_first
+
+    await move.settle()
+    assert looked == [False, False]
+    assert dockers.listed["t1-node"] == {CONTAINER}
+    await _finish_deletion(move, dockers)
+
+
+async def test_a_container_that_nothing_is_left_of_is_named(move, dockers, alerts):
+    dockers.listed["first-node"] = set()
+    inner = dockers.inner
+
+    async def without_a_copy(*args, final, **kwargs):
+        copied = await inner(*args, final=final, **kwargs)
+        dockers.aside.clear()
+        return copied.model_copy(update={"gone": (CONTAINER,), "classic_store": True})
+
+    dockers.inner = without_a_copy
+
+    assert (await move.settle())["state"] == "succeeded"
+    [why] = alerts
+    assert CONTAINER[:12] in why and "does not have either" in why and "overlay2" in why

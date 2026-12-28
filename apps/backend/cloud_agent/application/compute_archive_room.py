@@ -213,8 +213,18 @@ def _containers_missing(copied: TransferResult) -> str:
         said += (
             " The old server had lost sandbox containers that Docker on the new server could not "
             f"take back. Their files are there, below /var/lib/containerd/{KEPT}: "
-            f"{_named(tuple(i[:12] for i in copied.aside))}."
+            f"{_named(tuple(i[:12] for i in copied.aside))}. Deleting such a chat deletes them."
         )
+    if copied.gone:
+        said += (
+            " The old server had lost sandbox containers that the new server does not have either: "
+            f"{_named(tuple(i[:12] for i in copied.gone))}."
+        )
+        if copied.classic_store:
+            said += (
+                " Docker there uses the overlay2 storage driver, with which a move cannot keep "
+                "them from an earlier copy."
+            )
     return said.strip()
 
 
@@ -240,8 +250,14 @@ async def last_copy(
     slot: dict[str, Any],
     candidate: dict[str, Any],
 ) -> dict[str, Any]:
-    """Copy the stopped Host's last changes; answer what the operation keeps of it."""
+    """Copy the stopped Host's last changes; answer what the operation keeps of it.
+
+    The old Host deleted sandboxes until it was stopped, after the containers to keep were listed.
+    What was deleted by now is not kept. A deletion requested from now on is carried out by the
+    Host once it runs on the new server, which has the container then.
+    """
     result = operation["result"]
+    recorded = await rotation.repository.recorded_containers(host=slot["host"])
     source, _, _ = rotation._source(operation, allocation, slot)
     target, profile, intent = rotation._target(operation, candidate)
     copied = await rotation.bootstrap.transfer(
@@ -251,7 +267,7 @@ async def last_copy(
         intent,
         final=True,
         room=result.get("archive_budget"),
-        keep=tuple(result.get("keep_containers") or ()),
+        keep=tuple(sorted(recorded & set(result.get("keep_containers") or ()))),
     )
     return {
         "final_copied": True,

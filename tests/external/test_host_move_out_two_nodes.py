@@ -360,7 +360,7 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
     # The Host keeps serving: one sandbox goes away and another arrives.
     source.docker("rm", "discarded")
     # Its container is lost, with files that only the first copy still has.
-    source.docker("rm", "--force", "lost")
+    source.docker("rm", "--force", "--volumes", "lost")
     ids["late"] = source.docker("create", "--name", "late", BASE, "true").strip()
     # 2. Claims paused: the source's stack and daemons stop.
     await bootstrap.stop(source_node, PROFILE, SOURCE_INTENT)
@@ -393,7 +393,7 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
     target.docker("start", "lost")
     assert target.docker("exec", "lost", "cat", "/workspace.txt") == "not lost\n"
     # It goes like any other: nothing keeps its files.
-    target.docker("rm", "--force", "lost")
+    target.docker("rm", "--force", "--volumes", "lost")
     snapshots = "ctr -n moby snapshots ls"
     _wait(lambda: ids["lost"] not in target.sh(snapshots), "the container's files stayed")
     assert ids["chat"] in target.sh(snapshots)

@@ -1387,6 +1387,8 @@ class SshHostBootstrap:
             left=_left_archives(result.get("left") or {}),
             put_back=tuple(name for name in keep if name in (kept.get("back") or ())),
             aside=tuple(name for name in keep if name in (kept.get("aside") or ())),
+            gone=tuple(name for name in keep if name in (kept.get("gone") or ())),
+            classic_store=kept.get("classic_store") is True,
         )
 
     async def archive_room(

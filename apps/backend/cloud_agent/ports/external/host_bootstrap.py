@@ -177,6 +177,10 @@ class TransferResult(ComputeValue):
     put_back: tuple[str, ...] = ()
     #: Containers the source had lost whose files only lie on the target, for an administrator.
     aside: tuple[str, ...] = ()
+    #: Containers the source had lost, of which the target has nothing.
+    gone: tuple[str, ...] = ()
+    #: The target's Docker uses its classic image store, where no container can be kept.
+    classic_store: bool = False
 
 
 class ArchiveRoom(ComputeValue):
