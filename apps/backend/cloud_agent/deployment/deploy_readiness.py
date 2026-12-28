@@ -7,7 +7,8 @@ can answer, since it needs its host rows and its own dial with the pool credenti
 
 A Host this control plane installed is not a placement host here: only the new control
 plane rolls it forward, so waiting for it would never end. Until then it is checked like
-any other retained owner.
+any other retained owner, except that its sandbox manager may refuse the credential: the new
+control plane gives it another. A pool of only such Hosts passes once each online one answers.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import asyncpg
 from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     probe_sandbox_manager,
+    refuses_credential,
 )
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
@@ -138,6 +140,31 @@ def _placement_rows(
     return placement
 
 
+def _hosts_to_follow(
+    rows: list[dict[str, Any]], placement_rows: list[dict[str, Any]], *, active_host: str | None
+) -> set[str]:
+    """The online Hosts that stand in for placement hosts in a pool of only managed Hosts.
+
+    None while a Host someone else updates is online or draining: it may be in the middle of its
+    own activation, when it does not advertise shared-live, and has to prove the target first.
+    """
+    others = any(
+        row.get("status") in {HOST_ONLINE, HOST_DRAINING} and not _follows_control_plane(row)
+        for row in rows
+    )
+    if placement_rows or active_host is not None or others:
+        return set()
+    return {
+        str(row["host"])
+        for row in rows
+        if row.get("host")
+        and row.get("status") == HOST_ONLINE
+        and isinstance(row.get("capabilities"), list)
+        and SHARED_SANDBOX_CAPABILITY in row["capabilities"]
+        and _follows_control_plane(row)
+    }
+
+
 def _empty_placement_readiness(
     rows: list[dict[str, Any]],
     *,
@@ -189,15 +216,16 @@ def _retained_probe_rows(
     placement_rows: list[dict[str, Any]],
     rows_by_host: dict[str, dict[str, Any]],
     retained_hosts: set[str],
+    following: set[str],
     rejected: list[str],
     *,
     not_before: datetime,
     expected_deployment_sha: str,
 ) -> list[dict[str, Any]]:
-    """Add every online retained owner to the probe set, recording rejections."""
+    """Add every online retained owner and ``following`` Host to the probe set, or reject it."""
     probe_rows = list(placement_rows)
     probed_hosts = {str(row.get("host")) for row in probe_rows}
-    for owner in sorted(retained_hosts):
+    for owner in sorted(retained_hosts | following):
         owner_row = rows_by_host.get(owner)
         if owner_row is None or owner_row.get("status") != HOST_ONLINE or owner in probed_hosts:
             continue
@@ -209,7 +237,8 @@ def _retained_probe_rows(
             require_two_slots=False,
         )
         if reason is not None:
-            rejected.append(f"retained owner {owner}: {reason}")
+            kind = "retained owner" if owner in retained_hosts else "managed host"
+            rejected.append(f"{kind} {owner}: {reason}")
             continue
         probe_rows.append(owner_row)
         probed_hosts.add(owner)
@@ -218,22 +247,35 @@ def _retained_probe_rows(
 
 async def _probe_sandbox_managers(
     probe_rows: list[dict[str, Any]],
+    placement_host_names: list[str],
     rejected: list[str],
     sandbox_manager_probe: SandboxManagerProbe,
-) -> list[str]:
-    """Dial each host's sandbox manager in order; return the hosts that answered."""
+) -> tuple[list[str], list[str]]:
+    """Dial each host's sandbox manager in order.
+
+    Returns the hosts that answered, and those let through although they refused the credential.
+    """
     ready_hosts: list[str] = []
+    let_through: list[str] = []
     for row in probe_rows:
         host = str(row.get("host") or "unknown")
         sandbox_manager_url = str(row["sandbox_manager_url"]).strip()
         sandbox_manager_error = await sandbox_manager_probe(host, sandbox_manager_url, force=True)
+        if (
+            sandbox_manager_error is not None
+            and _follows_control_plane(row)
+            and host not in placement_host_names
+            and refuses_credential(sandbox_manager_error)
+        ):
+            let_through.append(host)
+            continue
         if sandbox_manager_error is not None:
             rejected.append(
                 f"{host}: control plane cannot use its sandbox manager: {sandbox_manager_error}"
             )
             continue
         ready_hosts.append(host)
-    return ready_hosts
+    return ready_hosts, let_through
 
 
 def _probed_host_change(
@@ -334,18 +376,32 @@ async def _recheck_after_probes(
 def _ready_verdict(
     ready_hosts: list[str],
     placement_host_names: list[str],
+    let_through: list[str],
     current_rows: list[dict[str, Any]],
     *,
     expected_deployment_sha: str,
 ) -> SharedLiveReadiness:
     """Describe the successful barrier for the deploy log."""
-    placement_hosts = ", ".join(placement_host_names)
-    retained_owner_hosts = sorted(set(ready_hosts) - set(placement_host_names))
-    retained_detail = (
-        "; compatible retained owners also answered: " + ", ".join(retained_owner_hosts)
-        if retained_owner_hosts
-        else ""
-    )
+    if placement_host_names:
+        parts = [
+            f"new-chat placement hosts {', '.join(placement_host_names)} completed target "
+            f"deployment {expected_deployment_sha}, sent fresh {SHARED_SANDBOX_CAPABILITY} "
+            "heartbeats, and their sandbox_managers answered"
+        ]
+    else:
+        parts = [
+            "no host proves the target before activation, because the control plane updates "
+            "every online host itself"
+        ]
+    others = sorted(set(ready_hosts) - set(placement_host_names))
+    if others:
+        kind = "compatible retained owners also" if placement_host_names else "managed hosts"
+        parts.append(f"{kind} answered: {', '.join(others)}")
+    if let_through:
+        parts.append(
+            "let through although they refused the control plane's credential, because their "
+            f"update gives them the new one: {', '.join(let_through)}"
+        )
     following_hosts = sorted(
         str(row["host"])
         for row in current_rows
@@ -355,17 +411,12 @@ def _ready_verdict(
         and str(row["host"]) not in placement_host_names
     )
     if following_hosts:
-        retained_detail += (
-            "; the control plane rolls its managed hosts forward after activation: "
+        parts.append(
+            "the control plane rolls its managed hosts forward after activation: "
             + ", ".join(following_hosts)
         )
     return SharedLiveReadiness(
-        True,
-        f"new-chat placement hosts {placement_hosts} completed target deployment "
-        f"{expected_deployment_sha}, sent fresh {SHARED_SANDBOX_CAPABILITY} heartbeats, "
-        "and their sandbox_managers answered"
-        f"{retained_detail}",
-        host=ready_hosts[0],
+        True, "; ".join(parts), host=ready_hosts[0] if ready_hosts else let_through[0]
     )
 
 
@@ -400,7 +451,8 @@ async def shared_live_readiness(
     placement_rows = _placement_rows(
         rows, rows_by_host, active_host=active_host, draining_host=draining_host
     )
-    if not placement_rows:
+    following = _hosts_to_follow(rows, placement_rows, active_host=active_host)
+    if not placement_rows and not following:
         return _empty_placement_readiness(
             rows,
             active_host=active_host,
@@ -426,6 +478,7 @@ async def shared_live_readiness(
         placement_rows,
         rows_by_host,
         retained_hosts,
+        following,
         rejected,
         not_before=not_before,
         expected_deployment_sha=expected_deployment_sha,
@@ -437,7 +490,10 @@ async def shared_live_readiness(
             + "; ".join(rejected),
         )
 
-    ready_hosts = await _probe_sandbox_managers(probe_rows, rejected, sandbox_manager_probe)
+    placement_host_names = [str(row["host"]) for row in placement_rows]
+    ready_hosts, let_through = await _probe_sandbox_managers(
+        probe_rows, placement_host_names, rejected, sandbox_manager_probe
+    )
 
     scope = (
         f"pinned host {active_host!r} and online retained owners"
@@ -448,7 +504,6 @@ async def shared_live_readiness(
         return SharedLiveReadiness(
             False, f"{scope} is not shared-live ready: {'; '.join(rejected)}"
         )
-    placement_host_names = [str(row["host"]) for row in placement_rows]
 
     # The probes are network awaits: re-read the pool, so a host that changed while they
     # ran cannot satisfy the deployment with a stale snapshot.
@@ -467,6 +522,7 @@ async def shared_live_readiness(
     return _ready_verdict(
         ready_hosts,
         placement_host_names,
+        let_through,
         current_rows,
         expected_deployment_sha=expected_deployment_sha,
     )

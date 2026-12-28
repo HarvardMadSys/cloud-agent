@@ -311,6 +311,9 @@ AGENT_DEPLOYMENT_SHA=<new commit> docker compose -p <project> --env-file .env \
   python -m cloud_agent.deployment.host_manager_token <host>
 ```
 
+The readiness check of `deploy.sh` does not wait for the hosts the control plane
+updates to accept the new credential.
+
 An earlier release cannot update a server whose setup was prepared on this one:
 it stops with `deployment_profile_invalid`.
 
