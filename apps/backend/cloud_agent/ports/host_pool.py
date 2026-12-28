@@ -566,6 +566,7 @@ class HostPoolRepository(Protocol):
         that it only observes (an attached SSH server) but installed, which
         its deployment profile naming a commit shows. An observation-only
         import has no such profile and is waited for like any other Host.
+        ``is_being_released`` marks a Host whose compute allocation is leaving or gone.
         """
         ...
 

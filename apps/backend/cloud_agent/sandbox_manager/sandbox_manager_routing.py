@@ -23,6 +23,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 from cloud_agent.sandbox_manager.sandbox_manager_pool import SandboxManagerPoolLease
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import SigningKeyMissing, sandbox_manager_token, signing_key_configured
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -329,11 +330,18 @@ _PROBE_CACHE: dict[str, tuple[float, str]] = {}
 PROBE_NO_URL = "host did not advertise a sandbox manager URL"
 PROBE_NO_CREDENTIAL = "control plane has no signing key for sandbox manager credentials"
 PROBE_REFUSED_BY_POLICY = "sandbox manager is unavailable under the current configuration"
+#: The manager answered, but does not know this deployment's credential for its host.
+PROBE_CREDENTIAL_REFUSED = "the sandbox manager refused the control plane's credential"
 #: What a host is told about every other probe failure.
 PROBE_FAILED_FOR_HOST = (
     "the control plane could not reach or authenticate to the advertised sandbox manager; "
     "the control-plane log has the detail"
 )
+
+
+def refuses_credential(error: str) -> bool:
+    """Whether a probe failure is a manager's own refusal of the credential, so it was reached."""
+    return error.startswith(PROBE_CREDENTIAL_REFUSED)
 
 
 def probe_error_for_host(error: str | None) -> str | None:
@@ -379,7 +387,13 @@ async def probe_sandbox_manager(
         await client.health()
     except SandboxManagerError as exc:
         _PROBE_CACHE.pop(host, None)
-        return f"{exc.message} ({url})"
+        # Another service or a proxy at that address may answer 401 too, in other words.
+        refused = (
+            exc.answered
+            and exc.status_code == 401
+            and SANDBOX_MANAGER_REFUSAL in (exc.log_reason or exc.message)
+        )
+        return f"{PROBE_CREDENTIAL_REFUSED if refused else exc.message} ({url})"
     except Exception as exc:
         _PROBE_CACHE.pop(host, None)
         return f"{type(exc).__name__}: {exc} ({url})"

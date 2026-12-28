@@ -8,6 +8,8 @@ import hashlib
 #: facts: its container backend, sandbox manager, image labels and pins, slots
 #: and drivers.
 SHARED_SANDBOX_CAPABILITY = "shared-sandbox-v1"
+#: What a sandbox manager answers, with a 401, to a caller without its credential.
+SANDBOX_MANAGER_REFUSAL = "invalid sandbox manager credential"
 #: Advertised once per runtime whose running turn can take a message.
 MID_TURN_INPUT_CAPABILITY_PREFIX = "mid-turn-input-v1:"
 #: Advertised by a host that puts its own ``claude-session-fork`` into a chat's container

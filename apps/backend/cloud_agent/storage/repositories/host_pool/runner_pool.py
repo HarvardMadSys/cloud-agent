@@ -252,7 +252,10 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                                      OR COALESCE(a.deployment_profile->>'deployment_sha', '')
                                         <> ''),
                                 FALSE)
-                           AS release_follows_control_plane
+                           AS release_follows_control_plane,
+                       COALESCE(a.desired_state <> 'present'
+                                OR a.release_committed_at IS NOT NULL, FALSE)
+                           AS is_being_released
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id = h.compute_node_id
                 LEFT JOIN agent_compute_allocations a ON a.id = n.allocation_id

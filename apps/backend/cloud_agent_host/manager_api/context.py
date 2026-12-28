@@ -45,6 +45,7 @@ from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifes
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
+from cloud_agent_shared.shared_protocol import SANDBOX_MANAGER_REFUSAL
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -108,7 +109,7 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
             or not x_agent_workspace_token
             or not secrets.compare_digest(expected_token.encode(), x_agent_workspace_token.encode())
         ):
-            raise HTTPException(status_code=401, detail="invalid sandbox manager credential")
+            raise HTTPException(status_code=401, detail=SANDBOX_MANAGER_REFUSAL)
 
     return authenticate
 

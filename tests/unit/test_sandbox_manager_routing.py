@@ -247,8 +247,20 @@ class TestSandboxManagerProbe:
         )
 
         assert error is not None
-        assert "credential" in error
+        assert sandbox_manager_routing.refuses_credential(error)
         assert "sandbox-manager" in error
+
+    @pytest.mark.asyncio
+    async def test_a_401_of_something_else_is_not_the_managers_refusal(self, monkeypatch) -> None:
+        self._health(monkeypatch, SandboxManagerError(401, "Log in to the proxy"))
+
+        error = await sandbox_manager_routing.probe_sandbox_manager(
+            "h1", "http://sandbox-manager:8092"
+        )
+
+        assert error is not None
+        assert not sandbox_manager_routing.refuses_credential(error)
+        assert "Log in to the proxy" in error
 
     @pytest.mark.asyncio
     async def test_it_does_not_probe_on_every_heartbeat(self, monkeypatch) -> None:
