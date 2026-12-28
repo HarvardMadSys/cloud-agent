@@ -84,7 +84,9 @@ async def _host_can_copy(api: Api, can: bool) -> None:
 
 async def _post(api: Api, job: dict[str, Any], key: str, **kind: Any) -> httpx.Response:
     return await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork", json=kind, headers={"Idempotency-Key": key}
+        f"/v1/agent/jobs/{job['id']}/fork",
+        json={"workspace": "own", **kind},
+        headers={"Idempotency-Key": key},
     )
 
 

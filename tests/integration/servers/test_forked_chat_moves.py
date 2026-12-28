@@ -98,9 +98,7 @@ async def test_a_chat_forked_and_left_alone_can_move_with_its_source(
 ) -> None:
     job = await _settled_chat(api)
     forked = await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork",
-        headers={"Idempotency-Key": "one"},
-        json={"workspace": "shared", **kind},
+        f"/v1/agent/jobs/{job['id']}/fork", headers={"Idempotency-Key": "one"}, json=kind
     )
     assert forked.status_code == 201, forked.text
     child = forked.json()["thread_id"]

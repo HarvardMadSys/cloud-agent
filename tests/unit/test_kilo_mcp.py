@@ -74,13 +74,15 @@ def readers(monkeypatch) -> list[Any]:
     started: list[Any] = []
 
     class Reader:
+        returncode = 0
+
         def __init__(self, argv: list[str], **_kwargs: Any) -> None:
             self.argv = argv
             self.stdout = SimpleNamespace(close=lambda: None)
             started.append(self)
 
-        def wait(self, timeout: float | None = None) -> int:
-            return 0
+        def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
+            return None, b""
 
     monkeypatch.setattr(tree_copy.subprocess, "Popen", Reader)
     return started

@@ -107,9 +107,7 @@ async def _settled_chat(api: Api, *, environment: bool = False) -> dict[str, Any
 async def _fork(api: Api, job: dict[str, Any], key: str) -> dict[str, str]:
     """The error the owner is answered when forking ``job`` under ``key``."""
     response = await api.client.post(
-        f"/v1/agent/jobs/{job['id']}/fork",
-        json={"workspace": "shared"},
-        headers={"Idempotency-Key": key},
+        f"/v1/agent/jobs/{job['id']}/fork", headers={"Idempotency-Key": key}
     )
     assert response.status_code >= 400, response.text
     return response.json()["detail"]["error"]

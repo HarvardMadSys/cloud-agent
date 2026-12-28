@@ -276,12 +276,14 @@ class FakeDocker:
 class _Reader:
     """``docker cp <container>:<path> -``, streaming a tree that always arrives."""
 
+    returncode = 0
+
     def __init__(self, argv: list[str], **_kwargs: Any) -> None:
         self.argv = argv
         self.stdout = SimpleNamespace(close=lambda: None)
 
-    def wait(self, timeout: float | None = None) -> int:
-        return 0
+    def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
+        return None, b""
 
 
 @pytest.fixture
@@ -1388,12 +1390,14 @@ def downloaded(monkeypatch):
     monkeypatch.setattr(subprocess, "run", fake)
 
     class Reader:
+        returncode = 0
+
         def __init__(self, argv, **_kwargs):
             self.argv = argv
             self.stdout = SimpleNamespace(close=lambda: None)
 
-        def wait(self, timeout=None):
-            return 0
+        def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
+            return None, b""
 
     monkeypatch.setattr(tree_copy.subprocess, "Popen", Reader)
     return fake
