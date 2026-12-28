@@ -803,11 +803,18 @@ its own folder. A new message, a claim and a goal need all of them. When GitHub
 refuses one, or cannot answer for it, only that repository's folder closes:
 opening it or a file in it answers the reason, and the **Changes** view lists it
 as not shown. The sandbox host decides where a path leads, so a link into the
-closed folder is refused too. Terminals, the workspace download and restoring
-files reach every file, so they need every repository. A repository that passed
+closed folder is refused too, and a renamed folder stays closed. Terminals, the
+workspace download and restoring files reach every file, so they need every repository. A repository that passed
 the check is not checked again for 15 seconds. Only a host that advertises
-`closed-repositories-v1` can close one folder. Until a host is upgraded, a
+`closed-repositories-v2` can close one folder. Until a host is upgraded, a
 refused repository closes the whole workspace of a chat there.
+
+**Open terminals.** An open terminal is checked again about once a minute. Once
+GitHub refuses a repository of the chat, also when the chat has only one, input
+is refused, the stream ends and the chat's terminals are closed. While GitHub
+does not answer, an open terminal goes on for 15 minutes after the last check
+that passed, also when the page connects to it again. When the owner has to reconnect GitHub, input is refused but the
+terminals are kept until their usual time limits.
 
 **Disconnecting.** **Disconnect GitHub** under Integrations deletes the account,
 token and grants and asks GitHub to withdraw the authorization. Uninstalling the

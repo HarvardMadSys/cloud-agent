@@ -620,66 +620,153 @@ def _with_starting_commits(
     ]
 
 
-#: Prints each open mount that leads into a closed one, and the closed one. ``$OPEN`` and ``$CLOSED``
-#: are folder names, which hold no space. An open folder is what the agent made of it: it can be a
-#: link, and its Git directory, its working tree and its objects can be anywhere in the workspace. One
-#: whose working tree is around the closed folder would show the closed files as its own. Git itself
-#: names every store it reads objects from, and quotes a name with special characters, which counts as
-#: closed since it cannot be compared. Last come the checkouts inside the folder: Git leaves out one
-#: that works, and shows the files of one that lost its repository as the folder's own.
-_LEADS_INTO_CLOSED = r"""place() { git rev-parse --path-format=absolute "$@" 2>/dev/null; }
-meets() {
-  at=$(readlink -m -- "$1") && [ -n "$at" ] || return 1
-  for closed_at in "$folder_at" "$git_at" "$common_at"; do
-    [ -n "$closed_at" ] || continue
-    case "$at/" in "${closed_at%/}"/*) return 0 ;; esac
-    case "$closed_at/" in "${at%/}"/*) return 0 ;; esac
+#: Prints ``leads`` for each open mount that leads into a closed one, with the closed one; ``outside``
+#: for one that uses a place in no open mount's folder; and each mount's remotes. ``$OPEN`` and
+#: ``$CLOSED`` are folder names, which hold no space. An open folder is what the agent made of it: it can be a
+#: link, and its Git directory, its working tree and its objects can be anywhere in the workspace. So
+#: ``places`` prints where all of them are, with every link followed, and ``leads`` compares these with
+#: the closed folders. One whose working tree is around a closed folder would show the closed files as
+#: its own. Git itself names every store it reads objects from, and quotes a name with special
+#: characters; such a name, and one with a line break, counts as closed since it cannot be compared.
+#: Last come the checkouts inside the folder, in one walk: Git leaves out one that works, and shows
+#: the files of one that lost its repository as the folder's own.
+_LEADS_INTO_CLOSED = r"""set -f
+unnamed=$(printf '\001')
+line_end='
+'
+place() { git rev-parse --path-format=absolute "$@" 2>/dev/null; }
+resolved() { xargs -0 readlink -m -z -- | tr '\n\0' '\001\n'; }
+places() (
+  cd "$1" 2>/dev/null || exit 0
+  {
+    printf '.\0'
+    for what in --git-dir --git-common-dir --show-toplevel; do
+      found=$(place "$what") && printf '%s\0' "$found"
+    done
+    {
+      place --git-path objects
+      git -c core.quotePath=false count-objects -v 2>/dev/null | sed -n 's/^alternate: //p'
+    } | while IFS= read -r store; do
+      case "$store" in '"'*) store=$unnamed ;; esac
+      printf '%s\0' "$store"
+      find -L "$store" -maxdepth 3 \( -type d -o -xtype l \) -print0 2>/dev/null
+    done
+    find . -name .git \( -type d -prune -o -print0 \) 2>/dev/null | tr '\n\0' '\001\n' |
+      while IFS= read -r line; do
+        case "$line" in *"$unnamed"*) printf '%s\0' "$unnamed"; continue ;; esac
+        [ "$line" != ./.git ] || continue
+        (cd "${line%/.git}" && lost_repository)
+      done
+  } | resolved
+)
+lost_repository() {
+  place --resolve-git-dir .git >/dev/null && return
+  if [ -L .git ]; then readlink -m -z -- .git; return; fi
+  [ -f .git ] || return
+  store=$(sed -n '1s/^gitdir: *//p' .git)
+  [ -z "$store" ] || readlink -m -z -- "$store"
+}
+leads() {
+  IFS=$line_end
+  outside=
+  while read -r at; do
+    case "$at" in *"$unnamed"*) echo "leads $1 ${CLOSED%% *}"; return ;; esac
+    for pair in $closed_places; do
+      closed_at=${pair#* }
+      case "$at/" in "${closed_at%/}"/*) echo "leads $1 ${pair%% *}"; return ;; esac
+      case "$closed_at/" in "${at%/}"/*) echo "leads $1 ${pair%% *}"; return ;; esac
+    done
+    [ -n "$outside" ] || within_open "$at" || outside=yes
+  done
+  [ -z "$outside" ] || echo "outside $1"
+}
+within_open() {
+  for open_at in $open_places; do
+    case "$1/" in "$open_at"/*) return 0 ;; esac
   done
   return 1
 }
-leads() (
-  cd "$1" 2>/dev/null || exit 1
-  meets . && exit 0
-  for what in --git-dir --git-common-dir --show-toplevel; do
-    found=$(place "$what") && meets "$found" && exit 0
+open_places=$(for mount in $OPEN; do echo "$(pwd -P)/$mount"; done)
+closed_places=$(
+  for closed in $CLOSED; do
+    [ -d "$closed" ] || continue
+    {
+      printf '%s\0' "$closed"
+      cd "$closed" 2>/dev/null || exit 0
+      for what in --git-dir --git-common-dir; do
+        found=$(place "$what") && printf '%s\0' "$found"
+      done
+    } | resolved | sed "s/^/$closed /"
   done
-  found=$(place --git-path objects) && meets "$found" && exit 0
-  git -c core.quotePath=false count-objects -v 2>/dev/null | {
-    while IFS= read -r line; do
-      case "$line" in
-        'alternate: "'*) exit 0 ;;
-        'alternate: '*) meets "${line#alternate: }" && exit 0 ;;
-      esac
-    done
-    exit 1
-  } && exit 0
-  find . -name .git \( -type d -prune -o -print0 \) 2>/dev/null | tr '\n\0' '\001\n' | {
-    while IFS= read -r line; do
-      case "$line" in *"$unnamed"*) exit 0 ;; esac
-      inner=${line%/.git}
-      [ "$inner" != . ] || continue
-      (cd "$inner" && place --resolve-git-dir .git >/dev/null) && continue
-      if orphan "$inner"; then exit 0; fi
-    done
-    exit 1
-  }
 )
-orphan() (
-  cd "$1" 2>/dev/null || exit 1
-  [ ! -L .git ] || { meets .git; exit; }
-  [ -f .git ] && store=$(sed -n '1s/^gitdir: *//p' .git) && [ -n "$store" ] && meets "$store"
-)
-unnamed=$(printf '\001')
-for closed in $CLOSED; do
-  folder_at=$(readlink -f -- "$closed") || continue
-  git_at=$(cd "$closed" 2>/dev/null && found=$(place --git-dir) && readlink -f -- "$found")
-  common_at=$(cd "$closed" 2>/dev/null && found=$(place --git-common-dir) && readlink -f -- "$found")
-  for mount in $OPEN; do
-    if leads "$mount"; then echo "$mount $closed"; fi
-  done
+for mount in $OPEN; do places "$mount" | leads "$mount"; done
+for mount in $OPEN $CLOSED; do
+  (cd "$mount" 2>/dev/null && git config --local --get-regexp '^remote[.].*[.]url$' 2>/dev/null) |
+    sed "s/^/remote $mount /"
 done
 exit 0
 """
+
+
+def _repository_of(url: str) -> str:
+    """The ``owner/name`` a remote's URL ends with, in lower case."""
+    return "/".join(re.split("[/:]", url.rstrip("/").lower())[-2:]).removesuffix(".git")
+
+
+@dataclass(frozen=True)
+class _Found:
+    """What :data:`_LEADS_INTO_CLOSED` printed of the mounts."""
+
+    leads: dict[str, str]
+    outside: set[str]
+    remotes: dict[str, dict[str, str]]
+
+    @classmethod
+    def read(cls, printed: str) -> _Found:
+        found = cls({}, set(), {})
+        for line in printed.splitlines():
+            kind, _, rest = line.partition(" ")
+            mount, _, value = rest.partition(" ")
+            if kind == "leads":
+                found.leads[mount] = value
+            elif kind == "outside":
+                found.outside.add(mount)
+            elif kind == "remote":
+                name, _, url = value.partition(" ")
+                found.remotes.setdefault(mount, {})[name] = _repository_of(url)
+        return found
+
+    def repository(self, folder: str, closed: dict[str, bool]) -> str | None:
+        """Which repository of the chat a folder holds, by its origin first, then a closed one."""
+        remotes = self.remotes.get(folder, {})
+        ours = [repo for repo in remotes.values() if repo in closed]
+        origin = remotes.get("remote.origin.url")
+        return origin if origin in ours else max(ours, key=closed.__getitem__, default=None)
+
+
+def _closed_by(mounts: Sequence[GitMount], found: _Found) -> dict[str, GitMount]:
+    """The closed mount that each open one is closed with.
+
+    A renamed folder stays closed. An open mount that holds no repository of the chat, or uses a
+    place in no open mount's folder, cannot be told apart from a closed one that is gone from its
+    own folder.
+    """
+    by_repository = {mount.repo.lower(): mount for mount in mounts}
+    closed = {repo: mount.closed is not None for repo, mount in by_repository.items()}
+    by_folder = {mount.mount_path: mount for mount in mounts}
+    holds = {folder: found.repository(folder, closed) for folder in by_folder}
+    shut = [mount for mount in mounts if mount.closed]
+    missing = next((m for m in shut if holds[m.mount_path] != m.repo.lower()), None)
+    result: dict[str, GitMount] = {}
+    for folder in by_folder.keys() - {mount.mount_path for mount in shut}:
+        repo = holds[folder]
+        if folder in found.leads:
+            result[folder] = by_folder[found.leads[folder]]
+        elif repo and closed[repo]:
+            result[folder] = by_repository[repo]
+        elif missing and (repo is None or folder in found.outside):
+            result[folder] = missing
+    return result
 
 
 def _closed_where_they_lead(
@@ -690,7 +777,7 @@ def _closed_where_they_lead(
     timeout_s: float,
 ) -> list[GitMount]:
     """The mounts, with an open one closed too when Git would read a closed one through it."""
-    closed = {validate_git_mount(m.mount_path): m.closed for m in mounts if m.closed}
+    closed = [validate_git_mount(m.mount_path) for m in mounts if m.closed]
     opened = [validate_git_mount(m.mount_path) for m in mounts if not m.closed]
     if not closed or not opened:
         return list(mounts)
@@ -710,9 +797,9 @@ def _closed_where_they_lead(
     if exit_code != 0:
         log_command_failure(exit_code, stderr)
         raise HTTPException(status_code=502, detail="git workspace inspection failed")
-    led = dict(line.split(" ", 1) for line in stdout.splitlines())
+    by = _closed_by(mounts, _Found.read(stdout))
     return [
-        replace(mount, closed=closed[led[mount.mount_path]]) if mount.mount_path in led else mount
+        replace(mount, closed=by[mount.mount_path].closed) if mount.mount_path in by else mount
         for mount in mounts
     ]
 

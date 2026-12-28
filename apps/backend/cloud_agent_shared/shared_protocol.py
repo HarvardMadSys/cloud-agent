@@ -17,9 +17,9 @@ MID_TURN_INPUT_CAPABILITY_PREFIX = "mid-turn-input-v1:"
 FORK_HELPER_CAPABILITY = "fork-helper-v1"
 #: Advertised by a host that can give a forked chat a sandbox of its own, with a copy of the files.
 WORKSPACE_COPY_CAPABILITY = "workspace-copy-v1"
-#: Advertised by a host that refuses the folders named as ``closed`` in a request for files or Git
-#: views. Any other host ignores the name and would serve them.
-CLOSED_REPOSITORIES_CAPABILITY = "closed-repositories-v1"
+#: Advertised by a host that refuses the repositories named as ``closed`` in a request for files or
+#: Git views, also in a folder that was renamed. Any other host would serve some of them.
+CLOSED_REPOSITORIES_CAPABILITY = "closed-repositories-v2"
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
