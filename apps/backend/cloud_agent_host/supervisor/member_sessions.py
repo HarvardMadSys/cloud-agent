@@ -607,6 +607,7 @@ class MemberSessions:
             admitted = self._turn_admissible_locked(fence, token, transport)
             if admitted:
                 member.current_turn = turn
+                member.turn_container = fence.inspection
                 held_inputs = self._take_held_inputs(thread_id, member.lease_owner)
                 member.activation_processes = fences.activation_processes
                 member.observer_cursor = fences.observer_cursor

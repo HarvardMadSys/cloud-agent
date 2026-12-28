@@ -88,6 +88,18 @@ def _may_hold_unflushed_history(inspection: ChatSandboxInspection, bridge: str) 
     )
 
 
+def _has_ended(ran: ChatSandboxInspection, now: ChatSandboxInspection | None) -> bool:
+    """Whether the container a turn began in has stopped since, or was stopped and started again.
+
+    Only the same container can tell. One that is missing or replaced is a lost sandbox.
+    """
+    if now is None or now.container_id != ran.container_id:
+        return False
+    if now.status in (ChatSandboxStatus.STOPPED, ChatSandboxStatus.DEAD):
+        return True
+    return now.running and bool(ran.started_at) and now.started_at not in ("", ran.started_at)
+
+
 def _log_finalization_pending(spec: ChatSandboxSpec, exc: Exception) -> None:
     """Log an archive that is still owed, unless the archive itself logged the full disk."""
     if isinstance(exc, ArchiveNoSpace):
@@ -615,6 +627,7 @@ class GroupReconciler:
         Whoever takes the memberships for all the host holds has to add these.
         """
         self.reconcile(background_recovery=background_recovery)
+        self._end_turns_of_ended_containers()
         with self._state.lock:
             stale = [
                 self._detach_dead_transport(member)
@@ -629,6 +642,43 @@ class GroupReconciler:
             unreadable = self._unreadable
         self._close(*stale)
         return descriptors, unreadable
+
+    def _end_turns_of_ended_containers(self) -> None:
+        """Close the CLI of each running turn whose container has ended under it.
+
+        Under Kata a ``docker exec`` client goes on waiting after its container was killed, so the
+        turn would run until its time limit. Closing the client ends the turn as a CLI that died.
+        """
+        with self._state.lock:
+            suspects = [
+                (group, member, member.current_turn, member.turn_container)
+                for group in self._state.groups.values()
+                if group.life.start is None and group.life.stop is None
+                for member in group.members.values()
+                if member.turn_container is not None
+                and _has_ended(member.turn_container, group.inspection)
+            ]
+        for group, member, turn, ran in suspects:
+            # The listing may be older than the turn. This look is not: the turn is running already.
+            try:
+                now = self._manager.inspect(group.spec.container_name)
+            except SandboxError:
+                continue
+            with self._state.lock:
+                if ran is None or member.current_turn is not turn or not _has_ended(ran, now):
+                    continue
+                transport = member.transport
+            logger.warning(
+                "shared_member_container_ended: thread_id=%s sandbox_id=%s",
+                member.thread_id,
+                group.spec.sandbox_id,
+                extra={
+                    "event": "shared_member_container_ended",
+                    "thread_id": member.thread_id,
+                    "sandbox_id": group.spec.sandbox_id,
+                },
+            )
+            self._close(transport)
 
     def list_for_thread(self, thread_id: str) -> builtins.list[SharedSessionDescriptor]:
         """Observe one known group without running host-wide reconciliation."""
