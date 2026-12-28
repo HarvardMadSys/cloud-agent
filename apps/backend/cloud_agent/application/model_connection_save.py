@@ -26,7 +26,7 @@ from cloud_agent.application.model_connection_efforts import (
     with_kept_efforts,
 )
 from cloud_agent.application.model_connection_status import verification_status
-from cloud_agent.domain.model_connections import current_check
+from cloud_agent.domain.model_connections import SUPPORTED, current_check
 
 if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import FoundModel, ReportProgress
@@ -267,19 +267,22 @@ def repeated_checks(
 ) -> dict[str, dict[str, Any]]:
     """``fresh``, with what each listed model of ``again`` keeps of its earlier check.
 
-    One that an agent could use and none could any more keeps all of it, as in a re-check.
+    An API that worked keeps working: nobody asked about that model, and a check can fail by
+    chance. Only a re-check of the model alone takes one away.
     """
     kept = kept_checks(row, again)
     checks = with_kept_efforts(fresh, kept)
     for model, before in kept.items():
-        merged = rechecked_entry(before, fresh[model])
-        lost = not verification_status(model, merged)["runtimes"]
-        if lost and verification_status(model, before)["runtimes"]:
-            merged = before
+        entry = rechecked_entry(before, fresh[model])
+        worked = {
+            protocol: result
+            for protocol, result in before["protocols"].items()
+            if result.get("status") == SUPPORTED
+        }
         checks[model] = {
             **checks[model],
-            "checked_at": merged.get("checked_at"),
-            "protocols": merged["protocols"],
+            "checked_at": entry["checked_at"],
+            "protocols": {**entry["protocols"], **worked},
         }
     return checks
 

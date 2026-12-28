@@ -47,7 +47,7 @@ from cloud_agent.application.model_connection_save import (
     unfinished_models,
     verify_endpoint,
 )
-from cloud_agent.application.model_connection_status import connection_statuses
+from cloud_agent.application.model_connection_status import connection_statuses, verification_status
 from cloud_agent.application.model_connections import (
     model_connections_enabled,
     operator_connection_cipher,
@@ -285,14 +285,17 @@ async def _store_listing(store: _Storage, connection_id: str, listed: list[Liste
 
 
 async def _verified(
-    *, base_url: str, api_key: str, models: list[str], refuse: bool = True
+    *, base_url: str, api_key: str, models: list[str], again: Sequence[str] = ()
 ) -> dict[str, dict[str, Any]]:
     """Every model's facts at this endpoint, or the HTTP refusal that saves nothing.
 
-    Without ``refuse`` they are returned even if no agent can use any of the models.
+    It is refused if no agent can use any of ``models``, whatever the check of ``again``, which
+    are listed already, finds.
     """
     try:
-        return await verify_endpoint(base_url=base_url, api_key=api_key, models=models, every=False)
+        results = await verify_endpoint(
+            base_url=base_url, api_key=api_key, models=[*models, *again], every=False
+        )
     except VerificationTimedOut:
         raise typed_error(
             504,
@@ -300,12 +303,16 @@ async def _verified(
             "Verification took too long. Nothing was saved; check the Base URL and try again.",
         ) from None
     except VerificationRefused as refused:
-        if not refuse:
-            return refused.results
+        results = refused.results
+    statuses = [verification_status(model, results[model]) for model in models]
+    if statuses and not any(status["runtimes"] for status in statuses):
         raise verification_failed(
-            "No model this key lists could be verified for any agent. Nothing was saved.",
-            refused,
-        ) from None
+            "No model this key lists could be verified for any agent. Nothing was saved."
+            if not again
+            else "No model this key lists anew could be verified for any agent. Nothing was saved.",
+            VerificationRefused(statuses),
+        )
+    return results
 
 
 async def _audit(
@@ -543,8 +550,7 @@ async def _commit(
 ) -> dict[str, Any]:
     """Apply an edit in one write: what it adds is verified first, the rest needs no provider call.
 
-    The listed models of ``again`` are checked again too, after those it adds. They refuse nothing:
-    they were saved as they are.
+    The listed models of ``again`` are checked again too, after those it adds.
     """
     connection_id = row["id"]
     changes = {**plan.changes, **settings}
@@ -552,8 +558,8 @@ async def _commit(
         fresh = await _verified(
             base_url=plan.changes.get("base_url", row["base_url"]),
             api_key=plan.new_key if plan.new_key is not None else _key(row),
-            models=[*plan.verify, *again],
-            refuse=bool(plan.verify),
+            models=plan.verify,
+            again=again,
         )
         if again:
             fresh = repeated_checks(row, list(again), fresh)

@@ -228,8 +228,9 @@ def test_every_model_is_verified_however_few_requests_are_served_at_once(
     provider = _Provider(places=places, seconds=seconds, silent=silent)
     saved = verify(provider, count)
     assert saved.limited == []
-    # Little time is lost to finding the limit, and next to no call is paid for twice.
-    assert saved.seconds < count * _REQUESTS * seconds / places * 1.35 + 20
+    # Little time is lost to finding the limit, and next to no call is paid for twice. The waits
+    # are partly random, and a rare save asks for the last checks once more after a minute.
+    assert saved.seconds < count * _REQUESTS * seconds / places * 1.35 + 65
     assert len(provider.served) <= count * _REQUESTS + 2
 
 

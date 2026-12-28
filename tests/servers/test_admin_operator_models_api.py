@@ -726,8 +726,12 @@ async def test_refreshing_an_unchanged_listing_changes_nothing_but_prices(admin)
     assert admin.verified == [] and admin.audit == []
 
 
-def _facts(chat: str, responses: str = "endpoint_missing") -> dict[str, Any]:
-    found = {"chat_completions": chat, "responses": responses}
+_APIS = ("chat_completions", "responses", "anthropic_messages")
+
+
+def _facts(chat: str, *others: str) -> dict[str, Any]:
+    """What a check of each API found; without the others, they are missing."""
+    found = dict(zip(_APIS, (chat, *(others or ["endpoint_missing"] * 2)), strict=False))
     return {
         "checked_at": "2026-11-12T09:00:00+00:00",
         "protocols": {
@@ -789,13 +793,32 @@ async def test_a_refresh_stands_when_nothing_more_could_be_checked(admin) -> Non
     assert statuses == {"model-1": "ready", "model-2": "failed"}
 
 
-async def test_a_refresh_never_leaves_a_model_without_the_agents_it_had(admin) -> None:
-    admin.results = {"model-1": _facts("supported", "too_slow")}
+async def test_a_refresh_keeps_every_api_that_worked(admin) -> None:
+    admin.listing = _listing("model-1")
+    admin.results = {"model-1": _facts("supported", "supported", "upstream_error")}
     view = (await admin.create()).json()
-    admin.results = {"model-1": _facts("no_tool_call", "too_slow")}
+    for chat in ("no_tool_call", "auth", "too_slow"):
+        admin.results = {"model-1": _facts(chat, "supported", "supported")}
+        response = await admin.call("POST", f"/{view['id']}/refresh-models")
+        assert response.status_code == 200, response.text
+        [status] = response.json()["model_status"]
+        found = {name: api["status"] for name, api in status["protocols"].items()}
+        assert found == dict.fromkeys(_APIS, "supported"), chat
+        admin.repository.rows[view["id"]]["model_checks"]["model-1"]["protocols"][
+            "anthropic_messages"
+        ] = {"status": "failed", "category": "upstream_error"}
+
+
+async def test_an_old_model_that_works_again_saves_no_new_one_that_does_not(admin) -> None:
+    admin.results = {"model-2": _facts("too_slow")}
+    view = (await admin.create()).json()
+    before = json.dumps(admin.repository.rows[view["id"]], default=str, sort_keys=True)
+    admin.listing = _listing("model-1", "model-2", "model-3")
+    admin.results = {"model-2": _facts("supported"), "model-3": _facts("request_rejected")}
     response = await admin.call("POST", f"/{view['id']}/refresh-models")
-    assert response.status_code == 200, response.text
-    assert response.json()["model_status"][0]["runtimes"] == view["model_status"][0]["runtimes"]
+    assert response.status_code == 422, response.text
+    assert [model["model"] for model in response.json()["detail"]["error"]["models"]] == ["model-3"]
+    assert json.dumps(admin.repository.rows[view["id"]], default=str, sort_keys=True) == before
 
 
 async def test_a_refresh_whose_listing_fails_changes_nothing(admin) -> None:
