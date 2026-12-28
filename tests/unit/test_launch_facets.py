@@ -204,6 +204,8 @@ _CHANGES: dict[str, list[dict[str, object]]] = {
     ],
     # Only what a refusal says about the owner's other chats.
     "keeps_sign_in": [{"keeps_sign_in": True}],
+    # The CLI itself then says whether it can serve a turn (ResidentTransport.reserve).
+    "only_forks": [{"only_forks": True}],
 }
 
 #: What the runner's probe looks like: no residency credentials, no identity.
