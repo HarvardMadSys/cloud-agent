@@ -541,9 +541,13 @@ sandbox group and host are ids the control plane resolved, not foreign keys.
    `CREATE INDEX CONCURRENTLY` in an autocommit block, dropping the leftover of
    an interrupted try first and every index `IF EXISTS`, so running the
    migration again finishes it. Start a revision that alters, drops or
-   references an existing table with `SET LOCAL lock_timeout = '5s'`, and again
-   after each commit: while it waits for a lock, every later write to that table
-   waits behind it.
+   references an existing table, or changes its indexes or triggers without
+   `CONCURRENTLY`, with `SET LOCAL lock_timeout = '5s'`: while it waits for a lock,
+   every later write to that table waits behind it. The setting ends with its
+   transaction, so repeat it after an autocommit block. Inside such a block
+   `SET LOCAL` does nothing: run `SET lock_timeout = '5s'` before a statement there
+   that locks a table, and `RESET lock_timeout` after it, or the limit stays for the
+   revisions that follow.
 5. Name a new table's owner column `user_id`, so erasure finds its rows, or
    reference the owner's rows with a foreign key that is `NOT NULL`.
    `tests/integration/storage/test_account_erasure_store.py` fails on a table
