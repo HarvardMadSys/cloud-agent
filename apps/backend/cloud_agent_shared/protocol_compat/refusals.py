@@ -1,7 +1,8 @@
 """Which refusals of a Chat Completions provider name a reason that can be acted on.
 
 One is a full context, one a model that takes no images, one a model whose tools need the
-Responses API, and one a model that wants its earlier reasoning back. Two are about the
+Responses API, one a model that wants its earlier reasoning back, and one a model that wants
+its tool calls back signed. Two are about the
 longest answer a request asks for: its field has another name for the model, or it is too long.
 
 Claude Code and Codex know a full context only by the words of their own provider's API.
@@ -90,6 +91,7 @@ _OTHER_NAME = re.compile(
 #: tools, use /v1/responses or set reasoning_effort to 'none'."
 #: (learn.microsoft.com/azure/foundry/openai/how-to/reasoning)
 _TOOLS_NEED_RESPONSES = re.compile(r"\bfunction tools\b.{0,200}\buse /v1/responses\b", re.DOTALL)
+_UNSIGNED = re.compile(r"\bmissing a thought_signature\b")
 #: The reported texts of DeepSeek (github.com/dataelement/Clawith/issues/570) and Kimi
 #: (github.com/MoonshotAI/kimi-agent-sdk/issues/169).
 _REASONING = re.compile(
@@ -304,3 +306,8 @@ def tools_need_responses(answer: Any) -> bool:
 def wants_reasoning(answer: Any) -> bool:
     """Whether an error answer asks for the ``reasoning_content`` of the earlier answers."""
     return any(map(_REASONING.search, _unquoted(answer)))
+
+
+def wants_signature(answer: Any) -> bool:
+    """Whether an error answer misses the signature of an earlier tool call."""
+    return any(map(_UNSIGNED.search, _unquoted(answer)))

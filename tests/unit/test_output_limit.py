@@ -335,6 +335,7 @@ def _script(
     *bodies: dict[str, Any],
     path: str = "/v1/chat/completions",
     env: dict[str, str] | None = None,
+    answer: bytes = b"ok",
 ):
     """The answers to ``bodies`` with the script loaded, and what the provider received."""
     received: list[dict[str, Any]] = []
@@ -350,9 +351,9 @@ def _script(
                 _send_error(self, message)
                 return
             self.send_response(200)
-            self.send_header("content-length", "2")
+            self.send_header("content-length", str(len(answer)))
             self.end_headers()
-            self.wfile.write(b"ok")
+            self.wfile.write(answer)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()

@@ -502,6 +502,7 @@ class _Change(StrEnum):
     NO_IMAGES = "the model reads no images: asking again without them"
     COMPLETION_TOKENS = "the model takes max_completion_tokens: asking again with that name"
     REASONING = "the model wants its earlier reasoning back: asking again with it"
+    SIGNATURE = "the model misses a call's signature: asking again with a placeholder"
 
 
 class _AskAgain(Exception):
@@ -621,6 +622,8 @@ class _Handler(BaseHTTPRequestHandler):
             return without_images(chat)
         if change is _Change.REASONING:
             return self.server.answers.given_back(chat, prepared.reasoning)
+        if change is _Change.SIGNATURE:
+            return self.server.answers.signed(chat, lost=True)
         if chat.get("max_tokens") is None:
             return None
         named = {name: value for name, value in chat.items() if name != "max_tokens"}
@@ -629,7 +632,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _relay(self, prepared: Prepared, body: dict[str, Any]) -> None:
         needed = set(self.server.changes)
         while True:  # once more for each kind of change at most
-            sent = prepared.chat
+            sent = self.server.answers.signed(prepared.chat) or prepared.chat
             for change in needed:
                 sent = self._changed(sent, change, prepared) or sent
             try:
@@ -716,6 +719,8 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _AskAgain(_Change.COMPLETION_TOKENS)
             if _Change.REASONING in possible and refusals.wants_reasoning(said):
                 raise _AskAgain(_Change.REASONING)
+            if _Change.SIGNATURE in possible and refusals.wants_signature(said):
+                raise _AskAgain(_Change.SIGNATURE)
             if message := refusals.longest_answer(said, body.get("max_tokens")):
                 _log("the model gives no answer this long")
                 self._send_json(400, client_error(client, 400, message))

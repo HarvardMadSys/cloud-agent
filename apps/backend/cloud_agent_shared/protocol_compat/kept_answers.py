@@ -5,6 +5,10 @@ request with tools otherwise (api-docs.deepseek.com/guides/thinking_mode), and K
 call that lacks it. Other providers refuse the field, so it goes only to one that asked for it
 in a refusal.
 
+Google signs the first tool call of an answer, in the call's ``extra_content``, and Gemini 3
+and later refuse the result of a call that comes back unsigned
+(ai.google.dev/gemini-api/docs/thought-signatures). What a provider sent there goes back to it.
+
 Claude Code keeps the reasoning in the conversation. Codex keeps none that did not come
 encrypted from its own provider, so the translator remembers it while its process lives.
 """
@@ -20,6 +24,10 @@ FIELD = "reasoning_content"
 #: What stands for reasoning nobody kept: an empty text is refused like a missing one. LiteLLM
 #: sends the same to DeepSeek and to Kimi.
 _NONE_KEPT = " "
+#: What Google takes for a call whose signature is lost.
+_NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+#: How many signed calls one process remembers.
+_MAX_SIGNED = 10_000
 #: How much of it one process remembers.
 MAX_KEPT_CHARS = 16 * 1024 * 1024
 
@@ -53,7 +61,7 @@ def take_reasoning(messages: list[dict[str, Any]]) -> dict[str, str]:
 
 
 class KeptAnswers:
-    """The reasoning of the answers that passed through one process, the latest of them.
+    """What came with the answers that passed through one process, the latest of them.
 
     One thread at a time may call ``keep``.
     """
@@ -61,9 +69,15 @@ class KeptAnswers:
     def __init__(self) -> None:
         self._texts: OrderedDict[str, str] = OrderedDict()
         self._chars = 0
+        self._signed: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     def keep(self, message: dict[str, Any]) -> None:
-        """Remember an answer's reasoning, if it had any."""
+        """Remember an answer's reasoning and its first call's signature, if it had any."""
+        for call in (message.get("tool_calls") or [])[:1]:
+            if isinstance(extra := call.get("extra_content"), dict):
+                self._signed[_key(message)] = extra
+                if len(self._signed) > _MAX_SIGNED:
+                    self._signed.popitem(last=False)
         text = message.get(FIELD)
         if not text:
             return
@@ -72,6 +86,24 @@ class KeptAnswers:
         self._texts[key] = text
         while self._chars > MAX_KEPT_CHARS:
             self._chars -= len(self._texts.popitem(last=False)[1])
+
+    def signed(self, chat: dict[str, Any], *, lost: bool = False) -> dict[str, Any] | None:
+        """``chat`` with the calls signed as they came; ``None`` when that changes nothing.
+
+        ``lost`` is for a provider that refused an unsigned call: it gets the placeholder.
+        """
+        if not self._signed and not lost:
+            return None
+        messages: list[dict[str, Any]] = []
+        for message in chat["messages"]:
+            calls = message.get("tool_calls")
+            if calls and "extra_content" not in calls[0]:
+                extra = self._signed.get(_key(message)) or (_NO_SIGNATURE if lost else None)
+                if extra:
+                    calls = [{**calls[0], "extra_content": extra}, *calls[1:]]
+                    message = {**message, "tool_calls": calls}
+            messages.append(message)
+        return {**chat, "messages": messages} if messages != chat["messages"] else None
 
     def given_back(
         self, chat: dict[str, Any], sent: dict[str, str] | None
@@ -97,6 +129,7 @@ class AnswerParts:
         self._pieces: dict[str, list[str]] = {FIELD: [], "content": [], "arguments": []}
         self._call: int | None = None
         self._id = ""
+        self._extra: Any = None
 
     def add(self, delta: dict[str, Any]) -> None:
         """Take one ``delta`` whose tool calls have indexes of their own."""
@@ -107,6 +140,7 @@ class AnswerParts:
                 self._call = call["index"]
             if call["index"] == self._call:
                 self._id = call.get("id") or self._id
+                self._extra = call.get("extra_content") or self._extra
                 self._add("arguments", (call.get("function") or {}).get("arguments"))
 
     def _add(self, name: str, piece: Any) -> None:
@@ -123,7 +157,8 @@ class AnswerParts:
         }
         if self._call is not None:
             function = {"arguments": text["arguments"]}
-            message["tool_calls"] = [{"id": self._id, "function": function}]
+            call = {"id": self._id, "function": function, "extra_content": self._extra}
+            message["tool_calls"] = [call]
         return message
 
 

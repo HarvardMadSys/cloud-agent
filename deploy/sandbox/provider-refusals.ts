@@ -7,7 +7,11 @@
 //   They still reason then (learn.microsoft.com/azure/foundry/openai/how-to/reasoning). A
 //   level that was chosen stays, and so does its refusal.
 //
-// A request is changed only after the provider refused it, and the same model's later ones
+// It also gives Google back the signature that came with a tool call, which all three leave
+// out. Gemini 3 and later refuse the call's result without it
+// (ai.google.dev/gemini-api/docs/thought-signatures).
+//
+// Otherwise a request is changed only after the provider refused it, and the same model's later ones
 // once an answer has proved the change. The wordings are those of `refusals.py` in
 // `cloud_agent_shared/protocol_compat`, which does this for Claude Code.
 //
@@ -20,7 +24,7 @@ const levelIsTheClis =
   !!BUN_INSPECT_PRELOAD && !OPENCODE_GATEWAY_REASONING_EFFORT && !KILO_GATEWAY_REASONING_EFFORT
 delete process.env.BUN_INSPECT_PRELOAD // or the agent's own Bun programs would load it too
 
-type Change = { name?: "max_completion_tokens"; most?: number; noLevel?: true }
+type Change = { name?: "max_completion_tokens"; most?: number; noLevel?: true; unsigned?: true }
 
 const LONGEST_ANSWER = [
   /\bmax_(?:completion_)?tokens is too large: \d+\. this model supports at most (\d+) completion tokens/,
@@ -30,6 +34,9 @@ const LONGEST_ANSWER = [
 ]
 const OTHER_NAME =
   /\bmax_tokens is not supported with this model\. use max_completion_tokens instead/
+const UNSIGNED = /\bmissing a thought_signature\b/
+/** What Google takes for a call whose signature is lost. */
+const NO_SIGNATURE = { google: { thought_signature: "skip_thought_signature_validator" } }
 const NO_LEVEL_WITH_TOOLS = /\bfunction tools with reasoning_effort are not supported\b/
 
 /** A validation error repeats the request, and so what the conversation says. */
@@ -62,6 +69,7 @@ function wordsOf(answer: any): string[] {
 function changeFor(refusal: string, body: any): Change | undefined {
   for (const text of wordsOf(parsed(refusal))) {
     if (body.max_tokens != null && OTHER_NAME.test(text)) return { name: "max_completion_tokens" }
+    if (UNSIGNED.test(text)) return { unsigned: true }
     if (levelIsTheClis && body.reasoning_effort && NO_LEVEL_WITH_TOOLS.test(text)) {
       return { noLevel: true }
     }
@@ -72,9 +80,45 @@ function changeFor(refusal: string, body: any): Change | undefined {
   }
 }
 
-function changed(whole: any, { name, most, noLevel }: Change): any {
+/** The body with the first call of each answer signed; the same body when there is nothing to add. */
+function signed(body: any, unknown?: object): any {
+  let added = false
+  const messages = body.messages?.map?.((message: any) => {
+    const [first, ...others] = message?.tool_calls ?? []
+    const extra_content = first?.extra_content ? undefined : (signatures.get(first?.id) ?? unknown)
+    if (!first || !extra_content) return message
+    added = true
+    return { ...message, tool_calls: [{ ...first, extra_content }, ...others] }
+  })
+  return added ? { ...body, messages } : body
+}
+
+/** Remembers what a streamed answer sends with its tool calls. */
+function reading(response: Response): Response {
+  if (!response.body) return response
+  const decoder = new TextDecoder()
+  let rest = ""
+  const read = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk)
+      const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n")
+      rest = lines.pop() ?? ""
+      for (const line of lines) {
+        if (!line.startsWith("data:") || !line.includes("extra_content")) continue
+        for (const call of parsed(line.slice(5))?.choices?.[0]?.delta?.tool_calls ?? []) {
+          if (call.id && call.extra_content) signatures.set(call.id, call.extra_content)
+        }
+      }
+    },
+  })
+  const { status, statusText, headers } = response
+  return new Response(response.body.pipeThrough(read), { status, statusText, headers })
+}
+
+function changed(whole: any, { name, most, noLevel, unsigned }: Change): any {
   const { reasoning_effort, ...levelless } = whole
-  const body = noLevel && whole.tools?.length ? levelless : whole
+  const kept = noLevel && whole.tools?.length ? levelless : whole
+  const body = unsigned ? signed(kept, NO_SIGNATURE) : kept
   const { max_tokens, max_completion_tokens, ...rest } = body
   const asked = max_completion_tokens ?? max_tokens
   if (asked == null) return body
@@ -90,17 +134,22 @@ function requestOf(url: unknown, init: any): any {
 }
 
 const proved = new Map<string, Change>()
+const signatures = new Map<string, object>()
 const send = globalThis.fetch
 
 const fetchWithin = async (url: any, init?: any): Promise<Response> => {
-  const body = requestOf(url, init)
-  if (!body) return send(url, init)
+  const asked = requestOf(url, init)
+  if (!asked) return send(url, init)
+  const body = signed(asked)
   const model = `${url} ${body.model}`
   let change = proved.get(model)
   for (let repeats = 0; ; repeats++) {
     const sent = change ? changed(body, change) : body
-    const response = await send(url, change ? { ...init, body: JSON.stringify(sent) } : init)
+    const same = sent === asked
+    const response = await send(url, same ? init : { ...init, body: JSON.stringify(sent) })
     if (response.ok && change) proved.set(model, change)
+    // Only Google signs calls, and no other model's answers need to pass through here.
+    if (response.ok && /gemini/i.test(body.model)) return reading(response)
     if (![400, 413, 422].includes(response.status) || repeats === MOST_REPEATS) return response
     const next = changeFor(await response.clone().text().catch(() => ""), sent)
     if (!next) return response
