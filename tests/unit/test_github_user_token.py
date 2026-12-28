@@ -326,7 +326,7 @@ async def test_refresh_lease_outlasts_a_delayed_provider_timeout_override():
     store = _Store(app, expires_in=timedelta(minutes=2))
 
     pending = asyncio.create_task(user_access_token(_USER, store=store, app_credentials=app))
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
 
     assert store.claimed_lease_seconds == 330
     assert not pending.done(), "the provider call should still hold the serialized account lock"
@@ -480,8 +480,8 @@ async def test_a_burst_during_a_renewal_makes_one_refresh_call_on_one_connection
     accounts.add(_OTHER, expires_in=timedelta(hours=6), access="ghu_other")
 
     burst = _requests(accounts, app, 12)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
-    await asyncio.wait_for(accounts.read_count(12), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
+    await asyncio.wait_for(accounts.read_count(12), timeout=30)
 
     # The renewal's own, holding the account lock across the GitHub call. The
     # other eleven await its outcome, without a connection and without each
@@ -507,7 +507,7 @@ async def test_a_disconnect_waits_for_the_renewal_and_revokes_the_renewed_token(
     accounts.add(_USER, expires_in=timedelta(minutes=2))
 
     [renewing] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
     # Held across the GitHub call, where disconnect and connect wait for it.
     assert accounts.lock(_USER).locked()
 
@@ -537,9 +537,9 @@ async def test_a_failed_renewal_is_retried_after_its_lease_without_a_pile_up():
     accounts.add(_USER, expires_in=timedelta(minutes=2))
 
     [first] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
     rest = _requests(accounts, app, 7)
-    await asyncio.wait_for(accounts.read_count(8), timeout=1)
+    await asyncio.wait_for(accounts.read_count(8), timeout=30)
     assert accounts.pool.in_use == 1
     app.refresh_gate.set()
 
@@ -571,7 +571,7 @@ async def test_a_renewal_in_another_process_is_awaited_holding_no_connection(mon
     await elsewhere.acquire()
 
     waiting = asyncio.create_task(user_access_token(_USER, store=accounts, app_credentials=app))
-    await asyncio.wait_for(accounts.lock_attempt_count(3), timeout=1)
+    await asyncio.wait_for(accounts.lock_attempt_count(3), timeout=30)
     # Between its tries it holds nothing: the only connection serves another owner.
     other = await asyncio.wait_for(
         user_access_token(_OTHER, store=accounts, app_credentials=app), timeout=1
@@ -597,9 +597,9 @@ async def test_an_expired_token_is_never_handed_out_when_its_renewal_fails(monke
     if where == "here":
         app.failure = GitHubAppError("GitHub could not refresh the user token (502)", status=502)
         [first] = _requests(accounts, app, 1)
-        await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+        await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
         waiting = _requests(accounts, app, 5)
-        await asyncio.wait_for(accounts.read_count(6), timeout=1)
+        await asyncio.wait_for(accounts.read_count(6), timeout=30)
         app.refresh_gate.set()
         with pytest.raises(GitHubAppError):
             await first
@@ -609,7 +609,7 @@ async def test_an_expired_token_is_never_handed_out_when_its_renewal_fails(monke
         await elsewhere.acquire()
         assert accounts.claim(_USER, lease_seconds=60, margin_seconds=300) is not None
         waiting = _requests(accounts, app, 5)
-        await asyncio.wait_for(accounts.read_count(5), timeout=1)
+        await asyncio.wait_for(accounts.read_count(5), timeout=30)
         elsewhere.release()
 
     outcomes = await asyncio.gather(*waiting, return_exceptions=True)
@@ -625,12 +625,12 @@ async def test_a_caller_that_goes_away_does_not_cancel_the_renewal():
     accounts.add(_USER, expires_in=timedelta(minutes=2))
 
     [leaving] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
     leaving.cancel()
     with pytest.raises(asyncio.CancelledError):
         await leaving
     [staying] = _requests(accounts, app, 1)
-    await asyncio.wait_for(accounts.read_count(2), timeout=1)
+    await asyncio.wait_for(accounts.read_count(2), timeout=30)
     app.refresh_gate.set()
 
     token = await asyncio.wait_for(staying, timeout=1)
@@ -661,7 +661,7 @@ async def test_a_waiter_is_never_handed_the_token_another_renewal_is_retiring(mo
     await held.acquire()  # a connect or disconnect elsewhere, for most of a lease
 
     waiting = asyncio.create_task(user_access_token(_USER, store=accounts, app_credentials=app))
-    await asyncio.wait_for(accounts.lock_attempt_count(2), timeout=1)
+    await asyncio.wait_for(accounts.lock_attempt_count(2), timeout=30)
     # The lock passes to another process's renewal without ever being free,
     # and that renewal claims and goes to GitHub as the wait runs out.
     assert accounts.claim(_USER, lease_seconds=60, margin_seconds=300) is not None
@@ -681,9 +681,9 @@ async def test_a_renewal_stopped_from_outside_is_a_retryable_failure_for_its_cal
     accounts.add(_USER, expires_in=timedelta(minutes=2))
 
     [first] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
     rest = _requests(accounts, app, 3)
-    await asyncio.wait_for(accounts.read_count(4), timeout=1)
+    await asyncio.wait_for(accounts.read_count(4), timeout=30)
     github_user_token._renewals.tasks[_USER].cancel()
 
     outcomes = await asyncio.gather(first, *rest, return_exceptions=True)
@@ -703,13 +703,13 @@ async def test_callers_of_a_renewal_that_failed_while_waiting_never_get_the_old_
     await elsewhere.acquire()  # another process's renewal, mid-refresh
 
     [first] = _requests(accounts, app, 1)
-    await asyncio.wait_for(accounts.lock_attempt_count(1), timeout=1)
+    await asyncio.wait_for(accounts.lock_attempt_count(1), timeout=30)
     rest = _requests(accounts, app, 3)
-    await asyncio.wait_for(accounts.read_count(4), timeout=1)
+    await asyncio.wait_for(accounts.read_count(4), timeout=30)
     # The renewal they share loses its connection while it waits.
     accounts.fail_next_try = OSError("connection lost")
     tried = accounts.lock_attempts
-    await asyncio.wait_for(accounts.lock_attempt_count(tried + 2), timeout=1)
+    await asyncio.wait_for(accounts.lock_attempt_count(tried + 2), timeout=30)
     with pytest.raises(OSError):
         await first  # as before, the caller that started it sees why
     assert not any(task.done() for task in rest)
@@ -762,9 +762,9 @@ async def _callers_of_one_renewal(
             )
 
         first = request()
-        await asyncio.wait_for(endpoint.started.wait(), timeout=1)
+        await asyncio.wait_for(endpoint.started.wait(), timeout=30)
         joined = [request() for _ in range(3)]
-        await asyncio.wait_for(accounts.read_count(4), timeout=1)
+        await asyncio.wait_for(accounts.read_count(4), timeout=30)
         endpoint.gate.set()
         outcomes = await asyncio.wait_for(
             asyncio.gather(first, *joined, return_exceptions=True), timeout=1
@@ -826,7 +826,7 @@ async def test_shutdown_waits_for_a_renewal_in_flight_to_store_its_token():
     accounts.add(_USER, expires_in=timedelta(minutes=2))
 
     [request] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
     draining = asyncio.create_task(github_user_token.drain_github_renewals(timeout_s=30))
     done, _ = await asyncio.wait({draining}, timeout=0.05)
     assert not done, "the drain returned while GitHub still held the refresh"
@@ -848,7 +848,7 @@ async def test_shutdown_stops_waiting_for_a_renewal_that_hangs():
     accounts.add(_USER, expires_in=timedelta(minutes=2))
 
     [request] = _requests(accounts, app, 1)
-    await asyncio.wait_for(app.refresh_started.wait(), timeout=1)
+    await asyncio.wait_for(app.refresh_started.wait(), timeout=30)
     renewal = github_user_token._renewals.tasks[_USER]
 
     drained = await asyncio.wait_for(

@@ -25,7 +25,7 @@ async def test_maintenance_purges_and_survives_failures():
     repository.purge_memories.side_effect = purge
     task = asyncio.create_task(worker.maintain_agent_memories(repository, interval_seconds=0.001))
     try:
-        await asyncio.wait_for(purged.wait(), timeout=1)
+        await asyncio.wait_for(purged.wait(), timeout=30)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

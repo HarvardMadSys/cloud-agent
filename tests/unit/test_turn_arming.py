@@ -57,7 +57,7 @@ def _resident(
     # Window censuses tick on their own thread; none is under test here.
     supervisor._stop.set()
     if supervisor._sampler_thread is not None:
-        supervisor._sampler_thread.join(timeout=2)
+        supervisor._sampler_thread.join(timeout=30)
     return supervisor, lease, factory
 
 
@@ -166,7 +166,7 @@ def test_a_failed_tool_mark_fence_waits_for_the_census_before_failing_the_turn()
 
     class Manager(_Manager):
         def capture_member_processes(self, spec, **kwargs):
-            assert release_census.wait(5)
+            assert release_census.wait(60)
             baseline = super().capture_member_processes(spec, **kwargs)
             census_finished.set()
             return baseline

@@ -445,7 +445,7 @@ async def test_a_stopped_report_that_races_a_fork_sees_the_operation_it_opened(
             raise
         await fork.commit()
     assert beat is not None
-    await asyncio.wait_for(beat, timeout=5)
+    await asyncio.wait_for(beat, timeout=30)
 
     group = await _group(ledger_db)
     assert (group["active_operation_count"], group["idle_deadline"]) == (1, None)

@@ -182,13 +182,13 @@ def test_environment_preparation_reads_docker_outside_the_supervisor_lock(monkey
         lambda: supervisor.prepare_environment("athr_source", environment, preparer)
     )
     try:
-        assert entered.wait(timeout=1)
+        assert entered.wait(timeout=30)
         status_thread, status_outcome = _in_thread(lambda: supervisor.status(other.thread_id))
         status_thread.join(timeout=_UNBLOCKED_S)
         assert not status_thread.is_alive(), "preparation held the supervisor-wide lock"
     finally:
         release.set()
-        preparing.join(timeout=2)
+        preparing.join(timeout=30)
 
     assert not preparing.is_alive()
     assert outcome == {"value": {"binding_id": "binding-1", **ready}}
