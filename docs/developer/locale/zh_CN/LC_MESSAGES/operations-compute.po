@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-28 10:09+0000\n"
+"POT-Creation-Date: 2026-12-28 10:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3080,7 +3080,10 @@ msgid ""
 "that server has ended. An erasure waits for it too, also when the Host "
 "still runs, unless the account's files were deleted before the move "
 "began."
-msgstr "迁移还可能在 Host 原来所在的机器结束之后，在一台服务器上留下 Host 文件的副本：被保留的替换节点、迁移取消后作为独立服务器留下的替换节点，或替换节点已经结束的旧服务器。对 Host 上对话的删除会等到那台服务器结束。擦除账号也会等待它，Host 仍在运行时也一样，除非账号的文件在迁移开始之前就已删除。"
+msgstr ""
+"迁移还可能在 Host 原来所在的机器结束之后，在一台服务器上留下 Host "
+"文件的副本：被保留的替换节点、迁移取消后作为独立服务器留下的替换节点，或替换节点已经结束的旧服务器。对 Host "
+"上对话的删除会等到那台服务器结束。擦除账号也会等待它，Host 仍在运行时也一样，除非账号的文件在迁移开始之前就已删除。"
 
 #: ../developer/operations-compute.md:1272
 msgid ""
@@ -3208,14 +3211,17 @@ msgstr ""
 #: ../developer/operations-compute.md:1334
 msgid ""
 "A release that found something on the node blocks "
-"(`inventory_not_empty`). Retry it once the node is empty."
-msgstr "如果释放在节点上发现了内容，它会受阻（`inventory_not_empty`）。节点清空后重试释放操作。"
+"(`inventory_not_empty`). Retry it once the node is empty. A release that "
+"could not read a directory there blocks as well (`host_state_unreadable`)"
+" and names the path. Repair the disk, or save what you need and delete "
+"that directory, before you retry."
+msgstr "如果释放在节点上发现了内容，它会受阻（`inventory_not_empty`）。节点清空后重试释放操作。如果释放无法读取节点上的某个目录，它同样会受阻（`host_state_unreadable`），并给出该路径。请先修复磁盘，或保存所需内容并删除该目录，然后再重试。"
 
-#: ../developer/operations-compute.md:1336
+#: ../developer/operations-compute.md:1339
 msgid "When the release is finished, cancel the move."
 msgstr "释放完成后，取消迁移。"
 
-#: ../developer/operations-compute.md:1338
+#: ../developer/operations-compute.md:1341
 msgid ""
 "A move that is still open when its old server has been released cannot go"
 " on, unless only its cleanup is left. Once that release is finished, "
@@ -3232,24 +3238,24 @@ msgstr ""
 "Agent 登录所用账号的 `~/.ssh/authorized_keys` 中删除 `ca-transfer` "
 "那一行。不再需要时，像释放其他服务器一样释放它。"
 
-#: ../developer/operations-compute.md:1347
+#: ../developer/operations-compute.md:1350
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 
-#: ../developer/operations-compute.md:1349
+#: ../developer/operations-compute.md:1352
 msgid ""
 "Use disposable staging conversations and dedicated profiles. Record "
 "operation IDs, node identities, the release revision and the observed "
 "pause, without credentials."
 msgstr "使用一次性的预发布对话和专用的部署配置。记录操作 ID、节点身份、版本号和观察到的暂停时长，不要记录凭据。"
 
-#: ../developer/operations-compute.md:1353
+#: ../developer/operations-compute.md:1356
 msgid ""
 "Create a node through the deployed registration endpoint and check that "
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:1355
+#: ../developer/operations-compute.md:1358
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
 "markers, use **Replace node now**, and check native continuation, Fork "
@@ -3258,13 +3264,13 @@ msgstr ""
 "用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
 "now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
-#: ../developer/operations-compute.md:1358
+#: ../developer/operations-compute.md:1361
 msgid ""
 "Send a message while claims are paused; it must queue and run once after "
 "takeover, and the source must no longer authenticate."
 msgstr "在认领暂停期间发送一条消息；它必须排队，并在接管后只运行一次，源节点也必须无法再通过认证。"
 
-#: ../developer/operations-compute.md:1360
+#: ../developer/operations-compute.md:1363
 msgid ""
 "Exercise refused renewal, an unavailable first hardware type, a failed "
 "final copy, a failed target start and a control-plane restart. Check "
@@ -3272,13 +3278,13 @@ msgid ""
 "and that no allocation or serving copy is duplicated."
 msgstr "演练续期被拒绝、首选硬件类型不可用、最终复制失败、目标启动失败和控制平面重启。检查已保存的步骤能回滚或继续、失败的候选节点会被释放，并且没有重复的分配或同时服务的副本。"
 
-#: ../developer/operations-compute.md:1364
+#: ../developer/operations-compute.md:1367
 msgid ""
 "Run the policy for **two weeks with at least two automatic moves**, "
 "checking alerts, cleanup and retained chats."
 msgstr "让这个策略运行**两周，期间至少自动迁移两次**，检查告警、清理和保留的对话。"
 
-#: ../developer/operations-compute.md:1367
+#: ../developer/operations-compute.md:1370
 msgid ""
 "Losing the only source disk, or having no replacement capacity before "
 "expiry, can still lose sessions; keep off-node backups where required. "
@@ -3347,4 +3353,10 @@ msgstr ""
 #~ "SSH "
 #~ "询问旧服务器是否仍保有每个沙箱的容器。如果旧服务器没有应答，或者缺少其中一个，它会保留替换节点，操作受阻（`source_silent_copy_kept`）。**Retry**"
 #~ " 会再次询问；如果容器已经不在了，就用需要确认的 **Cancel** 结束。"
+
+#~ msgid ""
+#~ "A release that found something on "
+#~ "the node blocks (`inventory_not_empty`). Retry"
+#~ " it once the node is empty."
+#~ msgstr "如果释放在节点上发现了内容，它会受阻（`inventory_not_empty`）。节点清空后重试释放操作。"
 

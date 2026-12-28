@@ -69,6 +69,12 @@ def require_empty(proof: HostInventory) -> None:
         and not proof.orphan_state
     ):
         return
+    if "host_state_unreadable" in proof.blocked_reasons:
+        raise ProviderError(
+            "host_state_unreadable",
+            f"The node could not read {proof.unreadable or 'its own state'}, which may hold files "
+            "of chats. It is not released. Repair the disk or save what you need, then retry.",
+        )
     raise ProviderError(
         "inventory_not_empty",
         "Stopped containers, unrecognized containers, or retained files prevent release",

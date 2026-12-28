@@ -227,6 +227,8 @@ class HostInventory(ComputeValue):
     container_ids: tuple[str, ...] = ()
     unknown_containers: int = 0
     orphan_state: bool = False
+    #: The path whose content could not be read, with ``host_state_unreadable``.
+    unreadable: str = ""
     blocked_reasons: tuple[str, ...] = ()
 
 

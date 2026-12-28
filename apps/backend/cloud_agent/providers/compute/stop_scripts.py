@@ -7,18 +7,23 @@ deployments of the same root, by the lock and the turn file of ``_DEPLOY``.
 
 from __future__ import annotations
 
+from cloud_agent.providers.compute.keep_scripts import THERE
+
 # Why the node does not hold exactly this deployment, or None. A file that cannot be read proves no
 # owner, so nothing is stopped or deleted then either.
-_EXACT_DEPLOYMENT = r"""
+_EXACT_DEPLOYMENT = (
+    THERE
+    + r"""
 def refused_deployment(marker, identity):
-    if not marker.is_file() or marker.is_symlink():
-        return 'deployment_identity_conflict'
     try:
+        if not there(marker) or marker.is_symlink() or not marker.is_file():
+            return 'deployment_identity_conflict'
         stored = json.loads(marker.read_text())
-    except ValueError:
+    except (OSError, ValueError):
         return 'deployment_identity_unreadable'
     return None if stored == identity else 'deployment_identity_conflict'
 """
+)
 
 _STOP = (
     _EXACT_DEPLOYMENT
@@ -65,7 +70,13 @@ def not_clean():
     except OSError:
         pass
     answer['clean'] = False
-answer = {} if not unclean.exists() else {'clean': False}
+def ended_clean():
+    # A mark that cannot be read may be there.
+    try:
+        return not there(unclean)
+    except OSError:
+        return False
+answer = {} if ended_clean() else {'clean': False}
 def once(*args):
     return subprocess.run(['docker', *args], capture_output=True, text=True)
 refused_stops = set()
@@ -176,10 +187,10 @@ subprocess.run(['systemctl', 'stop', 'docker.socket', 'docker', 'containerd'], *
 removed = all(
     subprocess.run(['find', path, '-xdev', '-mindepth', '1', '-delete'], **quiet).returncode == 0
     for path in ('/var/lib/docker', '/var/lib/containerd')
-    if Path(path).is_dir()
+    if there(Path(path))
 )
 state = Path('/var/lib/cloud-agent') / params['identity']['host']
-if state.exists() and not state.is_symlink():
+if there(state) and not state.is_symlink():
     shutil.rmtree(state)
 # Release reads an empty, running daemon as proof that nothing is retained.
 started = subprocess.run(['systemctl', 'start', 'containerd', 'docker'], **quiet).returncode == 0

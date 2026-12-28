@@ -1333,6 +1333,9 @@ hold that release back, as for any server. Once the Host had moved:
    If `docker ps` lists one, stop it first.
 3. A release that found something on the node blocks (`inventory_not_empty`).
    Retry it once the node is empty.
+   A release that could not read a directory there blocks as well
+   (`host_state_unreadable`) and names the path. Repair the disk, or save what
+   you need and delete that directory, before you retry.
 4. When the release is finished, cancel the move.
 
 A move that is still open when its old server has been released cannot go on,

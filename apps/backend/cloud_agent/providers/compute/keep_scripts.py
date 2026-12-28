@@ -22,20 +22,27 @@ from __future__ import annotations
 #: Below containerd's directory, so that a hard link reaches it. The last copy leaves it alone.
 KEPT = "cloud-agent-kept"
 
-_COMMON = r"""
+#: Whether a path is there. For every script that runs on a server's own Python and acts on the
+#: answer: from 3.14 on ``Path.exists`` and ``is_dir`` answer False for any error, so what cannot be
+#: read would count as missing. This raises then.
+THERE = r"""
+def there(path):
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+"""
+
+_COMMON = (
+    THERE
+    + r"""
 import contextlib, json, re, shutil, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 params = json.loads(sys.argv[1])
 containers = Path('/var/lib/docker/containers')
 kept = Path('/var/lib/containerd/KEPT')
-def there(path):
-    # Not Path.exists: from Python 3.14 on it also answers False when the disk cannot be read.
-    try:
-        path.stat()
-    except FileNotFoundError:
-        return False
-    return True
 def whole(place):
     # Unless the mark is known to be missing, the files are kept.
     try:
@@ -73,6 +80,7 @@ def containerd():
     finally:
         subprocess.run(['systemctl', 'stop', 'containerd'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
 """.replace("KEPT", KEPT)
+)
 
 # ``init`` is a committed snapshot below the container's own, which Docker makes for its mount
 # points. Its name is the container's id with ``-init``.
@@ -104,17 +112,20 @@ print(json.dumps({'set_aside': True}))
 )
 
 # Docker's own record of a container has the labels. One that cannot be read is not named.
-_LIST_ASIDE = r"""
+_LIST_ASIDE = (
+    THERE
+    + r"""
 import contextlib, json
 from pathlib import Path
 kept = Path('/var/lib/containerd/KEPT')
 found = {}
-for place in sorted(kept.iterdir()) if kept.exists() else []:
+for place in sorted(kept.iterdir()) if there(kept) else []:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         record = json.loads((place / 'container' / 'config.v2.json').read_text())
         found[place.name] = str(record['Config']['Labels']['org.freeinference.chat-sandbox-id'])
 print(json.dumps({'sandboxes': found}))
 """.replace("KEPT", KEPT)
+)
 
 _PUT_BACK = (
     _COMMON
