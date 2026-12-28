@@ -63,6 +63,7 @@ class Move:
         monkeypatch.setattr(compute_steps, "deliver_event", deliver)
         # A restart over a lost connection is given up at once.
         monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(0))
+        monkeypatch.setattr(compute_rotation, "_RESTART_TIMEOUT", timedelta(0))
         await r.commands.rotate(
             r.allocation_id,
             RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
@@ -767,6 +768,7 @@ async def test_a_replacement_with_the_final_copy_is_started_again_not_rolled_bac
 ):
     """The old server ends while its Host starts on the replacement, or on its way back."""
     monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    monkeypatch.setattr(compute_rotation, "_RESTART_TIMEOUT", timedelta(minutes=10))
     nodes = move.r.nodes
     deploy = nodes.deploy
     failed = False

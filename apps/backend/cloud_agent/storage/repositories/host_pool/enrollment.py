@@ -5,11 +5,17 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
-from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_ENROLLING, normalize_capabilities
+from cloud_agent.domain.host_pool import (
+    HOST_DISABLED,
+    HOST_DRAINING,
+    HOST_ENROLLING,
+    normalize_capabilities,
+)
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
+    CHANGING_NODE_SQL,
     HOST_COLUMNS,
     end_host_leases,
     lock_hosts_for_revocation,
@@ -104,7 +110,9 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
             # In the order every writer that ends an attempt takes them, the host row last.
             await lock_hosts_for_revocation(conn, [host])
             existing = await conn.fetchrow(
-                "SELECT drain_fence_active FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
+                "SELECT drain_fence_active, status, "
+                f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
+                "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
             )
             if existing is not None and existing["drain_fence_active"]:
@@ -119,6 +127,9 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
             )
             if retiring:
                 raise StorageConflict(ConflictCode.RESOURCE_RETIRING)
+            # A replaced server is the same Host to the administrator who paused or removed it. Its
+            # removal finishes after the move, also one that already revoked the credential.
+            before = existing["status"] if existing and existing["changing_node"] else None
             row = await conn.fetchrow(
                 f"""
                 INSERT INTO agent_runner_hosts
@@ -126,11 +137,13 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                      labels, credential_hash)
                 VALUES ($1, '{HOST_ENROLLING}', $2::jsonb, $3, $4, $5, $6::jsonb, $7)
                 ON CONFLICT (host) DO UPDATE
-                SET status = '{HOST_ENROLLING}',
+                SET status = CASE WHEN $8 OR $9 THEN '{HOST_DRAINING}' ELSE '{HOST_ENROLLING}' END,
                     drain_fence_token = NULL,
                     drain_fence_status_before = NULL,
                     drain_fence_active = FALSE,
-                    removal_requested_at = NULL,
+                    removal_requested_at = CASE WHEN $9 THEN NOW()
+                        WHEN $8 THEN agent_runner_hosts.removal_requested_at END,
+                    removal_moves_out = agent_runner_hosts.removal_moves_out AND NOT $9,
                     capabilities = EXCLUDED.capabilities,
                     slots_total = EXCLUDED.slots_total,
                     broker_url = EXCLUDED.broker_url,
@@ -167,6 +180,8 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                 runner_version,
                 json.dumps(labels or {}),
                 credential_hash,
+                before == HOST_DRAINING,
+                before == HOST_DISABLED,
             )
             if existing is not None:
                 await end_host_leases(conn, [host])

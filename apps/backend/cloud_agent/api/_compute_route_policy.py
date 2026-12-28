@@ -110,6 +110,10 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "The old server has ended. Retry the move first: it says whether the replacement "
         "holds the last copy of the Host's files."
     ),
+    ConflictCode.ROTATION_HOST_REMOVED: (
+        "The Host was removed during this move. The move first checks that the old server still "
+        "has the Host's files. Wait for it, or retry the move if it has stopped."
+    ),
     ConflictCode.ROTATION_COPY_UNACKNOWLEDGED: (
         "This move's replacement may hold the last copy of the Host's files. Cancelling the move "
         "deletes that copy. Read the move again, then cancel it and confirm the deletion."
