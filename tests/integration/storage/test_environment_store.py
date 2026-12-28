@@ -498,6 +498,7 @@ async def test_action_idempotency_and_terminal_state_are_durable(job_store, monk
     )
     replay = await job_store.environments.create_environment_action_run(*arguments)
     assert replay["id"] == run["id"] and replay["state"] == "succeeded"
+    assert run["created"] is True and "created" not in replay
     late = await job_store.environments.update_environment_action_run(
         "alice", run["id"], {"state": "running", "output": "late acknowledgement"}
     )
