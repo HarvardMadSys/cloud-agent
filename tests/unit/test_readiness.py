@@ -98,7 +98,10 @@ def test_nothing_shipped_restarts_or_cuts_off_the_control_plane_because_of_it() 
     acting = [
         f"{path.relative_to(deploy)}:{number}"
         for path in sorted(deploy.rglob("*"))
-        if path.is_file() and "monitoring" not in path.parts and path.suffix != ".md"
+        if path.is_file()
+        and path.suffix != ".md"
+        # Another test may have loaded a script from here and left its bytecode, docstrings and all.
+        and not {"monitoring", "__pycache__"} & set(path.parts)
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1)
         if "readyz" in line and not line.lstrip().startswith("#")
     ]

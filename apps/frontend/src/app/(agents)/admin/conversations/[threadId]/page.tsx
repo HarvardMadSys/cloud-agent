@@ -25,10 +25,11 @@ import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { session } from '../../reads/activity';
-import { DETAIL_COLUMN, DETAIL_LINK, EMPTY_VALUE, FINE_PRINT, DetailLines } from '../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
 import { AdminRequired, Time, TimeWithUtc } from '../../shared';
+import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -36,10 +37,15 @@ import { AccountName } from '../../accountNames';
 /**
  * The session's title when admin pages may show it: one its agent or owner
  * gave it. A title taken from the owner's prompt is not sent to admin pages,
- * so such a session is named by its repository rather than by its ID twice.
+ * so such a session is named by where it works rather than by its ID twice.
  */
-function sessionHeading({ title, repo }: AdminConversationDetail['conversation']): string {
-  return title ?? (repo ? `Session in ${repo}` : 'Scratch session');
+function sessionHeading({
+  title,
+  repo,
+  project_name,
+}: AdminConversationDetail['conversation']): string {
+  const place = project_name ?? repo;
+  return title ?? (place ? `Session in ${place}` : 'Scratch session');
 }
 
 export default function AdminConversationPage() {
@@ -174,7 +180,7 @@ function SessionFacts({ conversation }: { conversation: AdminConversationDetail[
         <AccountName id={conversation.user_id} />
       </Fact>
       <Fact label="Repository">
-        {conversation.repo ?? <span className={EMPTY_VALUE}>None (Scratch)</span>}
+        <WorkplaceFact of={conversation} />
       </Fact>
       <Fact label="Created">
         <TimeWithUtc value={conversation.created_at} />
