@@ -369,6 +369,7 @@ async def test_a_host_moves_to_its_replacement_and_the_old_node_empties(nodes, m
         "inactive",
     ]
     # 3. The last changes, from the stopped source.
+    assert await bootstrap.containers_aside(target_node) == {}
     final = await bootstrap.transfer(
         source_node, target_node, PROFILE, TARGET_INTENT, final=True, keep=(ids["lost"],)
     )

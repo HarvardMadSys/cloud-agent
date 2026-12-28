@@ -24,22 +24,31 @@ class Dockers:
 
     def __init__(self, nodes) -> None:
         self.listed = {"first-node": {CONTAINER}, "t1-node": {CONTAINER}}
-        self.aside: set[str] = set()
+        #: What lies aside on the replacement, and the sandbox of each.
+        self.aside: dict[str, str] = {}
         self.answers = True
         self.inner = nodes.transfer
         nodes.transfer, nodes.inventory = self.transfer, self.inventory
+        nodes.containers_aside = self.containers_aside
         self.nodes = nodes
+
+    async def containers_aside(self, node):
+        return dict(self.aside)
 
     async def transfer(self, source, target, *args, final, keep=(), **kwargs):
         copied = await self.inner(source, target, *args, final=final, keep=keep, **kwargs)
         new = self.listed.setdefault(target.display_name, set())
-        self.aside |= new & set(keep)
+        self.aside |= dict.fromkeys(new & set(keep), "sandbox")
         # Docker's databases come from the source, so it lists what the source lists.
         self.listed[target.display_name] = set(self.listed[source.display_name])
         if not final:
             return copied
-        back = tuple(sorted(self.aside & set(keep) - self.listed[target.display_name]))
+        dropped = self.listed[target.display_name] | set(kwargs.get("deleted", ()))
+        self.aside = {name: of for name, of in self.aside.items() if name not in dropped}
+        back = tuple(sorted(self.aside.keys() & set(keep)))
         self.listed[target.display_name] |= set(back)
+        for name in back:
+            del self.aside[name]
         return copied.model_copy(update={"put_back": back})
 
     async def inventory(self, node, profile, intent, recorded=None):
@@ -92,6 +101,33 @@ async def test_a_container_whose_chat_was_deleted_does_not_come_back(move, docke
 
     assert dockers.listed["t1-node"] == set()
     assert alerts == []
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["resumed", "deleted"])
+async def test_what_an_earlier_move_set_aside_stays_until_its_chat_is_deleted(
+    move, dockers, alerts, deleted
+):
+    """The chat goes on with a new container, so its earlier one is recorded nowhere."""
+    dockers.aside = {"container-before": "sandbox"}
+    if deleted:
+        assert await request_delete(move.store, "sandbox", discard=True) == "accepted"
+        claim = await move.store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=60)
+        assert await move.store.sandbox.complete_admin_sandbox_discard(**worker_fence(claim))
+        dockers.listed["first-node"] = set()
+
+    assert (await move.settle())["state"] == "succeeded"
+
+    assert dockers.aside == ({} if deleted else {"container-before": "sandbox"})
+    assert alerts == []
+
+
+async def test_a_deletion_under_way_leaves_what_lies_aside_to_the_new_host(move, dockers):
+    dockers.aside = {"container-before": "sandbox", "container-erased": "sandbox-erased"}
+    assert await request_delete(move.store, "sandbox", discard=True) == "accepted"
+
+    assert (await move.settle())["state"] == "succeeded"
+
+    assert dockers.aside == {"container-before": "sandbox"}
 
 
 async def test_a_container_that_no_copy_brought_does_not_stop_the_move(move, dockers, alerts):

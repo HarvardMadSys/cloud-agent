@@ -25,6 +25,11 @@ if TYPE_CHECKING:
     from cloud_agent.application.compute_rotation import ComputeRotation
 
 ENDED = {"terminated", "absent"}
+#: Said of a blocked move that still holds its Host.
+DELETIONS_WAIT = (
+    "Until the move goes on or ends, deletions of chats on this Host and erasures of their "
+    "accounts wait."
+)
 # A chat that is being deleted or started again is recorded a moment before or after Docker has it,
 # and one connection may fail. So the old server is asked this often before an administrator is.
 _ASKS = 5
@@ -78,6 +83,25 @@ def _is_later(heartbeat: datetime | None, failing: dict[str, Any]) -> bool:
     """Whether a heartbeat arrived after the one known when the replacement failed."""
     seen = moment(failing["heartbeat"])
     return heartbeat is not None and (seen is None or heartbeat > seen)
+
+
+def _reminder(move: dict[str, Any], servers: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    """The alert that brings a blocked move up again, and what it says."""
+    waits = f" {DELETIONS_WAIT}" if move["holds_host"] else ""
+    if move["keeps_copy"]:
+        return "compute_rotation_copy_kept", (
+            "The replacement may hold the last copy of the Host's files and is kept, which may "
+            f"cost money. Retry or cancel the move.{waits}"
+        )
+    replacement = servers.get((move["result"].get("candidate") or {}).get("id") or "")
+    if has_left(servers[move["allocation_id"]]) and (replacement is None or has_left(replacement)):
+        return "compute_rotation_blocked", (
+            "The old server and its replacement have ended, and the Host's files with them. Retry "
+            "the move to end it."
+        )
+    return "compute_rotation_blocked", (
+        f"The Host is stopped until the move goes on. Retry the move.{waits}"
+    )
 
 
 class EndedSource:
@@ -372,7 +396,7 @@ class EndedSource:
     async def remind_of_kept(
         self, moves: list[dict[str, Any]], servers: list[dict[str, Any]], at: datetime
     ) -> None:
-        """Alert once a day about each blocked move that keeps its replacement."""
+        """Alert once a day about each blocked move that keeps its replacement or its Host."""
         rows = {row["id"]: row for row in servers}
         ids = {operation["id"] for operation in moves}
         self._reminded = {key: sent for key, sent in self._reminded.items() if key in ids}
@@ -382,12 +406,8 @@ class EndedSource:
             if at - last < _REMIND_AFTER:
                 continue
             self._reminded[operation["id"]] = at
-            await self.steps.notify(
-                "compute_rotation_copy_kept",
-                rows[operation["allocation_id"]],
-                "The replacement may hold the last copy of the Host's files and is kept, which may "
-                "cost money. Retry or cancel the move.",
-            )
+            event, reason = _reminder(operation, rows)
+            await self.steps.notify(event, rows[operation["allocation_id"]], reason)
 
     async def _holds_copy(self, current: dict[str, Any]) -> bool:
         """Whether a replacement that is still there may hold files of the Host."""

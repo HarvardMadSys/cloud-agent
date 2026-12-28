@@ -149,16 +149,23 @@ async def load_scheduling_operations(
 
 
 async def load_kept_moves(conn: Any, decode: RowDecoder) -> list[dict[str, Any]]:
-    """The blocked moves whose replacement is still there and may hold the last copy.
+    """The blocked moves that keep a replacement with the last copy, or that hold their Host.
 
-    Also those whose old server has ended, which no operation history of a pass includes.
+    Also those whose servers have ended, which no operation history of a pass includes.
+    ``keeps_copy`` and ``holds_host`` say which of the two it is.
     """
     rows = await conn.fetch(
-        """SELECT o.* FROM agent_compute_operations o
-        JOIN agent_compute_allocations a ON a.id=o.result->'last_copy'->>'candidate'
-        WHERE o.kind='rotate' AND o.state='blocked' AND a.release_committed_at IS NULL
-          AND a.observed_state NOT IN ('terminated','absent')
-        ORDER BY o.id"""
+        """SELECT * FROM (
+            SELECT o.*,EXISTS (
+                       SELECT 1 FROM agent_compute_allocations a
+                       WHERE a.id=o.result->'last_copy'->>'candidate'
+                         AND a.release_committed_at IS NULL
+                         AND a.observed_state NOT IN ('terminated','absent')) AS keeps_copy,
+                   EXISTS (
+                       SELECT 1 FROM agent_host_admission_holds h
+                       WHERE h.source_id=o.id AND h.purpose='rotation') AS holds_host
+            FROM agent_compute_operations o WHERE o.kind='rotate' AND o.state='blocked'
+        ) move WHERE keeps_copy OR holds_host ORDER BY id"""
     )
     return [decode(row) for row in rows]
 

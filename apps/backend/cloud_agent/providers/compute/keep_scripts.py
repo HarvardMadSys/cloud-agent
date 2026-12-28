@@ -8,6 +8,10 @@ other stopped container.
 
 Every copy after the first replaces the databases, so a container is set aside before each of them.
 
+What Docker did not take stays aside until its sandbox is deleted, also through later moves. By then
+its chat may go on with a new container, so ``_LIST_ASIDE`` names the sandbox of each container set
+aside, and only the containers of deleted sandboxes are dropped.
+
 Both run as root on the target while its Docker is stopped. ``ctr``, which comes with containerd,
 reads and writes containerd's records of the container's files. Those files are hard links, so
 neither step copies them, and a step that was cut short can run again.
@@ -86,6 +90,19 @@ print(json.dumps({'set_aside': True}))
 """
 )
 
+# Docker's own record of a container has the labels. One that cannot be read is not named.
+_LIST_ASIDE = r"""
+import contextlib, json
+from pathlib import Path
+kept = Path('/var/lib/containerd/KEPT')
+found = {}
+for place in sorted(kept.iterdir()) if kept.exists() else []:
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        record = json.loads((place / 'container' / 'config.v2.json').read_text())
+        found[place.name] = str(record['Config']['Labels']['org.freeinference.chat-sandbox-id'])
+print(json.dumps({'sandboxes': found}))
+""".replace("KEPT", KEPT)
+
 _PUT_BACK = (
     _COMMON
     + r"""
@@ -136,13 +153,14 @@ def put_back(place):
     shutil.rmtree(place)
     return True
 places = sorted(kept.iterdir()) if kept.exists() else []
-# The source has it after all, its chat was deleted since, or it is not whole.
+# The source has it after all, its sandbox was deleted since, or it is not whole.
 dropped = [
     place for place in places
-    if (containers / place.name).exists() or place.name not in params['containers'] or not (place / 'complete').exists()
+    if (containers / place.name).exists() or place.name in params['deleted'] or not (place / 'complete').exists()
 ]
 each(shutil.rmtree, dropped)
-places = [place for place in places if place not in dropped]
+# Any other one that is not asked for stays aside: its chat has a new container, or is being deleted.
+places = [place for place in places if place not in dropped and place.name in params['containers']]
 returned = []
 if places:
     with containerd():

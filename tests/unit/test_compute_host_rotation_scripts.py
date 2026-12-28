@@ -1033,7 +1033,10 @@ async def test_transfer_pushes_from_the_source_and_pins_the_target_key():
     key, authorize, push, put_back = transport.run.call_args_list
     # Also without a container to keep: one that an earlier try set aside may be deleted by now.
     assert put_back.args[0] == TARGET.connection
-    assert json.loads(shlex.split(put_back.args[1])[-1]) == {"containers": []}
+    assert json.loads(shlex.split(put_back.args[1])[-1]) == {
+        "containers": [],
+        "deleted": [],
+    }
     assert key.args[0] == SOURCE.connection
     assert shlex.split(key.args[1])[-1] == _TRANSFER_KEY
     assert authorize.args[0] == TARGET.connection

@@ -288,7 +288,17 @@ class FakeNodes:
         self.docker_stopped.add(node.display_name)
 
     async def transfer(
-        self, source, target, profile, intent, *, final, first=False, room=None, keep=()
+        self,
+        source,
+        target,
+        profile,
+        intent,
+        *,
+        final,
+        first=False,
+        room=None,
+        keep=(),
+        deleted=(),
     ):
         kind = "final" if final else ("first" if first else "again")
         self.calls.append((f"transfer-{kind}", f"{source.display_name}->{target.display_name}"))
@@ -300,6 +310,9 @@ class FakeNodes:
         if source.display_name in self.holding:
             self.holding.add(target.display_name)
         return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
+
+    async def containers_aside(self, node):
+        return {}
 
     async def archive_room(self, source, target, *, host):
         return self.room

@@ -213,7 +213,8 @@ def _containers_missing(copied: TransferResult) -> str:
         said += (
             " The old server had lost sandbox containers that Docker on the new server could not "
             f"take back. Their files are there, below /var/lib/containerd/{KEPT}: "
-            f"{_named(tuple(i[:12] for i in copied.aside))}. Deleting such a chat deletes them."
+            f"{_named(tuple(i[:12] for i in copied.aside))}. Deleting such a chat deletes them, and an "
+            "archive made at its deletion does not contain them."
         )
     if copied.gone:
         said += (
@@ -253,13 +254,16 @@ async def last_copy(
     """Copy the stopped Host's last changes; answer what the operation keeps of it.
 
     The old Host deleted sandboxes until it was stopped, after the containers to keep were listed.
-    What was deleted by now is not kept. A deletion requested from now on is carried out by the
-    Host once it runs on the new server, which has the container then.
+    What was deleted by now is not kept, nor what lies aside of a deleted sandbox. A deletion
+    requested from now on is carried out by the Host once it runs on the new server, which has the
+    container then.
     """
     result = operation["result"]
     recorded = await rotation.repository.recorded_containers(host=slot["host"])
     source, _, _ = rotation._source(operation, allocation, slot)
     target, profile, intent = rotation._target(operation, candidate)
+    aside = await rotation.bootstrap.containers_aside(target)
+    alive = await rotation.repository.undeleted_sandboxes(set(aside.values())) if aside else set()
     copied = await rotation.bootstrap.transfer(
         source,
         target,
@@ -268,6 +272,7 @@ async def last_copy(
         final=True,
         room=result.get("archive_budget"),
         keep=tuple(sorted(recorded & set(result.get("keep_containers") or ()))),
+        deleted=tuple(name for name, sandbox in aside.items() if sandbox not in alive),
     )
     return {
         "final_copied": True,

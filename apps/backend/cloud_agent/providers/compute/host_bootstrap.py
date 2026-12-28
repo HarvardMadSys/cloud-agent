@@ -33,7 +33,7 @@ from cloud_agent.ports.external.host_bootstrap import (
     TransferResult,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
-from cloud_agent.providers.compute.keep_scripts import _PUT_BACK, _SET_ASIDE
+from cloud_agent.providers.compute.keep_scripts import _LIST_ASIDE, _PUT_BACK, _SET_ASIDE
 from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE, _SAME_DEPLOYMENT
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
@@ -1299,6 +1299,13 @@ class SshHostBootstrap:
                 extra={"host": intent.host, "allocation_id": intent.allocation_id},
             )
 
+    async def containers_aside(self, node: NodeObservation) -> dict[str, str]:
+        """The sandbox of each container whose files a move set aside on the node."""
+        found = (await self._run(node, _LIST_ASIDE, {})).get("sandboxes")
+        if not isinstance(found, dict):
+            raise ProviderError("invalid_response", "The target did not list what lies aside")
+        return {str(name): str(sandbox) for name, sandbox in found.items()}
+
     async def transfer(
         self,
         source: NodeObservation,
@@ -1310,6 +1317,7 @@ class SshHostBootstrap:
         first: bool = False,
         room: int | None = None,
         keep: tuple[str, ...] = (),
+        deleted: tuple[str, ...] = (),
     ) -> TransferResult:
         """Copy Docker's and containerd's state, and at last the checkpoint records, to the target.
 
@@ -1319,6 +1327,7 @@ class SshHostBootstrap:
         ``final`` runs on a stopped source and deletes what it no longer has. ``room`` limits, in
         bytes, the archives it takes beside the files that last; by default it takes all. A
         container of ``keep`` that the source lost stays on the target if an earlier copy brought it.
+        One of ``deleted`` that lies aside there (``containers_aside``) goes.
         """
         source_connection, target_connection = self._connection(source), self._connection(target)
         if target_connection.host_key:
@@ -1379,7 +1388,9 @@ class SshHostBootstrap:
                 "transfer_failed", "Copying the Host's state did not finish", retryable=True
             )
         if final:
-            kept = await self._run(target, _PUT_BACK, {"containers": keep}, timeout=900)
+            kept = await self._run(
+                target, _PUT_BACK, {"containers": keep, "deleted": deleted}, timeout=900
+            )
         return TransferResult(
             bytes_transferred=int(result.get("bytes", 0)),
             seconds=round(time.monotonic() - started, 1),

@@ -36,7 +36,12 @@ from cloud_agent.application.compute_release import (
     recorded_evidence,
     release_evidence,
 )
-from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource, has_left
+from cloud_agent.application.compute_rotation_ended import (
+    DELETIONS_WAIT,
+    ENDED,
+    EndedSource,
+    has_left,
+)
 from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.compute_source_files import containers_to_keep
 from cloud_agent.application.host_commands import HostCommands
@@ -1465,18 +1470,19 @@ class ComputeRotation:
         if last_copy is not None:
             await self.steps.checkpoint(operation, operation["step"], {"last_copy": last_copy})
         result = operation.get("result") or {}
-        if (
-            slot is not None
-            and not result.get("source_stopping")
-            and not result.get("source_stopped")
-        ):
+        waits = ""
+        if result.get("source_stopping") or result.get("source_stopped"):
+            waits = DELETIONS_WAIT
+        elif slot is not None:
             await resume_claims(self.steps, operation, slot)
         await self.steps.alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",
             host=slot["host"] if slot else operation["allocation_id"],
             reason=code,
+            effect=waits,
         )
+        message = f"{message} {waits}".strip()
         await self.steps.finish(
             operation,
             "blocked",

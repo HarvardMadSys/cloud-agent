@@ -17,7 +17,7 @@ from tests.unit.test_sandbox_deletion_backup import _Manager, _upload
 from tests.unit.test_unreadable_container import SPECS, _Host
 
 from cloud_agent.application.superseded_removal import discard_container
-from cloud_agent.providers.compute.keep_scripts import _PUT_BACK, _SET_ASIDE, KEPT
+from cloud_agent.providers.compute.keep_scripts import _LIST_ASIDE, _PUT_BACK, _SET_ASIDE, KEPT
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.archive.aside_containers import DEFAULT_ASIDE_DIR
 from cloud_agent_host.archive.sandbox_deletion_backup import (
@@ -226,10 +226,12 @@ def replacement(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MACHINE", str(machine))
     monkeypatch.setattr("time.sleep", lambda _seconds: None)
 
-    def run(script, *names, fails="", down=""):
+    def run(script, *names, deleted=(), fails="", down=""):
         monkeypatch.setenv("CTR_FAILS", fails)
         monkeypatch.setenv("CTR_DOWN", down)
-        monkeypatch.setattr("sys.argv", ["remote", json.dumps({"containers": names})])
+        monkeypatch.setattr(
+            "sys.argv", ["remote", json.dumps({"containers": names, "deleted": deleted})]
+        )
         exec(script.replace("'/var/lib/", f"'{machine}/var/lib/"), {})
         return json.loads(capsys.readouterr().out)
 
@@ -267,6 +269,30 @@ def test_files_that_containerd_does_not_take_stay_aside(replacement):
     answer = replacement(_PUT_BACK, "container-1")
     assert (answer["back"], answer["aside"], answer["gone"]) == ([], ["container-1"], [])
     assert (place / "own/upper/secret.txt").exists()
+
+
+def test_only_the_files_of_deleted_sandboxes_are_dropped(replacement):
+    """A chat that goes on with a new container is not asked for by its earlier one."""
+    aside = replacement.machine / "var/lib/containerd" / KEPT
+    for name in ("resumed", "deleted", "lost"):
+        _set_aside(aside, name, sandbox=f"sandbox-{name}")
+    (_set_aside(aside, "half-made") / "complete").unlink()
+    (aside / "unreadable").mkdir()
+    (aside / "unreadable/complete").write_text("")
+    _set_aside(aside, "back-again")
+    _docker_knows(replacement.machine, "back-again", "overlayfs")
+
+    listed = replacement(_LIST_ASIDE)["sandboxes"]
+    assert listed["resumed"] == "sandbox-resumed" and "unreadable" not in listed
+    answer = replacement(_PUT_BACK, "lost", deleted=("deleted",))
+
+    assert {place.name for place in aside.iterdir()} == {"resumed", "lost", "unreadable"}
+    assert (aside / "resumed/own/upper/secret.txt").exists()
+    assert (answer["back"], answer["aside"], answer["gone"]) == ([], ["lost"], [])
+
+
+def test_a_server_without_files_set_aside_lists_none(replacement):
+    assert replacement(_LIST_ASIDE) == {"sandboxes": {}}
 
 
 @pytest.mark.parametrize("driver", ["overlayfs", "overlay2"])

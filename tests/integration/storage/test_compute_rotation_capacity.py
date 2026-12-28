@@ -148,12 +148,8 @@ class StatefulNodes(FakeNodes):
         super().__init__(hosts)
         self.data: dict[str, str] = {}
 
-    async def transfer(
-        self, source, target, profile, intent, *, final, first=False, room=None, keep=()
-    ):
-        copied = await super().transfer(
-            source, target, profile, intent, final=final, first=first, room=room, keep=keep
-        )
+    async def transfer(self, source, target, *args, **kwargs):
+        copied = await super().transfer(source, target, *args, **kwargs)
         self.data[target.display_name] = self.data.get(source.display_name, "")
         return copied
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
-from cloud_agent.storage._sql.hosts import CHANGING_NODE_SQL, REMOVED_HOST_SQL
+from cloud_agent.storage._sql.hosts import MOVE_KEEPS_FILES_SQL, REMOVED_HOST_SQL
 from cloud_agent_shared.shared_protocol import chat_container_name, environment_run_ids
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ UNDELETED_SANDBOXES_SQL = (
 
 #: Host ``held.host`` runs on a machine its provider confirmed gone, and its disk with it. While the
 #: host changes servers this is false: the server it moves to may hold copies already.
-_MACHINE_GONE = f"""(NOT {CHANGING_NODE_SQL.format(host="held.host")} AND EXISTS (
+_MACHINE_GONE = f"""(NOT {MOVE_KEEPS_FILES_SQL.format(host="held.host")} AND EXISTS (
     SELECT 1 FROM agent_runner_hosts gone
     JOIN agent_compute_nodes gone_node ON gone_node.id = gone.compute_node_id
     JOIN agent_compute_allocations gone_machine ON gone_machine.id = gone_node.allocation_id

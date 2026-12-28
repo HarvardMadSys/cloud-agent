@@ -1257,14 +1257,23 @@ missing containers. **Retry** asks again; **Cancel** needs the same confirmation
 replacement that is kept may cost money, so the alert `compute_rotation_copy_kept` is
 sent once a day while a move is blocked with either code.
 
+A move that blocks after the stop began still holds its Host. Deletions of the Host's chats
+and erasures of their accounts wait then, because either server may have the files. The
+alert, the move's message and a daily alert say so. Once the old server and the replacement
+have both ended, deletions and erasures no longer wait. The move stays blocked, and
+`compute_rotation_blocked` is sent once a day until a **Retry** ends it.
+
 Before the source stops, and before each copy after the first, the control plane asks
 it for the same containers. One that the source has lost, but an earlier copy brought to
 the replacement, stays there and is entered into Docker again under its own id. Its chat
 goes on with the files of that copy, without later changes. The alert
 `compute_rotation_containers_missing` and the finished move name it. If Docker cannot take
 it back, for example because its image is gone, the move goes on and its files stay below
-`/var/lib/containerd/cloud-agent-kept` on the replacement. Deleting the chat or erasing its
-account deletes them, and a server that still has such files is not released. The alert also
+`/var/lib/containerd/cloud-agent-kept` on the replacement. They stay there, also through later
+moves of the Host and when the chat goes on with a new container. Deleting the chat or erasing
+its account deletes them, and a server that still has such files is not released. The archive
+that a deletion can make first contains only the chat's current container, so copy these files
+from the server before if you need them. The alert also
 names a lost container that no earlier copy brought. A container cannot be kept on a node
 whose Docker uses the `overlay2` storage driver, and the alert says so there. A container
 whose chat was deleted is not kept, also when the chat is deleted while the source stops.
