@@ -293,7 +293,7 @@ def test_environment_test_poll_does_not_block_and_can_be_cancelled(monkeypatch):
     def execute(**kwargs):
         calls.append(kwargs)
         entered.set()
-        kwargs["stop"].wait(30)
+        kwargs["stop"].wait(2)
         exited.set()
         return True
 
@@ -481,7 +481,7 @@ def test_a_cancelled_environment_run_leaves_the_worker_polling(monkeypatch, tmp_
     assert not worker._stop.is_set()
     now[0] += 6
     worker.poll("credential", settings={})
-    worker._thread.join(30)
+    worker._thread.join(1)
     worker.close()
     assert len(claims) == 2
 
@@ -520,7 +520,7 @@ def test_closing_the_environment_worker_still_cancels_its_run(monkeypatch, tmp_p
 
     def prepare(callback, cancel):
         started.set()
-        assert cancel.wait(30)
+        assert cancel.wait(5)
 
     worker, _, reports = _environment_worker(monkeypatch, tmp_path, prepare, 200)
     worker.poll("credential", settings={})
@@ -542,7 +542,7 @@ class _Verification(SandboxProcess):
     def lines(self):
         self.started.set()
         if self.until_killed:
-            self.killed.wait(30)
+            self.killed.wait(5)
             return
         yield "verifying"
 

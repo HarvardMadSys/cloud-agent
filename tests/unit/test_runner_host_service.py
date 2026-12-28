@@ -899,7 +899,7 @@ def test_a_rejected_credential_stops_claiming_and_stays_down_until_stopped(servi
     assert claims["n"] == 1, "and claims nothing more"
 
     runner_stop.STOPPING.set()  # what `docker stop` sends
-    thread.join(timeout=30)
+    thread.join(timeout=5)
     assert not thread.is_alive()
     assert served == [0]
 
@@ -2118,7 +2118,7 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
         )
         turn.start()
         assert turn_is_running.wait(timeout=30), "the turn must have started"
-        assert delivered.wait(timeout=30), "the startup sample must reach the destination"
+        assert delivered.wait(timeout=5), "the startup sample must reach the destination"
         assert frames_entered.wait(timeout=30), "the turn must be waiting for runtime output"
         assert stream_control.events == [("lifecycle", {"phase": "turn_started"})]
 

@@ -149,7 +149,7 @@ def test_discard_between_prefetch_stages_never_starts_the_next_one(monkeypatch, 
         stages.append(name)
         if name == stage:
             started.set()
-            assert stop.wait(30), "prefetch was never discarded"
+            assert stop.wait(5), "prefetch was never discarded"
 
     def clone(*, stop, **kwargs):
         step("clone", stop)
@@ -170,7 +170,7 @@ def test_discard_between_prefetch_stages_never_starts_the_next_one(monkeypatch, 
     source = source_preparation.GitSourcePrefetch(
         source_preparation.SourceRequest.for_job(_JOB), uid=1000, gid=1000, max_bytes=1 << 20
     )
-    assert started.wait(30)
+    assert started.wait(5)
 
     source.discard()
 
@@ -189,7 +189,7 @@ def test_post_fetch_git_cancellation_kills_descendants(tmp_path, monkeypatch, st
     stop = threading.Event()
 
     def cancel():
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 5
         while not _child_started(child_pid) and time.monotonic() < deadline:
             time.sleep(0.01)
         stop.set()
@@ -206,7 +206,7 @@ def test_post_fetch_git_cancellation_kills_descendants(tmp_path, monkeypatch, st
             else:
                 source_preparation.prepare_temporary_worktree(workdir=str(tmp_path), stop=stop)
     finally:
-        canceller.join(timeout=30)
+        canceller.join(timeout=5)
     assert time.monotonic() - started < 5
     assert _child_started(child_pid)
     _assert_ended(child_pid)
@@ -242,7 +242,7 @@ def _archive_failure_child():
             return source_archive.build_source_archive(workdir, archive, **kwargs)
 
     def refuse_broker():
-        assert copying.wait(30)
+        assert copying.wait(5)
         raise SandboxManagerError(503, "broker unavailable")
 
     monkeypatch.setattr(source_archive.tarfile, "copyfileobj", slow_copy)
@@ -251,7 +251,7 @@ def _archive_failure_child():
     assert turn.result == 2
     # A busy machine can need longer for the clean-up than the turn waits for it.
     for thread in _prefetch_threads():
-        thread.join(timeout=30)
+        thread.join(timeout=5)
     assert source.archives and all(archive.closed for archive in source.archives)
     assert not any(pathlib.Path(path).exists() for path in source.workdirs)
     assert _prefetch_threads() == []
@@ -274,7 +274,7 @@ def test_archive_discard_allows_normal_child_exit_and_turn_pool_reap():
     finally:
         if process.poll() is None:
             process.kill()
-            process.communicate(timeout=30)
+            process.communicate(timeout=5)
     assert process.returncode == 0, stderr
     assert "checkout and spool cleaned" in stdout
     assert len(pool.reap()) == 1

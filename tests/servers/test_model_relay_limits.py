@@ -138,7 +138,7 @@ class _Request:
 
     async def ended(self) -> None:
         """Wait for the relay to finish with this request."""
-        await asyncio.wait_for(asyncio.shield(self.call), 30)
+        await asyncio.wait_for(asyncio.shield(self.call), 5)
 
     async def response(self) -> tuple[int, dict[str, str], bytes]:
         """The whole answer: its status, headers and body."""
@@ -235,7 +235,7 @@ async def test_a_body_slow_to_arrive_goes_on_by_what_its_turn_is_by_then(
     store, provider, limits = _Reads(), _Provider(), RelayLimits()
     async with _upstream(provider.handle) as upstream:
         request = _Request(_relay(store, upstream, limits), rest=False)
-        await asyncio.wait_for(request.waiting.wait(), 30)
+        await asyncio.wait_for(request.waiting.wait(), 5)
         await asyncio.sleep(0.05)
         for name, value in meanwhile.items():
             if name in {"running", "attempt_id"}:
@@ -274,7 +274,7 @@ async def test_a_residency_past_its_requests_in_flight_is_answered_429_before_it
         app = _relay(store, upstream, limits)
         held = [_Request(app), _Request(app)]
         for request in held:
-            await asyncio.wait_for(request.heard.wait(), 30)
+            await asyncio.wait_for(request.heard.wait(), 5)
         assert limits.in_flight == 2
 
         refused = _Request(app, path="/v1/messages")
@@ -290,11 +290,11 @@ async def test_a_residency_past_its_requests_in_flight_is_answered_429_before_it
         # One ends, and its place is there to be taken again.
         provider.open[0].go.set()
         ended, _ = await asyncio.wait(
-            {request.call for request in held}, timeout=30, return_when=asyncio.FIRST_COMPLETED
+            {request.call for request in held}, timeout=5, return_when=asyncio.FIRST_COMPLETED
         )
         assert len(ended) == 1
         again = _Request(app)
-        await asyncio.wait_for(again.heard.wait(), 30)
+        await asyncio.wait_for(again.heard.wait(), 5)
         assert len(provider.bodies) == 3
         for stream in provider.open[1:]:
             stream.go.set()
@@ -310,7 +310,7 @@ async def test_the_relay_past_its_requests_in_flight_refuses_another_residency_a
         app = _relay(store, upstream, limits)
         held = [_Request(app), _Request(app)]
         for request in held:
-            await asyncio.wait_for(request.heard.wait(), 30)
+            await asyncio.wait_for(request.heard.wait(), 5)
 
         other = mint_residency_model_token(thread_id="athr_2", residency_generation=2)
         refused = _Request(app, placeholder=other)
@@ -324,7 +324,7 @@ async def test_the_relay_past_its_requests_in_flight_refuses_another_residency_a
             await request.ended()
         # Served once there is room.
         served = _Request(app, placeholder=other)
-        await asyncio.wait_for(served.heard.wait(), 30)
+        await asyncio.wait_for(served.heard.wait(), 5)
         provider.open[-1].go.set()
         await served.ended()
     assert len(provider.bodies) == 3
@@ -391,7 +391,7 @@ async def test_a_body_past_what_its_residency_may_hold_is_answered_429() -> None
     async with _upstream(provider.handle) as upstream:
         app = _relay(store, upstream, limits)
         first = _Request(app, rest=False)
-        await asyncio.wait_for(first.waiting.wait(), 30)
+        await asyncio.wait_for(first.waiting.wait(), 5)
 
         status, headers, body = await _Request(app).response()
         assert status == 429 and headers["retry-after"] == "5"
@@ -399,7 +399,7 @@ async def test_a_body_past_what_its_residency_may_hold_is_answered_429() -> None
 
         # The first goes on once the rest of its body comes.
         first.rest.set()
-        await asyncio.wait_for(first.heard.wait(), 30)
+        await asyncio.wait_for(first.heard.wait(), 5)
         provider.open[0].go.set()
         await first.ended()
     assert provider.bodies == [_BODY]
@@ -549,7 +549,7 @@ async def test_a_usual_body_never_waits_for_another_residencys_large_one(lane) -
     async with _upstream(provider.handle) as upstream:
         app = _relay(store, upstream, limits)
         waiting = asyncio.ensure_future(_post(app, large))
-        for _ in range(3000):
+        for _ in range(100):
             if busy.reading:
                 break
             await asyncio.sleep(0.01)
@@ -574,14 +574,14 @@ async def test_a_residency_has_one_body_in_the_lane_at_a_time() -> None:
             asyncio.ensure_future(_post(app, _BODY)),
             asyncio.ensure_future(_post(app, _BODY, placeholder=other)),
         ]
-        for _ in range(3000):
+        for _ in range(100):
             if gated.reading == 2:
                 break
             await asyncio.sleep(0.01)
         await asyncio.sleep(0.05)
         assert gated.reading == 2
         gated.go.set()
-        responses = await asyncio.wait_for(asyncio.gather(*sending), 30)
+        responses = await asyncio.wait_for(asyncio.gather(*sending), 5)
     assert [response.status_code for response in responses] == [200, 200, 200]
     assert gated.most == 2
 
@@ -635,7 +635,7 @@ async def test_a_caller_that_leaves_gives_its_place_back() -> None:
 
     async with _upstream(silent) as upstream:
         request = _Request(_relay(store, upstream, limits))
-        await asyncio.wait_for(reached.wait(), 30)
+        await asyncio.wait_for(reached.wait(), 5)
         assert limits.in_flight == 1
         request.left.set()
         await request.ended()

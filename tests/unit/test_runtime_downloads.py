@@ -1228,7 +1228,7 @@ def test_nothing_is_removed_when_docker_cannot_say_what_chats_run(docker):
     assert docker.ran("rmi") == []
 
 
-def _wait_for(condition, timeout: float = 30) -> None:
+def _wait_for(condition, timeout: float = 5.0) -> None:
     deadline = time.monotonic() + timeout
     while not condition() and time.monotonic() < deadline:
         time.sleep(0.01)

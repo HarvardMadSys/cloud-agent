@@ -447,7 +447,7 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
             assert account["access_token_ciphertext"] == "ct-single"
 
     try:
-        await asyncio.wait_for(round_trip(), timeout=30)
+        await asyncio.wait_for(round_trip(), timeout=2)
     finally:
         await single_pool.close()
 

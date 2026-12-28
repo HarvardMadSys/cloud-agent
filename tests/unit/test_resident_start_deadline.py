@@ -30,7 +30,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.session_lifecycle import SessionBusy, resident_start_deadline
 from cloud_agent_host.supervisor import member_sessions
 
-_WAIT_S = 30
+_WAIT_S = 5.0
 
 
 class _SilentProcess(_LiveProcess):

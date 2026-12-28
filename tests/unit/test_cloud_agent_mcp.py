@@ -738,7 +738,7 @@ def test_servers_are_warmed_and_dropped_when_withdrawn(served):
     async def scenario():
         runner = gateway.Runner(served, 0, idle_s=60)
         runner.warm()
-        for _ in range(600):
+        for _ in range(100):
             if any(backend.tools for backend in runner.backends.values()):
                 break
             await asyncio.sleep(0.05)
@@ -818,7 +818,7 @@ def test_only_a_failure_nobody_asked_for_is_journalled(served):
         runner = gateway.Runner(served, 0, idle_s=0.01)
         await runner.list_tools()
         crashed = next(b for b in runner.backends.values() if b.spec.alias == "crashes")
-        for _ in range(600):
+        for _ in range(100):
             if any(entry["phase"] == "crashed" for entry in _incidents(served)):
                 break
             await asyncio.sleep(0.05)
@@ -893,7 +893,7 @@ async def _dies(backend, served):
     before = len(_incidents(served))
     with contextlib.suppress(gateway.GatewayError, gateway.RemoteError):
         await backend.call_tool("die", {})
-    for _ in range(600):
+    for _ in range(100):
         if len(_incidents(served)) > before:
             return
         await asyncio.sleep(0.05)
@@ -1190,7 +1190,7 @@ async def _runners(paths, monkeypatch, *slots):
     for slot in slots:
         runner = gateway.Runner(paths, slot, idle_s=60)
         tasks.append((runner, asyncio.create_task(runner.run(None))))
-    for _ in range(1500):
+    for _ in range(100):
         if all(os.path.exists(paths.runner_socket(slot)) for slot in slots):
             break
         await asyncio.sleep(0.02)

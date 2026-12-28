@@ -137,7 +137,7 @@ def test_a_failed_census_beside_the_fence_fails_the_turn_before_its_prompt():
 
         def capture_member_processes(self, spec, **kwargs):
             # Fail only once the fence is under way, so the two overlapped.
-            assert self.marks_fenced.wait(30)
+            assert self.marks_fenced.wait(5)
             if self.failing:
                 raise SandboxError("member process census failed: exec refused")
             return super().capture_member_processes(spec, **kwargs)
@@ -194,7 +194,7 @@ def test_a_lease_lost_while_arming_side_by_side_is_refused_before_the_prompt():
 
     class Manager(_MarkedManager):
         def capture_member_processes(self, spec, **kwargs):
-            assert self.marks_fenced.wait(30)
+            assert self.marks_fenced.wait(5)
             holder["supervisor"].abandon("athr_source", holder["token"], lost=False)
             return super().capture_member_processes(spec, **kwargs)
 
@@ -244,7 +244,7 @@ def test_run_beside_joins_its_worker_before_a_foreground_failure_propagates():
         return "census"
 
     def foreground() -> str:
-        assert started.wait(30)
+        assert started.wait(5)
         raise RuntimeError("fence failed")
 
     with pytest.raises(RuntimeError, match="fence failed"):

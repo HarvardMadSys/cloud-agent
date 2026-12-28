@@ -344,7 +344,7 @@ async def test_a_rotation_in_another_process_is_awaited_holding_no_connection(mo
 
     connections.rotated_elsewhere(_USER, "access-from-elsewhere")
     elsewhere.release()
-    assert await asyncio.wait_for(waiting, timeout=30) == "access-from-elsewhere"
+    assert await asyncio.wait_for(waiting, timeout=1) == "access-from-elsewhere"
     assert gitlab.refreshed_with == []
 
 
@@ -369,7 +369,7 @@ async def test_a_waiter_is_never_handed_the_token_another_rotation_is_retiring(m
     clock.now += 61
 
     with pytest.raises(GitLabTokenUnavailable):
-        await asyncio.wait_for(waiting, timeout=30)
+        await asyncio.wait_for(waiting, timeout=1)
     assert gitlab.refreshed_with == []
     held.release()
 
@@ -410,7 +410,7 @@ async def test_a_caller_that_goes_away_does_not_cancel_the_rotation():
     await asyncio.wait_for(connections.read_count(2), timeout=30)
     gitlab.gate.set()
 
-    assert await asyncio.wait_for(staying, timeout=30) == "access-new"
+    assert await asyncio.wait_for(staying, timeout=1) == "access-new"
     assert gitlab.refreshed_with == ["refresh-old"]
     stored = connections.rows[_USER]["access_token_ciphertext"]
     assert client.cipher.decrypt(stored) == "access-new"
@@ -442,7 +442,7 @@ async def test_callers_of_a_rotation_that_failed_while_waiting_never_get_the_old
 
     connections.rotated_elsewhere(_USER, "access-from-elsewhere")
     elsewhere.release()
-    tokens = await asyncio.wait_for(asyncio.gather(*rest), timeout=30)
+    tokens = await asyncio.wait_for(asyncio.gather(*rest), timeout=1)
     assert set(tokens) == {"access-from-elsewhere"}
     assert gitlab.refreshed_with == []
 
@@ -491,7 +491,7 @@ async def _callers_of_one_rotation(
         connections.lease_lapses(_USER)  # GitLab took longer than the lease to answer
     endpoint.gate.set()
     outcomes = await asyncio.wait_for(
-        asyncio.gather(first, *joined, return_exceptions=True), timeout=30
+        asyncio.gather(first, *joined, return_exceptions=True), timeout=1
     )
     return outcomes, connections
 
@@ -560,7 +560,7 @@ async def test_shutdown_waits_for_a_rotation_in_flight_to_store_its_token():
     assert not done, "the drain returned while GitLab still held the refresh"
     gitlab.gate.set()
 
-    assert await asyncio.wait_for(draining, timeout=30) == (1, 0)
+    assert await asyncio.wait_for(draining, timeout=1) == (1, 0)
     # Stored by the time the drain returns, while the pool is still open.
     stored = connections.rows[_USER]["access_token_ciphertext"]
     assert client.cipher.decrypt(stored) == "access-new"

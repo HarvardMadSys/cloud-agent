@@ -46,7 +46,7 @@ async def _store(pool, entries: list[dict[str, object]]) -> None:
 
 
 async def _no_session_left_in_a_transaction(pool) -> None:
-    for _ in range(300):
+    for _ in range(50):
         async with pool.acquire() as conn:
             busy = await conn.fetch(
                 """SELECT state, left(query, 60) AS query FROM pg_stat_activity

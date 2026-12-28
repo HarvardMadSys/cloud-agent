@@ -89,7 +89,7 @@ async def test_environment_maintenance_worker_retires_expired_snapshots(
         )
     )
     try:
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(3):
             while (
                 await job_pool.fetchval(
                     "SELECT state FROM agent_environment_snapshots WHERE id=$1", snapshot_id
@@ -138,7 +138,7 @@ async def test_cancelling_a_blocked_maintenance_pass_returns_its_connection(
         )
     )
     try:
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(3):
             while not await job_pool.fetchval(
                 """
                 SELECT EXISTS (

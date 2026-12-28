@@ -428,7 +428,7 @@ async def test_an_opened_terminals_stream_ends_at_the_owner_stream_cap_between_f
     async with _client(store) as client:
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
-        response = await asyncio.wait_for(_open(client, job_id), 30)
+        response = await asyncio.wait_for(_open(client, job_id), 5)
 
     assert response.status_code == 200
     session, *frames, rest = response.content.split(b"\n\n")
@@ -461,7 +461,7 @@ async def test_an_opened_terminals_stream_ends_once_its_owner_is_not_admitted(
     async with _client(store) as client:
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
-        response = await asyncio.wait_for(_open(client, job_id), 30)
+        response = await asyncio.wait_for(_open(client, job_id), 5)
 
     session, frame, rest = response.content.split(b"\n\n")
     assert session.startswith(b"event: session\ndata: ")

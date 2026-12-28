@@ -1823,7 +1823,7 @@ def test_a_command_stopped_for_overrunning_answers_why_even_if_its_kill_fails(
     assert stopped.value.status_code == status_code
     assert [name for name, _ in backend.manager.calls] == ["kill_member_process"]
     # The client was killed all the same; a kill is delivered, not awaited.
-    assert all(process.wait(timeout=30) is not None for process in backend.manager.processes)
+    assert all(process.wait(timeout=5) is not None for process in backend.manager.processes)
 
 
 def test_a_sandbox_manager_command_carries_its_own_process_receipt(monkeypatch):
@@ -1857,7 +1857,7 @@ def test_a_sandbox_manager_command_carries_its_own_process_receipt(monkeypatch):
     with pytest.raises(SandboxError, match="no process-scoped kill receipt"):
         unreceipted.kill()
     assert unreceipted_manager.calls == []
-    assert client.wait(timeout=30) != 0
+    assert client.wait(timeout=5) != 0
 
 
 def _repository(root) -> None:
@@ -2338,7 +2338,7 @@ class _Spawner:
         return self.processes.pop(0)
 
 
-def _wait_for(predicate, timeout: float = 30) -> None:
+def _wait_for(predicate, timeout: float = 5.0) -> None:
     deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, "the condition never held"

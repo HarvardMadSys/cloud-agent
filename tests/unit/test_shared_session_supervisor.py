@@ -3207,7 +3207,7 @@ def test_native_fork_keeps_source_transport_ownership_during_cli_restart(observa
 
         observer = threading.Thread(target=observe)
         observer.start()
-        observer.join(timeout=30)
+        observer.join(timeout=2)
         assert not observer.is_alive(), "status polling blocked on the native fork"
         return "native-child"
 

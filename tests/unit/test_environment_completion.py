@@ -42,7 +42,7 @@ _SERVICE = {"chatty": b"service output\n", "flood": b"x" * 65536}
 _OUTPUT_WAIT_S = 0.3
 
 
-def _eventually(check, seconds=30):
+def _eventually(check, seconds=5.0):
     deadline = time.monotonic() + seconds
     while not check():
         assert time.monotonic() < deadline
@@ -89,7 +89,7 @@ class _Script:
         yield from self.printed
         time.sleep(self.runs_for)
         self.ended.set()
-        self.read.wait(30)
+        self.read.wait(5)
         time.sleep(self.in_flight)
         self.reaped_first = self.killed.is_set()
         yield from self.last[:-1]
@@ -365,7 +365,7 @@ def test_the_deadline_or_a_cancel_ends_the_hand_over(scripts, by):
         script_read = script.read
 
         def stop_soon():
-            script_read.wait(30)
+            script_read.wait(5)
             time.sleep(0.1)
             stopped.set()
 
@@ -450,7 +450,7 @@ def test_an_idle_stream_is_looked_at_every_check_interval():
         """A script that prints nothing and runs until it is stopped."""
 
         def byte_chunks(self):
-            killed.wait(30)
+            killed.wait(5)
             yield from ()
 
         def poll(self):
@@ -565,7 +565,7 @@ def test_the_helper_forwards_what_the_script_wrote_before_its_receipt_and_counts
     finally:
         done.set()
         os.killpg(helper.pid, signal.SIGKILL)
-        reader.join(30)
+        reader.join(5)
         helper.wait()
         helper.stdout.close()
 

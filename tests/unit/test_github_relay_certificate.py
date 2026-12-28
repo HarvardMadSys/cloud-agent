@@ -85,7 +85,7 @@ async def test_a_running_relay_keeps_warning(caplog, monkeypatch) -> None:
     monkeypatch.setattr(certificate, "CHECK_EVERY", timedelta(milliseconds=10))
     before = asyncio.all_tasks()
     async with certificate.certificate_watched(datetime.now(UTC) + timedelta(days=5)):
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(5):
             while len(caplog.records) < 3:
                 await asyncio.sleep(0.01)
     assert asyncio.all_tasks() <= before

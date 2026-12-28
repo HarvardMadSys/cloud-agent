@@ -327,7 +327,7 @@ def test_a_run_that_ends_while_its_interrupt_is_written_waits_for_the_interrupt(
     pi.process.say(*_said("one"), _end(_ANSWERED))
     pi.goes_on()
     release.set()
-    stop.join(30)
+    stop.join(5)
 
     result = pi.ended()
     assert (result.status, result.native_turn_settled) == ("cancelled", True)
@@ -631,4 +631,4 @@ def test_a_pi_that_goes_on_writing_does_not_put_the_end_off(pi, monkeypatch):
         assert pi.ended().status == "cancelled"
     finally:
         over.set()
-        writer.join(30)
+        writer.join(5)

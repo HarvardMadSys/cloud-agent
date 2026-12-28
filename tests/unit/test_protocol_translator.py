@@ -451,7 +451,7 @@ def _cancel_after(port: int, binding: Binding, marker: bytes | None) -> float:
 
 
 def _assert_seen_soon(seen: list[float], closed_at: float) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 5
     while not seen and time.monotonic() < deadline:
         time.sleep(0.05)
     assert seen, "the provider request stayed open after the CLI cancelled"
@@ -612,7 +612,7 @@ def _trickle_after_done(handler, data: bytes, cut_off: list[float]) -> None:
     handler.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
     handler.wfile.flush()
     connection = handler.connection
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 5
     try:
         while time.monotonic() < deadline:
             readable, _, _ = select.select([connection], [], [], 0.02)

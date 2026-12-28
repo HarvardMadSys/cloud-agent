@@ -36,7 +36,7 @@ async def test_a_connection_the_server_ended_while_idle_gives_its_slot_back() ->
             await asyncio.sleep(0.1)  # the pool sees every close before it is asked again
 
             # Every slot can be taken again, each on a working connection.
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(3):
                 held = [await pool.acquire() for _ in range(DATABASE_POOL_SIZE)]
             for conn in held:
                 assert await conn.execute("SELECT 1") == "SELECT 1"
@@ -59,7 +59,7 @@ async def test_the_pool_reopens_its_connections_after_a_restart_before_anyone_as
             # it accepts it, before asyncpg's handshake is through and the pool
             # counts it as well: the wait is on both, and only ends within the
             # time limit if the pool has every connection back.
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(3):
                 while (
                     server.connections < 2 * DATABASE_POOL_SIZE
                     or pool.get_size() < DATABASE_POOL_SIZE

@@ -223,7 +223,7 @@ async def _no_wait(interval: float) -> None:
     await asyncio.sleep(0)
 
 
-async def _await_policy(*, run_id: str | None, timeout_s: float = 30) -> None:
+async def _await_policy(*, run_id: str | None, timeout_s: float = 5.0) -> None:
     """Wait for this process's published policy to name the wanted run."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s

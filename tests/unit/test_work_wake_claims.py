@@ -90,7 +90,7 @@ async def test_work_any_host_may_take_wakes_one_host_and_its_empty_claim_the_nex
     signal = app.state.work_signal
     headers = {host: _enrolled(store, host) for host in ("runner-a", "runner-b")}
     # runner-a's wait ends sooner, so its claim was due sooner: it is woken.
-    parked = await _park(async_client, signal, headers, {"runner-a": 10, "runner-b": 30})
+    parked = await _park(async_client, signal, headers, {"runner-a": 26, "runner-b": 30})
 
     signal.notified(":ajob_new")
 
@@ -113,7 +113,7 @@ async def test_a_claim_reports_the_turn_it_took_and_closes_its_change(wait_clien
     async_client, store, app = wait_client
     signal = app.state.work_signal
     headers = {host: _enrolled(store, host) for host in ("runner-a", "runner-b")}
-    parked = await _park(async_client, signal, headers, {"runner-a": 10, "runner-b": 30})
+    parked = await _park(async_client, signal, headers, {"runner-a": 26, "runner-b": 30})
     signal.notified(":ajob_new")
     await asyncio.wait_for(parked["runner-a"], 20)
     claims["runner-a"] = {"id": "ajob_new", "thread_sandbox": None}
@@ -133,7 +133,7 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
     hosts = ("runner-a", "runner-b", "runner-pinned")
     headers = {host: _enrolled(store, host) for host in hosts}
     parked = await _park(
-        async_client, signal, headers, {"runner-a": 10, "runner-b": 20, "runner-pinned": 30}
+        async_client, signal, headers, {"runner-a": 26, "runner-b": 28, "runner-pinned": 30}
     )
     signal.notified(":ajob_restore")
     await asyncio.wait_for(parked["runner-a"], 20)
@@ -157,7 +157,7 @@ async def test_a_waiting_host_is_told_when_the_process_stops(wait_client) -> Non
     async_client, store, app = wait_client
     signal = app.state.work_signal
     headers = {"runner-a": _enrolled(store, "runner-a")}
-    parked = await _park(async_client, signal, headers, {"runner-a": 20})
+    parked = await _park(async_client, signal, headers, {"runner-a": 30})
 
     STOP_NOTICE.give()
     answer = await asyncio.wait_for(parked["runner-a"], 20)

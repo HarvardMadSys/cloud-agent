@@ -90,7 +90,7 @@ async def _running_writer():
 
 async def _drain(writer: Any, count: int) -> None:
     """Wait, briefly, for the queue to have written ``count`` records."""
-    for _ in range(3000):
+    for _ in range(200):
         if writer.counts.stored >= count:
             return
         await asyncio.sleep(0.01)

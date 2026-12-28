@@ -523,7 +523,7 @@ async def test_a_disconnect_waits_for_the_renewal_and_revokes_the_renewed_token(
         )
     )
     app.refresh_gate.set()
-    assert await asyncio.wait_for(disconnecting, timeout=30) == "ghu_new"
+    assert await asyncio.wait_for(disconnecting, timeout=1) == "ghu_new"
     token = await renewing
     assert token is not None and token.value == "ghu_new"
 
@@ -581,7 +581,7 @@ async def test_a_renewal_in_another_process_is_awaited_holding_no_connection(mon
 
     accounts.renewed_elsewhere(_USER, "ghu_from_elsewhere")
     elsewhere.release()
-    token = await asyncio.wait_for(waiting, timeout=30)
+    token = await asyncio.wait_for(waiting, timeout=1)
     assert token is not None and token.value == "ghu_from_elsewhere"
     assert app.refreshed_with == []
 
@@ -633,7 +633,7 @@ async def test_a_caller_that_goes_away_does_not_cancel_the_renewal():
     await asyncio.wait_for(accounts.read_count(2), timeout=30)
     app.refresh_gate.set()
 
-    token = await asyncio.wait_for(staying, timeout=30)
+    token = await asyncio.wait_for(staying, timeout=1)
     assert token is not None and token.value == "ghu_new"
     assert app.refreshed_with == ["ghr_old"]
     assert app.cipher.decrypt(accounts.rows[_USER]["access_token_ciphertext"]) == "ghu_new"
@@ -668,7 +668,7 @@ async def test_a_waiter_is_never_handed_the_token_another_renewal_is_retiring(mo
     clock.now += 61
 
     with pytest.raises(UserTokenUnavailable):
-        await asyncio.wait_for(waiting, timeout=30)
+        await asyncio.wait_for(waiting, timeout=1)
     assert app.refreshed_with == []
     held.release()
 
@@ -716,7 +716,7 @@ async def test_callers_of_a_renewal_that_failed_while_waiting_never_get_the_old_
 
     accounts.renewed_elsewhere(_USER, "ghu_from_elsewhere")
     elsewhere.release()
-    tokens = await asyncio.wait_for(asyncio.gather(*rest), timeout=30)
+    tokens = await asyncio.wait_for(asyncio.gather(*rest), timeout=1)
     assert {token.value for token in tokens} == {"ghu_from_elsewhere"}
     assert app.refreshed_with == []
 
@@ -767,7 +767,7 @@ async def _callers_of_one_renewal(
         await asyncio.wait_for(accounts.read_count(4), timeout=30)
         endpoint.gate.set()
         outcomes = await asyncio.wait_for(
-            asyncio.gather(first, *joined, return_exceptions=True), timeout=30
+            asyncio.gather(first, *joined, return_exceptions=True), timeout=1
         )
     return outcomes, accounts
 
@@ -832,7 +832,7 @@ async def test_shutdown_waits_for_a_renewal_in_flight_to_store_its_token():
     assert not done, "the drain returned while GitHub still held the refresh"
     app.refresh_gate.set()
 
-    assert await asyncio.wait_for(draining, timeout=30) == (1, 0)
+    assert await asyncio.wait_for(draining, timeout=1) == (1, 0)
     # Stored by the time the drain returns, while the App's client and the pool are open.
     assert app.cipher.decrypt(accounts.rows[_USER]["access_token_ciphertext"]) == "ghu_new"
     token = await request

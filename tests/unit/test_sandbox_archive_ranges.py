@@ -249,7 +249,7 @@ def test_a_range_stopped_by_a_later_ones_mismatch_does_not_hide_it(tmp_path):
 
     class _Trickle(io.BytesIO):
         def read(self, size: int | None = -1) -> bytes:
-            mismatched.wait(30)
+            mismatched.wait(5)
             time.sleep(0.001)
             return super().read(1)
 

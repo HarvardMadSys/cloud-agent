@@ -287,7 +287,7 @@ class _Caller:
 
     async def ended(self) -> BaseException | None:
         """Wait for the relay to finish with this request; what it raised, if anything."""
-        done, _ = await asyncio.wait({self.call}, timeout=30)
+        done, _ = await asyncio.wait({self.call}, timeout=5)
         assert done, "the relay is still serving a caller that left"
         return self.call.exception()
 

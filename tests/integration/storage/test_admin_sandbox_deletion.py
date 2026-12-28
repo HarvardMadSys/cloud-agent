@@ -1190,7 +1190,7 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
         )
 
     try:
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(2):
             claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
         assert claim is not None and claim["id"] == eligible_id
         async with ledger_db.acquire() as conn:

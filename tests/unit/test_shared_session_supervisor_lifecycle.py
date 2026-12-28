@@ -170,7 +170,7 @@ def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace
     calls = ThreadPoolExecutor(max_workers=1)
     try:
         rows = supervisor.list(background_recovery=True)
-        assert entered.wait(timeout=30)
+        assert entered.wait(timeout=2)
         assert all(row.lifecycle_pending for row in rows)
         for _ in range(10):
             assert all(row.group_busy for row in supervisor.list(background_recovery=True))
@@ -186,7 +186,7 @@ def test_background_recovery_drains_queued_groups_before_quiesce_returns(replace
             drained.result(timeout=0.05)
         assert manager.items[first.container_name].networks == ("agent-net",)
         release.set()
-        drained.result(timeout=30)
+        drained.result(timeout=2)
         if replace_queued_container:
             assert archived == [first.sandbox_id]
             assert manager.items[second.container_name].running is True
@@ -220,7 +220,7 @@ def test_background_final_archive_failure_preserves_fence_and_retries():
         supervisor.list(background_recovery=True)
         with supervisor.state.condition:
             group = supervisor.state.members[spec.thread_id]
-            assert supervisor.state.condition.wait_for(lambda: group.life.check is None, timeout=30)
+            assert supervisor.state.condition.wait_for(lambda: group.life.check is None, timeout=2)
         assert attempts == ["archive"]
         assert supervisor.status(spec.thread_id).lifecycle_pending is True
         assert manager.items[spec.container_name].networks == ("agent-net",)
@@ -228,7 +228,7 @@ def test_background_final_archive_failure_preserves_fence_and_retries():
             supervisor.operation_opened(spec.thread_id)
         supervisor.list(background_recovery=True)
         with supervisor.state.condition:
-            assert supervisor.state.condition.wait_for(lambda: group.life.check is None, timeout=30)
+            assert supervisor.state.condition.wait_for(lambda: group.life.check is None, timeout=2)
         assert attempts == ["archive", "archive"]
         assert supervisor.status(spec.thread_id).lifecycle_pending is False
         assert manager.items[spec.container_name].networks == ()
@@ -706,7 +706,7 @@ def test_prompt_start_waits_for_a_workspace_bridge_recheck(monkeypatch, call):
 
     activating, outcome = _in_thread(activate)
     try:
-        assert waited.wait(timeout=30), outcome
+        assert waited.wait(timeout=1), outcome
         assert factory.transports[0].turns == []
     finally:
         manager.start_release.set()
@@ -742,7 +742,7 @@ def test_prompt_wait_rechecks_the_lease_and_container_before_dispatch(monkeypatc
         )
     )
     try:
-        assert waited.wait(timeout=30), outcome
+        assert waited.wait(timeout=1), outcome
         if invalidate == "lease":
             supervisor.abandon("athr_source", lease.token, lost=False)
         else:
@@ -787,7 +787,7 @@ def test_prompt_wait_does_not_accept_a_failed_bridge_recheck(monkeypatch):
         )
     )
     try:
-        assert waited.wait(timeout=30), outcome
+        assert waited.wait(timeout=1), outcome
     finally:
         manager.start_release.set()
         reading.join(timeout=30)
@@ -888,7 +888,7 @@ def test_workspace_admission_waits_for_bridge_rechecks(monkeypatch, entrypoint, 
 
     opening, outcome = _in_thread(lambda: opened("athr_source"))
     try:
-        assert waited.wait(timeout=30), outcome
+        assert waited.wait(timeout=1), outcome
         assert group.operation_tokens == {} and group.terminal_tokens == {}
         if race == "membership":
             with supervisor.state.lock:

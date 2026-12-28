@@ -208,7 +208,7 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
         def wait(self, delay):
             if stopped.is_set():
                 return True
-            assert stream_started.wait(30), "agent stream did not start"
+            assert stream_started.wait(2), "agent stream did not start"
             clock.now += delay
             if clock.now >= 360:
                 clock.now = 360
@@ -241,7 +241,7 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
 
         def frames(self):
             stream_started.set()
-            assert renewal_done.wait(30), "heartbeat thread did not finish"
+            assert renewal_done.wait(2), "heartbeat thread did not finish"
             # No message or progress events during the entire six-minute turn.
             yield {"kind": "result", "status": "completed", "exit_code": 0}
 

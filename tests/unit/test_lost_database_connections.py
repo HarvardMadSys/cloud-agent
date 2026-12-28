@@ -61,7 +61,7 @@ async def test_a_deadline_ends_a_statement_the_server_never_answers(
             assert asking.exception() is not None
 
             server.stall_queries = False
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(3):
                 while pool.get_size() < DATABASE_POOL_SIZE:
                     await asyncio.sleep(0.01)
                 held = [await pool.acquire() for _ in range(DATABASE_POOL_SIZE)]

@@ -55,16 +55,16 @@ def test_native_answer_delivery_releases_owner_fence_during_transport_io(monkeyp
     try:
         assert entered.wait(timeout=30)
         stopping.start()
-        assert stop_started.wait(timeout=30)
-        stopping.join(timeout=30)
+        assert stop_started.wait(timeout=1)
+        stopping.join(timeout=1)
         assert not stopping.is_alive()
         # Docker's stop, and the network's release after the final archive.
         assert manager.stop_count == 2
     finally:
         release.set()
-        answering.join(timeout=30)
+        answering.join(timeout=2)
         if stopping.ident is not None:
-            stopping.join(timeout=30)
+            stopping.join(timeout=2)
     assert not answering.is_alive() and not stopping.is_alive()
     assert errors == []
     assert outcomes == [InputOutcome(True)]

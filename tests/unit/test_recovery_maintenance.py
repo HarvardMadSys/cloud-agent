@@ -74,8 +74,8 @@ async def test_blocked_recovery_does_not_delay_attempt_reaping(
     maintenance_task = asyncio.create_task(maintenance)
     reaper_task = asyncio.create_task(attempts._run_attempt_reaper(store, interval_seconds=0.001))
     try:
-        await asyncio.wait_for(operation_started.wait(), timeout=30)
-        await asyncio.wait_for(attempt_reaped.wait(), timeout=30)
+        await asyncio.wait_for(operation_started.wait(), timeout=1)
+        await asyncio.wait_for(attempt_reaped.wait(), timeout=1)
     finally:
         maintenance_task.cancel()
         reaper_task.cancel()
@@ -111,7 +111,7 @@ async def test_a_hanging_queue_sweep_does_not_hold_up_the_reaper(
 
     reaper_task = asyncio.create_task(attempts._run_attempt_reaper(store, interval_seconds=0.001))
     try:
-        await asyncio.wait_for(second_pass.wait(), timeout=30)
+        await asyncio.wait_for(second_pass.wait(), timeout=1)
     finally:
         reaper_task.cancel()
         await asyncio.gather(reaper_task, return_exceptions=True)
@@ -152,7 +152,7 @@ async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
         )
     )
     try:
-        await asyncio.wait_for(resumed.wait(), timeout=30)
+        await asyncio.wait_for(resumed.wait(), timeout=1)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -184,7 +184,7 @@ async def test_timed_out_maintenance_retries_on_the_next_pass(
         run_every(0.001, recovery_maintenance._recovery("maintenance_probe", operation, 0.01))
     )
     try:
-        await asyncio.wait_for(retried.wait(), timeout=30)
+        await asyncio.wait_for(retried.wait(), timeout=1)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)

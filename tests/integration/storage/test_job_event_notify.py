@@ -264,7 +264,7 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
             assert here_owners.heard == owned
 
             # In the other: by the notification this process's connection sent.
-            assert await there_jobs.wait(there, 30)
+            assert await there_jobs.wait(there, 5)
             await _until(lambda: len(there_owners.heard) >= len(owned))
             assert there_jobs.heard == [job["id"]]
             assert there_owners.heard == owned
@@ -350,7 +350,7 @@ async def test_a_stored_event_wakes_its_stream_through_the_shared_listener(job_s
                 payload={"text": "hello"},
             )
 
-            assert await signal.wait(woken, 30)
+            assert await signal.wait(woken, 5)
     finally:
         listener.cancel()
         with pytest.raises(asyncio.CancelledError):

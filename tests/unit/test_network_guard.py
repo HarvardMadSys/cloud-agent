@@ -1201,7 +1201,7 @@ class _HeldHelper:
         if self.hold:
             self.hold = False
             self.entered.set()
-            assert self.finish.wait(60)
+            assert self.finish.wait(5)
         return self.nft(argv, stdin)
 
 
@@ -1225,7 +1225,7 @@ def test_a_fresh_check_does_not_wait_behind_another_bridges_helper() -> None:
     helper.hold = True
     releasing = threading.Thread(target=guard.release_bridge, args=(other,), daemon=True)
     releasing.start()
-    assert helper.entered.wait(30), "the other bridge's helper never started"
+    assert helper.entered.wait(5), "the other bridge's helper never started"
     calls = len(nft.calls)
 
     def fresh_checks() -> None:
@@ -1237,7 +1237,7 @@ def test_a_fresh_check_does_not_wait_behind_another_bridges_helper() -> None:
         assert _finishes_within(1, fresh_checks), "a fresh check waited for the helper"
     finally:
         helper.finish.set()
-        releasing.join(30)
+        releasing.join(5)
     assert len(nft.calls) == calls + 1, "only the held helper ran"
 
 
@@ -1250,12 +1250,12 @@ def test_a_check_during_a_reinstall_waits_for_its_verification() -> None:
     helper.hold = True
     installing = threading.Thread(target=guard.ensure, daemon=True)
     installing.start()
-    assert helper.entered.wait(30), "the install never started"
+    assert helper.entered.wait(5), "the install never started"
     try:
         assert not _finishes_within(0.2, guard.ensure), "a check trusted an unfinished install"
     finally:
         helper.finish.set()
-        installing.join(30)
+        installing.join(5)
     calls = len(nft.calls)
     assert guard.ensure() is None
     assert len(nft.calls) == calls
@@ -1270,20 +1270,20 @@ def test_a_check_after_the_sweep_found_the_rules_changed_trusts_nothing() -> Non
     helper.hold = True
     releasing = threading.Thread(target=guard.release_bridge, args=(other,), daemon=True)
     releasing.start()
-    assert helper.entered.wait(30), "the other bridge's helper never started"
+    assert helper.entered.wait(5), "the other bridge's helper never started"
     nft.table("inet", guard.network.table)["rules"]["from_group"] = 0  # a flushed chain
     sweeping = threading.Thread(target=guard.recheck, daemon=True)
     sweeping.start()
     # The sweep reads the changed table, then waits for the lock to repair it.
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 2
     while guard._verified_at is not None and time.monotonic() < deadline:
         time.sleep(0.01)
     try:
         assert not _finishes_within(0.2, guard.ensure), "a check trusted a changed table"
     finally:
         helper.finish.set()
-        releasing.join(30)
-        sweeping.join(30)
+        releasing.join(5)
+        sweeping.join(5)
     assert nft.table("inet", guard.network.table)["rules"]["from_group"] == 9
 
 
@@ -1295,14 +1295,14 @@ def test_a_sweep_during_another_checks_reinstall_reads_what_it_left() -> None:
     helper.hold = True
     installing = threading.Thread(target=guard.ensure, kwargs={"max_age_s": 0}, daemon=True)
     installing.start()
-    assert helper.entered.wait(30), "the reinstall never started"
+    assert helper.entered.wait(5), "the reinstall never started"
     swept: list[Any] = []
     sweeping = threading.Thread(target=lambda: swept.append(guard.recheck()), daemon=True)
     sweeping.start()
     time.sleep(0.2)  # the sweep finds the verification cleared by the reinstall
     helper.finish.set()
-    installing.join(30)
-    sweeping.join(30)
+    installing.join(5)
+    sweeping.join(5)
     assert swept, "the sweep never finished"
     assert swept[0] is not None, "the sweep read nothing to restore from"
 
@@ -1397,7 +1397,7 @@ class _HeldHelpers:
             self.running[name] += 1
             self._changed.notify_all()
             if name not in ("routes", "read"):
-                assert self._changed.wait_for(lambda: self._released, 30), f"{name} held too long"
+                assert self._changed.wait_for(lambda: self._released, 5), f"{name} held too long"
         try:
             with self._model:
                 return self.run(argv, stdin)
@@ -1433,7 +1433,7 @@ class _HeldHelpers:
     def parked(self, call: _Call) -> bool:
         return call.thread in self._parked
 
-    def wait_for(self, predicate: Callable[[], bool], timeout: float = 30) -> bool:
+    def wait_for(self, predicate: Callable[[], bool], timeout: float = 5) -> bool:
         """Whether ``predicate`` comes to hold within ``timeout``, a bound and not a pause.
 
         Checked again at every helper start, finish and park, and every 10 ms
@@ -1533,8 +1533,8 @@ def test_updates_of_different_bridges_run_their_helpers_together(kind) -> None:
         assert helpers.running[_X] == helpers.running[_Y] == 1
     finally:
         helpers.release()
-    first.result(30)
-    second.result(30)
+    first.result(5)
+    second.result(5)
     calls = len(nft.calls)
 
     guard.sync_relays(_X, {("10.240.0.3", 8080)}, network_id=_NET)
@@ -1556,8 +1556,8 @@ def test_updates_of_one_bridge_take_turns_so_its_record_is_what_the_kernel_holds
         assert helpers.wait_for(lambda: helpers.parked(change) or helpers.started.count(_X) == 2)
     finally:
         helpers.release()
-    restore.result(30)
-    change.result(30)
+    restore.result(5)
+    change.result(5)
 
     assert helpers.overlaps == [], "two updates of one bridge ran their helpers together"
     assert ssh_target_endpoints(guard, _X) == {("93.184.216.35", 22)}
@@ -1576,8 +1576,8 @@ def test_an_install_waits_for_an_update_under_way(kind) -> None:
         assert helpers.wait_for(lambda: helpers.parked(install) or helpers.running["install"])
     finally:
         helpers.release()
-    update.result(30)
-    install.result(30)
+    update.result(5)
+    install.result(5)
     assert helpers.overlaps == [], "an install ran beside an update"
     assert helpers.started == [_X, "install", "routes"]
 
@@ -1595,8 +1595,8 @@ def test_an_update_waits_for_an_install_and_everything_checked_after_it(kind) ->
         assert helpers.wait_for(lambda: helpers.parked(update) or helpers.running[_X])
     finally:
         helpers.release()
-    install.result(30)
-    update.result(30)
+    install.result(5)
+    update.result(5)
     assert helpers.overlaps == [], "an update ran beside an install"
     assert helpers.started == ["install", "routes", _X]
 
@@ -1616,7 +1616,7 @@ def test_an_install_that_waits_holds_back_the_updates_that_come_after_it() -> No
     finally:
         helpers.release()
     for call in (first, install, later):
-        call.result(30)
+        call.result(5)
     assert helpers.overlaps == []
     assert helpers.parked(later), "an update overtook an install waiting for the one before it"
     assert helpers.started == [_X, "install", "routes", _Y]
@@ -1636,8 +1636,8 @@ def test_a_handover_checks_the_rules_inside_its_own_exclusive_hold() -> None:
         assert helpers.wait_for(lambda: helpers.parked(update) or helpers.running[_X])
     finally:
         helpers.release()
-    handed = handover.result(30)
-    update.result(30)
+    handed = handover.result(5)
+    update.result(5)
     assert helpers.overlaps == [], "an update ran inside a handover"
     assert set(handed) == {"verified_at", "helper_image"}
     assert helpers.started == ["install", "routes", _X]
@@ -1660,7 +1660,7 @@ def test_the_ssh_targets_written_for_a_bridge_wait_only_for_that_bridges_update(
         assert helpers.parked(own) and not own.done(), "read while its bridge's update ran"
     finally:
         helpers.release()
-    change.result(30)
+    change.result(5)
     assert other.result(5) == (_NET, frozenset({("93.184.216.34", 22)}))
     assert own.result(5) == (_NET, frozenset({("93.184.216.35", 22)}))
 
@@ -1683,8 +1683,8 @@ def test_updates_that_start_before_the_image_is_known_inspect_this_container_onc
         )
     finally:
         helpers.release()
-    first.result(30)
-    second.result(30)
+    first.result(5)
+    second.result(5)
     assert helpers.started.count("inspect") == 1, "each update inspected the container"
     assert sorted(helpers.started) == sorted(["inspect", _X, _Y])
 

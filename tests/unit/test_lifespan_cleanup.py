@@ -762,13 +762,13 @@ async def test_shutdown_cancellation_joins_send_now_before_closing_resources() -
             reset_settings=lambda: events.append("reset_settings"),
         )
     )
-    await asyncio.wait_for(unwinding.wait(), 30)
+    await asyncio.wait_for(unwinding.wait(), 1)
     shutdown.cancel()
     await asyncio.sleep(0)
     assert not shutdown.done()
 
     release.set()
-    errors = await asyncio.wait_for(shutdown, 30)
+    errors = await asyncio.wait_for(shutdown, 1)
 
     assert len(errors) == 1
     assert isinstance(errors[0], asyncio.CancelledError)
@@ -849,9 +849,9 @@ async def test_owner_cancellation_while_joining_a_resistant_child_finishes_clean
             reset_settings=lambda: events.append("reset_settings"),
         )
     )
-    await asyncio.wait_for(first_cancel_seen.wait(), 30)
+    await asyncio.wait_for(first_cancel_seen.wait(), 1)
     shutdown.cancel()
-    errors = await asyncio.wait_for(shutdown, 30)
+    errors = await asyncio.wait_for(shutdown, 1)
 
     assert child.cancelled()
     assert len([error for error in errors if isinstance(error, asyncio.CancelledError)]) == 1
@@ -896,10 +896,10 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
             lifespan_module._surface_cleanup_errors(primary, errors)
 
     cleanup = asyncio.create_task(unwind_primary())
-    await asyncio.wait_for(first_cancel_seen.wait(), 30)
+    await asyncio.wait_for(first_cancel_seen.wait(), 1)
     cleanup.cancel()
     with pytest.raises(Boom) as caught:
-        await asyncio.wait_for(cleanup, 30)
+        await asyncio.wait_for(cleanup, 1)
 
     assert caught.value is primary
     cancellation_notes = [note for note in primary.__notes__ if "CancelledError" in note]
@@ -990,7 +990,7 @@ async def test_a_restarted_loop_is_stopped_in_its_place_and_shutdown_raises_noth
     monkeypatch.setattr("cloud_agent.bootstrap.lifespan.reap_expired_attempts", crash_once)
 
     async with lifespan(prepared.app, background=True):
-        await asyncio.wait_for(restarted.wait(), 30)
+        await asyncio.wait_for(restarted.wait(), 5)
         states = {state.name: state for state in prepared.app.state.background_loops.states()}
         assert set(states) == set(_EXPECTED_SHUTDOWN_TASKS)
         assert states["reaper_task"].alive

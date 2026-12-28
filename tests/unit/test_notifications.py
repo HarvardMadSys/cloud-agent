@@ -78,7 +78,7 @@ class FakeConnection:
 
 
 async def _eventually(predicate: Any) -> None:
-    for _ in range(6000):
+    for _ in range(200):
         if predicate():
             return
         await asyncio.sleep(0.005)
@@ -136,7 +136,7 @@ async def test_one_connection_serves_every_channel_and_reconnects_after_a_loss(
         parked = asyncio.create_task(work.wait(held, 30, host="host-a"))
         await asyncio.sleep(0)
         first.deliver(WorkSignal.channel, "host-a")
-        assert await asyncio.wait_for(parked, 20) != held
+        assert await asyncio.wait_for(parked, 1) != held
 
         # A job's notification wakes the streams of that job and no other.
         with jobs.subscribe("ajob_1") as one, jobs.subscribe("ajob_2") as two:
@@ -150,7 +150,7 @@ async def test_one_connection_serves_every_channel_and_reconnects_after_a_loss(
             parked = asyncio.create_task(work.wait(held, 30, host="host-a"))
             await asyncio.sleep(0)
             first.lose()
-            assert await asyncio.wait_for(parked, 20) != held
+            assert await asyncio.wait_for(parked, 1) != held
             assert one.is_set() and two.is_set()
             await _eventually(lambda: _listening(database, 1))
             assert jobs.listening

@@ -830,7 +830,7 @@ async def test_a_live_terminal_stream_ends_at_the_owner_stream_cap_between_frame
         job_id = await _create_job(client)
         _attach_shared_workspace(store, job_id)
         response = await asyncio.wait_for(
-            client.get(f"/v1/agent/jobs/{job_id}/terminals/term_1/stream"), 30
+            client.get(f"/v1/agent/jobs/{job_id}/terminals/term_1/stream"), 5
         )
 
     assert response.status_code == 200

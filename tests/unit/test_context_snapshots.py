@@ -355,7 +355,7 @@ class _FakeServer:
             def do_GET(self):
                 server.requests.append(f"GET {self.path}")
                 if self.path.endswith("/message"):
-                    server.list_gate.wait(60)
+                    server.list_gate.wait(10)
                     if server.unlisted_reads:
                         server.unlisted_reads -= 1
                     else:
@@ -435,7 +435,7 @@ def _settle(bridge, status="idle"):
     _status(bridge, status)
 
 
-def _until(predicate, timeout=30):
+def _until(predicate, timeout=3.0):
     deadline = time.monotonic() + timeout
     while not predicate():
         assert time.monotonic() < deadline, "timed out"
@@ -484,7 +484,7 @@ def test_a_hung_read_holds_back_no_interrupt_settlement_or_next_turn(bridge):
     # The hung read answers late: turn 1 is over, so it is dropped, and turn 2
     # was not read while it was in flight.
     server.list_gate.set()
-    bridge._context_reader.join(30)
+    bridge._context_reader.join(5)
     assert not bridge._context_reader.is_alive()
     _settle(bridge)
     assert [kind for kind, _turn in _kinds(bridge)].count("context") == 0
@@ -496,12 +496,12 @@ def test_a_read_over_its_size_bound_or_never_listing_the_prompt_is_dropped(bridg
     globals_ = BRIDGE["Bridge"]._read_context.__globals__
     monkeypatch.setitem(globals_, "CONTEXT_READ_MAX_BYTES", 64)
     bridge.command({"id": "turn-1", "type": "turn", "prompt": "big"})
-    bridge._context_reader.join(30)
+    bridge._context_reader.join(5)
     _settle(bridge)
     monkeypatch.setitem(globals_, "CONTEXT_READ_MAX_BYTES", 8 * 1024 * 1024)
     server.unlisted_reads = 1000  # the prompt never shows up in the list
     bridge.command({"id": "turn-2", "type": "turn", "prompt": "unlisted"})
-    bridge._context_reader.join(30)
+    bridge._context_reader.join(5)
     _settle(bridge)
     assert [kind for kind, _turn in _kinds(bridge)] == [
         "turn_accepted",

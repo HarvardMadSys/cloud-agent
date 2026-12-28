@@ -234,7 +234,7 @@ def quiet_daemon(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             line = json.dumps(_event("oom", 100)).encode() + b"\n"
             self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line))
             self.wfile.flush()
-            finished.wait(60)
+            finished.wait(10)
             self.close_connection = True  # then hang up, even on a client still reading
 
         def log_message(self, *_args: object) -> None:
@@ -261,7 +261,7 @@ def _observer_threads() -> set[threading.Thread]:
 
 
 def _until(condition: Callable[[], object]) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 5
     while not condition() and time.monotonic() < deadline:
         time.sleep(0.01)
 

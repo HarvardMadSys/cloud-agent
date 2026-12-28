@@ -144,7 +144,7 @@ def test_a_question_change_frame_is_reported():
     )
 
     assert result[0] == 0
-    assert control.hinted.wait(30)
+    assert control.hinted.wait(2)
     assert control.question_hints == [1]
     assert control.events == [("lifecycle", {"phase": "turn_started"})]
 
@@ -202,7 +202,7 @@ def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkey
     )
 
     assert result[0] == 0
-    assert reported.wait(30)
+    assert reported.wait(2)
     assert starts == 2
     assert control.question_hints == [1]
     assert [

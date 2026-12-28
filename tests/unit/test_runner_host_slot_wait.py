@@ -398,7 +398,7 @@ def test_an_environment_test_frees_its_slot_before_it_wakes_the_loop(monkeypatch
     )
     worker.poll("credential", settings={})
     assert worker._thread is not None
-    worker._thread.join(30)
+    worker._thread.join(5)
     worker.close()
     assert held == [True], "a claim in flight holds its slot"
     assert woken == [False], "woken once, with the slot already given back"

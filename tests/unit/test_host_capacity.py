@@ -717,7 +717,7 @@ def test_a_failing_sample_does_not_stop_the_sampler() -> None:
     )
     collector.start()
     try:
-        assert exploding.retried.wait(timeout=30), "the sampler did not retry after its failure"
+        assert exploding.retried.wait(timeout=5), "the sampler did not retry after its failure"
     finally:
         collector.stop()
     assert exploding.calls > 1

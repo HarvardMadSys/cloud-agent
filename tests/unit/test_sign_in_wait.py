@@ -531,7 +531,7 @@ def manager(monkeypatch):
             json={"sign_in": {"runtime_id": "codex", "slot_id": 0, "thread_id": _THREAD}},
         )
         assert answer.status_code == 200, answer.text
-        assert ended.wait(30)
+        assert ended.wait(5)
         return answer.json()["id"]
 
     yield SimpleNamespace(client=client, supervisor=supervisor, cli=cli, sign_in=sign_in)

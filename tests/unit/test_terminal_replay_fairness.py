@@ -100,7 +100,7 @@ async def test_global_bound_and_parent_cancellation_join_all_children(monkeypatc
     task = asyncio.create_task(
         replay._reconcile_settled_terminals(_store(rows), cursor=replay.ReplayCursor())
     )
-    await asyncio.wait_for(filled.wait(), 30)
+    await asyncio.wait_for(filled.wait(), 1)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

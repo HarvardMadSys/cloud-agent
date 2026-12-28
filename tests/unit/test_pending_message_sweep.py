@@ -51,7 +51,7 @@ async def test_cancellation_mid_page_keeps_cursor_at_last_completed_queue(
     task = asyncio.create_task(
         settle_waiting_queues(store, owners=None, github_app=None, limit=3, sweep=sweep)
     )
-    await asyncio.wait_for(entered_second.wait(), timeout=30)
+    await asyncio.wait_for(entered_second.wait(), timeout=1)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

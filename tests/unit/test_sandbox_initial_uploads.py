@@ -64,7 +64,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
-_WAIT_S = 30
+_WAIT_S = 5.0
 
 
 def _service(

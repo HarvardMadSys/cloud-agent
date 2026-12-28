@@ -117,7 +117,7 @@ async def test_a_slow_call_sends_keepalives_then_one_result(app, upstream, monke
     monkeypatch.setattr(mcp_relay, "_HOST_KEEPALIVE_S", 0.02)
     caller = Caller(app)
     await asyncio.wait_for(upstream.started.wait(), 30)
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(2):
         while len(caller.frames()) < 3:
             await asyncio.sleep(0.01)
     assert all(frame.startswith(b":") for frame in caller.frames())
@@ -139,7 +139,7 @@ async def test_a_caller_that_leaves_ends_its_streamed_call(app, upstream):
     await asyncio.wait_for(upstream.started.wait(), 30)
     assert caller.frames() and caller.frames()[0].startswith(b":")
     caller.left.set()
-    await asyncio.wait_for(caller.request, 30)
+    await asyncio.wait_for(caller.request, 2)
     assert upstream.cancelled
     assert len(upstream.called) == 1
     assert not any(frame.startswith(b"event: message") for frame in caller.frames())

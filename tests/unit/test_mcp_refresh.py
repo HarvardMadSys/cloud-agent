@@ -673,7 +673,7 @@ class TestEnsureFresh:
             credential_version=5,
             refresh_lease_expires_at=None,
         )
-        row = await asyncio.wait_for(task, 30)
+        row = await asyncio.wait_for(task, 2)
         assert mcp_cipher(_KEY).decrypt(row["access_token_ciphertext"]) == "fresh-access"
         assert store.claims == 1
         assert store.writes == []
@@ -738,7 +738,7 @@ class TestARefreshIsNotItsCallers:
             await call
 
         issuer.answer.set()
-        await asyncio.wait_for(refresh.drain_refreshes(), 30)
+        await asyncio.wait_for(refresh.drain_refreshes(), 1)
 
         assert _stored(store, "refresh_token_ciphertext") == issuer.valid == "new-refresh-1"
         # So the connection still refreshes, once the new token is due in turn.
@@ -759,7 +759,7 @@ class TestARefreshIsNotItsCallers:
         assert not done
         issuer.answer.set()
 
-        rows = await asyncio.wait_for(asyncio.gather(*calls), 30)
+        rows = await asyncio.wait_for(asyncio.gather(*calls), 1)
 
         cipher = mcp_cipher(_KEY)
         assert [cipher.decrypt(row["access_token_ciphertext"]) for row in rows] == [
@@ -959,7 +959,7 @@ class TestTheWriteAfterTheExchange:
         store.row[revision] += 1
         issuer.answer.set()
 
-        assert (await asyncio.wait_for(call, 30)).refreshed
+        assert (await asyncio.wait_for(call, 1)).refreshed
         assert _stored(store, "refresh_token_ciphertext") == issuer.valid
 
 
@@ -1202,5 +1202,5 @@ class TestATokenItsServerRefused:
         assert not done
         store.row["access_token_ciphertext"] = mcp_cipher(_KEY).encrypt("their-access")
         store.row["credential_version"] += 1
-        row = await asyncio.wait_for(call, 30)
+        row = await asyncio.wait_for(call, 3)
         assert mcp_cipher(_KEY).decrypt(row["access_token_ciphertext"]) == "their-access"

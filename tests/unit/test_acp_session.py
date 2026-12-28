@@ -111,7 +111,7 @@ class _AcpProcess:
 
     def wait_until(self, done: Callable[[], object]) -> None:
         """Wait for what the session does by itself between two turns."""
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 5
         while not done():
             assert time.monotonic() < deadline
             time.sleep(0.002)

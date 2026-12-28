@@ -354,7 +354,7 @@ async def test_a_change_reaches_the_owners_subscription_through_the_shared_liste
                 job_id=job["id"], user_id=job["user_id"], title="Pushed"
             )
 
-            assert await subscription.wait(30)
+            assert await subscription.wait(5)
             assert subscription.take().threads == {job["thread_id"]}
     finally:
         listener.cancel()

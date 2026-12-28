@@ -21,7 +21,7 @@ from cloud_agent_shared.shared_protocol import (
     RESIDENCY_MODEL_CREDENTIAL_PREFIX,
 )
 
-_WAIT_S = 30
+_WAIT_S = 5.0
 
 
 class _Plane:

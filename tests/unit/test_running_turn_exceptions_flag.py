@@ -67,7 +67,7 @@ async def test_the_pass_reads_at_once_survives_a_failure_and_forgets_when_it_sto
     exist.calls = 0
     storage = SimpleNamespace(local_accounts=SimpleNamespace(running_turn_exceptions_exist=exist))
     task = asyncio.create_task(run_running_turn_exceptions(storage, interval_seconds=0))
-    await asyncio.wait_for(read.wait(), timeout=30)
+    await asyncio.wait_for(read.wait(), timeout=5)
     assert exceptions.running_turn_exceptions_may_exist() is False
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

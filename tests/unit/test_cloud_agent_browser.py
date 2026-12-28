@@ -698,7 +698,7 @@ async def _running(paths, *, idle_s=60.0, sandboxed=False):
     daemon = browser.Daemon(paths, idle_s=idle_s, ready_fd=None)
     daemon.sandboxed = sandboxed
     service = asyncio.create_task(daemon.run())
-    for _ in range(1500):
+    for _ in range(200):
         if browser.read_trusted(paths.endpoint, os.getuid()):
             break
         await asyncio.sleep(0.02)
@@ -716,7 +716,7 @@ def test_the_service_starts_chromium_per_use_for_every_member(fake_paths):
         daemon = browser.Daemon(paths, idle_s=1.0, ready_fd=None)
         daemon.sandboxed = False
         service = asyncio.create_task(daemon.run())
-        for _ in range(1500):
+        for _ in range(100):
             if browser.read_trusted(paths.endpoint, os.getuid()):
                 break
             await asyncio.sleep(0.02)
@@ -739,7 +739,7 @@ def test_the_service_starts_chromium_per_use_for_every_member(fake_paths):
 
             # A member's stop closes it for everyone; the service stays.
             assert await asyncio.to_thread(browser.stop, paths) is True
-            assert await asyncio.wait_for(first.socket.receive(), 30) is None
+            assert await asyncio.wait_for(first.socket.receive(), 5) is None
             assert browser.status(paths)["running"] is False
             assert await asyncio.to_thread(browser.stop, paths) is False
 
@@ -750,8 +750,8 @@ def test_the_service_starts_chromium_per_use_for_every_member(fake_paths):
 
             # A crash ends its clients, and the next connection recovers.
             daemon.chromium.kill()
-            assert await asyncio.wait_for(third.socket.receive(), 30) is None
-            for _ in range(1500):
+            assert await asyncio.wait_for(third.socket.receive(), 5) is None
+            for _ in range(100):
                 if not browser.status(paths)["running"]:
                     break
                 await asyncio.sleep(0.02)
@@ -761,7 +761,7 @@ def test_the_service_starts_chromium_per_use_for_every_member(fake_paths):
             await fourth.socket.close()
 
             # With no client for the idle timeout, Chromium stops; the service does not.
-            for _ in range(600):
+            for _ in range(100):
                 if daemon.chromium is None:
                     break
                 await asyncio.sleep(0.05)
@@ -826,7 +826,7 @@ def test_a_stalled_client_never_holds_up_another(fake_paths):
 
             # The stalled client leaves: its session, channel and task go with it.
             stalled.transport.abort()
-            for _ in range(600):
+            for _ in range(100):
                 if len(daemon.peers) == 1:
                     break
                 await asyncio.sleep(0.05)
@@ -855,7 +855,7 @@ def test_a_client_too_far_behind_is_disconnected(fake_paths, monkeypatch, log_fu
                     frame = json.dumps({**big, "id": request_id}).encode()
                     stalled.write(browser.encode_frame(browser.OP_TEXT, frame, mask=True))
                 await stalled.drain()
-                for _ in range(600):
+                for _ in range(100):
                     if len(daemon.peers) == 1:
                         break
                     await asyncio.sleep(0.05)
@@ -1061,7 +1061,7 @@ def test_a_launch_that_fails_in_the_child_leaves_no_pipe_open(fake_paths, monkey
         async with _running(fake_paths) as (_daemon, url):
             before = _pipe_ends()
             for _ in range(3):
-                _waited, reason = await asyncio.wait_for(_refused(url), 30)
+                _waited, reason = await asyncio.wait_for(_refused(url), 5)
                 assert "cannot start Chromium: SubprocessError" in reason
             assert _pipe_ends() == before
             monkeypatch.setattr(browser, "_child_setup", child_setup)
@@ -1186,7 +1186,7 @@ def test_a_full_disk_does_not_stop_a_chromium_that_answered(
     async def scenario():
         async with _running(fake_paths, sandboxed=sandboxed) as (daemon, url):
             with _disk_full(fake_paths.state, log_full=log_full):
-                client = await asyncio.wait_for(browser.CdpClient.connect(url), 30)
+                client = await asyncio.wait_for(browser.CdpClient.connect(url), 5)
                 assert (await client.call("Browser.getVersion"))["product"] == "FakeChrome/1"
             await client.socket.close()
             assert daemon.browser_running
@@ -1392,7 +1392,7 @@ def test_a_client_is_refused_when_its_chromium_stopped_as_its_start_ended(fake_p
 
     async def scenario():
         async with _running(fake_paths) as (_daemon, url):
-            _waited, reason = await asyncio.wait_for(_refused(url), 30)
+            _waited, reason = await asyncio.wait_for(_refused(url), 5)
             assert "Chromium stopped before this client was connected" in reason
 
     asyncio.run(scenario())
@@ -1617,7 +1617,7 @@ def test_a_clients_uid_comes_from_the_kernels_socket_table():
         server = await asyncio.start_server(handle, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
         _reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        peer = await asyncio.wait_for(accepted, 30)
+        peer = await asyncio.wait_for(accepted, 5)
         assert browser.tcp_peer_uid(port, peer[1]) == os.getuid()
         assert browser.tcp_peer_uid(port, 1) is None
         writer.close()

@@ -38,8 +38,8 @@ def test_the_stream_end_does_not_abort_a_turn_its_frames_are_completing() -> Non
     ended = threading.Thread(target=lambda: stream.close_boundary(completed=False))
     ended.start()
     release.set()
-    frames.join(30)
-    ended.join(30)
+    frames.join(2)
+    ended.join(2)
 
     assert calls == ["complete"]
     assert completed == ["telemetry"]

@@ -247,7 +247,7 @@ class _Uploader:
         if self.entered is not None:
             self.entered.set()
         if self.release is not None:
-            self.release.wait(timeout=60)
+            self.release.wait(timeout=10)
         outcome = self.outcomes.pop(0) if self.outcomes else None
         if outcome is not None:
             raise outcome
@@ -421,15 +421,15 @@ class _GateHolder(threading.Thread):
         self.finish = threading.Event()
 
     def run(self) -> None:
-        if slot := self.gate.acquire(timeout=30, urgent=self.urgent):
+        if slot := self.gate.acquire(timeout=5, urgent=self.urgent):
             self.order.append(self.name)
             self.holding.set()
-            self.finish.wait(60)
+            self.finish.wait(5)
             self.gate.release(slot)
 
 
 def _gate_queue_is(gate: CaptureGate, count: int) -> None:
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 5
     while len(gate._waiting) != count:
         assert time.monotonic() < deadline, "the captures never queued"
         time.sleep(0.001)
@@ -444,7 +444,7 @@ def _hold_gate(gate: CaptureGate, name: str, *, urgent: bool, order: list[str]) 
 def test_an_urgent_capture_goes_first_but_overtakes_a_waiting_one_at_most_twice() -> None:
     gate = CaptureGate(1)
     order: list[str] = []
-    held = gate.acquire(timeout=30)
+    held = gate.acquire(timeout=1)
     assert held is not None
     final = _hold_gate(gate, "final", urgent=False, order=order)
     _gate_queue_is(gate, 1)
@@ -452,20 +452,20 @@ def test_an_urgent_capture_goes_first_but_overtakes_a_waiting_one_at_most_twice(
     _gate_queue_is(gate, 2)
 
     gate.release(held)
-    assert first.holding.wait(30)
+    assert first.holding.wait(5)
     second = _hold_gate(gate, "second", urgent=True, order=order)
     _gate_queue_is(gate, 2)
     third = _hold_gate(gate, "third", urgent=True, order=order)
     _gate_queue_is(gate, 3)
     first.finish.set()
-    assert second.holding.wait(30)
+    assert second.holding.wait(5)
     second.finish.set()
-    assert final.holding.wait(30), "overtaken twice, the final archive goes next"
+    assert final.holding.wait(5), "overtaken twice, the final archive goes next"
     final.finish.set()
-    assert third.holding.wait(30)
+    assert third.holding.wait(5)
     third.finish.set()
     for capture in (final, first, second, third):
-        capture.join(30)
+        capture.join(5)
 
     assert order == ["first", "second", "final", "third"]
 
@@ -487,14 +487,14 @@ def test_a_capture_nobody_waits_for_is_told_when_another_comes() -> None:
     gate, told = CaptureGate(1), []
     slot = gate.acquire(timeout=0, gives_way=lambda: told.append("gives way"))
     assert slot is not None and told == []
-    waiting = threading.Thread(target=lambda: gate.release(gate.acquire(timeout=30)))
+    waiting = threading.Thread(target=lambda: gate.release(gate.acquire(timeout=5)))
     waiting.start()
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 5
     while not told and time.monotonic() < deadline:
         time.sleep(0.005)
     assert told == ["gives way"]
     gate.release(slot)
-    waiting.join(30)
+    waiting.join(5)
     # One that had given its slot back is told nothing.
     assert gate.acquire(timeout=0) is not None
     assert told == ["gives way"]
@@ -816,7 +816,7 @@ def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neu
 
     def blocking_exists(**_kwargs: Any) -> bool:
         entered.set()
-        assert release.wait(timeout=60)
+        assert release.wait(timeout=5)
         return True
 
     uploader.initial_exists = blocking_exists  # type: ignore[method-assign]
@@ -834,7 +834,7 @@ def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neu
     worker = threading.Thread(target=probe)
     worker.start()
     try:
-        assert entered.wait(timeout=30)
+        assert entered.wait(timeout=5)
         status = service.status()
         assert status["pending"] == 1
         assert status["phases"] == {
@@ -843,7 +843,7 @@ def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neu
         }
     finally:
         release.set()
-        worker.join(timeout=30)
+        worker.join(timeout=5)
         service.close()
 
     assert not worker.is_alive()
@@ -1480,13 +1480,13 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
     closer = threading.Thread(target=close_service, name="archive-close")
     active.start()
     try:
-        assert entered.wait(timeout=30)
+        assert entered.wait(timeout=5)
         waiter.start()
-        assert slot.contended.wait(timeout=30), "the waiting final did not wait for the slot"
+        assert slot.contended.wait(timeout=5), "the waiting final did not wait for the slot"
         assert waiter.is_alive()
         closer.start()
         # Closing stops new work at once, then waits for the work it admitted.
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 5
         while service.status()["running"] and time.monotonic() < deadline:
             time.sleep(0.01)
         closer.join(timeout=0.05)
@@ -1496,9 +1496,9 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
         assert len(manager.export_calls) == 3
     finally:
         release.set()
-        active.join(timeout=30)
-        waiter.join(timeout=30)
-        closer.join(timeout=30)
+        active.join(timeout=5)
+        waiter.join(timeout=5)
+        closer.join(timeout=5)
 
     assert not active.is_alive()
     assert not waiter.is_alive()

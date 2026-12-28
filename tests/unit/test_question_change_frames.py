@@ -14,7 +14,7 @@ from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.manager_api.turns import _TurnStream
 
 
-def _wait_for(predicate, timeout=30):
+def _wait_for(predicate, timeout=2.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
