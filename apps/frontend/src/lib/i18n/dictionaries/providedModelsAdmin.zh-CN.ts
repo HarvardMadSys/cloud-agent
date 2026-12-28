@@ -77,7 +77,7 @@ export const providedModelsAdminZhCN: Record<AdminProvidedModelsKey, string> = {
   'adminModels.error.listingTooLong':
     '服务商为这个 key 列出的模型超过了一个连接能提供的数量。请在服务商那边把这个 key 限制为本部署要提供的模型。',
   'adminModels.card.refresh': '重新读取模型',
-  'adminModels.card.refreshing': '正在读取服务商的模型，并验证新增的模型……',
+  'adminModels.card.refreshing': '正在读取服务商的模型，并验证新增和尚未完成验证的模型……',
   'adminModels.card.priceInOut': '每百万 token：输入 {input}，输出 {output}',
   'adminModels.card.priceCacheRead': '缓存读取 {amount}',
   'adminModels.card.priceCacheWrite': '缓存写入 {amount}',
