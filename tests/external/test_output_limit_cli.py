@@ -1,6 +1,6 @@
 """The pinned pi, OpenCode and Kilo ask again when the provider refuses the answer's length.
 
-Their wrappers load ``output-limit.ts``, OpenCode's and Kilo's by a variable of the Bun
+Their wrappers load ``provider-refusals.ts``, OpenCode's and Kilo's by a variable of the Bun
 runtime that a new version may drop. By hand: ``MCP_TEST_SANDBOX_IMAGE=<image> pytest -m
 external tests/external/test_output_limit_cli.py``. Only the model is fake. The script's
 rules are in ``tests/unit/test_output_limit.py``.

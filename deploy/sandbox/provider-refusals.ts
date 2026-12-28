@@ -21,14 +21,40 @@ const LONGEST_ANSWER = [
 const OTHER_NAME =
   /\bmax_tokens is not supported with this model\. use max_completion_tokens instead/
 
+/** A validation error repeats the request, and so what the conversation says. */
+const ECHO = /^\s*(?:\[\s*\{|\d+ validation errors?\b)/
+/** One request is sent again at most this often: once for each kind of change. */
+const MOST_REPEATS = 2
+
+function parsed(text: string): any {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return
+  }
+}
+
+/** The provider's own words in an error answer, a gateway's nested ones included. */
+function wordsOf(answer: any): string[] {
+  const first = Array.isArray(answer) ? answer[0] : answer
+  if (!first || typeof first !== "object") return []
+  const { error } = first
+  const found = [first.message, first.detail, error, error?.message, error?.detail]
+  const raw = error?.metadata?.raw // OpenRouter
+  if (typeof raw === "string") found.push(...(parsed(raw) ? wordsOf(parsed(raw)) : [raw]))
+  return found
+    .filter((text) => typeof text === "string" && !ECHO.test(text))
+    .map((text) => text.slice(0, 1000).replace(/[`'"]/g, "").toLowerCase())
+}
+
 /** What a refusal shows how to change, or nothing. */
 function changeFor(refusal: string, body: any): Change | undefined {
-  // Taken from the text as it came: the quotes of a name are escaped in JSON, or not there.
-  const text = refusal.slice(0, 10_000).replace(/[\\`'"]/g, "").toLowerCase()
-  if (body.max_tokens != null && OTHER_NAME.test(text)) return { name: "max_completion_tokens" }
-  for (const sentence of LONGEST_ANSWER) {
-    const most = Number(sentence.exec(text)?.[1])
-    if (most > 0 && most < (body.max_completion_tokens ?? body.max_tokens)) return { most }
+  for (const text of wordsOf(parsed(refusal))) {
+    if (body.max_tokens != null && OTHER_NAME.test(text)) return { name: "max_completion_tokens" }
+    for (const sentence of LONGEST_ANSWER) {
+      const most = Number(sentence.exec(text)?.[1])
+      if (most > 0 && most < (body.max_completion_tokens ?? body.max_tokens)) return { most }
+    }
   }
 }
 
@@ -43,12 +69,8 @@ function changed(body: any, { name, most }: Change): any {
 function requestOf(url: unknown, init: any): any {
   if (typeof init?.body !== "string") return
   if (!/\/chat\/completions(?:\?|$)/.test(String(url))) return
-  try {
-    const body = JSON.parse(init.body)
-    return (body.max_completion_tokens ?? body.max_tokens) == null ? undefined : body
-  } catch {
-    return
-  }
+  const body = parsed(init.body)
+  return (body?.max_completion_tokens ?? body?.max_tokens) == null ? undefined : body
 }
 
 const proved = new Map<string, Change>()
@@ -59,14 +81,13 @@ const fetchWithin = async (url: any, init?: any): Promise<Response> => {
   if (!body) return send(url, init)
   const model = `${url} ${body.model}`
   let change = proved.get(model)
-  for (;;) {
+  for (let repeats = 0; ; repeats++) {
     const sent = change ? changed(body, change) : body
     const response = await send(url, change ? { ...init, body: JSON.stringify(sent) } : init)
     if (response.ok && change) proved.set(model, change)
-    if (response.status !== 400 && response.status !== 422) return response
+    if (![400, 413, 422].includes(response.status) || repeats === MOST_REPEATS) return response
     const next = changeFor(await response.clone().text().catch(() => ""), sent)
     if (!next) return response
-    // Ends: the name changes once, and the limit only falls.
     change = { ...change, ...next }
   }
 }

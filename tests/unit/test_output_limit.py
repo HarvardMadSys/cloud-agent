@@ -5,6 +5,7 @@ What the pinned CLIs make of it is in ``tests/external/test_output_limit_cli.py`
 
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import os
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -33,11 +35,12 @@ from tests.unit.test_protocol_translator import (
     upstream,  # noqa: F401
 )
 
+from cloud_agent_host import model_passthrough
 from cloud_agent_host.member_setup import mcp_helpers
 from cloud_agent_shared.protocol_compat import refusals
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SCRIPT = _ROOT / "deploy/sandbox/output-limit.ts"
+_SCRIPT = _ROOT / "deploy/sandbox/provider-refusals.ts"
 _NAME = (
     "Unsupported parameter: 'max_tokens' is not supported with this model. "
     "Use 'max_completion_tokens' instead."
@@ -75,8 +78,10 @@ def _limits(requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{field: body[field] for field in fields if field in body} for body in bodies]
 
 
-def _send_error(handler: BaseHTTPRequestHandler, message: str, status: int = 400) -> None:
-    data = json.dumps({"error": {"message": message}}).encode()
+def _send_error(handler: BaseHTTPRequestHandler, message: Any, status: int = 400) -> None:
+    """Refuse with ``message``, or with a whole error answer."""
+    error = {"error": {"message": message}} if isinstance(message, str) else message
+    data = json.dumps(error).encode()
     handler.send_response(status)
     handler.send_header("content-length", str(len(data)))
     handler.end_headers()
@@ -266,6 +271,39 @@ def test_a_refusal_that_cannot_be_read_is_asked_for_once_more(meter, provider) -
     assert provider.requests[0]["body"] == provider.requests[1]["body"]
 
 
+@pytest.mark.parametrize(("encoding", "wbits"), [("gzip", 31), ("deflate", 15)])
+@pytest.mark.parametrize("message", [_TOO_LONG[0], _OTHER[0]])
+def test_a_compressed_refusal_is_read_and_not_asked_for_again(
+    meter,  # noqa: F811
+    provider,  # noqa: F811
+    encoding,
+    wbits,
+    message,
+) -> None:
+    packer = zlib.compressobj(wbits=wbits)
+    data = packer.compress(json.dumps({"error": {"message": message}}).encode()) + packer.flush()
+
+    def respond(handler):
+        handler.send_response(400)
+        handler.send_header("content-encoding", encoding)
+        handler.send_header("content-length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    provider.respond = respond
+    response, got = _direct(meter)
+    assert len(provider.requests) == 1
+    if message in _TOO_LONG:
+        assert json.loads(got)["error"]["message"] == _IN_ANTHROPICS_WORDS
+    else:
+        assert got == data and response.getheader("content-encoding") == encoding
+
+
+def test_a_refusal_that_unpacks_to_very_much_is_read_only_in_part() -> None:
+    data = gzip.compress(b" " * 50_000_000 + json.dumps(_TOO_LONG[0]).encode())
+    assert len(model_passthrough._decoded(data, "gzip")) == model_passthrough.MAX_REFUSAL_BYTES
+
+
 # -- OpenCode, Kilo and pi: the script their wrappers load ---------------------------------
 
 _RUN = ["node", "--no-warnings", "--experimental-transform-types", "--input-type=module"]
@@ -367,6 +405,55 @@ def test_the_script_leaves_another_refusal_alone(message) -> None:
 
 
 @needs_node
+def test_a_limit_that_falls_with_every_refusal_ends_the_requests() -> None:
+    def refusal(body: dict[str, Any]) -> str:
+        return _TOO_LONG[0].replace("8192", str(_asked(body) - 1))
+
+    answers, received = _script(refusal, {"model": "m", "max_tokens": 32000})
+    assert answers[0][0] == 400
+    assert [_asked(body) for body in received] == [32000, 31999, 31998]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"error": {"message": "Invalid value", "input": _TOO_LONG[0]}},
+        {"detail": [{"msg": "Field required", "input": {"content": _TOO_LONG[0]}}]},
+        {"error": {"message": f"2 validation errors for Request: {_TOO_LONG[0]}"}},
+    ],
+)
+def test_a_refusal_that_repeats_the_conversation_changes_nothing(error) -> None:
+    body = {"model": "m", "max_tokens": 32000}
+    [[status, _]], received = _script(lambda _sent: error, body)
+    assert status == 400 and received == [body]
+    assert refusals.longest_answer(json.dumps(error).encode(), 32000) is None
+
+
+@needs_node
+@pytest.mark.parametrize(
+    "error",
+    [
+        [{"error": {"message": _TOO_LONG[0]}}],
+        {"error": _TOO_LONG[0]},
+        {"detail": _TOO_LONG[0]},
+        {"error": {"message": "Provider returned error", "metadata": {"raw": _TOO_LONG[0]}}},
+        {
+            "error": {
+                "message": "Provider returned error",
+                "metadata": {"raw": json.dumps({"error": {"message": _TOO_LONG[0]}})},
+            }
+        },
+    ],
+)
+def test_the_reason_is_found_where_providers_and_gateways_put_it(error) -> None:
+    refused = lambda sent: error if _asked(sent) > 8192 else None  # noqa: E731
+    answers, received = _script(refused, {"model": "m", "max_tokens": 32000})
+    assert answers == [[200, "ok"]] and _asked(received[-1]) == 8192
+    assert refusals.longest_answer(json.dumps(error).encode(), 32000) == _IN_ANTHROPICS_WORDS
+
+
+@needs_node
 def test_a_refusal_that_never_ends_ends_the_requests() -> None:
     answers, received = _script(lambda _sent: _NAME, {"model": "m", "max_tokens": 32000})
     assert answers[0][0] == 400 and len(received) == 2
@@ -389,7 +476,7 @@ def test_each_wrapper_loads_the_script_where_the_image_has_it(
     module = ModuleType(f"{runtime}_wrapper")
     SourceFileLoader(module.__name__, str(path)).exec_module(module)
     [target] = [h.target for h in mcp_helpers._helpers(runtime) if h.target.endswith(_SCRIPT.name)]
-    assert str(module.OUTPUT_LIMIT) == target
+    assert str(module.PROVIDER_REFUSALS) == target
     dockerfile = (_ROOT / "deploy/sandbox/Dockerfile.agent-sandbox").read_text()
     assert f"COPY deploy/sandbox/{_SCRIPT.name} {target}" in dockerfile
 
@@ -410,7 +497,7 @@ def test_each_wrapper_loads_the_script_where_the_image_has_it(
 
     def loads(script: Path) -> bool:
         monkeypatch.setattr(os, "environ", dict(values))
-        monkeypatch.setattr(module, "OUTPUT_LIMIT", type(module.OUTPUT_LIMIT)(script))
+        monkeypatch.setattr(module, "PROVIDER_REFUSALS", type(module.PROVIDER_REFUSALS)(script))
         module.main()
         return str(script) in (*ran[-1], os.environ.get("BUN_INSPECT_PRELOAD"))
 

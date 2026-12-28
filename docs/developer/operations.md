@@ -4535,7 +4535,7 @@ accepted risks.
   is anything changed. Claude Code is told the limit in Anthropic's words, on a
   Messages connection by the request meter, and asks for that much itself. The
   translator sends the request once more with `max_completion_tokens`. In pi,
-  OpenCode and Kilo the script `output-limit.ts`, which their wrappers load,
+  OpenCode and Kilo the script `provider-refusals.ts`, which their wrappers load,
   does both. `protocol_compat/refusals.py` and the script list the sentences.
 - **Changes take effect at once.** A verified new key or Base URL, disabling or
   deleting closes every process on the old state; renaming or removing models

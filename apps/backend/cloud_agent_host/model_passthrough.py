@@ -31,6 +31,7 @@ import socket
 import ssl
 import sys
 import threading
+import zlib
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
@@ -73,7 +74,10 @@ MAX_FORWARD_BODY_BYTES = 128 * 1024 * 1024
 #: What one read of an answer relays at most.
 RELAY_CHUNK_BYTES = 64 * 1024
 MAX_CHUNK_LINE_BYTES = 4096
-#: As much of a refusal as is read for its reason.
+#: What Claude Code takes and the sandbox's Python cannot read: such a refusal is asked for
+#: once more without an encoding.
+_UNREADABLE = frozenset({"br", "zstd"})
+#: As much of a refusal as is read for its reason, before and after it is decompressed.
 MAX_REFUSAL_BYTES = 64 * 1024
 #: A chunk's size: hexadecimal digits alone, without a sign, a prefix or an underscore.
 _CHUNK_SIZE = re.compile(rb"[0-9A-Fa-f]+")
@@ -168,6 +172,17 @@ class PassthroughBinding:
         if location.startswith("/") and not location.startswith("//"):
             return "/" + self.authority + location
         return location
+
+
+def _decoded(data: bytes, encoding: str) -> bytes:
+    """What of ``data`` can be read, for its reason alone; the CLI gets it as it came."""
+    if encoding not in {"gzip", "x-gzip", "deflate"}:
+        return data
+    try:
+        # 32 more than the window's size reads the header of gzip and of zlib alike.
+        return zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(data, MAX_REFUSAL_BYTES)
+    except zlib.error:
+        return b""
 
 
 class _Refused(Exception):
@@ -408,15 +423,15 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
     ) -> None:
         response = self._response(connection, early)
         asked = self._limit_refused(path, body, response)
-        if asked is not None and response.getheader("content-encoding"):
-            # Claude Code takes encodings that cannot be read here.
+        if asked is not None and self._encoding(response) in _UNREADABLE:
             self._drop_upstream()
             self._readable = True
             connection, early = self._send(path, body, done)
             response = self._response(connection, early)
             asked = self._limit_refused(path, body, response)
         start = b"" if asked is None else self._start_of(response)
-        if message := refusals.longest_answer(start, asked):
+        said = _decoded(start, self._encoding(response)) if start else b""
+        if message := refusals.longest_answer(said, asked):
             _log("the model gives no answer this long")
             self._drop_upstream()
             raise _Refused(400, message)
@@ -458,6 +473,10 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError, LookupError, TypeError):
             return None
         return asked if isinstance(asked, int) else None
+
+    @staticmethod
+    def _encoding(response: http.client.HTTPResponse) -> str:
+        return (response.getheader("content-encoding") or "").strip().lower()
 
     @staticmethod
     def _start_of(response: http.client.HTTPResponse) -> bytes:
