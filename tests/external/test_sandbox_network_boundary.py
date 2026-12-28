@@ -278,7 +278,7 @@ def lab():
             "AGENT_EGRESS_DNS_SERVER": os.environ.get("CLOUD_AGENT_NETWORK_TEST_DNS")
             or _engine_resolver(helper),
             "AGENT_RELAY_NETWORK": relay_network,
-            "AGENT_GATEWAY_URL": f"http://{gateway}:{GATEWAY_PORT}",
+            "AGENT_SANDBOX_MODEL_RELAY_URL": f"http://{gateway}:{GATEWAY_PORT}",
             "AGENT_SANDBOX_MCP_URL": f"http://{mcp}:{MCP_PORT}",
         }
     )
@@ -754,7 +754,7 @@ def test_an_overlapping_neighbour_is_refused_without_harming_this_one(lab: Lab) 
             "AGENT_EGRESS_CHAT_NETWORK_POOL": str(lab.network.pool),
             "AGENT_EGRESS_DNS_SERVER": str(lab.network.dns_server),
             "AGENT_RELAY_NETWORK": lab.network.relay_network,
-            "AGENT_GATEWAY_URL": f"http://{lab.relays['gateway']}:{GATEWAY_PORT}",
+            "AGENT_SANDBOX_MODEL_RELAY_URL": f"http://{lab.relays['gateway']}:{GATEWAY_PORT}",
             "AGENT_SANDBOX_MCP_URL": f"http://{lab.relays['mcp']}:{MCP_PORT}",
         }
     )

@@ -215,9 +215,12 @@ _REVISIONS = _REPO / "apps/backend/migrations/versions"
 
 
 def _deployment_surfaces() -> list[Path]:
-    """Everything a deployment or a release is configured from, and the code that ships."""
+    """Everything a deployment or a release is configured from, and the code that ships.
+
+    ``tests/external`` too: CI runs only part of it, so a retired name can go unnoticed there.
+    """
     found: list[Path] = []
-    for root in (".github/workflows", "deploy", "scripts", "apps/backend"):
+    for root in (".github/workflows", "deploy", "scripts", "apps/backend", "tests/external"):
         for path in (_REPO / root).rglob("*"):
             if (
                 path.is_file()
