@@ -54,6 +54,7 @@ _FAILURES = {
     "too_large": "The files are too large to save as they are now, so a restore could not be undone.",
     "no_space": "The sandbox's disk is too full.",
     "not_started": "The sandbox did not answer. Try again.",
+    "not_opened": "Nothing was restored: the files could not be made ready for it. Try again.",
     _EARLIER: "An earlier restore had stopped half way. Look at the files and try again.",
 }
 #: The history's own fault, which says nothing about how far it got.
@@ -103,7 +104,10 @@ def _refusal(answer: dict[str, Any]) -> HTTPException:
     code = str(answer["error"])
     message = _FAILURES.get(code, _FAILED)
     if code == "not_writable" and answer.get("path"):
-        message = f"{answer['path']} cannot be replaced."
+        message = (
+            f"Nothing was restored: the folder {answer['path']} belongs to another user. Its owner "
+            "or an admin has to let its group change it (chmod g+rwx)."
+        )
     kind = "files_no_longer_saved" if code == "unknown_point" else "files_not_restored"
     return typed_error(409, kind, message)
 

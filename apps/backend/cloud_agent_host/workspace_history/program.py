@@ -6,10 +6,12 @@ A failure exits 1 and answers ``{"error": code, "message": ...}``; the codes are
 
 from __future__ import annotations
 
+import bisect
 import collections
 import contextlib
 import errno
 import gc
+import itertools
 import json
 import os
 import signal
@@ -23,6 +25,7 @@ from cloud_agent_host.workspace_history.restoring import (
     Restored,
     applicable,
     finish_pending,
+    open_folders,
     restore,
 )
 from cloud_agent_host.workspace_history.store import DIRECTORY, Store, discard
@@ -42,6 +45,9 @@ if TYPE_CHECKING:
 #: Paths an answer names, and their length together; the counts cover all of them.
 _NAMED = 200
 _NAMED_CHARACTERS = 50_000
+#: The room in an answer for the folders that others have to open. A restore that needs more of
+#: them names the rest when it is tried again.
+_CLOSED_CHARACTERS = 500_000
 
 
 def describe(changes: list[Change]) -> dict[str, Any]:
@@ -125,6 +131,9 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
 
     Not one that has a point to ``keep``, which the damage may have spared.
     """
+    if request["command"] == "open":
+        # Run by the folders' owner, who may not read the store.
+        return {"opened": open_folders(request["workspace"], json.load(sys.stdin))}
     try:
         return {**_run_once(request), "restarted": False}
     except HistoryError as exc:
@@ -171,6 +180,16 @@ def _done(done: Restored) -> dict[str, Any]:
     }
 
 
+def _closed(folders: dict[int, list[str]]) -> dict[int, list[str]]:
+    """``folders`` as far as an answer has room for them, and at least one of each owner's."""
+    named: dict[int, list[str]] = {}
+    room = _CLOSED_CHARACTERS // max(len(folders), 1)
+    for owner, theirs in folders.items():
+        ends = itertools.accumulate(len(json.dumps(folder)) + 2 for folder in theirs)
+        named[owner] = theirs[: max(1, bisect.bisect_right(list(ends), room))]
+    return named
+
+
 def main(arguments: list[str]) -> int:
     """Run the one request in ``arguments``."""
     os.umask(UMASK)
@@ -188,6 +207,8 @@ def main(arguments: list[str]) -> int:
             answer["path"] = printable(exc.path)
         if exc.before is not None:
             answer["before"] = exc.before
+        if exc.closed:
+            answer["closed"] = _closed(exc.closed)
     except OSError as exc:
         full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
         answer = {"error": "no_space" if full else "failed", "message": exc.strerror or str(exc)}

@@ -187,8 +187,9 @@ async def test_agents_are_not_told_of_a_restore_that_changed_nothing(page: _Page
             {"error": "not_writable", "path": "a/b", "before": None},
             409,
             "files_not_restored",
-            "a/b cannot be replaced.",
+            "the folder a/b belongs to another user. Its owner or an admin has to",
         ),
+        ({"error": "not_opened", "before": None}, 409, "files_not_restored", "Try again."),
         ({"error": "damaged", "before": None}, 409, "files_not_restored", "could not be compared"),
         (
             {"error": "earlier_restore", "before": BEFORE},

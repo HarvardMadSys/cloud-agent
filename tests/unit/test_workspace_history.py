@@ -1087,10 +1087,13 @@ def test_a_folder_that_cannot_be_changed_stops_a_restore_before_it_starts(
     sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sandbox.write("mine/a", "1")
+    sandbox.write("mine/too/a", "1")
     sandbox.write("b", "1")
     point, before = sandbox.capture(), sandbox.state()
     sandbox.write("mine/a", "2")
+    sandbox.write("mine/too/a", "2")
     sandbox.write("b", "2")
+    (sandbox.workspace / "mine/too").chmod(0o555)
     (sandbox.workspace / "mine").chmod(0o555)
     changed = sandbox.state()
 
@@ -1105,11 +1108,29 @@ def test_a_folder_that_cannot_be_changed_stops_a_restore_before_it_starts(
         folder.close()
         opened.close()
     assert (refused.value.code, refused.value.path) == ("not_writable", "mine")
+    assert refused.value.closed == {user: ["mine", "mine/too"]}
     assert sandbox.state() == changed
 
     sandbox.run("restore", point=point)
     assert sandbox.state() == before
     assert stat.S_IMODE((sandbox.workspace / "mine").stat().st_mode) == 0o555
+
+
+def test_an_answer_names_as_many_closed_folders_as_it_has_room_for(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    odd = os.fsdecode(b"\xff")
+    closed = {11001: [f"{odd}{number:04}" for number in range(100)], 0: ["root"]}
+
+    def refuse(_request: object) -> None:
+        raise HistoryError("not_writable", "m", path="root", closed=closed)
+
+    monkeypatch.setattr(program, "run", refuse)
+    monkeypatch.setattr(program, "_CLOSED_CHARACTERS", 200)
+    assert program.main(["{}"]) == 1
+    answer = json.loads(capsys.readouterr().out)
+    # Each name is as it was, though it is not UTF-8.
+    assert answer["closed"] == {"11001": closed[11001][:7], "0": ["root"]}
 
 
 def test_nothing_outside_the_workspace_is_read_through_a_link(sandbox: Sandbox) -> None:
