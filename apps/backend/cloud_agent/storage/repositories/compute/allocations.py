@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_inventory import (
     load_allocations,
     load_hosts,
+    load_kept_moves,
     load_scheduling_operations,
     load_taken_as_gone,
 )
@@ -500,7 +501,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ]
             operations, lifecycle = await load_scheduling_operations(conn, ids, _row)
             gone = await load_taken_as_gone(conn)
-            return ComputeSchedulingSnapshot(allocations, operations, lifecycle, gone)
+            kept = await load_kept_moves(conn, _row)
+            return ComputeSchedulingSnapshot(allocations, operations, lifecycle, gone, kept)
 
     @override
     async def server_inventory(self) -> dict[str, Any]:

@@ -47,7 +47,7 @@ from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
 from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
+from cloud_agent.domain.execution import FAILED, QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.goals.controller import continue_after_finish
@@ -234,14 +234,29 @@ def _turn_summary_conflict() -> HTTPException:
 
 
 async def _restore_terminal_suspension(
+    job_store: _WorkerStorage,
     sandbox_manager: SandboxManagerClient | None,
     *,
     workspace_id: str,
     job_id: str,
     lease_generation: int,
 ) -> None:
-    """Best-effort compensation after a worker fails to finalize a resume."""
+    """Best-effort compensation after a worker fails to finalize a resume.
+
+    Not for a turn that ended meanwhile: its terminals may be resumed already, and nothing would
+    resume them again.
+    """
     if sandbox_manager is None:
+        return
+    try:
+        job = await job_store.conversation_queries.get_job(job_id)
+        ended = job is None or job["state"] in TERMINAL_STATES
+    except Exception:
+        # What failed the finish may fail this read too. The caller reports the first failure, and
+        # an ending by anyone else marks the terminals for the replay.
+        logger.warning("agent_terminal_compensation_unread", exc_info=True)
+        ended = False
+    if ended:
         return
     try:
         await sandbox_manager.suspend_terminals(workspace_id, job_id=job_id)
@@ -271,8 +286,8 @@ async def _worker_sandbox_manager(
     sandbox_manager = await sandbox_manager_for_attempt(job_store.host_pool, attempt_id)
     sandbox_manager = await hydrate_shared_sandbox_manager(job, sandbox_manager)
     if sandbox_manager is None:
-        raise typed_error(
-            503, "workspace_unavailable", "The retained workspace owner is unavailable."
+        raise SandboxManagerError(
+            503, "The retained workspace owner is unavailable.", answered=False
         )
     return sandbox_manager
 
@@ -290,38 +305,57 @@ async def _required_sandbox_manager(
     return sandbox_manager
 
 
-async def _resume_before_finish(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int, lease_generation: int
-) -> tuple[SandboxManagerClient | None, bool]:
-    """Resume the terminals of a turn that is ending: their manager, and whether they are left.
+#: How long a finish waits for the sandbox manager: less than its runner waits for the finish.
+_FINISH_RESUME_TIMEOUT_S = 10.0
 
-    They are left to the terminal replay when the manager refuses the control plane's credential.
-    It does until its host is updated, and the update waits for this turn to end.
+
+async def _resume_before_finish(
+    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+) -> tuple[SandboxManagerClient | None, SandboxManagerError | None]:
+    """Resume the terminals of a turn that is ending: their manager, and why they are left.
+
+    They are left to the terminal replay when the manager does not confirm it. The agent's work
+    is done, and the outcome does not depend on the terminals. The replay asks until the manager
+    confirms, and a manager that restarts holds no terminal.
     """
     workspace_id, job_id = _workspace_id(job), str(job["id"])
     sandbox_manager = None
     try:
-        sandbox_manager = await _worker_sandbox_manager(job_store, job, attempt_id=attempt_id)
-        if sandbox_manager is not None:
-            await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
-    except SandboxManagerError as exc:
-        if exc.credential_refused:
-            logger.warning(
-                "agent_finish_terminals_left",
-                exc_info=True,
-                extra={"event": "agent_finish_terminals_left", "job_id": job_id},
-            )
-            return None, True
-        if sandbox_manager is None:
-            raise _sandbox_manager_http_error(exc) from exc
-        await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=lease_generation,
+        async with asyncio.timeout(_FINISH_RESUME_TIMEOUT_S):
+            sandbox_manager = await _worker_sandbox_manager(job_store, job, attempt_id=attempt_id)
+            if sandbox_manager is not None:
+                await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
+    except (SandboxManagerError, TimeoutError) as exc:
+        logger.warning(
+            "agent_finish_terminals_left",
+            exc_info=True,
+            extra={"event": "agent_finish_terminals_left", "job_id": job_id},
         )
-        raise typed_error(503, "workspace_unavailable", exc.message) from exc
-    return sandbox_manager, False
+        if isinstance(exc, SandboxManagerError):
+            return sandbox_manager, exc
+        return sandbox_manager, SandboxManagerError(
+            503, "The live workspace is unavailable.", answered=False
+        )
+    return sandbox_manager, None
+
+
+def _failed_for_its_manager(job: JobRow, state: str, failure: SandboxManagerError | None) -> bool:
+    """Whether a turn reported as failed never reached its agent while its manager is down.
+
+    The manager is then why it failed, and the turn can still run. A host hands such a turn back
+    itself. It reports one here on the last attempt that it allows the turn, and a host of an
+    earlier release on every attempt. Refused, the turn is left to its lease, whose end returns it
+    to the queue while it has retries.
+    """
+    sandbox = job.get("thread_sandbox")
+    if failure is None or sandbox is None or state != FAILED or job["cancel_requested"]:
+        return False
+    if str(job["id"]) in (sandbox.get("admitted_job_id"), sandbox.get("last_settled_job_id")):
+        return False
+    if sandbox.get("active_attempt_id") is not None:
+        # Not given back, so the end of the lease would mark the chat's context lost.
+        return False
+    return not failure.answered or failure.status_code >= 500
 
 
 @router.post("/worker/claim", response_model=WorkerClaimResponse | None)
@@ -1062,6 +1096,7 @@ async def worker_resume_terminals(
     )
     restore = partial(
         _restore_terminal_suspension,
+        job_store,
         sandbox_manager,
         workspace_id=workspace_id,
         job_id=job_id,
@@ -1171,9 +1206,14 @@ async def worker_finish(
     )
     if not fenced:
         raise _lease_lost()
-    sandbox_manager, terminals_left = await _resume_before_finish(job_store, job, **claims)
+    sandbox_manager, terminals_left = await _resume_before_finish(
+        job_store, job, attempt_id=claims["attempt_id"]
+    )
+    if terminals_left is not None and _failed_for_its_manager(job, body.state, terminals_left):
+        raise typed_error(503, "workspace_unavailable", terminals_left.message)
     restore = partial(
         _restore_terminal_suspension,
+        job_store,
         sandbox_manager,
         workspace_id=workspace_id,
         job_id=job_id,
@@ -1191,7 +1231,7 @@ async def worker_finish(
             detail=body.detail,
             base_sha=body.base_sha,
             goal_envelope=goal_envelope,
-            terminals_left=terminals_left,
+            terminals_left=terminals_left is not None,
         )
     except Exception:
         await restore()

@@ -484,7 +484,9 @@ describe('reading the models again', () => {
     const house = await card();
     press(within(house).getByRole('button', { name: 'Read models again' }));
     expect(
-      await within(house).findByText('Reading the provider’s models and verifying new ones…'),
+      await within(house).findByText(
+        'Reading the provider’s models and verifying new and unfinished ones…',
+      ),
     ).toBeInTheDocument();
     expectWaiting(within(house).getByRole('button', { name: 'Read models again' }));
     expect(api.refreshOperatorModels).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID);

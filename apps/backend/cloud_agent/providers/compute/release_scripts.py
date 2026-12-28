@@ -10,6 +10,8 @@ Real Docker runs both in ``tests/external/test_host_release_real_docker.py``.
 
 from __future__ import annotations
 
+from cloud_agent.providers.compute.keep_scripts import KEPT
+
 # Whether a node's identity file names a deployment, whatever its release. An update
 # commits its release to the file before the control plane has seen the Host serve it, so
 # a release that asked for the recorded one could never give back a node whose update did
@@ -326,7 +328,9 @@ else:
         paths = list(state_root.rglob('*')) if state_root.exists() else []
         unexpected = state_root.is_symlink() or any(p.is_symlink() or (not p.is_dir() and p not in inert and not accounted(p)) for p in paths)
         legacy = Path('/var/lib/hybridinference')
-        result['orphan_state'] = bool(networks or volumes or unexpected or (legacy.exists() and any(legacy.iterdir())))
+        # Files of containers that Docker could not take back after a move.
+        kept = Path('/var/lib/containerd/KEPT')
+        result['orphan_state'] = bool(networks or volumes or unexpected or any(p.exists() and any(p.iterdir()) for p in (legacy, kept)))
         result['complete'] = True
     except (subprocess.SubprocessError, ValueError, KeyError, TypeError):
         result['blocked_reasons'].append('host_inventory_unavailable')
@@ -338,4 +342,4 @@ if result['orphan_state']:
     result['blocked_reasons'].append('orphan_state_present')
 print(json.dumps(result))
 """
-)
+).replace("KEPT", KEPT)

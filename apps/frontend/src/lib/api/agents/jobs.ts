@@ -101,8 +101,15 @@ export async function forkAgentJob(
     ...(own ? { workspace: 'own' } : {}),
   };
   const hasBody = Object.keys(body).length > 0;
+  // A copy can take minutes, and an edge proxy gives up a request without an answer long before.
+  const ask = await import('../progressAnswer').then(
+    ({ fetchWithProgress }) =>
+      (path: string, init: RequestInit) =>
+        fetchWithProgress(path, init, () => undefined),
+    () => fetchWithAuth,
+  );
   const send = (requestId: string) =>
-    fetchWithAuth(`/v1/agent/jobs/${encodeURIComponent(jobId)}/fork`, {
+    ask(`/v1/agent/jobs/${encodeURIComponent(jobId)}/fork`, {
       ...(hasBody ? jsonRequest('POST', body) : { method: 'POST' }),
       headers: {
         'Idempotency-Key': requestId,

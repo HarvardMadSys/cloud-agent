@@ -82,7 +82,8 @@ export const providedModelsEn = english({
   'adminModels.error.listingTooLong':
     'The provider lists more models for this key than one connection can offer. Limit the key at the provider to the models this deployment should provide.',
   'adminModels.card.refresh': 'Read models again',
-  'adminModels.card.refreshing': 'Reading the provider’s models and verifying new ones…',
+  'adminModels.card.refreshing':
+    'Reading the provider’s models and verifying new and unfinished ones…',
   'adminModels.card.priceInOut': 'Per million tokens: input {input}, output {output}',
   'adminModels.card.priceCacheRead': 'cached input {amount}',
   'adminModels.card.priceCacheWrite': 'cache writes {amount}',

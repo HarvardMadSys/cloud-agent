@@ -5,7 +5,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends systemd systemd-sysv dbus openssh-server sudo \
-      python3 rsync docker.io docker-compose-v2 iproute2 ca-certificates \
+      python3 curl rsync docker.io docker-compose-v2 iproute2 ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && systemctl enable docker containerd ssh \
  && useradd -m -s /bin/bash agent \

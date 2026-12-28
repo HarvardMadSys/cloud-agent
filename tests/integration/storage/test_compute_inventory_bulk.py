@@ -115,7 +115,7 @@ async def test_inventory_query_count_is_constant_and_payload_matches_single_read
     for method, queries in (
         ("list_allocations", 5),
         ("server_inventory", 7),
-        ("scheduling_inventory", 7),
+        ("scheduling_inventory", 8),
     ):
         pool = CountedPool(host_pool_db)
         result = await getattr(PostgresComputeResourceRepository(pool), method)()

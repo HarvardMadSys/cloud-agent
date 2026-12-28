@@ -24,10 +24,16 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import SANDBOX_HOME, SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.member_setup.member_homes import member_home
-from cloud_agent_host.member_setup.tree_copy import copy_tree
+from cloud_agent_host.member_setup.tree_copy import (
+    CopyTooSlow,
+    DiskFull,
+    copy_tree,
+    says_disk_full,
+)
 from cloud_agent_host.supervisor.workspace_history import RESTORE_S, held_still, most_bytes
 from cloud_agent_host.workspace_history.guest_files import HistoryError
 from cloud_agent_shared.git.branches import branch_name_for
+from cloud_agent_shared.shared_protocol import FORK_FILES_S
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,6 +58,37 @@ COPY_S = 90.0
 #: The most points that can be asked for.
 MOST_POINTS = 100
 _DOCKER_S = 60.0
+#: A step that fails with less than this left of :data:`FORK_FILES_S` was cut short by it.
+_CUT_SHORT_S = 10.0
+
+#: Why the files could not be copied. The web app translates these sentences.
+_NO_ROOM = (
+    "This server has no room for a copy of the files now. Try again later, or start a new chat in "
+    "the same workspace."
+)
+_DISK_FULL = (
+    "The disk is too full for a copy of the files. Try again later, or start a new chat in the same "
+    "workspace."
+)
+_TOO_SLOW = (
+    "Copying the files took too long. Try again later, or start a new chat in the same workspace."
+)
+_TOO_LARGE = (
+    "The files are too many or too large to copy. Start a new chat in the same workspace instead."
+)
+_NOT_STARTED = "The sandbox did not answer, so its files were not copied. Try again."
+_NOT_WRITABLE = (
+    "The files could not be put back to that message, because one of them cannot be replaced. Fork "
+    "the latest message instead, or start a new chat in the same workspace."
+)
+_FAILURES = {
+    "no_space": _DISK_FULL,
+    "timed_out": _TOO_SLOW,
+    "too_large": _TOO_LARGE,
+    "not_started": _NOT_STARTED,
+    "not_opened": _NOT_STARTED,
+    "not_writable": _NOT_WRITABLE,
+}
 
 # Moves each checked out repository from the original chat's branch to the new one's, and changes no
 # file. Run as the new chat's own user, since the repository's configuration is the agents'. One that
@@ -119,6 +156,34 @@ class CopyReceipt:
     files: Literal["point", "now"]
 
 
+class FilesNotCopied(SandboxError):
+    """The files could not be copied. The Fork's owner reads the message."""
+
+
+def _reason(exc: BaseException, deadline: float) -> str | None:
+    """What the owner is told of ``exc``, or None if there is nothing to say that helps."""
+    if isinstance(exc, FilesNotCopied):
+        return str(exc)
+    # Docker says so itself when it creates or starts the new container.
+    if isinstance(exc, DiskFull) or (isinstance(exc, SandboxError) and says_disk_full(str(exc))):
+        return _DISK_FULL
+    if isinstance(exc, CopyTooSlow):
+        return _TOO_SLOW
+    if isinstance(exc, HistoryError) and exc.code in _FAILURES:
+        return _FAILURES[exc.code]
+    if isinstance(exc, (HistoryError, SandboxError)) and time.monotonic() > deadline - _CUT_SHORT_S:
+        return _TOO_SLOW
+    return None
+
+
+def _left(deadline: float) -> float:
+    """The seconds until ``deadline``, if there are enough to begin another step."""
+    left = deadline - time.monotonic()
+    if left < _CUT_SHORT_S:
+        raise FilesNotCopied(_TOO_SLOW)
+    return left
+
+
 class WorkspaceCopies:
     """Makes and removes the sandboxes of forked chats."""
 
@@ -178,11 +243,13 @@ class WorkspaceCopies:
         spec = self.spec(source.spec, chat, request.sandbox_id)
         self.remove(spec.thread_id, spec.sandbox_id)
         began = time.monotonic()
+        deadline = began + FORK_FILES_S
         try:
-            self._require_room(source.inspection.container_id)
             self._registration.register_manifest(spec, [chat])
             with self._state.lock:
                 group, _member = self._state.member(chat.thread_id)
+            self._require_room(source.inspection.container_id, group.inspection.container_id)
+            _left(deadline)
             with held_still(
                 self._state,
                 self._lifecycle,
@@ -199,6 +266,7 @@ class WorkspaceCopies:
                 # From here on the copy is nobody's but this method's until its container starts.
                 copied_at = time.time_ns() if saved else None
             held_s = time.monotonic() - held_at
+            _left(deadline)
             self._lifecycle.ensure_running(group, start_seq=request.start_seq)
             if setup is not None:
                 self._manager.write_environment_setup_marker(
@@ -206,10 +274,21 @@ class WorkspaceCopies:
                 )
             with self._state.lock:
                 group.history.copied_at, group.history.begun = copied_at, saved
-            restored = self._restore(group, request)
+            restored = self._restore(group, request, deadline)
             self._own_branch(source.spec, group, chat.resident_slot_id or 0)
         except BaseException as exc:
+            reason = _reason(exc, deadline)
             self.remove(spec.thread_id, spec.sandbox_id)
+            if reason is not None:
+                logger.warning(
+                    "workspace_not_copied: sandbox_id=%s from=%s seconds=%.2f",
+                    spec.sandbox_id,
+                    source.spec.sandbox_id,
+                    time.monotonic() - began,
+                    exc_info=True,
+                    extra={"event": "workspace_not_copied"},
+                )
+                raise FilesNotCopied(reason) from exc
             if isinstance(exc, HistoryError):
                 raise SandboxError(f"the files could not be copied: {exc}") from exc
             raise
@@ -254,21 +333,26 @@ class WorkspaceCopies:
 
     # --- steps ---
 
-    def _require_room(self, container_id: str) -> None:
-        """Refuse a copy the disk has no room for: a full one would stop every chat's work."""
+    def _require_room(self, source_id: str, copy_id: str) -> None:
+        """Refuse a copy the disk has no room for: a full one would stop every chat's work.
+
+        What counts is by how much the original outgrew a new container. Its own layer alone does
+        not hold the files that a checkpoint brought back, which came in its image.
+        """
         printed = self._manager.exact.run(
             [
                 self._manager.backend.docker_binary, "container", "inspect", "--size",
-                "--format", "{{.SizeRw}}", container_id,
+                "--format", "{{.SizeRootFs}}", source_id, copy_id,
             ],
             timeout=_DOCKER_S,
         )  # fmt: skip
-        size = printed.stdout.strip()
-        if printed.returncode or not size.isdecimal():
+        sizes = printed.stdout.split()
+        if printed.returncode or len(sizes) != 2 or not all(size.isdecimal() for size in sizes):
             raise SandboxError("Docker did not say how large the sandbox is")
+        needed = int(sizes[0]) - int(sizes[1])
         # This process runs in a container, whose own files are on the disk Docker writes to.
-        if free_scratch_bytes(Path("/")) < int(size):
-            raise SandboxError("the server has no room for a copy of these files")
+        if free_scratch_bytes(Path("/")) < needed:
+            raise FilesNotCopied(_NO_ROOM)
 
     def _save(self, source: _Group, container_id: str, *, wanted: str | None) -> bool:
         """Save the original's files as they are copied; whether the history now knows them all.
@@ -315,7 +399,7 @@ class WorkspaceCopies:
                 may_be_missing=folder == CHAT_UPLOADS_DIR,
             )
 
-    def _restore(self, group: _Group, request: CopyRequest) -> bool:
+    def _restore(self, group: _Group, request: CopyRequest, deadline: float) -> bool:
         """Put the copy's files back to the point asked for; False if that is no longer kept."""
         if request.point is None:
             return False
@@ -326,6 +410,7 @@ class WorkspaceCopies:
                 group.spec,
                 "restore",
                 seconds=RESTORE_S,
+                within=_left(deadline),
                 expected_container_id=group.inspection.container_id,
                 point=request.point,
                 id=request.sandbox_id,

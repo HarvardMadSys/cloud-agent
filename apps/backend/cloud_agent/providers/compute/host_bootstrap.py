@@ -27,11 +27,13 @@ from cloud_agent.ports.external.host_bootstrap import (
     ArchiveRoom,
     BootstrapResult,
     HostInventory,
+    LeftArchives,
     PreflightResult,
     RecordedHostState,
     TransferResult,
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
+from cloud_agent.providers.compute.keep_scripts import _LIST_ASIDE, _PUT_BACK, _SET_ASIDE
 from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE, _SAME_DEPLOYMENT
 from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
 from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
@@ -884,6 +886,17 @@ def _check_single_line(values: dict[str, str | None]) -> None:
             raise _invalid_profile("Deployment environment must contain single-line values")
 
 
+def _left_archives(answer: dict[str, Any]) -> LeftArchives:
+    """Read what the source says it kept. Its text reaches alerts only as sandbox ids."""
+    ids = [str(value) for value in answer.get("sandbox_ids") or ()]
+    return LeftArchives(
+        first=int(answer.get("first", 0)),
+        first_bytes=int(answer.get("first_bytes", 0)),
+        sandbox_ids=tuple(value for value in ids if re.fullmatch(r"asbx_[0-9a-f]{32}", value)),
+        packed=int(answer.get("packed", 0)),
+    )
+
+
 class SshHostBootstrap:
     """Install and verify the existing host deployment recipe through SSH."""
 
@@ -1286,6 +1299,13 @@ class SshHostBootstrap:
                 extra={"host": intent.host, "allocation_id": intent.allocation_id},
             )
 
+    async def containers_aside(self, node: NodeObservation) -> dict[str, str]:
+        """The sandbox of each container whose files a move set aside on the node."""
+        found = (await self._run(node, _LIST_ASIDE, {})).get("sandboxes")
+        if not isinstance(found, dict):
+            raise ProviderError("invalid_response", "The target did not list what lies aside")
+        return {str(name): str(sandbox) for name, sandbox in found.items()}
+
     async def transfer(
         self,
         source: NodeObservation,
@@ -1295,13 +1315,19 @@ class SshHostBootstrap:
         *,
         final: bool,
         first: bool = False,
+        room: int | None = None,
+        keep: tuple[str, ...] = (),
+        deleted: tuple[str, ...] = (),
     ) -> TransferResult:
         """Copy Docker's and containerd's state, and at last the checkpoint records, to the target.
 
         The source pushes over its own SSH session with a key made for this transfer
         only, checking the target against the host key this control plane pinned.
         ``first`` empties the staged target's fresh daemons before the copy;
-        ``final`` runs on a stopped source and deletes what it no longer has.
+        ``final`` runs on a stopped source and deletes what it no longer has. ``room`` limits, in
+        bytes, the archives it takes beside the files that last; by default it takes all. A
+        container of ``keep`` that the source lost stays on the target if an earlier copy brought it.
+        One of ``deleted`` that lies aside there (``containers_aside``) goes.
         """
         source_connection, target_connection = self._connection(source), self._connection(target)
         if target_connection.host_key:
@@ -1335,11 +1361,17 @@ class SshHostBootstrap:
                 _remote_reason(authorized.get("reason")) or "transfer_failed",
                 "The target node cannot receive the Host's state",
             )
+        kept: dict[str, Any] = {}
+        if keep:
+            kept = await self._run(target, _SET_ASIDE, {"containers": keep}, timeout=900)
+            if kept.get("set_aside") is not True:
+                raise ProviderError("transfer_failed", "The target could not keep its containers")
         push = {
             "address": target_connection.address,
             "port": target_connection.port,
             "user": target_connection.username,
             "final": final,
+            "room": room,
             "streams": _TRANSFER_STREAMS,
             "host": target_intent.host,
         }
@@ -1355,10 +1387,19 @@ class SshHostBootstrap:
             raise ProviderError(
                 "transfer_failed", "Copying the Host's state did not finish", retryable=True
             )
+        if final:
+            kept = await self._run(
+                target, _PUT_BACK, {"containers": keep, "deleted": deleted}, timeout=900
+            )
         return TransferResult(
             bytes_transferred=int(result.get("bytes", 0)),
             seconds=round(time.monotonic() - started, 1),
             streams=int(result.get("streams", 1)),
+            left=_left_archives(result.get("left") or {}),
+            put_back=tuple(name for name in keep if name in (kept.get("back") or ())),
+            aside=tuple(name for name in keep if name in (kept.get("aside") or ())),
+            gone=tuple(name for name in keep if name in (kept.get("gone") or ())),
+            classic_store=kept.get("classic_store") is True,
         )
 
     async def archive_room(

@@ -228,8 +228,9 @@ def test_every_model_is_verified_however_few_requests_are_served_at_once(
     provider = _Provider(places=places, seconds=seconds, silent=silent)
     saved = verify(provider, count)
     assert saved.limited == []
-    # Little time is lost to finding the limit, and next to no call is paid for twice.
-    assert saved.seconds < count * _REQUESTS * seconds / places * 1.35 + 20
+    # Little time is lost to finding the limit, and next to no call is paid for twice. The waits
+    # are partly random, and a rare save asks for the last checks once more after a minute.
+    assert saved.seconds < count * _REQUESTS * seconds / places * 1.35 + 65
     assert len(provider.served) <= count * _REQUESTS + 2
 
 
@@ -532,3 +533,19 @@ def test_an_administrator_saves_what_was_finished_and_an_owner_is_told_why_not(p
         ("failed", "too_slow")
     }
     assert "too slow" in unfinished[0]["message"]
+
+
+def test_checking_the_unfinished_models_again_gets_through_a_slow_provider(plain):
+    """Eight of sixteen models fit into one plain request."""
+    provider = _Provider(seconds=19.0)
+    names = [f"m{n}" for n in range(16)]
+
+    def row(models: list[dict[str, Any]]) -> dict[str, Any]:
+        facts = {m: {"protocols": f, "revision": 1} for m, f in zip(names, models, strict=True)}
+        return {"models": names, "model_checks": facts, "config_revision": 1}
+
+    models, _ = plain(provider, 16)
+    left = saving.unfinished_models(row(models))
+    assert left == names[8:]
+    finished, _ = plain(provider, len(left))
+    assert saving.unfinished_models(row([*models[:8], *finished])) == []

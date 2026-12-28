@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import logging
+import time
 import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -111,12 +112,16 @@ def run_history(
     *,
     seconds: float,
     expected_container_id: str,
+    within: float | None = None,
     **request: Any,
 ) -> dict[str, Any]:
     """Run one command of the program and return its answer.
 
     A restore that is refused over folders which only their owners can change has these open them,
     and is tried again: the caller holds every other writer still meanwhile.
+
+    A restore that replaces files already may take much longer than ``seconds``, as stopping would
+    leave a mix. ``within`` ends it all the same, for a workspace that is then thrown away.
 
     Raises :class:`HistoryError` with the program's own code, or ``failed`` when it gave no answer.
     A :class:`SandboxError` means that it never ran.
@@ -138,7 +143,12 @@ def run_history(
     request |= {"command": command, "store": STORE_PATH}
     timeout_s = seconds + (_REPLACING_S if command == "restore" else _EXTRA_S)
     ask = functools.partial(
-        _ask, manager, spec, seconds=seconds, expected_container_id=expected_container_id
+        _ask,
+        manager,
+        spec,
+        seconds=seconds,
+        ends_at=None if within is None else time.monotonic() + within,
+        expected_container_id=expected_container_id,
     )
     opened: set[str] = set()
     while True:
@@ -189,15 +199,21 @@ def _ask(
     request: dict[str, Any],
     *,
     seconds: float,
+    ends_at: float | None,
     timeout_s: float,
     expected_container_id: str,
     **run_as: Any,
 ) -> dict[str, Any]:
-    """Run the installed program once, as the sandbox user unless ``run_as`` says otherwise."""
+    """Run the installed program once, as the sandbox user unless ``run_as`` says otherwise.
+
+    It ends by ``ends_at``, whatever ``timeout_s`` allows.
+    """
+    if ends_at is not None:
+        timeout_s = min(timeout_s, max(1.0, ends_at - time.monotonic()))
     request = {
         **request,
         # The end of a timed-out exec leaves its process running in the container.
-        "ends_after": int(timeout_s - _LAST_S),
+        "ends_after": max(1, int(timeout_s - _LAST_S)),
         "workspace": CHAT_WORKDIR,
         "threads": _KATA_THREADS if manager.backend.runtime == KATA_RUNTIME else 1,
         "limits": {"seconds": seconds},

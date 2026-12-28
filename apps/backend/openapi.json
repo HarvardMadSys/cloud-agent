@@ -41103,7 +41103,7 @@
     },
     "/admin/agent/operator-model-connections/{connection_id}/refresh-models": {
       "post": {
-        "description": "Read the provider's listing again with the stored key, and follow it.",
+        "description": "Read the provider's listing again with the stored key, and follow it.\n\nModels whose last check could not finish are checked again.",
         "operationId": "refresh_models_admin_agent_operator_model_connections__connection_id__refresh_models_post",
         "parameters": [
           {
@@ -50002,7 +50002,7 @@
     },
     "/v1/agent/jobs/{job_id}/fork": {
       "post": {
-        "description": "Fork one settled turn into a new chat, with a copy of the files unless they are shared.\n\nCopying takes seconds, longer for a large workspace, and is refused while another chat works\nin the same sandbox. The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child\nis titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.",
+        "description": "Fork one settled turn into a new chat, with a copy of the files unless they are shared.\n\nCopying takes seconds, minutes for a large workspace, and is refused while another chat works\nin the same sandbox. The owner's lists leave out a ``side_chat`` child, and a ``rewind`` child\nis titled as an Edit & rewind. A replay of an ``Idempotency-Key`` returns the child that key made.",
         "operationId": "fork_agent_job_v1_agent_jobs__job_id__fork_post",
         "parameters": [
           {
@@ -50073,9 +50073,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/AgentForkResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "The new chat. A client that accepts `text/event-stream` is sent, once the files are being copied, a `progress` event `{\"state\": \"making\"}`, and then one `answer` event with the `status` and `body` of the answer."
           },
           "422": {
             "content": {

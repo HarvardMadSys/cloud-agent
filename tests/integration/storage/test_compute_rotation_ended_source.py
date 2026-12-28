@@ -48,6 +48,7 @@ class Move:
         self.r, self.db, self.source, self.host = r, db, source, host
         self.dead = False
         self.alerts: list[tuple[str, str]] = []
+        self.effects: list[str] = []
 
     @classmethod
     async def queue(cls, db, store, hosts, monkeypatch) -> Move:
@@ -59,6 +60,7 @@ class Move:
 
         async def deliver(event, details):
             move.alerts.append((event, details["reason"]))
+            move.effects.append(details.get("effect", ""))
 
         monkeypatch.setattr(compute_steps, "deliver_event", deliver)
         # A restart over a lost connection is given up at once.

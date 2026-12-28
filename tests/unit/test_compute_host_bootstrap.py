@@ -1449,7 +1449,7 @@ def test_a_release_takes_the_node_with_any_release_of_the_same_host(
     with pytest.raises(SystemExit):
         exec(_QUIESCE, {})
     quiesced = json.loads(capsys.readouterr().out)
-    exec(_INVENTORY, {})
+    exec(_INVENTORY.replace("'/var/lib/", f"'{tmp_path}/var/lib/"), {})
     inventory = json.loads(capsys.readouterr().out)
 
     assert quiesced["quiesced"] is accepted
@@ -1530,7 +1530,7 @@ def test_inventory_reads_every_container_from_one_listing(tmp_path, monkeypatch,
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
     monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/docker")
 
-    exec(_INVENTORY, {})
+    exec(_INVENTORY.replace("'/var/lib/", f"'{tmp_path}/var/lib/"), {})
 
     result = json.loads(capsys.readouterr().out)
     assert result["complete"] is True

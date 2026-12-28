@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancelAgentJob, forkAgentJob } from '@/lib/api/agents';
 import { deferred } from '@/test/deferred';
 import { stopAnswer } from '@/test/stopAnswer';
+import { APIError } from '@/lib/utils/errors';
+import { composerDraftStorageKey } from '../composer/useComposerDraft';
 import type { AgentJob } from '../types';
 import { useJobRunActions } from './useJobRunActions';
 
@@ -66,6 +68,26 @@ describe('fork completion and page lifetime', () => {
     );
     if (leave) expect(navigation.push).not.toHaveBeenCalled();
     else expect(navigation.push).toHaveBeenCalledWith('/fork-result');
+  });
+
+  it('asks again when the answer was lost, and then keeps the message of an Edit & rewind', async () => {
+    vi.mocked(forkAgentJob)
+      .mockRejectedValueOnce(new APIError('TIMEOUT_ERROR', 'HTTP 524: ', 524))
+      .mockResolvedValueOnce({ id: 'fork-result', thread_id: 'fork-chat' } as Awaited<
+        ReturnType<typeof forkAgentJob>
+      >);
+    const job = { id: 'source-turn', threadId: 'source-chat', state: 'done' } as AgentJob;
+    const onError = vi.fn();
+    const { result } = renderHook(() => useJobRunActions({ job, userId: 'owner', onError }));
+    act(() => result.current.forkFrom(job.id, 'the message'));
+    act(() => result.current.forkDialog?.confirm('then'));
+
+    await vi.waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/fork-result'), 5_000);
+    expect(forkAgentJob).toHaveBeenCalledTimes(2);
+    expect(onError).not.toHaveBeenCalledWith(expect.any(String));
+    expect(localStorage.getItem(composerDraftStorageKey('owner', 'fork-chat'))).toContain(
+      'the message',
+    );
   });
 
   it.each(['leave', 'switch chat', 'switch account'] as const)(

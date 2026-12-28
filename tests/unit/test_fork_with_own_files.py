@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -15,10 +16,12 @@ from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_setup.tree_copy import CopyTooSlow, DiskFull
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor import workspace_copy, workspace_history
-from cloud_agent_host.supervisor.workspace_copy import CopyRequest
+from cloud_agent_host.supervisor.workspace_copy import CopyRequest, FilesNotCopied
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.shared_protocol import FORK_FILES_S
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -266,7 +269,7 @@ def test_files_that_could_not_be_saved_are_copied_all_the_same(host: _Host) -> N
 @pytest.mark.parametrize(
     ("step", "failure"),
     [
-        ("copy", SandboxError("the disk is full")),
+        ("copy", SandboxError("Docker failed")),
         ("restore", HistoryError("failed", "broken")),
     ],
 )
@@ -310,6 +313,46 @@ def test_a_fork_is_made_although_its_leftovers_stay(
     assert host.groups == _BOTH
 
 
+@pytest.mark.parametrize(
+    ("step", "failure", "said"),
+    [
+        ("copy", DiskFull("cp: no space left on device"), "The disk is too full"),
+        ("copy", CopyTooSlow("cp"), "took too long"),
+        ("copy", SandboxError("write /x: no space left on device"), "The disk is too full"),
+        ("restore", HistoryError("no_space", "x"), "The disk is too full"),
+        ("restore", HistoryError("timed_out", "x"), "took too long"),
+        ("restore", HistoryError("not_writable", "x", path="data/a"), "cannot be replaced"),
+    ],
+)
+def test_the_owner_is_told_why_the_files_were_not_copied(
+    host: _Host, step: str, failure: Exception, said: str
+) -> None:
+    host.fails[step] = failure
+
+    with pytest.raises(FilesNotCopied, match=said) as told:
+        host.fork(point=_POINT)
+
+    assert "data/a" not in str(told.value) and "cp" not in str(told.value)
+    assert host.groups == _ONLY_THE_ORIGINAL
+
+
+def test_a_copy_ends_before_the_control_plane_stops_waiting(
+    host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host.fork(point=_POINT)
+    assert host.requests[1][1]["within"] <= FORK_FILES_S
+    host.supervisor.end_fork("fork", source_thread_id=_SOURCE, target_thread_id=_CHILD)
+    host.did.clear()
+
+    # The copying has used the time up.
+    monkeypatch.setattr(workspace_copy, "FORK_FILES_S", workspace_copy._CUT_SHORT_S)
+    with pytest.raises(FilesNotCopied, match="took too long"):
+        host.fork("later", point=_POINT)
+
+    assert not any(step.startswith(("copy", "restore")) for step in host.did)
+    assert host.groups == _ONLY_THE_ORIGINAL
+
+
 def test_a_cli_that_does_not_open_leaves_no_sandbox(
     host: _Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -349,10 +392,26 @@ def test_a_copy_is_refused_while_another_chat_uses_the_files(host: _Host) -> Non
 def test_a_full_disk_is_found_before_anything_is_copied(host: _Host) -> None:
     host.manager.size = "3000"
 
-    with pytest.raises(SandboxError, match="no room"):
+    with pytest.raises(FilesNotCopied, match="no room"):
         host.fork()
 
-    assert host.did == ["start asbx_shared"]
+    assert host.did == ["start asbx_shared", f"create {_OWN}", f"remove {_OWN}"]
+
+
+def test_files_that_a_checkpoint_brought_back_need_room_too(host: _Host) -> None:
+    """They came in the container's image, so its own layer does not hold them."""
+    counted = [{"SizeRw": 10, "SizeRootFs": 24_000}, {"SizeRw": 0, "SizeRootFs": 4_000}]
+
+    def docker(argv: Any = (), **_options: Any) -> Any:
+        assert argv[-2:] == ["container-asbx_shared", f"container-{_OWN}"]
+        size = argv[argv.index("--format") + 1].strip("{.}")
+        lines = [f"{container[size]}\n" for container in counted]
+        return SimpleNamespace(returncode=0, stdout="".join(lines))
+
+    host.manager.run = docker  # type: ignore[method-assign]
+
+    with pytest.raises(FilesNotCopied, match="no room"):
+        host.fork()
 
 
 def test_a_repository_that_is_broken_does_not_fail_the_fork(host: _Host) -> None:
