@@ -29,6 +29,20 @@ _KEPT = 8
 _KEPT_NAMES = 20
 _KEPT_CHARACTERS = 4_000
 _STATE = "ended"
+_HEARD = "heard"
+
+
+@dataclass(frozen=True)
+class Heard:
+    """The time that the list of ended restores covers, by the control plane's clock.
+
+    A restore asked for up to ``until`` that is not on the list is refused from now on. If it was
+    asked for after ``since``, it was not done either; of an earlier one this store does not know,
+    being newer, or having forgotten it. Both are in microseconds, and 0 before the first run.
+    """
+
+    since: int = 0
+    until: int = 0
 
 
 @dataclass(frozen=True)
@@ -54,6 +68,10 @@ def _load(store: Store) -> list[Ended]:
 
 def _save(store: Store, restores: list[Ended]) -> None:
     kept = [item for item in restores[:-1] if not item.confirmed] + restores[-1:]
+    if len(kept) > _KEPT:
+        # Those forgotten here were asked for before the last one, which :func:`hear` was told of.
+        until = heard(store).until
+        _set_heard(store, Heard(until, until))
     data = json.dumps([asdict(item) for item in kept[-_KEPT:]])
     store.set_state(_STATE, data.encode())
 
@@ -75,6 +93,23 @@ def remember(store: Store, restore: Ended) -> None:
 def _some(paths: list[str]) -> list[str]:
     ends = list(itertools.accumulate(map(len, paths[:_KEPT_NAMES])))
     return paths[: max(1, bisect.bisect_right(ends, _KEPT_CHARACTERS))]
+
+
+def heard(store: Store) -> Heard:
+    """What the list of ended restores covers."""
+    data = store.state(_HEARD)
+    return Heard() if data is None else Heard(**json.loads(data))
+
+
+def _set_heard(store: Store, known: Heard) -> None:
+    store.set_state(_HEARD, json.dumps(asdict(known)).encode())
+
+
+def hear(store: Store, until: int) -> None:
+    """Refuse every restore asked for up to ``until`` from now on, unless it was done."""
+    known = heard(store)
+    if until > known.until:
+        _set_heard(store, Heard(known.since or until, until))
 
 
 def find(store: Store, request_id: str) -> Ended | None:

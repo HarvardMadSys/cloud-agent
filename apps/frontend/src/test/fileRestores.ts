@@ -16,6 +16,7 @@ export function fileRestore(overrides: Partial<FileRestoreApi> = {}): FileRestor
     reverses: null,
     requested_at: '2026-12-27T12:00:00Z',
     finished_at: '2026-12-27T12:00:01Z',
+    unknown: false,
     complete: true,
     reversible: true,
     changes: fileChanges({ changes: { count: 1, paths: ['src/main.py'] } }),

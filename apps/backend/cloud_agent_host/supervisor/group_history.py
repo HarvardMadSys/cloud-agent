@@ -41,6 +41,9 @@ class GroupHistory:
     #: program still has to be told of.
     unconfirmed: dict[str, dict[str, Any]] = field(default_factory=dict)
     confirmed: set[str] = field(default_factory=set)
+    #: The time that ``unconfirmed`` covers (:class:`.workspace_history.ended.Heard`), as the program
+    #: said it, and the container it ran in.
+    heard: tuple[str, dict[str, Any]] | None = None
     #: The member and the lease whose run brings the control plane some of them.
     bringing: list[tuple[_Member, str, frozenset[str]]] = field(default_factory=list)
     #: Until when, on the host's clock in nanoseconds, this container's files are an exact copy of
@@ -49,12 +52,26 @@ class GroupHistory:
     #: Whether a point was ever made in this container, as far as this host knows.
     begun: bool = False
 
-    def ended(self, restores: list[dict[str, Any]], confirmed: list[str]) -> None:
+    def ended(
+        self,
+        restores: list[dict[str, Any]],
+        confirmed: list[str],
+        *,
+        heard: dict[str, Any],
+        container_id: str,
+    ) -> None:
         """Note the program's own list, which it gave knowing that these are ``confirmed``."""
+        self.heard = (container_id, heard)
         self.confirmed.difference_update(confirmed)
         self.unconfirmed = {
             restore["id"]: restore for restore in restores if restore["id"] not in self.confirmed
         }
+
+    def covers(self, container_id: str) -> dict[str, Any] | None:
+        """The time that the restores of :meth:`bring` cover, if this container said one."""
+        if self.heard is None or self.heard[0] != container_id:
+            return None
+        return self.heard[1]
 
     def bring(self, member: _Member) -> list[dict[str, Any]]:
         """The restores that the member's run is to tell the control plane of.

@@ -17,6 +17,7 @@ from tests.support.session_forks import (
 
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.sandbox_incidents import sandbox_notes
+from cloud_agent.ports.file_restores import asked_at, was_given_up
 from cloud_agent_shared.sandbox_incidents import FILES_RESTORED_KIND
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -103,6 +104,35 @@ async def test_a_run_after_an_unanswered_restore_brings_its_end(job_store):
     assert text.count("not known whether that was done") == 1
     undo = await _begin(job_store, job, sandbox_id, "r3", reverses="r1", point=BEFORE)
     assert undo.restore["reverses"] == "r1"
+
+
+async def test_the_restores_that_their_host_refuses_from_now_on_are_closed(job_store):
+    """What came of one that the host cannot tell of stays unknown, to agents too."""
+    job, claim, sandbox_id = await _chat(job_store)
+    restores = job_store.file_restores
+    assert not (await restores.asked_so_far(sandbox_id=sandbox_id)).unanswered
+    first, second, _done, last = [
+        asked_at((await _begin(job_store, job, sandbox_id, restore_id)).restore)
+        for restore_id in ("r1", "r2", "r3", "r4")
+    ]
+    await restores.finish(
+        restore_id="r3", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=False
+    )
+    asked = await restores.asked_so_far(sandbox_id=sandbox_id)
+    assert asked.unanswered
+    assert asked.until > last
+
+    await restores.close_unanswered(thread_id="athr_other", since=0, until=last)
+    await restores.close_unanswered(thread_id=job["thread_id"], since=first, until=last - 1)
+    rows = await restores.newest(sandbox_id=sandbox_id, limit=5)
+    assert [(row["id"], row["result"]) for row in rows] == [
+        ("r4", None),
+        ("r3", _DONE),
+        ("r1", {"error": "unknown"}),
+    ]
+    assert second > first
+    assert was_given_up(await restores.get(restore_id="r2", sandbox_id=sandbox_id))
+    assert (await _told(job_store, job, claim)).count("not known whether that was done") == 2
 
 
 async def test_a_request_that_did_nothing_is_forgotten(job_store):

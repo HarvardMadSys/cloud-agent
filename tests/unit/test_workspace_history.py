@@ -919,6 +919,45 @@ def test_restores_nobody_heard_of_are_told_until_that_is_confirmed(
     assert (sandbox.workspace / "a").read_text() == "2"
 
 
+@pytest.mark.parametrize("came_first", ["run", "restore"])
+def test_a_restore_held_up_on_its_way_is_not_done_after_what_came_first(
+    sandbox: Sandbox, came_first: str
+) -> None:
+    sandbox.write("a", "1")
+    point = sandbox.run("capture", asked_until=10)["point"]
+    sandbox.write("a", "2")
+    done = sandbox.run("restore", point=point, id="done", asked_at=20)
+    assert done["heard"] == {"since": 10, "until": 19}
+    if came_first == "run":
+        heard = sandbox.run("capture", asked_until=40)["heard"]
+        assert heard == {"since": 10, "until": 40}
+    else:
+        assert sandbox.run("restore", point=point, id="later", asked_at=40)["heard"]["until"] == 39
+    sandbox.write("a", "work since")
+    with pytest.raises(HistoryError) as refused:
+        sandbox.run("restore", point=point, id="late", asked_at=30)
+    assert (refused.value.code, refused.value.before) == ("outdated", None)
+    assert (sandbox.workspace / "a").read_text() == "work since"
+    # What was done is known still, and a new request is no late one.
+    assert sandbox.run("restore", point=point, id="done", asked_at=20)["repeated"] is True
+    assert sandbox.run("restore", point=point, id="new", asked_at=50)["repeated"] is False
+
+
+def test_a_store_says_from_when_it_knows_every_restore(sandbox: Sandbox) -> None:
+    """A new one, or one that forgot some, cannot tell of those before."""
+    assert sandbox.run("capture")["heard"] == {"since": 0, "until": 0}
+    point = sandbox.run("capture", asked_until=100)["point"]
+    assert sandbox.run("capture", asked_until=90)["heard"] == {"since": 100, "until": 100}
+    for number in range(1, 9):
+        done = sandbox.run("restore", point=point, id=f"r{number}", asked_at=100 + number)
+    assert done["heard"] == {"since": 100, "until": 107}
+    done = sandbox.run("restore", point=point, id="r9", asked_at=109)
+    assert done["heard"] == {"since": 108, "until": 108}
+    assert _ended(done) == [f"r{number}" for number in range(2, 9)]
+    shutil.rmtree(sandbox.store)
+    assert sandbox.run("capture", asked_until=200)["heard"] == {"since": 200, "until": 200}
+
+
 @pytest.mark.parametrize("found_by", ["compare", "capture", "restore"])
 def test_a_restore_that_was_given_up_is_not_done_anew(sandbox: Sandbox, found_by: str) -> None:
     """The page compares the files before it sends the request again."""

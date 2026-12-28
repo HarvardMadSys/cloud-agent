@@ -726,7 +726,14 @@ class SandboxManagerClient:
         )
 
     def restore_point(
-        self, thread_id: str, *, token: str, changed: bool, most_points: int
+        self,
+        thread_id: str,
+        *,
+        token: str,
+        changed: bool,
+        most_points: int,
+        asked_until: int,
+        unanswered: bool,
     ) -> dict[str, Any]:
         """The ``point`` of the workspace before the member's next prompt, or a ``reason``."""
         return self._shared_request(
@@ -734,7 +741,11 @@ class SandboxManagerClient:
             "restore-point",
             _body(
                 SharedRestorePointRequest.model_construct(
-                    token=token, changed=changed, most_points=most_points
+                    token=token,
+                    changed=changed,
+                    most_points=most_points,
+                    asked_until=asked_until,
+                    unanswered=unanswered,
                 )
             ),
             timeout=_RESTORE_POINT_TIMEOUT_S,

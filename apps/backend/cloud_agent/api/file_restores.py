@@ -25,6 +25,7 @@ from cloud_agent.api.workspace import (
 )
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.file_restores import (
     FileChanges,
@@ -62,6 +63,8 @@ _FAILURES = {
 }
 #: The history's own fault, which says nothing about how far it got.
 _UNKNOWN_OUTCOME = "failed"
+#: The host refused a request that a later run or restore came before.
+_OUTDATED = "outdated"
 
 
 class _RestoreStorage(Protocol):
@@ -115,6 +118,19 @@ def _refusal(answer: dict[str, Any]) -> HTTPException:
     return typed_error(409, kind, message)
 
 
+def _outdated() -> HTTPException:
+    return typed_error(
+        409, "restore_outdated", "The files were used since. Restore them again instead."
+    )
+
+
+def _repeated(row: FileRestoreRow) -> FileRestore:
+    """The answer to a request whose restore has ended."""
+    if was_given_up(row):
+        raise _outdated()
+    return _view(row)
+
+
 def _view(row: FileRestoreRow) -> FileRestore:
     result = row["result"] or {}
     return FileRestore(
@@ -125,6 +141,7 @@ def _view(row: FileRestoreRow) -> FileRestore:
         reverses=row["reverses"],
         requested_at=row["requested_at"],
         finished_at=row["finished_at"],
+        unknown=result.get("error") == UNKNOWN,
         complete=row["result"] is not None
         and not result.get("error")
         and not result.get("unequal"),
@@ -179,7 +196,7 @@ async def restore_files(
     )
     if done is not None and done["finished_at"] is not None and done["point"] == target.point:
         # Whatever uses the files now, and whether their server answers, does not matter to a repeat.
-        return _view(done)
+        return _repeated(done)
     sandbox_manager = await _owning_sandbox_manager(job_store, job)
     await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
@@ -196,14 +213,15 @@ async def restore_files(
     if (asked["sandbox_id"], asked["point"]) != (sandbox_id, target.point):
         raise typed_error(409, "request_id_used", "This request id belongs to another restore.")
     if asked["finished_at"] is not None:
-        return _view(asked)
+        return _repeated(asked)
     if begun.outdated:
-        raise typed_error(
-            409, "restore_outdated", "The files were used since. Restore them again instead."
-        )
+        raise _outdated()
     try:
         answer = await sandbox_manager.restore_files(
-            _workspace_id(job), target.point, request_id=body.request_id
+            _workspace_id(job),
+            target.point,
+            request_id=body.request_id,
+            asked_at=asked_at(asked),
         )
     except SandboxManagerError as exc:
         # A server that refuses did nothing. Any other failure may have come after its work.
@@ -213,6 +231,9 @@ async def restore_files(
     code = answer.get("error")
     if code == _UNKNOWN_OUTCOME and answer.get("before") is None:
         raise typed_error(503, "restore_unanswered", "It is not known whether the files changed.")
+    if code == _OUTDATED:
+        await restores.drop(restore_id=body.request_id)
+        raise _outdated()
     # An earlier restore's failure names the state before that one.
     if code == _EARLIER or (code and answer.get("before") is None):
         await restores.drop(restore_id=body.request_id)
@@ -222,6 +243,8 @@ async def restore_files(
     for earlier in answer.get("ended_restores") or ():
         await record_ended_restore(restores, earlier["id"], earlier, thread_id=thread_id)
     finished = await record_ended_restore(restores, body.request_id, answer, thread_id=thread_id)
+    if heard := answer.get("heard"):
+        await restores.close_unanswered(thread_id=thread_id, **heard)
     logger.info(
         "files_restored",
         extra={"event": "files_restored", "job_id": job_id, "restore_id": body.request_id},

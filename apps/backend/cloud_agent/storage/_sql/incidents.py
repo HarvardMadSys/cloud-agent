@@ -9,6 +9,7 @@ passes fences the advance too, and it only moves forward.
 
 from __future__ import annotations
 
+from cloud_agent.ports.file_restores import UNKNOWN
 from cloud_agent_shared.sandbox_incidents import (
     FILES_RESTORED_KIND,
     KINDS_ENDED_BY_CHECKPOINT,
@@ -33,7 +34,8 @@ CASE WHEN e.event_type IN ({_ENDED_BY_CHECKPOINT}) THEN EXISTS (
 ) WHEN e.event_type = 'incident.{FILES_RESTORED_KIND}'
     AND e.details->>'outcome' = 'unknown' AND e.details ? 'restore_id' THEN NOT EXISTS (
     SELECT 1 FROM agent_file_restores r
-    WHERE r.id = e.details->>'restore_id' AND r.finished_at IS NULL
+    WHERE r.id = e.details->>'restore_id'
+      AND (r.finished_at IS NULL OR r.result->>'error' = '{UNKNOWN}')
       -- Not a request that was forgotten, and sent again under its id since.
       AND r.requested_at <= e.created_at
 ) ELSE FALSE END

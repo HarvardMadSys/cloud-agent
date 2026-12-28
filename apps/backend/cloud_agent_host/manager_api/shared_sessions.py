@@ -201,7 +201,12 @@ class SharedSessionRoutes:
         """
         return await self._context.supervisor_call(
             lambda owner: owner.history.point_for_run(
-                thread_id, body.token, changed=body.changed, most_points=body.most_points
+                thread_id,
+                body.token,
+                changed=body.changed,
+                most_points=body.most_points,
+                asked_until=body.asked_until,
+                unanswered=body.unanswered,
             ),
             SandboxError,
             executor=self._context.preparation_pool,

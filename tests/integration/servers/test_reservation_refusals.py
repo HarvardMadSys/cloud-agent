@@ -20,6 +20,7 @@ from tests.support.session_forks import run_turn
 
 from cloud_agent.api import routes
 from cloud_agent.api.deps import get_storage
+from cloud_agent.ports.file_restores import asked_at
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import mint_worker_token
 
@@ -240,3 +241,22 @@ async def test_a_refused_reservation_whose_lease_is_gone_says_so(db):
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["error"]["type"] == "lease_lost"
     assert await _state(db, claim) == ("running", "running")
+
+
+async def test_a_reservation_says_whether_a_restore_of_the_files_has_no_end(db):
+    store = Storage(db)
+    await _enrol(store)
+    job, claim, sandbox = await _next_message(store, db)
+    before = (await _reserve(store, claim, sandbox)).json()
+    begun = await store.file_restores.begin(
+        restore_id="r1",
+        sandbox_id=sandbox["sandbox_id"],
+        thread_id=job["thread_id"],
+        job_id=job["id"],
+        reverses=None,
+        point="0123456789abcdef",
+    )
+    after = (await _reserve(store, claim, sandbox)).json()
+    assert (before["restores_unanswered"], after["restores_unanswered"]) == (False, True)
+    asked = asked_at(begun.restore)
+    assert before["restores_asked_until"] < asked < after["restores_asked_until"]

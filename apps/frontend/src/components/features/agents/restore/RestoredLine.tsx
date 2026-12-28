@@ -12,7 +12,7 @@ import { repeatableRestore, restoreKinds, undoableRestore } from './reversals';
 import type { FileRestores } from './useFileRestores';
 
 function words(restore: FileRestoreApi, kind: RestoreKind, page: FileRestores): TranslationKey {
-  if (!restore.finished_at) return 'restore.unanswered';
+  if (!restore.finished_at || restore.unknown) return 'restore.unanswered';
   if (kind === 'undo') {
     return restore.complete ? 'restore.undone' : 'restore.partlyUndone';
   }

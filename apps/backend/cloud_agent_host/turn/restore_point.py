@@ -27,6 +27,8 @@ class RestorePoint(NamedTuple):
     reason: str | None
     #: Restores of these files whose end the control plane may not know.
     restores: Sequence[dict[str, Any]] = ()
+    #: The time that ``restores`` cover, if the host can tell.
+    heard: dict[str, Any] | None = None
 
 
 class RestorePointRequest:
@@ -60,9 +62,14 @@ class RestorePointRequest:
                 # What the turn itself wrote. The host sees only what goes through its requests.
                 changed=not attempt.reused_workspace or attempt.imported_base is not None,
                 most_points=self._most_points,
+                asked_until=int(attempt.reservation.get("restores_asked_until") or 0),
+                unanswered=bool(attempt.reservation.get("restores_unanswered")),
             )
             self._answer = RestorePoint(
-                answer.get("point"), answer.get("reason"), answer.get("restores", ())
+                answer.get("point"),
+                answer.get("reason"),
+                answer.get("restores", ()),
+                answer.get("heard"),
             )
         except SandboxManagerError as exc:
             # What a lost lease or a missing sandbox means for the turn, its next request says.
