@@ -1512,14 +1512,8 @@ async def test_admin_file_limits_reach_the_retained_workspace_reader_and_writer(
         )
 
     assert configured.status_code == listed.status_code == saved.status_code == 200
-    assert seen == [
-        {"max_preview_bytes": 64 * 1024, "max_directory_entries": 20},
-        {
-            "max_write_bytes": 1024 * 1024,
-            "max_preview_bytes": 64 * 1024,
-            "max_directory_entries": 20,
-        },
-    ]
+    limits = {"max_preview_bytes": 64 * 1024, "max_directory_entries": 20, "closed": []}
+    assert seen == [limits, {"max_write_bytes": 1024 * 1024, **limits}]
 
 
 def _git_transcript(spec) -> list[str]:

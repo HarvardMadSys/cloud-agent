@@ -56,6 +56,19 @@ class MemberLaunch:
         """The member command that creates its private provider home."""
         raise DriverError(f"runtime {launch.runtime_id!r} has no private member home")
 
+    def prepare_history(
+        self,
+        manager: ChatSandboxManager,
+        launch: ResidentLaunch,
+        state_dir: str,
+        batch: MemberPreparation,
+    ) -> None:
+        """Queue what the history in ``state_dir`` needs before this launch reads it.
+
+        It runs once the member's earlier processes have ended. Nothing by default.
+        """
+        return
+
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
         """Install the selected runtime and its trusted adapters.
 

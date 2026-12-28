@@ -32,6 +32,8 @@ from cloud_agent.source_control.github_user_token import forget_revoked_token, u
 from cloud_agent.source_control.source_control import SourceControlError
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Sequence
+
     from cloud_agent.ports import SourceControlRepository
     from cloud_agent.source_control.github_app import GitHubAppCredentials
     from cloud_agent.source_control.github_user_token import LiveUserToken
@@ -44,6 +46,8 @@ _REPO_RE = re.compile(REPO_PATTERN)
 
 _ALLOWLIST_VAR = "AGENT_REPO_ALLOWLIST"
 _INSTALLATION_LOOKUP_CONCURRENCY = 8
+#: How many repositories of one conversation are checked at the same time.
+_REPOSITORY_CHECK_CONCURRENCY = 5
 #: How long a listing is waited for while the last one can be shown: most end within it.
 _WAIT_WITH_LAST_S = 1.0
 
@@ -69,11 +73,18 @@ class RepoRenamed(RepoNotAllowed):
     its owner. Nothing else accepts the old name: credentials and the GitHub relay go by name.
     """
 
-    def __init__(self, repo: str, name: str) -> None:
+    def __init__(self, repo: str, name: str, *, project: str | None = None) -> None:
+        self.repo = repo
+        self.name = name
+        remedy = (
+            f"Start a new chat with {name!r}."
+            if project is None
+            else f"Edit the project {project!r}: replace {repo!r} with {name!r}, then start a new "
+            "chat in it."
+        )
         super().__init__(
-            f"{repo!r} is now {name!r} on GitHub. Start a new chat with {name!r}. A chat that "
-            "started under the old name cannot continue, but its files, changes and terminals "
-            "stay open."
+            f"{repo!r} is now {name!r} on GitHub. {remedy} A chat that started under the old name "
+            "cannot continue, but its files, changes and terminals stay open."
         )
 
 
@@ -175,6 +186,25 @@ async def _connected_repo(
     cached = app_credentials.cached_user_repositories(user_id, installation_ids)
     if cached is not None and any(name.casefold() == repo.casefold() for name in cached):
         return True, False, True
+    if app_credentials.recently_verified_repository(user_id, installation_ids, repo):
+        return True, False, True
+    answer = await _ask_for_repo(
+        repo, user_id, installation_ids, store=store, app_credentials=app_credentials
+    )
+    if answer[0]:
+        app_credentials.remember_verified_repository(user_id, installation_ids, repo)
+    return answer
+
+
+async def _ask_for_repo(
+    repo: str,
+    user_id: str,
+    installation_ids: tuple[int, ...],
+    *,
+    store: SourceControlRepository,
+    app_credentials: GitHubAppCredentials,
+) -> tuple[bool, bool, bool]:
+    """Answer :func:`_connected_repo` from GitHub, for a user with these installations."""
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         return False, True, True
@@ -386,4 +416,64 @@ async def require_entitled_repo(
         f"You have not connected {repo!r} with access to push to it. Give the GitHub "
         "App access to that repository, or ask an operator to add it to this "
         "deployment's allowlist. If it was renamed or moved on GitHub, use its present name."
+    )
+
+
+async def refused_repositories(
+    repos: Sequence[str], check: Callable[[str], Awaitable[None]]
+) -> dict[str, RepoNotAllowed | RepoAccessUnavailable]:
+    """What ``check`` says of each of a conversation's repositories that it does not pass.
+
+    ``check`` is :func:`require_entitled_repo` for one owner. It asks GitHub, so the repositories
+    are checked at the same time.
+    """
+    slots = asyncio.Semaphore(_REPOSITORY_CHECK_CONCURRENCY)
+
+    async def refusal(repo: str) -> RepoNotAllowed | RepoAccessUnavailable | None:
+        async with slots:
+            try:
+                await check(repo)
+            except (RepoNotAllowed, RepoAccessUnavailable) as exc:
+                return exc
+        return None
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            checks = {repo: group.create_task(refusal(repo)) for repo in repos}
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from failed
+    found = {repo: task.result() for repo, task in checks.items()}
+    return {repo: exc for repo, exc in found.items() if exc is not None}
+
+
+async def require_repositories(
+    repos: Sequence[str],
+    check: Callable[[str], Awaitable[None]],
+    *,
+    project: str | None = None,
+) -> None:
+    """Require every one of a conversation's repositories, or raise what the first refused one says.
+
+    A repository that is refused is told before one that could not be checked, which a retry may
+    pass. In a ``project`` the advice is about the project.
+    """
+    refused = await refused_repositories(repos, check)
+    if not refused:
+        return
+    reasons = list(refused.values())
+    raise next(
+        (project_refusal(exc, project) for exc in reasons if isinstance(exc, RepoNotAllowed)),
+        reasons[0],
+    )
+
+
+def project_refusal(exc: RepoNotAllowed, project: str | None) -> RepoNotAllowed:
+    """``exc`` with advice for a chat of ``project``, or as it is for a chat without one."""
+    if project is None or isinstance(exc, GitHubReconnectRequired):
+        return exc
+    if isinstance(exc, RepoRenamed):
+        return RepoRenamed(exc.repo, exc.name, project=project)
+    return RepoNotAllowed(
+        f"{exc} To go on without it, remove it from the project {project!r} and start a new chat "
+        "there."
     )

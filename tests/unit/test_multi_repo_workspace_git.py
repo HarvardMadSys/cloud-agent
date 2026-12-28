@@ -326,10 +326,14 @@ def test_workspace_git_routes_check_all_project_repo_entitlements_and_forward_mo
     assert len(captured_mounts) == 2
     assert [m["repo"] for m in captured_mounts[0]] == ["org-a/api", "org-b/web"]
 
-    # Revoking access to ONE of the two bound project repos denies workspace git access with 403!
+    # One lost repository is left out by the host, for the reason it is told.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-a/api")
-    revoked = client.get(f"/v1/agent/jobs/{job['id']}/git")
-    assert revoked.status_code == 403
+    assert client.get(f"/v1/agent/jobs/{job['id']}/git").status_code == 200
+    assert [m.get("closed") for m in captured_mounts[-1]] == [None, "no_access"]
+
+    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "org-c/other")
+    assert client.get(f"/v1/agent/jobs/{job['id']}/git").status_code == 403
+    assert len(captured_mounts) == 3
 
     # Single-repo serialization keeps repositories/repo/mount_path omitted when None.
     single_dump = AgentGitWorkspaceResponse(

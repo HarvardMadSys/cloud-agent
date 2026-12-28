@@ -30,6 +30,7 @@ from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     RepoRenamed,
     require_entitled_repo,
+    require_repositories,
 )
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
@@ -349,13 +350,16 @@ async def _check_access(
             message=AGENT_ACCESS_WITHDRAWN + " Resume the goal once access is restored.",
         )
     try:
-        for repo in conversation_repositories(turn):
-            await require_entitled_repo(
+        await require_repositories(
+            conversation_repositories(turn),
+            lambda repo: require_entitled_repo(
                 repo,
                 turn["user_id"],
                 store=store.source_control,
                 app_credentials=app_credentials,
-            )
+            ),
+            project=turn.get("project_name"),
+        )
     except RepoNotAllowed as exc:
         logger.warning(
             "agent_goal_repo_not_allowed",
