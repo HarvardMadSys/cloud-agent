@@ -536,7 +536,7 @@
    the foot of the chat. */
 .after {
   display: flex;
-  flex: 0 0 186px;
+  flex: 0 0 157px;
   align-items: flex-start;
   justify-content: center;
   overflow: hidden;
@@ -1040,6 +1040,12 @@
   margin: 6px auto 14px;
 }
 
+/* What the lists open under: the box itself, over the row below it. */
+.box {
+  position: relative;
+  z-index: 1;
+}
+
 /* How much the agent has done, on the top edge of a task's box. It opens with the first call. */
 .calls {
   display: flex;
@@ -1190,14 +1196,41 @@
   display: none;
 }
 
-/* A narrow box keeps the agent and Run: it drops the project and the branch,
-   which with them need about 466px, then the model's name. */
-@container (max-width: 470px) {
-  .barExtra {
+/* Beside Run, at the end of the bar. */
+.barAgent {
+  margin-left: auto;
+}
+
+.barAgent ~ .run {
+  margin-left: 0;
+}
+
+/* The project and the branch, under the new-task page's box. A task's box has no such row. */
+.taskRow {
+  display: flex;
+  height: 29px;
+  align-items: flex-end;
+  gap: 2px;
+  overflow: hidden;
+  container-type: inline-size;
+  transition:
+    height 0.5s var(--ease-out),
+    opacity 0.2s ease;
+}
+
+.dock[data-task='true'] .taskRow {
+  height: 0;
+  opacity: 0;
+}
+
+/* As in the app, a narrow row leaves out the word before the branch. */
+@container (max-width: 392px) {
+  .taskRow .pillLabel {
     display: none;
   }
 }
 
+/* A narrow box leaves out the model's name. */
 @container (max-width: 290px) {
   .barNew .pillModel,
   .barEffort {

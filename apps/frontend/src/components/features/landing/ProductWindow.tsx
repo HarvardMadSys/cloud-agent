@@ -226,9 +226,9 @@ function ToolCalls({ frame }: { frame: DemoFrame }) {
 
 /**
  * The one box a task is written in. On the new-task page it sits in the middle
- * with the project, the branch and the agent in its bar, and Run; once the
- * task is sent it is the chat's box at the foot, with the model and the
- * reasoning. Its lists open under it, as in the app.
+ * with the agent and Run in its bar, and the project and the branch in a row
+ * under it; once the task is sent it is the chat's box at the foot, with the
+ * model and the reasoning. Its lists open under it, as in the app.
  */
 function Composer({ frame, instant }: WindowProps) {
   const t = useT();
@@ -237,73 +237,80 @@ function Composer({ frame, instant }: WindowProps) {
     <div className={styles.dock} data-task={frame.sent}>
       <ToolCalls frame={frame} />
       <NimboOnDemoBox frame={frame} />
-      <div className={styles.composer} data-focus={frame.focus} data-rewrite={frame.rewrite}>
-        <p className={styles.composerText} data-demo="composer">
-          {frame.focus ? (
-            <>
-              <span className={styles.typed}>
-                <PromptText text={frame.typed} sections={frame.rewrite === 'done'} />
-              </span>
-              <span className={styles.caret} />
-            </>
-          ) : (
-            t(frame.sent ? 'landing.demo.placeholder' : 'landing.demo.describe')
-          )}
-        </p>
-        <div className={styles.composerBar}>
-          <span className={styles.barIcon}>
-            <PlusIcon />
-          </span>
-          <span className={styles.barIcon} data-on={frame.rewrite !== 'idle'}>
-            <OptionsIcon />
-          </span>
-          <span className={`${styles.pill} ${styles.barNew} ${styles.barExtra}`}>
-            <GitHubIcon />
-            web
-            <ChevronIcon />
-          </span>
-          <span className={`${styles.pill} ${styles.barNew} ${styles.barExtra}`}>
-            <span className={styles.pillLabel}>{t('landing.demo.branch')}</span>
-            main
-            <ChevronIcon />
-          </span>
-          <span className={`${styles.pill} ${styles.barNew}`} data-on={frame.picker}>
-            <AgentPill agent={frame.agent} instant={instant} />
-            <span className={styles.pillModel}>
-              <Crossfade value={AGENT_MODELS[frame.agent]} instant={instant} />
+      <div className={styles.box}>
+        <div className={styles.composer} data-focus={frame.focus} data-rewrite={frame.rewrite}>
+          <p className={styles.composerText} data-demo="composer">
+            {frame.focus ? (
+              <>
+                <span className={styles.typed}>
+                  <PromptText text={frame.typed} sections={frame.rewrite === 'done'} />
+                </span>
+                <span className={styles.caret} />
+              </>
+            ) : (
+              t(frame.sent ? 'landing.demo.placeholder' : 'landing.demo.describe')
+            )}
+          </p>
+          <div className={styles.composerBar}>
+            <span className={styles.barIcon}>
+              <PlusIcon />
             </span>
-            <ChevronIcon />
-          </span>
-          <span className={`${styles.pill} ${styles.barTask}`}>
-            {AGENT_MODELS[frame.agent]}
-            <ChevronIcon />
-          </span>
-          <span className={`${styles.pill} ${styles.barTask} ${styles.barEffort}`}>
-            {t('landing.demo.effortAuto')}
-            <ChevronIcon />
-          </span>
-          <span
-            className={`${styles.run} ${styles.barNew}`}
-            data-ready={ready}
-            data-pressed={frame.sendPressed}
-          >
-            {t('landing.demo.run')}
-            <EnterIcon />
-          </span>
-          <span
-            className={`${styles.send} ${styles.barTask}`}
-            data-ready={ready}
-            data-queue={isLive(frame)}
-            data-pressed={frame.sendPressed}
-          >
-            {isLive(frame) ? t('landing.demo.queue') : <SendIcon />}
-          </span>
+            <span className={styles.barIcon} data-on={frame.rewrite !== 'idle'}>
+              <OptionsIcon />
+            </span>
+            <span
+              className={`${styles.pill} ${styles.barNew} ${styles.barAgent}`}
+              data-on={frame.picker}
+            >
+              <AgentPill agent={frame.agent} instant={instant} />
+              <span className={styles.pillModel}>
+                <Crossfade value={AGENT_MODELS[frame.agent]} instant={instant} />
+              </span>
+              <ChevronIcon />
+            </span>
+            <span className={`${styles.pill} ${styles.barTask}`}>
+              {AGENT_MODELS[frame.agent]}
+              <ChevronIcon />
+            </span>
+            <span className={`${styles.pill} ${styles.barTask} ${styles.barEffort}`}>
+              {t('landing.demo.effortAuto')}
+              <ChevronIcon />
+            </span>
+            <span
+              className={`${styles.run} ${styles.barNew}`}
+              data-ready={ready}
+              data-pressed={frame.sendPressed}
+            >
+              {t('landing.demo.run')}
+              <EnterIcon />
+            </span>
+            <span
+              className={`${styles.send} ${styles.barTask}`}
+              data-ready={ready}
+              data-queue={isLive(frame)}
+              data-pressed={frame.sendPressed}
+            >
+              {isLive(frame) ? t('landing.demo.queue') : <SendIcon />}
+            </span>
+          </div>
         </div>
+        <div className={`${styles.float} ${styles.options}`} data-show={frame.rewrite !== 'idle'}>
+          <RewriteRow state={frame.rewrite} ready={ready} />
+        </div>
+        <Picker frame={frame} />
       </div>
-      <div className={`${styles.float} ${styles.options}`} data-show={frame.rewrite !== 'idle'}>
-        <RewriteRow state={frame.rewrite} ready={ready} />
+      <div className={styles.taskRow}>
+        <span className={styles.pill}>
+          <GitHubIcon />
+          web
+          <ChevronIcon />
+        </span>
+        <span className={styles.pill}>
+          <span className={styles.pillLabel}>{t('landing.demo.branch')}</span>
+          main
+          <ChevronIcon />
+        </span>
       </div>
-      <Picker frame={frame} />
     </div>
   );
 }
