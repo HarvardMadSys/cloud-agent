@@ -15,11 +15,9 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.services import use_services
 
 from cloud_agent.accounts import config
-from cloud_agent.accounts.directory import (
-    LocalOwnerDirectory,
-)
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.storage.assembly import Storage
 
@@ -42,8 +40,7 @@ async def http(pool, monkeypatch):
     app = create_app()
     storage = Storage(pool)
     _stretch_windows(monkeypatch, storage)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
+    use_services(app, storage=storage)
     await make_account(storage, _EMAIL)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False

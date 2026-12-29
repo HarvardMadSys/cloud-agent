@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.accounts import delivery
 from cloud_agent.api import admin_account_mail
@@ -57,8 +58,11 @@ async def mail(monkeypatch):
     monkeypatch.setattr(delivery, "text_setting", lambda key: "smtp")
     accounts = _Accounts()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(local_accounts=accounts)
-    app.state.account_mailer = SimpleNamespace(configured=True)
+    use_services(
+        app,
+        storage=SimpleNamespace(local_accounts=accounts),
+        account_mailer=SimpleNamespace(configured=True),
+    )
     app.include_router(admin_account_mail.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, accounts

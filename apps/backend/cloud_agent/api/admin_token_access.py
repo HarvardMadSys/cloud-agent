@@ -20,6 +20,7 @@ from fastapi import HTTPException, Request
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, typed_error
+from cloud_agent.api.services import ApiServices
 from cloud_agent.application.detached_work import start_detached
 from cloud_agent.domain.admin_tokens import (
     READS,
@@ -28,6 +29,7 @@ from cloud_agent.domain.admin_tokens import (
     token_actor,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.workers.process_services import services_of
 
 if TYPE_CHECKING:
     from cloud_agent.ports.admin_tokens import AdminTokenRepository
@@ -151,11 +153,9 @@ def user_agent_hash(request: Request, address: str) -> str | None:
 
 def _due(request: Request, client: str) -> bool:
     """Whether this process should ask the database to record a use by ``client``."""
-    state = request.app.state
-    remembered: dict[str, float] | None = getattr(state, "shared_token_uses", None)
-    if remembered is None or len(remembered) >= _REMEMBERED_CLIENTS:
-        remembered = {}
-        state.shared_token_uses = remembered
+    remembered = services_of(request.app, ApiServices).shared_token_uses
+    if len(remembered) >= _REMEMBERED_CLIENTS:
+        remembered.clear()
     now = time.monotonic()
     last = remembered.get(client)
     if last is not None and now - last < SHARED_USE_WINDOW_S:
@@ -184,7 +184,8 @@ async def _record_shared_use(
         outcome, failure = None, exc
     if outcome is None:
         # No row was written: ask again on the next request, not an hour later.
-        request.app.state.shared_token_uses.pop(_client(address, agent_hash), None)
+        remembered = services_of(request.app, ApiServices).shared_token_uses
+        remembered.pop(_client(address, agent_hash), None)
         logger.warning(
             "admin_token_shared_use_unrecorded",
             exc_info=failure,

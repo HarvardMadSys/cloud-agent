@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Request as FastAPIRequest
 from httpx import ASGITransport, AsyncClient, ConnectError, ReadTimeout, Request
 from tests.servers.test_admin_runs import ADMIN, setup as run_setup  # noqa: F401
 from tests.support.owners import SESSIONS
+from tests.support.services import use_services
 from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
@@ -1514,6 +1515,7 @@ async def test_invalid_limits_and_cursors_fail_before_queries(setup, params):
 async def test_unavailable_storage_returns_503(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-observations-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_sandboxes.router)
     app.dependency_overrides[get_storage] = lambda: None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

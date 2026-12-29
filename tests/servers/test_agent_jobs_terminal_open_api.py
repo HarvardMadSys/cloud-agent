@@ -33,6 +33,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 from tests.support.owners import account_record
+from tests.support.services import application
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import workspace as agent_workspace
@@ -477,7 +478,7 @@ async def test_a_terminals_stream_ends_once_its_owner_left_the_environments_team
     """The shell holds the team's values, so its output is a former member's no longer."""
     binding = "bound"
     job = {"environment_binding_id": binding, "thread_id": "athr_1"}
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    request = SimpleNamespace(app=application())
     asked: list[Any] = []
     monkeypatch.setattr(agent_workspace, "require_terminal_repositories", AsyncMock())
     monkeypatch.setattr(

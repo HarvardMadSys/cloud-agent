@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SESSIONS, account_record
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments
@@ -44,6 +45,7 @@ async def client():
         get_global_environment=AsyncMock(return_value={"id": None, "revision": 0, "variables": []}),
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, environments=repository
@@ -195,6 +197,7 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     )
     credentials = SimpleNamespace(token_for=AsyncMock())
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, environments=repository
@@ -227,6 +230,7 @@ async def test_only_environment_encryption_errors_use_the_environment_handler():
     from cloud_agent.source_control.source_control import SourceControlError
 
     app = create_app()
+    use_services(app)
 
     @app.get("/test/source-failure")
     async def source_failure():
@@ -443,6 +447,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     monkeypatch.setattr(environments, "_job_entitled", AsyncMock())
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: broker)
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         environments=repo,
@@ -634,6 +639,7 @@ async def test_test_retry_returns_original_before_github_or_latest_config(monkey
         find_environment_run=AsyncMock(return_value=original), get_environment=AsyncMock()
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
@@ -701,6 +707,7 @@ async def test_a_team_environment_is_created_for_its_team_and_refusals_say_why(m
         )
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS, environments=repository
@@ -729,6 +736,7 @@ async def test_a_described_answer_is_sent_exactly_as_the_dictionary_was():
     """The schema names the model; the body keeps the store's keys, order and time format."""
     built = {"name": "Platform", "at": datetime(2026, 1, 2, 3, 4, 5, 6, tzinfo=UTC), "id": "é"}
     app = FastAPI()
+    use_services(app)
 
     @app.get("/plain")
     async def plain() -> dict[str, Any]:

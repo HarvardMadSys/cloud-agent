@@ -27,6 +27,7 @@ from prometheus_client.parser import text_string_to_metric_families
 from starlette.requests import ClientDisconnect
 from starlette.responses import PlainTextResponse, StreamingResponse
 from tests.support.fake_postgres import FakePostgres
+from tests.support.services import use_services
 
 from cloud_agent import app as app_module
 from cloud_agent.bootstrap.background_loops import LoopState
@@ -131,7 +132,7 @@ def no_ttl(monkeypatch) -> None:
 
 @asynccontextmanager
 async def _no_lifespan(app, **kwargs):
-    app.state.storage = SimpleNamespace(metrics=_Source(_reading()))
+    use_services(app, storage=SimpleNamespace(metrics=_Source(_reading())))
     yield
 
 
@@ -182,11 +183,14 @@ def test_the_image_serves_metrics_and_compose_publishes_no_port_for_them() -> No
 def _application(source: _Source, port: int) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
-        app.state.storage = SimpleNamespace(metrics=source)
-        app.state.background_loops = _loops(
-            LoopState("reaper_task", alive=True, restarts=0, succeeded_at=1_790_000_000.0),
-            LoopState("settings_task", alive=False, restarts=1),
-            LoopState("capacity_task", alive=True, restarts=7, crash_looping=True),
+        use_services(
+            app,
+            storage=SimpleNamespace(metrics=source),
+            background_loops=_loops(
+                LoopState("reaper_task", alive=True, restarts=0, succeeded_at=1_790_000_000.0),
+                LoopState("settings_task", alive=False, restarts=1),
+                LoopState("capacity_task", alive=True, restarts=7, crash_looping=True),
+            ),
         )
         yield {"kept": True}
 
@@ -273,8 +277,9 @@ async def test_no_scrape_is_answered_while_the_application_starts_or_stops(free_
 
     @asynccontextmanager
     async def lifespan(app):
-        app.state.storage = SimpleNamespace(metrics=_Source(_reading()))
-        app.state.background_loops = _loops()
+        use_services(
+            app, storage=SimpleNamespace(metrics=_Source(_reading())), background_loops=_loops()
+        )
         await probe("starting")
         yield
         await probe("stopping")
@@ -294,6 +299,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 from fastapi import FastAPI
+from tests.support.services import use_services
 from tests.unit.test_metrics import _loops, _reading, _Source
 
 from cloud_agent.metrics import install_metrics
@@ -301,8 +307,8 @@ from cloud_agent.metrics import install_metrics
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.storage = SimpleNamespace(metrics=_Source(_reading()))
-    app.state.background_loops = _loops()
+    storage = SimpleNamespace(metrics=_Source(_reading()))
+    use_services(app, storage=storage, background_loops=_loops())
     yield
 
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi import Depends
 from tests.support.jobs import _build_app, store as store
+from tests.support.services import use_services
 
 from cloud_agent.api import _admitted_bodies, admin_compute, session, uploads, user_profile
 from cloud_agent.api._admitted_bodies import (
@@ -51,7 +52,7 @@ def app(store) -> FastAPI:
     # As the application does: its answers repeat nothing of a refused body.
     app.router.dependencies.append(Depends(refuse_unstorable_parameters))
     install_admin_no_store(app)
-    app.state.compute_commands = object()
+    use_services(app, compute_commands=object())
     app.include_router(admin_compute.router)
     app.include_router(session.router)
     app.include_router(uploads.router)

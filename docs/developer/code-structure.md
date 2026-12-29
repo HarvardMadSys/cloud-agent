@@ -154,7 +154,10 @@ Host and sandbox reports have NUL and surrogates replaced instead. The same
 check also refuses a person's JSON body holding more than 10,000 keys and list
 items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
 resources, and starts and stops the background loops that `bootstrap/loops.py`
-lists; route modules own no startup or shutdown.
+lists; route modules own no startup or shutdown. What routes share in memory is
+a field of their listener's class in `workers/process_services.py` or
+`api/services.py`, and a route reads it with `services_of`. A field that nobody
+fills stops the listener from starting.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|

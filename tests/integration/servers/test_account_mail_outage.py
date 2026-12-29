@@ -8,10 +8,10 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination
+from tests.support.services import use_services
 from tests.support.smtp_server import TRY_LATER, smtp_server
 
 from cloud_agent.accounts import config, mail_retries
-from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.accounts.mail import SmtpAccountMailer
 from cloud_agent.api import auth
 from cloud_agent.storage.assembly import Storage
@@ -36,12 +36,9 @@ async def app(pool, monkeypatch, smtp):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-    app.state.account_mailer = SmtpAccountMailer()
+    use_services(app, storage=storage, account_mailer=SmtpAccountMailer())
     yield app
-    if (retries := getattr(app.state, "mail_retries", None)) is not None:
-        retries.close()
+    app.state.services.mail_retries.close()
 
 
 @pytest_asyncio.fixture
@@ -65,7 +62,7 @@ def retry(app, monkeypatch):
     async def settle() -> None:
         ended.set()
         async with asyncio.timeout(20):
-            while app.state.mail_retries._waiting:
+            while app.state.services.mail_retries._waiting:
                 await asyncio.sleep(0.01)
 
     return settle
@@ -128,7 +125,7 @@ async def test_nothing_of_an_erased_account_is_mailed(http, app, smtp, retry, mo
     forgot = await http.post("/v1/auth/forgot-password", json={"email": _EMAIL})
     assert forgot.status_code == 200
     assert sorted(smtp.recipients) == ["admin@school.edu", _EMAIL]
-    storage = app.state.storage
+    storage = app.state.services.storage
     login = await storage.local_accounts.find_login("email", _EMAIL)
     await act(storage, login.account.id, "delete")
     await finish_termination(storage, login.account.id)
