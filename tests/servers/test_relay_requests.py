@@ -860,6 +860,20 @@ async def test_requests_to_github_without_a_placeholder_share_five_hundred_place
         assert (await as_the_owner.answer()).status == 200
 
 
+@pytest.mark.parametrize("unread", ["Basic not-base64", "Digest name", "Basic Og=="])
+async def test_a_credential_that_github_s_relay_cannot_read_is_not_sent_on(
+    monkeypatch: pytest.MonkeyPatch, unread: str
+) -> None:
+    relay = _GitHub(monkeypatch)
+    async with relay.started():
+        call = relay.call(
+            host=_WEB, path="/other/repo.git/info/refs", headers={"authorization": unread}
+        )
+        assert (await call.answer()).status == 200
+    [sent] = relay.upstream.requests
+    assert "authorization" not in sent.headers
+
+
 def _logged(caplog: pytest.LogCaptureFixture) -> str:
     """Everything the records hold: messages, fields and tracebacks."""
     lines = []
@@ -1307,6 +1321,35 @@ async def test_a_caller_that_leaves_while_it_pushes_frees_its_place(
             await push.ended()
             assert not push.sent
         assert (await relay.call().answer()).status == 200
+
+
+async def test_four_refused_pushes_of_a_chat_are_read_to_their_end_and_no_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """git shows a refusal once it has sent its pack, and the relay reads that for a few only."""
+    relay = _GitHub(monkeypatch)
+    read_on, rest = asyncio.Semaphore(0), asyncio.Event()
+
+    async def tag() -> AsyncIterator[bytes]:
+        yield _push("refs/tags/v1")
+        read_on.release()
+        await rest.wait()
+
+    def push() -> _Call:
+        path = "/owner/repo.git/git-receive-pack"
+        return relay.call(method="POST", host=_WEB, path=path, body=tag())
+
+    async with relay.started():
+        read = [push() for _ in range(4)]
+        async with asyncio.timeout(20):
+            for _ in read:
+                await read_on.acquire()
+        assert b"ng refs/tags/v1 " in (await push().answer()).body
+        assert not any(call.sent for call in read)
+        rest.set()
+        for call in read:
+            assert b"ng refs/tags/v1 " in (await call.answer()).body
+    assert relay.upstream.requests == []
 
 
 # -- the database ------------------------------------------------------------------
