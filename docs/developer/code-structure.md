@@ -130,13 +130,14 @@ HOST  cloud_agent_host/
 flowchart TD
     App[app.py: listener and route assembly] --> API[api/: HTTP adapters]
     API --> Flows[application/ and services: orchestration]
-    API --> Ports[ports/: capability contracts]
-    Flows --> Ports
+    API --> Assembly[storage/assembly.py: every stored capability]
+    Flows --> Assembly
     Flows --> Domain[domain/: rules and vocabulary]
     Bootstrap[bootstrap/: resource and lifecycle assembly] --> Workers[workers/: background loops]
     Workers --> Flows
-    Bootstrap --> Storage[storage/: Postgres implementations]
-    Storage --> Ports
+    Workers --> Assembly
+    Bootstrap --> Assembly
+    Assembly --> Storage[storage/repositories/: SQL and transactions]
     Storage --> Domain
 ```
 
@@ -160,9 +161,9 @@ shutdown.
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
-| `ports/` | Narrow typed capabilities | A caller needs a new operation from an adapter |
+| `ports/` | Contracts with several implementations, and the storage ports still to be removed | Such a contract changes |
 | `storage/assembly.py` | Construction of Postgres repository capabilities | A storage capability is wired into the service |
-| `storage/repositories/` | SQL and transaction/fencing behavior | A durable query or mutation changes |
+| `storage/repositories/` | SQL, transactions and fencing, and the contract of each method in its docstring | A caller needs a new query or mutation, or one changes |
 | `workers/` | Scheduled work and recovery loops | Work continues independently of a request; queue and goal recovery cannot hold up attempt lease recovery |
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
@@ -200,20 +201,34 @@ The modules at the top level are `app.py`, `settings.py` and
 
 Storage and errors follow four rules:
 
-- Outside `storage/`, callers import only the storage assembly and type against
-  the capabilities they use, such as `store.host_pool` or
-  `store.pending_messages`. They never import a Postgres repository or reach
-  through the assembly to its pool.
-- A port imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports
-  and libraries, because its caller and its implementation both depend on what
-  it names. Move a type a new port needs to `domain/` or `schemas/` first.
-- Do not add a port that only repeats its repository's methods. Let the
-  assembly name the repository class, and have each caller declare the narrow
-  Protocol it uses, as `api/config.py` does for model preferences.
+- Routes, application flows and workers take `Storage` from
+  `cloud_agent.storage.assembly` and call `store.<capability>.<method>`, as
+  `api/teams.py` does. The repository's method and its docstring are the
+  contract. Nothing outside `storage/` imports a repository module, names a
+  repository's `Postgres` class or reaches through the assembly to its pool.
+- A package below storage, such as `skills/` or `sandbox_archive/`, never
+  imports `Storage`, because storage imports it. When it needs a few stored
+  operations, it declares a small Protocol of its own and its caller passes the
+  capability, as with `_ArchivePolicySource` in
+  `sandbox_archive/sandbox_archive.py`. `insights/`, `mcp/`, `measurement/`,
+  `providers/` and `sandbox_manager/` follow the same rule, although storage
+  does not import them all.
+- A port stays in `ports/` only if it has several implementations, as
+  `ChangeWakes` and the adapters in `ports/external/` do. The other storage
+  ports each repeat one repository and are to be removed:
+  `tests/unit/test_storage_ports.py` lists them and refuses a new one. A port
+  imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
+  libraries, because its callers and its implementations depend on what it
+  names.
 - Application flows raise the domain errors `Refused` and `Unavailable`
   (`domain/errors.py`), never HTTP errors; `api/errors.py` maps them to a
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
+
+A test gives a route or a flow `partial_storage(teams=...)` from
+`tests/support/storage.py`, a `Storage` with only the capabilities it names.
+`capability_mock("teams")` is a mock of one capability that refuses a call the
+repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it
@@ -293,6 +308,14 @@ blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and
 drains before it stops anything else. A call to the shared supervisor goes
 through `ManagerContext.supervisor_call`, which answers 503 until the archive
 policy arrives and turns the failures its route names into HTTP answers.
+
+A route that the runner calls is declared once, as a `Call` in
+`cloud_agent_shared/contract/`: its method and path, its request and answer
+types, its refusals, how long the caller waits, and whether the request may be
+sent again. The route's handler names that `Call` with `serves`, and
+`SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
+The routes for installation snapshots are declared this way. The others still
+name their path on each side, with `route`.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -408,6 +431,7 @@ advertises them without loading host adapters. Version pins are in
 | Modules | Own |
 |---|---|
 | `shared_protocol`, `runtime_catalog`, `runtime_downloads` | Protocol versions and pins, the runtimes and what each supports, and CLIs downloaded on demand |
+| `contract/` | The calls one program makes to another, each declared once for both sides |
 | `egress`, `ssh_access` | The sandbox network's rules, and the SSH servers a group may reach |
 | `host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
 | `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |

@@ -4,11 +4,12 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { isComposingText, isFreshEscape } from '@/lib/keyboardShortcuts';
 
 // What an Escape closes: one layer for one press. The open popups and dialogs are asked first, the
-// last opened before the others; then, once what has focus has let the key pass, the panes; then
-// the page, which stops the run. A part of a pane that has its own use for the key is asked before
-// the panes: when both open at once React runs its effect first, so the pane would count as last.
+// last opened before the others; then, once what has focus has let the key pass, the preview under
+// the pointer, the panes, and the page, which stops the run. A part of a pane that has its own use
+// for the key is asked before the panes: when both open at once React runs its effect first, so the
+// pane would count as last.
 
-const LEVELS = ['tip', 'popup', 'part', 'pane', 'page'] as const;
+const LEVELS = ['tip', 'popup', 'preview', 'part', 'pane', 'page'] as const;
 
 interface Layer {
   level: (typeof LEVELS)[number];
@@ -48,10 +49,9 @@ export function pushLayer(layer: Layer): () => void {
   };
 }
 
-/** Whether the top popup was opened from `element`, a dialog that then leaves it its keys. */
+/** Whether a popup opened from `element` is open, a dialog that then leaves it its keys. */
 export function popupOpenIn(element: HTMLElement): boolean {
-  const top = open.filter(({ level }) => level === 'popup').at(-1);
-  return element.contains(top?.trigger?.current ?? null);
+  return open.some(({ trigger }) => trigger?.current && element.contains(trigger.current));
 }
 
 /** While `active`, an Escape that no layer above takes goes to `take`. */

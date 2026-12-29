@@ -23,6 +23,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),

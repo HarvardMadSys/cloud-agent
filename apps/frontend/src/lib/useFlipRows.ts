@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, type RefObject } from 'react';
 import { inInertCopy, isInertCopy } from '@/lib/exitGhost';
-import { menuOpenIn, placeIn, translationOf, type PlaceIn } from '@/lib/geometry';
+import { placeIn, translationOf, type PlaceIn } from '@/lib/geometry';
 import { arriveInPlace, leaveAsCopy } from '@/lib/inPlace';
 import {
   fadeAllowed,
@@ -38,11 +38,7 @@ import {
  * the browser, headings and all. What the reader sees then slides down with it.
  *
  * Nothing moves on the first draw, when most of the list changes at once
- * (another grouping, a search), with reduced motion, or for a row whose menu
- * is open: that menu is placed against the window, and a transform on its row
- * would carry it along. The slide leaves no transform behind for the same
- * reason, and ends at once under a menu about to open. With reduced motion a
- * group still fades.
+ * (another grouping, a search), or with reduced motion, where a group still fades.
  */
 export const FLIP_KEY = 'data-flip-key';
 export const FLIP_GROUP = 'data-flip-group';
@@ -314,7 +310,7 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
         moves.set(child, (moves.get(child) ?? drawnShift(child, sliding)) - pulled);
       }
       for (const [element, from] of moves) {
-        if (!menuOpenIn(element)) slide(element, from);
+        slide(element, from);
       }
       for (const { element } of arriving(joined, was, now, toggled)) {
         arriveInPlace(element, root, element.getAttribute(FLIP_KEY) ?? '', 0);
@@ -351,18 +347,6 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
       }
     };
 
-    // A menu opened in a row is placed against the window, which a row still
-    // sliding is not still enough for.
-    const holdStill = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof Element) || !target.closest('[aria-haspopup]')) return;
-      for (const animation of root.getAnimations?.({ subtree: true }) ?? []) {
-        const moving = (animation.effect as KeyframeEffect | null)?.target;
-        if (!moving || moving === target || !moving.contains(target)) continue;
-        // A pulse has no end to go to, and moves nothing.
-        if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
-      }
-    };
     const remember = () => {
       scrolled = root.scrollTop;
     };
@@ -370,13 +354,9 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
     const observer = new MutationObserver(follow);
     observer.observe(root, { childList: true, subtree: true });
     root.addEventListener('scroll', remember, { passive: true });
-    root.addEventListener('click', holdStill, true);
-    root.addEventListener('keydown', holdStill, true);
     return () => {
       observer.disconnect();
       root.removeEventListener('scroll', remember);
-      root.removeEventListener('click', holdStill, true);
-      root.removeEventListener('keydown', holdStill, true);
     };
   }, [list, enabled]);
 }
