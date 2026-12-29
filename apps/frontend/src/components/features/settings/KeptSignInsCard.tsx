@@ -3,14 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useRead } from '@/components/providers/useRead';
 import { subscriptionSources } from '../agents/composer/providedModels';
 import { ErrorText } from '@/components/ui/ErrorText';
 import type { AgentConfigApi } from '@/lib/api/agents/config';
-import {
-  forgetKeptSignIn,
-  type KeptSignIn,
-  type SubscriptionSnapshot,
-} from '@/lib/api/subscriptionLogins';
+import { forgetKeptSignIn, type SubscriptionState } from '@/lib/api/subscriptionLogins';
 import { subscribeKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
 import { useAction } from '@/lib/useAction';
 import { useRefocus } from '@/lib/useRefocus';
@@ -26,7 +23,7 @@ import { SUBSCRIPTIONS_ANCHOR } from './navigation';
 import '@/lib/i18n/dictionaries/keptSignIns';
 
 const NONE = 'none';
-const listed = (kept: KeptSignIn[] | null) => (kept?.length ? kept : null);
+const UNREAD: SubscriptionState = { kept: [], snapshots: [] };
 
 /**
  * Subscription sign-ins on Settings → Models: lists every offered vendor subscription so owners
@@ -37,38 +34,35 @@ const listed = (kept: KeptSignIn[] | null) => (kept?.length ? kept : null);
  */
 export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | null }) {
   const t = useT();
-  const account = useSignedInAccount();
   const now = useQuotaClock();
-  const [kept, setKept] = useState<KeptSignIn[] | null>(() =>
-    listed(subscriptionState.last(account)?.kept ?? null),
-  );
-  const [snapshots, setSnapshots] = useState<SubscriptionSnapshot[]>(
-    () => subscriptionState.last(account)?.snapshots ?? [],
-  );
+  const account = useSignedInAccount();
+  const { data, refresh, replace } = useRead(subscriptionState, []);
+  const { kept, snapshots } = data ?? UNREAD;
+  // Once the card has listed a sign-in of the account it stays, also when that one is forgotten.
+  const [listedFor, setListedFor] = useState<string | null>(null);
+  const reader = account ?? '';
+  if (kept.length > 0 && listedFor !== reader) setListedFor(reader);
+  const listed = listedFor === reader;
   const [signInTarget, setSignInTarget] = useState<PreTaskSignInTarget | null>(null);
-  const [refreshTick, setRefreshTick] = useState(0);
   const { busy, error, run } = useAction(() => t('subscription.keptForgetFailed'));
 
-  /** A read sent before a sign-in was forgotten would bring it back. */
-  const version = useRef(0);
-
-  useEffect(() => subscribeKeptSignInsChanged(() => setRefreshTick((tick) => tick + 1)), []);
-
-  useEffect(() => {
-    const requested = ++version.current;
-    const promise =
-      refreshTick > 0 ? subscriptionState.reread(account) : subscriptionState.read(account);
-    promise
-      .then((state) => {
-        if (requested !== version.current) return;
-        setKept((current) => (current !== null ? state.kept : listed(state.kept)));
-        setSnapshots(state.snapshots);
-      })
-      .catch(() => {});
-    return () => {
-      version.current += 1;
-    };
-  }, [account, refreshTick]);
+  /**
+   * While this card forgets one, whether that was announced. The card knows what is left, so it
+   * reads again only after it has kept that.
+   */
+  const own = useRef<{ announced: boolean } | null>(null);
+  useEffect(
+    () =>
+      subscribeKeptSignInsChanged(() => {
+        if (own.current) {
+          own.current.announced = true;
+          return;
+        }
+        subscriptionState.forget(account);
+        void refresh();
+      }),
+    [account, refresh],
+  );
 
   const card = useRef<HTMLDivElement>(null);
   const refocus = useRefocus(card);
@@ -79,7 +73,7 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
     [snapshots],
   );
   const entries = useMemo<SubscriptionEntry[]>(() => {
-    const signedSet = new Set((kept ?? []).map((item) => item.runtime));
+    const signedSet = new Set(kept.map((item) => item.runtime));
     const keepableSet = new Set(config?.kept_sign_in_runtimes ?? []);
     const byRuntime = new Map<string, SubscriptionEntry>();
 
@@ -95,7 +89,7 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
         signedIn: signedSet.has(runtime),
       });
     }
-    for (const item of kept ?? []) {
+    for (const item of kept) {
       if (byRuntime.has(item.runtime)) continue;
       byRuntime.set(item.runtime, {
         runtime: item.runtime,
@@ -109,7 +103,7 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
     return [...byRuntime.values()];
   }, [config, kept, offeredSources]);
 
-  const visible = kept !== null || entries.length > 0;
+  const visible = listed || entries.length > 0;
   useEffect(() => {
     if (!visible || window.location.hash !== SUBSCRIPTIONS_ANCHOR) return;
     document.getElementById(SUBSCRIPTIONS_ANCHOR.slice(1))?.scrollIntoView?.({ block: 'start' });
@@ -118,17 +112,19 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
   if (!visible) return null;
 
   const forget = async (runtime: string, nextForget?: string) => {
-    await forgetKeptSignIn(runtime);
-    version.current += 1;
-    const withoutKept = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
-    const withoutSnap = (list: SubscriptionSnapshot[]) =>
-      list.filter((item) => item.runtime !== runtime);
-    const latest = subscriptionState.last(account);
-    const nextKept = withoutKept(latest?.kept ?? kept ?? []);
-    const nextSnapshots = withoutSnap(latest?.snapshots ?? snapshots);
-    setKept((current) => (current ? withoutKept(current) : []));
-    setSnapshots((current) => withoutSnap(current));
-    subscriptionState.keep(account, { kept: nextKept, snapshots: nextSnapshots });
+    const change = { announced: false };
+    own.current = change;
+    try {
+      await forgetKeptSignIn(runtime);
+    } finally {
+      own.current = null;
+    }
+    const others = (item: { runtime: string }) => item.runtime !== runtime;
+    replace((old) => ({
+      kept: (old ?? UNREAD).kept.filter(others),
+      snapshots: (old ?? UNREAD).snapshots.filter(others),
+    }));
+    if (change.announced) void refresh();
     const staysListed = offeredSources.some((source) =>
       Object.values(source.model_runtimes).flat().includes(runtime),
     );
