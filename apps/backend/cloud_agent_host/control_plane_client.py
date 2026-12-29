@@ -8,7 +8,7 @@ import math
 import random
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
 
@@ -34,10 +34,9 @@ from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent_host.stream_redaction import Row
-    from cloud_agent_host.turn.restore_point import RestorePoint
 
 # Heartbeats must answer before the lease runs out.
 _HEARTBEAT_TIMEOUT_S = 10.0
@@ -246,6 +245,17 @@ def _first_refusal(exc: Exception) -> str | None:
         return f"{'.'.join(str(part) for part in first['loc'])}:{first['type']}"
     except (ValueError, LookupError, TypeError):
         return None
+
+
+class RestorePoint(NamedTuple):
+    """The point that puts a turn's files back to before it, or why it has none."""
+
+    point: str | None
+    reason: str | None
+    #: Restores of these files whose end the control plane may not know.
+    restores: Sequence[dict[str, Any]] = ()
+    #: The time that ``restores`` cover, if the host can tell.
+    heard: dict[str, Any] | None = None
 
 
 class ControlPlane:
