@@ -1201,6 +1201,13 @@ whether it still has the container of each sandbox. If the old server does not a
 one is missing, it keeps the replacement and blocks (`source_silent_copy_kept`). **Retry**
 asks again; **Cancel**, with confirmation, is the way out when the containers are gone.
 
+The lease settings of the server go along when the Host changes its node: whether and
+how the lease is renewed, whether the node is replaced, and whether this deployment
+manages it. A change saved while the replacement is prepared holds on the new node, and
+one saved after the switch comes back if the move does. The audit log records it for the
+new node as a change by `service:compute-rotation`. Until the old node is released, a
+change on the node without the Host is refused with `allocation_without_its_host`.
+
 Before the takeover, a failure restores the source. If the connection was lost while the
 source stopped, its restart waits until the grace period that is running there ends,
 and the rest of that stop is dropped. If the replacement cannot
