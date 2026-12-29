@@ -527,7 +527,8 @@ class McpHost:
                         await session.aclose()
                 return 1
             except Exception:
-                # A failed authority lookup is not evidence of revocation.
+                # A failed authority lookup is not evidence of revocation, nor is a slow name lookup
+                # evidence of a refusal.
                 logger.warning("agent_mcp_session_reap_failed", exc_info=True)
                 return 0
 

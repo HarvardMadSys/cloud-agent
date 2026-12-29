@@ -125,8 +125,9 @@ async def test_an_open_session_sends_no_request_a_save_refuses(listener, server,
     assert session.ended and server.got == []
 
 
-async def test_a_pass_after_a_save_closes_only_the_sessions_it_refuses(listener, server, save):
-    refused = await _open(PRIVATE, connection_id="1")
+@pytest.mark.parametrize("url", [PRIVATE, PLAIN])
+async def test_a_pass_after_a_save_closes_only_the_sessions_it_refuses(listener, server, save, url):
+    refused = await _open(url, connection_id="1")
     allowed = await _open(PUBLIC, connection_id="2")
     await _reap()
     assert listener.session_keys() == [refused.key, allowed.key]
@@ -160,6 +161,45 @@ async def test_a_pass_looks_names_up_only_after_a_save_and_keeps_one_it_cannot(
     lookup.side_effect, lookup.return_value = None, [(2, 1, 6, "", ("10.0.0.5", 443))]
     await _reap()
     assert session.ended
+
+
+async def test_a_session_is_refused_for_an_address_its_name_has_left(
+    listener, server, save, monkeypatch
+):
+    """The client may still hold a connection to it, which no lookup of the name shows."""
+    lookup = AsyncMock(return_value=[(2, 1, 6, "", ("10.0.0.5", 443))])
+    monkeypatch.setattr("cloud_agent.mcp.net_policy.look_up", lookup)
+    session = await _open("https://mcp.example/mcp")
+    lookup.return_value = [(2, 1, 6, "", ("93.184.216.34", 443))]
+    assert await listener.call_tool(session, name="t")
+    save(False)
+    server.got.clear()
+
+    with pytest.raises(HostError) as refused:
+        await listener.call_tool(session, name="t")
+
+    assert refused.value.kind == "blocked_target" and server.got == []
+    assert await _open("https://mcp.example/mcp") is not session
+
+
+async def test_the_rest_of_an_answer_is_not_asked_of_a_server_a_save_refuses(
+    listener, server, save, monkeypatch
+):
+    monkeypatch.setattr(transports, "_RESUME_DELAY_S", 0)
+    session = await _open(PRIVATE)
+
+    def interrupted(_body: dict[str, Any]) -> httpx.Response:
+        save(False)
+        return httpx.Response(
+            200, content=b"id: e1\ndata:\n\n", headers={"content-type": "text/event-stream"}
+        )
+
+    server.on_call = interrupted
+    with pytest.raises(HostError, match="may have run") as refused:
+        await listener.call_tool(session, name="t")
+
+    assert refused.value.kind == "blocked_target"
+    assert "GET" not in [method for method, _ in server.got]
 
 
 async def test_a_call_that_runs_when_a_save_refuses_its_server_ends_with_the_session(

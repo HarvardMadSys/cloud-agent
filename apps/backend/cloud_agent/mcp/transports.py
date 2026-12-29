@@ -43,6 +43,7 @@ from cloud_agent.mcp.net_policy import (
     EndpointRejected,
     NormalizedEndpoint,
     UncheckedTarget,
+    check_addresses,
     pinned_addresses,
     resolve_checked,
     validate_endpoint,
@@ -412,8 +413,9 @@ class StreamableHttpTransport:
         self._next_id = 0
         #: Set once :meth:`terminate` starts: no request leaves after that.
         self._closed = False
-        #: The policy that last allowed the server's address.
+        #: The policy that last allowed the server's address, and each address it was dialled at.
         self._allowed_by: EgressPolicy | None = None
+        self._addresses: set[str] = set()
         #: Held while a new session replaces one the server ended.
         self._replacing = asyncio.Lock()
         #: A renewed secret that the server has not yet taken in the session it did not open.
@@ -460,8 +462,15 @@ class StreamableHttpTransport:
     async def _guard(self) -> None:
         """Check the endpoint and the addresses it resolves to before dialling it."""
         endpoint, policy = self._config.endpoint, self._config.policy()
+        if self._addresses and policy != self._allowed_by:
+            # A connection the client keeps open stays at its address when the name moves to another.
+            try:
+                check_addresses(endpoint.host, self._addresses, policy)
+            except EndpointRejected as exc:
+                raise TransportError(str(exc), kind=exc.kind) from exc
         await guard_target(endpoint.url, policy, origin=endpoint.origin)
         self._allowed_by = policy
+        self._addresses.update(pinned_addresses(endpoint.host))
 
     async def refused_by_policy(self) -> bool:
         """Whether the policy has changed since it allowed the server's address, and refuses it now.
@@ -745,7 +754,9 @@ class StreamableHttpTransport:
                     timeout=_http_timeout(),
                 )
                 response = await self._client.send(request, stream=True)
-            except (httpx.HTTPError, TransportError):
+            except (httpx.HTTPError, TransportError) as exc:
+                if isinstance(exc, TransportError) and exc.kind == "blocked_target":
+                    raise
                 continue
             if response.status_code == 200 and response.headers.get("content-type", "").startswith(
                 "text/event-stream"
