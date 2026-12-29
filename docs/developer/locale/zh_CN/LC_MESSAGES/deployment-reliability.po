@@ -879,8 +879,9 @@ msgstr ""
 msgid ""
 "Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of "
 "their last attempt. `host` is empty for a turn that ended without an "
-"attempt. Sum over `host` for the whole deployment."
-msgstr "以 `succeeded`、`failed` 或 `cancelled` 结束的轮次，按最后一次尝试所在的主机分别计数。轮次没有任何尝试就结束时，`host` 为空。要得到整个部署的数量，请对 `host` 求和。"
+"attempt, or after its Host was deleted. Sum over `host` for the whole "
+"deployment."
+msgstr "以 `succeeded`、`failed` 或 `cancelled` 结束的轮次，按最后一次尝试所在的主机分别计数。轮次没有任何尝试就结束，或者在它的主机被删除之后才结束时，`host` 为空。要得到整个部署的数量，请对 `host` 求和。"
 
 #: ../developer/deployment-reliability.md
 #, python-brace-format
