@@ -821,6 +821,22 @@ msgstr ""
 "fence）。文件、Git、下载和恢复的路由都使用它；`application/chat_terminals.py` "
 "补上终端所需的部分。新增关于对话工作区的路由时，从这两个模块之一开始。"
 
+#: ../developer/code-structure.md
+msgid ""
+"`application/conversation_access.py` answers whether a chat may go on for "
+"its owner: `Allowed`, `Denied` with a reason, or `Unknown` when GitHub or "
+"the database did not say. It is asked for the account, the repositories "
+"and the environment's team. The claim, a goal's round, a waiting message, "
+"a new message and an open terminal each act on the answer in their own "
+"way. New code that goes on with a chat asks there, handles `Unknown` apart"
+" from `Denied`, and holds no transaction while it asks. What reads an "
+"environment's values has the team checked in the same transaction instead."
+msgstr ""
+"`application/conversation_access.py` 回答对话能否为其所有者继续：`Allowed`（允许）、带原因的 "
+"`Denied`（拒绝），或者 GitHub 或数据库没有给出答案时的 "
+"`Unknown`（未知）。它分别针对账号、代码仓库和环境所属的团队回答。认领、目标的轮次、等待中的消息、新消息和打开的终端，各自按自己的方式处理这个答案。新增会让对话继续的代码时，在这里询问，把"
+" `Unknown` 与 `Denied` 分开处理，并且询问期间不持有事务。读取环境变量值的代码则在同一个事务里检查团队成员身份。"
+
 #: ../developer/code-structure.md:114
 msgid "API schemas are organized by domain"
 msgstr "API schema 按领域划分"

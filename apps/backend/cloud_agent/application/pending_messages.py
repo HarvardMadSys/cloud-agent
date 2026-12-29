@@ -12,12 +12,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.follow_ups import PreparedFollowUp, prepare_follow_up
-from cloud_agent.application.owner_access import (
-    AGENT_ACCESS_WITHDRAWN,
-    AgentAccessUnavailable,
-    owner_may_use_agent,
+from cloud_agent.application.conversation_access import (
+    Denied,
+    Unknown,
+    account_access,
+    require_allowed,
 )
+from cloud_agent.application.follow_ups import PreparedFollowUp, prepare_follow_up
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
@@ -67,7 +68,7 @@ def _refused(message: dict[str, Any], parent_job_id: str, error: str) -> Prepare
     )
 
 
-def _check_failed(event: str, message: dict[str, Any], **why: str) -> None:
+def _check_failed(event: str, message: dict[str, Any], exc: Exception, **why: str) -> None:
     logger.warning(
         event,
         extra={
@@ -76,7 +77,7 @@ def _check_failed(event: str, message: dict[str, Any], **why: str) -> None:
             "message_id": message.get("id"),
             **why,
         },
-        exc_info=True,
+        exc_info=exc,
     )
 
 
@@ -98,15 +99,18 @@ async def prepare_message(
     parent = await store.conversation_queries.get_job(parent_job_id)
     if parent is None:
         return None
-    try:
-        permitted = await owner_may_use_agent(owners, user_id=str(message["user_id"]))
-    except AgentAccessUnavailable:
+    access = await account_access(owners, str(message["user_id"]))
+    if isinstance(access, Unknown):
         _check_failed(
-            "agent_pending_message_check_unavailable", message, reason="agent_access_unavailable"
+            "agent_pending_message_check_unavailable",
+            message,
+            access.reason,
+            reason="agent_access_unavailable",
         )
         return None
-    if not permitted:
-        return _refused(message, parent_job_id, AGENT_ACCESS_WITHDRAWN)
+    if isinstance(access, Denied):
+        return _refused(message, parent_job_id, str(access.reason))
+    require_allowed(access)
     try:
         resolved = await prepare_follow_up(
             parent,
@@ -120,18 +124,20 @@ async def prepare_message(
             store=store,
             app_credentials=app_credentials,
         )
-    except RepoAccessUnavailable:
+    except RepoAccessUnavailable as exc:
         # Not the event below: the log reports this one as a failed check, without a type.
-        _check_failed("agent_pending_message_check_failed", message)
+        _check_failed("agent_pending_message_check_failed", message, exc)
         return None
     except Unavailable as exc:
-        _check_failed("agent_pending_message_check_unavailable", message, error_type=str(exc.type))
+        _check_failed(
+            "agent_pending_message_check_unavailable", message, exc, error_type=str(exc.type)
+        )
         return None
     except Refused as exc:
         return _refused(message, parent_job_id, exc.message)
-    except Exception:
+    except Exception as exc:
         # An outage is not a verdict on the message.
-        _check_failed("agent_pending_message_check_failed", message)
+        _check_failed("agent_pending_message_check_failed", message, exc)
         return None
     return prepared_head(message, parent_job_id=parent_job_id, resolved=resolved)
 
