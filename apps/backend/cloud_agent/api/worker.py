@@ -1004,7 +1004,7 @@ async def worker_forget_unused_sandbox(
     job_id: str,
     body: WorkerSandboxForgetRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerSandboxForgetResponse:
     """Forget a new chat's sandbox that was never made, so that another host may take the chat."""
     job_store = require_store(store)
