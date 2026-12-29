@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from cloud_agent import settings
 from cloud_agent.bootstrap.loops import MAIN_LOOPS, RELAY_LOOPS
-from cloud_agent.settings import SETTINGS_BY_KEY
+from cloud_agent.mcp.catalog import McpCatalog
 from cloud_agent.workers import profiling_control
+from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 _START_ORDER = (
     "settings_task",
@@ -46,7 +49,8 @@ def test_the_names_and_the_order_are_the_ones_that_deployments_know() -> None:
     assert sorted(loop.stop_place for loop in MAIN_LOOPS) == list(range(1, len(MAIN_LOOPS) + 1))
 
 
-_FIXED = [loop for loop in MAIN_LOOPS if isinstance(loop.interval, float | int)]
+#: What the test saves under each setting that holds an interval: less than any other wait.
+_SAVED_S = 4
 
 
 class _Refusing:
@@ -59,42 +63,64 @@ class _Refusing:
         raise OSError("the database refuses connections")
 
 
-@pytest.mark.parametrize("loop", _FIXED, ids=lambda loop: loop.name)
+class _Directory(McpCatalog):
+    """A server directory whose passes succeed: after a failure it waits by another setting."""
+
+    async def refresh(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    "loop", [loop for loop in MAIN_LOOPS if loop.interval is not None], ids=lambda loop: loop.name
+)
 async def test_a_loop_waits_as_long_as_the_list_says(
     monkeypatch: pytest.MonkeyPatch, loop: Any
 ) -> None:
     """The loop holds its own interval, so the list could say another one."""
+    expected = loop.interval
+    if isinstance(expected, str):
+        saved = {setting.key: setting.default for setting in settings.SETTINGS}
+        assert expected in saved
+        monkeypatch.setattr(settings, "_values", {**saved, expected: _SAVED_S})
+        expected = _SAVED_S
     waits: list[float] = []
     waiting = asyncio.Event()
 
     async def sleep(seconds: float) -> None:
         waits.append(seconds)
-        if seconds == loop.interval:
+        if seconds == expected:
             waiting.set()
         await asyncio.Event().wait()
 
     monkeypatch.setattr(asyncio, "sleep", sleep)
     # Its wait after a failed read is shorter; the list names the one between two reads.
     monkeypatch.setattr(profiling_control, "profile_mode", lambda: "disabled")
+    refusing: Any = _Refusing()
     needs = SimpleNamespace(
-        storage=_Refusing(),
+        storage=refusing,
         owners=None,
         github_app=None,
         mailer=None,
-        profiling_policy_worker=profiling_control.ProfilingPolicyWorker(service=_Refusing()),
+        mcp_catalog=_Directory(refusing, refusing),
+        compute_worker=ComputeResourceWorker(refusing, autoscaler=refusing),
+        profiling_policy_worker=profiling_control.ProfilingPolicyWorker(service=refusing),
     )
     running = asyncio.create_task(loop.run(needs))
     try:
-        async with asyncio.timeout(5):
-            await waiting.wait()
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(5):
+                await waiting.wait()
     finally:
         running.cancel()
         await asyncio.gather(running, return_exceptions=True)
-    # Sandbox deletion waits on two clocks, and the list names the shorter one.
-    assert min(waits) == loop.interval
+    # Two loops wait on more than one clock, and the list names the shortest wait.
+    assert waits, f"{loop.name} never waited"
+    assert min(waits) == expected, f"{loop.name} waited {waits} seconds, not {expected}"
 
 
-def test_an_interval_that_an_administrator_sets_names_the_setting() -> None:
-    keys = {loop.interval for loop in MAIN_LOOPS if isinstance(loop.interval, str)}
-    assert keys == {"compute.poll_seconds", "mcp_catalog_sync_seconds", "queue_monitor_interval_s"}
-    assert keys <= set(SETTINGS_BY_KEY)
+def test_the_loops_that_an_administrator_paces() -> None:
+    assert {loop.name: loop.interval for loop in MAIN_LOOPS if isinstance(loop.interval, str)} == {
+        "compute_resource_task": "compute.poll_seconds",
+        "mcp_catalog_task": "mcp_catalog_sync_seconds",
+        "queue_monitor_task": "queue_monitor_interval_s",
+    }

@@ -49,13 +49,13 @@ class Loop[Needs]:
     #: Makes its coroutine, at the start and after each crash, from the needs it reads here.
     run: Callable[[Needs], Coroutine[Any, Any, None]]
     #: Seconds between two passes, or the setting that holds them. ``None`` for a loop that waits
-    #: for something else than the clock.
+    #: for something else than the clock. The loop holds its own; a test compares the two.
     interval: float | str | None
     #: Shutdown cancels every loop at once and then waits for each, the lowest place first.
     stop_place: int
     #: What it shares with this process's routes in memory, which moving it to another process
     #: would have to replace. ``None`` for nothing but the database pool and the settings, which
-    #: every process has of its own.
+    #: every process has of its own. Nothing checks this text against the loop.
     shares: str | None
 
 
@@ -211,8 +211,15 @@ class BackgroundLoops:
             for loop in self._loops.values()
         ]
 
+    def task(self, name: str) -> asyncio.Task[None]:
+        """The task that runs the loop called ``name`` now, or ran it last."""
+        return self._loops[name].task
+
     def stop(self) -> None:
-        """Restart nothing from now on. The running loops go on until :meth:`end`."""
+        """Restart nothing from now on. The running loops go on until :meth:`end`.
+
+        May be called more than once.
+        """
         self._stopping = True
         self._running_time.stop()
         for timer in self._timers.values():
@@ -232,6 +239,8 @@ class BackgroundLoops:
         tasks = [
             loop.task for loop in sorted(self._loops.values(), key=lambda loop: loop.stop_place)
         ]
+        # A loop that raises when it is cancelled has crashed, and would be started again.
+        self.stop()
         # Cancel all before joining any, so a resistant one leaves no sibling running.
         for task in tasks:
             task.cancel()

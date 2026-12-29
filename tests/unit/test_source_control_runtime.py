@@ -14,7 +14,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
-from tests.support.background_loops import loop_names, loop_task
+from tests.support.background_loops import loop_names
 from tests.support.owners import use_session_secret
 
 from cloud_agent.settings import number_setting
@@ -693,11 +693,11 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
             http=app.state.http,
         )
         assert "compute" in started
-        assert not loop_task(loops, "compute_resource_task").done()
+        assert not loops.task("compute_resource_task").done()
         assert "sandbox_deletion" in started
-        assert not loop_task(loops, "sandbox_deletion_task").done()
+        assert not loops.task("sandbox_deletion_task").done()
         assert "memory" in started
-        assert not loop_task(loops, "agent_memory_task").done()
+        assert not loops.task("agent_memory_task").done()
         assert not hasattr(app.state, "app_credentials")
         # Waiting messages are settled outside the reaper now, and the App
         # went with them to the task that asks for it.
@@ -709,9 +709,9 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
 
     assert client.is_closed, "the App's client outlived the application that owned it"
     assert compute_stopped.is_set()
-    assert loop_task(loops, "compute_resource_task").cancelled()
-    assert loop_task(loops, "sandbox_deletion_task").cancelled()
-    assert loop_task(loops, "agent_memory_task").cancelled()
+    assert loops.task("compute_resource_task").cancelled()
+    assert loops.task("sandbox_deletion_task").cancelled()
+    assert loops.task("agent_memory_task").cancelled()
 
     # The MCP listener shares the database but must not start another scheduler.
     compute_builder.reset_mock()

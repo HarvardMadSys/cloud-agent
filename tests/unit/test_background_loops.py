@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import yaml
 from prometheus_client import CollectorRegistry
-from tests.support.background_loops import end_loops, loop_task, start_loop
+from tests.support.background_loops import end_loops, start_loop
 
 from cloud_agent.bootstrap import background_loops as module
 from cloud_agent.bootstrap.background_loops import (
@@ -131,7 +131,7 @@ async def test_a_crashing_loop_is_restarted_after_longer_and_longer_waits(bench:
     work = await bench.start()
     waits = []
     for restarts in range(9):
-        first = loop_task(bench.loops, "reaper_task")
+        first = bench.loops.task("reaper_task")
         await work.crash()
         [state] = bench.loops.states()
         assert (state.name, state.alive, state.restarts) == ("reaper_task", False, restarts)
@@ -141,9 +141,7 @@ async def test_a_crashing_loop_is_restarted_after_longer_and_longer_waits(bench:
         assert work.starts == restarts + 1, "restarted before its wait was over"
         await bench.clock.advance(0.5)
         assert work.starts == restarts + 2
-        assert loop_task(bench.loops, "reaper_task") is not first, (
-            "shutdown would join the dead task"
-        )
+        assert bench.loops.task("reaper_task") is not first, "shutdown would join the dead task"
         [state] = bench.loops.states()
         assert (state.alive, state.restarts) == (True, restarts + 1)
 
@@ -209,7 +207,7 @@ async def test_a_loop_crashing_on_every_pass_stays_not_ready_until_it_runs_healt
         assert not await _ready(bench)
         [wait] = bench.clock.waiting
         await bench.clock.advance(wait)
-        assert not loop_task(bench.loops, "reaper_task").done()
+        assert not bench.loops.task("reaper_task").done()
         assert not await _ready(bench), "alive again, but it has crashed every time"
 
     await bench.clock.advance(HEALTHY_AFTER_S - 1)
@@ -235,7 +233,7 @@ async def test_a_loop_that_was_cancelled_or_returned_is_not_restarted(
 ) -> None:
     work = await bench.start()
     if ending == "cancelled":
-        loop_task(bench.loops, "reaper_task").cancel()
+        bench.loops.task("reaper_task").cancel()
         await _settle()
     else:
         await work.finish()
@@ -244,6 +242,24 @@ async def test_a_loop_that_was_cancelled_or_returned_is_not_restarted(
     assert bench.alerts == []
     [state] = bench.loops.states()
     assert (state.alive, state.restarts) == (False, 0)
+
+
+async def test_a_loop_that_raises_when_it_is_cancelled_is_not_restarted(bench: _Bench) -> None:
+    async def work() -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise RuntimeError("cannot stop") from None
+
+    start_loop(bench.loops, "reaper_task", work)
+    await _settle()
+
+    [error] = await end_loops(bench.loops)
+    await _settle()
+
+    assert str(error) == "cannot stop"
+    assert bench.clock.timers == []
+    assert bench.alerts == []
 
 
 async def test_a_restart_that_cannot_make_its_loop_is_another_crash(bench: _Bench) -> None:

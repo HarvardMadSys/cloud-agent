@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.background_loops import loop_names, loop_task
+from tests.support.background_loops import loop_names
 from tests.support.owners import use_session_secret
 from tests.unit.test_mcp_host_sessions_and_results import Transport, session
 from tests.unit.test_mcp_protocol_and_authorization import _connection
@@ -383,7 +383,7 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
         await asyncio.wait_for(started.wait(), timeout=0.5)
         assert loop_names(app.state.background_loops) == ["settings_task", "mcp_maintenance_task"]
         assert not current.transport.closed
-    assert loop_task(app.state.background_loops, "mcp_maintenance_task").cancelled()
+    assert app.state.background_loops.task("mcp_maintenance_task").cancelled()
     assert current.transport.closed
 
 

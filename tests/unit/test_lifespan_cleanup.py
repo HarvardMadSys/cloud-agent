@@ -14,7 +14,7 @@ import asyncpg
 import httpx
 import pytest
 from fastapi import FastAPI
-from tests.support.background_loops import end_loops, loop_names, loop_task, start_loop
+from tests.support.background_loops import end_loops, loop_names, start_loop
 
 from cloud_agent.app import lifespan
 from cloud_agent.bootstrap import lifespan as lifespan_module
@@ -414,7 +414,7 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str | None) -> None:
 
 
 def _running(loops: BackgroundLoops) -> list[str]:
-    return [name for name in loop_names(loops) if not loop_task(loops, name).done()]
+    return [name for name in loop_names(loops) if not loops.task(name).done()]
 
 
 def _assert_released(prepared: _Prepared, stage: _Stage, caplog: pytest.LogCaptureFixture) -> None:
@@ -708,12 +708,12 @@ async def test_a_failed_background_task_cannot_skip_later_cleanup(
     with pytest.raises(Boom) as caught:
         async with lifespan(prepared.app, background=False):
             loops = prepared.app.state.background_loops
-            await asyncio.wait([loop_task(loops, "mcp_maintenance_task")])
+            await asyncio.wait([loops.task("mcp_maintenance_task")])
             raise Boom("request failed")
     assert str(caught.value) == "request failed"
     assert any("maintenance crashed" in note for note in caught.value.__notes__)
 
-    assert loop_task(loops, "settings_task").cancelled()
+    assert loops.task("settings_task").cancelled()
     assert prepared.pool.closes == 1
     assert prepared.clients[0].closed == 1
     assert prepared.events.index("http") < prepared.events.index("pool")
@@ -829,7 +829,7 @@ async def test_owner_cancellation_while_joining_a_resistant_child_finishes_clean
 
     loops = BackgroundLoops()
     start_loop(loops, "settings_task", resist_first_cancel)
-    child = loop_task(loops, "settings_task")
+    child = loops.task("settings_task")
     app = FastAPI()
 
     async def close_host() -> None:
@@ -879,7 +879,7 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
 
     loops = BackgroundLoops()
     start_loop(loops, "settings_task", resist_first_cancel)
-    child = loop_task(loops, "settings_task")
+    child = loops.task("settings_task")
     app = FastAPI()
 
     async def unwind_primary() -> None:
@@ -939,7 +939,7 @@ async def test_a_background_task_that_dies_is_reported_when_it_dies(
 
     with pytest.raises(RuntimeError, match=f"{attribute} crashed"):
         async with lifespan(prepared.app, background=background):
-            await asyncio.wait([loop_task(prepared.app.state.background_loops, attribute)])
+            await asyncio.wait([prepared.app.state.background_loops.task(attribute)])
             await asyncio.sleep(0)
             died = [
                 record
@@ -1002,7 +1002,7 @@ async def test_a_restarted_loop_is_stopped_in_its_place_and_shutdown_raises_noth
         assert set(states) == set(_EXPECTED_SHUTDOWN_TASKS)
         assert states["reaper_task"].alive
         assert states["reaper_task"].restarts == 1
-        assert not loop_task(loops, "reaper_task").done()
+        assert not loops.task("reaper_task").done()
 
     assert starts == 2
     assert [event for event in prepared.events if event.endswith("_task")] == list(
