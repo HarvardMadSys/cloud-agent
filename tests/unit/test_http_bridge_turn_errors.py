@@ -816,6 +816,46 @@ def test_a_joined_prompt_is_not_sent_again_when_the_rest_of_the_repair_fails(cap
     assert "unfinished compaction" in capsys.readouterr().err
 
 
+_STEP = {"type": "step-start"}
+_EMPTY = {"type": "text", "text": ""}
+_THOUGHT = {"type": "reasoning", "text": "hmm"}
+
+
+def _cut(*parts: dict[str, Any], **info: Any) -> dict[str, Any]:
+    return {**_reply("m-4", "m-3", **info), "parts": list(parts)}
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+@pytest.mark.parametrize("parts", [(_STEP, _EMPTY), (_STEP, _THOUGHT), (_STEP, _THOUGHT, _EMPTY)])
+def test_an_answer_cut_off_by_a_kill_before_it_had_a_text_is_removed(runtime, parts):
+    """The server sent it as an empty answer, and some providers then refuse every request."""
+    history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second")]
+    server = Server(runtime)
+    _next_turn(server, *history, _cut(*parts))
+
+    assert server.history == history
+    assert server.asked["parts"] == [{"type": "text", "text": "again"}]
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _cut(_STEP, {"type": "text", "text": "half of it"}),
+        _cut(_STEP, _EMPTY, {"type": "tool", "state": {"status": "running"}}),
+        _cut(_STEP, _THOUGHT, finish="stop"),
+        _cut(_STEP, _THOUGHT, error={"name": "MessageAbortedError"}),
+    ],
+    ids=["text", "call", "finished", "stopped"],
+)
+def test_other_answers_are_kept_after_a_kill(runtime, answer):
+    history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second"), answer]
+    server = Server(runtime)
+    _next_turn(server, *history)
+
+    assert server.history == history
+
+
 def test_a_message_with_only_kilos_snapshot_notice_is_removed():
     """Left by a kill, it makes Kilo refuse every later request."""
     notice = _reply("m-2", "m-1")

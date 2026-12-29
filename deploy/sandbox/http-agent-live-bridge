@@ -209,6 +209,25 @@ def _step_finished(info: dict[str, Any]) -> bool:
     return info.get("role") == "assistant" and done and not info.get("error")
 
 
+def _is_cut_empty(message: dict[str, Any]) -> bool:
+    """Whether the server's end cut off an answer of which it had stored no text and no call.
+
+    Both servers store a text when it ends, and until then an empty one. They would send it
+    with every later request as an answer without content, which some providers refuse.
+    """
+    info = message["info"]
+    if info.get("role") != "assistant" or info.get("summary") is True:
+        return False
+    if info.get("finish") or info.get("error"):
+        return False
+    parts = message.get("parts") or []
+    return bool(parts) and all(
+        part.get("type") in {"step-start", "reasoning"}
+        or (part.get("type") == "text" and not str(part.get("text") or "").strip())
+        for part in parts
+    )
+
+
 def _is_user(message: dict[str, Any]) -> bool:
     return message["info"].get("role") == "user"
 
@@ -2254,16 +2273,19 @@ class Bridge:
         The same compaction is asked for only once in vain. If neither it nor summaries in
         pieces can help, the agent's steps for the prompt are left out, or else the prompt
         is shortened, so that every try has less to fit than the one before.
+
+        What a kill left of an answer is removed too, if it holds nothing to read.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
         while self._is_running() and time.monotonic() < deadline:
             time.sleep(0.1)
         self._end_piece()
-        history = self.request("GET", self._session_path("message"))
-        if self.runtime == "kilo" and isinstance(history, list):
-            for notice in [message for message in history if _is_transient(message)]:
-                self._delete(notice)
-                history.remove(notice)
+        history = _history(self.request("GET", self._session_path("message")))
+        kilo = self.runtime == "kilo"
+        for message in list(history):
+            if _is_cut_empty(message) or (kilo and _is_transient(message)):
+                self._delete(message)
+                history.remove(message)
         left = unfinished_compaction(history)
         if left is None:
             if self.runtime != "kilo" and compacted_in_vain(_history(history)):
