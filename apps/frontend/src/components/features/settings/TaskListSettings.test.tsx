@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   sidebarFoldStorageKey,
   useSidebarFoldPreference,
-} from '@/components/features/agents/sidebar/sidebarFoldPreference';
+} from '@/lib/sidebarFoldPreference';
 import { TaskListSettings } from './TaskListSettings';
 
 const auth = vi.hoisted(() => ({ userId: 'task-list-settings-user' as string | undefined }));

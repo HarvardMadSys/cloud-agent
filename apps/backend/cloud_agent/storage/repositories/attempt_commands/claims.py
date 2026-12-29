@@ -13,13 +13,8 @@ import asyncpg
 
 from cloud_agent.domain.execution import (
     ATTEMPT_ABORTED,
-    CANCELLED,
-    EVENT_ATTEMPT_ABORTED,
-    FAILED,
-    QUEUED,
     RUNNING,
     ClaimRow,
-    ReportedEvent,
 )
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
@@ -35,38 +30,30 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archi
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host
-from cloud_agent.storage._sql.events import insert_events
-from cloud_agent.storage._sql.goals import goal_after_terminal
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     DELETED_GROUP_STATES_SQL,
     SILENT_HOST_GROUP_SQL,
     host_claim_ceiling,
     host_slots_exhausted,
-    release_host_slot,
     take_silent_host_group,
 )
 from cloud_agent.storage._sql.jobs import (
     QUALIFIED_JOB_COLUMNS,
     fail_discontinuous_follow_ups,
-    fail_unrunnable_follow_ups,
-    lock_conversation_by_job,
     release_reason_sql,
     runnable_queued_turn,
 )
-from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import (
     THREAD_SANDBOX_CLAIM_SOURCE,
     THREAD_SANDBOX_SOURCE,
-    release_restore,
     restore_claim_due,
     restore_host_due,
 )
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_COLD_GROUP_FOR_RESTORE_SQL,
-    RELEASE_CLAIM_MEMBERS_SQL,
     SET_RESTORE_ATTEMPT_SQL,
 )
 from cloud_agent.storage._sql.turn_caps import (
@@ -74,12 +61,9 @@ from cloud_agent.storage._sql.turn_caps import (
     owner_has_running_place,
     owners_at_running_cap,
 )
+from cloud_agent.storage._sql.turn_ledger import HandedBack, end_attempt
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
-from cloud_agent_shared.sandbox_restore import (
-    CHECKPOINT_INVALID_RELEASE_REASON,
-    RESTORE_FAILED_RELEASE_REASON,
-)
 from cloud_agent_shared.shared_protocol import (
     SANDBOX_MANAGER_UNAVAILABLE,
     SHARED_SANDBOX_CAPABILITY,
@@ -968,106 +952,10 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
                 return False
-            released_row = await conn.fetchrow(
-                """
-                UPDATE agent_attempts
-                SET status = $2, release_reason = $3, finished_at = NOW()
-                WHERE id = $1
-                  AND NOT EXISTS (
-                        SELECT 1 FROM agent_thread_sandbox_memberships m
-                        WHERE m.admitted_job_id = agent_attempts.job_id
-                  )
-                RETURNING job_id, host_id, thread_id
-                """,
-                attempt_id,
-                ATTEMPT_ABORTED,
-                reason,
+            ended = await end_attempt(
+                conn, HandedBack(attempt_id, reason, retry_after_seconds=retry_after_seconds)
             )
-            if released_row is None:
+            if ended is None:
                 return False
-            released = released_row["job_id"]
-            # Attempt, conversation, job. A release that lands on ``cancelled`` pauses an
-            # automatic round's goal, which writes the conversation.
-            await lock_conversation_by_job(conn, job_id=released)
-            # The store's own job id, not the caller's: `agent_job_events.job_id` has no
-            # foreign key, so a mismatched pair would write into another tenant's stream.
-            # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
-            await insert_events(
-                conn,
-                job_id=released,
-                attempt_id=attempt_id,
-                events=[ReportedEvent.now(EVENT_ATTEMPT_ABORTED, {"reason": reason})],
-            )
-            # Fenced on this attempt still being current. A cancelled owner gets `cancelled`:
-            # nothing would ever move a `queued` row with `cancel_requested` again.
-            released_state = await conn.fetchval(
-                """
-                UPDATE agent_jobs
-                SET state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
-                    terminal_resume_pending = cancel_requested,
-                    detail = CASE WHEN cancel_requested THEN COALESCE(stop_reason, detail)
-                                  ELSE detail END,
-                    current_attempt_id = NULL,
-                    claim_retry_at = CASE WHEN cancel_requested OR $3::double precision = 0 THEN NULL
-                                         ELSE clock_timestamp() + make_interval(secs => $3) END,
-                    updated_at = NOW()
-                WHERE id = $1 AND current_attempt_id = $2 AND state = 'running'
-                RETURNING state
-                """,
-                released,
-                attempt_id,
-                retry_after_seconds,
-            )
-            if released_state == QUEUED:
-                await conn.execute(HAND_OVER_AGAIN_SQL, released)
-            # A member still naming the attempt would refuse every later reservation. The
-            # restore release below reads a restoring group's reservation, so that one stays.
-            await conn.execute(
-                RELEASE_CLAIM_MEMBERS_SQL,
-                attempt_id,
-                released_row["thread_id"],
-            )
-            # Spends one of the group's restore attempts only if the restore may have begun:
-            # its host reserved the group, or says the restore failed.
-            restored_state = await release_restore(
-                conn,
-                attempt_id,
-                f"sandbox restore released: {reason}",
-                reported_failed=reason
-                in (RESTORE_FAILED_RELEASE_REASON, CHECKPOINT_INVALID_RELEASE_REASON),
-                checkpoint_valid=False if reason == CHECKPOINT_INVALID_RELEASE_REASON else None,
-            )
-            if restored_state == "lost":
-                # Its checkpoint is invalid: this turn and those behind it can never run.
-                if released_state == QUEUED:
-                    # First, so that a goal whose own round this was says which round it is.
-                    await goal_after_terminal(
-                        conn,
-                        job_id=released,
-                        thread_id=released_row["thread_id"],
-                        state=FAILED,
-                        detail="the automatic round could not run: "
-                        "its sandbox could not be restored",
-                    )
-                await fail_unrunnable_follow_ups(
-                    conn,
-                    thread_id=released_row["thread_id"],
-                    cause="the sandbox could not be restored",
-                )
-            if released_state == CANCELLED:
-                # As a cancel in the queue: an automatic round stops its goal with it, or the
-                # scheduling sweep would arm the goal again.
-                await goal_after_terminal(
-                    conn,
-                    job_id=released,
-                    thread_id=released_row["thread_id"],
-                    state=CANCELLED,
-                    detail="the automatic round was cancelled before it ran",
-                )
-                await fail_discontinuous_follow_ups(conn, parent_job_id=released)
-            # The slot last, as the reaper gives it back: the host row comes after the group,
-            # which the restore above may take. Hung off the guarded attempt UPDATE, so it runs
-            # once even when the job UPDATE changed no row.
-            await release_host_slot(conn, released_row["host_id"])
-        await self._wakes.committed(job_events=(released,))
+        await self._wakes.committed(job_events=(ended.job_id,))
         return True

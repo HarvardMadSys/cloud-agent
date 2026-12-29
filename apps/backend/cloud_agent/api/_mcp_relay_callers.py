@@ -30,8 +30,8 @@ from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
-    from cloud_agent.api.mcp_relay import McpRelayStorage
     from cloud_agent.mcp.host import HostError
+    from cloud_agent.storage.assembly import Storage
 
 #: The states of a connection that no call may use.
 _UNUSABLE = frozenset({"disabled", "error"})
@@ -71,7 +71,7 @@ class BindingDisabled(HTTPException):
 _CREDENTIAL_REQUIRED = "This endpoint takes a chat's MCP credential."
 
 
-def require_relay_store(store: McpRelayStorage | None) -> McpRelayStorage:
+def require_relay_store(store: Storage | None) -> Storage:
     """The relay's store, or the refusal a deployment without a database gets."""
     if store is None:
         raise typed_error(
@@ -82,7 +82,7 @@ def require_relay_store(store: McpRelayStorage | None) -> McpRelayStorage:
 
 async def authorize_fence(
     authorization: str | None,
-    store: McpRelayStorage | None,
+    store: Storage | None,
 ) -> dict[str, Any]:
     """Resolve the credential to the turn its residency is serving, or refuse."""
     token = bearer_token(authorization, any_case=True)
@@ -134,7 +134,7 @@ def residency_fence(identity: dict[str, Any]) -> dict[str, int]:
     return {} if generation is None else {"residency_generation": int(generation)}
 
 
-async def recheck_fence(captured: dict[str, Any], store: McpRelayStorage) -> dict[str, Any]:
+async def recheck_fence(captured: dict[str, Any], store: Storage) -> dict[str, Any]:
     """Revalidate the original attempt and residency, never resolve another turn."""
     identity = await store.credential_queries.resolve_model_credential(
         job_id=captured["job_id"],
@@ -154,7 +154,7 @@ async def recheck_fence(captured: dict[str, Any], store: McpRelayStorage) -> dic
     }
 
 
-async def recheck_authorized(authorized: Authorized, store: McpRelayStorage) -> None:
+async def recheck_authorized(authorized: Authorized, store: Storage) -> None:
     """Check a caller and its connection after an asynchronous wait.
 
     Raises :class:`ConnectionChanged` when the owner has replaced, disabled or deleted what
@@ -186,7 +186,7 @@ async def recheck_authorized(authorized: Authorized, store: McpRelayStorage) -> 
 async def resolve_binding(
     identity: dict[str, Any],
     alias: str,
-    store: McpRelayStorage,
+    store: Storage,
     *,
     refresh_credentials: bool = True,
     load_snapshot: bool = True,
@@ -310,7 +310,7 @@ async def resolve_binding(
 async def resolve_live_binding(
     identity: dict[str, Any],
     alias: str,
-    store: McpRelayStorage,
+    store: Storage,
     *,
     attempt_id: int | None,
     lease_generation: int,
@@ -339,7 +339,7 @@ async def resolve_live_binding(
 
 
 async def secret_in_force(
-    authorized: Authorized, identity: dict[str, Any], store: McpRelayStorage
+    authorized: Authorized, identity: dict[str, Any], store: Storage
 ) -> str | None:
     """The credential for the rest of a running call, refused once the right to its server ended.
 
@@ -392,7 +392,7 @@ def _require_same_authority(previous: Authorized, current: Authorized) -> None:
 
 
 async def with_renewed_token(
-    authorized: Authorized, refusal: HostError, identity: dict[str, Any], store: McpRelayStorage
+    authorized: Authorized, refusal: HostError, identity: dict[str, Any], store: Storage
 ) -> Authorized | None:
     """The same caller with a new token, or None when ``refusal`` is not about an aged one."""
     if not token_refused(refusal):
@@ -421,7 +421,7 @@ async def with_renewed_token(
 
 
 async def read_again(
-    authorized: Authorized, identity: dict[str, Any], store: McpRelayStorage
+    authorized: Authorized, identity: dict[str, Any], store: Storage
 ) -> Authorized:
     """``authorized`` with the token in force now, refused if anything else about it changed."""
     current = await resolve_live_binding(
@@ -436,7 +436,7 @@ async def read_again(
 
 
 async def refresh_catalogue_entry(
-    entry: tuple[Authorized, Any], identity: dict[str, Any], store: McpRelayStorage
+    entry: tuple[Authorized, Any], identity: dict[str, Any], store: Storage
 ) -> tuple[Authorized, Any]:
     """Refresh the chosen tool or prompt and use its current capability record."""
     previous, capability = entry
@@ -468,7 +468,7 @@ async def refresh_catalogue_entry(
 
 async def host_catalogue(
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     kind: CapabilityKind = CapabilityKind.TOOL,
 ) -> dict[str, tuple[Authorized, Any]]:
     """Every capability of one kind this job may use, keyed by what it is called.

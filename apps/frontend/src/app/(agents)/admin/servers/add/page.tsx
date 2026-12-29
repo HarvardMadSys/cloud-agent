@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 
-import { DocumentTitle } from '@/components/DocumentTitle';
+import { DocumentTitle } from '@/components/ui/DocumentTitle';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { BackLink } from '@/components/ui/BackLink';
 import { LoadingLine } from '@/components/ui/LoadingLine';

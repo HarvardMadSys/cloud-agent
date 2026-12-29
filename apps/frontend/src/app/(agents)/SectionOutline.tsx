@@ -3,9 +3,10 @@
 import { useLayoutEffect } from 'react';
 import { useT } from '@/components/providers';
 import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
-import { SETTINGS_PATHS, USAGE_PATH } from '@/components/features/settings/navigation';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { SETTINGS_PATHS, USAGE_PATH } from '@/lib/appPaths';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { Button } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
 import { Waiting } from './OutlineWaiting';
@@ -62,13 +63,7 @@ function SettingsOutline({ name, head }: { name: string; head: SettingsHead }) {
   return (
     <SettingsPage
       title={t(head.title)}
-      action={
-        head.action ? (
-          <button type="button" disabled className="ui-button ui-button-secondary">
-            {t(head.action)}
-          </button>
-        ) : undefined
-      }
+      action={head.action ? <Button disabled>{t(head.action)}</Button> : undefined}
     >
       <Waiting name={name}>
         <SettingsSection>

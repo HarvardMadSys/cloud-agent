@@ -1,9 +1,10 @@
 'use client';
 // The deployment's Terms of Service: the operator's text, or a link to where they published it.
 import { useMemo, type ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { AccountNotice, BackToLogin } from './AccountFrame';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
@@ -64,7 +65,7 @@ function OtherArticle({ terms }: { terms: Exclude<ShownTerms, TextTerms> }) {
     <Article>
       <div className="space-y-4 text-[15px] leading-7">
         <p>{t('terms.externalIntro')}</p>
-        <a className="ui-button ui-button-secondary inline-flex" href={terms.url} rel="noreferrer">
+        <a className={`${buttonClass('secondary')} inline-flex`} href={terms.url} rel="noreferrer">
           {t('terms.externalOpen')}
           <span aria-hidden="true">↗</span>
         </a>
@@ -85,13 +86,7 @@ export function TermsPage() {
         ) : (
           <div className="space-y-3">
             <AccountNotice error>{t('terms.loadFailed')}</AccountNotice>
-            <button
-              type="button"
-              className="ui-button ui-button-secondary"
-              onClick={() => window.location.reload()}
-            >
-              {t('common.retry')}
-            </button>
+            <Button onClick={() => window.location.reload()}>{t('common.retry')}</Button>
           </div>
         )}
       </Article>

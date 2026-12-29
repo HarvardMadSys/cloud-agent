@@ -1,12 +1,12 @@
 'use client';
 import { Spinner } from '@/components/ui/Spinner';
 import { useRef, type Ref, type TextareaHTMLAttributes } from 'react';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { chordAriaLabel } from '@/lib/keyboardShortcuts';
 import { isComposerSubmit } from './composerKeys';
-import { effortOverride } from './effort';
+import { effortOverride } from '@/components/features/agents/models/effort';
 import { modelOverride, type ModelChoice } from './modelSource';
 
 /** The model, source, effort and skills a follow-up inherits; without a source it cannot run. */

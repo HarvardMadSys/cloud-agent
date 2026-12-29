@@ -1,28 +1,25 @@
+import type { DraftPlace } from '../composer/useComposerDraft';
 import { sideChatKeys } from './sideChatStorage';
 
-/** Where a signed-in owner's side chat draft is kept; '' when signed out, which keeps none. */
-export function sideChatDraftKey(
-  userId: string | undefined,
-  threadId: string,
-  tabId: string,
-): string {
-  return userId ? sideChatKeys(userId, threadId, tabId).draft : '';
+/** Where a side chat's draft is kept: it ends with the browser tab. */
+export function sideChatDrafts(tabId: string): DraftPlace {
+  return {
+    key: (userId, threadId) => sideChatKeys(userId, threadId, tabId).draft,
+    storage: () => sessionStorage,
+    cleared: 'agents:side-chat-drafts-cleared',
+    older: bareText,
+  };
 }
 
-export function readSideChatDraft(draftKey: string): string {
+/**
+ * Until the end of 2026 a side chat's draft was saved as its bare text. To be deleted, with
+ * `DraftPlace.older`, in the release after the first with this function: a draft ends with its
+ * browser tab, so few are left by then.
+ */
+function bareText(saved: string): string | null {
   try {
-    return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
+    return (JSON.parse(saved) as { version?: unknown } | null)?.version === 1 ? null : saved;
   } catch {
-    return '';
-  }
-}
-
-export function storeSideChatDraft(draftKey: string, draft: string): void {
-  if (!draftKey) return;
-  try {
-    if (draft) sessionStorage.setItem(draftKey, draft);
-    else sessionStorage.removeItem(draftKey);
-  } catch {
-    // Switching tabs still preserves the in-memory draft.
+    return saved;
   }
 }

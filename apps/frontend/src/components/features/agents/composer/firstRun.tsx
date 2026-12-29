@@ -15,8 +15,8 @@ import {
 import { getAgentConfig, listAgentConversations, type AgentConfigApi } from '@/lib/api/agents';
 
 import { accountFlag } from '@/lib/storedSetting';
-import { onModelConnectionsChanged } from './modelConnectionEvents';
-import { isSubscriptionId } from './providedModels';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
+import { isSubscriptionId } from '@/components/features/agents/models/providedModels';
 
 // First-run guidance: who gets it, how far along they are, and where it may speak, decided once for
 // the whole app. Someone is new until they have started a conversation, archived ones included.
@@ -62,7 +62,7 @@ export function firstRunSteps(config: AgentConfigApi, started = false): FirstRun
   if (github) {
     steps.push({ id: 'connect', done: config.github_connected });
     // Unknown while GitHub does not answer, and nothing the owner can do about it.
-    const covered = config.repos.length > 0 || config.repos_incomplete;
+    const covered = config.repos.length > 0 || (config.repos_incomplete && !config.repos_withheld);
     steps.push({ id: 'repository', done: config.github_connected && covered });
   }
   if (steps.length === 0) return steps;

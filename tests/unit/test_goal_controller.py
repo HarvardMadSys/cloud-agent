@@ -632,6 +632,24 @@ async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monke
     assert "no longer has access" not in store.goal["pause_detail"]
 
 
+async def test_a_goal_on_a_withheld_repository_pauses_with_the_reason(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cloud_agent.source_control.entitlement import RepoWithheld
+
+    monkeypatch.setattr(
+        "cloud_agent.goals.controller.require_entitled_repo",
+        AsyncMock(side_effect=RepoWithheld("Sign in to 'team'.")),
+    )
+    store, _ = _finished_round_store()
+
+    assert await _consume(store) == "pause"
+    assert (store.goal["pause_reason"], store.goal["pause_detail"]) == (
+        "access_denied",
+        "Sign in to 'team'.",
+    )
+
+
 async def test_a_withdrawn_agent_access_pauses_the_goal_instead_of_queueing(monkeypatch):
     """An automatic round has no request of the owner's to be refused at."""
     from unittest.mock import AsyncMock

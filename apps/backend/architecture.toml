@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 39
+max_exceptions = 38
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
@@ -67,7 +67,6 @@ ports = [
     "ports.context_queries -> context.context_insights (types)",
     "ports.context_queries -> context.context_request (types)",
     "ports.file_activity -> file_activity.models (types)",
-    "ports.owner_usage -> usage.owner_usage (types)",
 ]
 schemas = [
     # The types move to `domain` or `schemas`.

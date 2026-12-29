@@ -23,7 +23,7 @@ import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { serviceText } from '@/lib/i18n/mcpServiceText';
 import { validateMcpAuthorizationUrl } from '@/lib/mcpSignInUrl';
 import { failure, say, type TranslationKey, type Translator } from '@/lib/i18n/translate';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';

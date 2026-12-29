@@ -16,7 +16,8 @@ import {
   projectFilters,
   projectName,
 } from './contextInsightsPresent';
-import { SettingsRow } from '@/components/features/settings/layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
+import { Button } from '@/components/ui/Button';
 import { compactCount } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
@@ -112,17 +113,18 @@ export function ContextInsightsFilterBar({
               </span>
             </AppliedFilter>
           ) : null}
-          <button
-            type="button"
+          <Button
+            look="ghost"
+            size="sm"
             onClick={() => {
               // A search still waiting to settle would otherwise land after the clear.
               setText('');
               onChange(NO_FILTERS);
             }}
-            className="ui-button ui-button-ghost min-h-7 px-2 text-[13px] [@media(pointer:coarse)]:min-h-11"
+            className="min-h-7 px-2 [@media(pointer:coarse)]:min-h-11"
           >
             {t('contextInsights.filters.clear')}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>
@@ -161,13 +163,7 @@ export function ContextProjectGroups({
             </span>
           }
         >
-          <button
-            type="button"
-            onClick={() => onOpen(project)}
-            className="ui-button ui-button-secondary"
-          >
-            {t('contextInsights.group.open')}
-          </button>
+          <Button onClick={() => onOpen(project)}>{t('contextInsights.group.open')}</Button>
         </SettingsRow>
       ))}
     </ul>

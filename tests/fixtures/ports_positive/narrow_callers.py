@@ -13,11 +13,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from cloud_agent.api.config import ModelPreferenceReader
+    from cloud_agent.providers.compute.compute_secrets import ComputeConnectionReader
     from cloud_agent.storage.assembly import Storage
 
 
 def wired(storage: Storage) -> None:
     """Each capability is assignable to the Protocol its caller declares."""
-    preferences: ModelPreferenceReader = storage.model_preferences
-    del preferences
+    connections: ComputeConnectionReader = storage.compute_resources
+    del connections

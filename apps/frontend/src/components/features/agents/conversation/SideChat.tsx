@@ -8,9 +8,10 @@ import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { useT } from '@/components/providers/LocaleProvider';
 import { latestAttempt, latestJob } from '../conversationJob';
 import { useAttachments } from '../attachments/useAttachments';
-import { readSideChatDraft, sideChatDraftKey, storeSideChatDraft } from './sideChatDraft';
+import { sideChatDrafts } from './sideChatDraft';
+import { useComposerDraftStore, useComposerDraftValue } from '../composer/useComposerDraft';
 import { describeConversationTurns } from './conversationTurnNavigation';
-import { useOfferedEffort } from '../composer/effort';
+import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { isModelUnavailable, turnChoice, turnModelPicker } from '../composer/modelSource';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
@@ -85,8 +86,12 @@ function SideChatContent({
     error: loadError,
     reload,
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
-  const draftKey = sideChatDraftKey(userId, sourceJob.threadId, tab.id);
-  const [draft, setDraft] = useState(() => readSideChatDraft(draftKey));
+  const draft = useComposerDraftStore({
+    userId,
+    threadId: sourceJob.threadId,
+    place: sideChatDrafts(tab.id),
+  });
+  const text = useComposerDraftValue(draft);
   const [model, setModel] = useState(() => turnChoice(sourceJob));
   const [effort, setEffort] = useState(sourceJob.reasoningEffort ?? '');
   const [submitting, setSubmitting] = useState(false);
@@ -100,10 +105,6 @@ function SideChatContent({
   const submission = useRef(false);
   const stopRequested = useRef(false);
   const mounted = useMountedRef();
-
-  useEffect(() => {
-    storeSideChatDraft(draftKey, draft);
-  }, [draft, draftKey]);
 
   const { belongsToSide, current, ready, running, unavailable } = sideChatTurnState({
     session,
@@ -228,7 +229,7 @@ function SideChatContent({
     running,
     canFixReview,
     draft,
-    setDraft,
+    text,
     model,
     effort,
     attachments,
@@ -256,10 +257,7 @@ function SideChatContent({
   useEscape(active, 'pane', ({ target }) => (target === document.body ? void stop() : false));
   useEffect(() => {
     const clear = (event: Event) => {
-      if ((event as CustomEvent).detail === userId) {
-        setDraft('');
-        resetAttachments();
-      }
+      if ((event as CustomEvent).detail === userId) resetAttachments();
     };
     window.addEventListener('agents:side-chat-drafts-cleared', clear);
     return () => window.removeEventListener('agents:side-chat-drafts-cleared', clear);
@@ -326,7 +324,7 @@ function SideChatContent({
             attachments={attachments}
             setActionError={setActionError}
             draft={draft}
-            setDraft={setDraft}
+            text={text}
             userId={userId}
             ready={ready}
             unavailable={unavailable}
@@ -350,8 +348,8 @@ function SideChatContent({
             sendWhenReady={sendWhenReady}
             unavailable={unavailable}
             current={current}
-            draft={draft}
-            setDraft={setDraft}
+            draft={text}
+            setDraft={draft.setValue}
             attachments={attachments}
             resetAttachments={resetAttachments}
             error={error}

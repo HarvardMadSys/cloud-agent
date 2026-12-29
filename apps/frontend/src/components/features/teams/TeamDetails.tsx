@@ -6,9 +6,10 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
-import { manages, teamDetails } from '@/components/features/settings/settingsReads';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { manages, teamDetails } from '@/components/features/agents/accountReads';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import { RowMenu } from '@/components/ui/RowMenu';
 import {
@@ -32,15 +33,7 @@ import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { useTeamRead } from './useTeamRead';
-import {
-  DANGER,
-  DETAILS,
-  GHOST,
-  INPUT,
-  SECONDARY,
-  formatTeamTime,
-  teamErrorMessage,
-} from './teamUi';
+import { DETAILS, INPUT, formatTeamTime, teamErrorMessage } from './teamUi';
 
 interface CreatedLink {
   invitationId: string;
@@ -237,14 +230,14 @@ export function TeamDetails({
               >
                 <StatusText dot={false}>{t(`teams.role.${member.role}`)}</StatusText>
                 {removable ? (
-                  <button
-                    type="button"
-                    className={`${GHOST} ${actions.length ? '' : 'ui-ghost-end'}`}
+                  <Button
+                    look="ghost"
+                    className={`${actions.length ? '' : 'ui-ghost-end'}`}
                     disabled={busy}
                     onClick={() => setConfirming({ kind: 'remove', userId: member.user_id })}
                   >
                     {t('teams.members.remove')}
-                  </button>
+                  </Button>
                 ) : null}
                 {actions.length ? (
                   <RowMenu
@@ -272,18 +265,15 @@ export function TeamDetails({
             ) : (
               requests.map((request) => (
                 <SettingsRow as="li" key={request.id} title={<Person person={request} />}>
-                  <button
-                    type="button"
-                    className={`${GHOST} ui-button-held`}
-                    aria-disabled={busy}
+                  <Button
+                    look="ghost"
+                    held={busy}
                     onClick={() => run(() => decideJoinRequest(team.id, request.id, false))}
                   >
                     {t('teams.requests.decline')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${SECONDARY} ui-button-held`}
-                    aria-disabled={busy}
+                  </Button>
+                  <Button
+                    held={busy}
                     onClick={() =>
                       run(() => decideJoinRequest(team.id, request.id, true), {
                         teamChanged: true,
@@ -291,7 +281,7 @@ export function TeamDetails({
                     }
                   >
                     {t('teams.requests.approve')}
-                  </button>
+                  </Button>
                 </SettingsRow>
               ))
             )}
@@ -304,10 +294,10 @@ export function TeamDetails({
           title={t('teams.invitations.title')}
           about={t('teams.invitations.help')}
           action={
-            <button
-              type="button"
-              className={`${GHOST} ui-ghost-end ui-button-held`}
-              aria-disabled={busy}
+            <Button
+              look="ghost"
+              className="ui-ghost-end"
+              held={busy}
               onClick={() =>
                 run(async () => {
                   setNewLink(null);
@@ -324,7 +314,7 @@ export function TeamDetails({
               }
             >
               {t('teams.invitations.create')}
-            </button>
+            </Button>
           }
         >
           <SettingsGroup
@@ -416,15 +406,14 @@ function LeaveTeam({
       title={t(`teams.${kind}.action`)}
       about={kind === 'delete' ? t('teams.leave.ownerHelp') : undefined}
     >
-      <button
-        type="button"
+      <Button
         aria-label={t(`teams.${kind}.action`)}
-        className={DANGER}
+        className="text-status-error"
         disabled={busy}
         onClick={onAsk}
       >
         {t(`teams.${kind}.short`)}
-      </button>
+      </Button>
     </SettingsRow>
   );
 }
@@ -511,14 +500,9 @@ function RenameTeam({
           disabled={busy}
           onChange={(event) => setName(event.target.value)}
         />
-        <button
-          type="submit"
-          className={`${SECONDARY} ui-button-held`}
-          disabled={!trimmed || trimmed === team.name}
-          aria-disabled={busy}
-        >
+        <Button type="submit" disabled={!trimmed || trimmed === team.name} held={busy}>
           {t('teams.rename.save')}
-        </button>
+        </Button>
       </SettingsRow>
     </form>
   );
@@ -560,9 +544,9 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
         copiedLabel={t('teams.invitations.copied')}
         onCopy={(copied) => setFailed(!copied)}
       />
-      <button type="button" className={`${GHOST} ui-ghost-end`} onClick={onDone}>
+      <Button look="ghost" className="ui-ghost-end" onClick={onDone}>
         {t('teams.invitations.done')}
-      </button>
+      </Button>
     </SettingsRow>
   );
 }
@@ -608,14 +592,14 @@ function InvitationList({
           {t(`teams.invitations.status.${status}`)}
         </StatusText>
         {revocable ? (
-          <button
-            type="button"
-            className={`${GHOST} ui-ghost-end ui-button-held`}
-            aria-disabled={busy}
+          <Button
+            look="ghost"
+            className="ui-ghost-end"
+            held={busy}
             onClick={() => onRevoke(invitation)}
           >
             {t('teams.invitations.revoke')}
-          </button>
+          </Button>
         ) : null}
       </SettingsRow>
     );

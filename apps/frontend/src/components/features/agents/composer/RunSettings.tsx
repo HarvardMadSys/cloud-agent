@@ -13,8 +13,14 @@ import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
-import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
-import { ModelChoices, ReasoningChoice, useFocusOnArrival, usePopupPart } from './popupParts';
+import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from '@/components/features/agents/models/effort';
+import {
+  describedBy,
+  ModelChoices,
+  ReasoningChoice,
+  useFocusOnArrival,
+  usePopupPart,
+} from './popupParts';
 import { ChoiceRows } from './ChoiceRows';
 import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
@@ -95,7 +101,7 @@ export function RunSettings({
   runtime,
   unseen = 0,
   quiet = false,
-  whole = true,
+  waitingId,
   children,
 }: {
   open: boolean;
@@ -106,8 +112,8 @@ export function RunSettings({
   unseen?: number;
   /** The level is the default, Auto: said, but not shown on the chip. */
   quiet?: boolean;
-  /** Whether what the panel holds has been downloaded. */
-  whole?: boolean;
+  /** While what the panel holds downloads: the id of the words that say so. */
+  waitingId?: string;
   children: ReactNode;
 }) {
   const t = useT();
@@ -125,7 +131,7 @@ export function RunSettings({
   );
   const placed = style.visibility !== 'hidden';
 
-  useFocusOnArrival(open && placed, whole, () => initialFocus(panel.current));
+  useFocusOnArrival(open && placed, !waitingId, () => initialFocus(panel.current));
   useLayoutEffect(() => {
     if (!open || !placed) return;
     // The chosen agent may be past the end of its list in a short panel.
@@ -202,7 +208,7 @@ export function RunSettings({
           role="dialog"
           aria-label={label}
           // Says, as focus enters, that new models wait in the panel.
-          aria-describedby={unseen ? `${id}-new` : undefined}
+          aria-describedby={describedBy(waitingId, unseen ? `${id}-new` : undefined)}
           // A press on text in the panel focuses the panel rather than the page behind it, which
           // would close it.
           tabIndex={-1}
@@ -325,13 +331,14 @@ export function TaskRunSettings({
   const { picker } = model;
   const newModels = useNewModels(config, modes.mode === 'subscription');
   const whole = usePopupPart(ModelChoices);
+  const waitingId = `${id}-waiting`;
   return (
     <RunSettings
       open={open}
       onOpenChange={onOpenChange}
       runtime={modes.runtime}
       unseen={newModels.unseen}
-      whole={whole}
+      waitingId={whole ? undefined : waitingId}
       quiet={!effort.value || effort.value === AUTO_EFFORT}
       summary={runSettingsSummary(t, { value: modes.runtime, labels: modes.agentLabels }, picker, {
         value: effort.value,
@@ -353,7 +360,12 @@ export function TaskRunSettings({
           />
         </RunSetting>
         <RunSetting name="model" lead={whole ? <NewModelsJump unseen={newModels.unseen} /> : null}>
-          <ModelChoices agent={modes.runtime} picker={picker} newModels={newModels} />
+          <ModelChoices
+            waitingId={waitingId}
+            agent={modes.runtime}
+            picker={picker}
+            newModels={newModels}
+          />
         </RunSetting>
       </RunSettingColumns>
       {effort.choice.offer ? (

@@ -2,7 +2,7 @@
 
 import type { ReactNode, Ref } from 'react';
 
-import { DocumentTitle } from '@/components/DocumentTitle';
+import { DocumentTitle } from '@/components/ui/DocumentTitle';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 

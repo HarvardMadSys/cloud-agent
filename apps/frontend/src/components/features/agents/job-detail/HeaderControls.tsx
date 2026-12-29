@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { useLocale, useT } from '@/components/providers';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import {
   SLIDING_INDICATOR,
@@ -22,8 +22,7 @@ import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import { BoxesIcon } from '../conversation/SubagentPane';
 import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
-import type { ActivityKind } from './JobActivityPane';
-import type { JobDetailPanels } from './useJobDetailPanels';
+import type { ActivityKind, JobDetailPanels } from './useJobDetailPanels';
 import { usePrepareView } from './viewPreparation';
 
 // The controls of the task header's second row. Each has a place that keeps its width whether the

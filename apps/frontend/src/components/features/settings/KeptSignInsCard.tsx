@@ -4,22 +4,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useRead } from '@/components/providers/useRead';
-import { subscriptionSources } from '../agents/composer/providedModels';
+import { subscriptionSources } from '@/components/features/agents/models/providedModels';
 import { ErrorText } from '@/components/ui/ErrorText';
 import type { AgentConfigApi } from '@/lib/api/agents/config';
 import { forgetKeptSignIn, type SubscriptionState } from '@/lib/api/subscriptionLogins';
-import { subscribeKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
+import { subscribeKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { useAction } from '@/lib/useAction';
 import { useRefocus } from '@/lib/useRefocus';
 import {
   PreTaskSignInDialog,
   type PreTaskSignInTarget,
 } from '../agents/workspace/PreTaskSignInDialog';
-import { SettingsGroup, SettingsSection } from './layout';
-import { subscriptionState } from './settingsReads';
+import { SettingsGroup, SettingsSection } from '@/components/ui/SettingsRows';
+import { subscriptionState } from '@/components/features/agents/accountReads';
 import { useQuotaClock } from './SubscriptionQuotaBars';
 import { SubscriptionRow, type SubscriptionEntry } from './SubscriptionRow';
-import { SUBSCRIPTIONS_ANCHOR } from './navigation';
+import { SUBSCRIPTIONS_ANCHOR } from '@/lib/appPaths';
 import '@/lib/i18n/dictionaries/keptSignIns';
 
 const NONE = 'none';

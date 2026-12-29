@@ -9,9 +9,13 @@ from urllib.parse import quote
 
 import httpx
 
-from cloud_agent.domain.errors import Unavailable
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.source_control.github_app import AppNotInstalled, GitHubAppError
+from cloud_agent.source_control.github_app import (
+    AppNotInstalled,
+    GitHubAppError,
+    InstallationRefused,
+)
 from cloud_agent_shared.environment import EnvironmentInputError
 
 _COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
@@ -27,6 +31,8 @@ async def read_repository_token(repo: str, credentials: Any) -> str | None:
         return await credentials.token_for(repo, permissions={"contents": "read"})
     except AppNotInstalled:
         return None
+    except InstallationRefused as exc:
+        raise Refused("forbidden", "repo_not_allowed", str(exc)) from None
     except GitHubAppError:
         raise Unavailable(None, "Repository credentials are temporarily unavailable") from None
 

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { useT } from '@/components/providers/LocaleProvider';
 import { markConversationRead } from '@/components/features/agents/sidebar/useConversationReadState';
@@ -23,6 +23,7 @@ import { useAgentJob } from '@/components/features/agents/useAgentJob';
 import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 import { PageNotFound } from '@/components/PageNotFound';
+import { Button, buttonClass } from '@/components/ui/Button';
 
 export default function AgentJobPage() {
   // `showTurn` moves the address within this mounted conversation and `showTask` to another task:
@@ -92,7 +93,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
 function BackHome() {
   const t = useT();
   return (
-    <Link href="/" className="ui-button ui-button-secondary">
+    <Link href="/" className={buttonClass('secondary')}>
       {t('jobPage.backHome')}
     </Link>
   );
@@ -118,9 +119,7 @@ function AgentJobView({
         title={t('jobPage.loadFailed')}
         actions={
           <>
-            <button type="button" onClick={reload} className="ui-button ui-button-secondary">
-              {t('common.retry')}
-            </button>
+            <Button onClick={reload}>{t('common.retry')}</Button>
             <BackHome />
           </>
         }
