@@ -158,6 +158,29 @@ async def test_every_attempt_that_was_served_counts(
     assert await _goes_back(store, claim, reason) is (last is None)
 
 
+async def test_an_attempts_own_time_is_no_part_of_the_absence(db: asyncpg.Pool) -> None:
+    """Its host claims a turn only while the sandbox manager answers."""
+    store, reason = Storage(db), "sandbox_manager_unavailable"
+    _job, claim, _sandbox = await reserve_shared_chat(store)
+    assert (await _post(store, claim, "release", {"reason": reason})).status_code == 200
+    claim = await _claim_after(store, db, claim, 5)
+    # The attempt has run for eleven minutes since.
+    await db.execute(
+        "UPDATE agent_attempts SET started_at = started_at - interval '11 minutes', "
+        "finished_at = finished_at - interval '11 minutes' WHERE job_id = $1",
+        claim["id"],
+    )
+
+    assert await _goes_back(store, claim, reason)
+    tries = await store.execution_queries.tries_so_far(
+        attempt_id=claim["attempt_id"], lease_generation=claim["lease_generation"]
+    )
+
+    assert tries is not None
+    assert (tries.attempt_no, tries.unserved) == (2, 1)
+    assert tries.unserved_s == pytest.approx(300, abs=30)
+
+
 async def test_the_decision_is_for_the_attempt_that_holds_the_turn(db: asyncpg.Pool) -> None:
     store = Storage(db)
     _job, claim, _sandbox = await reserve_shared_chat(store)
