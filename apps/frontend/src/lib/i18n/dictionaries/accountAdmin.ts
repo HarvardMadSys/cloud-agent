@@ -146,6 +146,7 @@ export const accountAdminEn = english({
   'adminAccounts.done.delete': 'Closed the account of {label}',
   'adminAccounts.done.resume': 'Reopened the account of {label}',
   'adminAccounts.heading.notes': 'Notes',
+  'adminAccounts.heading.account': 'Account',
   'adminAccounts.heading.history': 'History',
   'adminAccounts.many.approve': 'Approve',
   'adminAccounts.many.reject': 'Decline',

@@ -47,12 +47,29 @@ export function Initial({ text }: { text: string | null }) {
 }
 
 /** An ID to copy, or to select where the browser lets nothing be copied. */
-export function CopyId({ id, t }: { id: string; t: Translator }) {
+export function CopyId({
+  id,
+  t,
+  beside = false,
+}: {
+  id: string;
+  t: Translator;
+  /** The button is right after the ID, on its line, and not at the far end. */
+  beside?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
   return (
     <>
-      <span className="mt-0.5 flex items-start gap-2">
-        <span className="min-w-0 flex-1 select-all break-all font-mono text-foreground">{id}</span>
+      <span
+        className={
+          beside ? 'flex flex-wrap items-baseline gap-x-2' : 'mt-0.5 flex items-start gap-2'
+        }
+      >
+        <span
+          className={`min-w-0 select-all break-all font-mono text-foreground ${beside ? '' : 'flex-1'}`}
+        >
+          {id}
+        </span>
         <CopyButton
           text={id}
           label={t('adminAccounts.identity.copy')}
@@ -60,7 +77,10 @@ export function CopyId({ id, t }: { id: string; t: Translator }) {
           said={t('adminAccounts.identity.copiedId')}
           onCopy={(copied) => setFailed(!copied)}
           aria-label={t('adminAccounts.identity.copyId')}
-          className="ui-focus-ring -my-0.5 inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+          className={`ui-focus-ring inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11 ${
+            // On a line of text it takes no more height than the line.
+            beside ? '-my-1 [@media(pointer:coarse)]:-my-3' : '-my-0.5'
+          }`}
         />
       </span>
       {failed && (

@@ -167,7 +167,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
     ] satisfies [TranslationKey, ReactNode][]
   ).filter(([, value]) => value);
   return (
-    <Section title={t('adminAccounts.column.account')}>
+    <Section title={t('adminAccounts.heading.account')}>
       <Facts>
         {known.map(([label, value]) => (
           <Fact key={label} label={t(label)}>
@@ -200,7 +200,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
         </Fact>
         <Fact label={t('adminAccounts.fact.accountId')}>
           <span className="text-xs">
-            <CopyId id={account.id} t={t} />
+            <CopyId id={account.id} t={t} beside />
           </span>
         </Fact>
       </Facts>

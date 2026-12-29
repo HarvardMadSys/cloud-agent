@@ -142,6 +142,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.done.delete': '已关闭 {label} 的账号',
   'adminAccounts.done.resume': '已重新开启 {label} 的账号',
   'adminAccounts.heading.notes': '备注',
+  'adminAccounts.heading.account': '账号',
   'adminAccounts.heading.history': '记录',
   'adminAccounts.many.approve': '批准',
   'adminAccounts.many.reject': '拒绝',

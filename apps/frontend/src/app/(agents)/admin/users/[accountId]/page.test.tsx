@@ -474,6 +474,32 @@ describe('the page of somebody who waits for a decision', () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it('gives the focus to the name where the buttons went with the decision', async () => {
+    waiting([ada]);
+    vi.mocked(accounts.updateAccount).mockResolvedValue(ada);
+    open('ada', 'status=pending');
+    await heading('Person ada');
+    const dialog = ask('Approve access');
+    vi.mocked(admin.getAccount).mockResolvedValue({
+      ...ada,
+      waitlist: { ...ada.waitlist, status: 'approved', version: 2 },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve access' }));
+    const menu = await screen.findByRole('button', { name: 'Change access' });
+    expect(await heading('Person ada')).toHaveFocus();
+
+    // The menu stays, and keeps it.
+    vi.mocked(admin.getAccount).mockResolvedValue({
+      ...ada,
+      is_admin: true,
+      waitlist: { ...ada.waitlist, status: 'approved', version: 3 },
+    });
+    const grant = ask('Grant administrator');
+    fireEvent.click(within(grant).getByRole('button', { name: 'Grant administrator' }));
+    await screen.findByText('Admin');
+    expect(menu).toHaveFocus();
+  });
+
   it('stays on the person when the decision was refused', async () => {
     waiting([ada, bo]);
     vi.mocked(accounts.updateAccount).mockRejectedValue(

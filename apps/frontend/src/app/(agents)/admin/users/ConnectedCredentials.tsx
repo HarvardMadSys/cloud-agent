@@ -86,12 +86,12 @@ function Entry({ item }: { item: ConnectedCredential }) {
   );
 }
 
-/** As a row of `Facts`: what it is, and its value. */
+/** As a row of `Facts`: what it is, and its value, which goes under it where there is no room. */
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className="flex min-w-0 flex-1 items-baseline gap-x-6 text-sm leading-5">
+    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-6 gap-y-0.5 text-sm leading-5">
       <span className="w-40 shrink-0 text-secondary">{label}</span>
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 text-foreground [overflow-wrap:anywhere]">
+      <span className="flex min-w-0 flex-1 basis-48 flex-wrap items-baseline gap-x-3 text-foreground [overflow-wrap:anywhere]">
         {children}
       </span>
     </span>

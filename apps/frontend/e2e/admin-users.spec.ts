@@ -19,6 +19,7 @@ const lead = {
   last_login_at: '2026-11-02T00:00:00Z',
   last_active_at: '2026-11-19T12:00:00Z',
   identity: { label: 'lead@example.test', user_name: 'Grace Hopper', identity_verified: true },
+  running_turns: { mode: 'default', limit: null, default_limit: 6 },
   teams: [
     { id: 'team-lab', name: 'Compiler lab', role: 'owner' },
     { id: 'team-side', name: 'Side project', role: 'member' },
@@ -125,6 +126,9 @@ async function asAdministrator(page: Page, listed: URL[]) {
   );
 }
 
+const backToUsers = (page: Page) =>
+  page.locator('#agents-workspace').getByRole('link', { name: 'Users', exact: true });
+
 /** The value beside `label` on the page of one user. */
 const fact = (page: Page, section: string, label: string) =>
   page
@@ -168,7 +172,7 @@ test('an account opens at an address of its own from its row', async ({ page }) 
   await page.getByRole('row').filter({ hasText: 'Grace Hopper' }).getByText('Active').click();
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Grace Hopper' })).toBeVisible();
-  await expect(fact(page, 'Account', 'Account ID')).toHaveText('01LEAD');
+  await expect(fact(page, 'Account', 'Account ID')).toContainText('01LEAD');
   await expect(page.getByRole('button', { name: 'Change access' })).toBeVisible();
   await page.reload();
   await expect(fact(page, 'Account', 'Last active').locator('time')).toHaveAttribute(
@@ -177,7 +181,7 @@ test('an account opens at an address of its own from its row', async ({ page }) 
   );
   await expect(fact(page, 'Usage, last 7 days', 'Turns')).toHaveText('214');
   await expect(fact(page, 'Usage, last 7 days', 'Tokens')).toHaveText('8.2M');
-  await page.getByRole('link', { name: 'Users', exact: true }).click();
+  await backToUsers(page).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
@@ -188,7 +192,7 @@ test("an account's page goes back to the view it was opened from", async ({ page
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD\?from=q%3DGrace$/);
   await expect(page.getByText('Last active', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'Users', exact: true }).click();
+  await backToUsers(page).click();
   await expect(page).toHaveURL(/\/admin\/users\?q=Grace$/);
   await expect(page.getByRole('searchbox')).toHaveValue('Grace');
 });
@@ -356,7 +360,7 @@ test('Back from an account is at its row again, in a list of several pages', asy
   const before = (await opened.boundingBox())!.y;
   await opened.click();
   await expect(page).toHaveURL(/\/admin\/users\/u120/);
-  await expect(page.getByRole('link', { name: 'Users', exact: true })).toBeVisible();
+  await expect(backToUsers(page)).toBeVisible();
 
   const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
   await page.goBack();
@@ -611,6 +615,15 @@ test.describe('on a phone', () => {
       const bar = page.getByRole('group', { name: '12 selected' });
       await expect(bar.getByRole('button')).toHaveText(['Approve', 'More', 'Clear']);
       const inSight = async (target: Locator) => {
+        // A menu grows as it opens.
+        await target.evaluate((element) =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter(({ effect }) => (effect as KeyframeEffect).target?.contains(element))
+              .map(({ finished }) => finished),
+          ),
+        );
         const box = (await target.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width);

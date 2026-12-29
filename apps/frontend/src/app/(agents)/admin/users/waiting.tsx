@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
+import { focusLost } from '@/components/features/admin/list/listFocus';
 import { useT } from '@/components/providers/LocaleProvider';
 import { BackIcon, ForwardIcon } from '@/components/ui/icons';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -16,15 +17,30 @@ import { filtersFromQuery, queryFromFilters } from './filters';
 /** The person whose page one of the ways here has just opened: its title takes the focus. */
 let opened: string | null = null;
 
-/** The page's title, which takes the focus when the page was opened from the one before it. */
-export function useOpenedTitle(accountId: string, shown: boolean) {
+/**
+ * The page's title. It takes the focus when the page was opened from the one before it, and when
+ * the buttons that had it have gone with what they did, which `acted` tells it to watch for.
+ */
+export function useFocusedTitle(accountId: string, account: AccountEntry | null) {
   const title = useRef<HTMLHeadingElement>(null);
+  const watching = useRef(false);
+  const shown = account !== null;
   useEffect(() => {
     if (!shown || opened !== accountId) return;
     opened = null;
     title.current?.focus();
   }, [accountId, shown]);
-  return title;
+  useEffect(() => {
+    if (!watching.current) return;
+    watching.current = false;
+    if (focusLost()) title.current?.focus();
+  }, [account]);
+  return {
+    title,
+    acted: () => {
+      watching.current = true;
+    },
+  };
 }
 
 interface Waiting {

@@ -35,7 +35,7 @@ import { filtersFromQuery, peopleHref } from '../filters';
 import { accountName } from '../naming';
 import { OwnedTeams } from '../OwnedTeams';
 import { RunningTurnsCap } from '../RunningTurnsCap';
-import { useOpenedTitle, useWaiting, WaitingSteps } from '../waiting';
+import { useFocusedTitle, useWaiting, WaitingSteps } from '../waiting';
 
 function Sections({
   account,
@@ -97,7 +97,7 @@ function UserHead({
 }) {
   const t = useT();
   const { state, refreshUser } = useAuth();
-  const title = useOpenedTitle(accountId, account !== null);
+  const { title, acted } = useFocusedTitle(accountId, account);
   const back = <BackLink href={peopleHref(from)}>{t('adminAccounts.section')}</BackLink>;
   if (!account)
     return (
@@ -124,11 +124,14 @@ function UserHead({
           onDone={() => {
             if (accountId === state.user?.id) void refreshUser();
             // Suspended or closed, it does not wait for a decision any more either.
-            if (!deciding || !waiting.decided()) refresh();
+            if (deciding && waiting.decided()) return;
+            acted();
+            refresh();
           }}
           onChanged={refresh}
           onErased={(result) => {
             onErased(result);
+            acted();
             refresh();
           }}
         />
