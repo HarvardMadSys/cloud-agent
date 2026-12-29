@@ -12,7 +12,7 @@ import { Figure, serversOnline, turnsNow } from '../Figure';
 import { RUNNING_HREF, SANDBOXES_HREF } from '../overview/present';
 import { overviewSummary } from '../reads/overview';
 import { sandboxCount } from '../reads/sandboxes';
-import { autoscaling } from '../reads/servers';
+import { autoScaling } from '../reads/servers';
 import { number } from '../shared';
 import { usePartRead, type PartRead } from '../useAdminRead';
 import { AutoscalingDrawer } from './AutoscalingDrawer';
@@ -51,7 +51,7 @@ export function ServersFigures({
   const overview = usePartRead(useAdminView(overviewSummary), refreshKey, onDenied);
   const running = usePartRead(useAdminView(sandboxCount, 'running', false), refreshKey, onDenied);
   const stopped = usePartRead(useAdminView(sandboxCount, 'stopped', false), refreshKey, onDenied);
-  const pool = usePartRead(useAdminView(autoscaling), refreshKey, onDenied);
+  const pool = usePartRead(useAdminView(autoScaling), refreshKey, onDenied);
   const both = running.data &&
     stopped.data && { running: running.data.count, stopped: stopped.data.count };
   return (

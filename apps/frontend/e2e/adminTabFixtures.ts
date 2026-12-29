@@ -170,7 +170,7 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),
-  '/admin/agent/compute-autoscaling/cloudlab': answerTo('autoscaling', 'many'),
+  '/admin/agent/compute-autoscaling/cloudlab': answerTo('autoScaling', 'many'),
   '/admin/agent/sandboxes': answerTo('sandboxes', 'many'),
   '/admin/agent/database/tables': answerTo('tables', 'many'),
   '/admin/agent/database-tools': answerTo('pgAdmin', 'many'),

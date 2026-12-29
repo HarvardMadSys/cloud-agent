@@ -31,8 +31,7 @@ export const computeProviders = adminKept('providers', () => getComputeProviders
 export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
 );
-/** The pool of servers that auto-scaling adds and removes, with what it last decided. */
-export const autoscaling = adminKept('autoscaling', (signal) => getCloudLabAutoscaling(signal));
+export const autoScaling = adminKept('auto-scaling', (signal) => getCloudLabAutoscaling(signal));
 export const computeOperations = adminKept('operations', () => getComputeOperations());
 /** One host's load over time. The last argument is its enrollment, which has a curve of its own. */
 export const capacityHistory = adminKept(

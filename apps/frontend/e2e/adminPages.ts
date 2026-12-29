@@ -253,7 +253,7 @@ const AT_MAXIMUM = {
 };
 
 /** Off without servers, on with a few, and at its maximum with many. */
-const autoscaling = (size: Size) => ({
+const autoScaling = (size: Size) => ({
   ...autoscalingPool({ enabled: size !== 'none', max_hosts: 3 }, size === 'many' ? AT_MAXIMUM : {}),
   members: rows(size, 1, 3, (index) => autoscalingMember(`alloc-${index}`)),
 });
@@ -590,7 +590,7 @@ const READS = {
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
   operations: [`${ADMIN}/compute-operations`, operations],
-  autoscaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoscaling],
+  autoScaling: [`${ADMIN}/compute-autoscaling/cloudlab`, autoScaling],
   sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
   tables: [`${ADMIN}/database/tables`, tables],
   pgAdmin: [
@@ -627,7 +627,7 @@ export const PAGES = {
     'hosts',
     'overview',
     'sandboxes',
-    'autoscaling',
+    'autoScaling',
   ],
   '/admin/servers/alloc-0': [
     'providers',

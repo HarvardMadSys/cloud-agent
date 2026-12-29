@@ -40,7 +40,7 @@ const setups = Array.from({ length: 6 }, (_, index) => ({
   created_at: '2026-12-20T00:00:00Z',
   deployment_sha: 'c'.repeat(40),
   servers: index === 0 ? [{ id: 'server-0', name: 'atlas' }] : [],
-  autoscaling: false,
+  autoScaling: false,
   removable: index !== 0,
   control_plane: null,
 }));
@@ -66,10 +66,10 @@ const status = {
 
 const PAGES: Record<string, { reads: Read[]; row: string }> = {
   'cloud-accounts': {
-    reads: ['connections', 'providers', 'autoscaling', 'servers'],
+    reads: ['connections', 'providers', 'autoScaling', 'servers'],
     row: 'account 3',
   },
-  'ssh-keys': { reads: ['servers', 'connections', 'autoscaling', 'providers'], row: 'key 3' },
+  'ssh-keys': { reads: ['servers', 'connections', 'autoScaling', 'providers'], row: 'key 3' },
   setup: { reads: ['providers', 'connections', 'audit'], row: 'Prepared 5' },
 };
 
