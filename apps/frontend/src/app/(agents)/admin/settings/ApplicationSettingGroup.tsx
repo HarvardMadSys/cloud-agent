@@ -183,7 +183,7 @@ function offersMultiline(field: AdminSettingDefinition, showInput: boolean): boo
   );
 }
 
-/** The usual limit of a text (`Setting.length_limit` on the server); a longer one holds paragraphs. */
+/** Usual limit of a text: `Setting.length_limit` on the server. A longer one has paragraphs. */
 const USUAL_LENGTH = 4096;
 
 /** `chosen` is the owner's own choice. A field of one line would drop the breaks of a value. */
