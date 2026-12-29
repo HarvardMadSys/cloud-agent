@@ -292,7 +292,7 @@ async def test_a_removed_host_leaves_the_turn_of_a_saved_sandbox_to_the_pool(job
     )
     assert turn is not None
     await _age(job_pool)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", force=True) == "ok"
 
     health = await job_store.host_pool.queue_health(
         expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
