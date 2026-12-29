@@ -103,6 +103,12 @@ export function soonestLeases<T extends ServerSummary>(
     .slice(0, limit);
 }
 
+/** How many weeks the leases' axis covers: the fewest from two to four that hold them all. */
+export function leaseWeeks(leases: { expiresAt: string }[], now: number): number {
+  const longest = Math.max(0, ...leases.map(({ expiresAt }) => Date.parse(expiresAt) - now));
+  return Math.min(4, Math.max(2, Math.ceil(longest / (7 * DAY_MS))));
+}
+
 /** The server list spells it two ways. */
 export function isOnline(server: ServerSummary): boolean {
   return server.status.toLowerCase() === 'online';

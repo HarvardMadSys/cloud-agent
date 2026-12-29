@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { signInRefusal } from '../adapt/jobState';
 import { chatSignIn } from '../composer/providedModels';
@@ -68,6 +70,7 @@ export function useSignInAgain({
   onError: (message: string) => void;
 }): { outcome: OutcomeSignIn | undefined; signedIn: () => void } {
   const t = useT();
+  const mounted = useMountedRef();
   // Armed by the card's button. It outlives a login that fails, so a later sign-in that succeeds
   // still sends the message, and a turn that stops waiting before its owner has signed in.
   const resend = useRef<Resend | null>(null);
@@ -90,8 +93,9 @@ export function useSignInAgain({
     }
     const pending = resend.current;
     resend.current = null;
-    if (pending?.jobId === shown.id && endedSignedOut(shown)) void sendAgain(pending, latest);
-  }, []);
+    if (pending?.jobId === shown.id && endedSignedOut(shown))
+      void sendAgain(pending, latest, mounted);
+  }, [mounted]);
 
   // The login ended just as the turn stopped waiting, which the page heard of only now.
   const { signInWait } = job;
@@ -159,6 +163,7 @@ async function sendAgain(
       t: ReturnType<typeof useT>;
     };
   },
+  mounted: { readonly current: boolean },
 ): Promise<void> {
   try {
     const result = await submitThreadMessage(
@@ -166,7 +171,9 @@ async function sendAgain(
       { prompt: pending.prompt, require_idle: true, expected_latest_job_id: pending.jobId },
       { requestId: signInResendRequestId(pending.threadId, pending.jobId) },
     );
-    latest.current.queue.apply(result);
+    if (mounted.current) latest.current.queue.apply(result);
+    // A page opened since may have read the conversation before the message was in it.
+    else announceAgentSessionsChanged({ threadIds: [pending.threadId] });
   } catch (cause: unknown) {
     const { queue, onError, t } = latest.current;
     if (cause instanceof APIError && cause.code === 'conversation_changed') {

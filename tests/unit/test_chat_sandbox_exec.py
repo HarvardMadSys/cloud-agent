@@ -308,7 +308,7 @@ def test_a_spawn_refuses_a_same_name_replacement_of_the_proven_container(monkeyp
     with pytest.raises(RetainedChatLost, match="identity changed"):
         manager.spawn(spec, ["sleep", "1"])
     with pytest.raises(RetainedChatLost, match="identity changed"):
-        manager.spawn_terminal(spec, rows=24, cols=80)
+        manager.terminals.spawn(spec, rows=24, cols=80)
 
 
 def test_a_privileged_helper_enters_a_proven_kata_container_by_id(monkeypatch):

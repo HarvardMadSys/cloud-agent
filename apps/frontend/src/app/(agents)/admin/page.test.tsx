@@ -72,6 +72,7 @@ const QUEUE: AdminQueueStatus = {
   alarm: '',
   queue: {},
   servers_to_update: [],
+  removed_servers: [],
   checked_at: iso(NOW),
 };
 
@@ -365,16 +366,38 @@ describe('the admin Overview', () => {
     expect(await screen.findByText(/Not final: 2 turns queued or running/)).toBeInTheDocument();
   });
 
-  it('lists the leases that end first, each opening its server', async () => {
+  it('lists the leases that end first on one axis, each opening its server', async () => {
     render(<AdminOverviewPage />);
     const leases = await part('Leases ending first');
-    expect(texts(leases)).toEqual(['oak40 hours left', 'elm6 days left']);
+    await within(leases).findAllByText('Renews itself');
+    expect(texts(leases)).toEqual(['oak40 hours leftRenews itself', 'elm6 days leftRenews itself']);
     expect(within(leases).getByRole('link', { name: 'oak' })).toHaveAttribute(
       'href',
       '/admin/servers/oak/lease',
     );
-    expect(within(leases).getByText('40 hours left')).toHaveClass('text-status-warning');
-    expect(within(leases).getByText('6 days left')).not.toHaveClass('text-status-warning');
+    const bars = [...leases.querySelectorAll<HTMLElement>('[data-lease-bar]')];
+    expect(bars.map(({ style }) => Math.round(parseFloat(style.width)))).toEqual([12, 43]);
+    expect(within(leases).getByText('14 days')).toBeInTheDocument();
+  });
+
+  it('calls out a lease that nothing renews, and claims no renewal until those are read', async () => {
+    let answer!: (read: { operations: [] }) => void;
+    vi.mocked(getComputeOperations).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.mocked(getComputeServers).mockResolvedValue({
+      ...inventory(),
+      allocations: [
+        allocation('elm', { ...RENEWED, expires_at: iso(NOW + 5 * DAY + HOUR) }),
+        allocation('oak', { expires_at: iso(NOW + 2 * DAY + HOUR) }),
+      ],
+    });
+    render(<AdminOverviewPage />);
+    const leases = await part('Leases ending first');
+    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days left']);
+    await act(async () => answer({ operations: [] }));
+    expect(texts(leases)).toEqual(['oak2 days leftDoes not renew', 'elm5 days leftRenews itself']);
+    const said = (words: string) => within(leases).getByText(words).parentElement;
+    expect(said('2 days left')).toHaveClass('text-status-warning');
+    expect(said('5 days left')).not.toHaveClass('text-status-warning');
   });
 
   it('lists the newest five changes, however often something was only looked at since', async () => {

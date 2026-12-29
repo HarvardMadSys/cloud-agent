@@ -4,7 +4,7 @@ import { useT } from '@/components/providers';
 import { NimboSettings } from './NimboSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { ProfileSettings } from './ProfileSettings';
-import { SettingsPage } from './SettingsPage';
+import { SettingsPage } from '@/components/ui/SettingsPage';
 import { TaskListSettings } from './TaskListSettings';
 import '@/lib/i18n/dictionaries/settings';
 

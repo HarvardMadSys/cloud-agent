@@ -8,7 +8,7 @@ import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
 import { Fact, Facts } from '@/components/ui/Facts';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
 import { agentLines, connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
 import { IconButton } from '@/components/ui/IconButton';

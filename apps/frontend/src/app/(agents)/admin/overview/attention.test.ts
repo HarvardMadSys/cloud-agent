@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
   OVERVIEW_NOW as NOW,
@@ -15,6 +15,7 @@ import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 
 import { attentionItems, type AttentionReads } from './attention';
+import { leaseNeedsAttention, leaseOutlook } from './serverAttention';
 import { overviewServers } from './servers';
 
 const MINUTE = 60_000;
@@ -67,6 +68,7 @@ const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueSt
   alarm,
   queue: counts,
   servers_to_update: [],
+  removed_servers: [],
   checked_at: iso(NOW),
 });
 
@@ -329,6 +331,25 @@ describe('leases that need attention', () => {
     expect(said({ servers: elm(), operations: [asked] })).toEqual(refused);
   });
 
+  it('says what becomes of a lease, and calls it out by the same rule', () => {
+    const outlook = (over: Partial<ComputeAllocation>, ...asked: ComputeOperation[]) =>
+      leaseOutlook(elm(over).list[0], asked, NOW);
+    expect(outlook({})).toBe('ends');
+    expect(outlook(automatic)).toBe('renews');
+    expect(outlook(automatic, refusal(ends))).toBe('refused');
+    expect(outlook({ ...automatic, desired_state: 'absent' }, refusal(ends))).toBe('released');
+    const doubt = (over: Partial<ComputeOperation>) => outlook(automatic, refusal(ends, over));
+    expect(doubt({ state: 'unknown' })).toBe('unclear');
+    expect(doubt({ state: 'running', updated_at: iso(NOW - 2 * DAY) })).toBe('unclear');
+    expect(doubt({ state: 'running', updated_at: iso(NOW - MINUTE) })).toBe('renews');
+    expect(doubt({ state: 'succeeded' })).toBe('renews');
+    expect(outlook({ ...automatic, expires_at: iso(NOW - MINUTE) })).toBe('unclear');
+    expect(leaseNeedsAttention('ends', 3 * DAY)).toBe(true);
+    expect(leaseNeedsAttention('ends', 4 * DAY)).toBe(false);
+    expect(leaseNeedsAttention('refused', 9 * DAY)).toBe(true);
+    expect(leaseNeedsAttention('renews', HOUR)).toBe(false);
+  });
+
   it('says that a renewal may not have finished', () => {
     const asked = refusal(ends, { state: 'unknown', message: 'The provider did not answer.' });
     expect(said({ servers: elm(automatic), operations: [asked] })).toEqual([
@@ -439,6 +460,9 @@ describe('settings, checks and the audit log', () => {
       /^error: It is not known whether turns are starting/,
     );
     expect(said({ queue: queue('queued_for_server_update') })[0]).toMatch(
+      /^error: Some turns are not starting/,
+    );
+    expect(said({ queue: queue('queued_for_removed_host') })[0]).toMatch(
       /^error: Some turns are not starting/,
     );
   });

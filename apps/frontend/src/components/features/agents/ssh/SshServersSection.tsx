@@ -12,21 +12,20 @@ import { useAction } from '@/lib/useAction';
 import { useRefocus } from '@/lib/useRefocus';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
-import { WAITING } from './sshStyles';
 import { SshServerDialog } from './SshServerDialog';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { sshServers } from '@/components/features/settings/settingsReads';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { sshServers } from '@/components/features/agents/settingsReads';
 import {
   SettingsGroup,
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-} from '@/components/features/settings/layout';
+} from '@/components/ui/SettingsRows';
+import { Button } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/sshServers';
 
-const ACTION = 'ui-button ui-button-secondary';
 const UNREAD: { configured: boolean; servers: SshServerApi[] } = { configured: true, servers: [] };
 
 function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone } {
@@ -167,15 +166,9 @@ export function SshServersSection() {
       headingRef={heading}
       about={t('ssh.risk')}
       action={
-        <button
-          ref={addButton}
-          type="button"
-          disabled={!configured || loading}
-          onClick={() => setEditing('new')}
-          className={ACTION}
-        >
+        <Button ref={addButton} disabled={!configured || loading} onClick={() => setEditing('new')}>
           {t('ssh.add')}
-        </button>
+        </Button>
       }
     >
       <div ref={section} role="region" aria-label={t('settings.ssh')}>
@@ -242,19 +235,15 @@ export function SshServersSection() {
                     <StatusText tone={state.tone}>{t(state.label)}</StatusText>
                     {confirming === server.id ? null : (
                       <>
-                        <button
-                          type="button"
+                        <Button
                           // Every row has the same two buttons, so each is named for its server.
                           aria-label={`${server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')} ${server.name}`}
                           data-focus={`check:${server.id}`}
-                          aria-disabled={busy === server.id}
-                          onClick={() => {
-                            if (busy !== server.id) setChecking(server);
-                          }}
-                          className={`${ACTION} ${WAITING}`}
+                          held={busy === server.id}
+                          onClick={() => setChecking(server)}
                         >
                           {server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')}
-                        </button>
+                        </Button>
                         <RowMenu
                           label={`${t('ssh.manage')} ${server.name}`}
                           width={192}

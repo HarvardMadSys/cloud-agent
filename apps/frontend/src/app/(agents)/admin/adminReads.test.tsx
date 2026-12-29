@@ -104,6 +104,7 @@ beforeEach(() => {
     alarm: 'queue_not_starting',
     queue: { queued: 1 },
     servers_to_update: [],
+    removed_servers: [],
     checked_at: CHECKED,
   });
   saveSettings.mockReset();
@@ -149,6 +150,7 @@ describe('the reads every admin page shares', () => {
       alarm: '',
       queue: {},
       servers_to_update: [],
+      removed_servers: [],
       checked_at: CHECKED,
     });
 

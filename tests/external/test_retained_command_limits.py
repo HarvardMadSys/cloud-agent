@@ -23,12 +23,12 @@ import pytest
 from fastapi import HTTPException
 
 from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
     CHAT_NAMESPACE_LABEL,
     CHAT_WORKDIR,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.chat_sandbox_models import ACTIVATION_TMPFS
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     SANDBOX_HOME,

@@ -3,7 +3,7 @@
 import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
-import { formatShare } from '@/components/features/usage/usagePresent';
+import { formatShare } from '@/lib/api/usagePresent';
 import type {
   AdminUsageAccount,
   AdminUsageAggregate,

@@ -7,7 +7,7 @@ import { UserMessage } from '../conversation/MessageBubbles';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import type { TurnParts } from '../conversation/TurnSection';
 import type { AttachedFile } from '../types';
-import { WaitingLine } from './QueueWaitNotice';
+import { WaitingLine } from './WaitingLine';
 
 /** A sent message the conversation does not show yet, as the transcript draws it. */
 export interface OutgoingMessageView {

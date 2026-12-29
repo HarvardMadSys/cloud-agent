@@ -11,7 +11,8 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.bounded_output import TextTail, pump_process
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 
 if TYPE_CHECKING:

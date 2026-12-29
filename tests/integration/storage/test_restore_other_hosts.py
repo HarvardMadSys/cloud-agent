@@ -55,7 +55,7 @@ async def _moving(pool: Any, store: Storage, *hosts: str, user_id: str = "user-1
         pool, parent_job_id=job["id"], user_id=user_id, prompt="continue"
     )
     assert message is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     for host in hosts:
         await enrol_host(store, host, RESTORE_HOST)
     return message
@@ -365,7 +365,14 @@ async def test_a_chat_whose_restores_keep_failing_is_shown_and_reported(
     await job_pool.execute(
         "UPDATE agent_jobs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1", message["id"]
     )
-    waiting = {"queued": 0, "unavailable": 0, "storage_low": 0, "restore_failing": 1, "running": 0}
+    waiting = {
+        "queued": 0,
+        "unavailable": 0,
+        "storage_low": 0,
+        "restore_failing": 1,
+        "host_removed": 0,
+        "running": 0,
+    }
     assert await _health(job_store) == waiting
     assert queue_alarm(waiting) == "sandbox_restore_failing"
 
