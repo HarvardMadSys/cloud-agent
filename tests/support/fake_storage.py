@@ -1715,6 +1715,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)
 
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        return self.thread_workspace_readiness.get(thread_id, True)
+
     async def fence_workspace_start(
         self, *, thread_id: str, host: str, generation: int
     ) -> tuple[str, int | None] | None:

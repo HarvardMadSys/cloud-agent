@@ -252,3 +252,19 @@ it('names another task’s restore, and offers no change while a run goes on', a
   expect(screen.queryByRole('button', { name: 'Put back' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Restore files' })).not.toBeInTheDocument();
 });
+
+it('restores the files of a chat that lost its session, once its run has ended', async () => {
+  const unended = 'a run on these files has not ended on the server yet';
+  vi.mocked(restoreFiles)
+    .mockRejectedValueOnce(new APIError('files_in_use', `Nothing was restored: ${unended}.`, 409))
+    .mockResolvedValueOnce(fileRestore());
+  render(page({ ...SAVED, state: 'failed' }, { state: 'failed', nativeState: 'lost' }));
+  fireEvent.click(action());
+  await opened();
+  await within(dialog()).findByText('1,200 files will be deleted');
+  fireEvent.click(inDialog('Restore files'));
+  expect(await within(dialog()).findByRole('alert')).toHaveTextContent(unended);
+  await within(dialog()).findByText('1,200 files will be deleted');
+  fireEvent.click(inDialog('Restore files'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});

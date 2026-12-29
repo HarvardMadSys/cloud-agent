@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.history_program import run_history
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
@@ -339,6 +340,7 @@ class WorkspaceHistory:
         with held_still(self._state, self._lifecycle, thread_id, start_seq=start_seq) as held:
             group, container_id = held
             try:
+                self._end_commands_of_lost_runs(group)
                 answer = self._program(
                     self._state.manager,
                     group.spec,
@@ -367,6 +369,27 @@ class WorkspaceHistory:
                         group.history.saved(answer["now"], group.history.uses, container_id)
         return answer
 
+    def _end_commands_of_lost_runs(self, group: _Group) -> None:
+        """End what the lost runs of the group left running, or raise.
+
+        The next start of a member's CLI ends such commands, and a lost member has none. They
+        would go on writing into the restored files. What the host runs there stays.
+        """
+        with self._state.lock:
+            slots = [
+                member.resident_slot_id
+                for member in group.members.values()
+                if member.context_status == "lost"
+            ]
+        manager = self._state.manager
+        for slot in slots:
+            manager.reap_after_member_cli(
+                group.spec,
+                slot_id=slot,
+                user_uid=MEMBER_UID_BASE + slot,
+                user_gid=manager.backend.gid,
+            )
+
 
 @contextlib.contextmanager
 def held_still(
@@ -394,7 +417,9 @@ def held_still(
         if not group.inspection.running:
             raise SessionInTransition("the sandbox has just stopped")
         if any(
-            member.lease_token is not None or member.current_turn is not None
+            member.lease_token is not None
+            or member.current_turn is not None
+            or member.lost_run_closes
             for member in group.members.values()
         ):
             raise SessionBusy("this waits for the workspace's runs to end")

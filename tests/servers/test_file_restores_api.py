@@ -378,3 +378,15 @@ async def test_a_restore_waits_for_a_run_of_any_chat_of_the_files(page: _Page) -
     page.store.thread_workspace_readiness[page.workspace_id] = False
     assert _type(await page.restore()) == "workspace_not_ready"
     assert page.host.calls == []
+
+
+async def test_a_chat_that_lost_its_session_is_told_when_its_run_has_not_ended_yet(
+    page: _Page,
+) -> None:
+    page.job["thread_sandbox"]["context_status"] = "lost"
+    page.host.answer = SandboxManagerError(409, "this waits for the workspace's runs to end")
+    refused = await page.restore()
+    assert (refused.status_code, _type(refused)) == (409, "files_in_use")
+    assert page.restores.rows == {}
+    page.host.answer = _DONE
+    assert (await page.restore()).status_code == 200

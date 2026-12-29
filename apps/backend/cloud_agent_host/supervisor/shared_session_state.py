@@ -192,6 +192,8 @@ class _Member:
     history_lease: str | None = None
     #: The running turn whose process a residency loss closed; its activation ends with it.
     lost_turn: _LostTurn | None = field(default=None, repr=False)
+    #: Whether the process of a lost run is being closed: until then it may change the workspace.
+    lost_run_closes: bool = False
     # Only the last completed activation can replay its acknowledgement.
     settlement_receipt: tuple[str, SharedSessionDescriptor] | None = field(default=None, repr=False)
     transport: ResidentTransport[DialectRuntime] | None = None

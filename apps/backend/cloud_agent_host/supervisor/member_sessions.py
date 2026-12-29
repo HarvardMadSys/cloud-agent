@@ -1147,6 +1147,7 @@ class MemberSessions:
             member.settlement_receipt = None
             if lost:
                 member.lose()
+                member.lost_run_closes = True
             else:
                 if interrupted_job_id is not None and transport is not None:
                     # Claude Code names a new chat's session only during its first turn.
@@ -1157,9 +1158,13 @@ class MemberSessions:
                 member.last_settled_job_id = interrupted_job_id or member.last_settled_job_id
             self._state.arm_idle_if_quiescent(group)
             descriptor = self._state.descriptor(group, member)
-        if transport is not None:
-            with contextlib.suppress(Exception):
-                transport.close()
+        try:
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.close()
+        finally:
+            with self._state.lock:
+                member.lost_run_closes = False
         if observer_cursor is not None:
             with contextlib.suppress(Exception):
                 self._manager.finish_guest_observation(group.spec, observer_cursor)

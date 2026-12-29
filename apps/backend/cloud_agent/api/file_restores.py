@@ -19,7 +19,7 @@ from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.workspace import (
     _owning_sandbox_manager,
-    _require_mutable_workspace_ready,
+    _require_files_ready,
     _whole_workspace_sandbox_manager,
     _workspace_read_error,
 )
@@ -124,6 +124,20 @@ def _outdated() -> HTTPException:
     )
 
 
+def _restore_error(job: JobRow, exc: SandboxManagerError) -> HTTPException:
+    """A server's failure to restore, as the owner reads it."""
+    sandbox = job.get("thread_sandbox") or {}
+    if exc.status_code != 409 or sandbox.get("context_status") != "lost":
+        return _workspace_read_error(exc)
+    # The page shows no run, and the server may not have heard yet that the lost one was given up.
+    return typed_error(
+        409,
+        "files_in_use",
+        "Nothing was restored: a run on these files has not ended on the server yet. "
+        "Try again in a moment.",
+    )
+
+
 def _repeated(row: FileRestoreRow) -> FileRestore:
     """The answer to a request whose restore has ended."""
     if was_given_up(row):
@@ -198,7 +212,7 @@ async def restore_files(
         # Whatever uses the files now, and whether their server answers, does not matter to a repeat.
         return _repeated(done)
     sandbox_manager = await _owning_sandbox_manager(job_store, job)
-    await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
+    await _require_files_ready(job=job, store=job_store.sandbox)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
     begun = await restores.begin(
@@ -227,7 +241,7 @@ async def restore_files(
         # A server that refuses did nothing. Any other failure may have come after its work.
         if exc.answered and exc.status_code < 500:
             await restores.drop(restore_id=body.request_id)
-        raise _workspace_read_error(exc) from exc
+        raise _restore_error(job, exc) from exc
     code = answer.get("error")
     if code == _UNKNOWN_OUTCOME and answer.get("before") is None:
         raise typed_error(503, "restore_unanswered", "It is not known whether the files changed.")

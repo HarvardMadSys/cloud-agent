@@ -598,6 +598,51 @@ def test_a_restore_waits_for_requests_and_is_refused_while_a_run_goes_on(
     assert chat.group.life.exclusive is None
 
 
+def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    point = _settled(chat)
+    token = chat.acquire()
+    chat.supervisor.start_turn(_SOURCE, token, prompt="work", model=None, reasoning_effort=None)
+    member = chat.group.members[_SOURCE]
+    order: list[str] = []
+    transport = member.transport
+    closes = transport.close
+
+    def restore(request_id: str) -> dict[str, Any]:
+        return chat.history.restore_point(_SOURCE, point, request_id=request_id, asked_at=1)
+
+    def close() -> None:
+        # The lease is gone, and the CLI may still finish an edit.
+        assert member.lease_token is None
+        with pytest.raises(SessionBusy, match="runs"):
+            restore("r1")
+        closes()
+        order.append("closed")
+
+    monkeypatch.setattr(transport, "close", close)
+    # The host has not heard yet that the control plane gave the run up.
+    with pytest.raises(SessionBusy, match="runs"):
+        restore("r1")
+    chat.supervisor.abandon(_SOURCE, token, lost=True)
+
+    def reap(_spec: Any, *, slot_id: int, **_user: Any) -> None:
+        assert chat.group.life.exclusive is not None
+        order.append(f"reaped {slot_id}")
+        if stuck:
+            raise SandboxError("a command survived")
+
+    monkeypatch.setattr(chat.manager, "reap_after_member_cli", reap, raising=False)
+    stuck, calls = True, len(chat.program.calls)
+    with pytest.raises(HistoryError) as failed:
+        restore("r2")
+    assert failed.value.code == "not_started"
+    assert len(chat.program.calls) == calls
+    stuck = False
+    assert restore("r2")["now"]
+    assert order == ["closed", "reaped 0", "reaped 0"]
+
+
 @pytest.mark.parametrize("step", ["freeze", "program", "thaw"])
 def test_a_restore_that_fails_lets_the_workspace_go(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch, step: str
