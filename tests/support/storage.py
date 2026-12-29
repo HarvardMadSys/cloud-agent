@@ -9,7 +9,9 @@ name to the fake itself, and any other missing attribute still raises.
 
 from __future__ import annotations
 
-from typing import Any, cast
+import ast
+from pathlib import Path
+from typing import Any, NamedTuple
 from unittest.mock import create_autospec
 
 from tests.support.fake_projects import FakeProjectsMixin
@@ -17,12 +19,42 @@ from tests.support.owners import CONNECTION_ID, connection_row
 
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.storage import assembly
 from cloud_agent.storage.assembly import Storage
 
-#: Every capability the assembly has, by name. Building it reads nothing from the pool.
-ASSEMBLED: dict[str, Any] = dict(vars(Storage(cast("Any", None))))
+
+class Assembled(NamedTuple):
+    """How the assembly builds one capability."""
+
+    repository: str
+    #: The port that annotates it, until that port is removed.
+    port: str | None
+
+
+def _read_assembly() -> dict[str, Assembled]:
+    """Read the capabilities from the source, so that importing this module builds no repository."""
+    found: dict[str, Assembled] = {}
+    for node in ast.walk(ast.parse(Path(assembly.__file__).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.AnnAssign):
+            target, port = node.target, ast.unparse(node.annotation)
+        elif isinstance(node, ast.Assign):
+            target, port = node.targets[0], None
+        else:
+            continue
+        if isinstance(target, ast.Attribute) and isinstance(node.value, ast.Call):
+            found[target.attr] = Assembled(ast.unparse(node.value.func), port)
+    return found
+
+
+#: Every capability of ``Storage``, by name.
+ASSEMBLED = _read_assembly()
 
 CAPABILITIES = frozenset(ASSEMBLED)
+
+
+def repository_class(capability: str) -> type:
+    """The class of the repository behind one capability."""
+    return getattr(assembly, ASSEMBLED[capability].repository)
 
 
 def partial_storage(**capabilities: Any) -> Storage:
@@ -31,7 +63,7 @@ def partial_storage(**capabilities: Any) -> Storage:
     A name the assembly does not have is refused here, and reading a capability the test
     did not name raises ``AttributeError``.
     """
-    unknown = sorted(set(capabilities) - set(ASSEMBLED))
+    unknown = sorted(set(capabilities) - CAPABILITIES)
     assert not unknown, f"the storage assembly has no {unknown}"
     storage = object.__new__(Storage)
     vars(storage).update(capabilities)
@@ -43,7 +75,7 @@ def capability_mock(name: str) -> Any:
 
     It refuses a method the repository does not have, and arguments that method does not take.
     """
-    return create_autospec(type(ASSEMBLED[name]), instance=True)
+    return create_autospec(repository_class(name), instance=True)
 
 
 class AllCapabilities(FakeProjectsMixin):

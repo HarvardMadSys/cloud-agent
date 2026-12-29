@@ -111,7 +111,8 @@ class PostgresTeamRepository:
     account may act: a caller who is not an active member of an active team gets
     :class:`~cloud_agent.domain.teams.TeamNotFound`, and a member whose role does not allow the
     requested change gets :class:`~cloud_agent.domain.teams.TeamForbidden`. Agent access and any
-    other outside check are decided before the call.
+    other outside check are decided before the call; the store re-reads membership where it
+    commits, so a decision made a moment earlier cannot outlive it.
     """
 
     def __init__(self, pool: asyncpg.Pool) -> None:

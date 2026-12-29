@@ -50,13 +50,14 @@ Never name a new field a bare `generation`: say what it counts, as in
 flowchart TD
     App[app.py: listener and route assembly] --> API[api/: HTTP adapters]
     API --> Flows[application/ and services: orchestration]
-    API --> Ports[ports/: capability contracts]
-    Flows --> Ports
+    API --> Assembly[storage/assembly.py: every stored capability]
+    Flows --> Assembly
     Flows --> Domain[domain/: rules and vocabulary]
     Bootstrap[bootstrap/: resource and lifecycle assembly] --> Workers[workers/: background loops]
     Workers --> Flows
-    Bootstrap --> Storage[storage/: Postgres implementations]
-    Storage --> Ports
+    Workers --> Assembly
+    Bootstrap --> Assembly
+    Assembly --> Storage[storage/repositories/: SQL and transactions]
     Storage --> Domain
 ```
 
@@ -129,7 +130,9 @@ Storage and errors follow four rules:
   imports `Storage`, because storage imports it. When it needs a few stored
   operations, it declares a small Protocol of its own and its caller passes the
   capability, as with `_ArchivePolicySource` in
-  `sandbox_archive/sandbox_archive.py`.
+  `sandbox_archive/sandbox_archive.py`. `insights/`, `mcp/`, `measurement/`,
+  `providers/` and `sandbox_manager/` follow the same rule, although storage
+  does not import them all.
 - A port stays in `ports/` only if it has several implementations, as
   `ChangeWakes` and the adapters in `ports/external/` do. The other storage
   ports each repeat one repository and are to be removed:
