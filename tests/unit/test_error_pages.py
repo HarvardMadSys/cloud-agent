@@ -51,6 +51,16 @@ _NGINX = "<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body></body>
             id="first line only",
         ),
         pytest.param("<html><h1>Down</h1></html>", "the model provider answered with a web page"),
+        pytest.param(
+            '502 {"error":{"message":"<!DOCTYPE html>\\n<html>\\n<head><title>Down</title>"}}',
+            "502: Down",
+            id="in JSON",
+        ),
+        pytest.param(
+            '520: \ufeff<?xml version="1.0"?>\n<!DOCTYPE html><html><head><title>Down</title>',
+            "520: Down",
+            id="XML",
+        ),
         pytest.param("The key was refused (401).", "The key was refused (401).", id="no page"),
     ],
 )
@@ -66,6 +76,10 @@ def test_a_page_in_a_reason_is_its_title(said: str, kept: str) -> None:
         "The tag <html lang='x'> is not allowed in this field (400 invalid_request)",
         "Error 400: <html> is not allowed in this field",
         '400 {"error":{"message":"The text <!DOCTYPE html><html> cannot be read."}}',
+        "Use `<html><body>` here",
+        'x.ts(3,1): error TS1005: "<html>" expected.\n<html>\n<head>',
+        '400 {"error":{"message":"bad input: <html><body>x</body> is not allowed"}}',
+        "index.html:120: <html><p>",
         """Unexpected token '<', "<!DOCTYPE html>" is not valid JSON""",
     ],
 )

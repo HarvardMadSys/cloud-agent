@@ -17,14 +17,25 @@ from typing import Any
 #: How much of a text is looked at, and how many places in it that may start a page.
 _LOOKED_AT_CHARS = 32 * 1024
 _PLACES = 8
-_START = re.compile(r"<!doctype\s{1,8}html\b|<html\b", re.IGNORECASE)
-#: What comes before a page's head: its type, its root element, comments and space.
+_START = re.compile(
+    r"<\?xml[^<>]{0,200}>\s{0,8}(?=<!doctype\s{1,8}html\b|<html\b)|<!doctype\s{1,8}html\b|<html\b",
+    re.IGNORECASE,
+)
+#: What comes before a page's head: its type, its root element, comments and space, also as JSON
+#: writes it.
 _PROLOG = re.compile(
-    r"(?:\s|<!--(?:[^-]|-(?!->))*+-->|<!doctype[^<>]*>|<html(?:\s[^<>]*)?>)*+", re.IGNORECASE
+    r"(?:\s|\ufeff|\\[nrt]|<\?xml[^<>]*>|<!--(?:[^-]|-(?!->))*+-->|<!doctype[^<>]*>|<html(?:\s[^<>]*)?>)*+",
+    re.IGNORECASE,
 )
 _IN_PAGE = re.compile(r"<(?:head|title|body)\b|</html", re.IGNORECASE)
+_SPACE = r"[\s\ufeff]*"
 #: What stands before an answer's body: nothing, or its status, as "(status 520):" or "502".
-_BEFORE_BODY = re.compile(r"(?:^|\b[1-5]\d\d\b(?:[^\n:]{0,80}:)?)\s*$")
+_BEFORE_BODY = re.compile(rf"(?:^|(?<!:)\b[1-5]\d\d\b(?:[^\n:]{{0,80}}:)?){_SPACE}$")
+#: What stands before a whole page that is quoted: also any words with a colon.
+_BEFORE_PAGE = re.compile(rf'(?:^|:|\b[1-5]\d\d){_SPACE}"?{_SPACE}$')
+#: The same inside JSON, where a page is the whole of a text.
+_JSON = '{"'
+_BEFORE_PAGE_IN_JSON = re.compile(rf':{_SPACE}"{_SPACE}$')
 _TITLE = re.compile(r"<title[^<>]{0,200}>([^<]{0,2000})</title", re.IGNORECASE)
 _NO_TITLE = "the model provider answered with a web page"
 #: The field with what a provider said, by the phase of the lifecycle event that has it.
@@ -50,11 +61,14 @@ def _page_start(text: str) -> int | None:
         if after == at:
             # A root element or a type that was cut off, or that is no element at all.
             continue
+        before = text[max(0, at - 120) : at]
         if _IN_PAGE.match(text, after):
-            return at
-        ends = after == len(text) or text[after] == "<"
-        if ends and _BEFORE_BODY.search(text[max(0, at - 120) : at]):
-            return at
+            quoted = _BEFORE_PAGE_IN_JSON if _JSON in text[:at] else _BEFORE_PAGE
+            if quoted.search(before):
+                return at
+        elif after == len(text) or text[after] == "<":
+            if _BEFORE_BODY.search(before):
+                return at
     return None
 
 
@@ -64,7 +78,8 @@ def without_page(text: str) -> str:
     at = _page_start(looked_at)
     if at is None:
         return text
-    before = text[:at].rstrip().rstrip(":")
+    # Of JSON around the page nothing is for a reader either.
+    before = text[:at].partition(_JSON)[0].rstrip(' \r\n\ufeff"').rstrip(":")
     title = page_title(looked_at[at:]) or _NO_TITLE
     return f"{before}: {title}" if before else title
 
