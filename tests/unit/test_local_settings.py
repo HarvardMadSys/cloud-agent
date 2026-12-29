@@ -116,8 +116,11 @@ def test_a_whole_number_outside_its_bounds_is_the_default(
 @pytest.mark.parametrize(
     ("raw", "message"),
     [
-        ("lots", "Memory must be a whole number"),
-        ("127", "Memory must be a whole number from 128 through 1048576 MiB"),
+        ("lots", "Memory (AGENT_SANDBOX_MEMORY_MIB) must be a whole number"),
+        (
+            "127",
+            "Memory (AGENT_SANDBOX_MEMORY_MIB) must be a whole number from 128 through 1048576 MiB",
+        ),
     ],
 )
 def test_an_unusable_sandbox_resource_is_refused(monkeypatch, raw, message) -> None:

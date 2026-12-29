@@ -609,7 +609,9 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
         error = refused.json()["detail"]["error"]
         assert error["type"] == "invalid_setting"
         assert error["setting"] == "accounts.smtp_password"
-        assert error["message"].startswith("Enter SMTP password again, or clear it, to change")
+        assert error["message"].startswith(
+            "Enter SMTP password (accounts.smtp_password) again, or clear it, to change"
+        )
         assert repository.values == stored and repository.updates == audit.calls == []
 
         entered = await client.put(

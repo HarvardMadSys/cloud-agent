@@ -101,7 +101,7 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         await guard_webhook(url.strip())
     except WebhookRefused as exc:
         raise settings.InvalidSetting(
-            setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
+            setting.key, f"Invalid value for {setting.full_name}. {exc}"
         ) from None
 
 

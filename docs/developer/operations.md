@@ -804,11 +804,11 @@ in `agent_repo_grants`; reconnecting removes grants the user can no longer reach
 The composer, job creation, claims and workspace reads check repositories
 **as the user** through `/user/installations/{id}/repositories`, and only
 repositories the user can **push** to qualify. The answer is cached per user for
-**GitHub repository cache duration** (60 seconds by default; under Advanced on
-**Admin → Settings → Integrations**). Do not replace this
-check with an installation-token listing: GitHub can report an organization's
-installation to a collaborator who can see only one of its repositories, and the
-installation token would expose the rest.
+the time in **Keep GitHub repository lists for** (60 seconds by default; under
+Advanced on **Admin → Settings → Integrations**). Do not replace this check with
+an installation-token listing: GitHub can report an organization's installation
+to a collaborator who can see only one of its repositories, and the installation
+token would expose the rest.
 
 The user token stays in the control plane, encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`. GitHub App user tokens last eight hours,

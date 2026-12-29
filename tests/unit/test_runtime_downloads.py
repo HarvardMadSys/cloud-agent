@@ -671,7 +671,7 @@ def test_a_sandbox_size_the_host_refuses_fails_the_download_in_its_words(docker)
 
     report = _reported(downloads)
     assert report["state"] == "failed"
-    assert report["error"].startswith("Memory must be a whole number from 128")
+    assert report["error"].startswith("Memory (sandbox_memory_mib) must be a whole number from 128")
     assert docker.ran("create") == []
 
 

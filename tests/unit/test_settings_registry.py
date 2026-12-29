@@ -334,7 +334,7 @@ async def test_a_secret_that_cannot_be_decrypted_is_named_in_the_log(monkeypatch
         await settings.synchronize_settings(repository)
     assert _warnings(caplog) == [
         "settings synchronization failed "
-        "(SettingsEncryptionError: Stored secret for Serper API key could not be decrypted)"
+        "(SettingsEncryptionError: Stored secret for Serper API key (serper_api_key) could not be decrypted)"
     ]
 
 
@@ -458,7 +458,10 @@ def test_a_saved_github_api_url_this_release_refuses_is_kept_and_refused_by_the_
 
 def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
     monkeypatch.setenv("AGENT_GITHUB_API", "http://github.example.org/api/v3")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API address"):
+    with pytest.raises(
+        ValueError,
+        match=r"Invalid initial configuration for GitHub API address \(AGENT_GITHUB_API\)",
+    ):
         settings.initial_settings()
 
 
@@ -665,10 +668,10 @@ def _saved_smtp() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("change", "named"),
     [
-        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
+        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host (accounts.smtp_host)"),
         (
             {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
-            "SMTP host and SMTP port",
+            "SMTP host (accounts.smtp_host) and SMTP port (accounts.smtp_port)",
         ),
     ],
 )
@@ -832,7 +835,9 @@ def test_a_first_start_takes_a_mail_setting_in_any_case_and_refuses_a_mistyped_o
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "TLS")
     assert settings.initial_settings()["accounts.smtp_security"] == "tls"
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "startls")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for SMTP security"):
+    with pytest.raises(
+        ValueError, match=r"Invalid initial configuration for SMTP security \(AGENT_SMTP_SECURITY\)"
+    ):
         settings.initial_settings()
 
 

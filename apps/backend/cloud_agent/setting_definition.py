@@ -119,6 +119,11 @@ class Setting:
     sent_to: tuple[str, ...] = ()
 
     @property
+    def full_name(self) -> str:
+        """The name with the key, for messages read away from the page: labels repeat."""
+        return f"{self.label} ({self.key})"
+
+    @property
     def kind(self) -> SettingKind:
         """The kind of value the setting holds: its default's."""
         if isinstance(self.default, bool):
@@ -168,14 +173,13 @@ class Setting:
             refusal = (
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
-            raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
+            raise refusal(self.key, f"Invalid value for {self.full_name}{hint}")
         # Its own error: a saved key shorter than its minimum is still the key everything was signed
         # or encrypted with.
         if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
             raise SettingTooShort(
                 self.key,
-                f"Invalid value for {self.label} ({self.key}): "
-                f"use at least {self.minimum_bytes} bytes",
+                f"Invalid value for {self.full_name}: use at least {self.minimum_bytes} bytes",
             )
         return value
 

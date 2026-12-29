@@ -7,6 +7,7 @@
 // for the same reason the execution-slots cell says "applying" until the host
 // confirms.
 
+import { amountInWords } from '@/lib/amounts';
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
 import { countOf } from '../shared';
@@ -96,9 +97,7 @@ export function formatSettingValue(definition: { unit?: string }, value: number)
   }
   if (definition.unit === 'KiB') return `${value} KiB`;
   if (definition.unit === 'millicores') return `${value / 1000} vCPU`;
-  return definition.unit && definition.unit !== 'count'
-    ? `${value} ${definition.unit}`
-    : String(value);
+  return amountInWords(value, definition.unit);
 }
 
 /** A unit a value can be typed in; the API takes the definition's own unit. */

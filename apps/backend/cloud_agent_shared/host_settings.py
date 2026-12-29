@@ -80,6 +80,11 @@ class HostSetting:
     applies_to: AppliesTo | None = None
     consequence: Consequence | None = None
 
+    @property
+    def full_name(self) -> str:
+        """The name with the key, for messages read away from the page: labels repeat."""
+        return f"{self.label} ({self.key})"
+
     def accepts(self, value: object) -> bool:
         """Whether ``value`` is a whole number an admin may set for this setting."""
         return (
@@ -522,7 +527,7 @@ def validate_admin_change(values: Mapping[str, Any]) -> dict[str, int | None]:
             raise ValueError(f"unknown setting {key!r}")
         if value is not None and not setting.accepts(value):
             raise ValueError(
-                f"{setting.label} ({key}) must be a whole number from "
+                f"{setting.full_name} must be a whole number from "
                 f"{setting.minimum} through {setting.maximum} {setting.unit}"
             )
         checked[key] = value

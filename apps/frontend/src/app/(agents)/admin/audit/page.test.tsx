@@ -1014,6 +1014,28 @@ describe('admin Audit log', () => {
     });
   });
 
+  it('calls an application setting by its name, with its unit', async () => {
+    list.mockResolvedValue(
+      page([
+        entry(1, {
+          action: 'agent.settings.update',
+          category: 'settings',
+          details: {
+            changes: { 'accounts.session_ttl_days': 1 },
+            old_values: { 'accounts.session_ttl_days': 30 },
+          },
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Changed application settings/ }));
+
+    const table = within(records()[0]).getByRole('table');
+    const changed = await within(table).findByRole('row', { name: /^Sign in again after/ });
+    expect(within(changed).getByText('30 days')).toBeVisible();
+    expect(within(changed).getByText('1 day')).toBeVisible();
+  });
+
   it('links to everything one actor did, automation included when it is automation', async () => {
     list.mockResolvedValue(
       page([
