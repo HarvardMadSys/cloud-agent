@@ -104,6 +104,7 @@ from cloud_agent.schemas.workspace import (
 )
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent_shared import log_context
 from cloud_agent_shared.subscriptions import subscription_runtime
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
@@ -316,6 +317,7 @@ async def _terminal_control(
     route = await job_store.sandbox.terminal_control_route(job_id=job_id, user_id=user["user_id"])
     if route is None:
         raise _no_such_job(job_id)
+    log_context.add(job_id=job_id, thread_id=route.thread_id)
     if recheck_team_access and route.team_access_revoked:
         raise _team_environment_revoked(
             EnvironmentAccessRevoked(

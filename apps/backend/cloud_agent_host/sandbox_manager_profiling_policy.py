@@ -15,9 +15,10 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException
-
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.service.profiling_policy import _parse_policy_run
+from cloud_agent_shared.contract.call import CONFLICT, INVALID
+from cloud_agent_shared.contract.manager_host import AppliedProfilingPolicy, ProfilingPolicyPush
 from cloud_agent_shared.operation_profiling import (
     MODE_ADMIN,
     ControlState,
@@ -36,31 +37,32 @@ def applied_state() -> dict[str, Any]:
     return dict(_APPLIED)
 
 
-def apply_received_policy(payload: dict[str, Any]) -> dict[str, Any]:
+def _in_force(*, changed: bool) -> AppliedProfilingPolicy:
+    return AppliedProfilingPolicy.model_construct(**applied_state(), accepted=True, changed=changed)
+
+
+def apply_received_policy(push: ProfilingPolicyPush) -> AppliedProfilingPolicy:
     """Apply one profiling policy this host's runner pushed; idempotent by revision."""
-    revision, mode, descriptor = payload.get("revision"), payload.get("mode"), payload.get("run")
-    if not isinstance(revision, int) or revision < 0:
-        raise HTTPException(status_code=422, detail="revision must be a non-negative integer")
+    revision, mode = push.revision, push.mode
+    if revision < 0:
+        raise Refused(INVALID, "revision must be a non-negative integer")
     if mode not in PROFILING_MODES:
-        raise HTTPException(status_code=422, detail="unknown profiling mode")
+        raise Refused(INVALID, "unknown profiling mode")
     with _POLICY_LOCK:
         current = _APPLIED["revision"]
         if revision < current:
-            raise HTTPException(
-                status_code=409,
-                detail=f"policy revision {revision} is behind the applied {current}",
-            )
+            raise Refused(CONFLICT, f"policy revision {revision} is behind the applied {current}")
         if revision == current and _APPLIED["applied_at"] is not None:
-            return {**applied_state(), "accepted": True, "changed": False}
+            return _in_force(changed=False)
         run = None
-        if mode == MODE_ADMIN and descriptor is not None:
-            run = _parse_policy_run(descriptor) if isinstance(descriptor, dict) else None
+        if mode == MODE_ADMIN and push.run is not None:
+            run = _parse_policy_run(push.run)
             if run is None:
-                raise HTTPException(status_code=422, detail="the run descriptor is unusable")
+                raise Refused(INVALID, "the run descriptor is unusable")
         policy_store().publish(ControlState(mode=mode, config_version=revision, run=run))
         _APPLIED.update(
             revision=revision,
             run_id=run.run_id if run is not None else None,
             applied_at=datetime.now(UTC).isoformat(),
         )
-    return {**applied_state(), "accepted": True, "changed": True}
+    return _in_force(changed=True)

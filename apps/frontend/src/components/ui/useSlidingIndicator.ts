@@ -18,7 +18,7 @@ import { placeIn } from '@/lib/geometry';
  * it has placed the shared rule, so the tab's own rule is what shows before
  * hydration, where nothing can be measured (a hidden strip, a test's DOM),
  * and in forced colours, whose rules for the current tab are written for the
- * tab's own (`globals.css`).
+ * tab's own (`forced-colors.css`).
  *
  * The rule is placed with a transform alone, from the tab's offsets in the
  * strip, which a transform on an ancestor (a page or a panel arriving) does

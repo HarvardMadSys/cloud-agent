@@ -36,8 +36,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 ENV_ALERT_WEBHOOK = "AGENT_ALERT_WEBHOOK_URL"
-#: How long resolving the webhook's host may take, and then its answer.
+#: How long each step of a delivery may take, such as resolving the webhook's host.
 WEBHOOK_TIMEOUT_S = 5
+#: How long a whole delivery may take. The limit of a step starts again with every byte of an
+#: answer, so without this one a slow receiver would hold up its caller for ever. It leaves every
+#: step its time: the address, the connection, TLS, the request's head and body, and the answer.
+WEBHOOK_DELIVERY_TIMEOUT_S = 6 * WEBHOOK_TIMEOUT_S
 
 
 class WebhookRefused(ValueError):
@@ -250,32 +254,23 @@ class AlertAnswer:
 
 
 async def send_test_alert() -> AlertAnswer:
-    """Post one test message to the webhook and say what came back."""
+    """Post one test message to the webhook, as every alert is, and say what came back.
+
+    It is no event of this deployment: what the alerts remember of the last one stays as it is.
+    """
     payload: dict[str, object] = {
-        "text": "Cloud Agent: test alert. Alerts of this deployment arrive here.",
+        "text": "Cloud Agent: this is a test alert and reports no problem. Alerts of this "
+        "deployment arrive here.",
         "event": "test_alert",
         "deployment_sha": os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
     }
     try:
-        # An administrator waits for it, and a receiver could send its answer byte by byte.
-        async with asyncio.timeout(2 * WEBHOOK_TIMEOUT_S):
-            response = await _post(payload)
+        response = await _post(payload)
     except WebhookRefused as exc:
-        return AlertAnswer(False, f"Nothing was sent: {exc}.")
-    except httpx.HTTPStatusError as exc:
-        response = exc.response
-        hint = (
-            " Alerts follow no redirect: save the address it leads to."
-            if response.is_redirect
-            else ""
-        )
-        return AlertAnswer(
-            False,
-            f"Not delivered: the receiver answered {_status_words(response.status_code)}.{hint}",
-            response.status_code,
-        )
+        return AlertAnswer(False, f"Nothing was sent: {delivery_failure(exc)}.")
     except (httpx.HTTPError, OSError) as exc:
-        return AlertAnswer(False, f"Not delivered: {network_failure(exc)}.")
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        return AlertAnswer(False, f"Not delivered: {delivery_failure(exc)}.", status)
     if response is None:
         return AlertAnswer(False, "Nothing was sent: no alert webhook URL is saved.")
     return AlertAnswer(
@@ -283,6 +278,25 @@ async def send_test_alert() -> AlertAnswer:
         f"Delivered: the receiver answered {_status_words(response.status_code)}.",
         response.status_code,
     )
+
+
+def delivery_failure(error: Exception) -> str:
+    """Why an alert was not delivered, for the log and for who sends a test.
+
+    A webhook URL often holds a credential, and a client's own message may quote it. Its host may be
+    named, as in the log of every request. An error that no delivery raises is its type alone.
+    """
+    if isinstance(error, WebhookRefused):
+        return str(error).rstrip(".")
+    if isinstance(error, httpx.HTTPStatusError):
+        response = error.response
+        answered = f"the receiver answered {_status_words(response.status_code)}"
+        if response.is_redirect:
+            return f"{answered}. Alerts follow no redirect: save the address it leads to"
+        return answered
+    if isinstance(error, httpx.HTTPError | OSError):
+        return network_failure(error, log=False)
+    return type(error).__name__
 
 
 def _status_words(status: int) -> str:
@@ -301,17 +315,18 @@ async def _post(payload: dict[str, object]) -> httpx.Response | None:
     url = (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
     if not url:
         return None
-    endpoint = await guard_webhook(url)
-    async with (
-        httpx.AsyncClient(
-            timeout=WEBHOOK_TIMEOUT_S,
-            follow_redirects=False,
-            transport=pinned_transport(verify=shared_tls_context()),
-        ) as client,
-        client.stream("POST", endpoint.url, json=payload) as response,
-    ):
-        response.raise_for_status()
-        return response
+    async with asyncio.timeout(WEBHOOK_DELIVERY_TIMEOUT_S):
+        endpoint = await guard_webhook(url)
+        async with (
+            httpx.AsyncClient(
+                timeout=WEBHOOK_TIMEOUT_S,
+                follow_redirects=False,
+                transport=pinned_transport(verify=shared_tls_context()),
+            ) as client,
+            client.stream("POST", endpoint.url, json=payload) as response,
+        ):
+            response.raise_for_status()
+            return response
 
 
 async def monitor_queue(
@@ -375,8 +390,7 @@ async def monitor_queue(
         try:
             await deliver_alert(notification, snapshot)
         except Exception as exc:
-            # Webhook URLs often contain credentials: never log the client's message or traceback.
-            logger.warning("operational alert delivery failed (%s)", type(exc).__name__)
+            logger.warning("operational alert delivery failed (%s)", delivery_failure(exc))
             continue
         previous = event
         last_sent = time.monotonic()

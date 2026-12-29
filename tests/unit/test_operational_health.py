@@ -17,6 +17,7 @@ from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.mcp.net_policy import UncheckedTarget
 from cloud_agent.tokens import ENV_SIGNING_SECRET
+from cloud_agent.workers.offline_hosts import OfflineHostAlerts
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -295,6 +296,52 @@ async def test_an_alert_is_posted_to_the_address_that_was_checked(monkeypatch):
     assert dialled == [(_PUBLIC, 443)]
 
 
+class _Trickle(httpcore.AsyncNetworkStream):
+    """An answer that sends one byte after another and never ends."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+        self.closed = False
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        await asyncio.sleep(0.005)
+        self.sent += 1
+        return b"HTTP/1.1 200 OK\r\nx: "[self.sent - 1 : self.sent] or b"x"
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        """Take the request."""
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def _trickling(monkeypatch: pytest.MonkeyPatch) -> _Trickle:
+    """A saved webhook whose receiver never ends its answer, with a short limit for a delivery."""
+    monkeypatch.setenv(health.ENV_ALERT_WEBHOOK, "http://alerts.example/hook")
+    monkeypatch.setattr(health, "WEBHOOK_DELIVERY_TIMEOUT_S", 0.5)
+    _resolving(monkeypatch, _PUBLIC)
+    stream = _Trickle()
+
+    async def connect_tcp(_backend: Any, *_args: Any, **_kwargs: Any) -> _Trickle:
+        return stream
+
+    monkeypatch.setattr("httpcore._backends.auto.AutoBackend.connect_tcp", connect_tcp)
+    return stream
+
+
+async def test_a_receiver_that_trickles_its_answer_ends_as_a_failed_delivery(monkeypatch):
+    """Every byte comes within the limit of a step, so only the limit of the whole ends it."""
+    stream = _trickling(monkeypatch)
+    delivery = asyncio.create_task(health.deliver_event("host_offline", {"host": "h1"}))
+    # Not a timeout around it, which would raise the same error.
+    ended, _ = await asyncio.wait({delivery}, timeout=10)
+    delivery.cancel()
+    assert ended, "the delivery goes on for as long as the receiver sends"
+    assert isinstance(delivery.exception(), TimeoutError)
+    assert stream.sent > 1
+    assert stream.closed
+
+
 async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch, caplog):
     store = SimpleNamespace(
         queue_health=AsyncMock(
@@ -379,7 +426,10 @@ async def test_a_test_alert_says_what_came_back(monkeypatch, answer, delivered, 
     [request] = received
     body = json.loads(request.content)
     assert (request.method, body["event"]) == ("POST", "test_alert")
-    assert body["text"] == "Cloud Agent: test alert. Alerts of this deployment arrive here."
+    assert body["text"] == (
+        "Cloud Agent: this is a test alert and reports no problem. Alerts of this deployment "
+        "arrive here."
+    )
 
 
 class _EndlessBody(httpx.AsyncByteStream):
@@ -410,15 +460,100 @@ async def test_a_test_alert_never_reaches_a_private_address(monkeypatch):
     assert received == []
 
 
-async def test_a_test_alert_ends_when_the_receiver_never_finishes(monkeypatch):
-    _receiver(monkeypatch, httpx.Response(200))
-    monkeypatch.setattr(health, "WEBHOOK_TIMEOUT_S", 0.01)
+async def test_a_test_alert_has_the_time_limit_of_every_delivery(monkeypatch):
+    stream = _trickling(monkeypatch)
+    sending = asyncio.create_task(health.send_test_alert())
+    ended, _ = await asyncio.wait({sending}, timeout=10)
+    sending.cancel()
+    assert ended, "the test goes on for as long as the receiver sends"
+    assert sending.result() == health.AlertAnswer(
+        False, "Not delivered: no answer arrived in time."
+    )
+    assert stream.closed
 
-    async def never(_payload: Any) -> None:
-        await asyncio.Event().wait()
 
-    monkeypatch.setattr(health, "_post", never)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(404, text="no such hook: /hooks/secret"),
+        httpx.Response(302, headers={"location": "https://other.example/hooks/secret"}),
+        httpx.ReadTimeout("https://alerts.example/hooks/secret"),
+        httpx.ProtocolError("https://alerts.example/hooks/secret"),
+        "10.0.0.5",
+    ],
+    ids=["missing", "redirect", "timeout", "unknown", "private"],
+)
+async def test_the_log_of_a_failed_alert_says_what_a_test_says(monkeypatch, caplog, answer):
+    """The queue's alert and an offline host's, without the URL."""
+    _receiver(monkeypatch, answer)
+    if isinstance(answer, str):
+        _resolving(monkeypatch, answer)
+    # The handler of the process cuts the URLs that httpx logs to their host.
+    caplog.set_level("WARNING", logger="httpx")
+    caplog.set_level("INFO", logger="cloud_agent")
+    tested = await health.send_test_alert()
+    stranded = {"queued": 1, "unavailable": 1, "running": 0}
+    store = SimpleNamespace(
+        hosts_waited_for=AsyncMock(return_value=[]),
+        queue_health=AsyncMock(side_effect=[stranded, stranded, asyncio.CancelledError]),
+        offline_hosts=AsyncMock(return_value={"runner-a": False}),
+    )
 
-    result = await health.send_test_alert()
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+    await OfflineHostAlerts(store)._report({"runner-a"})
 
-    assert result.message == "Not delivered: no answer arrived in time."
+    failed = [
+        record.getMessage().removeprefix("operational alert delivery failed ")
+        for record in caplog.records
+        if record.getMessage().startswith("operational alert delivery failed ")
+    ]
+    reason = tested.message.partition(": ")[2].removesuffix(".")
+    assert failed == [f"({reason})"] * 2
+    assert "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("status", [200, 500])
+async def test_a_test_alert_changes_nothing_about_the_real_ones(monkeypatch, status):
+    """Sent before every look at the queue and the hosts, delivered or not."""
+    received: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        event = json.loads(request.content)["event"]
+        received.append(event)
+        return httpx.Response(status if event == "test_alert" else 200)
+
+    _receiver(monkeypatch, None)
+    monkeypatch.setattr(health, "pinned_transport", lambda **_: httpx.MockTransport(handle))
+    stranded = {"queued": 1, "unavailable": 1, "running": 0}
+    healthy = {"queued": 0, "unavailable": 0, "running": 0}
+    looks = iter([stranded, stranded, stranded, healthy, healthy, stranded, stranded])
+
+    async def queue_health(**_limits: Any) -> dict[str, int]:
+        await health.send_test_alert()
+        if (snapshot := next(looks, None)) is None:
+            raise asyncio.CancelledError
+        return snapshot
+
+    store = SimpleNamespace(
+        hosts_waited_for=AsyncMock(return_value=[]),
+        queue_health=queue_health,
+        offline_hosts=AsyncMock(return_value={"runner-a": False}),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+    clock = SimpleNamespace(now=0.0)
+    hosts = OfflineHostAlerts(store, clock=lambda: clock.now)
+    for clock.now in (0.0, 60.0, 86400.0):
+        await health.send_test_alert()
+        await hosts._report({"runner-a"})
+
+    assert [event for event in received if event != "test_alert"] == [
+        "queued_without_host",
+        "queue_recovered",
+        "queued_without_host",
+        # Once, not again a minute later, and again after the reminder interval.
+        "host_offline",
+        "host_offline",
+    ]
+    assert received.count("test_alert") == 11

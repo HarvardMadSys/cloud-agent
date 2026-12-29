@@ -8,6 +8,7 @@ import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { expectReady, held } from '@/test/heldRequest';
 import { jobRow } from '@/test/agentJobs';
 import { chooseRowAction } from '@/test/sidebarRows';
+import { readNothingAhead } from '@/test/readNothingAhead';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -58,6 +59,8 @@ const conversation = (id: string): AgentConversationApi => ({
 
 let archived: string[] = [];
 let reads = 0;
+
+readNothingAhead();
 
 beforeEach(() => {
   // The toaster asks it about reduced motion.

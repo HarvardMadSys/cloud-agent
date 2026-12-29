@@ -99,9 +99,9 @@ HOST  cloud_agent_host/
                 storage_admission  storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  line_guard  logging_utils  loops
-                measurement_delivery  operation_call  project_repositories  request_meter
-                session_lifecycle  shared_client  shortened_record  stream_deltas
-                stream_redaction
+                measurement_delivery  operation_call  project_repositories  refused_call
+                request_meter  session_lifecycle  shared_client  shortened_record
+                stream_deltas  stream_redaction
 ```
 
 | Program | Layer | What it holds |
@@ -294,7 +294,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `drivers`, `driver_errors`, `harness_event`, `line_guard`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, and a CLI's stdin |
 | `resident_transport`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
-| `sandbox_manager_client`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's copy of the profiling policy, and call measurements and their delivery |
+| `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
 | `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `github_relay_trust`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
@@ -319,8 +319,9 @@ A route that the runner calls is declared once, as a `Call` in
 types, its refusals, how long the caller waits, and whether the request may be
 sent again. The route's handler names that `Call` with `serves`, and
 `SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
-The routes for installation snapshots and for a member's steps in a turn are
-declared this way. The others still name their path on each side, with `route`.
+The routes for installation snapshots, for a member's steps in a turn, and for
+the host's settings, policies and inventory are declared this way. The others
+still name their path on each side, with `route`.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -400,7 +401,9 @@ run now.
 ### Agent CLI adapters
 
 The adapters live in `cloud_agent_host/runtimes/`, one package per CLI
-or shared protocol:
+or shared protocol. A package lists its CLIs in its `cli` module, each with its
+adapter, live session class and launch steps, and `registry.py` finds the
+packages by itself:
 
 | Module | Responsibility |
 |---|---|
@@ -413,8 +416,8 @@ or shared protocol:
 | `pi/` | pi: its launch and event parsing (`adapter`), live session with its native Fork (`session`), and launch steps (`member`) |
 | `http_bridge/` | OpenCode and Kilo: the launch they share and each CLI's name, wrapper binary and catalog entry (`adapter`), the bridge's records and live session (`parts`, `session`), Kilo's MCP runtime (`kilo_mcp`), and member home, launch steps and server locks (`member`) |
 | `acp/` | Grok Build, Muse Code and Antigravity, over the Agent Client Protocol: their launch (`adapter`), live session (`session`), and launch steps (`member`) |
-| `registry.py` | Adapter lookup and construction |
-| `live.py` | Each CLI's live session class, the driver that opens it, and its launch steps |
+| `registry.py` | The CLIs that the packages list, and construction of their adapters |
+| `live.py` | The driver that opens a CLI's live session, and lookup of its launch steps |
 
 `drivers.py` holds the generic Driver, Session and Turn contract and the base
 classes the sessions share. `resident_transport.py` opens member processes and
@@ -426,8 +429,8 @@ the CLI. `member_setup/member_homes.py` holds the private provider homes of
 Codex, OpenCode and Kilo members.
 
 Callers import `cloud_agent_host.runtimes`, which exports the public dialect
-API; sessions, `live` and the `member` modules build on `drivers.py`, so import
-them by module name. Each CLI has one entry in
+API; sessions, `live` and the `member` and `cli` modules build on `drivers.py`, so
+import them by module name. Each CLI has one entry in
 `cloud_agent_shared/runtime_catalog.py`, with every fact that the control plane
 or the host asks for, such as the API it speaks, its reasoning efforts, whether
 it reports on goals and its version in the image, which the image's build

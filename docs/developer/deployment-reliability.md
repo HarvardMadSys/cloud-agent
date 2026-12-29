@@ -207,15 +207,41 @@ adapter. The receiver must be on a public address: a URL whose host resolves to
 loopback, a private or link-local network, the cloud metadata service or a block
 in `AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before every
 delivery, and each delivery connects only to the addresses just checked.
-Redirects are refused, and a failed delivery is logged without the URL and does
-not affect requests. `POST /admin/agent/settings/test-alert` posts one test
-message (`event` is `test_alert`) to the saved URL and answers in words what came
-back: whether it was delivered, the HTTP status, or why nothing arrived. The
-Audit log records it with that answer; a test whose control plane stops before
-the answer has no record. A deployment sends at most 5 in each ten-minute period
-and 30 in each day, UTC. Notifications follow state changes, repeat at most every
-30 minutes while unchanged, and retry a failed delivery the next minute.
+Redirects are refused, a delivery fails after 30 seconds in all, and a failed one
+is logged with the reason but without the URL and does not affect requests.
+Notifications follow state changes, repeat at most every 30 minutes while
+unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
+
+`POST /admin/agent/settings/test-alert` sends one test message (`event` is
+`test_alert`) to the saved URL in the same way and answers in words what came
+back: whether it was delivered, the HTTP status, or why nothing arrived. It
+neither replaces nor delays another notification. The Audit log records it with
+that answer; a test whose control plane stops before the answer has no record. A
+deployment sends at most 5 in each ten-minute period and 30 in each day, UTC.
+
+### A server that goes offline
+
+A host that has sent no heartbeat for 90 seconds is marked `offline` and logged
+as `agent_hosts_offline`. If the next check, 30 seconds later, still finds it
+offline, the alert webhook receives the event `host_offline` with the host's
+name in `details`. Each time a host goes offline is reported once, and a host at
+most once per alert reminder interval: one that goes offline again sooner is
+reported when the interval ends, if it is offline then. A failed delivery is
+tried again at the next check. If the control plane restarts between the two
+checks, the event is not sent.
+
+These hosts send no event:
+
+- one that an administrator disabled or removed;
+- one whose server its provider ended during a release, or an autoscaled server
+  past the end of its lease. While a release still waits, the host is reported
+  like any other, also when the release has stopped its runner and then cannot
+  go on;
+- one that a [move to another server](operations-compute.md#automatic-cloudlab-node-replacement)
+  has stopped. If the move fails then, `compute_rotation_failed` says so;
+- one that was draining when its heartbeats ended. It stays `draining` and is
+  never marked `offline`.
 
 ### An empty signing key
 
