@@ -90,22 +90,60 @@ export const removeSignupDomain = (row: SignupDomain) =>
 
 /** The compose form sends every field. */
 export type MailMessage = Required<ApiSchemas['BroadcastPreviewRequest']>;
-export type MailPreview = ApiSchemas['BroadcastPreviewResponse'];
-export type MailEntry = ApiSchemas['BroadcastEntry'];
+/** `T` from a server that may be the release before, which leaves `K` out. */
+type Since<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+export type MailPreview = Since<
+  ApiSchemas['BroadcastPreviewResponse'],
+  'sender' | 'takes_request_key'
+>;
+export type MailEntry = Since<
+  ApiSchemas['BroadcastEntry'],
+  'sent_count' | 'failed_count' | 'skipped_count' | 'erased_count'
+>;
+export type MailDetail = Since<
+  Omit<ApiSchemas['BroadcastDetailResponse'], 'broadcast'> & { broadcast: MailEntry },
+  'html' | 'text'
+>;
+export type AudienceCount = ApiSchemas['AudienceCount'];
 export type MailRecipient = ApiSchemas['BroadcastRecipientEntry'];
 
 export const previewMail = (message: MailMessage) =>
   requestJson<MailPreview>(`${MAIL}/preview`, jsonRequest('POST', message));
 export const testMail = (message: MailMessage) =>
   requestJson<{ ok: boolean }>(`${MAIL}/test`, jsonRequest('POST', message));
-export const createMail = (message: MailMessage, scheduledAt: string | null) =>
-  requestJson<MailEntry>(MAIL, jsonRequest('POST', { ...message, scheduled_at: scheduledAt }));
+/** How many people each choice would reach now. */
+export const mailAudience = () => getJson<ApiSchemas['AudienceResponse']>(`${MAIL}/audience`);
+/**
+ * `requestKey` stands for this one message: asked again with it, the server answers with the
+ * message that exists and sends nothing. A server that does not know keys refuses one, so it goes
+ * only to one whose preview has said that it takes it.
+ *
+ * With `repeatOnly` it is refused with `not_created` where there is no such message, so that asking
+ * never makes one.
+ */
+export const createMail = (
+  message: MailMessage,
+  scheduledAt: string | null,
+  requestKey: string | null,
+  repeatOnly = false,
+) =>
+  requestJson<MailEntry>(
+    MAIL,
+    jsonRequest('POST', {
+      ...message,
+      scheduled_at: scheduledAt,
+      ...(requestKey && { request_key: requestKey }),
+      ...(repeatOnly && { repeat_only: true }),
+    }),
+  );
 export const MAIL_PAGE = 50;
 export const RECIPIENT_PAGE = 100;
 export const listMail = (offset = 0) =>
-  getJson<ApiSchemas['BroadcastsResponse']>(`${MAIL}?limit=${MAIL_PAGE}&offset=${offset}`);
+  getJson<{ broadcasts: MailEntry[]; total: number }>(
+    `${MAIL}?limit=${MAIL_PAGE}&offset=${offset}`,
+  );
 export const mailDetail = (id: string, offset = 0, signal?: AbortSignal) =>
-  getJson<ApiSchemas['BroadcastDetailResponse']>(
+  getJson<MailDetail>(
     `${MAIL}/${encodeURIComponent(id)}?limit=${RECIPIENT_PAGE}&offset=${offset}`,
     signal,
   );

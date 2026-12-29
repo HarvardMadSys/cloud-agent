@@ -38,7 +38,8 @@ from cloud_agent.mcp.models import (
     ToolRule,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EndpointRejected, resource_covers
+from cloud_agent.mcp.net_policy import resource_covers
+from cloud_agent.outbound.addresses import EndpointRejected
 from cloud_agent.settings import setting_env
 
 if TYPE_CHECKING:

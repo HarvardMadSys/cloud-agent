@@ -14,8 +14,8 @@ import pytest
 
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.ssh_servers import resolve_public_ipv4
-from cloud_agent.mcp import net_policy
-from cloud_agent.mcp.net_policy import (
+from cloud_agent.outbound import addresses
+from cloud_agent.outbound.addresses import (
     EgressPolicy,
     EndpointRejected,
     dial_host,
@@ -139,7 +139,7 @@ async def test_a_name_that_answers_slowly_holds_up_nothing_else(
 async def test_a_lookup_nobody_waits_for_any_more_takes_no_thread(
     slow_name: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(net_policy, "_LOOKUPS", ThreadPoolExecutor(1))
+    monkeypatch.setattr(addresses, "_LOOKUPS", ThreadPoolExecutor(1))
     running = asyncio.ensure_future(_mcp_server("slow.example.com"))
     given_up = [asyncio.ensure_future(_mcp_server("queued.example.com")) for _ in range(2)]
     wanted = asyncio.ensure_future(_mcp_server("wanted.example.com"))

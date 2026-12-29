@@ -37,10 +37,34 @@ WHERE id = $1 AND claim_token = $2 AND status = 'sending'
 RETURNING 1
 """
 
-_ROW = (
-    "id, subject, status, recipient_count, scheduled_at, sent_at, created_by, created_at, "
-    "template_key, target_statuses, target_admissions"
-)
+#: Of the broadcast ``b``, with what became of its recipients so far.
+_ROW = """
+b.id, b.subject, b.status, b.recipient_count, b.scheduled_at, b.sent_at, b.created_by,
+b.created_at, b.template_key, b.target_statuses, b.target_admissions,
+coalesce(b.sent_count, o.sent_count) AS sent_count,
+coalesce(b.failed_count, o.failed_count) AS failed_count,
+coalesce(b.skipped_count, o.skipped_count) AS skipped_count,
+CASE WHEN b.status IN ('scheduled', 'cancelled') THEN 0
+     ELSE b.recipient_count
+          - coalesce(b.sent_count + b.failed_count + b.skipped_count, o.stored) END AS erased_count
+"""
+
+_COUNTS = """
+count(*) FILTER (WHERE r.status = 'sent') AS sent_count,
+count(*) FILTER (WHERE r.status = 'failed') AS failed_count,
+count(*) FILTER (WHERE r.status = 'skipped') AS skipped_count
+"""
+
+#: Counted only while it goes out: a finished one stores its counts, and of one that has not begun
+#: they are zero. The previous release finishes one without storing them.
+_OUTCOMES_SQL = f"""
+CROSS JOIN LATERAL (
+    SELECT {_COUNTS}, count(*) AS stored
+    FROM agent_local_broadcast_recipients r
+    WHERE r.broadcast_id = b.id AND b.sent_count IS NULL
+      AND b.status NOT IN ('scheduled', 'cancelled')
+) o
+"""
 
 
 class BroadcastsMixin(AccountBroadcasts):
@@ -56,6 +80,19 @@ class BroadcastsMixin(AccountBroadcasts):
             )
 
     @override
+    async def broadcast_audience_counts(self) -> list[dict[str, Any]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT a.status, m.status AS admission, count(*) AS count {_AUDIENCE_SQL}
+                GROUP BY a.status, m.status ORDER BY a.status, m.status
+                """,
+                ["active", "suspended"],
+                ["not_applied", "pending", "approved", "rejected", "revoked"],
+            )
+        return [dict(row) for row in rows]
+
+    @override
     async def create_broadcast(
         self,
         *,
@@ -69,14 +106,18 @@ class BroadcastsMixin(AccountBroadcasts):
         scheduled_at: datetime | None,
         created_by: str,
         admin_ip: str,
-    ) -> int:
+        request_key: str | None = None,
+    ) -> int | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            await conn.execute(
+            # With the same key in an open transaction this waits for that one to end.
+            created = await conn.fetchval(
                 """
                 INSERT INTO agent_local_broadcasts
                     (id, subject, body_html, body_text, template_key, target_statuses,
-                     target_admissions, scheduled_at, created_by)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     target_admissions, scheduled_at, created_by, request_key)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                ON CONFLICT (request_key) DO NOTHING
+                RETURNING id
                 """,
                 broadcast_id,
                 subject,
@@ -87,7 +128,10 @@ class BroadcastsMixin(AccountBroadcasts):
                 admissions,
                 scheduled_at,
                 created_by,
+                request_key,
             )
+            if created is None:
+                return None
             status = await conn.execute(
                 f"""
                 INSERT INTO agent_local_broadcast_recipients (broadcast_id, account_id, email)
@@ -114,11 +158,24 @@ class BroadcastsMixin(AccountBroadcasts):
             return count
 
     @override
+    async def broadcast_of_request(self, request_key: str) -> tuple[dict[str, Any], str] | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT {_ROW}, b.body_text FROM agent_local_broadcasts b {_OUTCOMES_SQL} "
+                "WHERE b.request_key = $1",
+                request_key,
+            )
+        if row is None:
+            return None
+        found = dict(row)
+        return found, str(found.pop("body_text"))
+
+    @override
     async def list_broadcasts(self, *, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"SELECT {_ROW} FROM agent_local_broadcasts "
-                "ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
+                f"SELECT {_ROW} FROM agent_local_broadcasts b {_OUTCOMES_SQL} "
+                "ORDER BY b.created_at DESC, b.id DESC LIMIT $1 OFFSET $2",
                 limit,
                 offset,
             )
@@ -131,14 +188,16 @@ class BroadcastsMixin(AccountBroadcasts):
     ) -> tuple[dict[str, Any], list[dict[str, Any]], int] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"SELECT {_ROW} FROM agent_local_broadcasts WHERE id = $1", broadcast_id
+                f"SELECT {_ROW}, b.body_html, b.body_text "
+                f"FROM agent_local_broadcasts b {_OUTCOMES_SQL} WHERE b.id = $1",
+                broadcast_id,
             )
             if row is None:
                 return None
             recipients = await conn.fetch(
                 "SELECT account_id, email, status, error, sent_at "
                 "FROM agent_local_broadcast_recipients WHERE broadcast_id = $1 "
-                "ORDER BY account_id LIMIT $2 OFFSET $3",
+                "ORDER BY status = 'failed' DESC, account_id LIMIT $2 OFFSET $3",
                 broadcast_id,
                 limit,
                 offset,
@@ -248,16 +307,18 @@ class BroadcastsMixin(AccountBroadcasts):
     async def finish_broadcast(self, *, broadcast_id: str, claim_token: str) -> str | None:
         async with self._pool.acquire() as conn:
             status = await conn.fetchval(
-                """
-                    UPDATE agent_local_broadcasts SET sent_at = NOW(), status = CASE
-                        WHEN NOT EXISTS (SELECT 1 FROM agent_local_broadcast_recipients
-                                         WHERE broadcast_id = $1 AND status = 'sent')
-                         AND EXISTS (SELECT 1 FROM agent_local_broadcast_recipients
-                                     WHERE broadcast_id = $1 AND status = 'failed')
-                        THEN 'failed' ELSE 'sent' END
-                    WHERE id = $1 AND status = 'sending' AND claim_token = $2
-                    RETURNING status
-                    """,
+                f"""
+                UPDATE agent_local_broadcasts b
+                SET sent_at = NOW(),
+                    status = CASE WHEN o.sent_count = 0 AND o.failed_count > 0
+                                  THEN 'failed' ELSE 'sent' END,
+                    sent_count = o.sent_count, failed_count = o.failed_count,
+                    skipped_count = o.skipped_count
+                FROM (SELECT {_COUNTS} FROM agent_local_broadcast_recipients r
+                      WHERE r.broadcast_id = $1) o
+                WHERE b.id = $1 AND b.status = 'sending' AND b.claim_token = $2
+                RETURNING b.status
+                """,
                 broadcast_id,
                 claim_token,
             )

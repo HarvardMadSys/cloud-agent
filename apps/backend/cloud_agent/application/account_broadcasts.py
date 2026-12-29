@@ -83,7 +83,7 @@ async def _deliver(
         return account_id, "failed", refused[:500]
     if await mailer.send(mail):
         return account_id, "sent", None
-    return account_id, "failed", "delivery was not accepted"
+    return account_id, "failed", "not confirmed by the mail server"
 
 
 async def send_due_broadcasts(accounts: AccountBroadcasts, mailer: AccountMailer) -> int:
