@@ -113,7 +113,6 @@
   "components/features/settings/ProfileSettings.tsx",
   "components/features/settings/runModelSetup.ts",
   "components/features/settings/useConnectionList.ts",
-  "components/features/settings/useKeptModels.ts",
   "components/features/teams/JoinRequestForm.tsx",
   "components/features/teams/JoinTeamView.tsx",
   "components/features/usage/ContextInsights.tsx",

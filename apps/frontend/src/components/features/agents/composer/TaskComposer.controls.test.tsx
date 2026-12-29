@@ -33,6 +33,7 @@ const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 const account = vi.hoisted(() => ({ id: undefined as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: account.id ? { id: account.id } : null } }),
+  useSignedInAccount: () => account.id,
 }));
 beforeEach(() => {
   account.id = undefined;
