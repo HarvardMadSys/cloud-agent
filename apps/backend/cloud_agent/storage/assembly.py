@@ -93,7 +93,6 @@ if TYPE_CHECKING:
         ContextQueries,
         ConversationCommands,
         ConversationQueries,
-        CredentialQueries,
         ExecutionQueries,
         FileActivityQueries,
         FileRestoreRepository,
@@ -147,7 +146,7 @@ class Storage:
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
-        self.credential_queries: CredentialQueries = PostgresCredentialQueries(pool)
+        self.credential_queries = PostgresCredentialQueries(pool)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
         self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)

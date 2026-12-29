@@ -55,7 +55,6 @@ PORTS_TO_FOLD = {
     "context_queries",
     "conversation_commands",
     "conversation_queries",
-    "credential_queries",
     "environment_snapshots",
     "environments",
     "execution_queries",

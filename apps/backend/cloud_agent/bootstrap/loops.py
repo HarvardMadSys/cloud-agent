@@ -99,7 +99,7 @@ SETTINGS: Loop[ListenerNeeds] = Loop(
 
 MCP_SESSIONS: Loop[ListenerNeeds] = Loop(
     name="mcp_maintenance_task",
-    run=lambda needs: maintain_host_sessions(needs.storage),
+    run=lambda needs: maintain_host_sessions(needs.storage.credential_queries),
     interval=HOST_MAINTENANCE_INTERVAL_S,
     stop_place=2,
     shares="the upstream MCP sessions that tool calls and connection tests open",
