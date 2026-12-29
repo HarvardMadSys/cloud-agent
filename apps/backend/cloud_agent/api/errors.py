@@ -65,8 +65,20 @@ _STATUS_BY_KIND = {
     "limited": 429,
 }
 
-#: The host answered a native Fork with a receipt for something else: a bad gateway.
-_STATUS_BY_TYPE = {"invalid_native_fork_receipt": 502}
+#: The refusals and outages answered with another status than their kind's.
+_STATUS_BY_TYPE = {
+    # The request had the right form, and what it says cannot be used.
+    "invalid_project": 422,
+    "memory_invalid": 422,
+    "ssh_server_unavailable": 422,
+    # A host or a model provider answered, and not with what was asked for.
+    "invalid_native_fork_receipt": 502,
+    "invalid_rewrite": 502,
+    "rewrite_provider_failed": 502,
+}
+
+#: Said to be uncacheable on every route, not only on those that say so of all their answers.
+_UNCACHED_TYPES = frozenset({"repo_access_unavailable"})
 
 
 def as_http_exception(exc: Refused | Unavailable) -> HTTPException:
@@ -79,10 +91,12 @@ def as_http_exception(exc: Refused | Unavailable) -> HTTPException:
     else:
         details = exc.details if isinstance(exc, Refused) else {}
         detail = error_detail(exc.type, exc.message, **details)
-    headers = (
-        None if exc.retry_after_seconds is None else {"Retry-After": str(exc.retry_after_seconds)}
-    )
-    return HTTPException(status_code=status, detail=detail, headers=headers)
+    headers = {}
+    if exc.type in _UNCACHED_TYPES:
+        headers["Cache-Control"] = "no-store"
+    if exc.retry_after_seconds is not None:
+        headers["Retry-After"] = str(exc.retry_after_seconds)
+    return HTTPException(status_code=status, detail=detail, headers=headers or None)
 
 
 async def raising_http(

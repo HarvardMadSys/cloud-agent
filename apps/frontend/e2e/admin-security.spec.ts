@@ -23,7 +23,7 @@ test('a late read finds its place kept, and the section the address names stays 
     await expect(page.getByText(title, { exact: true })).toBeAttached();
   const before = await place();
 
-  for (const read of ['administrators', 'listed', 'audit'] as Read[]) await reads.answer(read);
+  for (const read of ['administrators', 'listed', 'grants'] as Read[]) await reads.answer(read);
   await expect(page.getByRole('list', { name: 'Administrators' })).toBeVisible();
   expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
   await reads.answer('security');
@@ -42,7 +42,7 @@ test('the section the address names is brought back once longer lists above it a
   const section = page.locator('#admin-tokens');
   await expect(section.getByRole('button', { name: 'Create token' })).toBeVisible(WAITED);
   const landed = (await section.boundingBox())!.y;
-  for (const read of ['security', 'administrators', 'listed', 'audit'] as Read[])
+  for (const read of ['security', 'administrators', 'listed', 'grants'] as Read[])
     await reads.answer(read);
   await expect(page.getByRole('list', { name: 'Security checks' })).toBeAttached();
   await expect
@@ -61,7 +61,7 @@ test.describe('under a finger', () => {
       'security',
       'administrators',
       'listed',
-      'audit',
+      'grants',
       'tokens',
     ] as Read[])
       await reads.answer(read);

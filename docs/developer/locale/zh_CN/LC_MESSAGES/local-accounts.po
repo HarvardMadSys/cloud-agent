@@ -535,12 +535,11 @@ msgstr "用户写下的内容"
 msgid ""
 "Three reads that stay open name accounts as the audit trail recorded "
 "them: the Audit log, the Overview's recent actions, and who added each "
-"cloud account and SSH key."
-msgstr ""
-"有三处仍可读取的内容会显示账号的名字，以审计记录写下的为准：Audit log、Overview 中最近的操作，以及每个云账号和 SSH "
-"密钥由谁添加。"
+"cloud account and SSH key. The Overview gives a named token how many "
+"people wait for approval, without their names."
+msgstr "有三处仍可读取的内容会显示账号的名字，以审计记录写下的为准：Audit log、Overview 的最近操作，以及每个云账号和 SSH 密钥由谁添加。Overview 只告诉具名令牌有多少人在等待审批，不给出名字。"
 
-#: ../developer/local-accounts.md:206
+#: ../developer/local-accounts.md:207
 msgid "The writes each scope allows:"
 msgstr "每个范围允许的写操作："
 
@@ -604,7 +603,7 @@ msgstr ""
 "/admin/agent/compute-"
 "operations/{operation_id}/retry`、`/cancel`、`/resolve` 和 `/confirm-absent`"
 
-#: ../developer/local-accounts.md:214
+#: ../developer/local-accounts.md:215
 msgid ""
 "Every other write needs an administrator's session or `ADMIN_TOKEN`: "
 "settings, server and sandbox settings, cloud accounts and SSH keys, "
@@ -614,11 +613,11 @@ msgstr ""
 "其他所有写操作都需要管理员的会话或 `ADMIN_TOKEN`：设置、服务器和沙箱设置、云账号和 SSH "
 "密钥、沙箱、测量、提供的模型、GitHub App、Agent 版本，以及数据库浏览器的查询和备份。"
 
-#: ../developer/local-accounts.md:219
+#: ../developer/local-accounts.md:220
 msgid "The shared recovery token"
 msgstr "共享恢复令牌"
 
-#: ../developer/local-accounts.md:221
+#: ../developer/local-accounts.md:222
 msgid ""
 "`ADMIN_TOKEN` keeps working everywhere it did. Each write it makes "
 "records its own audit row, as before, with the actor `admin-token`. Each "
@@ -637,7 +636,7 @@ msgstr ""
 "`agent.admin_token.shared_use`，带有第一次请求的方法和路由：每个客户端每小时最多一行，所以轮询的脚本不会淹没审计记录。检查和写入在数据库中对该客户端持锁，所以两个控制平面只会记录一行；每个进程也会记住自己已记录过的客户端，所以轮询的脚本不会每次请求都访问数据库。无法记录的使用不会让请求失败：它会连同地址、方法和路由记录为日志"
 " `admin_token_shared_use_unrecorded`，下一次请求会再试。"
 
-#: ../developer/local-accounts.md:232
+#: ../developer/local-accounts.md:233
 msgid ""
 "A client is the address the control plane trusts for the request: the `X"
 "-Forwarded-For` the shipped edge wrote, or any proxy's with "
@@ -658,7 +657,7 @@ msgstr ""
 "中，因此同一代理之后的第二个令牌持有者只要发送不同的 `User-Agent` 就会被记录。同一代理之后发送相同 `User-Agent` "
 "的客户端每小时共用一行。只有读操作会被合并：每次写操作仍会记录自己的审计行，并发出告警。"
 
-#: ../developer/local-accounts.md:243
+#: ../developer/local-accounts.md:244
 msgid ""
 "Each such row, and each write made with the token, is logged as "
 "`admin_token_shared_use` and sent to the alert webhook "
@@ -672,7 +671,7 @@ msgstr ""
 "发送过去，带有地址、方法和路由。投递在后台进行；投递失败时记录 `admin_token_alert_delivery_failed`，不包含 "
 "webhook 自己返回的内容。"
 
-#: ../developer/local-accounts.md:250
+#: ../developer/local-accounts.md:251
 msgid ""
 "Code: "
 "[`api/admin_token_access.py`](../../apps/backend/cloud_agent/api/admin_token_access.py),"
@@ -685,11 +684,11 @@ msgstr ""
 " 和 "
 "[`storage/repositories/admin_tokens.py`](../../apps/backend/cloud_agent/storage/repositories/admin_tokens.py)。"
 
-#: ../developer/local-accounts.md:254
+#: ../developer/local-accounts.md:255
 msgid "Enabling it"
 msgstr "启用本地模式"
 
-#: ../developer/local-accounts.md:256
+#: ../developer/local-accounts.md:257
 msgid ""
 "A deployment needs its own database, and every owner in it is one of its "
 "accounts."
@@ -758,7 +757,7 @@ msgid ""
 "address, which OAuth callbacks name."
 msgstr "作为旁边 **Public API URL** 设置的初始值：即本 API 的公开地址，OAuth 回调会用到它。"
 
-#: ../developer/local-accounts.md:267
+#: ../developer/local-accounts.md:268
 msgid ""
 "Everything else is under **Admin → Settings → Accounts**, imported once "
 "from its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-"
@@ -778,7 +777,7 @@ msgstr ""
 "Turnstile。密钥类设置加密保存，保存后不再显示。要求邮箱验证但没有配置邮件发送时，邮箱注册关闭，账号找回返回 "
 "503；关闭验证后，没有邮件也能注册。"
 
-#: ../developer/local-accounts.md:278
+#: ../developer/local-accounts.md:279
 msgid ""
 "The web server must reach the same control plane "
 "(`AGENT_CONTROL_PLANE_URL`); it reads `GET /v1/auth/config` and `GET "
@@ -793,11 +792,11 @@ msgstr ""
 "/v1/session/me`，为发起请求的读者渲染页面。除了控制平面、MCP 和模型中继三条隧道，主机不需要为账号做任何配置。在 **Admin"
 " → Settings → Compute → Server setup** 中，管理员只需选择控制平面所在的机器。"
 
-#: ../developer/local-accounts.md:285
+#: ../developer/local-accounts.md:286
 msgid "The first administrator"
 msgstr "首位管理员"
 
-#: ../developer/local-accounts.md:287
+#: ../developer/local-accounts.md:288
 msgid ""
 "Signing up first grants nothing. While no administrator exists, every "
 "control-plane process logs a one-time setup code at startup "
@@ -810,14 +809,14 @@ msgstr ""
 " 级别）。在 `/setup/administrator` 用它换取一个管理员账号，该账号用登录名登录，不需要邮箱。错误的设置码每个地址 15 "
 "分钟内最多尝试 10 次。用其他任何方式创建了管理员，设置入口也会关闭。"
 
-#: ../developer/local-accounts.md:294
+#: ../developer/local-accounts.md:295
 msgid ""
 "With the deployment's database credential and local secret, you can do "
 "the same from the command line. The password is read from standard input "
 "or a prompt, never from the arguments:"
 msgstr "持有部署的数据库凭据和本地密钥，也可以在命令行完成同样的操作。密码从标准输入或提示中读取，从不从命令行参数读取："
 
-#: ../developer/local-accounts.md:305
+#: ../developer/local-accounts.md:306
 msgid ""
 "`--create-*` makes a verified, approved account, which is an "
 "administrator unless you pass `--member`. `--account-id` makes an "
@@ -830,7 +829,7 @@ msgstr ""
 "把一个已验证的现有账号设为管理员；加上 `--approve` 会先批准它的申请，因为只有已批准的账号才能担任管理员。每一步都是管理 API "
 "使用的同一个带审计的操作，操作者记为 `deployment-bootstrap`。"
 
-#: ../developer/local-accounts.md:311
+#: ../developer/local-accounts.md:312
 msgid ""
 "An account whose proven email is on the **administrator email addresses**"
 " setting (seeded by `AGENT_LOCAL_ADMIN_EMAILS`) is approved and made an "
@@ -851,11 +850,11 @@ msgstr ""
 "](#identity-and-admission)）。名单始终说了算：撤销名单内账号的管理员身份或访问权限，或拒绝它的申请，都会以 409 "
 "`listed_admin_address` 被拒绝，直到地址移出名单或账号被停用，因为下次登录时名单又会重新授予。"
 
-#: ../developer/local-accounts.md:324
+#: ../developer/local-accounts.md:325
 msgid "Importing accounts from FreeInference"
 msgstr "从 FreeInference 导入账号"
 
-#: ../developer/local-accounts.md:326
+#: ../developer/local-accounts.md:327
 msgid ""
 "A deployment can be seeded once with FreeInference's active users. Each "
 "becomes an approved account that signs in with the same email, login name"
@@ -867,32 +866,32 @@ msgstr ""
 "的活跃用户。每个用户都成为已批准的账号，用相同的邮箱、登录名或手机号以及相同的密码登录：两个服务使用相同的 Argon2id "
 "参数，所以哈希无需改动即可校验。导入之后，两边的账号不再有任何关联。"
 
-#: ../developer/local-accounts.md:331
+#: ../developer/local-accounts.md:332
 msgid ""
 "Export from the FreeInference database, read-only. Users pending "
 "approval, rejected, suspended or deleted there are left out:"
 msgstr "以只读方式从 FreeInference 数据库导出。在那里待审批、被拒绝、已停用或已删除的用户不会导出："
 
-#: ../developer/local-accounts.md:344
+#: ../developer/local-accounts.md:345
 msgid ""
 "The file holds password hashes: keep it readable by its owner only, copy "
 "it over SSH, and delete it after the import. Then, on the control plane:"
 msgstr "这个文件含有密码哈希：只让文件所有者可读，通过 SSH 复制，导入后删除。然后在控制平面上执行："
 
-#: ../developer/local-accounts.md:352
+#: ../developer/local-accounts.md:353
 msgid ""
 "Without `--apply` nothing is written. Both report how many accounts are "
 "(or would be) imported, which lines were skipped and why, and what was "
 "dropped, by line number only."
 msgstr "不加 `--apply` 时不写入任何内容。两种方式都会报告导入了（或将导入）多少账号、跳过了哪些行及原因、丢弃了哪些内容，只按行号报告。"
 
-#: ../developer/local-accounts.md:356
+#: ../developer/local-accounts.md:357
 msgid ""
 "An account any of whose identifiers already exists here is skipped whole,"
 " so a second run imports nothing twice."
 msgstr "任一标识已在本系统存在的账号会被整体跳过，因此再次运行也不会重复导入。"
 
-#: ../developer/local-accounts.md:358
+#: ../developer/local-accounts.md:359
 msgid ""
 "An email FreeInference verified counts as proven; an unverified one is "
 "imported unverified. A phone is imported only if verified, and a login "
@@ -902,7 +901,7 @@ msgstr ""
 "FreeInference "
 "验证过的邮箱视为已证明；未验证的邮箱按未验证导入。手机号只有验证过才导入，登录名只在有密码时导入。其他格式的哈希会被丢弃，持有者需通过邮件重置密码。"
 
-#: ../developer/local-accounts.md:362
+#: ../developer/local-accounts.md:363
 msgid ""
 "Each account is created and approved in one transaction, audited as "
 "`agent.local_account.import` by `operator:account-import`. No mail is "
@@ -912,11 +911,11 @@ msgstr ""
 "每个账号在一个事务中创建并批准，审计记录为 `agent.local_account.import`，操作者为 `operator"
 ":account-import`。不发送邮件，不创建模型连接，也不记录为已接受服务条款。"
 
-#: ../developer/local-accounts.md:366
+#: ../developer/local-accounts.md:367
 msgid "Signing in with another service"
 msgstr "使用其他服务登录"
 
-#: ../developer/local-accounts.md:368
+#: ../developer/local-accounts.md:369
 msgid ""
 "A deployment can name one sign-in provider: another service whose people "
 "get an account here with one click instead of registering again. The "
@@ -938,7 +937,7 @@ msgstr ""
 "subject）。这是带 PKCE 的授权码流程（[设计](../agents/specs/2026-12-06-provider-sign-"
 "in.md)）。"
 
-#: ../developer/local-accounts.md:380
+#: ../developer/local-accounts.md:381
 msgid ""
 "**The first time**, no account here is linked to that subject, so one is "
 "created, linked and signed in. Continuing accepts the Terms. The account "
@@ -958,14 +957,14 @@ msgstr ""
 "策略下，用户从等候名单页面提交申请。关闭公开注册（`accounts.signup_enabled`）期间不会创建账号。是否配置了邮件发送方式无关紧要：这里不发送任何邮件，因此即使邮箱注册因未配置邮件发送方式而关闭，注册页面仍会提供"
 " **Continue**。"
 
-#: ../developer/local-accounts.md:389
+#: ../developer/local-accounts.md:390
 msgid ""
 "**After that**, the linked account signs in, from any browser, with the "
 "refusals a password sign-in gives (`account_suspended`, "
 "`account_deleted`)."
 msgstr "**之后**，从任何浏览器继续都会登录已关联的账号，拒绝的情形与密码登录相同（`account_suspended`、`account_deleted`）。"
 
-#: ../developer/local-accounts.md:391
+#: ../developer/local-accounts.md:392
 msgid ""
 "**An account that already exists** links in **Account settings**: its "
 "owner confirms with the password, or a phone code for an account without "
@@ -979,7 +978,7 @@ msgstr ""
 "中关联：所有者先用密码确认（没有密码的账号用手机验证码），再到提供方登录。每个所有者每小时最多发起五次关联。一个提供方账号只关联这里的一个账号，一个账号也只关联一个提供方账号。绝不会因为邮箱或其他信息相同就建立关联：已有账号的人如果直接点"
 " Continue，会得到第二个账号，所以登录页面会提示改从 Account settings 关联。"
 
-#: ../developer/local-accounts.md:398
+#: ../developer/local-accounts.md:399
 msgid ""
 "**Unlinking** is allowed while the account keeps another way in: a phone,"
 " or a password with a login name or verified email. Its owner confirms it"
@@ -1011,7 +1010,7 @@ msgid ""
 "erase it)."
 msgstr "**关联一个已属于另一个账号的提供方账号**会被拒绝，并说明解决办法：`provider_identity_linked`（先删除那个账号）、`provider_identity_in_use`（先在那个账号中取消关联；如果它没有其他登录方式，请先添加一种）或 `provider_identity_out_of_use`（那个账号已关闭或已停用，管理员可以恢复或彻底清除它）。"
 
-#: ../developer/local-accounts.md:404
+#: ../developer/local-accounts.md:405
 msgid ""
 "**An account that signs in only with the provider** confirms its own "
 "changes (a first password, an email, a phone number, deletion) by having "
@@ -1023,7 +1022,7 @@ msgstr ""
 "**只能通过提供方登录的账号**，以最近十分钟内的登录来确认自己的修改（设置第一个密码、绑定邮箱、绑定手机号、删除账号）。否则所有者需要退出，再次通过提供方继续，然后重试。在添加邮箱或手机号之前，这个账号以其"
 " ID 标识：在 Admin 中如此，删除账号时要求输入的标识也是它。"
 
-#: ../developer/local-accounts.md:410
+#: ../developer/local-accounts.md:411
 msgid ""
 "Configure it under **Admin → Settings → Accounts → Sign-in provider**: "
 "the name the button shows, the authorization page URL, the token URL, the"
@@ -1047,15 +1046,15 @@ msgstr ""
 " 404 `sign_in_provider_unavailable`。这些设置都没有对应的环境变量。每次登录的 PKCE verifier 用 "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` 加密保存，直到浏览器返回。"
 
-#: ../developer/local-accounts.md:424
+#: ../developer/local-accounts.md:425
 msgid "The provider implements the contract in the design:"
 msgstr "提供方需实现设计中的约定："
 
-#: ../developer/local-accounts.md:426
+#: ../developer/local-accounts.md:427
 msgid "an authorization page that sends `code` and `state` back to the redirect;"
 msgstr "一个授权页面，把 `code` 和 `state` 发回重定向地址；"
 
-#: ../developer/local-accounts.md:427
+#: ../developer/local-accounts.md:428
 #, python-brace-format
 msgid ""
 "a token URL that takes `{code, code_verifier, client_id, redirect_uri}` "
@@ -1076,7 +1075,7 @@ msgstr ""
 "一个 RS256 令牌，带有 `iss`（签发方）、`aud`（客户端 ID）、`sub`、`iat` 和 `exp`，用公钥 URL 以 "
 "JWKS 形式公布的、至少 2048 位的密钥签名。"
 
-#: ../developer/local-accounts.md:435
+#: ../developer/local-accounts.md:436
 msgid ""
 "The keys are kept for five minutes and fetched again for an unknown key "
 "id at most every 30 seconds. While the keys URL cannot be reached or "
@@ -1099,7 +1098,7 @@ msgstr ""
 "`IDENTITY_ALLOWED_REDIRECTS`，然后在这里配置其控制台的 `/authorize` 页面、它的 "
 "`/v1/identity/token` 和 `/v1/identity/jwks`，以及它的 `IDENTITY_ISSUER`。"
 
-#: ../developer/local-accounts.md:447
+#: ../developer/local-accounts.md:448
 msgid ""
 "A link is stored as the issuer and the subject together, so changing the "
 "issuer setting orphans every link: their owners sign in another way and "
@@ -1565,8 +1564,10 @@ msgstr "登录提供方"
 #: ../developer/local-accounts.md
 msgid ""
 "20 started and 20 returned per address in 15 minutes; 5 links started per"
-" account in an hour. A new account also counts against the sign-up limits"
-msgstr "每个地址 15 分钟内最多发起 20 次、返回 20 次；每个账号每小时最多发起 5 次关联。新建账号还计入注册限制"
+" account in an hour; 50 new accounts per address in an hour and 100 in a "
+"day (settings), in place of the sign-up limits. A new account whose "
+"address cannot be told counts against the budget sign-ups share"
+msgstr "每个地址 15 分钟内最多发起 20 次、返回 20 次；每个账号每小时最多发起 5 次关联；每个地址每小时最多新建 50 个账号、每天最多 100 个（均可设置），取代注册限制。无法判断地址的新建账号计入各种注册共用的限额"
 
 #: ../developer/local-accounts.md
 msgid "Phone codes (settings)"
@@ -2260,6 +2261,21 @@ msgstr ""
 "清除会删掉账号 Agent "
 "数据的每一行，但从不删除其他所有者的行；除此之外，其他所有者的行如果引用了该账号的数据，清除就会被阻止。其已删除沙箱的历史记录，以及其对话的目标唤醒和操作测量记录，也会删除。标识、密码、会话、令牌、验证码、登录事件和邮件收件记录也会一并删除。管理审计记录保留与该账号有关的每一行。账号行留作已清除的墓碑，所有门禁都拒绝它，且永远不能重新开启。清除自身的审计行会列出删除了什么，以及留在存储桶中的沙箱删除归档和环境快照；它们遵循存储桶的保留策略：这些快照的行删除之后，就没有主机知道要删除它们。只记录某人而不拥有行的列中的"
 " ID（团队所有者和创建者、团队审计的操作者和对象、邀请创建者、加入申请的审批人）会保留，但不再指向任何人。"
+
+#: ../developer/local-accounts.md:783
+msgid ""
+"The services' logs are personal data, and erasing an account does not "
+"reach them. Their lines name tasks, conversations and sandboxes by id, "
+"and a conversation's id leads to its owner, through other lines and on "
+"GitHub, where its branch is named after it. They end when Docker deletes "
+"them, which keeps at most five files of 100 MB for each service ([The "
+"edge and request logs](operations.md#the-edge-and-request-logs)), or when"
+" whoever keeps them longer deletes them."
+msgstr ""
+"各服务的日志也是个人数据，彻底清除账号时不会删除它们。日志用 id 指明任务、对话和沙箱，而从对话的 id "
+"可以查到它的所有者：通过其他日志行，也可以通过 GitHub，因为那里的分支以它命名。Docker 为每个服务最多保留五个 100 MB "
+"的文件，日志在 Docker 删除它们时消失；如果有人把日志保存得更久，则要等保存者自己删除（见 [edge "
+"与请求日志](operations.md#the-edge-and-request-logs)）。"
 
 #: ../developer/local-accounts.md:801
 msgid "What an action reaches"

@@ -72,7 +72,7 @@ const usage = (runs: number) => ({
   active_runs: 0,
 });
 
-const sensitiveEvent = (index: number) => ({
+const auditEntry = (index: number) => ({
   id: index + 1,
   action: 'agent.local_account.suspend',
   category: 'accounts',
@@ -100,14 +100,34 @@ const sensitiveEvent = (index: number) => ({
   created_at: iso(index + 1),
 });
 
+/** The newest changes, as the Overview asks for them. */
+const auditLog = (size: Size) => ({
+  entries: rows(size, 2, 5, auditEntry),
+  next_before: null,
+  write_failures: { count: 0, latest_at: null },
+});
+
 const overview = (size: Size) => ({
   generated_at: iso(0),
   pending_applications: {
     count: { none: 0, few: 1, many: 12 }[size],
     oldest_submitted_at: size === 'none' ? null : iso(240),
+    names: rows(size, 1, 3, (index) => `Researcher ${index}`),
   },
-  failed_turns: { count: { none: 0, few: 4, many: 87 }[size], since: iso(24), until: iso(0) },
-  sensitive_events: rows(size, 2, 8, sensitiveEvent),
+  turns: { running: { none: 0, few: 1, many: 14 }[size], waiting: size === 'many' ? 3 : 0 },
+  failed_turns: {
+    count: { none: 0, few: 4, many: 87 }[size],
+    since: iso(24),
+    until: iso(0),
+    most_on: size === 'none' ? null : { host: hostId(0), name: 'node-0', count: 2 },
+  },
+  unfinished_deletions: {
+    count: { none: 0, few: 1, many: 7 }[size],
+    oldest: rows(size, 1, 3, (index) => ({
+      sandbox_id: `sbx_${String(index).repeat(32)}`,
+      requested_at: iso(90 - index),
+    })),
+  },
 });
 
 const securityChecks = (size: Size) => {
@@ -150,17 +170,42 @@ const securityChecks = (size: Size) => {
   };
 };
 
-const topUsers = (size: Size) => ({
-  since: iso(168),
-  until: iso(0),
-  generated_at: iso(0),
-  summary: usage({ none: 0, few: 9, many: 900 }[size]),
-  by_user: {
-    group_count: { none: 0, few: 2, many: 40 }[size],
-    groups: rows(size, 2, 5, (index) => ({ key: account(index).id, usage: usage(90 - index) })),
-    other: null,
-  },
-});
+/** The last seven days by UTC day, of which the first and last are only in part. */
+const week = (size: Size) => {
+  const day = 24 * HOUR;
+  const until = Date.now();
+  const since = until - 7 * day;
+  const first = Math.floor(since / day) * day;
+  const at = (time: number) => new Date(time).toISOString();
+  return {
+    summary: usage({ none: 0, few: 9, many: 900 }[size]),
+    days: Array.from({ length: 8 }, (_, index) => ({
+      date: at(first + index * day).slice(0, 10),
+      since: at(Math.max(since, first + index * day)),
+      until: at(Math.min(until, first + (index + 1) * day)),
+      usage: usage({ none: 0, few: index % 3, many: 40 + index * 21 }[size]),
+    })),
+    by_user: {
+      group_count: { none: 0, few: 2, many: 40 }[size],
+      groups: rows(size, 2, 5, (index) => ({ key: account(index).id, usage: usage(90 - index) })),
+      other: null,
+    },
+    by_model: { group_count: 0, groups: [], other: null },
+    provided_cost: {
+      first_day: at(since).slice(0, 10),
+      last_day: at(until).slice(0, 10),
+      cost_microusd: { none: 0, few: 420_000, many: 61_400_000 }[size],
+      requests: { none: 0, few: 9, many: 900 }[size],
+      estimated_requests: 0,
+      previous: {
+        first_day: at(since - 8 * day).slice(0, 10),
+        last_day: at(since - day).slice(0, 10),
+        cost_microusd: 0,
+        requests: 0,
+      },
+    },
+  };
+};
 
 const hostId = (index: number) => `compute-${pad(index)}`;
 
@@ -469,9 +514,10 @@ const adminTokens = (size: Size) => ({
   max_expiry_days: 365,
 });
 
-const auditLog = (size: Size) => ({
+/** When accounts were made administrators, as Security asks for it. */
+const grants = (size: Size) => ({
   entries: rows(size, 1, 1, () => ({
-    ...sensitiveEvent(0),
+    ...auditEntry(0),
     action: 'agent.local_account.grant_admin',
     target_id: account(0).id,
   })),
@@ -489,7 +535,8 @@ const READS = {
   administrators: ['**/api/v1/admin/accounts?*admin=true*', administrators],
   listed: ['**/api/v1/admin/accounts/listed-administrators', listedAdministrators],
   overview: [`${ADMIN}/overview`, overview],
-  topUsers: [`${ADMIN}/overview/top-users`, topUsers],
+  week: [`${ADMIN}/usage?*`, week],
+  audit: [`${ADMIN}/audit-log*`, auditLog],
   security: [`${ADMIN}/overview/security-checks`, securityChecks],
   servers: [`${ADMIN}/servers`, servers],
   hosts: [`${ADMIN}/runner-hosts`, runnerHosts],
@@ -507,7 +554,7 @@ const READS = {
   ],
   backup: [`${ADMIN}/database-backup`, () => ({ enabled: true, available: true })],
   archive: [`${ADMIN}/sandbox-archive-settings`, () => null],
-  audit: [`${ADMIN}/audit-log?*`, auditLog],
+  grants: [`${ADMIN}/audit-log?*action=*_admin*`, grants],
   tokens: [`${ADMIN}/admin-tokens`, adminTokens],
 } satisfies Record<string, [string, (size: Size) => unknown]>;
 
@@ -518,13 +565,22 @@ export const answerTo = (read: Read, size: Size): unknown => READS[read][1](size
 
 /** The reads each page makes, besides the console's own two. */
 export const PAGES = {
-  '/admin': ['overview', 'topUsers', 'security', 'servers', 'hosts'],
+  '/admin': [
+    'overview',
+    'security',
+    'servers',
+    'hosts',
+    'operations',
+    'audit',
+    'sandboxes',
+    'week',
+  ],
   '/admin/users': ['accounts'],
   '/admin/hosts': ['providers', 'connections', 'servers', 'operations', 'hosts'],
   '/admin/sandboxes': ['sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
-  '/admin/security': ['security', 'administrators', 'listed', 'audit', 'tokens'],
+  '/admin/security': ['security', 'administrators', 'listed', 'grants', 'tokens'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],
 } satisfies Record<string, Read[]>;

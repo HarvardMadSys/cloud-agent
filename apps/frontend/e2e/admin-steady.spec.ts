@@ -101,8 +101,16 @@ for (const [name, viewport] of [
         const order = [...PAGES[path], 'settings', 'queue'] as Read[];
         const replies = { queue: ALARM, settings: settings(true) };
         await openInTurn(page, path, order, 'few', replies);
-        await expect(turnsNotStarting(page)).toBeInViewport({ ratio: 1 });
-        await expect(page.getByRole('link', { name: 'Open Settings' })).toBeInViewport();
+        if (path === '/admin') {
+          // It has a line for each in the place of a notice.
+          const line = page.getByRole('link', { name: 'Set up: Turns are not starting' });
+          await expect(line).toBeInViewport({ ratio: 1 });
+          await expect(page.getByText('Not set up: Account mail links')).toBeInViewport();
+          await expect(turnsNotStarting(page)).toHaveCount(0);
+        } else {
+          await expect(turnsNotStarting(page)).toBeInViewport({ ratio: 1 });
+          await expect(page.getByRole('link', { name: 'Open Settings' })).toBeInViewport();
+        }
         await expectSteady(page);
       });
     }

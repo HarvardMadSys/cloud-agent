@@ -16,6 +16,7 @@ from cloud_agent import settings
 from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.attachments.models import AttachmentError, AttachmentLimits
 from cloud_agent.attachments.selection import check_selection as check_attachments
 from cloud_agent.goals.retry_policy import is_exhausted, wakeup_backoff
@@ -82,6 +83,7 @@ def test_upload_api_uses_saved_limit_before_writing(saved_settings):
     app = FastAPI()
     use_services(app)
     app.include_router(uploads.router)
+    install_domain_errors(app)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(attachments=repository)
     saved_settings(**{"attachments.max_file_bytes": 4})

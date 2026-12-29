@@ -37,11 +37,11 @@ class _Marked(_Backend):
     def __init__(self) -> None:
         super().__init__()
         self.marker: bytes | None = None
-        self.manager.read_environment_setup_marker = lambda _spec, **_: self.marker
-        self.manager.write_environment_setup_marker = lambda _spec, payload, **_: self._hold(
-            payload
+        self.manager.markers.read_environment_setup_marker = lambda _spec, **_: self.marker
+        self.manager.markers.write_environment_setup_marker = lambda _spec, payload, **_: (
+            self._hold(payload)
         )
-        self.manager.clear_environment_setup_marker = lambda _spec, **_: self._hold(None)
+        self.manager.markers.clear_environment_setup_marker = lambda _spec, **_: self._hold(None)
 
     def _hold(self, marker: bytes | None) -> None:
         self.marker = marker

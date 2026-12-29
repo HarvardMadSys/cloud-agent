@@ -16,7 +16,11 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.tokens import ADMIN_TOKEN_PREFIX, SESSION_PREFIX
 from cloud_agent.domain.agent_memory import NativeMemory
 from cloud_agent.domain.user_text import CREDENTIAL, normalize_text
-from cloud_agent.memory.agent_memory import memory_key, normalize_memory
+from cloud_agent.memory.agent_memory import (
+    AgentMemoryInvalid,
+    memory_key,
+    normalize_memory,
+)
 from cloud_agent.tokens import MINTED_CREDENTIAL_PREFIXES
 from cloud_agent_shared.native_memories import keeps_native_memory
 
@@ -121,7 +125,7 @@ def note_memory(content: str) -> str | None:
             continue
         try:
             memory = normalize_memory(candidate)
-        except ValueError:
+        except AgentMemoryInvalid:
             continue
         # Removing emphasis joins what it split: check the memory itself too.
         return None if holds_credential(memory) else memory

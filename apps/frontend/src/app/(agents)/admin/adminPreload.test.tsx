@@ -10,7 +10,7 @@ import { auditLog } from './reads/audit';
 import { samples } from './reads/measurements';
 import { people } from './reads/users';
 import { preloadAdminPages } from './adminPreload';
-import { selectionFromQuery } from './conversations/filters';
+import { selectionFromQuery } from './activity/filters';
 import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
 import { CHANGES_SETTLED_MS, usePreloadedAdminPages } from './usePreloadedAdminPages';
 
@@ -21,13 +21,7 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
 }));
 
 /** Read by the pages that show them: each adds up many records, or asks another service. */
-const NOT_AHEAD = [
-  /\/top-users$/,
-  /\/usage$/,
-  /\/summary$/,
-  /\/database-tools$/,
-  /\/runtime-upgrades/,
-];
+const NOT_AHEAD = [/\/usage$/, /\/summary$/, /\/database-tools$/, /\/runtime-upgrades/];
 
 type Sent = { path: string; answer: (body: unknown, status?: number) => void };
 let sent: Sent[] = [];
@@ -107,7 +101,7 @@ describe('while Admin is open', () => {
     const { unmount } = renderHook(() => usePreloadedAdminPages());
     await vi.waitFor(() => expect(sent).toHaveLength(3));
     await answerAll();
-    expect(asked('/admin-tokens')).toBe(1);
+    expect(asked('/overview')).toBe(1);
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

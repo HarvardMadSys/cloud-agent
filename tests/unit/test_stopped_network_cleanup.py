@@ -368,6 +368,7 @@ class _DockerBackedManager(_Manager):
         super().__init__()
         self.real = real
         self.marker: bytes | None = b"uploaded-final-marker"
+        self.markers = self
 
     @property
     def network(self):

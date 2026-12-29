@@ -167,10 +167,10 @@ when the change ends. A request refused with 401 or 403 empties the kept
 answers, and so does losing administrator access. The other pages' first
 reads are sent ahead too
 ([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
-except those that add up many records or ask another service: the Overview's
-most active users, Usage, what a model connection cost in a week, the timings
-of a measurement run, pgAdmin's state and the agents' updates. A list keeps its
-rows while it is read again, and **Show more** waits for that read
+except those that add up many records or ask another service: the week's usage
+that the Overview shows, Usage, what a model connection cost in a week, the
+timings of a measurement run, pgAdmin's state and the agents' updates. A list
+keeps its rows while it is read again, and **Show more** waits for that read
 ([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 
 ### Forks in the list
@@ -2690,8 +2690,9 @@ on a solid fill with light text written by hand.
 A style rule for every page goes in the file of
 [`src/styles`](../../apps/frontend/src/styles) for what it styles, and inside
 that file's `@layer` where it has one, so that a utility class still overrides
-it. [`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files
-and what each holds.
+it. A rule in a file without `@layer` beats a utility class.
+[`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files and
+what each holds.
 
 A page is put together from the parts in
 [`components/ui`](../../apps/frontend/src/components/ui), so that a control
