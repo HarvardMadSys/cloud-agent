@@ -31,11 +31,14 @@ _SUMS: Final = {
     "recorded_ms": """COALESCE(MAX(s.started + COALESCE(s.duration_ms, 0)) - MIN(s.started), 0)""",
     "first_output_at": f"""MIN(CASE
         WHEN s.is_tool THEN s.started_at
-        WHEN s.kind IN ('thinking', 'text')
+        WHEN s.kind IN ('thinking', 'text') AND s.duration_ms IS NOT NULL
             THEN s.started_at + LEAST(s.duration_ms, {_LONGEST_MS}) * INTERVAL '1 millisecond'
     END)""",
 } | {
-    name: f"LEAST(SUM((s.counts->'{name}')::bigint), {MAX_COUNT})::bigint" for name in TOKEN_COUNTS
+    # Not LEAST, which leaves out a null.
+    name: f"""CASE WHEN {total} > {MAX_COUNT} THEN {MAX_COUNT} ELSE {total}::bigint END"""
+    for name in TOKEN_COUNTS
+    if (total := f"SUM((s.counts->'{name}')::bigint)")
 }
 # Not all the input, if a call did not say its part.
 _SUMS["prompt_tokens"] = f"""CASE

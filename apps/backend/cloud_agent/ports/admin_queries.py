@@ -292,9 +292,11 @@ class AdminUsageQueries(Protocol):
         by: Sequence[UsageKey],
         bucket: BucketSize = "day",
     ) -> SummedUsage:
-        """Sum what the agents of the selected turns reported, a Fork's copied turns left out.
+        """Sum what the agents of the selected turns reported, in all and by one key or more.
 
-        One statement reads it all, so no running turn counts beside usage from after its end.
+        A Fork's copied turns are left out: they ran, and count, where they were copied from.
+
+        One statement reads it all, so no turn counts as running with usage from after its end.
 
         Raises:
             UsageQueryUnavailable: If the read fails or exceeds its timeout.
