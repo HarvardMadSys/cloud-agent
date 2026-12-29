@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
 
 

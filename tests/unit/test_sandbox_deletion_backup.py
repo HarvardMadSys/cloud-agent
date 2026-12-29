@@ -35,11 +35,11 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor import group_lifecycle
 from cloud_agent_host.supervisor.group_lifecycle import Blocker
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.sandbox_archive_settings import GIB
 
 

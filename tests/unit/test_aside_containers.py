@@ -34,8 +34,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_THREAD_LABEL,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 IDENTITY = ArchiveIdentity("thread-origin", "delete-1", 2, "container-1", "")
 COMPOSE = Path(__file__).parents[2] / "deploy/host/docker-compose.sandbox.yml"

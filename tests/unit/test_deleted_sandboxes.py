@@ -28,9 +28,9 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 if TYPE_CHECKING:
     from pathlib import Path

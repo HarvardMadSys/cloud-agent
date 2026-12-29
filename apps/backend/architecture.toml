@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 47
+max_exceptions = 42
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -129,7 +129,9 @@ layers = [
         "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
         "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
     ] },
-    { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
+    { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = [
+        "archive", "member_manifest", "supervisor",
+    ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
         "cli_connection", "drivers", "environment_preparation", "environment_process", "kept_logins",
         "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
@@ -172,11 +174,6 @@ programs = [
 ]
 supervisor = [
     # The group's state, declared beside the supervisor that uses it, moves down.
-    "archive.owed_checkpoints -> supervisor.shared_session_state (types)",
-    "archive.sandbox_archive_runtime -> supervisor.shared_session_state (types)",
-    "archive.sandbox_archives -> supervisor.shared_session_state (types)",
-    "archive.sandbox_checkpoint_store -> supervisor.shared_session_state (types)",
-    "archive.sandbox_checkpoints -> supervisor.shared_session_state (types)",
     "archive.sandbox_deletion_backup -> supervisor.shared_session_supervisor (types)",
     "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_state (types)",
     "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_supervisor (types)",

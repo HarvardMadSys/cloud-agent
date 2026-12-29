@@ -975,7 +975,7 @@ def _discarded(
         SandboxDeletionBackupService,
     )
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-    from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+    from cloud_agent_host.member_manifest import SharedMemberManifest
 
     spec = ChatSandboxSpec(
         thread_id="thread-origin", sandbox_id="sandbox-1", generation=2, runtime_id="claude-code"

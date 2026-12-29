@@ -29,10 +29,10 @@ from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL, Retain
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import HostObservation
 from cloud_agent_host.service import host_service
-from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 if TYPE_CHECKING:
     from collections.abc import Callable

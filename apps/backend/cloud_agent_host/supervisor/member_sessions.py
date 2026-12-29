@@ -54,7 +54,6 @@ from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.member_sign_ins import remember_stop, starting_cli
 from cloud_agent_host.supervisor.shared_session_state import (
     Fence,
-    SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionLease,
     SharedSessionState,
@@ -90,6 +89,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
     from cloud_agent_host.launch.facets import ResidentLaunch
+    from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMark
     from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
