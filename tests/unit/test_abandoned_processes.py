@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi import HTTPException
 from tests.support.model_urls import connection_url
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host import runtime_downloads, runtime_probe
 from cloud_agent_host.bounded_output import ReadyThread
@@ -27,12 +28,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
 )
-from cloud_agent_host.container.sandbox import (
-    ProcessBackend,
-    SandboxError,
-    SandboxProcess,
-    SandboxSpec,
-)
+from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess, SandboxSpec
 from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 from cloud_agent_host.member_setup import tree_copy
 from cloud_agent_host.member_setup.plugins import run_plugin_command

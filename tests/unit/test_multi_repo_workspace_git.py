@@ -12,12 +12,12 @@ from fastapi.testclient import TestClient
 from tests.support.fake_storage import _MCP_ENCRYPTION_KEY, FakeStorage
 from tests.support.jobs import _attach_shared_workspace, _build_app
 from tests.support.owners import on_connection, use_session_secret
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
 )
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.workspace_git import (
     GitMount,
     prefix_patch_paths,

@@ -16,17 +16,15 @@ class McpCatalogSync:
     """Database-issued authority for one resumable Registry scan."""
 
     registry_url: str
-    settings_revision: int
     generation: int
 
 
 @dataclass(frozen=True)
 class McpCatalogSave:
-    """Outcome plus the settings authority observed by the fenced write."""
+    """Outcome plus the Registry address in force at the fenced write."""
 
     saved_at: datetime | None
     registry_url: str
-    settings_revision: int
 
 
 @dataclass(frozen=True)
@@ -43,7 +41,6 @@ class StoredMcpCatalog:
 
     synced_at: datetime
     registry_url: str | None
-    settings_revision: int | None
     generation: int
     batches: AsyncIterator[Sequence[tuple[bytes, str | None, str | None, str | None]]]
 

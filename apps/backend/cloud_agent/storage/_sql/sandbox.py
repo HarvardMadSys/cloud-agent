@@ -231,13 +231,12 @@ def quiet_idle_deadline(group: str, timeout: str, *, operations: int = 0) -> str
     END"""
 
 
-# Whether member ``m`` of group ``g`` lets its owner change the workspace:
-# nothing is lost, nothing prepares, stops, deletes or forks the group, and a
-# turn in flight has published ``workspace_ready``.
-WORKSPACE_READY_SQL = f"""(
-    m.context_status <> 'lost'
-    AND m.native_state <> 'lost'
-    AND g.state NOT IN (
+# Whether member ``m`` of group ``g`` lets its owner change the files: nothing
+# prepares, stops, deletes or forks the group, its container is not lost, and a
+# turn in flight has published ``workspace_ready``. The files of a chat whose
+# agent session is lost are still its owner's to change.
+FILES_READY_SQL = f"""(
+    g.state NOT IN (
         {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql}, {GroupState.LOST.sql}
     )
     AND g.stop_requested_at IS NULL
@@ -253,6 +252,14 @@ WORKSPACE_READY_SQL = f"""(
               AND active.terminal_ready = TRUE
         )
     )
+)"""
+
+# Whether member ``m`` of group ``g`` lets its owner open and use a terminal:
+# as for the files, and its agent session is not lost.
+WORKSPACE_READY_SQL = f"""(
+    m.context_status <> 'lost'
+    AND m.native_state <> 'lost'
+    AND {FILES_READY_SQL}
 )"""
 
 # SET-clause fragment for ``agent_sandboxes``: count one more start and drop the

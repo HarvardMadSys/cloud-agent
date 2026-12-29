@@ -593,7 +593,6 @@ async def test_first_setup_enables_saved_settings_but_later_resets_remain_author
     repository.update_settings.return_value = (
         2,
         {**initial, "pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC},
-        initial,
     )
     app.state.storage.settings = repository
 
@@ -602,7 +601,9 @@ async def test_first_setup_enables_saved_settings_but_later_resets_remain_author
     assert status.json()["setup_required"] is True
     assert (await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)).status_code == 202
     repository.update_settings.assert_awaited_once_with(
-        {"pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC}
+        {"pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC},
+        actor_id="admin-token",
+        admin_ip="127.0.0.1",
     )
     assert CREDENTIALS["password"] not in str(audit.record_admin_action.call_args_list)
     result["error"] = None
@@ -668,19 +669,18 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
     }
     settings.apply_settings(1, initial)
     saved = {**initial, "pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC}
-    repository = SimpleNamespace(update_settings=AsyncMock(return_value=(2, saved, initial)))
+    repository = SimpleNamespace(update_settings=AsyncMock(return_value=(2, saved)))
     app.state.storage.settings = repository
 
     failed = await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)
     assert failed.status_code == 503
-    # The connection is saved first, without the slash, and the failure is on record.
+    # The connection is saved and recorded first, without the slash, and the failure is on record.
     repository.update_settings.assert_awaited_once_with(
-        {"pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC}
+        {"pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC},
+        actor_id="admin-token",
+        admin_ip="127.0.0.1",
     )
-    assert setup_actions(audit) == [
-        ("agent.settings.update", True),
-        ("agent.database.pgadmin.setup", False),
-    ]
+    assert setup_actions(audit) == [("agent.database.pgadmin.setup", False)]
     # Saved without the slash, the connection is still the bootstrap service.
     status = await client.get("/admin/agent/database-tools", headers=ADMIN)
     assert status.json()["setup_required"] is True
@@ -690,7 +690,7 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
     assert retried.status_code == 202
     assert (volume / "email").read_text() == CREDENTIALS["email"]
     assert repository.update_settings.await_count == 1
-    assert setup_actions(audit)[2:] == [("agent.database.pgadmin.setup", True)]
+    assert setup_actions(audit)[1:] == [("agent.database.pgadmin.setup", True)]
 
 
 async def test_the_first_request_of_a_pgadmin_session_is_audited_wherever_it_lands(

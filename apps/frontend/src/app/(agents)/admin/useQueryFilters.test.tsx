@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { followAddressBar, search } from './searchParamsTestFixtures';
 import { useQueryFilters } from './useQueryFilters';
@@ -91,4 +91,76 @@ it('leaves a link it cannot read in the address, with Back and Forward past it',
 it('names in the address what a query leaves out or no page offers', () => {
   open('q=');
   expect(window.location.pathname + window.location.search).toBe('/admin/list');
+});
+
+describe('with a drawer', () => {
+  interface List extends Filters {
+    entry: string | null;
+  }
+  const readList = (query: string): List => {
+    const params = new URLSearchParams(query);
+    return { q: params.get('q') || 'all', error: null, entry: params.get('entry') };
+  };
+  const writeList = ({ q, entry }: List) =>
+    new URLSearchParams({ ...(q === 'all' ? {} : { q }), ...(entry ? { entry } : {}) }).toString();
+  const drawerOf = ({ entry }: List) => entry;
+
+  function openList(query: string) {
+    goTo('q=before');
+    act(() => window.history.pushState(null, '', query ? `/admin/list?${query}` : '/admin/list'));
+    const page = renderHook(() => useQueryFilters(readList, writeList, drawerOf));
+    return {
+      list: () => page.result.current[0],
+      set: (next: Partial<List>) =>
+        act(() => page.result.current[1]((current) => ({ ...current, ...next }))),
+    };
+  }
+  /** The browser's own Back and Forward, which tell the page later. */
+  const travel = (go: () => void) =>
+    act(async () => {
+      const arrived = new Promise((resolve) =>
+        window.addEventListener('popstate', resolve, { once: true }),
+      );
+      go();
+      await arrived;
+    });
+  const popped = () => travel(() => undefined);
+
+  it('adds one entry for the drawer, which Back closes, however many it has shown', async () => {
+    const { list, set } = openList('q=one');
+    const entries = window.history.length;
+    set({ entry: '7' });
+    set({ entry: '6' });
+    set({ entry: '5' });
+    expect(window.location.search).toBe('?q=one&entry=5');
+    expect(window.history.length).toBe(entries + 1);
+    await travel(() => window.history.back());
+    expect(window.location.search).toBe('?q=one');
+    expect(list()).toMatchObject({ q: 'one', entry: null });
+    await travel(() => window.history.forward());
+    expect(list().entry).toBe('5');
+  });
+
+  it('leaves no entry behind when it is closed on the page', async () => {
+    const { list, set } = openList('');
+    set({ entry: '7' });
+    set({ entry: null });
+    expect(list().entry).toBeNull();
+    // What is chosen before the browser is back is written once it is.
+    set({ q: 'two' });
+    await popped();
+    expect(list()).toMatchObject({ q: 'two', entry: null });
+    expect(window.location.search).toBe('?q=two');
+    await travel(() => window.history.back());
+    expect(window.location.search).toBe('?q=before');
+  });
+
+  it('closes in place where a link opened it', () => {
+    const { set } = openList('entry=7');
+    const entries = window.history.length;
+    set({ entry: '6' });
+    set({ entry: null });
+    expect(window.location.pathname + window.location.search).toBe('/admin/list');
+    expect(window.history.length).toBe(entries);
+  });
 });
