@@ -16,16 +16,13 @@ from cloud_agent.accounts.config import (
     session_cookie_is_secure,
     signup_flag_enabled,
 )
-from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.accounts.mail import AccountMail
-from cloud_agent.accounts.mail_retries import MailRetries
 from cloud_agent.accounts.passwords import HasherBusy
 from cloud_agent.accounts.policy import (
     admin_notify_enabled,
     notify_recipients,
     require_email_verification,
 )
-from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import SensitiveRoute
@@ -80,6 +77,7 @@ from cloud_agent.schemas.accounts import (
 )
 from cloud_agent.schemas.session import SessionUserResponse
 from cloud_agent.settings import integer_setting
+from cloud_agent.workers.process_services import MainServices, services_of
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
@@ -88,6 +86,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.mail import AccountMailer
+    from cloud_agent.accounts.mail_retries import MailRetries
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.ports.accounts import LocalAccountRepository
@@ -258,26 +257,17 @@ def require_json(request: Request) -> None:
 
 
 def account_mailer(request: Request) -> AccountMailer:
-    """The application's mailer: a test's substitute, or the transport the settings select."""
-    mailer = getattr(request.app.state, "account_mailer", None)
-    if mailer is None:
-        mailer = DeliveryMailer()
-        request.app.state.account_mailer = mailer
-    return mailer
+    """The process's account mailer."""
+    return services_of(request.app, MainServices).account_mailer
 
 
 def _mail_retries(request: Request) -> MailRetries:
-    """The application's further attempts at mail, which its shutdown drops."""
-    retries = getattr(request.app.state, "mail_retries", None)
-    if retries is None:
-        retries = MailRetries()
-        request.app.state.mail_retries = retries
-    return retries
+    return services_of(request.app, MainServices).mail_retries
 
 
 def sms_sender(request: Request) -> SmsSender | None:
-    """The application's text message provider: a test's substitute, or the configured one."""
-    return getattr(request.app.state, "sms_sender", None) or configured_sender()
+    """The text message provider that the settings select now, if any."""
+    return services_of(request.app, MainServices).sms_sender()
 
 
 def local_accounts(request: Request) -> LocalAccountRepository:

@@ -22,6 +22,7 @@ from tests.support.model_connections import (
     verified_connection,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
+from tests.support.services import use_services
 from tests.support.stand_in_manager import stand_in_manager
 
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -101,6 +102,7 @@ async def api(monkeypatch, db):
     )
 
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store

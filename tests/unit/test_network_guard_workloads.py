@@ -103,7 +103,7 @@ def test_malformed_owned_workload_is_stopped_without_hiding_valid_workloads() ->
     manager.inspect = inspect_one  # type: ignore[method-assign]
     manager.host_rule_failures = 2
 
-    assert hooked_supervisor(manager).guard_network() == []
+    assert hooked_supervisor(manager).guard_network().stopped == []
 
     assert raw_stops == ["malformed-container"]
     assert manager.host_rule_checks == 2
@@ -143,7 +143,7 @@ def test_environment_run_only_host_is_checked_and_exact_stopped() -> None:
     supervisor = hooked_supervisor(manager)
     manager.host_rule_failures = 2
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_running == [[spec], [spec]]
     assert manager.exact_stops == [(spec.sandbox_id, "environment-container", True)]
@@ -169,7 +169,7 @@ def test_structurally_invalid_host_rule_readback_stops_the_workload() -> None:
 
     manager.verify_host_rules = invalid_readback  # type: ignore[method-assign]
 
-    assert hooked_supervisor(manager).guard_network() == []
+    assert hooked_supervisor(manager).guard_network().stopped == []
 
     assert checks == 2
     assert manager.exact_stops == [(spec.sandbox_id, "environment-container", True)]
@@ -209,7 +209,7 @@ def test_failed_structured_stop_falls_back_to_the_raw_exact_id() -> None:
     manager.stop = invalid_structured_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
 
-    assert hooked_supervisor(manager).guard_network() == []
+    assert hooked_supervisor(manager).guard_network().stopped == []
 
     assert manager.exact_stops == [(spec.sandbox_id, "environment-container", True)]
     assert raw_stops == ["environment-container"]
@@ -222,7 +222,7 @@ def test_unavailable_workload_inventory_requires_fresh_rule_check() -> None:
     manager.exact.run = lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="")  # type: ignore[method-assign]
     supervisor = hooked_supervisor(manager)
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 1
     assert manager.host_rule_renewals == 0
@@ -239,7 +239,7 @@ def test_unavailable_inventory_and_failed_rule_check_stops_starting_group() -> N
     manager.exact.run = lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="")  # type: ignore[method-assign]
     manager.host_rule_failures = 2
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 2
     assert manager.host_rule_renewals == 0
@@ -280,7 +280,7 @@ def test_failed_malformed_stop_and_rule_check_exact_stops_known_id() -> None:
     manager.stop = invalid_exact_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert raw_stops == ["container-shared"] * 3
     assert manager.host_rule_checks == 2
@@ -308,7 +308,7 @@ def test_post_failure_rescan_stops_a_same_name_replacement_too(caplog) -> None:
     manager.host_rule_failures = 2
     supervisor = hooked_supervisor(manager)
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     current = manager.items[spec.container_name]
     assert current.container_id == "replacement-container"
@@ -417,7 +417,7 @@ def test_guard_exact_stops_a_stopping_group_then_its_archive_finishes() -> None:
 
     manager.host_rule_failures = 2
     try:
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
         current = manager.items[_spec().container_name]
         assert current.running is False
         assert current.networks == ("agent-net",)

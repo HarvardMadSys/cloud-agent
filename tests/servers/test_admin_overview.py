@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.api import admin_overview
@@ -79,8 +80,11 @@ async def overview_api(monkeypatch):
     overview = FakeOverview()
     trail = FakeTrail()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(
-        admin_overview=overview, audit_log=trail, admin_usage=FakeUsageSums()
+    use_services(
+        app,
+        storage=SimpleNamespace(
+            admin_overview=overview, audit_log=trail, admin_usage=FakeUsageSums()
+        ),
     )
     app.include_router(admin_overview.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -179,7 +183,7 @@ def test_sensitive_actions_cover_what_the_list_promises() -> None:
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(overview_api) -> None:
     client, _, _, app = overview_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/overview", headers=ADMIN)
     assert response.status_code == 503
 
@@ -189,13 +193,13 @@ async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
     client, _, _, app = overview_api
     response = await client.get("/admin/agent/overview/top-users")
     assert response.status_code in {401, 403}
-    assert app.state.storage.admin_usage.asked == []
+    assert app.state.services.storage.admin_usage.asked == []
 
 
 @pytest.mark.asyncio
 async def test_the_top_users_are_the_first_five_and_the_rest_are_one_row(overview_api) -> None:
     client, _, _, app = overview_api
-    usage = app.state.storage.admin_usage
+    usage = app.state.services.storage.admin_usage
     runs = {f"acct-{index}": reported_run(tokens_in=10 + index, tokens_out=1) for index in range(7)}
     usage.groups = {"user_id": runs}
 
@@ -221,7 +225,7 @@ async def test_the_top_users_are_the_first_five_and_the_rest_are_one_row(overvie
 async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api) -> None:
     """Every owner's turns; the window ends at the read and comes back with the answer."""
     client, _, _, app = overview_api
-    usage = app.state.storage.admin_usage
+    usage = app.state.services.storage.admin_usage
 
     first = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
     second = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
@@ -241,7 +245,7 @@ async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api)
 @pytest.mark.asyncio
 async def test_top_users_that_cannot_be_summed_return_no_partial_sum(overview_api) -> None:
     client, _, _, app = overview_api
-    app.state.storage.admin_usage.error = UsageQueryUnavailable()
+    app.state.services.storage.admin_usage.error = UsageQueryUnavailable()
 
     response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
 

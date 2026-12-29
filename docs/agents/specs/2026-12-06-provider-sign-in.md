@@ -81,7 +81,10 @@ verifier; the token's signature is checked with the provider's published key.
   phone are re-read, so an unlink or suspension that commits first is seen.
 - A deleted account keeps its link, as it keeps its other identifiers: Continue is refused as a
   password sign-in is, and resuming the account brings the link back with it. Erasing the
-  account frees the provider account to create a new one.
+  account frees the provider account to create a new one. Linking from another account moves the
+  link from one its owner closed, when that account had no other identifier and no work and no
+  administrator had rejected or revoked it: the person has then proven both accounts. Who closed it
+  is read from the audit row of the closing, so accounts closed by earlier releases count too.
 - Changing the issuer setting orphans every existing link: their owners sign in another way and
   link again.
 - Migration `0140_provider_sign_in` only widens check constraints. Its downgrade refuses while a
