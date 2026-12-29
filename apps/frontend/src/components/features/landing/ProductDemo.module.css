@@ -179,10 +179,15 @@
   padding: 0 8px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 999px;
-  background: rgb(var(--ui-surface-muted));
+  background: rgb(var(--ui-status-info-tint));
   color: rgb(var(--ui-foreground));
   font-size: 11px;
   font-weight: 500;
+  transition: background-color 0.3s ease;
+}
+
+.state:has([data-done='true']) {
+  background: rgb(var(--ui-status-success-tint));
 }
 
 .statusDot {
@@ -195,7 +200,7 @@
 }
 
 .statusDot[data-done='true'] {
-  background: rgb(var(--ui-status-success));
+  background: rgb(var(--ui-status-success-mark));
 }
 
 .stop {
@@ -1812,12 +1817,12 @@ button.tab {
 }
 
 .added {
-  background: rgb(var(--ui-status-success) / 0.1);
+  background: rgb(var(--ui-status-success-tint));
   color: rgb(var(--ui-status-success)) !important;
 }
 
 .removed {
-  background: rgb(var(--ui-status-error) / 0.08);
+  background: rgb(var(--ui-status-error-tint));
   color: rgb(var(--ui-status-error)) !important;
 }
 
