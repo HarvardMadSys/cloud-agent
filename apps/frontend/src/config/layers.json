@@ -165,7 +165,7 @@
     "components/features/agents/restore/useFileRestores.ts -> components/features/agents/workspace/workspaceGitNews.ts",
     "components/features/agents/shownTaskState.ts -> components/features/agents/conversation/threadHistory.ts",
     "components/features/agents/shownTaskState.ts -> components/features/agents/workspace/useTurnGitMetadata.ts",
-    "components/features/agents/sidebar/AgentsSidebar.tsx -> components/features/admin/AdminSidebar.tsx",
+    "components/features/agents/sidebar/AgentsSidebar.tsx -> components/features/admin/DeferredAdminSidebar.tsx",
     "components/features/agents/skills/SkillRow.tsx -> components/features/settings/layout.tsx",
     "components/features/agents/skills/SkillsSection.tsx -> components/features/settings/layout.tsx",
     "components/features/agents/ssh/SshServersSection.tsx -> components/features/settings/SettingsPage.tsx",
