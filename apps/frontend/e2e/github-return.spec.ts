@@ -22,6 +22,7 @@ async function integrations(page: Page, github: { connected: boolean; accounts?:
             capabilities: [],
             accounts: (github.accounts ?? []).map((id) => ({ id, label: 'acme' })),
             repositories: [],
+            withheld: [],
             load_status: 'ready',
           },
         ],

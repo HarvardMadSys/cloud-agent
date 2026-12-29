@@ -7,7 +7,7 @@ export interface EnvironmentForm {
   variables: VariableEdit[];
 }
 
-const TYPED_FIELDS = [
+export const TYPED_FIELDS = [
   'name',
   'setup_script',
   'start_script',
@@ -29,7 +29,7 @@ export function keepTyped(
   now: EnvironmentForm,
   saved: EnvironmentForm,
 ): EnvironmentForm {
-  const typed = TYPED_FIELDS.filter((field) => now.value[field] !== asked.value[field]);
+  const typed = TYPED_FIELDS.filter((field) => !alike(now.value[field], asked.value[field]));
   return {
     value: {
       ...saved.value,
@@ -38,6 +38,10 @@ export function keepTyped(
     variables: keepTypedVariables(asked.variables, now.variables, saved.variables),
   };
 }
+
+/** By content, as an edit makes a new list of actions. No text is the same as an empty one. */
+export const alike = (a: unknown, b: unknown) =>
+  JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
 
 /** Each row becomes an edit of the version now saved: the server refuses to keep a missing one. */
 function keepTypedVariables(
@@ -58,16 +62,20 @@ function keepTypedVariables(
       if (asked.includes(row)) return base ? [base] : [];
       if (base && row.operation === 'keep' && !typedBack(row, asked, base))
         // Kept but for its phase or type: the value is the server's.
-        return [{ ...base, phase: row.phase, secret: row.secret || base.secret }];
+        return [{ ...base, ...keptKind(row, asked, base) }];
       if (base)
         return [
           {
             ...row,
+            ...keptKind(row, asked, base),
             operation: row.operation === 'keep' ? 'replace' : row.operation,
             ...originalOf(base),
           },
         ];
-      return row.operation === 'replace' ? [{ ...row, ...originalOf() }] : [];
+      // No longer saved: a value that is known here can be added again.
+      return row.operation === 'replace' || (row.operation === 'keep' && !row.secret)
+        ? [{ ...row, operation: 'replace', ...originalOf() }]
+        : [];
     }),
     // Saved, but on no row: removed here since, or added by the request itself.
     ...saved
@@ -78,6 +86,16 @@ function keepTypedVariables(
           : variable,
       ),
   ];
+}
+
+/** The phase and the type of a row: each the server's, unless it was changed after the request. */
+function keptKind(row: VariableEdit, asked: VariableEdit[], base: VariableEdit) {
+  const sent = asked.find(({ name, operation }) => name === row.name && operation !== 'remove');
+  let secret = row.secret || base.secret;
+  // A value typed for a Secret is never saved as plain text, whichever side made it one.
+  if (row.operation === 'replace') secret = row.secret || (base.secret && !sent?.secret);
+  else if (row.secret === sent?.secret) secret = base.secret;
+  return { phase: row.phase === sent?.phase ? base.phase : row.phase, secret };
 }
 
 /**

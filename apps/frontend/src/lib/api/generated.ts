@@ -880,6 +880,8 @@ export interface ApiSchemas {
     repos_incomplete?: boolean;
     /** Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more. */
     repos_reading?: boolean;
+    /** Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why. */
+    repos_withheld?: boolean;
     /** Effort levels each runtime can express. */
     runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
@@ -1864,6 +1866,14 @@ export interface ApiSchemas {
   /** Replace one UTF-8 file in a retained workspace. */
   AgentWorkspaceWriteRequest: {
     content: string;
+  };
+  /** What came back for a test alert. */
+  AlertTestResult: {
+    delivered: boolean;
+    /** The same in words. */
+    message: string;
+    /** The HTTP status the receiver answered with; null when it did not answer. */
+    status: number | null;
   };
   /** The metadata every archive object carries, signed into its write. */
   ArchiveObjectMetadata: {
@@ -3151,6 +3161,8 @@ export interface ApiSchemas {
     variables: ApiSchemas['SavedVariableView'][];
     verify_script: string;
   };
+  /** What the workspace host answers a preparation with. */
+  EnvironmentPreparationReceipt: Record<string, unknown>;
   /** An environment test or snapshot build. */
   EnvironmentRunView: {
     base_sha: string;
@@ -5583,6 +5595,7 @@ export interface ApiSchemas {
     provider: 'github' | 'gitlab';
     repositories?: ApiSchemas['SourceControlRepository'][];
     repositories_reading?: boolean;
+    withheld?: ApiSchemas['WithheldRepositories'][];
   };
   /** A provider-attested repository safe to render in the UI. */
   SourceControlRepository: {
@@ -6135,6 +6148,12 @@ export interface ApiSchemas {
   WeatherResponse: {
     /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
+  };
+  /** An organization that keeps its repositories from the user until something changes there. */
+  WithheldRepositories: {
+    organization?: string | null;
+    reason: 'single_sign_on' | 'ip_allow_list' | 'app_suspended';
+    sign_on_url?: string | null;
   };
   /** What the owner's recent requests show, for the home page and avatar. */
   WorkInsights: {

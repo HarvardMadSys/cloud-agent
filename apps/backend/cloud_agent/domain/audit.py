@@ -150,6 +150,7 @@ _DECLARED: tuple[AuditAction, ...] = (
     AuditAction("agent.local_signup_domain.add", "access_control", "signup_domain", "domain"),
     AuditAction("agent.local_signup_domain.remove", "access_control", "signup_domain", "domain"),
     _setting("agent.settings.update", "application"),
+    _setting("agent.settings.test_alert", "alert_webhook_url"),
     _setting("agent.host_settings.set", "host_defaults"),
     _setting("agent.sandbox_archive_settings.set", "sandbox_archive"),
     _setting("agent.compute.cloudlab_defaults.set", "cloudlab_defaults"),
@@ -267,6 +268,7 @@ SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.local_signup_domain.remove",
     # Settings: every action the Audit log files under Settings.
     "agent.settings.update",
+    "agent.settings.test_alert",
     "agent.host_settings.set",
     "agent.runner_host.set_settings",
     "agent.sandbox_archive_settings.set",

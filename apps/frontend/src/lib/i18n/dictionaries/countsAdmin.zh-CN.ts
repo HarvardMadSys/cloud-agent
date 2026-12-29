@@ -5,6 +5,8 @@ type AdminCountKey = Extract<keyof typeof countsEn, `adminAccounts.${string}`>;
 export const countsAdminZhCN: Record<AdminCountKey, string> = {
   'adminAccounts.totalOne': '共 1 个账号',
   'adminAccounts.total': '共 {count} 个账号',
+  'adminAccounts.membersOfOne': '{team} 的 1 名成员',
+  'adminAccounts.membersOf': '{team} 的 {count} 名成员',
   'adminAccounts.mail.sendToOne': '发送给 1 人',
   'adminAccounts.mail.sendTo': '发送给 {count} 人',
   'adminAccounts.mail.scheduleForOne': '定时发送给 1 人',

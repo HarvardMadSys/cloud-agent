@@ -4,6 +4,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { useAction } from '@/lib/useAction';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -81,9 +82,9 @@ export function SiteAddressStep({
       <form className="space-y-4" onSubmit={save}>
         {shownError && <AccountNotice error>{shownError}</AccountNotice>}
         {loadError && !loaded && (
-          <button type="button" className="ui-button ui-button-secondary w-full" onClick={retry}>
+          <Button className="w-full" onClick={retry}>
             {t('setup.siteRetry')}
-          </button>
+          </Button>
         )}
         {loaded?.saved && <AccountNotice>{t('setup.siteSaved')}</AccountNotice>}
         <FormField
@@ -104,22 +105,12 @@ export function SiteAddressStep({
             onChange={(e) => setValue(e.target.value)}
           />
         </FormField>
-        <button
-          className="ui-button ui-button-primary ui-button-held w-full"
-          disabled={!loaded}
-          aria-disabled={busy}
-          aria-busy={busy}
-        >
+        <Button type="submit" look="primary" className="w-full" disabled={!loaded} busy={busy}>
           {busy ? t('account.saving') : loaded ? t('setup.siteSave') : t('setup.siteLoading')}
-        </button>
-        <button
-          type="button"
-          className="ui-button ui-button-secondary w-full"
-          disabled={busy}
-          onClick={() => void onDone()}
-        >
+        </Button>
+        <Button className="w-full" disabled={busy} onClick={() => void onDone()}>
           {t('setup.siteSkip')}
-        </button>
+        </Button>
       </form>
     </AccountFrame>
   );
