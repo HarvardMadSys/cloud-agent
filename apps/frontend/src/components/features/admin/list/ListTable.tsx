@@ -1,23 +1,18 @@
-"use client";
+'use client';
 
-import Link from "next/link";
-import { memo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Bone } from "@/components/ui/Bone";
-import { Button } from "@/components/ui/Button";
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-} from "@/components/ui/dataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Outlined } from "@/components/ui/Outlined";
-import { RetryNotice } from "@/components/ui/RetryNotice";
-import { SortMark } from "@/components/ui/SortMark";
-import { FOLDS, type ListFold } from "./listFolds";
-import { ROW_OPENER, useRowKeys, useRowWalk } from "./listKeyboard";
-import { useListWords } from "./listWords";
-import { RowRoom, useRowSteps } from "./rowSteps";
+import Link from 'next/link';
+import { memo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Bone } from '@/components/ui/Bone';
+import { Button } from '@/components/ui/Button';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Outlined } from '@/components/ui/Outlined';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SortMark } from '@/components/ui/SortMark';
+import { FOLDS, type ListFold } from './listFolds';
+import { ROW_OPENER, useRowKeys, useRowWalk } from './listKeyboard';
+import { useListWords } from './listWords';
+import { RowRoom, useRowSteps } from './rowSteps';
 
 export interface ListColumn<Row> {
   key: string;
@@ -45,7 +40,7 @@ export interface ListColumn<Row> {
 
 export interface ListSort {
   key: string;
-  direction: "asc" | "desc";
+  direction: 'asc' | 'desc';
   onSort: (key: string) => void;
 }
 
@@ -63,32 +58,23 @@ export interface TickedRows<Row> {
 const OWN_CLICKS =
   'a, button, input, textarea, select, label, [role="combobox"], [role="dialog"], [data-account-card]';
 
-const EDGES = "[&>*:first-child]:pl-0 [&>*:last-child]:pr-0";
-const FIRST_LINE = "flex h-5 items-center";
-const LATER_LINE = "mt-0.5 flex h-4 items-center";
+const EDGES = '[&>*:first-child]:pl-0 [&>*:last-child]:pr-0';
+const FIRST_LINE = 'flex h-5 items-center';
+const LATER_LINE = 'mt-0.5 flex h-4 items-center';
 
 const columnClass = ({ folds, end }: ListColumn<never>) =>
-  `${folds ? FOLDS[folds] : ""} ${end ? "text-right tabular-nums" : ""}`;
+  `${folds ? FOLDS[folds] : ''} ${end ? 'text-right tabular-nums' : ''}`;
 
 /** A click anywhere on a row does what its name does, with the keys that open a link elsewhere. */
 function openRow(event: MouseEvent<HTMLElement>) {
-  if (!(event.target instanceof Element) || event.target.closest(OWN_CLICKS))
-    return;
+  if (!(event.target instanceof Element) || event.target.closest(OWN_CLICKS)) return;
   if (window.getSelection()?.toString()) return;
   const { ctrlKey, metaKey, shiftKey } = event;
-  const opener = event.target
-    .closest("tr")
-    ?.querySelector<HTMLElement>(`[${ROW_OPENER}]`);
+  const opener = event.target.closest('tr')?.querySelector<HTMLElement>(`[${ROW_OPENER}]`);
   // As after a press on the name itself, so that a drawer gives the focus back to it.
   opener?.focus({ preventScroll: true });
   opener?.dispatchEvent(
-    new window.MouseEvent("click", {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey,
-      metaKey,
-      shiftKey,
-    }),
+    new window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey, metaKey, shiftKey }),
   );
 }
 
@@ -102,9 +88,9 @@ export function RowName({
   | { onOpen: () => void; href?: undefined }
 )) {
   const look = {
-    [ROW_OPENER]: "",
+    [ROW_OPENER]: '',
     className:
-      "ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3",
+      'ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3',
   };
   return href === undefined ? (
     <button {...look} type="button" onClick={onOpen}>
@@ -118,38 +104,22 @@ export function RowName({
 }
 
 /** The second line of a row, in smaller and quieter type. */
-export function RowLine({
-  className = "",
-  children,
-}: {
-  className?: string;
-  children: ReactNode;
-}) {
+export function RowLine({ className = '', children }: { className?: string; children: ReactNode }) {
   return (
-    <span
-      className={`mt-0.5 block text-xs font-normal leading-4 text-muted ${className}`}
-    >
+    <span className={`mt-0.5 block text-xs font-normal leading-4 text-muted ${className}`}>
       {children}
     </span>
   );
 }
 
-function Heading<Row>({
-  column,
-  sort,
-}: {
-  column: ListColumn<Row>;
-  sort?: ListSort;
-}) {
-  const { key, label, labelHidden, hint, sorts, width = "" } = column;
+function Heading<Row>({ column, sort }: { column: ListColumn<Row>; sort?: ListSort }) {
+  const { key, label, labelHidden, hint, sorts, width = '' } = column;
   const direction = sort?.key === key ? sort.direction : undefined;
   return (
     <th
       scope="col"
       title={hint}
-      aria-sort={
-        direction && (direction === "asc" ? "ascending" : "descending")
-      }
+      aria-sort={direction && (direction === 'asc' ? 'ascending' : 'descending')}
       className={`${DATA_TH} ${width} ${columnClass(column)}`}
     >
       {sorts && sort ? (
@@ -162,13 +132,13 @@ function Heading<Row>({
           <SortMark direction={direction} />
         </button>
       ) : (
-        <span className={labelHidden ? "sr-only" : undefined}>{label}</span>
+        <span className={labelHidden ? 'sr-only' : undefined}>{label}</span>
       )}
     </th>
   );
 }
 
-const TICK = "relative w-9 [@media(pointer:coarse)]:w-11";
+const TICK = 'relative w-9 [@media(pointer:coarse)]:w-11';
 /** It fills its cell: a press beside the box would open the row. */
 const Tick = (props: {
   label: string;
@@ -192,35 +162,22 @@ const Tick = (props: {
   </label>
 );
 
-function OutlineRows<Row>({
-  columns,
-  ticks,
-}: {
-  columns: ListColumn<Row>[];
-  ticks: boolean;
-}) {
+function OutlineRows<Row>({ columns, ticks }: { columns: ListColumn<Row>[]; ticks: boolean }) {
   return (
     <>
       {Array.from({ length: 8 }, (_, row) => (
         <tr key={row} className={EDGES}>
           {ticks ? <td className={DATA_TD} /> : null}
           {columns.map((column, at) => (
-            <td
-              key={column.key}
-              className={`${DATA_TD} ${columnClass(column)}`}
-            >
-              {(column.bones ?? (at ? ["w-14"] : ["w-32", "w-20"])).map(
-                (width, line) => (
-                  <span
-                    key={line}
-                    className={`${line ? LATER_LINE : FIRST_LINE} ${column.end ? "justify-end" : ""}`}
-                  >
-                    <Bone
-                      className={`max-w-full ${line ? "h-2" : "h-2.5"} ${width}`}
-                    />
-                  </span>
-                ),
-              )}
+            <td key={column.key} className={`${DATA_TD} ${columnClass(column)}`}>
+              {(column.bones ?? (at ? ['w-14'] : ['w-32', 'w-20'])).map((width, line) => (
+                <span
+                  key={line}
+                  className={`${line ? LATER_LINE : FIRST_LINE} ${column.end ? 'justify-end' : ''}`}
+                >
+                  <Bone className={`max-w-full ${line ? 'h-2' : 'h-2.5'} ${width}`} />
+                </span>
+              ))}
             </td>
           ))}
         </tr>
@@ -229,23 +186,13 @@ function OutlineRows<Row>({
   );
 }
 
-function CellsOf<Row>({
-  row,
-  columns,
-}: {
-  row: Row;
-  columns: ListColumn<Row>[];
-}) {
+function CellsOf<Row>({ row, columns }: { row: Row; columns: ListColumn<Row>[] }) {
   return (
     <>
       {columns.map((column, at) => {
         const className = `${DATA_TD} [overflow-wrap:anywhere] ${columnClass(column)}`;
         return at === 0 ? (
-          <th
-            key={column.key}
-            scope="row"
-            className={`${className} font-normal`}
-          >
+          <th key={column.key} scope="row" className={`${className} font-normal`}>
             {column.cell(row)}
           </th>
         ) : (
@@ -282,13 +229,9 @@ function Head<Row>({
   rowKey,
   sort,
   ticks,
-}: Pick<TableProps<Row>, "columns" | "rowKey" | "sort" | "ticks"> & {
-  rows: Row[];
-}) {
+}: Pick<TableProps<Row>, 'columns' | 'rowKey' | 'sort' | 'ticks'> & { rows: Row[] }) {
   const words = useListWords();
-  const count = ticks
-    ? rows.filter((row) => ticks.ticked.has(rowKey(row))).length
-    : 0;
+  const count = ticks ? rows.filter((row) => ticks.ticked.has(rowKey(row))).length : 0;
   return (
     <thead>
       <tr className={EDGES}>
@@ -319,9 +262,7 @@ function useRowSet<Row>(rows: Row[], rowKey: (row: Row) => string): number {
   const [last, setLast] = useState({ rows, set: 0 });
   if (last.rows === rows) return last.set;
   const before = new Set(last.rows.map(rowKey));
-  const set = rows.some((row) => before.has(rowKey(row)))
-    ? last.set
-    : last.set + 1;
+  const set = rows.some((row) => before.has(rowKey(row))) ? last.set : last.set + 1;
   setLast({ rows, set });
   return set;
 }
@@ -351,15 +292,9 @@ function Rows<Row>({
       ref={table}
       aria-label={label}
       aria-busy={waiting || undefined}
-      className={`${DATA_TABLE} table-fixed transition-opacity duration-fast ${waiting ? "pointer-events-none opacity-50" : ""}`}
+      className={`${DATA_TABLE} table-fixed transition-opacity duration-fast ${waiting ? 'pointer-events-none opacity-50' : ''}`}
     >
-      <Head
-        columns={columns}
-        rows={rows}
-        rowKey={rowKey}
-        sort={sort}
-        ticks={ticks}
-      />
+      <Head columns={columns} rows={rows} rowKey={rowKey} sort={sort} ticks={ticks} />
       {/* The row's name is the control; a press on the row beside it does the same. */}
       <tbody onClick={openRow}>
         {rows.map((row, at) => {
@@ -421,16 +356,10 @@ function NoRows({
   filtered,
   onClearFilters,
   empty,
-}: Pick<
-  ListTableProps<never>,
-  "what" | "filtered" | "onClearFilters" | "empty"
->) {
+}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'>) {
   const words = useListWords();
   return (
-    <EmptyState
-      as="div"
-      className="flex flex-col items-center gap-3 py-10 text-sm"
-    >
+    <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
       {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
       {filtered && onClearFilters ? (
         <Button onClick={onClearFilters}>{words.clearFilters}</Button>
@@ -474,8 +403,7 @@ export function ListTable<Row>({
         <Rows {...table} rows={shown} waiting={waiting} />
       </>
     );
-  else if (shown)
-    body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
+  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
   const reading = loading && shown === null;
   const list = (
     <Outlined
@@ -484,17 +412,9 @@ export function ListTable<Row>({
       label={words.loading(what)}
       outline={
         <table className={`${DATA_TABLE} table-fixed`}>
-          <Head
-            columns={table.columns}
-            rows={[]}
-            rowKey={table.rowKey}
-            ticks={table.ticks}
-          />
+          <Head columns={table.columns} rows={[]} rowKey={table.rowKey} ticks={table.ticks} />
           <tbody>
-            <OutlineRows
-              columns={table.columns}
-              ticks={table.ticks !== undefined}
-            />
+            <OutlineRows columns={table.columns} ticks={table.ticks !== undefined} />
           </tbody>
         </table>
       }
