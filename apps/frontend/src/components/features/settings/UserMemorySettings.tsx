@@ -2,7 +2,7 @@
 
 import { useAuth, useLocale } from '@/components/providers';
 import { MemoryScopePanel } from './MemoryScopePanel';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 
 export function UserMemorySettings() {
   const { state } = useAuth();

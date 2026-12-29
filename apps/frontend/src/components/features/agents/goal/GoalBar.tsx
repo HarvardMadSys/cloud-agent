@@ -16,9 +16,6 @@ import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CheckIcon } from '@/components/ui/icons';
 
-const BUTTON = 'ui-button text-[13px]';
-const PLAIN_BUTTON = `${BUTTON} ui-button-ghost`;
-
 interface GoalBandState {
   live: boolean;
 }
@@ -210,21 +207,14 @@ export function GoalBar({
           >
             {t('goal.clearConfirm')}
           </p>
-          <button
-            type="button"
-            autoFocus
-            disabled={busy}
-            onClick={cancelClear}
-            className={PLAIN_BUTTON}
-          >
+          <Button look="ghost" size="sm" autoFocus disabled={busy} onClick={cancelClear}>
             {t('goal.editCancel')}
-          </button>
-          <button
-            type="button"
-            aria-disabled={busy}
-            aria-busy={busy}
+          </Button>
+          <Button
+            look="danger"
+            size="sm"
+            busy={busy}
             onClick={() => {
-              if (busy) return;
               // A goal changed from another tab since is refused, not cleared.
               void run(() => clearAgentGoal(threadId, goal.revision)).then((landed) => {
                 setConfirmingClear(false);
@@ -232,10 +222,9 @@ export function GoalBar({
                 else trigger.current?.focus();
               });
             }}
-            className={`${BUTTON} ui-button-danger ui-button-held`}
           >
             {t('goal.clear')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {editing ? (
@@ -338,19 +327,18 @@ function GoalEditor({
         />
       </FormField>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-        <button type="button" disabled={busy} onClick={onCancel} className={PLAIN_BUTTON}>
+        <Button look="ghost" size="sm" disabled={busy} onClick={onCancel}>
           {t('goal.editCancel')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          look="primary"
+          size="sm"
           disabled={!canSave}
-          aria-disabled={busy}
-          aria-busy={busy}
+          busy={busy}
           onClick={() => onSave(trimmed)}
-          className={`${BUTTON} ui-button-primary ui-button-held`}
         >
           {busy ? t('goal.editSaving') : t('goal.editSave')}
-        </button>
+        </Button>
         {tooLong ? (
           <ErrorText as="span" role="alert" className="w-full text-xs">
             {t('goal.objectiveTooLong', { max: maxChars })}

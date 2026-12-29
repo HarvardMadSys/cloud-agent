@@ -365,11 +365,13 @@ export interface ApiSchemas {
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
-    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
+    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing`, `queued_for_removed_host` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
+    /** The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read. */
+    removed_servers: string[];
     /** The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0. */
     servers_to_update: string[];
   };
@@ -399,6 +401,21 @@ export interface ApiSchemas {
     turn_no: number;
     updated_at: string;
     user_id: string;
+  };
+  /** The turns created within one step. */
+  AdminRunCount: {
+    failed: number;
+    /** When the step starts, also where the window starts later. */
+    since: string;
+    /** Every turn created in it, whatever became of it. */
+    turns: number;
+  };
+  /** How many turns were created in each step of a window, oldest first, without empty steps. */
+  AdminRunCounts: {
+    counts: ApiSchemas['AdminRunCount'][];
+    since: string;
+    step_hours: number;
+    until: string;
   };
   /** Stored activities and usage, with no queue analytics. */
   AdminRunDetail: {
@@ -2602,6 +2619,10 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** What administrators can configure, in the order the admin pages show it. */
+  ConfigurationResponse: {
+    pages: ApiSchemas['SettingsPageView'][];
+  };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
     provider: 'github' | 'gitlab';
@@ -3582,6 +3603,8 @@ export interface ApiSchemas {
     capacity?: ApiSchemas['HostCapacityReport'] | null;
     /** Non-numeric configuration in use, by name; unknown names are dropped. */
     config_reports?: Record<string, string> | null;
+    /** Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped. */
+    host_loops?: Record<string, number | null> | null;
     /** Why this host claims nothing despite having room; an empty string clears it. */
     launch_error?: string | null;
     /** Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left out or empty, it takes new sandboxes too. */
@@ -4507,6 +4530,8 @@ export interface ApiSchemas {
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
     /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
     waits_for_disk_space: boolean;
+    /** Whether the turn named by `job_id` can only run on a server that was removed. It starts if an administrator adds that server back; a new chat runs elsewhere. May be true while `stalled` is set, and is then the reason to show. */
+    waits_for_removed_server: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
     /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
@@ -5351,6 +5376,67 @@ export interface ApiSchemas {
     expected_revision: number;
     role: 'admin' | 'member';
   };
+  /** One text a setting takes, and its name on the admin pages. */
+  SettingChoice: {
+    label: string;
+    value: string;
+  };
+  /** What follows from a change, said before it is saved. It has one trigger: to or when. */
+  SettingConsequence: {
+    /** What the page counts to say how much a change affects. */
+    count?: 'provider_links' | null;
+    /** Absent where the page writes it from count. */
+    text?: string | null;
+    /** The new value it follows from. */
+    to?: string | number | boolean | null;
+    /** changed is a value that was set becoming another one. */
+    when?: 'lowered' | 'changed' | null;
+  };
+  /** One setting: its rules, and the words the admin pages show for it. Never a saved value. */
+  SettingDefinition: {
+    /** What a change applies to, where it does not apply at once. */
+    applies_to?: 'New sign-ins' | 'New sign-ups' | 'New tasks' | 'New turns' | 'New sandboxes' | 'New uploads' | 'New servers' | 'New connections' | null;
+    /** The only texts it takes. */
+    choices?: ApiSchemas['SettingChoice'][] | null;
+    /** A text of entries separated by commas. */
+    comma_separated?: boolean;
+    consequence?: ApiSchemas['SettingConsequence'] | null;
+    default: string | number | boolean;
+    description?: string | null;
+    /** The settings that are stored and saved together with it. */
+    document: 'application' | 'servers';
+    /** The guide section that explains the setting, as page.md#section. */
+    guide?: string | null;
+    /** Unique in its document. */
+    key: string;
+    kind: 'string' | 'boolean' | 'integer' | 'number';
+    label: string;
+    maximum?: number | null;
+    /** Of a text, in characters. */
+    maximum_length?: number | null;
+    minimum?: number | null;
+    /** Of a secret, once it is set. */
+    minimum_bytes?: number | null;
+    /** A text of several lines. */
+    multiline?: boolean;
+    /** Write-only: its value is never read back. */
+    secret?: boolean;
+    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
+    sent_to?: string[] | null;
+    /** The unit an amount is stored in; a plain count has none. */
+    unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | null;
+    /** What 0 means where it is not an amount, such as "No limit". */
+    zero?: string | null;
+  };
+  /** Settings shown together. Consecutive groups of one title are shown under it once. */
+  SettingGroupView: {
+    /** Tuning most deployments leave alone, shown folded. */
+    advanced: boolean;
+    settings: ApiSchemas['SettingDefinition'][];
+    title: string;
+    /** Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none. */
+    when: Record<string, string | number | boolean>[];
+  };
   /** Whether a setting the deployment should have is set. */
   SettingSecurityCheck: {
     configured: boolean;
@@ -5358,6 +5444,14 @@ export interface ApiSchemas {
     /** The setting's key in Admin → Settings. */
     setting: string;
     status: 'passed' | 'warning' | 'failed';
+  };
+  /** One page of Admin → Settings. */
+  SettingsPageView: {
+    groups: ApiSchemas['SettingGroupView'][];
+    /** Its address, /admin/settings/<key>. */
+    key: string;
+    section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
+    title: string;
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {

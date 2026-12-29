@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -39,6 +39,10 @@ _TRANSITIONS: dict[str, frozenset[str]] = {
     HOST_OFFLINE: frozenset({HOST_OFFLINE, HOST_ONLINE, HOST_DRAINING, HOST_DISABLED}),
     HOST_DISABLED: frozenset({HOST_DISABLED}),
 }
+
+#: Why a removal ends a Host's work at once, which the store checks as it removes it: the Host has
+#: been silent (``gone``), its removal is under way (``now``) or a deployment holds it.
+ForceReason = Literal["gone", "now", "deployment"]
 
 #: How often an enrolled host is expected to report in.
 HEARTBEAT_INTERVAL_S = 30.0

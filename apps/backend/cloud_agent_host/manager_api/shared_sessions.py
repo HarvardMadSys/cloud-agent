@@ -80,6 +80,7 @@ from cloud_agent_shared.contract.manager_members import (
     SignInWait,
 )
 from cloud_agent_shared.fork_prompt import ForkPrompt
+from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.log_context import carry
@@ -614,4 +615,5 @@ class SharedSessionRoutes:
             sandboxes=[_listed(row) for row in rows],
             unreadable=[UnreadableContainer.model_construct(**asdict(item)) for item in unreadable],
             aside=[AsideContainer.model_construct(**item) for item in aside],
+            loops=self._context.loops.report(SANDBOX_MANAGER_LOOPS),
         )

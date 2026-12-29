@@ -7,7 +7,7 @@ import { listModelConnections } from '@/lib/api/modelConnections';
 import { listSkills } from '@/lib/api/skills';
 import { keptRead } from '@/lib/query/keptRead';
 import { readAhead, type Preload } from '@/lib/query/readAhead';
-import { keptModels } from './lastModelAnswers';
+import { keptModels } from '@/components/features/agents/models/lastModelAnswers';
 import {
   authOptions,
   environments,
@@ -20,7 +20,7 @@ import {
   sshServers,
   subscriptionState,
   teamDetails,
-} from './settingsReads';
+} from '@/components/features/agents/accountReads';
 
 // Kept by hooks of their own (`useAgentConfig`, `useSkillLibrary`, `lastModelAnswers.ts`), whose
 // answers these put there.

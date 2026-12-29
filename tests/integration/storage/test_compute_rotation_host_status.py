@@ -148,6 +148,15 @@ def _act_during(server, hosts, phase: str, act) -> None:
         setattr(server.nodes, phase, acts_first)
 
 
+async def fall_silent(db, host: str) -> None:
+    """Only a Host that has not reported for ten minutes can be forced out."""
+    await db.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '11 minutes' "
+        "WHERE host=$1",
+        host,
+    )
+
+
 @pytest.mark.parametrize("fails", FAILURES)
 @pytest.mark.parametrize("phase", PHASES)
 @pytest.mark.parametrize("action", ["remove", "force", "pause", "resume"])
@@ -181,6 +190,8 @@ async def test_a_server_ends_as_the_administrator_left_it(
                     "UPDATE agent_runner_hosts SET status='offline' WHERE host=$1", server.host
                 )
         if action in ("remove", "force"):
+            if action == "force":
+                await fall_silent(host_pool_db, server.host)
             outcome = await hosts.remove_host(host=server.host, force=action == "force")
             accepted[0] = outcome in ("ok", "draining")
             assert accepted[0], outcome
@@ -233,9 +244,10 @@ async def test_a_server_removed_while_its_replacement_is_prepared_is_not_moved(s
     assert kept["external_id"] not in server.cloud.released
 
 
-async def test_a_forced_removal_cannot_be_resumed_during_the_move(server, hosts):
+async def test_a_forced_removal_cannot_be_resumed_during_the_move(server, hosts, host_pool_db):
     async def act():
-        assert await hosts.remove_host(host=server.host, force=True) == "ok"
+        await fall_silent(host_pool_db, server.host)
+        assert await hosts.remove_host(host=server.host, force=True, reason="gone") == "ok"
         assert await hosts.set_host_status(host=server.host, status="online") == "invalid"
 
     during(server, "stop", act)

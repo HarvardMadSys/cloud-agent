@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Header, Response
 
@@ -21,34 +21,16 @@ from cloud_agent_shared.subscription_models import MODELS_LISTED, listed_models
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import (
-        AttemptCommands,
-        ConversationCommands,
-        SubscriptionModelRepository,
-    )
-    from cloud_agent.ports.environments import EnvironmentWorkspaceRepository
+    from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(prefix="/v1/agent", route_class=HostBodyLimitRoute)
-
-
-class _EventStorage(Protocol):
-    """The capabilities an event upload reaches the store for."""
-
-    attempt_commands: AttemptCommands
-    conversation_commands: ConversationCommands
-    subscription_models: SubscriptionModelRepository
-
-    @property
-    def environments(self) -> EnvironmentWorkspaceRepository:
-        """Where an environment's preparation receipt is recorded."""
-        ...
 
 
 @router.post("/worker/jobs/{job_id}/questions:changed", status_code=204)
 async def worker_notify_question_change(
     job_id: str,
     authorization: str | None = Header(None),
-    store: _EventStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Wake owner question readers for this attempt's exact conversation."""
     job_store = require_store(store)
@@ -71,7 +53,7 @@ async def worker_append_events(
     job_id: str,
     body: WorkerEventBatchRequest,
     authorization: str | None = Header(None),
-    store: _EventStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerEventBatchResponse:
     """Append events, oldest first, in one fenced transaction.
 
@@ -97,7 +79,7 @@ async def worker_append_events(
 
 
 async def _record_environment_preparation(
-    job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
+    job_store: Storage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
 ) -> None:
     if (
         event.event_type == "lifecycle"
@@ -110,7 +92,7 @@ async def _record_environment_preparation(
 
 
 async def _record_listed_models(
-    job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
+    job_store: Storage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
 ) -> None:
     payload = event.payload
     if event.event_type != "lifecycle" or not payload or payload.get("phase") != MODELS_LISTED:
@@ -130,7 +112,7 @@ async def _record_listed_models(
 
 
 async def _record_session_title(
-    job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
+    job_store: Storage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
 ) -> None:
     payload = event.payload
     if event.event_type != "lifecycle" or not payload or payload.get("phase") != SESSION_TITLE:

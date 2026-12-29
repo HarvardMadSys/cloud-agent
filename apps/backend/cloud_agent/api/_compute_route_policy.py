@@ -74,7 +74,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.OPERATION_IN_FLIGHT: "The operation is running; wait for its result.",
     ConflictCode.RESOURCE_RELEASE_REQUIRED: (
-        "Release cloud resources or disable attached hosts before removing this server's records."
+        "Release this server first. If it is an attached one that cannot be released, use Remove "
+        "server first."
     ),
     ConflictCode.HOST_STILL_REPORTING: (
         "A Host on this server reported in the last 10 minutes, so its machine is not gone. "

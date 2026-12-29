@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { useT } from '@/components/providers/LocaleProvider';
 import { markConversationRead } from '@/components/features/agents/sidebar/useConversationReadState';

@@ -10,7 +10,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import type { OwnerResourceHistory, OwnerTokenUsage, UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import { usageResources, usageTokens } from './usageReads';
 import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeSpan, errorKey } from './UsageParts';
@@ -28,7 +28,7 @@ import {
   reasoningPartly,
   tokenTotal,
   utcMidnightLocal,
-} from './usagePresent';
+} from '@/lib/api/usagePresent';
 
 const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
   hours: 'usage.hours',

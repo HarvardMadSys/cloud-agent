@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.host_pool import hash_secret, new_enroll_token
+from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.sandbox_manager.sandbox_manager_routing import retire_sandbox_manager_hosts
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
@@ -12,6 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from uuid import UUID
 
+    from cloud_agent.domain.host_pool import ForceReason
     from cloud_agent.ports.host_pool import HostPoolRepository
 
 
@@ -22,6 +24,24 @@ class HostCommandError(Exception):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+#: A refused ``force``: its public code, and what is said of the host.
+_FORCE_REFUSALS: dict[str, tuple[str, str]] = {
+    "still_reporting": (
+        ConflictCode.HOST_STILL_REPORTING,
+        "reported in the last 10 minutes, so its machine is not gone. Remove it without force: "
+        "it is removed once its work has ended.",
+    ),
+    "not_removing": (
+        "removal_not_pending",
+        "is not being removed any more. Remove it without force, or keep it.",
+    ),
+    "not_held": (
+        "deployment_drain_ended",
+        "is not held by a deployment any more. Remove it without force.",
+    ),
+}
 
 
 class SandboxPlacement:
@@ -91,11 +111,13 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} is the active host. Switch to another host (or unpin) before removing it.",
+                code=ConflictCode.PLACEMENT_PINNED,
             )
         if outcome == "fenced":
             raise HostCommandError(
                 409,
                 f"{host!r} is held by an automated deployment drain and cannot be forgotten.",
+                code=ConflictCode.DEPLOYMENT_DRAIN_ACTIVE,
             )
         if outcome == "unknown":
             raise HostCommandError(404, f"Unknown runner host: {host}")
@@ -103,6 +125,7 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} still has {outcome.replace('_', ' ')}; clear those dependencies before forgetting it.",
+                code=outcome,
             )
         retire_sandbox_manager_hosts([host])
 
@@ -178,30 +201,58 @@ class HostCommands:
             raise HostCommandError(409, f"The deployment drain epoch for {host!r} is invalid.")
         return drain_fence_epoch
 
-    async def remove(self, *, host: str, force: bool = False, allow_unmoved: bool = False) -> bool:
+    async def remove(
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
+    ) -> bool:
         """Revoke Host access without releasing any underlying machine.
 
         Returns whether the removal was deferred, until its sandboxes have moved and
         its running turns and environment runs end.
         """
         outcome = await self.repository.remove_host(
-            host=host, force=force, allow_unmoved=allow_unmoved
+            host=host, force=force, reason=reason, allow_unmoved=allow_unmoved
         )
         if outcome == "unknown":
             raise HostCommandError(404, f"Unknown runner host: {host}")
         if outcome == "no_move_target":
             raise HostCommandError(
                 409,
-                f"No other server can take the sandboxes on {host!r} now, or checkpoints are "
-                "off. Removing it anyway leaves them on it, and their chats cannot continue "
-                "until it returns. Repeat with allow_unmoved=true to remove it anyway.",
+                f"No other server can take the sandboxes on {host!r} now, or the ones that wait "
+                "since an earlier removal. Add another server first, then remove this one: chats "
+                "whose sandbox has a checkpoint go on there. If it is removed now, they wait until "
+                "another server joins, also when this one is enrolled again, and the other chats "
+                "wait until it returns. Repeat with allow_unmoved=true to remove it anyway.",
                 code="no_move_target",
+            )
+        if outcome == "checkpoints_off":
+            raise HostCommandError(
+                409,
+                f"Checkpoints are off, so the sandboxes on {host!r} cannot move to another server. "
+                "Turn them on first, then remove it. If it is removed now, some of their chats wait "
+                "until this server returns, the others until checkpoints are on and another server "
+                "is there. Repeat with allow_unmoved=true to remove it anyway.",
+                code="checkpoints_off",
+            )
+        if outcome == "settings_not_applied":
+            raise HostCommandError(
+                409,
+                f"{host!r} has not applied the latest checkpoint settings yet, so its sandboxes "
+                "cannot move. Try again in a minute. Removing it now leaves them on it, and their "
+                "chats cannot continue until it returns. Repeat with allow_unmoved=true to remove "
+                "it anyway.",
+                code="settings_not_applied",
             )
         if outcome == "cannot_move":
             raise HostCommandError(
                 409,
                 f"Some sandboxes on {host!r} have no checkpoint another server can restore, "
-                "for example because a checkpoint failed, so they cannot move. Removing it "
+                "for example because a checkpoint failed or the server fell silent while they ran, "
+                "so they cannot move. Removing it "
                 "leaves them on it, and their chats cannot continue until it returns. Repeat "
                 "with allow_unmoved=true to remove it anyway; the other sandboxes still move "
                 "first.",
@@ -211,13 +262,17 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} is still running attempts and cannot stop taking work. Repeat with "
-                "force=true to expire their leases now under the retained-context fail-closed policy.",
+                "force=true&reason=gone to expire their leases now under the retained-context fail-closed policy.",
             )
         if outcome == "fenced":
             raise HostCommandError(
                 409,
-                f"{host!r} is held by an automated deployment drain; release it first or repeat with force=true.",
+                f"{host!r} is held by an automated deployment drain; release it first or repeat with force=true&reason=deployment.",
+                code=ConflictCode.DEPLOYMENT_DRAIN_ACTIVE,
             )
+        if refusal := _FORCE_REFUSALS.get(outcome):
+            code, message = refusal
+            raise HostCommandError(409, f"{host!r} {message}", code=code)
         deferred = outcome in {"draining", "moving_out"}
         if not deferred:
             retire_sandbox_manager_hosts([host])

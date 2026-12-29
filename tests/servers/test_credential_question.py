@@ -60,9 +60,28 @@ class _Manager:
         writer.close()
 
 
+class _Clock:
+    """The routing module's clock, which moves only when a test says."""
+
+    def __init__(self) -> None:
+        self.now = time.monotonic()
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+@pytest.fixture()
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    made = _Clock()
+    monkeypatch.setattr(routing, "time", made)
+    return made
+
+
 @pytest.fixture()
 async def manager(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_Manager]:
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "s" * 32)
+    # A busy machine must not turn an answer into none.
+    monkeypatch.setattr(routing, "CREDENTIAL_QUESTION_TIMEOUT_S", 60)
     made = _Manager()
     server = await asyncio.start_server(made.answer, "127.0.0.1", 0)
     made.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
@@ -71,23 +90,21 @@ async def manager(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_Manager]:
     server.close()
 
 
-def _later(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
-    clock = time.monotonic
-    monkeypatch.setattr(routing, "time", type("_", (), {"monotonic": lambda: clock() + seconds}))
+async def _questions_answered() -> None:
+    """Wait for the questions that are being asked now."""
+    await asyncio.gather(*routing._CREDENTIAL_QUESTIONS.values())
 
 
-async def test_a_lost_answer_does_not_end_a_refusal(
-    manager: _Manager, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_lost_answer_does_not_end_a_refusal(manager: _Manager, clock: _Clock) -> None:
     assert await routing.refuses_our_credential(manager.host)
 
     manager.says = "lost"
     assert await routing.refuses_our_credential(manager.host)
-    _later(monkeypatch, routing.SANDBOX_MANAGER_PROBE_INTERVAL_S * 2)
+    clock.now += routing.SANDBOX_MANAGER_PROBE_INTERVAL_S
     assert await routing.refuses_our_credential(manager.host)
 
     manager.says = "taken"
-    _later(monkeypatch, routing.SANDBOX_MANAGER_PROBE_INTERVAL_S * 3)
+    clock.now += routing.SANDBOX_MANAGER_PROBE_INTERVAL_S
     assert not await routing.refuses_our_credential(manager.host)
 
 
@@ -104,7 +121,7 @@ async def test_a_refusal_that_a_heartbeat_met_outlasts_a_lost_answer(manager: _M
 
 
 async def test_a_manager_that_gave_no_answer_is_asked_again_within_seconds(
-    manager: _Manager, monkeypatch: pytest.MonkeyPatch
+    manager: _Manager, clock: _Clock
 ) -> None:
     manager.says = "lost"
     assert not await routing.refuses_our_credential(manager.host)
@@ -113,7 +130,7 @@ async def test_a_manager_that_gave_no_answer_is_asked_again_within_seconds(
     assert manager.asked == asked, "one that is away does not delay each claim"
 
     manager.says = "refused"
-    _later(monkeypatch, routing.CREDENTIAL_UNANSWERED_S)
+    clock.now += routing.CREDENTIAL_UNANSWERED_S
     assert await routing.refuses_our_credential(manager.host)
 
 
@@ -130,7 +147,8 @@ async def test_an_answer_that_arrives_in_pieces_is_not_waited_for(
 async def test_callers_of_one_moment_share_the_question(manager: _Manager) -> None:
     leaves = asyncio.create_task(routing.refuses_our_credential(manager.host))
     others = [asyncio.create_task(routing.refuses_our_credential(manager.host)) for _ in range(20)]
-    await asyncio.sleep(0.02)
+    # One turn of the loop: every caller has joined, and no answer can have come.
+    await asyncio.sleep(0)
     leaves.cancel()
 
     assert await asyncio.gather(*others) == [True] * 20
@@ -149,18 +167,30 @@ async def test_a_host_that_moved_is_not_held_to_its_old_managers_answer(manager:
     )
 
 
-async def test_a_caller_that_may_not_wait_reads_what_was_last_found(manager: _Manager) -> None:
+async def test_a_caller_that_may_not_wait_reads_what_was_last_found(
+    manager: _Manager, clock: _Clock
+) -> None:
     assert not routing.lately_refused_our_credential(manager.host), "nothing is known yet"
-    assert manager.asked == 0
+    assert manager.asked == 0, "it did not wait to be told"
     # It was asked meanwhile, so the next caller knows.
-    async with asyncio.timeout(5):
-        while not routing.lately_refused_our_credential(manager.host):
-            await asyncio.sleep(0.02)
+    await _questions_answered()
+    assert manager.asked == 1
 
+    # A refusal is asked for again. The manager loses the answer to that one.
     manager.says = "lost"
-    await asyncio.sleep(0.2)
     assert routing.lately_refused_our_credential(manager.host)
+    await _questions_answered()
+    assert manager.asked == 2
+    assert routing.lately_refused_our_credential(manager.host)
+
+    # It gave no answer, so it is left alone for a few seconds.
     manager.says = "taken"
-    async with asyncio.timeout(5):
-        while routing.lately_refused_our_credential(manager.host):
-            await asyncio.sleep(0.02)
+    assert routing.lately_refused_our_credential(manager.host)
+    await _questions_answered()
+    assert manager.asked == 2
+
+    clock.now += routing.CREDENTIAL_UNANSWERED_S
+    assert routing.lately_refused_our_credential(manager.host), "the answer is still to come"
+    await _questions_answered()
+    assert manager.asked == 3
+    assert not routing.lately_refused_our_credential(manager.host)

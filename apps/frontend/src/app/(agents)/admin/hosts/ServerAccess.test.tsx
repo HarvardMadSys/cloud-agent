@@ -189,7 +189,7 @@ describe("a server's SSH key", () => {
       />,
     );
 
-    const access = screen.getByRole('region', { name: 'Server access' });
+    const access = screen.getByRole('region', { name: 'Sign-in to this server' });
     expect(access).toHaveTextContent(
       'SSH keyagent26SHA256:nodeKeyPublicHalfAdded 3d ago by ada …00000A',
     );

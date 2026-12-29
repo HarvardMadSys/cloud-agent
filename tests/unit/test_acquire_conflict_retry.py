@@ -34,7 +34,7 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
 )
 
-from cloud_agent_host import session_lifecycle
+from cloud_agent_host import control_plane_client, session_lifecycle
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.manager_api import calls, shared_sessions
 from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
@@ -454,6 +454,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
         shared_live_attempt,
         acquire_retry,
         attempt_lease,
+        control_plane_client,
         shared_sessions,
         session_lifecycle,
         group_registration,
@@ -582,6 +583,7 @@ def _fake_clock(monkeypatch, *, on_sleep=None) -> SimpleNamespace:
     monkeypatch.setattr(shared_live_attempt, "time", fake)
     monkeypatch.setattr(acquire_retry, "time", fake)
     monkeypatch.setattr(attempt_lease, "time", fake)
+    monkeypatch.setattr(control_plane_client, "time", fake)
     return clock
 
 

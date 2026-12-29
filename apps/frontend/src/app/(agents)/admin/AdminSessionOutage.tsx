@@ -174,7 +174,7 @@ export function AdminSessionOutage() {
   const retry = useRetry(retrySession, !refused);
   useAdminTitle(section?.key ?? 'notFound');
   return (
-    <div lang="en" className="admin-canvas flex min-h-screen min-w-0 flex-col">
+    <div lang="en" className="admin-canvas flex min-h-dvh min-w-0 flex-col">
       <section className={ADMIN_COLUMN}>
         <PageHeader
           title={section?.label ?? 'Admin console'}

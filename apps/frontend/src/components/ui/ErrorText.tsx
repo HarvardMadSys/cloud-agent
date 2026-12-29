@@ -33,11 +33,13 @@ export function ErrorText({ as: Tag = 'p', className = '', children, ...props }:
 
 /** One element for both outcomes, so a live region already in the page is the one that speaks. */
 export function StatusLine({
+  id,
   error,
   className = '',
   quietClassName = 'text-muted',
   children,
 }: {
+  id?: string;
   error: boolean;
   className?: string;
   quietClassName?: string;
@@ -45,6 +47,7 @@ export function StatusLine({
 }) {
   return (
     <p
+      id={id}
       role={error ? 'alert' : 'status'}
       className={`${className} ${error ? 'text-status-error' : quietClassName}`}
     >

@@ -34,7 +34,7 @@ export function ScreenMessage({
     <Tag
       lang={lang}
       className={`flex flex-col items-center justify-center gap-3 px-4 py-8 text-center ${
-        fill === 'window' ? 'min-h-screen' : 'h-full flex-1'
+        fill === 'window' ? 'min-h-dvh' : 'h-full flex-1'
       }`}
     >
       <h1 className="text-xl font-semibold text-foreground">{title}</h1>

@@ -10,7 +10,7 @@ import {
   startPreTaskSignIn,
   streamPreTaskSignIn,
 } from '@/lib/api/preTaskSignIn';
-import { notifyKeptSignInsChanged } from '../composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { failure, say } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/guidedSignIn';
 import { GuidedSignInCard, type GuidedSignInStatus } from './GuidedSignInCard';

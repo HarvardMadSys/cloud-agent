@@ -1,8 +1,8 @@
 """The retained workspace: files, terminals and git state, through the sandbox manager.
 
-Retained mutations are fenced through the durable thread-wide barrier
-(`_require_files_ready`). An attached terminal's input, resize and kill go through
-`_terminal_control`: one read, and no start fence, since none can start the container.
+A request opens the chat's workspace (`application.chat_workspace`, and for a terminal
+`application.chat_terminals`) and asks its host. An attached terminal's input, resize and kill go
+through `_terminal_control`: one read, and no registration, since none can start the container.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import binascii
 import contextlib
 import json
 import re
-from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 from urllib.parse import quote
 
@@ -32,45 +31,40 @@ from cloud_agent.api._operation_measurements import (
 )
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
-    _no_such_job,
     _owned_job,
     owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
-from cloud_agent.api._terminal_access import (
-    ATTACH_WAIT_S,
-    TerminalAccess,
-    require_terminal_repositories,
-    terminal_access,
-)
-from cloud_agent.api._workspace_access import (
-    _TERMINAL_ID_PATTERN,
-    _fenced_sandbox_manager,
-    _registered_sandbox_manager,
-    _require_workspace_sandbox,
-    _require_workspace_started,
-    _sandbox_manager_for_job,
-    _terminal_control_manager,
-    _workspace_id,
-    _workspace_not_ready,
-)
-from cloud_agent.api._workspace_repositories import (
-    WorkspaceRepositories,
-    open_repositories,
-    require_every_repository,
-)
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import as_http_exception, typed_error
+from cloud_agent.api.services import ApiServices
 from cloud_agent.api.threads import _SSE_HEADERS
-from cloud_agent.api.workspace_errors import (
-    _sandbox_manager_http_error,
-    _workspace_not_materialized,
+from cloud_agent.application.chat_terminals import (
+    TerminalAccess,
+    attached_terminal_host,
+    open_terminals,
+    require_terminal_repositories,
+)
+from cloud_agent.application.chat_workspace import (
+    NO_LIVE_HOST,
+    ChatWorkspace,
+    NoWorkspaceHost,
+    WorkspaceNotReady,
+    chat_workspace_id,
+    host_failure,
+    require_workspace_started,
+    workspace_missing,
 )
 from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
-from cloud_agent.application.terminal_coordination import resume_settled_terminal
+from cloud_agent.application.workspace_repositories import (
+    open_repositories,
+    require_every_repository,
+)
+from cloud_agent.domain.conversation_refusals import JobNotFound
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
@@ -103,6 +97,7 @@ from cloud_agent.schemas.workspace import (
     AgentWorkspaceWriteRequest,
 )
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent.workers.process_services import services_of
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared import log_context
 from cloud_agent_shared.subscriptions import subscription_runtime
@@ -128,6 +123,8 @@ if TYPE_CHECKING:
 
 
 router = APIRouter(prefix="/v1/agent")
+
+_TERMINAL_ID_PATTERN = r"^term_[A-Za-z0-9_-]{1,80}$"
 
 logger = get_logger("cloud_agent.api.routes")
 
@@ -162,104 +159,40 @@ class _WorkspaceStorage(Protocol):
         ...
 
 
-def _terminal_sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPException:
+def terminal_access(request: Request) -> TerminalAccess:
+    """What this server remembers of the access behind its open terminals."""
+    return services_of(request.app, ApiServices).terminal_access
+
+
+def _terminal_failure(exc: SandboxManagerError) -> Refused | Unavailable:
     """Preserve terminal errors while presenting a missing workspace as a conflict."""
-    if _workspace_not_materialized(exc):
-        return typed_error(
-            409, "workspace_unavailable", "This chat has no live terminal workspace."
+    if workspace_missing(exc):
+        return Refused(
+            "conflict", "workspace_unavailable", "This chat has no live terminal workspace."
         )
-    return _sandbox_manager_http_error(exc)
-
-
-async def _require_files_ready(*, job: JobRow, store: SandboxRepository) -> None:
-    """Refuse a change of the files while the chat's sandbox prepares, stops, moves or forks."""
-    _require_workspace_sandbox(job)
-    thread_id = job.get("thread_id")
-    if not thread_id or not await store.thread_files_ready(thread_id=str(thread_id)):
-        raise _workspace_not_ready()
+    return host_failure(exc)
 
 
 def _team_environment_revoked(refusal: EnvironmentAccessRevoked) -> HTTPException:
-    """The 409 opening a terminal answers, for an operation on one already open."""
+    """The 409 of a shell that holds the values of a team its owner has left."""
     return HTTPException(status_code=409, detail=str(refusal))
 
 
-async def _terminal_owner_workspace(
-    *,
+async def _opened_terminals(
     job_id: str,
     user: dict[str, Any],
-    store: _WorkspaceStorage | None,
+    store: _WorkspaceStorage,
     app_credentials: Any | None,
-    require_ready: bool = False,
-    recheck_entitlement: bool = True,
-    recheck_team_access: bool = True,
-    access: TerminalAccess | None = None,
-    reconnects: bool = False,
-) -> tuple[JobRow, Any]:
-    """Authorize one terminal operation and return its private sandbox manager.
-
-    Creating or attaching rechecks repository entitlement, which ``access`` records. Once attached,
-    the stream and the input recheck it about once a minute (:class:`TerminalAccess`), so that input
-    does not enumerate GitHub installations per keystroke. A page that ``reconnects`` to a terminal
-    goes on as its input does while GitHub does not answer. Delete skips it so a revoked owner can always clean up. On a
-    team's environment the shell holds the team's values, so every operation but the kill also
-    rechecks the membership that bound them (``recheck_team_access``).
-
-    Counts no start: only opening a terminal can start the container, and it takes its fence
-    (:func:`_fenced_sandbox_manager`) right before it asks.
-    """
-    job_store = require_store(store)
-    job = await _owned_job(job_store.conversation_queries, job_id, user)
-    if recheck_team_access and job.get("environment_binding_id"):
-        try:
-            await job_store.environments.require_binding_access(
-                str(user["user_id"]), str(job["environment_binding_id"])
-            )
-        except EnvironmentAccessRevoked as exc:
-            raise _team_environment_revoked(exc) from exc
-    _require_workspace_started(job)
-    if require_ready:
-        ready = job.get(
-            "thread_sandbox"
-        ) is not None and await job_store.sandbox.thread_workspace_ready(
-            thread_id=str(job["thread_id"])
+    **options: Any,
+) -> tuple[JobRow, ChatWorkspace]:
+    """The owner's job, and its workspace from :func:`open_terminals`, which takes ``options``."""
+    job = await _owned_job(store.conversation_queries, job_id, user)
+    try:
+        return job, await open_terminals(
+            job, user, store=store, app_credentials=app_credentials, **options
         )
-        if not ready:
-            raise _workspace_not_ready()
-    if recheck_entitlement:
-        owner = (str(user["user_id"]), _workspace_id(job))
-        again = reconnects and access is not None and access.knows(*owner)
-        check = partial(
-            require_terminal_repositories if again else require_every_repository,
-            job=job,
-            user=user,
-            store=job_store,
-            app_credentials=app_credentials,
-        )
-        if access is not None and again:
-            await access.recheck(*owner, check, wait_s=ATTACH_WAIT_S)
-        else:
-            await check()
-            if access is not None:
-                access.confirm(*owner)
-    sandbox_manager = await _registered_sandbox_manager(job_store, job)
-    if sandbox_manager is None:
-        raise typed_error(
-            409, "workspace_unavailable", "This deployment has no live sandbox manager."
-        )
-    if job.get("terminal_resume_pending"):
-        # This job's own host's manager, which holds the retained workspace.
-        if not await resume_settled_terminal(
-            _workspace_id(job),
-            job_id=job_id,
-            sandbox_manager=sandbox_manager,
-        ):
-            raise typed_error(
-                503, "workspace_unavailable", "The settled terminal workspace is still resuming."
-            )
-        await job_store.sandbox.mark_terminal_resume_complete(job_id=job_id)
-        job["terminal_resume_pending"] = False
-    return job, sandbox_manager
+    except EnvironmentAccessRevoked as exc:
+        raise _team_environment_revoked(exc) from exc
 
 
 def _member_sign_in(job: JobRow) -> dict[str, Any]:
@@ -309,14 +242,14 @@ async def _terminal_control(
     """Send an attached terminal its input, a resize or its kill, which passes no ``access``.
 
     The browser sends about one per keystroke, so one owner-scoped read and a direct call to the
-    manager; ownership and readiness refuse as in :func:`_terminal_owner_workspace`, which takes
-    every other case. A manager that restarted does not know a forked chat's alias: it refuses
-    before touching the terminal, so the general path registers it and sends the call once more.
+    manager; ownership and readiness refuse as in :func:`open_terminals`, which takes every other
+    case. A manager that restarted does not know a forked chat's alias: it refuses before touching
+    the terminal, so the general path registers it and sends the call once more.
     """
     job_store = require_store(store)
     route = await job_store.sandbox.terminal_control_route(job_id=job_id, user_id=user["user_id"])
     if route is None:
-        raise _no_such_job(job_id)
+        raise JobNotFound(job_id)
     log_context.add(job_id=job_id, thread_id=route.thread_id)
     if recheck_team_access and route.team_access_revoked:
         raise _team_environment_revoked(
@@ -325,7 +258,7 @@ async def _terminal_control(
             )
         )
     if require_ready and not route.workspace_ready:
-        raise _workspace_not_ready()
+        raise WorkspaceNotReady
     if access is not None and route.thread_id is not None:
 
         async def check() -> None:
@@ -337,26 +270,26 @@ async def _terminal_control(
             )
 
         await access.recheck(str(user["user_id"]), route.thread_id, check)
-    sandbox_manager = _terminal_control_manager(route)
-    if sandbox_manager is not None and route.thread_id is not None:
+    host = attached_terminal_host(route)
+    if host is not None and route.thread_id is not None:
         try:
-            return await call(sandbox_manager, route.thread_id)
+            return await call(host, route.thread_id)
         except SandboxManagerError as exc:
-            if not _workspace_not_materialized(exc):
-                raise _terminal_sandbox_manager_http_error(exc) from exc
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
+            if not workspace_missing(exc):
+                raise _terminal_failure(exc) from exc
+    _job, workspace = await _opened_terminals(
+        job_id,
+        user,
+        job_store,
+        app_credentials,
         require_ready=require_ready,
         recheck_entitlement=False,
         recheck_team_access=recheck_team_access,
     )
     try:
-        return await call(sandbox_manager, _workspace_id(job))
+        return await call(workspace.host, workspace.id)
     except SandboxManagerError as exc:
-        raise _terminal_sandbox_manager_http_error(exc) from exc
+        raise _terminal_failure(exc) from exc
 
 
 def _confirm_file_answer(measure: Selection, frame: str | None, body: dict[str, Any]) -> bool:
@@ -427,16 +360,10 @@ async def get_agent_job_workspace_file(
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
 
-    repositories = await open_repositories(
-        job=job, user=user, store=job_store, app_credentials=app_credentials
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials, path=safe_path
     )
-    repositories.require_open(safe_path)
-
-    _require_workspace_sandbox(job)
     scope = root_scope(job, *(FILE_CANDIDATES if safe_path else (FILES_LIST,)))
-    sandbox_manager = await _sandbox_manager_for_job(job_store, job)
-    if sandbox_manager is None:
-        raise typed_error(409, "workspace_unavailable", "This chat has no owning sandbox manager.")
     recorded = False
     with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:
@@ -446,7 +373,7 @@ async def get_agent_job_workspace_file(
                     # A non-root path may be a directory or a file until the answer arrives.
                     measure.name_request("files.read")
             options: dict[str, Any] = {
-                **repositories.closed_folders,
+                **workspace.repositories.closed_folders,
                 **({"editing": True} if editing else {}),
             }
             frame = measure.begin_call(FILE_READ_STAGE) if measure is not None else None
@@ -454,8 +381,8 @@ async def get_agent_job_workspace_file(
                 body = await measured_call(
                     measure,
                     FILE_READ_STAGE,
-                    call=lambda profiling: sandbox_manager.files(
-                        _workspace_id(job),
+                    call=lambda profiling: workspace.host.files(
+                        workspace.id,
                         safe_path,
                         profiling=profiling,
                         **options,
@@ -464,8 +391,8 @@ async def get_agent_job_workspace_file(
                     call_id=frame,
                 )
             except SandboxManagerError as exc:
-                raise _workspace_read_error(exc, repositories) from exc
-            body = repositories.mark_closed(body)
+                raise _read_failure(exc, workspace) from exc
+            body = workspace.repositories.mark_closed(body)
             if measure is not None and not _confirm_file_answer(measure, frame, body):
                 recorded = True
                 return measured_response(AgentWorkspaceResponse, None, body)
@@ -506,22 +433,20 @@ async def download_agent_job_workspace(
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    await require_every_repository(
+    repositories = await require_every_repository(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
-    _require_workspace_started(job)
+    require_workspace_started(job)
     if job.get("thread_sandbox") is None:
         raise typed_error(409, "workspace_unavailable", "This chat has no retained workspace.")
-    sandbox_manager = await _sandbox_manager_for_job(job_store, job)
-    if sandbox_manager is None:
-        raise typed_error(409, "workspace_unavailable", "This chat has no owning sandbox manager.")
+    workspace = await ChatWorkspace.at_host(job, repositories, job_store)
     # Held until the archive is sent: until then it is a file on the disk the host's chats share.
     slot = DOWNLOAD_SLOTS.acquire(str(user["user_id"]))
     try:
-        stream = await sandbox_manager.workspace_archive(_workspace_id(job))
+        stream = await workspace.host.workspace_archive(workspace.id)
     except SandboxManagerError as exc:
         slot.release()
-        raise _sandbox_manager_http_error(exc) from exc
+        raise host_failure(exc) from exc
     fallback, filename = _archive_filename(job)
     headers = {
         "Content-Disposition": _attachment(filename, fallback),
@@ -565,42 +490,10 @@ def _image_response(body: dict[str, Any]) -> Response:
     )
 
 
-async def _workspace_sandbox_manager(
-    job_store: Any, job: JobRow, user: dict[str, Any], app_credentials: Any
-) -> tuple[SandboxManagerClient, WorkspaceRepositories]:
-    """The owning sandbox manager of a chat the caller may read the workspace of, and its repositories."""
-    repositories = await open_repositories(
-        job=job, user=user, store=job_store, app_credentials=app_credentials
-    )
-    return await _owning_sandbox_manager(job_store, job), repositories
-
-
-async def _whole_workspace_sandbox_manager(
-    job_store: Any, job: JobRow, user: dict[str, Any], app_credentials: Any
-) -> SandboxManagerClient:
-    """The owning sandbox manager, for what reaches every file of the workspace at once."""
-    await require_every_repository(
-        job=job, user=user, store=job_store, app_credentials=app_credentials
-    )
-    return await _owning_sandbox_manager(job_store, job)
-
-
-async def _owning_sandbox_manager(job_store: Any, job: JobRow) -> SandboxManagerClient:
-    _require_workspace_sandbox(job)
-    sandbox_manager = await _sandbox_manager_for_job(job_store, job)
-    if sandbox_manager is None:
-        raise typed_error(409, "workspace_unavailable", "This chat has no owning sandbox manager.")
-    return sandbox_manager
-
-
-def _workspace_read_error(
-    exc: SandboxManagerError, repositories: WorkspaceRepositories | None = None
-) -> HTTPException:
-    if repositories is not None:
-        repositories.require_led_open(exc)
-    if _workspace_not_materialized(exc):
-        return typed_error(409, "workspace_unavailable", "This chat has no retained workspace.")
-    return _sandbox_manager_http_error(exc)
+def _read_failure(exc: SandboxManagerError, workspace: ChatWorkspace) -> Refused | Unavailable:
+    """What the owner is told of a read that the host refused, a closed repository's first."""
+    workspace.repositories.require_led_open(exc)
+    return host_failure(exc)
 
 
 @router.get("/jobs/{job_id}/files/image")
@@ -618,16 +511,16 @@ async def get_agent_job_workspace_image(
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
-    sandbox_manager, repositories = await _workspace_sandbox_manager(
-        job_store, job, user, app_credentials
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials
     )
-    repositories.require_open(safe_path)
+    workspace.repositories.require_open(safe_path)
     try:
-        body = await sandbox_manager.file_image(
-            _workspace_id(job), safe_path, **repositories.closed_folders
+        body = await workspace.host.file_image(
+            workspace.id, safe_path, **workspace.repositories.closed_folders
         )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc, repositories) from exc
+        raise _read_failure(exc, workspace) from exc
     return _image_response(body)
 
 
@@ -672,16 +565,16 @@ async def download_agent_job_workspace_file(
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
-    sandbox_manager, repositories = await _workspace_sandbox_manager(
-        job_store, job, user, app_credentials
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials
     )
-    repositories.require_open(safe_path)
+    workspace.repositories.require_open(safe_path)
     try:
-        body = await sandbox_manager.file_bytes(
-            _workspace_id(job), safe_path, **repositories.closed_folders
+        body = await workspace.host.file_bytes(
+            workspace.id, safe_path, **workspace.repositories.closed_folders
         )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc, repositories) from exc
+        raise _read_failure(exc, workspace) from exc
     return _file_response(body, safe_path)
 
 
@@ -696,15 +589,15 @@ async def list_agent_job_artifact_images(
     """The images saved under the artifacts directory since ``since`` (Unix time), newest first."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    sandbox_manager, repositories = await _workspace_sandbox_manager(
-        job_store, job, user, app_credentials
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials
     )
     try:
-        body = await sandbox_manager.artifact_images(
-            _workspace_id(job), since, **repositories.closed_folders
+        body = await workspace.host.artifact_images(
+            workspace.id, since, **workspace.repositories.closed_folders
         )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc, repositories) from exc
+        raise _read_failure(exc, workspace) from exc
     return AgentWorkspaceImagesResponse.model_validate(body)
 
 
@@ -725,33 +618,37 @@ async def write_agent_job_workspace_file(
         raise typed_error(400, "invalid_path", str(exc)) from exc
     if not safe_path:
         raise HTTPException(status_code=400, detail="A file path is required.")
-    repositories = await open_repositories(
-        job=job, user=user, store=job_store, app_credentials=app_credentials
-    )
-    repositories.require_open(safe_path)
-    await _require_files_ready(job=job, store=job_store.sandbox)
-    sandbox_manager = await _sandbox_manager_for_job(job_store, job)
-    if sandbox_manager is None:
-        raise typed_error(
-            409, "workspace_unavailable", "This deployment has no live sandbox manager."
+    try:
+        workspace = await ChatWorkspace.open(
+            job,
+            user,
+            store=job_store,
+            app_credentials=app_credentials,
+            path=safe_path,
+            changes_files=True,
         )
+    except NoWorkspaceHost as exc:
+        raise NoWorkspaceHost(NO_LIVE_HOST) from exc
     try:
         return AgentWorkspaceResponse(
             **(
-                await sandbox_manager.write_file(
-                    _workspace_id(job), safe_path, body.content, **repositories.closed_folders
+                await workspace.host.write_file(
+                    workspace.id,
+                    safe_path,
+                    body.content,
+                    **workspace.repositories.closed_folders,
                 )
             )
         )
     except SandboxManagerError as exc:
-        repositories.require_led_open(exc)
-        if _workspace_not_materialized(exc):
+        workspace.repositories.require_led_open(exc)
+        if workspace_missing(exc):
             raise typed_error(
                 409, "workspace_unavailable", "This retained workspace is not materialized."
             ) from exc
         if not exc.answered:
             raise typed_error(503, "workspace_unavailable", _SAVE_UNCONFIRMED) from exc
-        raise _sandbox_manager_http_error(exc) from exc
+        raise host_failure(exc) from exc
 
 
 router.add_api_route(
@@ -767,7 +664,7 @@ async def _create_terminal(
     *,
     request: Request,
     job: JobRow,
-    sandbox_manager: Any,
+    workspace: ChatWorkspace,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any],
     store: _WorkspaceStorage | None,
@@ -785,7 +682,10 @@ async def _create_terminal(
     )
     if environment is not None and not environment.required:
         environment = None
-    sandbox_manager = _fenced_sandbox_manager(require_store(store), job, sandbox_manager)
+    runs: dict[str, Any] = {
+        **({"environment": environment} if environment else {}),
+        **({"sign_in": sign_in} if sign_in else {}),
+    }
     scope = root_scope(job, TERMINAL_OPEN)
     with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:
@@ -793,23 +693,22 @@ async def _create_terminal(
                 measure.name_request(TERMINAL_CREATE)
                 measure.mark(TERMINAL_CREATE)
             async with terminal_open_fence(
-                require_store(store), str(user["user_id"]), sandbox_manager, _workspace_id(job)
+                require_store(store), str(user["user_id"]), workspace.host, workspace.id
             ) as opened:
                 try:
                     payload = await measured_call(
                         measure,
                         TERMINAL_CREATE,
-                        call=lambda profiling: sandbox_manager.create_terminal(
-                            _workspace_id(job),
+                        call=lambda profiling: workspace.host.create_terminal(
+                            workspace.id,
                             rows=body.rows,
                             cols=body.cols,
                             profiling=profiling,
-                            **({"environment": environment} if environment else {}),
-                            **({"sign_in": sign_in} if sign_in else {}),
+                            **runs,
                         ),
                     )
                 except SandboxManagerError as exc:
-                    raise _terminal_sandbox_manager_http_error(exc) from exc
+                    raise _terminal_failure(exc) from exc
                 opened["terminal"] = payload
             if measure is not None:
                 measure.outcome = "completed"
@@ -844,18 +743,18 @@ async def create_agent_job_terminal(
     access: TerminalAccess = Depends(terminal_access),
 ) -> Response:
     """Open an interactive PTY in the agent's workspace, or its CLI's own login (``sign_in``)."""
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
+    job, workspace = await _opened_terminals(
+        job_id,
+        user,
+        require_store(store),
+        app_credentials,
         require_ready=True,
         access=access,
     )
     answer, _interaction = await _create_terminal(
         request=request,
         job=job,
-        sandbox_manager=sandbox_manager,
+        workspace=workspace,
         body=body,
         user=user,
         store=store,
@@ -871,11 +770,11 @@ async def keep_agent_job_sign_in(
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentKeptSignInResponse:
     """Keep the sign-in the owner just made in this chat's Terminal for their other chats."""
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
+    job, workspace = await _opened_terminals(
+        job_id,
+        user,
+        require_store(store),
+        app_credentials,
         require_ready=True,
     )
     member = _member_sign_in(job)
@@ -884,7 +783,7 @@ async def keep_agent_job_sign_in(
     try:
         kept = await keep_terminal_sign_in(
             require_store(store),
-            sandbox_manager,
+            workspace.host,
             user_id=str(user["user_id"]),
             job_id=job_id,
             thread_id=member["thread_id"],
@@ -892,7 +791,7 @@ async def keep_agent_job_sign_in(
             slot_id=member["slot_id"],
         )
     except SandboxManagerError as exc:
-        raise _terminal_sandbox_manager_http_error(exc) from exc
+        raise _terminal_failure(exc) from exc
     return AgentKeptSignInResponse(kept=kept)
 
 
@@ -909,11 +808,11 @@ async def list_agent_job_terminals(
     access: TerminalAccess = Depends(terminal_access),
 ) -> Response:
     """List interactive terminals, including exited sessions kept for replay."""
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
+    job, workspace = await _opened_terminals(
+        job_id,
+        user,
+        require_store(store),
+        app_credentials,
         require_ready=True,
         access=access,
     )
@@ -927,12 +826,12 @@ async def list_agent_job_terminals(
                 payload = await measured_call(
                     measure,
                     TERMINAL_LIST,
-                    call=lambda profiling: sandbox_manager.list_terminals(
-                        _workspace_id(job), profiling=profiling
+                    call=lambda profiling: workspace.host.list_terminals(
+                        workspace.id, profiling=profiling
                     ),
                 )
             except SandboxManagerError as exc:
-                raise _terminal_sandbox_manager_http_error(exc) from exc
+                raise _terminal_failure(exc) from exc
             if measure is not None:
                 measure.outcome = "completed"
                 measure.measurement.facts["terminal_count"] = len(payload.get("terminals") or [])
@@ -982,13 +881,8 @@ def _terminal_stream_guard(
                 await require_store(store).environments.require_binding_access(
                     user_id, str(binding_id)
                 )
-            await terminal_access(request).recheck(user_id, _workspace_id(job), repositories)
-        except (
-            EnvironmentAccessRevoked,
-            EnvironmentNotFound,
-            HTTPException,
-            RepoAccessUnavailable,
-        ):
+            await terminal_access(request).recheck(user_id, chat_workspace_id(job), repositories)
+        except (EnvironmentAccessRevoked, EnvironmentNotFound, RepoAccessUnavailable, Refused):
             return False
         return True
 
@@ -1040,7 +934,7 @@ async def _attach_terminal_stream(
     *,
     request: Request,
     job: JobRow,
-    sandbox_manager: Any,
+    workspace: ChatWorkspace,
     terminal_id: str,
     after: int,
     store: _WorkspaceStorage | None,
@@ -1062,14 +956,14 @@ async def _attach_terminal_stream(
                 upstream = await measured_call(
                     measure,
                     TERMINAL_STREAM,
-                    call=lambda profiling: sandbox_manager.stream_terminal(
-                        _workspace_id(job), terminal_id, after=after, profiling=profiling
+                    call=lambda profiling: workspace.host.stream_terminal(
+                        workspace.id, terminal_id, after=after, profiling=profiling
                     ),
                     record=False,
                     call_id=stream_call,
                 )
             except SandboxManagerError as exc:
-                raise _terminal_sandbox_manager_http_error(exc) from exc
+                raise _terminal_failure(exc) from exc
             if measure is not None:
                 measure.record_answer(TERMINAL_STREAM, stream_call, upstream.profiling_answer)
                 measure.outcome = "completed"
@@ -1112,18 +1006,18 @@ async def stream_agent_job_terminal(
     Ends after about ``OWNER_STREAM_MAX_S``, between two frames; the client reconnects with
     ``after`` set to the last sequence it applied.
     """
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
+    job, workspace = await _opened_terminals(
+        job_id,
+        user,
+        require_store(store),
+        app_credentials,
         access=access,
         reconnects=True,
     )
     upstream, headers = await _attach_terminal_stream(
         request=request,
         job=job,
-        sandbox_manager=sandbox_manager,
+        workspace=workspace,
         terminal_id=terminal_id,
         after=after,
         store=store,
@@ -1151,13 +1045,11 @@ def _session_frame(session: dict[str, Any]) -> bytes:
 _TERMINAL_ID_HEADER = "X-Agent-Terminal-Id"
 
 
-def _naming_terminal(exc: HTTPException, terminal_id: str) -> HTTPException:
+def _naming_terminal(exc: Refused | Unavailable, terminal_id: str) -> HTTPException:
     """``exc``, naming the terminal that stays listed when only its attach failed."""
-    return HTTPException(
-        status_code=exc.status_code,
-        detail=exc.detail,
-        headers={**(exc.headers or {}), _TERMINAL_ID_HEADER: terminal_id},
-    )
+    answer = as_http_exception(exc)
+    answer.headers = {**(answer.headers or {}), _TERMINAL_ID_HEADER: terminal_id}
+    return answer
 
 
 @router.post("/jobs/{job_id}/terminals/open")
@@ -1177,18 +1069,18 @@ async def open_agent_job_terminal(
     sent, so a refusal is an ordinary error response; one after the create names the terminal in
     ``X-Agent-Terminal-Id``.
     """
-    job, sandbox_manager = await _terminal_owner_workspace(
-        job_id=job_id,
-        user=user,
-        store=store,
-        app_credentials=app_credentials,
+    job, workspace = await _opened_terminals(
+        job_id,
+        user,
+        require_store(store),
+        app_credentials,
         require_ready=True,
         access=access,
     )
     session, interaction = await _create_terminal(
         request=request,
         job=job,
-        sandbox_manager=sandbox_manager,
+        workspace=workspace,
         body=body,
         user=user,
         store=store,
@@ -1198,13 +1090,13 @@ async def open_agent_job_terminal(
         upstream, headers = await _attach_terminal_stream(
             request=request,
             job=job,
-            sandbox_manager=sandbox_manager,
+            workspace=workspace,
             terminal_id=terminal_id,
             after=0,
             store=store,
             continuing=interaction or continuation(request.headers),
         )
-    except HTTPException as exc:
+    except (Refused, Unavailable) as exc:
         raise _naming_terminal(exc, terminal_id) from exc
     return StreamingResponse(
         _relay_terminal_stream(
@@ -1303,16 +1195,19 @@ async def delete_agent_job_terminal(
     )
 
 
+def _mounts(workspace: ChatWorkspace) -> dict[str, Any]:
+    """What a Git request says of a project's repositories."""
+    mounts = workspace.repositories.git_mounts
+    return {"mounts": mounts} if mounts else {}
+
+
 async def _agent_job_git_workspace(
     *,
     job_id: str,
     user: dict[str, Any],
     store: _WorkspaceStorage | None,
     app_credentials: Any | None,
-    read: Callable[
-        [SandboxManagerClient, str, str | None, list[dict[str, Any]] | None],
-        Awaitable[dict[str, Any]],
-    ],
+    read: Callable[[ChatWorkspace, str | None], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
     """What ``read`` answers for the job's live workspace, or that there is none."""
     job_store = require_store(store)
@@ -1320,17 +1215,17 @@ async def _agent_job_git_workspace(
     repositories = await open_repositories(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
-    sandbox_manager = await _sandbox_manager_for_job(job_store, job)
-    if sandbox_manager is None:
+    try:
+        # A chat without a sandbox yet has no changes either, and is not refused.
+        workspace = await ChatWorkspace.at_host(job, repositories, job_store)
+    except NoWorkspaceHost:
         return {"available": False}
     try:
-        return await read(
-            sandbox_manager, _workspace_id(job), job.get("base_sha"), repositories.git_mounts
-        )
+        return await read(workspace, job.get("base_sha"))
     except SandboxManagerError as exc:
-        if _workspace_not_materialized(exc):
+        if workspace_missing(exc):
             return {"available": False}
-        raise _sandbox_manager_http_error(exc) from exc
+        raise host_failure(exc) from exc
 
 
 @router.get("/jobs/{job_id}/git/metadata", response_model=AgentGitWorkspaceMetadataResponse)
@@ -1353,11 +1248,11 @@ async def get_agent_job_git_workspace_metadata(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        read=lambda manager, workspace_id, base_sha, mounts: manager.git_metadata(
-            workspace_id,
+        read=lambda workspace, base_sha: workspace.host.git_metadata(
+            workspace.id,
             base_sha=base_sha,
             changes_limit=changes_limit,
-            **({"mounts": mounts} if mounts else {}),
+            **_mounts(workspace),
         ),
     )
     return AgentGitWorkspaceMetadataResponse.model_validate(result)
@@ -1376,10 +1271,8 @@ async def get_agent_job_git_workspace(
         user=user,
         store=store,
         app_credentials=app_credentials,
-        read=lambda manager, workspace_id, base_sha, mounts: manager.git(
-            workspace_id,
-            base_sha=base_sha,
-            **({"mounts": mounts} if mounts else {}),
+        read=lambda workspace, base_sha: workspace.host.git(
+            workspace.id, base_sha=base_sha, **_mounts(workspace)
         ),
     )
     return AgentGitWorkspaceResponse.model_validate(result)
@@ -1400,18 +1293,14 @@ async def download_agent_job_base_file(
         safe_path = normalize_workspace_path(path)
     except WorkspacePathError as exc:
         raise typed_error(400, "invalid_path", str(exc)) from exc
-    sandbox_manager, repositories = await _workspace_sandbox_manager(
-        job_store, job, user, app_credentials
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials
     )
-    repositories.require_open(safe_path)
-    mounts = repositories.git_mounts
+    workspace.repositories.require_open(safe_path)
     try:
-        body = await sandbox_manager.git_file(
-            _workspace_id(job),
-            safe_path,
-            job.get("base_sha"),
-            **({"mounts": mounts} if mounts else {}),
+        body = await workspace.host.git_file(
+            workspace.id, safe_path, job.get("base_sha"), **_mounts(workspace)
         )
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc, repositories) from exc
+        raise _read_failure(exc, workspace) from exc
     return _file_response(body, safe_path)

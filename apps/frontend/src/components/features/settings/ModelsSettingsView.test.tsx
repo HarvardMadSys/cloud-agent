@@ -9,7 +9,7 @@ import { listKeptModels, listModelConnections } from '@/lib/api/modelConnections
 import { getSubscriptionState } from '@/lib/api/subscriptionLogins';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
-import { ModelConnectionsLink } from './ModelConnectionsLink';
+import { ModelConnectionsLink } from '@/components/features/agents/models/ModelConnectionsLink';
 import { ModelsSettingsView } from './ModelsSettingsView';
 import { PROVIDED_WAIT_MS } from './ProvidedModelsCard';
 import { held } from '@/test/heldRequest';

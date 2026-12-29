@@ -17,6 +17,7 @@ from tests.servers.test_profiling_control_api import (  # noqa: F401
     _FakeStorage,
 )
 from tests.support.services import use_services
+from tests.support.storage import partial_storage
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import (
@@ -173,7 +174,9 @@ async def test_a_read_in_flight_when_the_configuration_changes_is_not_shared_aft
     """It answers the asks that came before the change, and none after it."""
     control = _CountedControl()
     control.held = asyncio.Event()
-    service = ProfilingControlService(control=control, deployment="test")
+    service = ProfilingControlService(
+        store=partial_storage(profiling_control=control), deployment="test"
+    )
     snapshots = PolicySnapshots(clock=_Clock())
     now = datetime.now(UTC)
     early = asyncio.ensure_future(snapshots.read(service, now=now))
@@ -194,8 +197,14 @@ async def test_a_read_is_shared_within_its_own_deployment_only() -> None:
     control = _CountedControl()
     snapshots = PolicySnapshots(clock=_Clock())
     now = datetime.now(UTC)
-    await snapshots.read(ProfilingControlService(control=control, deployment="a"), now=now)
-    await snapshots.read(ProfilingControlService(control=control, deployment="b"), now=now)
+    await snapshots.read(
+        ProfilingControlService(store=partial_storage(profiling_control=control), deployment="a"),
+        now=now,
+    )
+    await snapshots.read(
+        ProfilingControlService(store=partial_storage(profiling_control=control), deployment="b"),
+        now=now,
+    )
     assert control.reads == 2
 
 

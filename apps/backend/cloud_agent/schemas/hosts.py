@@ -25,6 +25,7 @@ from cloud_agent.schemas.capacity_protocol import HostCapacityReport, parse_capa
 from cloud_agent_shared.host_settings import MAX_SETTINGS_KEYS
 
 HOST_CONFIG_REPORT_NAMES = frozenset({"runtime_registry_url"})
+from cloud_agent_shared.host_loops import read_loop_report
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import read_reports
 from cloud_agent_shared.sandbox_incidents import SandboxIncident, parse_incidents
@@ -43,9 +44,11 @@ from cloud_agent_shared.shared_protocol import (
     HEARTBEAT_RETAINED_MAX_ITEMS,
     HOST_LAUNCH_ERROR_MAX_CHARS,
 )
-from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, StorableName
+from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, DbInteger, StorableName
 
 logger = logging.getLogger(__name__)
+
+_LoopAge = Annotated[DbInteger, Field(ge=0)]
 
 #: Restricted so a machine cannot write arbitrary bytes into the admin's pool list.
 HOST_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
@@ -320,6 +323,13 @@ class HostHeartbeatRequest(BaseModel):
         None,
         description="Progress on each agent version asked for; unreadable entries are dropped.",
     )
+    host_loops: dict[str, _LoopAge | None] | None = Field(
+        None,
+        description=(
+            "Whole seconds since the last success of each loop of the host's processes, or null for "
+            "none since the process started. Unknown names and other values are dropped."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -335,6 +345,13 @@ class HostHeartbeatRequest(BaseModel):
             and "\x00" not in value
         }
         return {**data, "config_reports": kept}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_usable_loop_ages(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or data.get("host_loops") is None:
+            return data
+        return {**data, "host_loops": read_loop_report(data["host_loops"])}
 
     @model_validator(mode="before")
     @classmethod

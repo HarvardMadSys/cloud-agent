@@ -15,7 +15,7 @@ import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { Button } from '@/components/ui/Button';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/settings';
 

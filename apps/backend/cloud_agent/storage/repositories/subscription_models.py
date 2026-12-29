@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.ports.subscription_models import SubscriptionModelRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent_shared.subscriptions import subscription_source_id
@@ -15,13 +14,17 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresSubscriptionModelRepository(SubscriptionModelRepository):
-    """Listed models in ``agent_subscription_models``."""
+class PostgresSubscriptionModelRepository:
+    """The models each owner's signed-in CLI last listed, in ``agent_subscription_models``.
+
+    Written only from a host's report on a job that runs on that agent's
+    subscription; read for the owner's own composer. Every read is scoped to
+    ``user_id``.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    @override
     async def record_listed_models(
         self,
         *,
@@ -31,6 +34,11 @@ class PostgresSubscriptionModelRepository(SubscriptionModelRepository):
         runtime: str,
         models: Sequence[str],
     ) -> bool:
+        """Replace the job owner's list for ``runtime``; whether it was heard.
+
+        Not heard (``False``) when the attempt no longer holds its job's live
+        lease, or its job does not run on ``runtime``'s subscription.
+        """
         async with self._pool.acquire() as conn:
             recorded = await conn.fetchval(
                 f"""
@@ -56,8 +64,8 @@ class PostgresSubscriptionModelRepository(SubscriptionModelRepository):
             )
         return bool(recorded)
 
-    @override
     async def listed_models(self, *, user_id: str) -> dict[str, tuple[str, ...]]:
+        """The owner's lists, by runtime; an agent nothing was listed for is absent."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT runtime, models FROM agent_subscription_models WHERE user_id = $1",

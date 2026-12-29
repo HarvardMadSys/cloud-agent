@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { addConnectionModel, type KeptModelOffer } from '@/lib/api/modelConnections';
-import { NEW_MODELS_HREF } from '@/components/features/settings/navigation';
-import { nearby, OfferedModels } from '@/components/features/settings/OfferedModels';
-import { announceModelConnectionsChanged } from './modelConnectionEvents';
+import { NEW_MODELS_HREF } from '@/lib/appPaths';
+import { nearby, OfferedModels } from '@/components/features/agents/models/OfferedModels';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { NEW_MODELS_SECTION } from './useNewModels';
 
 /** A model's Add, by `data-focus`: one model can be offered for two connections. */

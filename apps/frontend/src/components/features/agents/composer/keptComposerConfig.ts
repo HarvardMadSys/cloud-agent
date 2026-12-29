@@ -15,7 +15,7 @@
 
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { onModelConnectionsChanged } from './modelConnectionEvents';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 
 export interface KeptComposerConfig {
   config: AgentConfigApi;

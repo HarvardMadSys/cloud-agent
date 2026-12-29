@@ -23,7 +23,8 @@ import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { serviceText } from '@/lib/i18n/mcpServiceText';
 import { validateMcpAuthorizationUrl } from '@/lib/mcpSignInUrl';
 import { failure, say, type TranslationKey, type Translator } from '@/lib/i18n/translate';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { Button } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
@@ -89,9 +90,6 @@ function needsSignIn(connection: McpConnectionApi) {
   );
 }
 
-const BUTTON = 'ui-button ui-button-secondary';
-const QUIET = 'ui-button ui-button-ghost';
-
 function ServerDetails({
   id,
   connection,
@@ -139,27 +137,18 @@ function ServerDetails({
       {connection.status !== 'disabled' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {connection.auth_kind === 'oauth' && connection.has_credential ? (
-            <button
-              type="button"
-              aria-disabled={busy}
-              onClick={() => {
-                if (!busy) onSignIn();
-              }}
-              className={`${QUIET} ui-button-held`}
-            >
+            <Button look="ghost" held={busy} onClick={() => onSignIn()}>
               {t('mcpServers.signInAgain')}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            aria-disabled={busy}
-            onClick={() => {
-              if (!busy) onDisconnect();
-            }}
-            className={`${QUIET} ui-button-held text-status-error`}
+          <Button
+            look="ghost"
+            held={busy}
+            onClick={() => onDisconnect()}
+            className="text-status-error"
           >
             {t('mcpServers.disconnect')}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>
@@ -426,14 +415,9 @@ export function McpConnectionsSection({
         title={t('mcpServers.title')}
         about={t('mcpServers.about')}
         action={
-          <button
-            type="button"
-            disabled={loading || busy.size > 0}
-            onClick={() => setAdding(true)}
-            className={BUTTON}
-          >
+          <Button disabled={loading || busy.size > 0} onClick={() => setAdding(true)}>
             {t('mcpServers.add')}
-          </button>
+          </Button>
         }
       >
         {notices.length ? (
@@ -560,14 +544,14 @@ export function McpConnectionsSection({
                               className="ui-input w-full"
                             />
                           </FormField>
-                          <button
+                          <Button
                             type="submit"
                             disabled={!clientId.trim()}
-                            aria-disabled={busy.size > 0}
-                            className={`mt-3 ${BUTTON} ui-button-held`}
+                            held={busy.size > 0}
+                            className="mt-3"
                           >
                             {t('mcpServers.client.continue')}
-                          </button>
+                          </Button>
                         </form>
                       ) : null}
                       {open ? (
@@ -585,14 +569,9 @@ export function McpConnectionsSection({
               >
                 <StatusText tone={tone}>{t(state)}</StatusText>
                 {enabled && connection.status !== 'disabled' ? (
-                  <button
-                    type="button"
-                    aria-disabled={busy.size > 0}
-                    onClick={() => {
-                      if (busy.size > 0) return;
-                      void (signIn ? authorize(connection) : check([connection]));
-                    }}
-                    className={`${BUTTON} ui-button-held`}
+                  <Button
+                    held={busy.size > 0}
+                    onClick={() => void (signIn ? authorize(connection) : check([connection]))}
                   >
                     {t(
                       working
@@ -605,7 +584,7 @@ export function McpConnectionsSection({
                             ? 'mcpServers.refreshTools'
                             : 'mcpServers.retry',
                     )}
-                  </button>
+                  </Button>
                 ) : null}
                 {connection.status !== 'disabled' ? (
                   <Switch

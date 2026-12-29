@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
-from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.member_setup.member_homes import (

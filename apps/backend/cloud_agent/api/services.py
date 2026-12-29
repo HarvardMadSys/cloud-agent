@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.api._admitted_bodies import LargeBodies
     from cloud_agent.api._model_relay_key import KeyChecks
-    from cloud_agent.api._terminal_access import TerminalAccess
+    from cloud_agent.application.chat_terminals import TerminalAccess
 
 
 @dataclass(frozen=True, kw_only=True)

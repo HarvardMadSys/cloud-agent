@@ -49,7 +49,7 @@ describe('AdminSectionLinks', () => {
   it('keeps the Servers section at its address and marks it on a server page', () => {
     render(<AdminSectionLinks current="servers" />);
     const servers = screen.getByRole('link', { name: 'Servers' });
-    expect(servers).toHaveAttribute('href', '/admin/hosts');
+    expect(servers).toHaveAttribute('href', '/admin/servers');
     expect(servers).toHaveAttribute('aria-current', 'page');
   });
 

@@ -309,3 +309,28 @@ it('hides the members only when the read after a change fails, not one before it
   await after.refuse(offline);
   expect(members()).toBeNull();
 });
+
+it('keeps members read after a change when a later one is refused and cannot be read', async () => {
+  vi.mocked(listJoinRequests).mockResolvedValue([asks]);
+  await opened();
+  vi.mocked(decideJoinRequest).mockResolvedValue(undefined as never);
+  // The read after the approval stays out while the role goes and comes back.
+  nextMembers();
+  vi.mocked(listTeams).mockResolvedValue([team('Platform', { role: 'member' })]);
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await screen.findByRole('button', { name: 'Leave team' });
+  vi.mocked(listTeams).mockResolvedValue([team('Platform')]);
+  vi.mocked(listMembers).mockResolvedValue([alice, member('Bob')]);
+  vi.mocked(createTeam).mockResolvedValue(team('Data'));
+  createData();
+  await screen.findByRole('button', { name: 'Approve' });
+  await waitFor(() => expect(members()).toHaveTextContent('Bob'));
+
+  vi.mocked(decideJoinRequest).mockRejectedValue(offline);
+  const read = nextMembers();
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(decideJoinRequest).toHaveBeenCalledTimes(2));
+  await read.refuse(offline);
+  expect(retry()).toBeInTheDocument();
+  expect(members()).toHaveTextContent('Bob');
+});

@@ -118,13 +118,21 @@ function MenuRow({
   );
 }
 
-/** Whether the open submenu still waits for its code or for its list. */
-function useSubmenuLoads(
+/**
+ * The open submenu: whether it waits for its code or for its list. While its code is not there,
+ * `description` is `waitingId`, the id of the words that say so.
+ */
+function useSubmenuArrival(
+  waitingId: string,
   submenu: 'mcp' | 'ssh' | null,
   lists: Record<'mcp' | 'ssh', { loading: boolean } | undefined>,
-): boolean {
-  const arrived = { mcp: usePopupPart(McpSubmenu), ssh: usePopupPart(SshSubmenu) };
-  return submenu !== null && (!arrived[submenu] || Boolean(lists[submenu]?.loading));
+) {
+  const parts = { mcp: usePopupPart(McpSubmenu), ssh: usePopupPart(SshSubmenu) };
+  const arrived = submenu === null || parts[submenu];
+  return {
+    description: arrived ? undefined : waitingId,
+    loads: !arrived || Boolean(submenu && lists[submenu]?.loading),
+  };
 }
 
 export function ComposerPlusMenu({
@@ -200,7 +208,9 @@ export function ComposerPlusMenu({
     placement: useComposerPlacement(MENU_PLACEMENT),
   });
   useSubmenuReturn(submenu, { mcp: mcpTrigger, ssh: sshTrigger }, () => setSubmenu(null));
-  useSubmenuFocus(menu, submenu, useSubmenuLoads(submenu, { mcp, ssh }));
+  const waitingId = `${id}-waiting`;
+  const { description, loads } = useSubmenuArrival(waitingId, submenu, { mcp, ssh });
+  useSubmenuFocus(menu, submenu, loads);
 
   /** A submenu holds fields and switches, which a menu may not. */
   const role = submenu ? 'dialog' : 'menu';
@@ -259,6 +269,7 @@ export function ComposerPlusMenu({
           id={id}
           role={role}
           aria-label={t(submenu ? `attach.${submenu}` : 'attach.open')}
+          aria-describedby={description}
           className={COMPOSER_POPOVER_SURFACE}
           style={popup.style}
           onKeyDown={submenu ? undefined : popup.onKeyDown}
@@ -274,6 +285,7 @@ export function ComposerPlusMenu({
               </button>
               {submenu === 'ssh' && ssh ? (
                 <SshSubmenu
+                  waitingId={waitingId}
                   choices={ssh.choices}
                   loading={ssh.loading}
                   saving={ssh.saving}
@@ -283,6 +295,7 @@ export function ComposerPlusMenu({
                 />
               ) : (
                 <McpSubmenu
+                  waitingId={waitingId}
                   choices={mcp.choices}
                   loading={mcp.loading}
                   error={mcp.error}

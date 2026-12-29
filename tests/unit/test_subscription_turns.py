@@ -25,8 +25,7 @@ from cloud_agent.application.subscriptions import (
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.subscriptions import (
-    CATEGORY,
-    SUBSCRIPTION_SETTINGS,
+    SUBSCRIPTION_GROUP,
     enabled_key,
 )
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
@@ -75,7 +74,7 @@ def _job(**changes: Any) -> dict[str, Any]:
 
 
 def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
-    keys = {setting.key for setting in SUBSCRIPTION_SETTINGS}
+    keys = {setting.key for setting in SUBSCRIPTION_GROUP.settings}
     assert keys == {
         enabled_key("claude-code"),
         enabled_key("codex"),
@@ -83,7 +82,6 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
         enabled_key("muse"),
         enabled_key("antigravity"),
     }
-    assert all(setting.category == CATEGORY for setting in SUBSCRIPTION_SETTINGS)
     assert all(key in settings.SETTINGS_BY_KEY for key in keys)
     assert subscription_offers() == []
     assert subscription_sources({"codex": ("gpt-6.2-sol",)}) == []

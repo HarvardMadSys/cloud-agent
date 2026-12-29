@@ -24,9 +24,7 @@ export { WARNING_TEXT } from '../console';
 export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
-/** Opens the confirmation of something that can't be undone. */
-export const dangerClass = 'ui-button ui-button-secondary text-status-error';
-/** Confirms it. */
+/** Confirms something that can't be undone. */
 export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
@@ -295,13 +293,6 @@ export function elapsedSince(value: string, now: number = Date.now()): string {
 }
 
 const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
-
-export function remainingTime(value: string): string {
-  const minutes = Math.ceil((new Date(value).getTime() - Date.now()) / 60_000);
-  if (minutes <= 0) return 'Deadline passed';
-  if (minutes < 60) return `${minutes}m remaining`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m remaining`;
-}
 
 const OPERATION_TONES: Record<string, StatusTone> = {
   pending: 'info',

@@ -1226,7 +1226,6 @@ async def test_retirement_freezes_fork_membership_at_source_group(host_pool_stor
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     op = await operation(repo, allocation_id)

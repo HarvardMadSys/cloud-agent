@@ -1,6 +1,7 @@
 'use client';
 
 import { useContext, useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { safeInset } from '@/lib/windowEdges';
 import { ComposerRoom, USABLE_HEIGHT } from './composerFrame';
 
 /** Where a panel can go, in the coordinates `getBoundingClientRect` uses. */
@@ -44,7 +45,8 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
     function update() {
       const viewport = window.visualViewport;
       let top = (viewport?.offsetTop ?? 0) + 8;
-      let bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8;
+      const end = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+      let bottom = end - safeInset('bottom') - 8;
       for (let parent = anchor!.parentElement; parent; parent = parent.parentElement) {
         if (
           parent.tagName === 'MAIN' ||

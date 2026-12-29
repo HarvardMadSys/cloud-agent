@@ -238,6 +238,7 @@ describe('ServerActivity', () => {
     const onOpen = vi.fn();
     render(
       <ServerActivity
+        read="read"
         allocationId="pot"
         operations={[
           setup(),
@@ -252,7 +253,9 @@ describe('ServerActivity', () => {
   });
 
   it('says when each operation last changed (#1721)', () => {
-    render(<ServerActivity allocationId="pot" operations={[setup()]} onOpen={vi.fn()} />);
+    render(
+      <ServerActivity read="read" allocationId="pot" operations={[setup()]} onOpen={vi.fn()} />,
+    );
     const time = screen.getByRole('button', { name: /acquire · blocked/ }).querySelector('time');
     expect(time).toHaveAttribute('dateTime', '2026-12-09T02:32:00Z');
     expect(time).toHaveTextContent('Dec 8, 2026, 9:32:00 PM EST');
@@ -263,7 +266,7 @@ describe('ServerActivity', () => {
   });
 
   it('says when the server has no operations', () => {
-    render(<ServerActivity allocationId="pot" operations={[]} onOpen={vi.fn()} />);
+    render(<ServerActivity read="read" allocationId="pot" operations={[]} onOpen={vi.fn()} />);
     expect(screen.getByText('No operations for this server.')).toBeInTheDocument();
   });
 });

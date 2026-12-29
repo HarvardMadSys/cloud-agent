@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
+import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import { useLocale } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -12,7 +12,7 @@ import {
   runtimeSubscription,
   sourceMode,
   type ComposerMode,
-} from './providedModels';
+} from '@/components/features/agents/models/providedModels';
 import type { StartModel } from './useStartModel';
 
 /** Who makes each agent, for its line in the Agent menu. */
@@ -173,7 +173,8 @@ export function useComposerMode(
     subscriptions,
     /** The id of the subscription mode's text, which describes the task box too. */
     hintId,
-    describedBy: (base: string) => (mode === 'subscription' ? `${base} ${hintId}` : base),
+    describedBy: (base?: string) =>
+      mode === 'subscription' ? (base ? `${base} ${hintId}` : hintId) : base,
     /** What a draft keeps: the mode the owner switched to, if they did. */
     draftFields: chosen ? { mode: chosen } : {},
   };

@@ -578,7 +578,6 @@ async def test_a_fork_starts_with_its_sources_ssh_selection(job_store, job_pool)
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 

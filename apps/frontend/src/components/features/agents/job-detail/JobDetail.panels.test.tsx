@@ -5,6 +5,7 @@ import { trajectoryLink } from '@/test/chatSteps';
 
 import { storedOnClock } from '@/test/storedEvents';
 
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -29,7 +30,7 @@ import {
 
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 

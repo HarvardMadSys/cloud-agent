@@ -729,11 +729,11 @@ msgstr ""
 "令牌。控制平面要求是同一个仍在运行的 attempt "
 "和租约代号，**并且**没有任何成员已准入这个任务。这由数据库语句强制执行，所以主机的错误观察无法让已准入的工作重新排队。"
 
-#: ../developer/runner-lease-troubleshooting.md:197
+#: ../developer/runner-lease-troubleshooting.md:198
 msgid ""
 "Consecutive launch failures stop claims on that host and back off. "
-"Heartbeats report `launch_error`, which appears beside the host on Admin "
-"→ Servers."
+"Heartbeats report `launch_error`, which appears on the server's page "
+"under Admin → Servers."
 msgstr ""
 "连续启动失败时，这台主机会停止认领并逐步拉长重试间隔。心跳会上报 `launch_error`，显示在 Admin → Servers "
-"里这台主机的旁边。"
+"里这台服务器的页面上。"

@@ -4,6 +4,7 @@ import '@/lib/i18n/dictionaries/projects';
 
 import { type ReactNode, useEffect, useId, useMemo, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -125,36 +126,17 @@ function ProjectDialogFooter({
       ) : (
         <span className="flex-1" />
       )}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onClose}
-        className="ui-button ui-button-secondary"
-      >
+      <Button disabled={busy} onClick={onClose}>
         {t('projects.cancel')}
-      </button>
+      </Button>
       {tab === 'repositories' ? (
-        <button
-          type="button"
-          disabled={!canSaveRepos}
-          aria-disabled={busy}
-          aria-busy={busy}
-          onClick={onSaveRepos}
-          className="ui-button ui-button-primary ui-button-held"
-        >
+        <Button look="primary" disabled={!canSaveRepos} busy={busy} onClick={onSaveRepos}>
           {t(repoSaveKey)}
-        </button>
+        </Button>
       ) : savedId ? (
-        <button
-          type="button"
-          disabled={!canSaveEnv}
-          aria-disabled={busy}
-          aria-busy={busy}
-          onClick={onSaveEnv}
-          className="ui-button ui-button-primary ui-button-held"
-        >
+        <Button look="primary" disabled={!canSaveEnv} busy={busy} onClick={onSaveEnv}>
           {t(busy ? 'projects.saving' : 'projects.saveEnvironment')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
