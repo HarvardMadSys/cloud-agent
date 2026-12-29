@@ -24,6 +24,7 @@ from cloud_agent.domain.tool_calls import (
     ToolCall,
 )
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.timed_read import timed_read
 from cloud_agent.storage._sql.trajectory import JOIN_LOG_SQL, OUTPUT_SQL, span_of_row
 
 if TYPE_CHECKING:
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
     import asyncpg
 
 _Call = TypeVar("_Call")
+
+_LONGEST_S: Final = 10
 
 
 def _texts(values: Iterable[str]) -> str:
@@ -221,18 +224,21 @@ class PostgresToolCalls:
         self, job_id: str, *, user_id: str, limit: int, chars: int
     ) -> ConversationCalls[CommandCall] | None:
         """The newest ``limit`` calls that ran a command, each with ``chars`` of the command."""
-        read = await self._newest(_command_of_row, _COMMANDS_SQL, job_id, user_id, limit, chars)
-        left = [told.call for told in read.calls if _is_left(told.call)] if read else []
-        if read is None or not left:
-            return read
-        # The end of work that outlived its attempt is told in a later one.
-        rows = await self._pool.fetch(
-            _LATER_ENDS_SQL,
-            job_id,
-            user_id,
-            min(call.attempt_id for call in left),
-            [call.span.facts["task_id"] for call in left],
-        )
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
+            read = await _newest(
+                conn, _command_of_row, _COMMANDS_SQL, job_id, user_id, limit, chars
+            )
+            left = [told.call for told in read.calls if _is_left(told.call)] if read else []
+            if read is None or not left:
+                return read
+            # The end of work that outlived its attempt is told in a later one.
+            rows = await conn.fetch(
+                _LATER_ENDS_SQL,
+                job_id,
+                user_id,
+                min(call.attempt_id for call in left),
+                [call.span.facts["task_id"] for call in left],
+            )
         ends = {(row["call_id"], row["task_id"]): row["state"] for row in rows}
         return replace(
             read,
@@ -248,43 +254,45 @@ class PostgresToolCalls:
         self, calls: Sequence[ToolCall], *, user_id: str, chars: int
     ) -> list[CallOutput]:
         """What each of ``calls`` gave back, up to ``chars`` of it."""
-        rows = await self._pool.fetch(
-            _OUTPUTS_SQL,
-            [call.attempt_id for call in calls],
-            [call.span.no for call in calls],
-            user_id,
-            chars,
-        )
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
+            rows = await conn.fetch(
+                _OUTPUTS_SQL,
+                [call.attempt_id for call in calls],
+                [call.span.no for call in calls],
+                user_id,
+                chars,
+            )
         return [CallOutput(text=row["text"] or "", chars=row["chars"]) for row in rows]
 
     async def file_calls(
         self, job_id: str, *, user_id: str, limit: int
     ) -> ConversationCalls[FileCall] | None:
         """The newest ``limit`` calls that may have worked on files."""
-        return await self._newest(_file_call_of_row, _FILES_SQL, job_id, user_id, limit)
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
+            return await _newest(conn, _file_call_of_row, _FILES_SQL, job_id, user_id, limit)
 
-    async def _newest(
-        self,
-        read: Callable[[Any], _Call | None],
-        statement: str,
-        job_id: str,
-        user_id: str,
-        *more: int,
-    ) -> ConversationCalls[_Call] | None:
-        """What ``read`` makes of the statement's rows. It leaves out a row by answering None."""
-        async with self._pool.acquire() as conn:
-            conversation = await conn.fetchrow(_CONVERSATION_SQL, job_id, user_id)
-            if conversation is None:
-                return None
-            rows = await conn.fetch(statement, conversation["thread_id"], user_id, *more)
-        calls = await asyncio.to_thread(lambda: [call for row in rows if (call := read(row))])
-        return ConversationCalls(
-            turns=conversation["turns"],
-            copied_turns=conversation["copied_turns"],
-            attempts=conversation["attempts"],
-            total=(rows[0]["total"] if rows else 0) - (len(rows) - len(calls)),
-            calls=calls,
-        )
+
+async def _newest(
+    conn: Any,
+    read: Callable[[Any], _Call | None],
+    statement: str,
+    job_id: str,
+    user_id: str,
+    *more: int,
+) -> ConversationCalls[_Call] | None:
+    """What ``read`` makes of the statement's rows. It leaves out a row by answering None."""
+    conversation = await conn.fetchrow(_CONVERSATION_SQL, job_id, user_id)
+    if conversation is None:
+        return None
+    rows = await conn.fetch(statement, conversation["thread_id"], user_id, *more)
+    calls = await asyncio.to_thread(lambda: [call for row in rows if (call := read(row))])
+    return ConversationCalls(
+        turns=conversation["turns"],
+        copied_turns=conversation["copied_turns"],
+        attempts=conversation["attempts"],
+        total=(rows[0]["total"] if rows else 0) - (len(rows) - len(calls)),
+        calls=calls,
+    )
 
 
 def _call_of_row(row: Any) -> ToolCall:

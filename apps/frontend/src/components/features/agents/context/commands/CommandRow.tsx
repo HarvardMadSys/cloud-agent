@@ -243,7 +243,8 @@ function CommandDetails({
 async function wholeCommand({ job_id, span_id }: CommandExecutionApi): Promise<ToldSpan> {
   const [attemptId, no] = span_id.split(':').map(Number);
   let span: ToldSpan | undefined;
-  for (const record of await readAttemptRecords(job_id, attemptId, { spans: [no] })) {
+  const { records } = await readAttemptRecords(job_id, attemptId, { spans: [no] });
+  for (const record of records) {
     span = apply(span, record);
   }
   if (!span) throw new Error('The log of the command is gone.');

@@ -142,7 +142,7 @@ One port, `Trajectories`, reads the log and its spans for the pages that show st
 ```python
 await trajectories.turn(job_id)                       # its attempts, and what each adds up to
 await trajectories.attempt(job_id=…, attempt_id=…)    # one attempt with its spans, without texts
-await trajectories.history(job_id=…, before=…)        # the conversation: spans with their texts
+await trajectories.page(job_id=…, before=…)           # the conversation: spans with their texts
 await trajectories.news(job_id=…, after=…)            # the records after a place, for a stream
 await trajectories.records(job_id=…, attempt_id=…)    # the log as it is stored
 ```
@@ -243,6 +243,7 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 - **Every event leaves a record, stored at the same time.** So the store sees when a log lacks an event, for example one that the control plane being replaced stored. A log with a hole looks whole, so the attempt then keeps none, and is read again once it is over. The same goes when the records cannot be written, and for a turn with more than a thousand spans open at once. The check goes by times, and two things escape it during the update that brings it: an event of the old control plane that waited for the new one to write to the same turn, and a report that the old one stored without a process observer. Step 6 finds both, because it compares every log with its events.
 - **A resource report adds to the log what the sandbox measured** (`trajectory_resources.py`): the exact window and the use of each call as notes, each process as a span, and the rest as a note on the attempt. A reported call that no event names is kept in that note. A host from before events had times sent only how long a call ran and how far into the turn a process started, so those are counted from the call's and the turn's stored times.
 - **A worker converts what has ended.** It looks through all attempts, newest first, for one that has events and no log, or a log older than its last event. It reads each in one transaction, by the same reader, so the log is the one that would have been written as the turn ran.
+- **An attempt has the version of the reader that made its log** (`agent_attempts.log_version`). When the reader comes to say more of the same events, its version goes up, and the worker makes the older logs again. The old log is read until the new one takes its place in the same transaction. This goes with the events in step 6.
 
 What the events do not say, the records leave out:
 

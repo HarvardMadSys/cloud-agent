@@ -26,8 +26,8 @@
   /* A press goes down fast and springs back on release: the pressed state
      shortens the transition, and leaving it restores the spring. A press let
      go half way turns round from where the control is. */
-  .ui-button:active:not(:disabled),
-  .ui-icon-button:active:not(:disabled),
+  .ui-button:active:not(:disabled, [aria-disabled='true']),
+  .ui-icon-button:active:not(:disabled, [aria-disabled='true']),
   .ui-press:active:not(:disabled, [aria-disabled='true']) {
     transform: scale(var(--ui-press-scale));
     transition-duration: var(--ui-duration-fast);

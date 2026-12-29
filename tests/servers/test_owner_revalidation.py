@@ -253,6 +253,10 @@ PUBLIC_ROUTES = {
     ("POST", "/v1/auth/provider/link"): (
         "identity only, re-read per request, and the owner proves it again in the handler"
     ),
+    ("POST", "/v1/auth/provider/open"): (
+        "identity only, re-read per request, and the owner proves it again in the handler"
+    ),
+    ("GET", "/v1/auth/provider/account"): "identity only, re-read per request",
     ("POST", "/v1/auth/provider/finish"): (
         "redeems a single-use state bound to the browser or the account that started it"
     ),

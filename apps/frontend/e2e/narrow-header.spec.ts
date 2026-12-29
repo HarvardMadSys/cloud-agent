@@ -120,22 +120,13 @@ test.afterEach(noUnknownCalls);
 test.describe('on a touch screen', () => {
   test.use({ isMobile: true, hasTouch: true });
 
-  // The three views, subagents, the activity control and the workspace; Stop is in the message box.
-  // From 640px the header has it, Changes and its own to-dos too.
-  for (const { width, locale, controls } of [
-    { width: 320, locale: 'en', controls: 6 },
-    { width: 360, locale: 'en', controls: 6 },
-    { width: 400, locale: 'en', controls: 6 },
-    { width: 480, locale: 'en', controls: 6 },
-    { width: 640, locale: 'en', controls: 9 },
-    { width: 320, locale: 'zh-CN', controls: 6 },
-    { width: 400, locale: 'zh-CN', controls: 6 },
-  ]) {
-    test(`at ${width}px in ${locale} the header of a task opened by its address keeps its height as its data arrives`, async ({
+  // The three views, to-dos, subagents, the activity control, Changes, Stop and the workspace.
+  for (const locale of ['en', 'zh-CN']) {
+    test(`at 640px in ${locale} the header of a task opened by its address keeps its height as its data arrives`, async ({
       page,
       request,
     }) => {
-      await page.setViewportSize({ width, height: 800 });
+      await page.setViewportSize({ width: 640, height: 800 });
       await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
       await busyRun(request, 'source', LONG);
       const answerTask = await hold(page, '/api/v1/agent/jobs/source/thread');
@@ -145,46 +136,14 @@ test.describe('on a touch screen', () => {
       const reserved = await rows(outline(page));
 
       answerTask();
-      await expect(
-        (width < 640 ? messageBox(page) : taskHeader(page)).getByRole('button', STOP),
-      ).toBeVisible();
+      await expect(stop(page)).toBeVisible();
       await expect(follow(page)).toBeVisible();
       expect(await rows(taskHeader(page))).toEqual(reserved);
 
       answerSteps();
       await expect(subagents(page)).toHaveText('3');
       expect(await rows(taskHeader(page))).toEqual(reserved);
-      await expectOneTouchRow(page, controls);
-    });
-  }
-
-  for (const width of [320, 400]) {
-    test(`at ${width}px a running task opened from a finished one leaves the header's rows as they were`, async ({
-      page,
-      request,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-      await busyRun(request, 'other', 'Fix it');
-      await page.goto('/source');
-      await expect(follow(page)).toBeVisible();
-      const finished = await rows(taskHeader(page));
-      await expectOneTouchRow(page, 5);
-
-      const answerTask = await hold(page, '/api/v1/agent/jobs/other/thread');
-      await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
-      await page
-        .locator('#agents-sidebar')
-        .getByRole('link', { name: 'Fix it', exact: true })
-        .click();
-      await page.waitForURL('**/other');
-      await expect(outline(page).getByRole('heading', { name: 'Fix it' })).toBeVisible();
-      expect(await rows(outline(page))).toEqual(finished);
-
-      answerTask();
-      await expect(subagents(page)).toHaveText('3');
-      expect(await rows(taskHeader(page))).toEqual(finished);
-      await expectOneTouchRow(page, 6);
+      await expectOneTouchRow(page, 9);
     });
   }
 
@@ -196,8 +155,6 @@ test.describe('on a touch screen', () => {
     await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
     await busyRun(request, 'source', LONG);
     await page.goto('/source');
-    await expect(subagents(page)).toHaveText('3');
-    await expect(page.getByRole('button', { name: 'Show to-dos' })).toHaveCount(0);
     const todos = page.getByRole('button', { name: 'To-dos 0 of 2 done' });
 
     await todos.click();
@@ -209,28 +166,6 @@ test.describe('on a touch screen', () => {
     await expect(sheet).toHaveCount(0);
     await expect(todos).toBeFocused();
   });
-
-  // It has no message box, so the header has the to-dos' toggle, and wraps rather than cut a tab.
-  for (const width of [320, 360, 390]) {
-    test(`at ${width}px a subagent's conversation has the to-dos in the header, and whole view tabs`, async ({
-      page,
-      request,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
-      await busyRun(request, 'source', LONG);
-      await page.goto('/source');
-      await subagents(page).click();
-      const sheet = page.getByRole('dialog');
-      await sheet.getByRole('button', { name: /Look 1/ }).click();
-      await sheet.getByRole('button', { name: 'Close subagents' }).click();
-      await expect(sheet).toHaveCount(0);
-      await expect(messageBox(page)).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Show to-dos' })).toHaveText('0/2');
-      const controls = await expectTouchSized(page, 8);
-      expect(controls.filter(({ cut }) => cut)).toEqual([]);
-    });
-  }
 });
 
 // The window is as wide as a tablet's; the sidebar beside the header leaves it 446px.

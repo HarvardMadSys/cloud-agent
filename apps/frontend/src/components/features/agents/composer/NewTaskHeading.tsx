@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { RoomUnder } from '@/components/ui/anchoredPopover';
 import { ComposerRoom } from './composerFrame';
@@ -74,8 +74,9 @@ export function roomHoldingBox(
  * New task's column in the main pane, a little above the middle when it fits. The room over it is
  * set in whole pixels: centring in CSS can land every line half a pixel off the screen's grid.
  * Until it is measured, as in the server's HTML, CSS holds the same place (`ui-new-task-unplaced`).
- * It is placed by what it holds as it opens, and again when the pane's height changes. The room is
- * the column's padding, so that the column itself stays put as the room changes.
+ * It is placed by what it holds as it opens, and again when the pane's height changes: at once for
+ * a popover that asks for room then. The room is the column's padding, so that the column itself
+ * stays put as the room changes.
  */
 export function NewTaskFrame({
   room,
@@ -88,7 +89,8 @@ export function NewTaskFrame({
   const frame = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [over, setOver] = useState<number | null>(null);
-  const placeNow = useRef(() => {});
+  const placeNow = useRef<() => unknown>(() => {});
+  const placeInNewPane = useRef(() => {});
   useLayoutEffect(() => {
     const pane = frame.current?.parentElement;
     const [box, content] = [frame.current, column.current];
@@ -98,24 +100,39 @@ export function NewTaskFrame({
       const height = pane.clientHeight;
       const parts = columnParts(content);
       if (placed?.pane !== height) placed = { pane: height, parts };
-      setOver(
-        roomHoldingBox(
-          height,
-          placed.parts,
-          parts,
-          parseFloat(getComputedStyle(box).paddingTop) || 0,
-          writtenHeight(content),
-        ),
+      const next = roomHoldingBox(
+        height,
+        placed.parts,
+        parts,
+        parseFloat(getComputedStyle(box).paddingTop) || 0,
+        writtenHeight(content),
       );
+      setOver(next);
+      return next;
     };
     const observer = new ResizeObserver(place);
     observer.observe(pane);
     observer.observe(content);
     placeNow.current = place;
+    placeInNewPane.current = () => {
+      // On the page at once: the popover measures the box before React draws again.
+      if (placed && placed.pane !== pane.clientHeight) content.style.paddingTop = `${place()}px`;
+    };
     return () => observer.disconnect();
   }, []);
   // With the content that changed, not a frame later.
-  useLayoutEffect(() => placeNow.current());
+  useLayoutEffect(() => void placeNow.current());
+  const roomInPlace = useMemo<RoomUnder | undefined>(
+    () =>
+      room && {
+        ...room,
+        raise: (asked) => {
+          placeInNewPane.current();
+          return room.raise(asked);
+        },
+      },
+    [room],
+  );
   return (
     <div
       ref={frame}
@@ -126,7 +143,7 @@ export function NewTaskFrame({
         style={over === null ? undefined : { paddingTop: over }}
         className={`ui-new-task-column ${over === null ? 'ui-new-task-unplaced' : ''}`}
       >
-        <ComposerRoom.Provider value={room}>{children}</ComposerRoom.Provider>
+        <ComposerRoom.Provider value={roomInPlace}>{children}</ComposerRoom.Provider>
       </section>
     </div>
   );

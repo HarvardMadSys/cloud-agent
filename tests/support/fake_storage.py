@@ -27,6 +27,7 @@ from cloud_agent.domain.conversation_refusals import (
 )
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.domain.trajectory import AttemptLog, HistoryPage, OwnTurn, ToldSpan
+from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
@@ -383,6 +384,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.sandbox_admissions: list[dict[str, Any]] = []
         self.sandbox_settlements: list[dict[str, Any]] = []
         self.released: list[tuple[str, int]] = []
+        #: What came before the attempt that could not start its turn.
+        self.tries = Tries(attempt_no=1)
         self.mcp_connections: dict[int, dict[str, Any]] = {}
         self.mcp_capabilities: dict[int, dict[str, Any]] = {}
         self.mcp_bindings: dict[str, list[dict[str, Any]]] = {}
@@ -1437,7 +1440,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         jobs.sort(key=lambda job: job["turn_no"])
         return {job["id"]: await self.turn(job["id"]) for job in jobs}
 
-    async def history(self, *, job_id: str, user_id: str, **_page: Any) -> HistoryPage | None:
+    async def page(self, *, job_id: str, user_id: str, **_page: Any) -> HistoryPage | None:
         """The whole conversation on one page, without what the spans say."""
         own = self._own_job(job_id, user_id)
         if own is None:
@@ -1871,6 +1874,13 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             job["base_sha"] = base_sha
         return True
 
+    async def tries_so_far(self, *, attempt_id: int, lease_generation: int) -> Tries | None:
+        live = any(
+            job.get("current_attempt_id") == attempt_id and job["state"] == "running"
+            for job in self.jobs.values()
+        )
+        return self.tries if live else None
+
     async def release_claim(
         self,
         *,
@@ -1878,7 +1888,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         attempt_id: int,
         lease_generation: int | None = None,
         reason: str = "credential_unavailable",
-        retry_after_seconds: float = 0,
+        retry_after_seconds: float | None = None,
     ) -> bool:
         job = self.jobs.get(job_id)
         if job is None or job.get("current_attempt_id") != attempt_id:
@@ -1887,6 +1897,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if job.get("admitted"):
             return False
         self.released.append((job_id, attempt_id, reason))
+        if retry_after_seconds is None:
+            retry_after_seconds = wait_before_retry(reason, self.tries)
         job["claim_retry_delay"] = retry_after_seconds
         job["state"] = "queued"
         job["current_attempt_id"] = None

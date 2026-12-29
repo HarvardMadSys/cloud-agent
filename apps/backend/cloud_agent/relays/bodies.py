@@ -27,9 +27,9 @@ class BodyLate(Exception):
 
 
 async def whole_body(
-    request: Request, slot: RelaySlot, *, max_bytes: int, deadline_s: float
+    request: Request, slot: RelaySlot | None, *, max_bytes: int, deadline_s: float
 ) -> bytes:
-    """The body as it arrived, counted in ``slot`` on the way.
+    """The body as it arrived, counted in ``slot`` on the way, if the relay counts bodies.
 
     Its size is checked as it arrives too, because ``Content-Length`` is only the sender's claim.
     Raises :class:`BodyTooLarge`, :class:`BodyLate`, or ``RelayBusy`` for one past the bodies that
@@ -46,7 +46,8 @@ async def whole_body(
                 size += len(chunk)
                 if size > max_bytes:
                     raise BodyTooLarge
-                slot.hold(size)
+                if slot is not None:
+                    slot.hold(size)
                 chunks.append(chunk)
     except TimeoutError:
         raise BodyLate from None

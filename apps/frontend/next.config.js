@@ -56,6 +56,24 @@ function sendShellOnce(config) {
 }
 
 /**
+ * Sends what the root layout is made of once, too. Every page loads it, and the pages need
+ * different parts of it, which Next.js would send again with each. The screen for a layout that
+ * failed shows when this file does not load, so what both need stays out of it.
+ */
+function sendRootOnce(config) {
+  config.optimization.splitChunks.cacheGroups.root = {
+    name: 'root',
+    enforce: true,
+    priority: 20,
+    chunks: (chunk) => Boolean(chunk.name?.startsWith('app/')),
+    test: (module, { chunkGraph }) => {
+      const names = Array.from(chunkGraph.getModuleChunksIterable(module), ({ name }) => name);
+      return names.includes('app/layout') && !names.includes('app/global-error');
+    },
+  };
+}
+
+/**
  * Sends VS Code as one file. Next.js makes some twenty of it, and the script that every page loads
  * first lists each file by its name. The page's own runtime, because a worker has its own copy.
  */
@@ -190,6 +208,7 @@ const nextConfig = {
     if (isServer || withoutVsCode) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
       sendShellOnce(config);
+      sendRootOnce(config);
       sendVsCodeAsOne(config);
       sendExtensionHostWhole(config);
     }

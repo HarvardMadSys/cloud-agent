@@ -90,12 +90,18 @@ export async function readTrajectory(
   return null;
 }
 
+export interface AttemptRecords {
+  records: TrajectoryRecord[];
+  /** Whether the log has all that was stored of the attempt. */
+  whole: boolean;
+}
+
 /** The log of one attempt as it is stored, or only the records of `spans`. */
 export async function readAttemptRecords(
   jobId: string,
   attemptId: number,
   { spans = [], signal }: { spans?: readonly number[]; signal?: AbortSignal } = {},
-): Promise<TrajectoryRecord[]> {
+): Promise<AttemptRecords> {
   const records: TrajectoryRecord[] = [];
   for (;;) {
     const path = withQuery(`${jobPath(jobId)}/attempts/${attemptId}/records`, {
@@ -104,7 +110,7 @@ export async function readAttemptRecords(
     });
     const page = await requestJson<ApiSchemas['AgentAttemptRecords']>(path, { signal });
     records.push(...page.records);
-    if (!page.has_more || page.records.length === 0) return records;
+    if (!page.has_more || page.records.length === 0) return { records, whole: page.whole };
   }
 }
 

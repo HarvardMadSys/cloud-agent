@@ -15,10 +15,11 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_shared.contract.call import CONFLICT
+from cloud_agent_shared.contract.manager_workspaces import TOO_MANY
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.log_context import LogIds, bind
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -205,12 +206,12 @@ class _TerminalSession:
         with self._control_lock:
             with self._condition:
                 if self.state != "running" or self._closed or self._suspended:
-                    raise HTTPException(status_code=409, detail="terminal is not running")
+                    raise Refused(CONFLICT, "terminal is not running")
                 self.last_active_at = now
             try:
                 self._process.write(data)
             except SandboxError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+                raise Refused(CONFLICT, str(exc)) from exc
         return self.descriptor()
 
     def _process_ended(self) -> None:
@@ -285,12 +286,12 @@ class _TerminalSession:
         """Resize a running terminal and persist the accepted dimensions."""
         with self._condition:
             if self.state != "running" or self._closed:
-                raise HTTPException(status_code=409, detail="terminal is not running")
+                raise Refused(CONFLICT, "terminal is not running")
             self.last_active_at = now
         try:
             self._process.resize(rows, cols)
         except SandboxError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise Refused(CONFLICT, str(exc)) from exc
         with self._condition:
             self.rows = rows
             self.cols = cols
@@ -355,7 +356,7 @@ class _TerminalSession:
         """Bound duplicate viewers of one PTY before starting an SSE response."""
         with self._condition:
             if self._active_streams >= self._limits.streams:
-                raise HTTPException(status_code=429, detail="terminal stream limit reached")
+                raise Refused(TOO_MANY, "terminal stream limit reached")
             self._active_streams += 1
 
     def configure_limits(self, limits: _TerminalLimits) -> None:

@@ -19,12 +19,17 @@ from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.deployment import site_content
 from cloud_agent.domain.configuration import (
     ConfigurationChanged,
+    CurrentDocument,
     Edit,
+    RecordedChange,
+    RecordedSave,
     SavedDocument,
+    ServerReport,
     SettingConflict,
     SettingsRefused,
 )
 from cloud_agent.schemas.configuration import ConfigurationChangedAnswer, SettingsRefusedAnswer
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -39,6 +44,16 @@ class _Repository:
     def __init__(self) -> None:
         self.saves: list[dict[str, Any]] = []
         self.raises: Exception | None = None
+        self.current: tuple[list[CurrentDocument], list[ServerReport]] = ([], [])
+        self.recorded: list[RecordedSave] = []
+        self.asked: dict[str, Any] = {}
+
+    async def read(self):
+        return self.current
+
+    async def history(self, **asked) -> list[RecordedSave]:
+        self.asked = asked
+        return self.recorded[: asked["limit"]]
 
     async def save(self, edits, *, refused=(), **who) -> list[SavedDocument]:
         self.saves.append({"edits": edits, **who})
@@ -231,7 +246,7 @@ def test_a_secret_needs_the_encryption_key(client, repository, monkeypatch) -> N
     answer = client.put(URL, json={"documents": [_application({"serper_api_key": "mine"})]})
     assert answer.status_code == 503
     assert answer.json()["detail"]["error"]["message"].startswith(
-        "Settings secrets cannot be stored"
+        "Settings secrets cannot be read or stored"
     )
     assert repository.saves == []
 
@@ -311,3 +326,165 @@ def test_only_an_administrator_saves(client, repository) -> None:
     )
     assert answer.status_code == 401
     assert repository.saves == []
+
+
+def _read(client) -> dict[str, Any]:
+    answer = client.get(URL)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["documents"]
+
+
+def test_each_setting_says_its_value_and_a_secret_whether_it_is_set(client, repository) -> None:
+    values = settings.encode_changes({"serper_api_key": "secret-value", "max_attempts": 7})
+    repository.current = (
+        [CurrentDocument("application", 41, values, {"max_attempts": "Not now."})],
+        [],
+    )
+
+    answer = client.get(URL)
+
+    application = answer.json()["documents"]["application"]
+    assert application["revision"] == 41
+    assert application["settings"]["max_attempts"] == {"value": 7, "read_only": "Not now."}
+    assert application["settings"]["serper_api_key"] == {"configured": True}
+    assert application["settings"]["accounts.smtp_password"] == {"configured": False}
+    default = settings.SETTINGS_BY_KEY["accounts.signup_per_hour"].default
+    assert application["settings"]["accounts.signup_per_hour"] == {"value": default}
+    assert "secret-value" not in answer.text
+    assert values["serper_api_key"]["ciphertext"] not in answer.text
+
+
+def test_the_terms_of_the_site_files_are_what_applies(client, repository, monkeypatch) -> None:
+    repository.current = ([CurrentDocument("application", 1, {}, {})], [])
+    monkeypatch.setattr(
+        site_content, "site_content", lambda: SimpleNamespace(terms={"en": "Our terms"})
+    )
+    shown = _read(client)["application"]["settings"]
+    reason = "Set by this deployment's site files. Change it there."
+    assert shown["accounts.terms_text"] == {"value": "Our terms", "read_only": reason}
+    assert shown["accounts.terms_url"] == {"value": "", "read_only": reason}
+
+
+def test_a_value_says_which_servers_use_it(client, repository) -> None:
+    memory = "sandbox_memory_mib"
+    repository.current = (
+        [
+            CurrentDocument("servers", 3, {memory: 8192, "active_host": "birch"}, {}),
+            CurrentDocument(
+                "sandbox-archive", 5, {"aws_secret_access_key": {"ciphertext": "x"}}, {}
+            ),
+        ],
+        [
+            ServerReport("birch", {}, {memory: 8192}, 5),
+            ServerReport("cedar", {memory: 1024}, {memory: 1024}, 5),
+            ServerReport("elm", {}, {memory: 4096}, 4),
+            ServerReport("fir", {}, None, None),
+        ],
+    )
+    documents = _read(client)
+    servers = documents["servers"]["settings"]
+    assert servers[memory] == {
+        "value": 8192,
+        "servers": {"using": 1, "online": 4, "not_yet": ["elm", "fir"], "own": ["cedar"]},
+    }
+    assert servers["active_host"] == {"value": "birch"}
+    archive = documents["sandbox-archive"]
+    assert archive["servers"] == {
+        "using": 2,
+        "online": 4,
+        "not_yet": ["elm", "fir"],
+        "own": [],
+    }
+    assert archive["settings"]["aws_secret_access_key"] == {"configured": True}
+    assert archive["settings"]["checkpoints_enabled"] == {"value": True}
+
+
+def test_a_value_that_cannot_be_used_says_why_beside_the_others(client, repository) -> None:
+    broken = {"serper_api_key": {"ciphertext": "broken"}, "max_attempts": -1, "log_level": "DEBUG"}
+    memory = "sandbox_memory_mib"
+    repository.current = (
+        [
+            CurrentDocument("application", 1, broken),
+            CurrentDocument("servers", 3, {memory: 1}, problems={memory: "Too low."}),
+        ],
+        [ServerReport("birch", {}, {memory: HOST_SETTINGS_BY_KEY[memory].default}, None)],
+    )
+    documents = _read(client)
+    shown = documents["application"]["settings"]
+    assert shown["serper_api_key"] == {
+        "configured": True,
+        "problem": "Stored secret for Serper API key (serper_api_key) could not be decrypted",
+    }
+    assert shown["max_attempts"]["value"] == settings.SETTINGS_BY_KEY["max_attempts"].default
+    assert shown["max_attempts"]["problem"].endswith("using the default instead")
+    assert shown["log_level"] == {"value": "DEBUG"}
+    # What servers use, which is not what is saved.
+    assert documents["servers"]["settings"][memory] == {
+        "value": HOST_SETTINGS_BY_KEY[memory].default,
+        "problem": "Too low.",
+        "servers": {"using": 1, "online": 1, "not_yet": [], "own": []},
+    }
+
+
+def test_a_secret_of_the_archive_needs_the_encryption_key_too(client, repository, monkeypatch):
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "short")
+    changes = {"aws_access_key_id": "AKIAIOSFODNN7EXAMPLE", "aws_secret_access_key": "x" * 40}
+    archive = {"document": "sandbox-archive", "reviewed_revision": 0, "changes": changes}
+    answer = client.put(URL, json={"documents": [archive]})
+    assert answer.status_code == 503, answer.text
+    assert answer.json()["detail"]["error"]["type"] == "unavailable"
+    assert repository.saves == []
+
+
+def _recorded(number: int, *changes: RecordedChange) -> RecordedSave:
+    at = datetime(2026, 12, 20, tzinfo=UTC)
+    return RecordedSave(number, "application", None, number, "ben", at, "Why", changes)
+
+
+def test_the_history_says_what_cannot_be_undone(client, repository) -> None:
+    long = "x" * 4096 + "… (5,000 characters, SHA-256 0123456789abcdef)"
+    repository.recorded = [
+        _recorded(
+            9,
+            RecordedChange("max_attempts", True, 3, 7, secret=False),
+            RecordedChange("serper_api_key", True, True, False, secret=True),
+            RecordedChange("accounts.terms_text", True, long, "", secret=False),
+            RecordedChange("gone", True, 1, 2, secret=False),
+            RecordedChange("site.app_name", False, None, "New", secret=False),
+        ),
+        _recorded(8),
+    ]
+    answer = client.get(f"{URL}/history", params={"document": "application", "limit": 1})
+    assert answer.status_code == 200, answer.text
+    assert repository.asked == {
+        "place": ("application", None),
+        "key": None,
+        "before_id": None,
+        "limit": 2,
+    }
+    assert answer.json()["next_before"] == 9
+    [save] = answer.json()["saves"]
+    assert (save["revision"], save["by"], save["note"]) == (9, "ben", "Why")
+    assert [(one["key"], one["previous"], one["final"]) for one in save["changes"]] == [
+        ("max_attempts", 3, None),
+        ("serper_api_key", True, "A secret is not recorded. Enter it again."),
+        ("accounts.terms_text", long, "Only the start of this text was recorded."),
+        ("gone", 1, "This release has no such setting."),
+        ("site.app_name", None, "The value before was not recorded."),
+    ]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"document": "server"},
+        {"document": "servers", "host": "cedar"},
+        {"host": "cedar"},
+        {"key": "slots"},
+        {"document": "other"},
+        {"limit": 0},
+        {"before": 0},
+    ],
+)
+def test_a_history_of_nothing_is_refused(client, query) -> None:
+    assert client.get(f"{URL}/history", params=query).status_code == 422

@@ -19,6 +19,11 @@ const SOURCE: Record<
   stored: { name: 'stepDetails.storedTimes' },
 };
 
+const GOES_ON = {
+  running: 'stepDetails.backgroundRunning',
+  left: 'stepDetails.backgroundLeft',
+} as const;
+
 /** A fact's name with an (i) beside it, where there is something to say. */
 function Named({ name, note }: { name: TranslationKey; note?: TranslationKey }) {
   const t = useT();
@@ -52,8 +57,8 @@ export function ToolTimingRows({ step }: { step: TrajectoryStep }) {
       {finishedAt ? (
         <Fact label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</Fact>
       ) : null}
-      {background?.running ? (
-        <Fact label={t('stepDetails.background')}>{t('stepDetails.backgroundRunning')}</Fact>
+      {background && background.status !== 'ended' ? (
+        <Fact label={t('stepDetails.background')}>{t(GOES_ON[background.status])}</Fact>
       ) : background ? (
         <Fact
           label={t('stepDetails.backgroundEnded')}

@@ -158,9 +158,8 @@ has no **Edit**: choose the **SSH key** every server signs in with, then
 says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
-refused. Accounts and SSH
-keys, **Server setup**, provided models and the GitHub App are saved when you
-add or change them, without a review.
+refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
+GitHub App are saved when you add or change them, without a review.
 
 The control plane builds sign-in callbacks and emailed links from **Web
 address**, never from the address a request came to. When it names another origin
@@ -196,10 +195,11 @@ to its default and removes the saved value. Writes appear in the Audit log.
 
 `PUT /admin/agent/configuration` saves changes to several documents together, or
 none of them: `application`, `servers` (the settings of every server and the
-server for new sandboxes) and `server` (one server's own settings and its turns
-at once, with `host`). Each names in `reviewed_revision` the revision its changes
-were reviewed against, and in `reviewed` that of each setting that was reviewed
-at another one, such as `{"slots": 9}`. `note` is recorded as the reason:
+server for new sandboxes), `sandbox-archive` and `server` (one server's own
+settings and its turns at once, with `host`). Each names in `reviewed_revision`
+the revision its changes were reviewed against, and in `reviewed` that of each
+setting that was reviewed at another one, such as `{"slots": 9}`. `note` is
+recorded as the reason:
 
 ```json
 {"note": "Builds ran out of memory",
@@ -215,6 +215,22 @@ that was reviewed before it is a conflict. `422 settings_refused` names every
 setting that cannot be saved. Nothing is saved in either case.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
+
+`GET /admin/agent/configuration` returns the Settings pages and, for every
+document but `server`, its revision and the value of each setting, saved or
+default. Of a secret it says only whether it is set, and `read_only` says why a
+setting cannot be changed. `problem` says why a saved value cannot be used, such
+as a secret that no longer decrypts; the other settings can still be read. An
+application setting is then saved only together with that secret, entered again
+or cleared. `servers` counts the connected servers that use a
+value and names those that do not yet, and those with a value of their own. The
+values of one server are in `GET /admin/agent/runner-hosts`.
+
+`GET /admin/agent/configuration/history` lists the saves with who made them, when
+and why, newest first, from the audit log: of all documents, of one
+(`document`, and `host` for a server), or of one setting (`key`). To undo a
+change, save its `previous` value. `final` says where that is not possible: a
+secret is not recorded, and of a text over 4,096 characters only the start is.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public
@@ -288,11 +304,11 @@ credential encryption keys, and logs a one-time setup code
 1. Open `/setup/administrator`, enter the code and create the first
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
-3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
-   the SSH key new servers sign in with, and add the cloud account the first
-   cloud server uses. Then, on **Admin →
-   Servers**, add the server with **Add server**, which writes the host's
-   configuration ([Compute resources](operations-compute.md)).
+3. In **Admin → Settings → Compute**, create the SSH key new servers sign in
+   with under **SSH keys**, prepare servers under **Server setup**, and add the
+   cloud account the first cloud server uses under **Cloud accounts**. Then, on
+   **Admin → Servers**, add the server with **Add server**, which writes the
+   host's configuration ([Compute resources](operations-compute.md)).
 4. Run the usual deployment command.
 
 ### Recovery access and the settings root key
@@ -561,7 +577,7 @@ the bucket does not redirect verification of an existing request.
 
 **Admin → Database** browses the Agent database in the dashboard: select a table,
 add filters (combined with AND; Contains matches a literal, case-insensitive
-substring), choose a sort column and page size, then select **Run query**. It
+substring), choose a sort column and page size, then select **Run**. It
 shows only reviewed metadata columns, never stored credentials, raw user content
 or opaque configuration documents. Queries are read-only, parameterized, bounded
 and time-limited, each checks current `agent.admin`, and outcomes appear under
@@ -1189,6 +1205,12 @@ shows:
   as every admin page names an account ([Local accounts](local-accounts.md)).
   The name opens the account's page, and the rest of the row narrows the page
   to that user.
+- **One user or model.** Held to one user or one model and nothing else, the
+  page also reads all turns of the same window. Each day then shows the
+  selection's part of all turns, and the ranking it was chosen from keeps every
+  row with the chosen one marked. If all turns cannot be read, the part is
+  drawn alone and the page says so. With more filters, only the selection is
+  shown.
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
@@ -4198,12 +4220,12 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 #### Authorizing the tunnels on the far machines
 
-Prefer **Admin → Settings → Compute → Server setup → Automatic setup**
-([compute runbook](operations-compute.md#automatic-setup)). It creates the
-accounts below, writes and reads back their sshd policy, refuses an existing
-policy that would widen it, and keeps the reverse sandbox manager ports on the
-Docker bridge with a firewall table of its own. Authorize a tunnel by hand only
-when that is not available, and then reproduce exactly what it generates.
+Prefer **Admin → Settings → Compute → Server setup → Prepare** ([compute
+runbook](operations-compute.md#automatic-setup)). It creates the accounts below,
+writes and reads back their sshd policy, refuses an existing policy that would
+widen it, and keeps the reverse sandbox manager ports on the Docker bridge with
+a firewall table of its own. Authorize a tunnel by hand only when that is not
+available, and then reproduce exactly what it generates.
 
 Give each relay its own account with no shell on the control-plane machine. Each
 account's `authorized_keys` holds one line:
@@ -5080,6 +5102,19 @@ saves is named after the provider, as a sign-in's is.
    whole setup ends within seven minutes, inside its claim. The claim is given back
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
+
+Where the [sign-in provider](local-accounts.md#signing-in-with-another-service)
+is the same service, its token address on the Base URL's origin, the owner's account
+there is also their linked one
+([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+provider's answer then names the account in an `identity_token`, and the setup
+links it. An owner who linked an account of their own is set up on that one. If
+they have not allowed it a key, the setup answers 409
+`model_account_permission_needed`, and they allow it in **Account settings**.
+Two more requests go to the provider, under the account creation address: `/link`
+binds the owner's handle to the account they just signed in to, and `/open`
+answers where they open an account a setup made. Usage before a link stays on
+the account it was made on.
 
 To turn it on, set **Account creation address** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,

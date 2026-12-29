@@ -1,4 +1,4 @@
-"""Revision 0197: turns from before it get the sizes of their texts, and what they carried."""
+"""Turns from before the revision get the sizes of their texts, and what they carried."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0203_record_notes_index"
+_BEFORE = "0204_record_notes_index"
 _REVISION = "0205_context_totals"
 _RECORDED = Path(__file__).parents[2] / "fixtures" / "trajectory_events"
 

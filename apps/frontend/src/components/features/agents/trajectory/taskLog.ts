@@ -18,14 +18,18 @@ export async function saveLog(
   signal?: AbortSignal,
 ): Promise<void> {
   const lines: string[] = [];
+  let isWhole = true;
   for (const { job_id, turn_no, attempt_no, attempt_id } of attempts) {
-    for (const record of await readAttemptRecords(job_id, attempt_id, { signal })) {
+    const { records, whole } = await readAttemptRecords(job_id, attempt_id, { signal });
+    isWhole &&= whole;
+    for (const record of records) {
       lines.push(JSON.stringify({ turn_no, attempt_no, ...record }));
     }
   }
   signal?.throwIfAborted();
   saveFile(new Blob([lines.join('\n')], { type: 'application/x-ndjson' }), filename);
-  toast.success(t('taskActions.downloadLogStarted', { file: filename }));
+  const started = isWhole ? 'taskActions.downloadLogStarted' : 'taskActions.downloadLogPartial';
+  toast.success(t(started, { file: filename }));
 }
 
 /**

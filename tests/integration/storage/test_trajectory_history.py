@@ -60,7 +60,7 @@ async def _pages(
     store: Storage, job_id: str, reader: TrajectoryReader, limit: int, **more: Any
 ) -> HistoryPlace | None:
     """Read one page into ``reader`` and answer with the next place."""
-    page = await store.trajectories.history(job_id=job_id, user_id=OWNER, limit=limit, **more)
+    page = await store.trajectories.page(job_id=job_id, user_id=OWNER, limit=limit, **more)
     assert page is not None
     told = json.loads(history_json(page))
     assert sum(len(log["spans"]) for log in told["attempts"]) <= limit
@@ -174,7 +174,7 @@ async def test_only_the_owner_reads_and_nobody_a_deleted_conversation(
     trajectories = job_store.trajectories
 
     other = {"job_id": job_id, "user_id": "user-2"}
-    assert await trajectories.history(**other, limit=1) is None
+    assert await trajectories.page(**other, limit=1) is None
     assert await trajectories.news(**other, after=LogPlace(), limit=1) is None
     # An attempt is read as one of its own turn only.
     asked: dict[str, Any] = {"attempt_id": attempt_id, "spans": None, "after": 0, "limit": 9}
@@ -185,8 +185,34 @@ async def test_only_the_owner_reads_and_nobody_a_deleted_conversation(
         job_id,
     )
     mine = {"job_id": job_id, "user_id": OWNER}
-    assert await trajectories.history(**mine, limit=1) is None
+    assert await trajectories.page(**mine, limit=1) is None
     assert await trajectories.news(**mine, after=LogPlace(), limit=1) is None
+
+
+async def test_an_attempt_without_records_is_told_of_once(
+    job_pool, job_store: Storage, monkeypatch
+) -> None:
+    """The page after it told of it again, without what its log had gained since."""
+    monkeypatch.setattr(repository, "_ATTEMPTS_PER_PAGE", 2)
+    turns = await _conversation(job_pool, job_store, 4)
+    job_id = turns[-1][0]
+    reader = TrajectoryReader()
+    before: HistoryPlace | None = None
+    told: list[list[int]] = []
+    while not told or before is not None:
+        page = await job_store.trajectories.page(
+            job_id=job_id, user_id=OWNER, limit=9, before=before
+        )
+        assert page is not None
+        told.append([log.attempt.id for log in page.attempts])
+        reader.page(json.loads(history_json(page)))
+        before = page.next
+        for _, attempt_id in turns:
+            await _record(job_pool, attempt_id, Open(no=len(told), kind="tool"))
+
+    ids = [attempt_id for _, attempt_id in reversed(turns)]
+    assert told == [ids[:2], ids[2:], []]
+    assert [len(reader.attempts[attempt_id].spans) for attempt_id in ids] == [1, 1, 2, 2]
 
 
 async def test_large_texts_end_a_page_before_its_limit(
@@ -215,10 +241,11 @@ async def test_large_texts_end_a_page_before_its_limit(
     )
     assert news is not None
     assert (len(news.records), news.more) == (4, True)
-    records, more = await job_store.trajectories.records(
+    log = await job_store.trajectories.records(
         job_id=job_id, attempt_id=attempt_id, spans=None, after=0, limit=1000
     )
-    assert (len(records), more) == (4, True)
+    assert log is not None
+    assert (len(log.records), log.more) == (4, True)
 
 
 async def test_whatever_a_log_holds_is_told_on_one_line(job_pool, job_store: Storage) -> None:
@@ -229,7 +256,7 @@ async def test_whatever_a_log_holds_is_told_on_one_line(job_pool, job_store: Sto
     said = {"a\r\nb": text, "numbers": [2.50, 1e20, -0.0000001]}
     await _record(job_pool, attempt_id, Open(no=1, kind="tool", input=said), Note(no=1, data=said))
 
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
     news = await job_store.trajectories.news(
         job_id=job_id, user_id=OWNER, after=LogPlace(), limit=9
     )
@@ -253,7 +280,7 @@ async def test_a_text_that_grew_counts_for_the_size_of_a_page(
         records += [Open(no=no, kind="text"), *[Grow(no=no, text="界" * 100)] * 10, End(no=no)]
     await _record(job_pool, attempt_id, *records)
 
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=1000)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=1000)
 
     assert page is not None and page.next is not None
     assert [len(log.spans) for log in page.attempts] == [4]
@@ -266,7 +293,7 @@ async def test_a_text_that_was_replaced_is_not_read_again(job_pool, job_store: S
     await _record(job_pool, attempt_id, Open(no=1, kind="tool"), *snapshots, Grow(no=1, text="."))
 
     rows = await job_pool.fetch(repository._GROWN_SQL, [attempt_id], [1], [1], [99])
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
 
     assert [json.loads(row["output"]) for row in rows] == ["8" * 100 + "."]
     assert page is not None
@@ -278,16 +305,17 @@ async def test_what_only_admins_are_shown_is_not_told(job_pool, job_store: Stora
     window = {"measurement_id": "measured-1"}
     await _record(job_pool, attempt_id, Note(no=0, facts={"member_window": window, "pid": 1}))
 
-    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+    page = await job_store.trajectories.page(job_id=job_id, user_id=OWNER, limit=9)
     news = await job_store.trajectories.news(
         job_id=job_id, user_id=OWNER, after=LogPlace(), limit=9
     )
-    whole, _ = await job_store.trajectories.records(
+    log = await job_store.trajectories.records(
         job_id=job_id, attempt_id=attempt_id, spans=[0], after=0, limit=9
     )
     assert page is not None
     assert news is not None
-    for told in (history_json(page), *map(record_json, [*news.records, *whole])):
+    assert log is not None
+    for told in (history_json(page), *map(record_json, [*news.records, *log.records])):
         assert "measured-1" not in told
         assert '"pid"' in told
 
@@ -305,12 +333,14 @@ async def test_the_records_of_a_span_are_read_alone_and_whole(job_pool, job_stor
     )
     asked: dict[str, Any] = {"job_id": job_id, "attempt_id": attempt_id, "spans": [1]}
 
-    first, more = await job_store.trajectories.records(**asked, after=0, limit=2)
-    rest, over = await job_store.trajectories.records(**asked, after=first[-1].seq, limit=2)
+    first = await job_store.trajectories.records(**asked, after=0, limit=2)
+    assert first is not None
+    rest = await job_store.trajectories.records(**asked, after=first.records[-1].seq, limit=2)
+    assert rest is not None
 
-    assert [record.seq for record in [*first, *rest]] == [1, 3, 4]
-    assert (more, over) == (True, False)
-    told = json.loads(record_json(rest[0], stored_at=True))
+    assert [record.seq for record in [*first.records, *rest.records]] == [1, 3, 4]
+    assert (first.more, rest.more) == (True, False)
+    told = json.loads(record_json(rest.records[0], stored_at=True))
     assert told["text"] == "another\n"
     assert datetime.fromisoformat(told["stored_at"]).tzinfo is not None
     news = await job_store.trajectories.news(

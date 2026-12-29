@@ -198,7 +198,11 @@ async def test_the_log_is_read_as_it_is_stored(reads: Api) -> None:
 
     call = next(record["no"] for record in records if record.get("kind") == "tool")
     alone = (await reads.client.get(url, params={"span": [call]})).json()
-    assert alone == {"records": [r for r in records if r["no"] == call], "has_more": False}
+    assert alone["records"] == [r for r in records if r["no"] == call]
+    assert (alone["has_more"], alone["whole"]) == (False, True)
+    # The control plane's own spans have numbers below 0.
+    own = await reads.client.get(url, params={"span": [-1]})
+    assert own.json() == {"records": [], "has_more": False, "whole": True}
 
 
 @pytest.mark.parametrize("path", ["thread/trajectory", "attempts/1/records", "trajectory/stream"])
@@ -256,9 +260,12 @@ async def test_a_turn_whose_log_is_not_whole_says_so_until_it_is_made(reads: Api
     await reads.finish(turn)
     url = f"/v1/agent/jobs/{job['id']}/attempts/{attempt_id}/trajectory?kind=tool"
 
+    records = f"/v1/agent/jobs/{job['id']}/attempts/{attempt_id}/records"
+
     [log] = (await _page(reads, job["id"]))["attempts"]
     told = await _stream(reads, job["id"], params={"after": f"{attempt_id}.2"})
     alone = (await reads.client.get(url)).json()
+    assert (await reads.client.get(records)).json()["whole"] is False
 
     assert (log["status"], log["whole"], log["seq"], log["spans"]) == ("finished", False, 0, [])
     assert (log["tool_time_ms"], alone["whole"], alone["spans"]) == (None, False, [])
@@ -270,6 +277,7 @@ async def test_a_turn_whose_log_is_not_whole_says_so_until_it_is_made(reads: Api
     [log] = (await _page(reads, job["id"]))["attempts"]
     assert (log["whole"], len(log["spans"])) == (True, 4)
     assert len((await reads.client.get(url)).json()["spans"]) == 1
+    assert (await reads.client.get(records)).json()["whole"] is True
 
 
 async def test_a_log_that_is_lost_between_two_pages_is_told_of_on_the_second(reads: Api) -> None:

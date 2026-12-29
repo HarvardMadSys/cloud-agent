@@ -34,7 +34,7 @@ export function useOpenSubagent({
   threadJobs: readonly AgentJobApi[];
   t: Translator;
 }) {
-  const { tab, setTab, subagent, setSubagent, trajectorySteps } = panels;
+  const { tab, column, setTab, subagent, setSubagent, trajectorySteps } = panels;
   // A subagent is named by the turn that started it. One no longer shown, because another attempt
   // was selected, returns to the Chat it replaced.
   const turnOf = useCallback(
@@ -65,8 +65,9 @@ export function useOpenSubagent({
     threadJobs,
   });
   const subagentEvents = record?.events ?? NO_EVENTS;
-  const showingSubagent = tab === 'chat' && openSubagent !== undefined;
-  useBackCloses(showingSubagent, () => setSubagent(null));
+  const showingSubagent = column === 'chat' && openSubagent !== undefined;
+  // Under a page over it, that page closes first.
+  useBackCloses(showingSubagent && tab === 'chat', () => setSubagent(null));
   // Every delegating call reads this through context, so it keeps one identity while the run
   // streams.
   const turnOfRef = useRef(turnOf);

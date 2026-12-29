@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field, model_validator
 
 from cloud_agent_shared.contract.call import (
     INVALID,
-    NOT_FOUND,
     UNAVAILABLE,
     Call,
     Done,
@@ -48,6 +47,8 @@ DISK_FULL: Final = Refusal("disk_full", 409, ContainerChange)
 CONFLICTS: Final = (TRANSITION, BUSY, CHANGED, LEASE_LOST, ACTIVATION_UNKNOWN, DISK_FULL)
 #: The chat's sandbox or its agent's session does not exist any more.
 GONE: Final = Refusal("gone", 410)
+#: The host holds no sandbox of the chat, at least until the control plane registers its group.
+WORKSPACE_MISSING: Final = Refusal("workspace_missing", 404)
 #: The host has a container of the sandbox, or may still make one.
 SANDBOX_MADE: Final = Refusal("sandbox_made", 409)
 
@@ -299,7 +300,7 @@ RESIDENCY_LOST: Final = Call(
     "/shared-sandboxes/{thread_id}/residency-lost",
     request=SharedResidencyLostRequest,
     answer=MemberState,
-    refusals=(*_STEP_REFUSALS, NOT_FOUND),
+    refusals=(*_STEP_REFUSALS, WORKSPACE_MISSING),
     # On the heartbeat's thread.
     timeout_s=10,
     # Each beat names the residency until it is gone.

@@ -60,7 +60,12 @@ export interface StepTiming {
   /** The time between the call and its result as they were read, where the sandbox timed it too. */
   readMs: number | null;
   /** The work that went on after the call returned, and its end once that is known. */
-  background: { running: boolean; endedAt: string | null; durationMs: number | null } | null;
+  background: {
+    /** `left`: it still ran when its run ended. */
+    status: 'running' | 'left' | 'ended';
+    endedAt: string | null;
+    durationMs: number | null;
+  } | null;
 }
 
 export interface HarnessMcpServer {

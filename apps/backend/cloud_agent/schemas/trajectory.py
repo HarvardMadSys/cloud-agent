@@ -256,3 +256,6 @@ class AgentAttemptRecords(BaseModel):
     records: list[RecordView]
     #: Whether more may follow the last one.
     has_more: bool
+    #: Whether the log has all that was stored of the attempt. One from before the update has not,
+    #: until it is converted.
+    whole: bool

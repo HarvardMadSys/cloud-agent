@@ -42,9 +42,12 @@ describe('where the next read begins', () => {
   });
 });
 
-it('goes on with a stream after the last record of the newest attempt', () => {
+it('goes on with a stream after the newest record, whatever attempts have none yet', () => {
   const first = { ...attemptLog(), seq: 7 };
+  const begun = { ...first, attempt_id: 2, seq: 0 };
   expect(streamPlace([first])).toBe('1.7');
-  expect(streamPlace([first, { ...first, attempt_id: 2, seq: 0 }])).toBe('2.0');
+  expect(streamPlace([first, begun])).toBe('1.7');
+  expect(streamPlace([first, { ...begun, seq: 3 }])).toBe('2.3');
+  expect(streamPlace([begun])).toBe('0.0');
   expect(streamPlace([])).toBe('0.0');
 });

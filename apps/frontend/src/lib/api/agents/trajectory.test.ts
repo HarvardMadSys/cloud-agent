@@ -110,10 +110,11 @@ describe('a conversation read to its end', () => {
   it('reads the records of the spans that are asked for to their end', async () => {
     const records = [{ seq: 3 }, { seq: 8 }];
     fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse({ records: [records[0]], has_more: true }))
-      .mockResolvedValueOnce(jsonResponse({ records: [records[1]], has_more: false }));
+      .mockResolvedValueOnce(jsonResponse({ records: [records[0]], has_more: true, whole: true }))
+      .mockResolvedValueOnce(jsonResponse({ records: [records[1]], has_more: false, whole: true }));
 
-    expect(await readAttemptRecords('ajob_1', 4, { spans: [2, 5] })).toEqual(records);
+    const read = await readAttemptRecords('ajob_1', 4, { spans: [2, 5] });
+    expect(read).toEqual({ records, whole: true });
     expect(paths()).toEqual([
       '/v1/agent/jobs/ajob_1/attempts/4/records?span=2&span=5',
       '/v1/agent/jobs/ajob_1/attempts/4/records?span=2&span=5&after=3',

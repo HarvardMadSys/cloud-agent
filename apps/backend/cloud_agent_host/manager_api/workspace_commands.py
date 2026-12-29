@@ -6,11 +6,11 @@ import queue
 import time
 from typing import TYPE_CHECKING
 
-from fastapi import HTTPException
-
 from cloud_agent_host.bounded_output import pump_process, utf8_tail
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_shared.contract.manager_workspaces import TIMED_OUT, TOO_LARGE
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 if TYPE_CHECKING:
@@ -85,7 +85,7 @@ def _run_sandbox(
                 output.close(drain=True)
                 _stop_overrun_command(process)
                 process.wait()
-                raise HTTPException(status_code=408, detail="workspace command timed out")
+                raise Refused(TIMED_OUT, "workspace command timed out")
             try:
                 chunk = output.get(timeout=0.2)
             except queue.Empty:
@@ -98,12 +98,10 @@ def _run_sandbox(
                     output.close(drain=True)
                     _stop_overrun_command(process)
                     process.wait()
-                    raise HTTPException(
-                        status_code=413, detail="workspace command output is too large"
-                    )
+                    raise Refused(TOO_LARGE, "workspace command output is too large")
                 chunks.append(chunk)
         stderr = utf8_tail(process.stderr_text(), max_output_bytes)
-    except HTTPException:
+    except Refused:
         raise  # an overrun, whose command was stopped above
     except BaseException:
         if exit_code is None:

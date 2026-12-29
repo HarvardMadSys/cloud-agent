@@ -595,6 +595,14 @@ def test_an_end_that_is_told_twice_is_no_event_of_its_own() -> None:
         assert not _of("event", spans)
 
 
+def test_an_end_that_names_no_call_is_that_of_the_work_with_its_id() -> None:
+    end = ("lifecycle", {"phase": "background_task_ended", "task_id": "b1", "status": "failed"})
+    spans = spans_of(_in_seconds(*_LAUNCHED, end))
+    [command] = _of("tool", spans)
+    assert (command["state"], command["duration_ms"]) == ("failed", 2000)
+    assert not _of("event", spans)
+
+
 def test_an_end_that_is_told_in_a_later_turn_names_the_call_and_its_work() -> None:
     ended = {"phase": "background_task_ended", "tool_use_id": "c", "task_id": "b1"}
     [event] = _of("event", spans_of(_in_seconds(("lifecycle", {**ended, "status": "failed"}))))

@@ -16,7 +16,7 @@ import { ThreadActions } from './ThreadActions';
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   readTrajectory: vi.fn(),
-  readAttemptRecords: vi.fn(async () => []),
+  readAttemptRecords: vi.fn(async () => ({ records: [], whole: true })),
 }));
 
 const JOB = { id: 'ajob_1', threadId: 'athr_1', title: 'A task', pinnedAt: null } as AgentJob;

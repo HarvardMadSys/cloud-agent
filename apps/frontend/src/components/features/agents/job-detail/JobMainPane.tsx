@@ -1,7 +1,11 @@
 'use client';
 
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useT } from '@/components/providers';
+import { useEscape } from '@/components/ui/escapeLayers';
+import { ScrollArea } from '@/components/ui/ScrollArea';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { scrollerOf } from '@/lib/geometry';
 import { useWatchThreadContext } from '../context/threadContextData';
 import { useStaleFade } from '../ReconnectingNotice';
@@ -13,35 +17,18 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
 import { useForkedTrajectory, type ForkLineage } from '../fork/useForkLineage';
+import { VIEW_LABELS } from './HeaderControls';
 import { ContextView, TrajectoryView } from './LazyPanels';
+import { OTHER_DIALOG, PART_PAGE, usePartPage } from './narrowSheet';
 import type { OpenSubagent } from './useOpenSubagent';
-import type { JobDetailPanels } from './useJobDetailPanels';
+import type { JobDetailPanels, TaskView } from './useJobDetailPanels';
 import { usePreloadedViews } from './viewPreparation';
 
-/**
- * The view of the selected tab, above the composer. While the server does not answer, it is dimmed
- * in place.
- */
-export function JobMainPane({
-  panels,
-  job,
-  threadJobs,
-  presentation,
-  subagentView,
-  transcript,
-  lineage = null,
-  run,
-  loading,
-  incomplete,
-  recordedOutputs,
-  singleKeys,
-}: {
+interface JobViewProps {
   panels: JobDetailPanels;
   job: AgentJob;
   threadJobs: AgentJobApi[];
-  presentation: { mode: TranscriptPresentation };
   subagentView: OpenSubagent;
-  transcript: ReactNode;
   /** Where a fork came from: the trajectory starts with its inherited steps. */
   lineage?: ForkLineage | null;
   run: RunState;
@@ -52,55 +39,114 @@ export function JobMainPane({
   recordedOutputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
   /** The account has keys pressed alone on. */
   singleKeys?: boolean;
-}) {
-  const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
+}
+
+/** The trajectory or the context of the task. */
+function JobView({
+  view,
+  panels,
+  job,
+  threadJobs,
+  subagentView,
+  lineage = null,
+  run,
+  loading,
+  incomplete,
+  recordedOutputs,
+  singleKeys,
+}: JobViewProps & { view: TaskView }) {
+  const { subagent, inspector, focusJobId, selectStep, openRun } = panels;
   const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
-  const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
-  const { trajectorySubagents, shownTrajectorySteps } = subagentView;
+  const { openSubagent, trajectorySubagents, shownTrajectorySteps } = subagentView;
   const narrowed = Boolean(openSubagent && subagent);
   const trajectory = useForkedTrajectory(shownTrajectorySteps, lineage, narrowed);
+  useWatchThreadContext(view === 'context');
+  return view === 'context' ? (
+    <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
+  ) : (
+    <div className="flex-1">
+      <TrajectoryView
+        jobId={job.id}
+        jobs={threadJobs}
+        steps={trajectory.steps}
+        inherited={trajectory.inherited}
+        query={trajectoryQuery}
+        onQueryChange={setTrajectoryQuery}
+        filter={stepFilter}
+        onFilterChange={setStepFilter}
+        subagents={trajectorySubagents}
+        subagentFilter={
+          openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''
+        }
+        onSubagentFilterChange={panels.setSubagentFilter}
+        selectedKey={inspector?.kind === 'step' ? inspector.stepKey : null}
+        onSelectStep={selectStep}
+        onOpenRun={openRun}
+        focusJobId={focusJobId}
+        live={{ job, run }}
+        loading={loading}
+        incomplete={incomplete}
+        outputs={recordedOutputs}
+        onOpenFile={panels.openRecordedFile}
+        singleKeys={singleKeys}
+      />
+    </div>
+  );
+}
+
+/** On a phone, the trajectory or the context as a page over the conversation. */
+export function JobViewPage(props: JobViewProps) {
+  const t = useT();
+  const { partPage, setTab } = props.panels;
+  const page = useRef<HTMLDivElement>(null);
+  const stale = useStaleFade();
+  usePartPage(page, partPage !== null);
+  useEscape(partPage !== null, 'pane', ({ target }) => {
+    const kept = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"]`;
+    return target instanceof Element && target.closest(kept) ? false : setTab('chat');
+  });
+  if (!partPage) return null;
+  return (
+    <div ref={page} data-side-pane="view" data-page="" className={`${PART_PAGE} flex flex-col`}>
+      <ScrollArea
+        key={partPage}
+        label={t(VIEW_LABELS[partPage])}
+        className={`flex flex-1 flex-col px-4 pb-[calc(1rem+var(--ui-safe-bottom))] pt-4 ${stale}`}
+      >
+        <JobView {...props} view={partPage} />
+      </ScrollArea>
+    </div>
+  );
+}
+
+/**
+ * What the page's column shows above the composer: Chat, or on a wider screen than a phone's the
+ * view of the selected tab. While the server does not answer, it is dimmed in place.
+ */
+export function JobMainPane({
+  presentation,
+  transcript,
+  ...views
+}: JobViewProps & {
+  presentation: { mode: TranscriptPresentation };
+  transcript: ReactNode;
+}) {
+  const { panels, job, subagentView, loading } = views;
+  const { column } = panels;
+  const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
   const stale = useStaleFade();
   usePreloadedViews(!loading);
-  useWatchThreadContext(tab === 'context');
   const pane = useRef<HTMLDivElement>(null);
   // The views share the page's scroller. Chat keeps its own reading position; another view opens at
   // its top, not at Chat's offset, and then goes elsewhere itself (`useTrajectoryScroll`).
   useLayoutEffect(() => {
-    if (tab === 'chat' || !pane.current) return;
+    if (column === 'chat' || !pane.current) return;
     const scroller = scrollerOf(pane.current);
     if (scroller) scroller.scrollTop = 0;
-  }, [tab]);
+  }, [column]);
   const view =
-    tab === 'context' ? (
-      <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
-    ) : tab === 'trajectory' ? (
-      <div className="flex-1">
-        <TrajectoryView
-          jobId={job.id}
-          jobs={threadJobs}
-          steps={trajectory.steps}
-          inherited={trajectory.inherited}
-          query={trajectoryQuery}
-          onQueryChange={setTrajectoryQuery}
-          filter={stepFilter}
-          onFilterChange={setStepFilter}
-          subagents={trajectorySubagents}
-          subagentFilter={
-            openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''
-          }
-          onSubagentFilterChange={panels.setSubagentFilter}
-          selectedKey={inspector?.kind === 'step' ? inspector.stepKey : null}
-          onSelectStep={selectStep}
-          onOpenRun={openRun}
-          focusJobId={focusJobId}
-          live={{ job, run }}
-          loading={loading}
-          incomplete={incomplete}
-          outputs={recordedOutputs}
-          onOpenFile={panels.openRecordedFile}
-          singleKeys={singleKeys}
-        />
-      </div>
+    column !== 'chat' ? (
+      <JobView {...views} view={column} />
     ) : openSubagent ? (
       <DeferredSubagentConversation
         agent={openSubagent}
@@ -108,7 +154,7 @@ export function JobMainPane({
         jobId={openSubagentJobId ?? job.id}
         job={job}
         presentation={presentation.mode}
-        onBack={() => setSubagent(null)}
+        onBack={() => panels.setSubagent(null)}
         onInspectCall={panels.inspectCall}
       />
     ) : (

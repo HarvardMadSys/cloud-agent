@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
+from tests.support.agent_jobs import give_back
 from tests.support.audit import BY_ADMIN
 from tests.support.db import heartbeat_one
 from tests.support.host_pool import (
@@ -1126,7 +1127,7 @@ async def test_archive_policy_cas_is_noop_and_lost_response_idempotent(
     assert no_op["updated_at"] == retry["updated_at"] == changed["updated_at"]
 
     conflict = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(max_archive_bytes=1024**3), **BY_ADMIN
+        expected_revision=0, settings=_archive_settings(enabled=False), **BY_ADMIN
     )
     assert conflict is None
     future = await hosts.set_sandbox_archive_settings(
@@ -1403,11 +1404,7 @@ async def test_reaping_and_finishing_the_same_attempt_releases_one_slot(
         lease_generation=first["lease_generation"],
         to_state="succeeded",
     )
-    await host_pool_store.attempt_commands.release_claim(
-        job_id=first["id"],
-        attempt_id=first["attempt_id"],
-        lease_generation=first["lease_generation"],
-    )
+    await give_back(host_pool_store, first)
 
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 1
 
@@ -1747,11 +1744,7 @@ async def _reclaim_resident_chat(
         idle_timeout_seconds=1800,
     )
     assert abandoned is not None
-    assert await store.attempt_commands.release_claim(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-    )
+    assert await give_back(store, claim)
     reclaimed = await _claim(store, worker_id=worker_id, lease_ttl_seconds=60, host=host)
     assert reclaimed is not None
     reserved = await store.sandbox.reserve_thread_sandbox(

@@ -194,6 +194,7 @@ async def _failed_restores(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             reason=CHECKPOINT_INVALID_RELEASE_REASON if invalid else RESTORE_FAILED_RELEASE_REASON,
+            retry_after_seconds=0,
         )
 
 
@@ -497,6 +498,7 @@ async def test_a_message_no_host_takes_is_stopped_and_then_the_sandbox_goes(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="host_busy",
+        retry_after_seconds=0,
     )
     await _execute(job_pool, "UPDATE agent_runner_hosts SET status = 'draining'")
     assert await claim_on_host(job_store, "runner-a", ARCHIVE_HOST) is None

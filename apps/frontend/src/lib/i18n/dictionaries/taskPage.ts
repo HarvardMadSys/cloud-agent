@@ -190,6 +190,8 @@ export const taskPageEn = english({
   'taskActions.join': 'New chat in this workspace',
   'taskActions.downloadLog': 'Download log',
   'taskActions.downloadLogStarted': 'Download started: {file}',
+  'taskActions.downloadLogPartial':
+    'Download started: {file}. Some records of earlier runs are not in it yet.',
   'taskActions.downloadingLog': 'Downloading…',
   'taskActions.cancel': 'Cancel',
   'taskActions.close': 'Close',

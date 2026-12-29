@@ -85,3 +85,34 @@ test('a follow-up that fails goes back to the box and is sent once on retry', as
   await expect(box).toHaveValue('');
   expect((await state(request)).messages).toHaveLength(1);
 });
+
+test('Watch PR keeps the focus while its message is sent, and after a refusal', async ({
+  page,
+  request,
+}) => {
+  await configure(request, {
+    jobs: { source: { published_pr_url: 'https://github.com/fixture/repository/pull/1' } },
+    delayMessage: true,
+  });
+  await page.goto('/source');
+  const watch = page.getByRole('button', { name: 'Watch PR and merge' });
+  await expect(watch).toBeEnabled();
+  await watch.press('Enter');
+  await held(request, 'message');
+  await expect(watch).toBeDisabled();
+  await expect(watch).toBeFocused();
+  // Nothing more is sent while it waits.
+  await page.keyboard.press('Enter');
+
+  await release(request, 'message', true);
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Delayed operation failed' }),
+  ).toBeVisible();
+  await expect(watch).toBeEnabled();
+  await expect(watch).toBeFocused();
+  expect((await state(request)).messages).toEqual([]);
+
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/followup-1$/);
+  expect((await state(request)).messages).toHaveLength(1);
+});

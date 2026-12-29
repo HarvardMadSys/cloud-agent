@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { noUnknownCalls } from './fixture';
+import { noUnknownCalls, openWorkspace } from './fixture';
 import { expect, test } from './network-change';
 import { openFiles } from './workspaceFiles';
 
@@ -228,7 +228,7 @@ async function changePictures(page: Page, paths: string[], patch: string) {
 test('a changed plot shows before and after in Diff, one above the other on a phone', async ({
   page,
 }, info) => {
-  const { workspace, views } = await openFiles(page, {});
+  const { workspace } = await openFiles(page, {});
   const title = await page.title();
   const changed = [
     'diff --git a/plot.png b/plot.png',
@@ -246,7 +246,7 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
     '+<svg>new</svg>',
   ].join('\n');
   await changePictures(page, ['plot.png', 'loss.svg'], changed);
-  await views.getByRole('tab', { name: /^Git/ }).click();
+  await openWorkspace(page, 'Changes');
   const git = workspace.getByLabel('Git workspace');
   await git.getByRole('button', { name: 'Refresh' }).click();
   for (const path of ['plot.png', 'loss.svg']) {
@@ -276,7 +276,7 @@ test('a changed plot shows before and after in Diff, one above the other on a ph
 test('a jump past plots that are not drawn yet lands on its file, and lets go of it', async ({
   page,
 }) => {
-  const { workspace, views } = await openFiles(page, {});
+  const { workspace } = await openFiles(page, {});
   const plots = Array.from({ length: 6 }, (_, index) => `plot-${index}.png`);
   const patch = [
     ...plots.flatMap((path) => [
@@ -290,7 +290,7 @@ test('a jump past plots that are not drawn yet lands on its file, and lets go of
     ...Array.from({ length: 90 }, (_, line) => `+line ${line}`),
   ].join('\n');
   await changePictures(page, [...plots, 'notes.txt'], patch);
-  await views.getByRole('tab', { name: /^Git/ }).click();
+  await openWorkspace(page, 'Changes');
   const git = workspace.getByLabel('Git workspace');
   await git.getByRole('button', { name: 'Refresh' }).click();
   await git.getByRole('combobox', { name: 'Jump to a file' }).click();

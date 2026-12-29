@@ -700,7 +700,7 @@ will have. In two rows the title's row is two lines tall whether it needs the
 second one or not, so the view tabs are at one height in a fork and in any
 other task. The repository, a fork's source and its badge are one line, beside
 the title or under it, and the names are cut short where they do not fit; only
-in a header narrower than 26rem, a phone's, do they wrap onto more lines. The
+in a header narrower than 26rem do they wrap onto more lines. The
 view tabs are plain words; the current one is drawn in the foreground's ink
 with a rule under it. All three have one weight, so a tab
 keeps its width when it becomes current. With forced colours (Windows High
@@ -730,9 +730,9 @@ narrow header keeps no place for a control that is not shown. Below 42rem the
 to-dos and subagent toggles take no room before the turn has to-dos or
 subagents; they lead the row, so the controls after them stay put when they
 come. Below 34rem, as beside the open sidebar on a 768px screen, **Changes**
-takes no room before the turn has changed a file, and below 22rem, as on a
-320px phone, neither do the activity control on another tab nor **Stop**
-between runs. Below 38rem the controls keep one row whatever the task records,
+takes no room before the turn has changed a file, and below 22rem, as with a
+large font beside the sidebar, neither do the activity control on another tab
+nor **Stop** between runs. Below 38rem the controls keep one row whatever the task records,
 so the header takes no second row of controls as a task's data arrives, and the
 outline shown while it loads needs no more than that row. The view tabs give up
 the width the controls need: first the space between them, then the ends of
@@ -768,8 +768,8 @@ icon all read one state, derived from the turn's row and its records (`runState.
 is **Finishing** from the agent CLI's closing `result` record until the job
 ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send
-button, and it stays until the run has ended. On a phone it is in the message
-box instead, and in the header only while no message box shows.
+button, and it stays until the run has ended. A phone has no such header, but
+one bar ([On a phone](#on-a-phone)).
 
 Left of the pill, the context meter shows the input size of the main agent's
 latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
@@ -787,8 +787,8 @@ Its name and tooltip say that it is the latest request and not what the window
 holds now, which no agent reports. The meter keeps one width, also while
 nothing is recorded. Below 42rem it shows the size and the share, with a
 triangle in place of **High** and a filled octagon in place of **Nearly
-full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
-header has no meter, so the title stays readable.
+full**, and the rest is in its name. Below 22rem the header has no meter, so the
+title stays readable.
 
 Some endpoints report no input size, or count it as 0. No request has an empty
 input, so the size is then unknown. The Context tab and Context insights say
@@ -2195,15 +2195,15 @@ tabs show none. The tabs inside the views, such as Git's **preview** and
 fill, which forced colours drop, so there the current one is outlined in the
 highlight colour, except while it has focus and its focus ring shows.
 
-From 1024px wide the workspace is a column beside the conversation. On a
-narrower screen it opens as a sheet over the page, at the pane's default width
-from the right edge, or across the whole screen below 640px. The page behind it
-is dimmed and cannot be reached, and its **Chat**, **Trajectory** and
-**Context** tabs go on naming the view underneath. Focus moves into the sheet
-when it opens and back to the control that opened it when it closes. The
-sheet's close button, a click on the dimmed page and Escape each close it, and
-an Escape while it is open never stops the run. Step and run details open the
-same way
+From 1024px wide the workspace is a column beside the conversation, and on a
+phone each of its tabs is a page ([On a phone](#on-a-phone)). On a screen
+between the two it opens as a sheet over the page, at the pane's default width
+from the right edge. The page behind it is dimmed and cannot be reached, and its
+**Chat**, **Trajectory** and **Context** tabs go on naming the view underneath.
+Focus moves into the sheet when it opens and back to the control that opened it
+when it closes. The sheet's close button, a click on the dimmed page and Escape
+each close it, and an Escape while it is open never stops the run. Step and run
+details open the same way
 ([`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents/job-detail/narrowSheet.tsx)).
 
 The Git tab shows every changed file one after another in its own scroll,
@@ -2729,6 +2729,34 @@ A phone is a window up to 639px wide, or one as low as a phone held on its side
 ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it
 as the `phone:` variant, a stylesheet as `@media theme('phone')`, and a component
 that draws something else there reads `usePhone()`.
+
+A phone's window has one bar, the shell's. Where the app's name stands on other
+pages, a task's page puts its title over one line: the state of the shown turn's
+run with its mark, the run's time, and as much of the project's name as fits.
+Between them come **Archived** and a context that is **High** or **Nearly full**.
+The bar keeps its height and the places of its controls whatever the task
+records. `ShellHeader` in `shellChrome.tsx` draws it and hands out the place,
+which `PhoneBar` in
+[`phoneBar.tsx`](../../apps/frontend/src/components/features/agents/phoneBar.tsx)
+fills, so the bar is there before the page knows the task.
+
+**...** at its end opens a sheet (`TaskSheet.tsx`) with what a wider window's
+header has: a tile for each part of the task, **Changes** with its number and
+**Context** with its share, how much of the steps Chat shows, the to-dos and
+subagents once there are any, and the task's actions, **Archive task** and
+**Permanently delete…** among them. **Stop** is there only while no message box
+shows. **Side chats** opens a list inside the sheet, with those that nothing was
+sent in yet, which only this browser has.
+
+Each part of a task, a tab of the workspace or a side chat as well as Trajectory
+and Context, is a page over the conversation under the bar (`PART_PAGE` in
+`narrowSheet.tsx`). It slides in from the right by its whole width while the
+conversation goes a part of the way to the left, and out the same way; a part
+opened from another fades in over it (`PaneMotion.tsx`). The conversation stays
+laid out beneath, so it keeps its place and its draft, but cannot be reached. The
+bar has the part's name over the task's title and the mark of its run, with an
+arrow back in place of the task list's button. The name takes the focus as the
+part opens, and **...** as the reader comes back.
 
 A task's message box is one row there: the **+** button, the text, and one round
 button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the

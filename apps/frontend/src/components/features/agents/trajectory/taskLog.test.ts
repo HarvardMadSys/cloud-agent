@@ -38,10 +38,18 @@ beforeEach(() => {
     // The newest first, and an attempt that one page could not hold goes on in the next.
     'ajob_2/thread/trajectory': () => ({ attempts: [LAST, CUT], next: '7.0.1' }),
     'ajob_2/thread/trajectory?before=7.0.1': () => ({ attempts: [CUT, FIRST], next: null }),
-    'ajob_1/attempts/3/records': () => ({ records: [record(3, 1), record(3, 2)], has_more: true }),
-    'ajob_1/attempts/3/records?after=2': () => ({ records: [record(3, 3)], has_more: false }),
-    'ajob_2/attempts/7/records': () => ({ records: [record(7, 1)], has_more: false }),
-    'ajob_2/attempts/8/records': () => ({ records: [record(8, 1)], has_more: false }),
+    'ajob_1/attempts/3/records': () => ({
+      records: [record(3, 1), record(3, 2)],
+      has_more: true,
+      whole: true,
+    }),
+    'ajob_1/attempts/3/records?after=2': () => ({
+      records: [record(3, 3)],
+      has_more: false,
+      whole: true,
+    }),
+    'ajob_2/attempts/7/records': () => ({ records: [record(7, 1)], has_more: false, whole: true }),
+    'ajob_2/attempts/8/records': () => ({ records: [record(8, 1)], has_more: false, whole: true }),
   };
   vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (path, init) => {
     init?.signal?.throwIfAborted();
@@ -85,6 +93,16 @@ it('saves only the attempts it is given, and reads what they are from no page', 
 
   expect((await savedLines()).lines.map(({ text: said }) => said)).toEqual(['7.1', '8.1']);
   expect(asked).toEqual(['ajob_2/attempts/7/records', 'ajob_2/attempts/8/records']);
+});
+
+it('says that some records are not there yet', async () => {
+  answers['ajob_1/attempts/3/records'] = () => ({ records: [], has_more: false, whole: false });
+  await saveTaskLog('ajob_2', 'task-log.ndjson', t);
+
+  expect((await savedLines()).lines).toHaveLength(2);
+  expect(started).toHaveBeenCalledExactlyOnceWith(
+    'Download started: task-log.ndjson. Some records of earlier runs are not in it yet.',
+  );
 });
 
 it('saves nothing when a part of it could not be read', async () => {

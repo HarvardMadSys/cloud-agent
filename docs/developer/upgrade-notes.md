@@ -1203,31 +1203,13 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0203_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0204_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
 invalid index and builds it anew. The control plane being replaced serves on it, and
 the downgrade drops the index.
 
-### The Context view reads the trajectories
-
-`0205_context_totals` adds the sizes of texts to `agent_spans` and what each
-attempt's requests carried to `agent_attempt_totals`. It waits at most five seconds
-for each table, and it marks the newest record of every attempt, so that the worker
-converts the attempts again, the newest first. The control plane being replaced
-serves on it. The downgrade drops the columns.
-
-Until the worker has come to an attempt, its texts count for nothing in Context and
-in Context insights. The sizes that its model reported are there at once.
-`agent_attempt_context_profiles` is no longer read or written, and a later revision
-drops it. The addresses of a request and of a carried text have changed, so pages
-that are open during the update have to be loaded again before they show either.
-
-Some figures of earlier turns change. A model request is one answer of the agent, so
-a report that was repeated no longer counts as a second request, and an answer that
-was cut before its size was told is not counted. A request's own answer is no longer
-among what it carried. The time of a request goes up to the start of the next one.
 ### Hosts report whether their loops work
 
 `0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
@@ -1277,46 +1259,75 @@ input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
-### Conversations are read from the trajectories
+### Conversations, commands and Context are read from the trajectories
 
-The web app reads the steps of a conversation from `agent_records` and
-`agent_spans`. A turn from before the update shows its prompt and its reply at
-once, and its steps only once the worker has come to it. A turn that runs
-during the update shows no live steps, and gets its steps once it is over and
-the worker has come to it.
+The web app reads the steps of a conversation, its commands and file activity, and its
+Context from `agent_records` and `agent_spans`.
 
-Pages open from the release before have to be loaded again: the reads they make
-are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET
-/v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST
-/v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a
-turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`,
-`GET /v1/agent/jobs/{id}/trajectory/stream` and `GET
-/v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
+`0205_context_totals` adds columns to `agent_attempts`, `agent_spans` and
+`agent_attempt_totals`, and rewrites no row. It waits at most five seconds for the
+lock of each table. The control plane being replaced serves on it, and the downgrade
+drops the columns.
+
+A worker then makes the logs of all ended turns again, newest first, as in the entry on
+[their tables](#tables-for-the-trajectories-of-turns). Until it has come to a turn:
+
+- A turn from before `0194_trajectory` shows its prompt and its reply, and no steps,
+  commands or files. One that runs during that update gets them after its end.
+- Context and Context insights count the sizes that a turn's model reported, and none
+  of its texts.
+- Run details do not list the commands that a turn left running.
+
+Load pages again that were open during the update: the reads they make are gone. These
+are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET
+/v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with
+them `attempt_telemetry` in a turn's row. An API client reads `GET
+/v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream`
+and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
 app](web-app.md)). A proxy of your own must pass
 `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
 edge](operations.md#the-edge-and-request-logs)).
 
-### Commands and file activity come from the trajectories
-
-The commands and the file activity in Context are read from the tables of
-`0194_trajectory`. Those of a turn from before the update are missing until the
-worker has come to it.
-
-Some rows of earlier turns change. A background command lasts until its work ended,
-and one with no recorded end reads **Left running**. A command that was stopped reads
-**Stopped** and does not count as failed. The commands of agents that speak
-ACP are listed, and the lines of very long edits are counted.
-
-`0204_background_work_ids` has the worker read the ended turns again that left a
-command or a subagent in the background, to add its id. Until then their run details
-do not list the commands left running. The revision reads `agent_spans` once and
-changes one row for each such turn. The control plane being replaced serves on it, and
-the downgrade changes nothing.
-
 `GET /v1/agent/jobs/{id}/thread/context/commands` and `GET
 /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and
 its number there, which was its call and event ids. The coverage of `GET
-/v1/agent/jobs/{id}/thread/files` counts calls, which were events.
+/v1/agent/jobs/{id}/thread/files` counts calls, which were events. Context, Context
+insights and commands answer 503 with `read_timed_out` when a read takes longer than
+ten seconds.
+
+Some figures of earlier turns change:
+
+- A background command lasts until its work ended, and one with no recorded end reads
+  **Left running**. A command that was stopped reads **Stopped** and does not count as
+  failed. The commands of agents that speak ACP are listed, and the lines of very long
+  edits are counted.
+- A model request is one answer of the agent, so a report that was repeated no longer
+  counts as a second request, and an answer that was cut before its size was told is not
+  counted. A request's own answer is no longer among what it carried. The time of a
+  request goes up to the start of the next one.
+
+`agent_attempt_context_profiles` is no longer read or written, and a later revision
+drops it.
+
+### The control plane decides whether a turn is tried again
+
+A host that could not start a turn now asks the control plane whether the turn
+[goes back to the queue](runner-lease-troubleshooting.md#whether-a-turn-that-could-not-start-is-tried-again),
+with `POST /v1/agent/worker/jobs/<job>/start-failed`. Before, the host decided. How
+often a turn is tried and how long it waits stay the same, and there is no
+migration.
+
+Hosts and the control plane can be updated in either order. A host of the release
+before does not ask. It decides by `attempt_no`, `unserved_attempts` and
+`unserved_seconds` of its claim, and its release names the wait in
+`retry_after_seconds`, which the control plane still follows. A control plane of
+the release before answers the question with 404, and the host then decides by the
+same rules (`turn/earlier_retry_rules.py`).
+
+The release after this one can drop that module, `unserved_attempts`,
+`unserved_seconds` and `retry_after_seconds`. Before it is deployed, every host has
+to run this release. An older one would return a turn to the queue for as long as
+its sandbox manager is away, without an end.
 
 ### Records stored by earlier builds
 

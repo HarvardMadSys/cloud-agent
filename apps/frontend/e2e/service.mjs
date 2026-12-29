@@ -43,6 +43,7 @@ const READ_AHEAD = new Set([
   '/admin/agent/teams',
   '/v1/admin/account-mail',
   '/v1/admin/accounts',
+  '/v1/admin/accounts/lookup',
   '/v1/admin/accounts/signup-domains',
   '/v1/auth/account',
   '/v1/auth/options',
@@ -662,7 +663,7 @@ export function createFixture() {
       const asked = records.filter(
         ({ seq, no }) => seq > after && (spans.length === 0 || spans.includes(no)),
       );
-      json(res, { records: asked, has_more: false });
+      json(res, { records: asked, has_more: false, whole: true });
     } else if (/\/thread\/environment$/.test(api))
       json(res, {
         binding_id: 'binding-source',

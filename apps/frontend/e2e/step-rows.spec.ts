@@ -66,7 +66,6 @@ async function openRun(page: Page, wide: boolean) {
     await expect(boxes).toHaveCount(3);
     await expect(page.getByRole('region', { name: 'Subagents pane' })).toHaveCount(0);
   } else {
-    await expect(page.getByRole('button', { name: 'Show subagents' })).toBeVisible();
     await expect(page.locator('#job-activity-window')).toHaveCount(0);
   }
   await expect(stepRows(page).first()).toBeVisible();

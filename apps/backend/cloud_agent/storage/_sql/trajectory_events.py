@@ -52,7 +52,8 @@ _IS_WHOLE_SQL = f"SELECT {whole_sql('$1')}"
 #: there is none, and at most ``$5``. No row if the log is not whole.
 _KNOWN_SQL = f"""
     WITH running AS (
-        SELECT no, parent, kind FROM agent_spans WHERE attempt_id = $1 AND ended IS NULL
+        SELECT no, parent, kind, facts->>'about_task' AS about_task
+        FROM agent_spans WHERE attempt_id = $1 AND ended IS NULL
     )
     SELECT j.runtime, now() AS stored_at, s.*,
            (SELECT COALESCE(MAX(no), 0) FROM agent_spans WHERE attempt_id = $1) AS last_no
@@ -64,6 +65,8 @@ _KNOWN_SQL = f"""
               OR s.parent IN (SELECT no FROM running WHERE kind = 'answer')
               OR s.facts->>'call_id' = ANY($3::text[])
               OR s.facts->>'response_id' = ANY($3::text[])
+              OR s.facts->>'task_id' = ANY($3::text[])
+              OR s.facts->>'task_id' IN (SELECT about_task FROM running)
               OR s.name = $4
               OR s.no = (SELECT no FROM agent_spans
                          WHERE attempt_id = $1 AND agent IS NULL

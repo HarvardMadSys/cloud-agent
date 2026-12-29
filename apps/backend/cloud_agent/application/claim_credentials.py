@@ -92,7 +92,6 @@ async def _hand_back(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        retry_after_seconds=30,
     )
     logger.warning(
         "agent_job_clone_token_error",

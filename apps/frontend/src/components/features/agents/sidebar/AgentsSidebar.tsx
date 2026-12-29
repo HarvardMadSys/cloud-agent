@@ -34,7 +34,11 @@ import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOr
 import { useSidebarReorder } from './useSidebarReorder';
 import { useForkOptions, useForkTree } from './useForkTree';
 import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
-import { conversationActions, useConversationActionState } from './conversationActions';
+import {
+  conversationActions,
+  useConversationActionState,
+  usePageActions,
+} from './conversationActions';
 import {
   currentConversation,
   useSelectedConversation,
@@ -322,7 +326,9 @@ export function AgentsSidebar({
       setSelected,
       setHiddenThreads,
       holdRows: guard.hold,
+      listShown: shown,
     });
+  usePageActions({ archiveConversation, requestDelete });
   const actions: RowActions = {
     activeKey,
     isUnread: (row) => isReady(row) && isUnread(row),
@@ -600,7 +606,7 @@ export function AgentsSidebar({
         </div>
       </aside>
       {shown && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}
-      {shown && pendingDelete ? (
+      {active && pendingDelete ? (
         <DeferredArchiveDeleteDialog
           count={1}
           scope={t('archive.scopeSession', { title: pendingDelete.job.title })}

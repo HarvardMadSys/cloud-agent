@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.storable_fields import INTEGER_MAX
 from cloud_agent_shared.text_tokens import TextSize, size_of
 from cloud_agent_shared.trajectory.records import Note, Open
 
@@ -42,9 +43,8 @@ class SpanSizes:
             if output is not None:
                 self.outputs[after.no] = size_of(_written(output))
             elif "output_chars" in after.facts:
-                told = after.facts
-                size = TextSize(told["output_chars"], told.get("output_estimate", 0))
-                self.outputs[after.no] = size
+                told = after.facts["output_chars"], after.facts.get("output_estimate", 0)
+                self.outputs[after.no] = TextSize(*(min(size, INTEGER_MAX) for size in told))
             else:
                 self.grown[after.no] = after
 
