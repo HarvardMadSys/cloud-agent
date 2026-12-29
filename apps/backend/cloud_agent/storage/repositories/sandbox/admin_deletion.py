@@ -220,7 +220,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
                 if busy or group["active_operation_count"]:
                     return "busy"
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_inventory_archived" if archived else "admin_inventory_restored",
@@ -330,7 +330,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     sandbox_id,
                 )
             request_id = str(uuid4())
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_delete_requested",
@@ -390,7 +390,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 await self._report_deletion_result(
                     conn, request_id=request_id, outcome="cancelled", reported_by=actor_id
                 )
-        await self._record_trajectory_event(
+        await self._record_history_event(
             conn,
             group=group,
             event_type="admin_delete_requested" if gives_up_archive else "deletion_retry_resumed",
@@ -494,7 +494,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return f"{facts['awaited']}_awaited"
             request_id = str(uuid4())
             evidence = {"checkpoint_only" if facts["cold"] else "never_created": True}
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_delete_requested",
@@ -531,7 +531,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             _CHANGED_UNCONTAINED_REQUESTS_SQL, _DELETION_RETRY_EXHAUSTION_BATCH
         ):
             request_id = str(group["deletion_request_id"])
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_failed",
@@ -603,7 +603,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             for group in exhausted:
                 state = str(group["deletion_state"])
                 request_id = str(group["deletion_request_id"])
-                await self._record_trajectory_event(
+                await self._record_history_event(
                     conn,
                     group=group,
                     event_type="deletion_retry_budget_exhausted",
@@ -803,7 +803,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             if group["deletion_state"] != "pending":
                 return False
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_archive_verified",
@@ -928,7 +928,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return True
             if group["deletion_state"] != "archived":
                 return False
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_completed",
@@ -1116,7 +1116,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         if group["state"] == GroupState.COLD or group["container_id"] is None:
             retired = await conn.fetch(_RETIRE_CHECKPOINTS_SQL, sandbox_id)
             evidence = evidence | {"retired_checkpoints": len(retired)}
-        await self._record_trajectory_event(
+        await self._record_history_event(
             conn,
             group=group,
             event_type="deletion_completed",
@@ -1198,7 +1198,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             )
             state = str(group["deletion_state"])
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="deletion_failed",
@@ -1341,7 +1341,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         details: dict[str, Any] | None = None,
         reported_by: str = _DELETION_WORKER,
     ) -> None:
-        """The deletion request's final result; the worker's steps stay in the trajectory."""
+        """The deletion request's final result; the worker's steps stay in the history."""
         await report_final_outcome(
             conn,
             requested_actions=_DELETION_REQUESTS,

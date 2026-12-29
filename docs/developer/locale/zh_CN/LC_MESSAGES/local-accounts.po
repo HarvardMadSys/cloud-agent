@@ -524,8 +524,8 @@ msgstr "pgAdmin 以数据库所有者身份打开数据库"
 #, python-brace-format
 msgid ""
 "`/admin/agent/conversations`, "
-"`/admin/agent/sandboxes/{sandbox_id}/trajectory`"
-msgstr "`/admin/agent/conversations`、`/admin/agent/sandboxes/{sandbox_id}/trajectory`"
+"`/admin/agent/sandboxes/{sandbox_id}/history`"
+msgstr "`/admin/agent/conversations`、`/admin/agent/sandboxes/{sandbox_id}/history`"
 
 #: ../developer/local-accounts.md
 msgid "What people wrote"

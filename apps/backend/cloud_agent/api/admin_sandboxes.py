@@ -38,14 +38,14 @@ from cloud_agent.schemas.admin_sandboxes import (
     AdminSandboxArchiveRequest,
     AdminSandboxDeleteRequest,
     AdminSandboxDetail,
+    AdminSandboxHistoryPage,
     AdminSandboxList,
     AdminSandboxStopRequest,
-    AdminSandboxTrajectoryPage,
     SandboxCursor,
+    SandboxHistoryCursor,
     SandboxStateFilter,
-    SandboxTrajectoryCursor,
     sandbox_cursor_scope,
-    sandbox_trajectory_cursor_scope,
+    sandbox_history_cursor_scope,
 )
 
 if TYPE_CHECKING:
@@ -291,26 +291,30 @@ async def list_admin_sandboxes(
     )
 
 
-@router.get("/{sandbox_id}/trajectory", response_model=AdminSandboxTrajectoryPage)
-async def get_admin_sandbox_trajectory(
+@router.get("/{sandbox_id}/history", response_model=AdminSandboxHistoryPage)
+# COMPAT(remove-after=2027-01-31): every page that was open at the rename is closed.
+@router.get(
+    "/{sandbox_id}/trajectory", response_model=AdminSandboxHistoryPage, include_in_schema=False
+)
+async def get_admin_sandbox_history(
     sandbox_id: str,
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(100, ge=1, le=200),
     queries: AdminSandboxQueries = Depends(get_admin_sandbox_queries),
-) -> AdminSandboxTrajectoryPage:
+) -> AdminSandboxHistoryPage:
     """Read one sandbox's newest-first lifecycle without private session content."""
     try:
         parsed = decode_cursor(
             cursor,
-            SandboxTrajectoryCursor,
-            sandbox_trajectory_cursor_scope(sandbox_id),
+            SandboxHistoryCursor,
+            sandbox_history_cursor_scope(sandbox_id),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    trajectory = await queries.trajectory(sandbox_id, cursor=parsed, limit=limit)
-    if trajectory is None:
+    history = await queries.history(sandbox_id, cursor=parsed, limit=limit)
+    if history is None:
         raise HTTPException(status_code=404, detail="Sandbox not found.")
-    return trajectory
+    return history
 
 
 @router.get("/{sandbox_id}", response_model=AdminSandboxDetail)
