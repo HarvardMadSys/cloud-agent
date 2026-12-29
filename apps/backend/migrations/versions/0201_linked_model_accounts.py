@@ -18,16 +18,16 @@ nothing changed. The control plane this release replaces neither writes nor read
 downgrade drops them: an owner with a linked account then sets up on the account the handle stands
 for, whichever that is.
 
-Revision ID: 0200_linked_model_accounts
-Revises: 0199_announcement_request_key
+Revision ID: 0201_linked_model_accounts
+Revises: 0200_settled_outcome
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0200_linked_model_accounts"
-down_revision = "0199_announcement_request_key"
+revision = "0201_linked_model_accounts"
+down_revision = "0200_settled_outcome"
 branch_labels = None
 depends_on = None
 
