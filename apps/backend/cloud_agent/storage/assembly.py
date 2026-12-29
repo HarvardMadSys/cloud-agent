@@ -123,7 +123,6 @@ if TYPE_CHECKING:
         SshServerRepository,
         SubscriptionLoginRepository,
         SubscriptionModelRepository,
-        TeamAdminQueries,
     )
     from cloud_agent.ports.admin_queries import (
         AdminConversationQueries,
@@ -200,7 +199,7 @@ class Storage:
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
         self.user_profile = PostgresUserProfileRepository(pool)
         self.teams = PostgresTeamRepository(pool)
-        self.team_admin: TeamAdminQueries = PostgresTeamAdminQueries(pool)
+        self.team_admin = PostgresTeamAdminQueries(pool)
         self.web_search = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)

@@ -59,7 +59,6 @@ from cloud_agent.ports.source_control import SourceControlRepository
 from cloud_agent.ports.ssh_servers import SshServerRepository
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.ports.subscription_models import SubscriptionModelRepository
-from cloud_agent.ports.team_admin import TeamAdminQueries
 
 __all__ = [
     "AgentMemoryRepository",
@@ -107,5 +106,4 @@ __all__ = [
     "SshServerRepository",
     "SubscriptionLoginRepository",
     "SubscriptionModelRepository",
-    "TeamAdminQueries",
 ]

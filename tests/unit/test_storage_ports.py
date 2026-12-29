@@ -94,7 +94,6 @@ PORTS_TO_FOLD = {
     "ssh_servers",
     "subscription_logins",
     "subscription_models",
-    "team_admin",
 }
 
 #: Ports that stay, because storage is one of several implementations: the
