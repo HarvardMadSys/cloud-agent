@@ -7,7 +7,7 @@ export interface EnvironmentForm {
   variables: VariableEdit[];
 }
 
-const TYPED_FIELDS = [
+export const TYPED_FIELDS = [
   'name',
   'setup_script',
   'start_script',
@@ -29,7 +29,7 @@ export function keepTyped(
   now: EnvironmentForm,
   saved: EnvironmentForm,
 ): EnvironmentForm {
-  const typed = TYPED_FIELDS.filter((field) => now.value[field] !== asked.value[field]);
+  const typed = TYPED_FIELDS.filter((field) => !sameField(now.value[field], asked.value[field]));
   return {
     value: {
       ...saved.value,
@@ -38,6 +38,9 @@ export function keepTyped(
     variables: keepTypedVariables(asked.variables, now.variables, saved.variables),
   };
 }
+
+/** The actions are a list, which an edit replaces also when it is typed back. */
+const sameField = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** Each row becomes an edit of the version now saved: the server refuses to keep a missing one. */
 function keepTypedVariables(
@@ -67,7 +70,10 @@ function keepTypedVariables(
             ...originalOf(base),
           },
         ];
-      return row.operation === 'replace' ? [{ ...row, ...originalOf() }] : [];
+      // No longer saved: a value that is known here can be added again.
+      return row.operation === 'replace' || (row.operation === 'keep' && !row.secret)
+        ? [{ ...row, operation: 'replace', ...originalOf() }]
+        : [];
     }),
     // Saved, but on no row: removed here since, or added by the request itself.
     ...saved

@@ -42,6 +42,12 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
   'environment.save': '保存',
   'environment.saveAndTest': '保存并测试',
   'environment.runTest': '测试',
+  'environment.savedElsewhere':
+    '内容已在别处更改。现在显示的是版本 {revision} 加上你的更改，请检查后重试。',
+  'environment.changedInBoth': '两处都改了：{fields}。保存会以你的为准。',
+  'environment.secretsElsewhere': '在别处更换的 Secret：{names}。',
+  'environment.secretsRemoved': '在别处移除的 Secret：{names}。',
+  'environment.goneElsewhere': '此环境已不可用，无法保存。请复制仍需要的内容。',
   'environment.unsaved': '有未保存的修改',
   'environment.savedForNew': '已保存，之后的新任务会使用这个版本。',
   'environment.savedGlobal': '已保存，之后的新任务会使用这些值。',

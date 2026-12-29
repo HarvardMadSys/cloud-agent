@@ -21,7 +21,8 @@ import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Refusal } from '@/lib/utils/errors';
 import { ACTIVE_STATES } from './EnvironmentStatus';
-import { keepTyped, savedForm } from './keepTyped';
+import { keepTyped, savedForm, type EnvironmentForm } from './keepTyped';
+import { useNewestVersion } from './useNewestVersion';
 import { actionProblem, EnvironmentActions } from './EnvironmentActions';
 import { useEnvironmentTestRun } from './useEnvironmentTestRun';
 import { EnvironmentDialogFooter } from './EnvironmentDialogFooter';
@@ -70,9 +71,10 @@ export function EnvironmentDialog({
   const titleId = useId();
   const global = initial.repo === null;
   const [value, setValue] = useState(initial);
-  const [variables, setVariables] = useState<VariableEdit[]>(() => savedForm(initial).variables);
+  const [opened] = useState(() => savedForm(initial));
+  const [variables, setVariables] = useState<VariableEdit[]>(opened.variables);
   // The form now, and as the request that is out was sent: what differs was typed meanwhile.
-  const form = useRef({ value, variables });
+  const form = useRef(opened);
   const asked = useRef(form.current);
   const [tab, setTab] = useState<Tab>('variables');
   const {
@@ -96,6 +98,10 @@ export function EnvironmentDialog({
       ? { revision: initial.latest_test.revision, global: initial.latest_test.global_revision }
       : null,
   );
+  const { base, onNewest } = useNewestVersion(opened, form, (next) => {
+    show(next);
+    setHistory(null);
+  });
   const isNew = !value.id;
   const team = global ? null : (value.team ?? null);
   const readOnly = !global && value.can_edit === false;
@@ -152,13 +158,17 @@ export function EnvironmentDialog({
     setDirty(true);
     setSaved(false);
   }
+  function show(next: EnvironmentForm) {
+    form.current = next;
+    setValue(next.value);
+    setVariables(next.variables);
+  }
   function adopt(next: EnvironmentConfig) {
     const fresh = savedForm(next);
     const typed = form.current !== asked.current;
-    form.current = typed ? keepTyped(asked.current, form.current, fresh) : fresh;
+    show(typed ? keepTyped(asked.current, form.current, fresh) : fresh);
     asked.current = fresh;
-    setValue(form.current.value);
-    setVariables(form.current.variables);
+    base.current = fresh;
     setDirty(typed);
     setSaved(!typed);
     setHistory(null);
@@ -179,9 +189,11 @@ export function EnvironmentDialog({
         throw new Error(t(problem.key, problem.vars));
       }
     }
-    const result = global
-      ? await saveGlobalVariables(value.revision, variables)
-      : await saveEnvironment({ ...value, variables });
+    const result = await onNewest(
+      global
+        ? saveGlobalVariables(value.revision, variables)
+        : saveEnvironment({ ...value, variables }),
+    );
     adopt(result);
     return result;
   }
@@ -263,6 +275,7 @@ export function EnvironmentDialog({
         busy={busy}
         restoring={restoring}
         setRestoring={setRestoring}
+        onNewest={onNewest}
         adopt={adopt}
         perform={perform}
         focusHistoryTab={() => document.getElementById(`${titleId}-tab-history`)?.focus()}
