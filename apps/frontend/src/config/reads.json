@@ -41,7 +41,6 @@
   "components/features/agents/context/FileActivity.tsx",
   "components/features/agents/context/FileActivityRows.tsx",
   "components/features/agents/context/RequestComposition.tsx",
-  "components/features/agents/context/commands/CommandRow.tsx",
   "components/features/agents/context/commands/useCommandPages.ts",
   "components/features/agents/context/dashboard/ContextDashboard.tsx",
   "components/features/agents/context/dashboard/useComposition.ts",

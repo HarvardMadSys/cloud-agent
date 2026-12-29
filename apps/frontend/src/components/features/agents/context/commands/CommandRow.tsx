@@ -9,7 +9,7 @@ import { readAttemptRecords, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { apply } from '@/lib/trajectory/apply';
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
 import { readableValue } from '@/components/features/agents/adapt/events';
 import { CHIP } from '@/components/features/agents/chipInks';

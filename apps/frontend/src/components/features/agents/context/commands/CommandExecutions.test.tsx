@@ -7,7 +7,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
 import { getThreadContextCommands, readAttemptRecords } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
-import type { TrajectoryRecord } from '@/lib/trajectory/spans';
+import type { TrajectoryRecord } from '@/lib/api/agents/spans';
 import { command, commandsPage } from '@/test/contextCalls';
 import { deferred } from '@/test/deferred';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
