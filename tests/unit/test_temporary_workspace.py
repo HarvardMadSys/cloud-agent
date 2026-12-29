@@ -291,7 +291,7 @@ async def test_a_goal_in_a_temporary_workspace_checks_no_repository(monkeypatch)
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("a temporary workspace has no repository to check")
 
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", refuse)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", refuse)
     gateway = FakeOwners()
     turn = {
         "id": "ajob_1",
@@ -347,7 +347,7 @@ async def test_a_temporary_workspace_refreshes_its_runtime_variables(monkeypatch
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("a temporary workspace has no repository to check")
 
-    monkeypatch.setattr("cloud_agent.api.environments.require_entitled_repo", refuse)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", refuse)
     store = _environment_store(None)
 
     result = await refresh_runtime_environment(
@@ -364,7 +364,7 @@ async def test_a_repository_workspace_still_rechecks_its_repository(monkeypatch)
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise RepoNotAllowed("withdrawn")
 
-    monkeypatch.setattr("cloud_agent.api.environments.require_entitled_repo", refuse)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", refuse)
     store = _environment_store("owner/repo")
 
     with pytest.raises(HTTPException) as refused:

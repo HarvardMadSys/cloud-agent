@@ -34,6 +34,15 @@ _MAX_LISTED_CONTEXT = 1_000_000_000
 MAX_MODEL_DESCRIPTION_CHARS = 60
 
 
+class ChargeOutcomeUnknown(Exception):
+    """A charge's statement was sent and its outcome never came back.
+
+    It may have been counted. Writing it again could count it twice, so it is
+    reported instead of retried. Any other failure of
+    ``Storage.operator_models.record_operator_request`` wrote nothing.
+    """
+
+
 @dataclass(frozen=True)
 class ModelPrices:
     """What one provided model costs, in micro-dollars per million tokens."""

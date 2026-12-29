@@ -24,7 +24,7 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import turn_claim
+from cloud_agent.application import conversation_access, turn_claim
 
 pytestmark = pytest.mark.asyncio
 
@@ -301,7 +301,7 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
             raise RepoNotAllowed("owner/name is no longer reachable by its owner")
         raise RepoAccessUnavailable("GitHub is temporarily unavailable")
 
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", refused)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", refused)
     store = _ClaimStore()
 
     response = await claim(store)

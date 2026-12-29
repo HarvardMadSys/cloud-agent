@@ -23,7 +23,7 @@ from cloud_agent_shared.log_context import bind
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.ports import HostPoolRepository, ResidencyRepository
+    from cloud_agent.ports import HostPoolRepository
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.app")
@@ -68,9 +68,9 @@ async def _reap_offline_hosts(store: HostPoolRepository, alerts: OfflineHostAler
         )
 
 
-async def _reap_lapsed_residencies(store: ResidencyRepository) -> None:
+async def _reap_lapsed_residencies(store: Storage) -> None:
     """Lapse residencies whose lease ran out, so a silent host's members stop."""
-    lapsed = await store.reap_expired_residencies()
+    lapsed = await store.residency.reap_expired_residencies()
     if not lapsed:
         return
     logger.info(
@@ -177,7 +177,7 @@ async def _run_attempt_reaper(
         _reaper_pass("Host reaper pass", partial(_reap_offline_hosts, store.host_pool, alerts)),
         # Before attempts: a lapsed sandbox must lose its generation before
         # anything that might route back to it is requeued.
-        _reaper_pass("Residency reaper pass", partial(_reap_lapsed_residencies, store.residency)),
+        _reaper_pass("Residency reaper pass", partial(_reap_lapsed_residencies, store)),
         _reaper_pass(
             "Agent attempt reaper pass", partial(_reap_expired_attempts, store, max_attempts)
         ),

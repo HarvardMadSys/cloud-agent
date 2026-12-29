@@ -105,7 +105,7 @@ reconnects and is admitted again. An MCP OAuth callback that returns after the
 account lost `agent.use` is refused without consuming the authorization.
 
 Work with no request behind it reads the account directory too
-(`application/owner_access.py`): a goal's automatic round, a waiting message
+(`application/conversation_access.py`): a goal's automatic round, a waiting message
 sent when the turn ahead of it ends, and every turn when a host claims it. A
 refusal pauses the goal, holds the message or ends the turn, each with a reason
 the owner can read. When the account store cannot answer, none of them goes

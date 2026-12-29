@@ -156,11 +156,12 @@ test.describe('a list that is read again', () => {
 
   test('a refresh of the sandboxes says so without pushing the table', async ({ page }) => {
     await openInTurn(page, '/admin/sandboxes', readsOf('/admin/sandboxes'), 'few');
-    const table = page.getByRole('region', { name: 'Sandboxes table' });
+    const table = page.getByRole('table', { name: 'Sandboxes' });
     const before = await table.boundingBox();
     await page.route('**/api/admin/agent/sandboxes?*', () => {});
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.getByText('Refreshing running sandboxes…')).toBeVisible();
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
+    await expect(refresh).toHaveAttribute('aria-disabled', 'true');
     expect(await table.boundingBox()).toEqual(before);
   });
 });

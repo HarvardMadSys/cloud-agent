@@ -149,9 +149,13 @@ const Tick = (props: {
   checked: boolean;
   mixed?: boolean;
   disabled?: boolean;
+  /** In the heading, which is less high than a finger needs: it reaches into the gap above. */
+  inHead?: boolean;
   onChange: (checked: boolean) => void;
 }) => (
-  <label className="absolute inset-0 flex items-center">
+  <label
+    className={`absolute inset-0 flex items-center ${props.inHead ? '[@media(pointer:coarse)]:-top-2.5 [@media(pointer:coarse)]:pt-2.5' : ''}`}
+  >
     <input
       type="checkbox"
       aria-label={props.label}
@@ -242,6 +246,7 @@ function Head<Row>({
         {ticks ? (
           <th scope="col" className={`${DATA_TH} ${TICK}`}>
             <Tick
+              inHead
               label={words.selectAll}
               checked={count > 0 && count === rows.length}
               mixed={count > 0 && count < rows.length}

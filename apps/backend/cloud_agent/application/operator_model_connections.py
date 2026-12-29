@@ -49,8 +49,8 @@ if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ListedModel
     from cloud_agent.application.model_connection_save import EditPlan
     from cloud_agent.application.model_connection_service import Checks, Row
-    from cloud_agent.application.operator_models import OperatorModelStorage
     from cloud_agent.crypto.credential_cipher import CredentialCipher
+    from cloud_agent.storage.assembly import Storage
 
 #: How long a listing is read for a request that may verify its models next: with
 #: ``SILENT_TIMEOUT_S``, less than proxies commonly wait for an answer.
@@ -95,7 +95,7 @@ class OperatorModelConnections(ModelConnections):
         ),
     )
 
-    def __init__(self, store: OperatorModelStorage) -> None:
+    def __init__(self, store: Storage) -> None:
         """Read and write the connections of the deployment."""
         self._store = store
 

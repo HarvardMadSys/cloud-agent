@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { isComposingText } from '@/lib/keyboardShortcuts';
+import { useBackCloses } from '@/lib/backCloses';
 import { popupOpenIn, pushLayer } from './escapeLayers';
 
 const FOCUSABLE =
@@ -142,6 +143,9 @@ export function useModalDialog(
 ): void {
   const options = useRef({ busy, onClose, initialFocus, returnFocus });
   options.current = { busy, onClose, initialFocus, returnFocus };
+  useBackCloses(true, () => {
+    if (!busy) onClose();
+  });
 
   useEffect(() => {
     const node = panel.current;
