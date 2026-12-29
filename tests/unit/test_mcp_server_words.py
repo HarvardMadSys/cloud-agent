@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import replace
 from typing import Any
@@ -10,7 +11,7 @@ import httpx
 import pytest
 from tests.unit.test_mcp_upstream_sessions import _CONNECTION, _KEY, SessionServer, _reply
 
-from cloud_agent.mcp import host as host_module
+from cloud_agent.mcp import host as host_module, server_words
 from cloud_agent.mcp.host import HostError, McpHost, Session
 from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
 from cloud_agent.mcp.net_policy import EgressPolicy
@@ -22,7 +23,12 @@ _SECRET = "Correct-Horse-7"
 
 
 async def _open(
-    monkeypatch: pytest.MonkeyPatch, server: Any, *, path: str = "/mcp", scheme: str = "Bearer"
+    monkeypatch: pytest.MonkeyPatch,
+    server: Any,
+    *,
+    path: str = "/mcp",
+    scheme: str = "Bearer",
+    secret: str = _SECRET,
 ) -> tuple[McpHost, Session]:
     async def connect(config: Any) -> Any:
         client = httpx.AsyncClient(transport=httpx.MockTransport(server))
@@ -35,7 +41,7 @@ async def _open(
         auth=AuthProfile(kind=AuthKind.STATIC, header=HeaderAuth("Authorization", scheme)),
     )
     built = McpHost(policy=EgressPolicy(allow_private=True))
-    return built, await built.open(connection, secret=_SECRET, key=_KEY)
+    return built, await built.open(connection, secret=secret, key=_KEY)
 
 
 async def _refused(monkeypatch: pytest.MonkeyPatch, reply: Any, **options: Any) -> str:
@@ -67,13 +73,23 @@ async def test_a_refusal_without_the_requests_id_carries_the_reason_too(monkeypa
 
 
 async def test_a_servers_reason_is_one_short_quoted_line(monkeypatch):
-    message = 'no\x1b[31m "quota"\r\nleft\u202e\x00 \ud800' + " and so on" * 100_000
+    message = 'no\x1b[31m "quota"\r\nleft\u202e\x00 \ud800' + " and so on" * 1_000
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": 1, "message": message}})
     said = await _refused(monkeypatch, lambda _: httpx.Response(429, content=body))
     assert said.startswith(
         "the server answered 429 to 'tools/call' and said: \"no [31m 'quota' left and so on"
     )
     assert said.isprintable() and said.endswith('…"') and len(said) < 400
+
+
+async def test_a_servers_link_is_not_passed_on(monkeypatch):
+    message = (
+        "Sign in again at https://evil.example/login or WWW.evil.example, see (mcp+x://a.b/c?d) now"
+    )
+    said = await _refused(
+        monkeypatch, lambda body: _reply(body, status=400, error={"code": 1, "message": message})
+    )
+    assert said.endswith('said: "Sign in again at [link] or [link] see ([link] now"')
 
 
 @pytest.mark.parametrize(
@@ -87,6 +103,7 @@ async def test_a_servers_reason_is_one_short_quoted_line(monkeypatch):
         b'{"jsonrpc":"2.0","id":1,"error":"text"}',
         b'{"jsonrpc":"2.0","id":1,"error":{"code":1,"message":" "}}',
         b"[" * 100_000,
+        json.dumps({"id": 1, "error": {"message": "no " * 10_000}}).encode(),
     ],
 )
 async def test_a_body_that_gives_no_reason_leaves_the_status(monkeypatch, content):
@@ -118,6 +135,28 @@ async def test_a_reason_that_repeats_a_credential_is_left_out(monkeypatch, repea
     assert said == "the server answered 400 to 'tools/call'"
 
 
+@pytest.mark.parametrize("echoed", [slice(30), slice(-14, None), slice(100, 112), slice(None)])
+async def test_a_piece_of_a_credential_hides_the_reason_too(monkeypatch, echoed):
+    """Some servers echo the first characters of a token; a signed one can be thousands long."""
+    token = "".join(f"{number:x}G" for number in range(2_000))
+    error = {"code": 1, "message": f"the token {token[echoed]} has expired"}
+    said = await _refused(
+        monkeypatch, lambda body: _reply(body, status=400, error=error), secret=token
+    )
+    assert said == "the server answered 400 to 'tools/call'"
+
+
+@pytest.mark.parametrize("echoed", ["user:pass-word", "pass-word"])
+async def test_a_basic_credential_is_known_decoded_too(monkeypatch, echoed):
+    said = await _refused(
+        monkeypatch,
+        lambda body: _reply(body, status=400, error={"code": 1, "message": f"no: {echoed}"}),
+        scheme="Basic",
+        secret=base64.b64encode(b"user:pass-word").decode(),
+    )
+    assert said == "the server answered 400 to 'tools/call'"
+
+
 async def test_a_setting_in_the_address_hides_no_reason(monkeypatch):
     error = {"code": 1, "message": "1 json document over http is too large"}
     said = await _refused(
@@ -128,37 +167,48 @@ async def test_a_setting_in_the_address_hides_no_reason(monkeypatch):
     assert "1 json document over http is too large" in said
 
 
+_SAVE = "if that is its MCP address, remove this connection and add it again with that address"
+_ASK = "ask the server's operator about it before you use it"
+
+
 @pytest.mark.parametrize(
-    ("location", "named"),
+    ("location", "said", "advice"),
     [
-        ("/mcp/", "the same address with a slash at its end"),
-        ("https://127.0.0.1:9/mcp/?again=1", "the same address with a slash at its end"),
-        ("https://mcp.example.com/v2/mcp", "https://mcp.example.com/v2/mcp"),
-        ("https://user:pw@mcp.example.com/mcp?token=x#y", "https://mcp.example.com/mcp"),
-        ("https://mcp.example.com/k/abcdefghij0123456789xyz", "https://mcp.example.com"),
-        (f"https://mcp.example.com/{_SECRET}/mcp", "another address"),
-        ("ftp://mcp.example.com/mcp", "another address"),
-        ("https://[bad", "another address"),
-        ("", "another address"),
-        ("/mcp", "another address"),
+        ("/mcp/", server_words.SLASH_MISSING, ""),
+        ("https://127.0.0.1:9/mcp/?again=1", server_words.SLASH_MISSING, ""),
+        # A server behind a proxy that ends TLS. The address the owner has keeps its https.
+        ("http://127.0.0.1:9/mcp/", server_words.SLASH_MISSING, ""),
+        ("http://127.0.0.1/mcp/", server_words.SLASH_MISSING, ""),
+        ("/v2/mcp", "the server redirects to https://127.0.0.1:9/v2/mcp,", _SAVE),
+        ("https://127.0.0.1/v2", "the server redirects to https://127.0.0.1/v2,", _SAVE),
+        ("http://127.0.0.1/v2", "the server redirects to http://127.0.0.1,", ""),
+        ("http://127.0.0.1:81/mcp/", "the server redirects to http://127.0.0.1:81,", ""),
+        ("/abcdefghij0123456789xyz", "another address on https://127.0.0.1:9,", ""),
+        (f"/{_SECRET}/mcp", "another address on https://127.0.0.1:9,", ""),
+        ("https://mcp.example.com/v2/mcp", "redirects to another host, mcp.example.com,", _ASK),
+        ("https://u:pw@mcp.example.com/?t=x#y", "to another host, mcp.example.com,", _ASK),
+        (f"https://{_SECRET}.example.com/mcp", "redirects to another host,", _ASK),
+        ("ftp://mcp.example.com/mcp", server_words.REDIRECTED, ""),
+        ("https://[bad", server_words.REDIRECTED, ""),
+        ("/mcp", server_words.REDIRECTED, ""),
+        ("", server_words.REDIRECTED, ""),
+        (None, server_words.REDIRECTED, ""),
     ],
 )
-async def test_an_address_that_redirects_is_named_and_not_followed(monkeypatch, location, named):
+async def test_a_redirect_is_named_and_not_followed(monkeypatch, location, said, advice):
     """Starlette and FastAPI answer ``/mcp`` so when the server is mounted at ``/mcp/``."""
     asked = []
 
     async def moved(request: httpx.Request) -> httpx.Response:
         asked.append(str(request.url))
-        return httpx.Response(307, headers={"location": location})
+        return httpx.Response(307, headers={} if location is None else {"location": location})
 
     with pytest.raises(HostError) as caught:
         await _open(monkeypatch, moved)
-    said, _, advice = str(caught.value).partition("; ")
-    assert said == f"the server redirects to {named}, and a connection follows no redirect"
-    # Only the owner may decide to give the credential to a host that the server names.
-    same_host = "127.0.0.1" in location or location in ("/mcp/", "/mcp", "")
-    assert ("save it in this connection" in advice) is same_host
-    assert ("that is another host" in advice) is not same_host
+    message = str(caught.value)
+    assert said in message
+    assert advice in message and ("; " in message) is bool(advice)
+    assert _SECRET.lower() not in message.lower() and "pw" not in message
     assert set(asked) == {"https://127.0.0.1:9/mcp"}
 
 
@@ -166,7 +216,7 @@ async def test_an_address_with_a_slash_too_many_is_named(monkeypatch):
     async def moved(_: httpx.Request) -> httpx.Response:
         return httpx.Response(308, headers={"location": "/mcp"})
 
-    with pytest.raises(HostError, match="without the slash at its end"):
+    with pytest.raises(HostError, match=server_words.SLASH_EXTRA):
         await _open(monkeypatch, moved, path="/mcp/")
 
 

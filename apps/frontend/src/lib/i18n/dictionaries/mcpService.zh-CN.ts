@@ -29,6 +29,11 @@ export const mcpServiceZhCN: Record<keyof typeof mcpServiceEn, string> = {
     '此服务器要求已注册客户端的密钥，并且不允许自动注册。请提供客户端 ID 和密钥。',
   'mcpService.gitHubSignInUnavailable':
     '暂时无法在浏览器中登录 GitHub。请使用个人访问令牌，或让服务管理员启用此功能。',
+  'mcpService.redirected': '此服务器把请求重定向到别处，而连接不会跟随重定向。',
+  'mcpService.slashMissing':
+    '此服务器的地址末尾需要斜杠。请移除此连接，然后用带斜杠的地址重新添加。',
+  'mcpService.slashExtra':
+    '此服务器的地址末尾不能有斜杠。请移除此连接，然后用不带斜杠的地址重新添加。',
   'mcpService.notProvided': '（未提供）',
 
   'mcpService.return.cancelled': 'GitHub 登录已取消，你可以重试。',
