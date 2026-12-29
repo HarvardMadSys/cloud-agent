@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import {
@@ -41,11 +42,7 @@ export function ReleaseServer(props: ReleaseProps) {
       closeLabel="Close"
       onClose={onClose}
       lang="en"
-      footer={
-        <button type="button" className="ui-button ui-button-secondary" onClick={onHistory}>
-          Open history
-        </button>
-      }
+      footer={<Button onClick={onHistory}>Open history</Button>}
     >
       <p className="text-sm leading-6 text-secondary">
         This server cannot be released while its move to a replacement is blocked. Retry or cancel
@@ -119,23 +116,13 @@ function Release({
           {refused && (
             <Callout role="alert" className="space-y-2 text-sm leading-6">
               <p>It cannot be released now. History has what was asked of it last.</p>
-              <button type="button" className="ui-button ui-button-secondary" onClick={onHistory}>
-                Open history
-              </button>
+              <Button onClick={onHistory}>Open history</Button>
             </Callout>
           )}
           {error && (
             <Callout role="alert" className="space-y-2 text-sm leading-6">
               <p>{error}</p>
-              {reading.error && (
-                <button
-                  type="button"
-                  className="ui-button ui-button-secondary"
-                  onClick={() => void read()}
-                >
-                  Retry
-                </button>
-              )}
+              {reading.error && <Button onClick={() => void read()}>Retry</Button>}
             </Callout>
           )}
         </>

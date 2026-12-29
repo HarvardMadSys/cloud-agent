@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';
 import { AgentsSidebar } from './AgentsSidebar';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), projects: vi.fn() }));
@@ -40,6 +41,8 @@ afterEach(() => {
 
 describe('AgentsSidebar on an admin page', () => {
   it('shows the admin sections in place of the tasks, without loading or polling task lists', async () => {
+    // An admin page brings the sections with it.
+    await DeferredAdminSidebar.load();
     vi.useFakeTimers();
     await act(async () => render(<AgentsSidebar adminNavigation={{ backHref: '/a' }} />));
     const sections = screen.getByRole('navigation', { name: 'Admin sections' });

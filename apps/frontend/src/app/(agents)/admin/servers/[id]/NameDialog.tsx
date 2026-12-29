@@ -1,6 +1,8 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { FormField } from '@/components/ui/FormField';
 
 /** A dialog that takes something away: its button works once the `name` is typed. */
 export function NameDialog({
@@ -28,7 +30,6 @@ export function NameDialog({
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const id = useId();
   const [typed, setTyped] = useState('');
   const ready = typed.trim() === name && !blocked;
   function submit(event: FormEvent) {
@@ -47,38 +48,27 @@ export function NameDialog({
       lang="en"
       footer={
         <>
-          <button
-            type="button"
-            className="ui-button ui-button-ghost ui-button-held"
-            aria-disabled={busy}
-            onClick={() => {
-              if (!busy) onClose();
-            }}
-          >
+          <Button look="ghost" held={busy} onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="submit"
-            className="ui-button ui-button-danger ui-button-held"
-            disabled={!ready}
-            aria-disabled={busy}
-            aria-busy={busy}
-          >
+          </Button>
+          <Button look="danger" type="submit" disabled={!ready} busy={busy}>
             {confirm}
-          </button>
+          </Button>
         </>
       }
     >
       <div className="space-y-4 text-sm leading-6 text-secondary">
         {children}
-        <div>
-          <label htmlFor={id} className="block font-medium text-foreground">
-            Type <b className="break-all font-semibold">{name}</b> to confirm
-          </label>
+        <FormField
+          label={
+            <>
+              Type <b className="break-all font-semibold">{name}</b> to confirm
+            </>
+          }
+        >
           <input
-            id={id}
             data-name=""
-            className="ui-input mt-1.5 w-full"
+            className="ui-input w-full"
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
@@ -86,7 +76,7 @@ export function NameDialog({
             readOnly={busy}
             onChange={(event) => setTyped(event.target.value)}
           />
-        </div>
+        </FormField>
         {after}
       </div>
     </DialogFrame>

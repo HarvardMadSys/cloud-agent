@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-29.
 - **Status**: accepted. Five agents reviewed the architecture independently, each from one specialty, objected to single lines and agreed on this version. The steps under [Order](#order) are being built.
-- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 4 here replaces, and whose other phases stay; [the frontend plan](2026-12-20-frontend-refactor.md), which decides the web part; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
+- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 4 here replaces, and whose other phases stay; [the web app's plan](2026-12-29-web-app-one-owner.md), which decides the web part; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
 
 ## Summary
 
@@ -67,7 +67,7 @@ The picture leaves out three things:
 A module imports only from its own layer and the layers below it. Packages in one layer do not form a cycle.
 
 ```text
-WEB            app (routes) > features > data > domain > ui > platform (API client)      proposed
+WEB            app (routes) > screens > parts > task > ui > platform (API client)
 
 CONTROL PLANE  one main process, three relay processes
  routes        owner, admin and worker API; relays
@@ -215,7 +215,7 @@ One entry in the shared catalog and one package under `runtimes/`. The catalog h
 
 ### The web app
 
-[The frontend plan](2026-12-20-frontend-refactor.md) decides the web app's layers and how it keeps what it reads. This record gives it two findings: 30 of the 44 folders import each other in one cycle, and there are nine ways to keep a read. The first line of the picture above is a proposal until that plan settles the order.
+[The web app's plan](2026-12-29-web-app-one-owner.md) decides the web app's layers and how it keeps what it reads.
 
 ## What goes
 

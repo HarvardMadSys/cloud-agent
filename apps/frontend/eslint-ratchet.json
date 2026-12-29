@@ -80,7 +80,10 @@
       "rules": { "complexity": ["error", 25] }
     },
     {
-      "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
+        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
+      ],
       "rules": { "complexity": ["error", 27] }
     },
     {
@@ -109,10 +112,7 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {

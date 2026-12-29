@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 
 import { WARNING_TEXT } from '../../console';
@@ -150,8 +151,6 @@ function OffTheList({ ended, stays }: { ended?: string; stays: string }) {
   );
 }
 
-const LEAD = 'ui-button ui-button-secondary ui-button-held';
-
 /** The way to what holds the removal. */
 function Lead({
   lead,
@@ -169,7 +168,7 @@ function Lead({
   if (lead === 'sandboxes') {
     const query = new URLSearchParams({ state: 'all', ...(host && { host }) });
     return (
-      <Link className={LEAD} href={`/admin/sandboxes?${query}`}>
+      <Link className={buttonClass('secondary')} href={`/admin/sandboxes?${query}`}>
         Open sandboxes
       </Link>
     );
@@ -181,9 +180,5 @@ function Lead({
   };
   const choice = lead && button[lead];
   if (!choice) return null;
-  return (
-    <button type="button" className={LEAD} onClick={choice.act}>
-      {choice.label}
-    </button>
-  );
+  return <Button onClick={choice.act}>{choice.label}</Button>;
 }

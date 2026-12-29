@@ -87,7 +87,7 @@ export function VariablesTab({
           <div data-disclosure-body="" className="space-y-3 border-t border-border p-3">
             <textarea
               aria-label={t('environment.dotenv')}
-              className="ui-input min-h-28 w-full font-mono text-xs"
+              className="ui-input ui-input-code min-h-28 w-full"
               placeholder={'API_URL=https://example.com\nAPI_TOKEN=…'}
               value={dotenv}
               autoComplete="off"
