@@ -70,6 +70,7 @@ from cloud_agent_host.supervisor.turn_leftovers import (
 )
 from cloud_agent_host.supervisor.unresumed_writers import finish_thaw
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL, EnvironmentSnapshotRef
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.operation_profiling import (
     StageRecorder,
     context_call_id,
@@ -1248,7 +1249,7 @@ class MemberSessions:
     def close_lost_turns(self) -> None:
         """End each activation whose lost turn its stream has not closed in time."""
         now = self._state.clock()
-        due: builtins.list[tuple[str, tuple[str, int]]] = []
+        due: builtins.list[tuple[str, str, tuple[str, int]]] = []
         with self._state.lock:
             for group in self._state.groups.values():
                 for member in group.members.values():
@@ -1261,22 +1262,23 @@ class MemberSessions:
                     ):
                         member.lost_turn = None
                     elif now - lost.lost_at >= LOST_TURN_GRACE_S:
-                        due.append((member.thread_id, lost.residency))
-        for thread_id, residency in due:
-            try:
-                self.abandon(thread_id, residency[0], lost=True, residency=residency)
-            except SandboxError:
-                # The activation ended some other way meanwhile.
-                continue
-            except Exception as exc:
-                logger.error(
-                    "lost shared member turn could not be closed",
-                    extra={
-                        "event": "shared_member_lost_turn_close_failed",
-                        "thread_id": thread_id,
-                        "error_type": _safe_error_type(exc),
-                    },
-                )
+                        due.append((group.spec.sandbox_id, member.thread_id, lost.residency))
+        for sandbox_id, thread_id, residency in due:
+            with bind(sandbox_id=sandbox_id):
+                try:
+                    self.abandon(thread_id, residency[0], lost=True, residency=residency)
+                except SandboxError:
+                    # The activation ended some other way meanwhile.
+                    continue
+                except Exception as exc:
+                    logger.error(
+                        "lost shared member turn could not be closed",
+                        extra={
+                            "event": "shared_member_lost_turn_close_failed",
+                            "thread_id": thread_id,
+                            "error_type": _safe_error_type(exc),
+                        },
+                    )
 
     def _cli_container_ended(self, group: _Group, member: _Member) -> ChatSandboxInspection | None:
         """What ``member.cli_container`` was, if the member's CLI ended with that container's run.

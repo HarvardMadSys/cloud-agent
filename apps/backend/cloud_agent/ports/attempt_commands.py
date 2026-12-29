@@ -181,7 +181,6 @@ class AttemptCommands(Protocol):
         job_id: str,
         attempt_id: int,
         lease_generation: int,
-        from_states: tuple[str, ...],
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
@@ -191,7 +190,7 @@ class AttemptCommands(Protocol):
         """End a job and close its attempt (``finished``), fenced by its live lease.
 
         ``to_state`` is terminal, or this raises ``ValueError``. Returns False
-        when the caller lost the lease or the job is not in ``from_states`` —
+        when the caller lost the lease or the job no longer runs under it —
         the caller must stop.
 
         ``goal_envelope`` is how the turn's final message read, and it is

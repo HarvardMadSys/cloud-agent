@@ -80,7 +80,9 @@ export function ModalLayer({
 
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className={`fixed inset-0 z-[60] flex items-center justify-center ${layerClassName}`}>
+    <div
+      className={`fixed bottom-clear-b left-safe-l right-safe-r top-clear-t z-[60] flex items-center justify-center ${layerClassName}`}
+    >
       {/* Escape and the dialog's own buttons are its keyboard and screen reader equivalents. */}
       <div
         aria-hidden="true"
@@ -92,7 +94,7 @@ export function ModalLayer({
           if (closesMenu.current) closesMenu.current = false;
           else if (!busy && (closeOnScrim ?? !typed.current)) onClose();
         }}
-        className={`ui-scrim absolute inset-0 cursor-default ${scrimClassName}`}
+        className={`ui-scrim fixed inset-0 cursor-default ${scrimClassName}`}
       />
       <div
         ref={panel}
@@ -152,7 +154,9 @@ export interface DialogFrameProps extends Omit<ModalProps, 'children'> {
   sheet?: boolean;
 }
 
-const SHEET = 'max-[899px]:max-h-[92dvh] max-[899px]:max-w-none max-[899px]:rounded-b-none';
+// Its ground reaches the screen's edge, under what covers it there.
+const SHEET =
+  'max-[899px]:-mb-safe-b max-[899px]:max-h-[min(92dvh,100%)] max-[899px]:max-w-none max-[899px]:rounded-b-none max-[899px]:pb-safe-b';
 
 const shape = ({ size = 'xl', tall, sheet }: Pick<DialogFrameProps, 'size' | 'tall' | 'sheet'>) =>
   `${SIZES[size]} ${tall ? 'h-[min(46rem,100%)]' : ''} ${sheet ? SHEET : ''}`;

@@ -299,7 +299,6 @@ async def test_fenced_base_recording_fork_copy_schema_invariants_and_erasure(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     fork_prep = await job_store.session_fork.prepare_session_fork(

@@ -2,6 +2,7 @@
 import { stopAnswer } from '@/test/stopAnswer';
 import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -52,7 +53,7 @@ describe('the workspace in full screen', () => {
     fireEvent.click(within(workspace).getByRole('button', { name: 'Full screen' }));
 
     expect(workspace).toHaveAttribute('data-full-screen', 'true');
-    expect(workspace).toHaveClass('fixed', 'inset-0');
+    expect(workspace).toHaveClass('fixed', 'inset-x-0', 'top-view-t', 'bottom-view-b');
     expect(workspace).not.toHaveClass('lg:w-[var(--job-workspace-width)]');
     expect(screen.queryByRole('separator', { name: 'Resize workspace' })).not.toBeInTheDocument();
     const exit = within(workspace).getByRole('button', { name: 'Exit full screen' });

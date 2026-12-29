@@ -1,0 +1,277 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+// Setup notices have their own tests; this page uses a configured deployment.
+vi.mock('@/lib/api/adminSettings', () => ({
+  getAgentAdminSettings: async () => ({
+    revision: 1,
+    definitions: [],
+    values: {},
+    secret_configured: {},
+    setup: { required: false, groups: [], bootstrap_missing: [] },
+  }),
+}));
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentAccessApi } from '@/lib/api/session';
+import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
+import { answerConfirmations } from '@/test/dialogs';
+import { APIError } from '@/lib/utils/errors';
+
+import AdminServersPage from './page';
+import { answerPool, host, mocked, pool, resetCalls, setDocumentHidden } from './poolTestFixtures';
+
+const auth = vi.hoisted(() => ({ role: 'admin', access: undefined as AgentAccessApi | undefined }));
+beforeEach(() => {
+  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
+});
+
+vi.mock('@/components/providers', () => ({
+  useAuth: () => ({
+    state: { user: { user_name: 'Ada', role: auth.role, agent_access: auth.access } },
+  }),
+}));
+
+// Use the real permission check so denied cases cannot pass through a stub.
+vi.mock('@/components/providers/AuthProvider', async () => {
+  const actual = await vi.importActual<typeof import('@/components/providers/AuthProvider')>(
+    '@/components/providers/AuthProvider',
+  );
+  return { ...actual };
+});
+
+vi.mock('@/lib/api/admin', { spy: true });
+vi.mock('@/lib/api/compute', { spy: true });
+
+function renderPage() {
+  return render(<AdminServersPage />);
+}
+
+describe('AdminServersPage', () => {
+  beforeEach(() => {
+    auth.role = 'admin';
+    resetCalls();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    setDocumentHidden(false);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps placement inside Servers and puts global configuration in Settings', async () => {
+    renderPage();
+    const server = await screen.findByRole('row', { name: 'runner-a' });
+    const servers = screen.getByRole('region', { name: 'Servers' });
+    const location = within(servers).getByLabelText('New sandbox location');
+    expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'sandbox defaults' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=sandbox',
+    );
+    expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
+    expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
+    expect(
+      location.compareDocumentPosition(server) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Enrolment is not offered, on purpose: it binds a credential to a machine
+    // so it cannot claim to be another one, and every runner in this pool is
+    // ours. The endpoint and its client are untouched for the rare new host.
+    expect(screen.queryByRole('button', { name: 'Issue token' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/enrol/i)).not.toBeInTheDocument();
+  });
+
+  it('admits a free account granted Agent administration', async () => {
+    auth.role = 'free';
+    renderPage();
+    expect(await screen.findByRole('row', { name: 'runner-a' })).toBeInTheDocument();
+    expect(mocked.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a host whose optional pool fields are all null or empty', async () => {
+    // Every optional pool field null or empty: the page must still render this host.
+    answerPool(
+      pool([
+        host({
+          host: 'bare-box',
+          enrolled: false,
+          capabilities: [],
+          slots_total: null,
+          runner_version: null,
+        }),
+      ]),
+    );
+    renderPage();
+
+    expect(await screen.findByText('bare-box')).toBeInTheDocument();
+    // No ceiling declared: the quota says so instead of inventing a free count.
+    expect(screen.getByText('0 in use')).toBeInTheDocument();
+    expect(screen.queryByText(/free/)).not.toBeInTheDocument();
+  });
+
+  it('shows several environments of one server as that server, without controls of its own', async () => {
+    answerPool(
+      pool(
+        [
+          host({
+            host: 'gpu-box',
+            labels: { physical_host: 'gpu-box' },
+            sandbox_runtime: 'runc',
+            slots_total: 3,
+          }),
+          host({
+            host: 'gpu-box-kata',
+            labels: { physical_host: 'gpu-box' },
+            active: true,
+            slots_total: 3,
+          }),
+          host({ host: 'spark2', status: 'disabled', sandbox_runtime: null }),
+        ],
+        'gpu-box-kata',
+      ),
+    );
+    renderPage();
+    const row = await screen.findByRole('row', { name: 'gpu-box' });
+    expect(screen.queryByRole('row', { name: 'gpu-box-kata' })).not.toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'gpu-box' })).toHaveAttribute(
+      'href',
+      '/admin/servers/gpu-box-kata',
+    );
+    expect(screen.queryByText('Execution environment')).not.toBeInTheDocument();
+    expect(screen.queryByText('Standard (runc)')).not.toBeInTheDocument();
+    expect(screen.queryByText('pinned')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Any host' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('New sandbox location')).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('keeps the multi-server selector visible after choosing Automatic', async () => {
+    const rows = [host({ active: true }), host({ host: 'runner-b' })];
+    answerPool(pool(rows, 'runner-a'));
+    mocked.pin.mockResolvedValue(pool([host(), host({ host: 'runner-b' })]));
+    renderPage();
+    const select = await screen.findByLabelText('New sandbox location');
+    expect(select).toHaveTextContent('runner-a');
+    chooseOption(select, 'Automatic — available servers');
+    await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
+    expect(screen.getByLabelText('New sandbox location')).toHaveTextContent(/^Automatic/);
+    expect(await screen.findByRole('status')).toHaveTextContent('assigned automatically');
+  });
+
+  it('selects the exact Host when a physical server has multiple ready environments', async () => {
+    const rows = [
+      host({ host: 'gpu-kata-a', labels: { physical_host: 'gpu-box' } }),
+      host({ host: 'gpu-kata-b', labels: { physical_host: 'gpu-box' } }),
+    ];
+    answerPool(pool(rows));
+    mocked.pin.mockResolvedValue(pool(rows, 'gpu-kata-b'));
+    renderPage();
+    const select = await screen.findByLabelText('New sandbox location');
+    await waitFor(() => expect(optionNames(select)).toHaveLength(3));
+    chooseOption(select, 'gpu-box / gpu-kata-b');
+    await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith('gpu-kata-b'));
+    expect(select).toHaveTextContent('gpu-box / gpu-kata-b');
+  });
+
+  it('allows clearing a stale selection even with only one available server', async () => {
+    answerPool(pool([host(), host({ host: 'old', status: 'disabled', active: true })], 'old'));
+    mocked.pin.mockResolvedValue(pool([host()]));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear unavailable selection' }));
+    await waitFor(() => expect(mocked.pin).toHaveBeenCalledWith(null));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('New sandbox location')).toBeInTheDocument();
+  });
+
+  it('keeps a fixed server visible if it becomes unavailable', async () => {
+    answerPool(
+      pool(
+        [
+          host({ status: 'offline', active: true }),
+          host({ host: 'runner-b' }),
+          host({ host: 'runner-c' }),
+        ],
+        'runner-a',
+      ),
+    );
+    renderPage();
+    const select = await screen.findByLabelText('New sandbox location');
+    expect(select).toHaveTextContent('Selected server unavailable');
+    const option = within(openSelect(select)).getByRole('option', { name: /unavailable/ });
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('counts busy servers as placement choices and excludes disabled servers', async () => {
+    answerPool(
+      pool([
+        host({ slots_used: 4 }),
+        host({ host: 'runner-b', slots_used: 4 }),
+        host({ host: 'disabled', status: 'disabled' }),
+      ]),
+    );
+    renderPage();
+    const select = await screen.findByLabelText('New sandbox location');
+    expect(optionNames(select)).toEqual(['Automatic — available servers', 'runner-a', 'runner-b']);
+  });
+
+  it('forgets only a disabled Host record after explaining the scope', async () => {
+    answerPool(pool([host({ host: 'retired', status: 'disabled' })]));
+    mocked.forget.mockResolvedValue(pool([]));
+    const confirm = answerConfirmations();
+    renderPage();
+    fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget retired' }));
+    await waitFor(() => expect(mocked.forget).toHaveBeenCalledWith('retired'));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('leaves the machine and its files intact'),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'machine and its files were not deleted',
+    );
+  });
+
+  it('keeps a record visible when retained dependencies block forgetting', async () => {
+    answerPool(pool([host({ host: 'retired', status: 'disabled' })]));
+    mocked.forget.mockRejectedValue(
+      new APIError('resource_bound', 'Retained sandboxes block forgetting.', 409),
+    );
+    answerConfirmations();
+    renderPage();
+    fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Forget retired' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Retained sandboxes block forgetting.',
+    );
+    expect(screen.getByRole('button', { name: 'Forget retired' })).toBeInTheDocument();
+  });
+
+  it('warns when the pinned host has gone quiet', async () => {
+    answerPool(pool([host({ active: true, seconds_since_seen: 3600 })], 'runner-a'));
+    renderPage();
+
+    expect(await screen.findByText(/may be unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/^runner-a last reported 1h ago\./)).toBeInTheDocument();
+  });
+
+  it('does not warn when an unpinned host is quiet — nothing depends on it', async () => {
+    answerPool(pool([host({ seconds_since_seen: 3600 })], null));
+    renderPage();
+
+    await screen.findByRole('row', { name: 'runner-a' });
+    expect(screen.queryByText(/may be unavailable/)).not.toBeInTheDocument();
+  });
+
+  it('clears everything and refuses the page when access is revoked mid-session', async () => {
+    mocked.list.mockRejectedValueOnce(new APIError('FORBIDDEN', 'revoked', 403));
+    renderPage();
+
+    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'runner-a' })).not.toBeInTheDocument();
+  });
+});

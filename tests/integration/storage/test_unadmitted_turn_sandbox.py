@@ -47,7 +47,6 @@ async def _finish(store, job, claim, state):
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state=state,
     )
 
