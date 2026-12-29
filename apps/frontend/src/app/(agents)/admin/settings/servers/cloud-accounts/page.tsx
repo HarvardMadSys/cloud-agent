@@ -1,9 +1,14 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 
-import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
+import {
+  ListTable,
+  RowLine,
+  RowName,
+  type ListColumn,
+} from '@/components/features/admin/list/ListTable';
 import { LIST_AREA, PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { Button } from '@/components/ui/Button';
 import { PlusIcon } from '@/components/ui/icons';
@@ -11,7 +16,7 @@ import { RowMenu } from '@/components/ui/RowMenu';
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 import { useRefocus } from '@/lib/useRefocus';
 
-import { EMPTY_VALUE } from '../../../console';
+import { EMPTY_VALUE, LINK_REACH } from '../../../console';
 import { ConnectionDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
@@ -19,11 +24,16 @@ import { NoSecretStore } from '../NoSecretStore';
 import { RemoveConnection } from '../RemoveConnection';
 import { ServerSettingsPage } from '../ServerSettingsPage';
 import { useConnections, type Connections } from '../useConnections';
+import { AccountDrawer } from './AccountDrawer';
 
-type Open = { add: string | null } | { edit: ComputeConnection } | { remove: ComputeConnection };
+type Form = { add: string | null } | { edit: ComputeConnection };
+type Open = Form | { show: string } | { remove: ComputeConnection };
 
 const cloudProviders = (data: Connections['data']) =>
   data?.catalog.providers.filter(({ id }) => id !== 'existing_ssh') ?? [];
+
+const providerName = (providers: ComputeProvider[] | undefined, id: string) =>
+  providers?.find((item) => item.id === id)?.label ?? id;
 
 function useColumns(
   { data, usable, checking, refusals, check }: Connections,
@@ -32,7 +42,7 @@ function useColumns(
   const providers = data?.catalog.providers;
   const uses = data?.uses;
   return useMemo<ListColumn<ComputeConnection>[]>(() => {
-    const provider = (id: string) => providers?.find((item) => item.id === id)?.label ?? id;
+    const provider = (id: string) => providerName(providers, id);
     const state = (connection: ComputeConnection) => (
       <ConnectionState {...{ connection, checking, refusals }} />
     );
@@ -42,7 +52,9 @@ function useColumns(
         label: 'Account',
         cell: (account) => (
           <>
-            <span className="font-medium text-foreground">{account.name}</span>
+            <RowName reach={LINK_REACH} onOpen={() => setOpen({ show: account.id })}>
+              {account.name}
+            </RowName>
             <RowLine className={PHONE_LINE}>{provider(account.provider_id)}</RowLine>
             <div className={`mt-1 ${PHONE_LINE}`}>{state(account)}</div>
           </>
@@ -97,7 +109,7 @@ function AccountDialog({
   ...dialog
 }: {
   clouds: ComputeProvider[];
-  open: Exclude<Open, { remove: ComputeConnection }>;
+  open: Form;
 } & Pick<ComponentProps<typeof ConnectionDialog>, 'onSaved' | 'onClose'>) {
   if ('add' in open)
     return (
@@ -117,6 +129,13 @@ export default function CloudAccountsPage() {
   const { data, usable } = connections;
   const wanted = useSearchParams().get('add');
   const [open, setOpen] = useState<Open | null>(wanted === null ? null : { add: wanted });
+  useEffect(() => {
+    if (wanted === null) return;
+    // It has opened the form. A reload or Back would open it again.
+    const url = new URL(window.location.href);
+    url.searchParams.delete('add');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  }, [wanted]);
   const columns = useColumns(connections, setOpen);
   const close = () => setOpen(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -125,6 +144,8 @@ export default function CloudAccountsPage() {
   const clouds = cloudProviders(data);
   const accounts = data?.connections.filter(({ provider_id }) => provider_id !== 'existing_ssh');
   const uses = data?.uses;
+  const shownId = open && 'show' in open ? open.show : null;
+  const shown = accounts?.find(({ id }) => id === shownId);
   const saved = (connection: ComputeConnection) => {
     close();
     connections.saved(connection);
@@ -155,12 +176,22 @@ export default function CloudAccountsPage() {
           columns={columns}
           rowKey={({ id }) => id}
           rows={accounts ?? null}
+          open={shownId}
+          onWalk={(id) => setOpen({ show: id })}
           loading={connections.loading}
           error={connections.error}
           onRetry={connections.retry}
           empty={<p>No cloud accounts yet.</p>}
         />
       </div>
+      {shown && (
+        <AccountDrawer
+          account={shown}
+          provider={providerName(clouds, shown.provider_id)}
+          uses={uses?.[shown.id]}
+          onClose={close}
+        />
+      )}
       {open && 'remove' in open ? (
         <RemoveConnection
           connection={open.remove}
@@ -172,7 +203,7 @@ export default function CloudAccountsPage() {
           }}
           onClose={close}
         />
-      ) : open && usable && clouds.length > 0 ? (
+      ) : open && !('show' in open) && usable && clouds.length > 0 ? (
         <AccountDialog clouds={clouds} open={open} onSaved={saved} onClose={close} />
       ) : null}
     </ServerSettingsPage>

@@ -3,11 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
-import {
-  setComputeSshKey,
-  validateComputeConnection,
-  type ComputeConnection,
-} from '@/lib/api/compute';
+import { validateComputeConnection, type ComputeConnection } from '@/lib/api/compute';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -45,16 +41,12 @@ export function useConnections() {
     replace(latest.current);
   };
 
-  const check = async ({ id, name, provider_id }: ComputeConnection) => {
+  const check = async ({ id, name }: ComputeConnection) => {
     setRefusals(({ [id]: _, ...others }) => others);
     setChecking((ids) => new Set(ids).add(id));
     try {
       put((await validateComputeConnection(id)).connection);
-      if (provider_id === 'existing_ssh' && !latest.current?.catalog.ssh_connection_id) {
-        // The first key is the one that new servers accept. Another is chosen in the settings.
-        await setComputeSshKey(id);
-        toast.success(`New servers use ${name}`);
-      } else toast.success(`${name} works`);
+      toast.success(`${name} works`);
     } catch (cause) {
       if (mounted.current) setRefusals((all) => ({ ...all, [id]: getErrorMessage(cause) }));
     } finally {

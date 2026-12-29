@@ -213,6 +213,23 @@ describe('Cloud accounts', () => {
     expect(screen.queryByText('spare key')).not.toBeInTheDocument();
   });
 
+  it('names the servers that use an account once it is opened', async () => {
+    await openAccounts();
+    fireEvent.click(within(row('lab account')).getByText('Auto-scaling, 1 server'));
+    const drawer = screen.getByRole('dialog', { name: 'lab account' });
+    expect(drawer).toHaveTextContent('CloudLab');
+    expect(drawer).toHaveTextContent('Auto-scaling');
+    expect(within(drawer).getByRole('link', { name: 'web-2' })).toHaveAttribute(
+      'href',
+      '/admin/servers/web-2',
+    );
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'free account' }));
+    expect(screen.getByRole('dialog', { name: 'free account' })).toHaveTextContent(
+      'Used byNothing',
+    );
+  });
+
   it('adds an account with its own fields, and says in its row why the check refused it', async () => {
     const added = connection('chi', 'Chameleon account', 'chameleon', { status: 'unverified' });
     vi.mocked(api.saveComputeConnection).mockImplementation(async () => {
@@ -256,8 +273,11 @@ describe('Cloud accounts', () => {
 
   it('opens the form a link names, and any provider where it names an unknown one', async () => {
     search.value = 'add=chameleon';
+    window.history.replaceState(null, '', '/admin/settings/servers/cloud-accounts?add=chameleon');
     await openAccounts();
     expect(screen.getByRole('radio', { name: 'Chameleon' })).toBeChecked();
+    // A reload or Back does not open it again.
+    expect(window.location.search).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     cleanup();
@@ -373,7 +393,7 @@ describe('SSH keys', () => {
     );
   });
 
-  it('makes the first key the one that new servers accept, once it is checked', async () => {
+  it('checks the first key and leaves the choice of it to the settings', async () => {
     const made = connection('made', 'servers', 'existing_ssh', { status: 'unverified' });
     vi.mocked(api.getComputeProviders).mockResolvedValue({ ...catalog, ssh_connection_id: null });
     vi.mocked(api.getComputeConnections).mockResolvedValue({ connections: [] });
@@ -384,26 +404,31 @@ describe('SSH keys', () => {
     vi.mocked(api.validateComputeConnection).mockResolvedValue({
       connection: { ...made, status: 'verified' },
     });
-    vi.mocked(api.setComputeSshKey).mockResolvedValue({ revision: 1, ssh_connection_id: 'made' });
     render(<SshKeysPage />);
     await screen.findByText('No SSH keys yet.');
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));
     const dialog = screen.getByRole('dialog', { name: 'Create an SSH key' });
     expect(within(dialog).getByLabelText('Name')).toHaveValue('servers');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
-    await waitFor(() => expect(api.setComputeSshKey).toHaveBeenCalledWith('made'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('servers works'));
     expect(api.generateComputeSshKey).toHaveBeenCalledWith('servers');
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('New servers use servers'));
+    expect(api.setComputeSshKey).not.toHaveBeenCalled();
   });
 
-  it('does not name a key that its check refuses', async () => {
+  it('chooses no key when one that is there is checked', async () => {
     vi.mocked(api.getComputeProviders).mockResolvedValue({ ...catalog, ssh_connection_id: null });
+    await openKeys();
+    choose('spare key', 'Check');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('spare key works'));
+    expect(api.setComputeSshKey).not.toHaveBeenCalled();
+  });
+
+  it('says why the check of a key refuses it', async () => {
     vi.mocked(api.validateComputeConnection).mockRejectedValue(new Error('It does not load.'));
     await openKeys();
     choose('spare key', 'Check');
     const [refusal] = await screen.findAllByRole('alert');
     expect(refusal).toHaveTextContent('It does not load.');
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
   });
 
   it('offers a name that no key has, and keeps the form with a refusal', async () => {
@@ -437,8 +462,6 @@ describe('SSH keys', () => {
       { name: 'web key 2', provider_id: 'existing_ssh', configuration: {}, expected_revision: 4 },
       'server-key',
     );
-    // Another key is named already.
-    expect(api.setComputeSshKey).not.toHaveBeenCalled();
   });
 });
 

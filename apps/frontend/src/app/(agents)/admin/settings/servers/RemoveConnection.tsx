@@ -6,13 +6,13 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { removeComputeConnection, type ComputeConnection } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
-import { DETAIL_LINK } from '../../console';
+import { LIST_LINK } from '../../console';
 import type { ConnectionUses } from '../../reads/connections';
 import { serverHref } from '../../serverName';
 import { otherUses } from './connectionUses';
 
 /** Everything that uses an account or a key, one to a line. */
-export function UsesList({ uses }: { uses: ConnectionUses }) {
+function UsesList({ uses }: { uses: ConnectionUses }) {
   return (
     <ul className="space-y-1 text-sm leading-6 text-foreground">
       {otherUses(uses).map((use) => (
@@ -20,12 +20,22 @@ export function UsesList({ uses }: { uses: ConnectionUses }) {
       ))}
       {uses.servers.map(({ id, name }) => (
         <li key={id}>
-          <Link href={serverHref(id)} className={DETAIL_LINK}>
+          <Link href={serverHref(id)} className={LIST_LINK}>
             {name}
           </Link>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The same as a section of an account's or a key's drawer. */
+export function UsedBy({ uses }: { uses?: ConnectionUses }) {
+  return (
+    <section className="space-y-1">
+      <h3 className="text-sm leading-6 text-secondary">Used by</h3>
+      {uses ? <UsesList uses={uses} /> : <p className="text-sm text-muted">Nothing</p>}
+    </section>
   );
 }
 

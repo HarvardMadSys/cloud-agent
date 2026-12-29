@@ -10,9 +10,8 @@ type SavedAutomaticSetup = {
   parameters: AutomaticSetupParameters;
 };
 
-function automaticSetupStorageKey() {
-  return `cloud-agent:automatic-server-setup:${config.apiBase}:${window.location.pathname}`;
-}
+/** One for the deployment: every page that prepares servers goes on with the same run. */
+const STORAGE_KEY = `cloud-agent:automatic-server-setup:${config.apiBase}`;
 
 export function setupSignature(parameters: AutomaticSetupParameters) {
   const target = (machine: AutomaticSetupParameters['control']) => [
@@ -54,9 +53,7 @@ function isSetupParameters(value: unknown): value is AutomaticSetupParameters {
 
 export function readSavedSetup(deploymentSha: string | null): SavedAutomaticSetup | null {
   try {
-    const stored: unknown = JSON.parse(
-      sessionStorage.getItem(automaticSetupStorageKey()) ?? 'null',
-    );
+    const stored: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null');
     if (!stored || typeof stored !== 'object') return null;
     const saved = stored as Record<string, unknown>;
     if (
@@ -76,8 +73,8 @@ export function readSavedSetup(deploymentSha: string | null): SavedAutomaticSetu
 
 export function saveSetupIntent(saved: SavedAutomaticSetup | null) {
   try {
-    if (saved) sessionStorage.setItem(automaticSetupStorageKey(), JSON.stringify(saved));
-    else sessionStorage.removeItem(automaticSetupStorageKey());
+    if (saved) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    else sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // A storage restriction must not block an administrator's setup request.
   }
@@ -86,30 +83,32 @@ export function saveSetupIntent(saved: SavedAutomaticSetup | null) {
 /** The addresses setup accepts (`SetupMachine.address`). */
 const SETUP_ADDRESS = /^[a-zA-Z0-9][a-zA-Z0-9.:-]*$/;
 
+/** A machine as a known_hosts line names it. */
+export function knownHostsName({ address, port }: { address: string; port: number }): string {
+  if (!address) return 'server.example.org';
+  return !port || port === 22 ? address : `[${address}]:${port}`;
+}
+
 /**
- * Why the key cannot reach the control plane's machine yet. A prepare run
- * checks the machine against the verified host keys saved on the key, and
- * refuses a key without them, so say so before it is sent. A key whose host
- * keys may cover the machine (hashed or wildcard names) gets no warning, nor
- * does an address or port setup refuses before it looks for a host key.
+ * Why the key cannot reach the control plane's machine yet. A prepare run checks the machine
+ * against the verified host keys saved on the key, and refuses a key without them. A key whose
+ * host keys may cover the machine (hashed or wildcard names) has no problem, nor does an address
+ * or port that the run refuses before it looks for a host key.
  */
-export function hostKeyWarning(
+export function hostKeyProblem(
   key: ComputeConnection | undefined,
   address: string,
   port: number,
 ): string | null {
-  if (!key?.host_keys || !address) return null;
-  const fix =
-    'Preparing checks the control plane server against them: add its host keys to the key with Edit, under SSH keys.';
-  if (!key.host_keys.length) {
+  if (!key?.host_keys) return null;
+  const why = 'Preparing checks this server against them.';
+  if (!key.host_keys.length)
     return key.unreadable_host_keys
-      ? `None of the verified host keys on ${key.name} can be read. ${fix}`
-      : `${key.name} has no verified host keys. ${fix}`;
-  }
-  if (!SETUP_ADDRESS.test(address) || !Number.isInteger(port) || port < 1 || port > 65535) {
+      ? `None of the verified host keys on ${key.name} can be read. ${why}`
+      : `${key.name} has no verified host keys. ${why}`;
+  if (!SETUP_ADDRESS.test(address) || !Number.isInteger(port) || port < 1 || port > 65535)
     return null;
-  }
   if (coversHost(key.host_keys, address, port) !== 'no') return null;
   const machine = port === 22 ? address : `${address} port ${port}`;
-  return `None of the verified host keys on ${key.name} is for ${machine}. ${fix}`;
+  return `None of the verified host keys on ${key.name} is for ${machine}. ${why}`;
 }

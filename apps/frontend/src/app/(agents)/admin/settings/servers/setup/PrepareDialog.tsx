@@ -7,17 +7,12 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import { SECTION_HEADING } from '@/components/ui/Section';
-import {
-  createAutomaticComputeSetup,
-  validateComputeConnection,
-  type ComputeConnection,
-} from '@/lib/api/compute';
+import { createAutomaticComputeSetup, type ComputeConnection } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
-import { WARNING_TEXT } from '../../../console';
 import type { ServerSetup } from '../../../reads/connections';
+import { SetupKey, useSetupKey } from './HostKeys';
 import {
-  hostKeyWarning,
   readSavedSetup,
   saveSetupIntent,
   setupSignature,
@@ -85,17 +80,15 @@ export function PrepareDialog({
 
   // Resuming keeps the key that the run began with, so that it stays the same request.
   const keyId = unfinished?.keyId ?? signInKey(setup)?.id;
-  const sshKey = setup.connections.find(({ id }) => id === keyId);
-  const warning = hostKeyWarning(sshKey, fields.address.trim(), Number(fields.port));
+  const machine = { address: fields.address.trim(), port: Number(fields.port) };
+  const setupKey = useSetupKey(setup, keyId, machine.address, machine.port);
 
   const prepare = async () => {
-    if (!keyId) return;
-    if (sshKey && sshKey.status !== 'verified') await validateComputeConnection(keyId);
+    if (!keyId || !setupKey.ready || !(await setupKey.prepare())) return;
     const parameters: AutomaticSetupParameters = {
       control: {
         connection_id: keyId,
-        address: fields.address.trim(),
-        port: Number(fields.port),
+        ...machine,
         username: fields.username.trim(),
       },
       chat_network_pool: fields.pool.trim(),
@@ -153,7 +146,7 @@ export function PrepareDialog({
           <Button onClick={onClose} held={sending}>
             Cancel
           </Button>
-          <Button type="submit" look="primary" busy={sending} held={!keyId}>
+          <Button type="submit" look="primary" busy={sending} held={!keyId || !setupKey.ready}>
             {sending ? 'Preparing…' : unfinished ? 'Try again' : 'Prepare'}
           </Button>
         </>
@@ -211,14 +204,13 @@ export function PrepareDialog({
               <input {...input('port')} type="number" min={1} max={65535} />
             </FormField>
           </div>
-          <p className="text-sm leading-6 text-secondary">
-            It signs in with the SSH key{' '}
-            <span className="font-medium text-foreground">
-              {sshKey?.name ?? 'that the last run started with'}
-            </span>
-            .
-          </p>
-          {warning ? <p className={WARNING_TEXT}>{warning}</p> : null}
+          <SetupKey
+            setup={setup}
+            setupKey={setupKey}
+            first={!again}
+            machine={machine}
+            sending={sending}
+          />
         </fieldset>
       </div>
       {error ? (

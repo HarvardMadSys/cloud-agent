@@ -66,8 +66,9 @@ It is saved with `PUT /admin/agent/compute-ssh-key` (`ssh_connection_id`, a
 saved SSH key) and audited as `agent.compute.ssh_key.set`. The catalog, `GET
 /admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until one is
 chosen, **Add server** refuses to create or connect any server except a resource
-it only tracks, and autoscaling cannot be enabled. On a fresh deployment, the
-first key added under **SSH keys** is named once its check passes. The upgrade
+it only tracks, and autoscaling cannot be enabled. On a fresh deployment, a
+key created or added in **Server setup** is named once its check passes, unless
+another was chosen by then; one added under **SSH keys** is not. The upgrade
 that introduced it named the first saved key it found among Server setup's key,
 CloudLab's and then Chameleon's sign-in key, the autoscaling policy's key and
 the newest server's key, preferring a verified one while autoscaling was on.
@@ -277,9 +278,9 @@ Docker bridge. Supply these once:
    runs the control plane, with [the SSH key every machine signs in
    with](#the-ssh-key-every-machine-signs-in-with), which must hold the
    machine's independently verified host key. On a fresh deployment none is
-   saved yet: create or add one under **SSH keys**, put its public half in the
-   machine's `~/.ssh/authorized_keys`, and add that host key to it with
-   **Edit**.
+   saved yet: create or add one on the page. **Prepare** then shows its public
+   half to put in the machine's `~/.ssh/authorized_keys`, asks for the host key
+   and saves it to the key.
 2. Enter its SSH user. **SSH address** starts with the deployment's address for the machine: the
    supported deployer supplies its FQDN, or `AGENT_CONTROL_PLANE_SSH_HOST` (other deployers must
    supply it). Saved and unfinished setups take precedence. The machine needs Python 3, passwordless
