@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * A filled button takes its look from `ui-button-primary` or `ui-button-danger` (globals.css), so
+ * A filled button takes its look from `ui-button-primary` or `ui-button-danger` (controls.css), so
  * every page's main action looks the same.
  */
 
