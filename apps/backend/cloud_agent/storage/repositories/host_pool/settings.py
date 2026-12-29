@@ -31,6 +31,12 @@ if TYPE_CHECKING:
 ARCHIVE_BUCKET_LOCKED = "archive_bucket_locked"
 
 
+_POLICY_SQL = """
+SELECT sandbox_archive_settings, sandbox_archive_revision, sandbox_archive_updated_at
+FROM agent_runner_policy WHERE id
+"""
+
+
 class SettingsMixin(HostPoolBase, HostPoolRepository):
     """Read and change host-wide and archive settings."""
 
@@ -101,14 +107,10 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
         )
         try:
             async with self._pool.acquire() as conn, conn.transaction():
+                # A form that was filled from a policy nobody can read must not replace it.
+                stored_archive_policy(await conn.fetchrow(_POLICY_SQL))
                 await save_documents(conn, [document], actor_id=actor_id, admin_ip=admin_ip)
-                row = await conn.fetchrow(
-                    """
-                    SELECT sandbox_archive_settings, sandbox_archive_revision,
-                           sandbox_archive_updated_at
-                    FROM agent_runner_policy WHERE id
-                    """
-                )
+                row = await conn.fetchrow(_POLICY_SQL)
         except ConfigurationChanged:
             return None
         except SettingsRefused as exc:

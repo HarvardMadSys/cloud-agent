@@ -216,6 +216,22 @@ setting that cannot be saved. Nothing is saved in either case.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
 
+`GET /admin/agent/configuration` returns the Settings pages and, for every
+document but `server`, its revision and the value of each setting, saved or
+default. Of a secret it says only whether it is set, and `read_only` says why a
+setting cannot be changed. `problem` says why a saved value cannot be used, such
+as a secret that no longer decrypts; the other settings can still be read. An
+application setting is then saved only together with that secret, entered again
+or cleared. `servers` counts the connected servers that use a
+value and names those that do not yet, and those with a value of their own. The
+values of one server are in `GET /admin/agent/runner-hosts`.
+
+`GET /admin/agent/configuration/history` lists the saves with who made them, when
+and why, newest first, from the audit log: of all documents, of one
+(`document`, and `host` for a server), or of one setting (`key`). To undo a
+change, save its `previous` value. `final` says where that is not possible: a
+secret is not recorded, and of a text over 4,096 characters only the start is.
+
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public
 appearance on every request, within 400 ms; when that fails, it uses the last
