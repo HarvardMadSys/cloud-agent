@@ -26,6 +26,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
+from cloud_agent.domain.errors import Unavailable
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
@@ -53,7 +54,6 @@ from cloud_agent.schemas.environments import (
     described,
 )
 from cloud_agent.source_control.entitlement import (
-    RepoAccessUnavailable,
     RepoNotAllowed,
     RepoRenamed,
     require_entitled_repo,
@@ -696,16 +696,18 @@ async def _return_claim(store: Any, run: dict[str, Any], host: str, exc: Excepti
     ) or (isinstance(exc, HTTPException) and exc.status_code < 500)
     if isinstance(exc, HTTPException):
         detail = str(exc.detail)
-    elif refused or isinstance(exc, RepoAccessUnavailable):
+    elif refused or isinstance(exc, Unavailable):
         detail = str(exc)
     if not refused:
+        # Credentials that could not be had have been logged under this name from the start.
+        error_type = "HTTPException" if type(exc) is Unavailable else type(exc).__name__
         logger.warning(
             "environment run could not be prepared at its claim",
             extra={
                 "event": "environment_run_claim_unavailable",
                 "run_id": run["id"],
                 "claims": run["lease_generation"],
-                "error_type": type(exc).__name__,
+                "error_type": error_type,
             },
         )
         if await store.environments.requeue_environment_run(
