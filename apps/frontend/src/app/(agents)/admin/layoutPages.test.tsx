@@ -34,9 +34,9 @@ const ADMIN: AgentAccessApi = { allowed: true, permissions: ['agent.use', 'agent
 /** Each page, and the heading it shows an administrator before any read has answered. */
 const PAGES: [string, ComponentType, string][] = [
   ['Activity', ActivityPage, 'Activity'],
-  ['a session', SessionPage, 'Session details'],
+  ['a session', SessionPage, 'Task'],
   ['Servers', ServersPage, 'Servers'],
-  ['a turn', TurnPage, 'Turn details'],
+  ['a turn', TurnPage, 'Turn'],
   ['Sandboxes', SandboxesPage, 'Sandboxes'],
   ['a sandbox', SandboxPage, 'Sandbox'],
   ['GitHub App setup', GitHubAppPage, 'GitHub App'],

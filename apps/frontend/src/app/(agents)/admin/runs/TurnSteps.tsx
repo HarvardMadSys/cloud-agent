@@ -27,7 +27,7 @@ function Step({ label, id, context }: { label: string; id: string | undefined; c
       href={`/admin/runs/${encodeURIComponent(id)}${context}`}
       aria-label={label}
       title={label}
-      className="ui-icon-button"
+      className="ui-icon-button ui-button-ghost"
     >
       {icon}
     </Link>
