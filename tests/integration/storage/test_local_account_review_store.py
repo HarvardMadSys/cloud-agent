@@ -151,7 +151,7 @@ async def test_the_policy_leaves_a_renewed_application_to_an_administrator(
 
 
 async def test_every_identity_records_what_verified_it(storage, pool):
-    from cloud_agent.accounts.bootstrap_admin import create_account
+    from cloud_agent.deployment.bootstrap_admin import create_account
 
     linked = await make_account(storage, "linked@example.edu")
     operator = await create_account(

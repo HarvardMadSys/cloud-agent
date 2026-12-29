@@ -191,7 +191,7 @@ call:
 | `attachments/` | Which uploaded files a turn takes, and how its prompt names them |
 | `context/` | A conversation's context: its profile, timing, events, insights and views |
 | `crypto/` | Domain-separated encryption for stored credentials |
-| `deployment/` | Deployment commands and setup: keys, readiness, the host drain fence, pgAdmin, alerts and site content |
+| `deployment/` | Deployment commands and setup: keys, readiness, the first administrator, imported accounts, the host drain fence, pgAdmin, alerts and site content |
 | `environments/` | Owner environments: their domain failures and repository facts |
 | `file_activity/` | A conversation's recorded file operations, grouped per file |
 | `insights/` | Work insights for the home page, from the owner's own requests |

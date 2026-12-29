@@ -607,9 +607,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Deployment commands and setup: keys, readiness, the host drain fence, "
-"pgAdmin, alerts and site content"
-msgstr "部署命令和部署配置：密钥、就绪检查、主机排空栅栏、pgAdmin、告警和站点内容"
+"Deployment commands and setup: keys, readiness, the first administrator, "
+"imported accounts, the host drain fence, pgAdmin, alerts and site content"
+msgstr "部署命令和部署配置：密钥、就绪检查、首个管理员、导入账号、主机排空栅栏、pgAdmin、告警和站点内容"
 
 #: ../developer/code-structure.md
 msgid "`environments/`"
