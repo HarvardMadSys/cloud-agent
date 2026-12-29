@@ -3,6 +3,7 @@ import {
   ago,
   box,
   configure,
+  emitEvents,
   event,
   noUnknownCalls,
   pill,
@@ -30,12 +31,6 @@ async function run(
     threadEvents: { source: events },
   };
   await configure(request, config);
-}
-
-async function emit(request: APIRequestContext, events: unknown[]) {
-  const response = await request.post('/__fixture/emit', { data: { job: 'source', events } });
-  expect(response.ok()).toBe(true);
-  expect((await response.json()).streams).toBeGreaterThan(0);
 }
 
 const transcript = (page: Page) => page.getByRole('region', { name: 'Task progress' });
@@ -94,16 +89,16 @@ test.describe('in a 1084px window', () => {
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
     expect(await seconds()).toBeGreaterThanOrEqual(8);
 
-    await emit(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
+    await emitEvents(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
     await expect(transcript(page).getByText('Sandbox ready')).toBeVisible();
     await expect(status).toHaveText('Starting Claude Code…');
 
-    await emit(request, [event(4, 'lifecycle', { phase: 'init' })]);
+    await emitEvents(request, [event(4, 'lifecycle', { phase: 'init' })]);
     await expect(status).toHaveText('Waiting for the first response…');
     await expect(pill(page)).toHaveText(/^Awaiting reply \d+s$/);
     expect(await seconds()).toBeLessThan(8);
 
-    await emit(request, [event(5, 'message', { text: 'I will list the files.' })]);
+    await emitEvents(request, [event(5, 'message', { text: 'I will list the files.' })]);
     await expect(transcript(page).getByText('I will list the files.')).toBeVisible();
     await expect(status).toHaveText('Thinking…');
     await expect(pill(page)).toHaveText(/^Thinking /);
@@ -123,7 +118,7 @@ test.describe('in a 1084px window', () => {
     await expect(pill(page)).toHaveText(/^Thinking 1m \d+s$/);
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
 
-    await emit(request, [
+    await emitEvents(request, [
       event(5, 'message', { text: 'The workspace has two files.' }),
       event(6, 'lifecycle', { phase: 'result' }),
     ]);
@@ -144,7 +139,7 @@ test.describe('in a 1084px window', () => {
       },
     };
     await configure(request, config);
-    await emit(request, [
+    await emitEvents(request, [
       { id: 7, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
     ]);
     await expect(pill(page)).toHaveText(/^Done 1m \d+s$/);
@@ -166,10 +161,10 @@ test('the pill keeps its width while a run starts in an 884px window', async ({
   await page.goto('/source');
   await expect(pill(page)).toHaveText(/^Setting up 1m \d+s$/);
   const { width } = await box(pill(page));
-  await emit(request, [event(2, 'lifecycle', { phase: 'workspace_ready' })]);
+  await emitEvents(request, [event(2, 'lifecycle', { phase: 'workspace_ready' })]);
   await expect(pill(page)).toHaveText(/^Starting agent 1m \d+s$/);
   expect((await box(pill(page))).width).toBe(width);
-  await emit(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
+  await emitEvents(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
   await expect(pill(page)).toHaveText(/^Awaiting reply 1m \d+s$/);
   expect((await box(pill(page))).width).toBe(width);
 });
@@ -264,7 +259,7 @@ test('a running turn waits for its owner’s sign-in in the pill, the sidebar an
   await expect(page.getByText(/^Starting/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
 
-  await emit(request, [event(4, 'lifecycle', { phase: 'subscription_signed_in' })]);
+  await emitEvents(request, [event(4, 'lifecycle', { phase: 'subscription_signed_in' })]);
   await expect(title).toHaveCount(0);
   await expect(pill(page)).toHaveText(/^Starting agent \d+s$/);
   await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);

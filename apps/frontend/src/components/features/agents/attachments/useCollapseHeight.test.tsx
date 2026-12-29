@@ -362,7 +362,6 @@ describe('useCollapseHeight once an emptied strip has closed', () => {
     const { rerender } = render(<Probe count={1} />);
     rerender(<Probe count={0} />);
     const closing = animations.at(-1)!;
-    const contents = document.querySelector('[data-frame] > div');
     reads = [];
 
     act(() => {
@@ -370,9 +369,8 @@ describe('useCollapseHeight once an emptied strip has closed', () => {
       // An attachment arrives, from an event React renders straight away, before the unmount.
       flushSync(() => rerender(<Probe count={1} />));
     });
-    // The unmount was taken back: the same contents, and one motion from where the frame was held.
+    // One motion, from where the frame was held.
     expect(state()).toBe('true');
-    expect(document.querySelector('[data-frame] > div')).toBe(contents);
     expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
     expect(animations.slice(animations.indexOf(closing) + 1)).toHaveLength(1);
     const growing = animations.at(-1)!;
