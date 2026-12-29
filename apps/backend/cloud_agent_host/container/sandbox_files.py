@@ -18,7 +18,6 @@ import tempfile
 import time
 from typing import TYPE_CHECKING, Final
 
-from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     CHAT_STATE_DIR,
@@ -29,6 +28,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ArchiveExportTooLarge,
     ChatSandboxSpec,
     RetainedChatLost,
+    validate_member_identity,
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.git.branches import branch_name_for
@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
     from _typeshed import SupportsWrite
 
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
+
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
 #: ``docker cp`` time allowed per GiB, and the floor for a smaller archive. The floor also bounds a
@@ -52,7 +54,7 @@ logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 ARCHIVE_TIMEOUT_PER_GIB_S = 120.0
 #: Where Codex, OpenCode and Kilo keep one mode-0700 provider home per member
 #: (``member_homes.PRIVATE_MEMBER_STATE_ROOTS``); see
-#: :meth:`WorkspaceFilesMixin.ensure_private_member_collections`.
+#: :meth:`SandboxFiles.ensure_private_member_collections`.
 PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
     f"{CHAT_STATE_DIR}/{runtime}-homes" for runtime in ("codex", "opencode", "kilo")
 )
@@ -400,12 +402,17 @@ def _pump_archive_export(
                 raise SandboxError("chat sandbox archive destination accepted a short write")
 
 
-class WorkspaceFilesMixin(MemberExecMixin):
-    """Keep the shared workspace and member homes, and copy trees in and out; part of ``ChatSandboxManager``."""
+class SandboxFiles:
+    """Keep a chat's shared workspace and member homes, and copy trees in and out."""
+
+    def __init__(self, commands: SandboxCommands) -> None:
+        self.commands = commands
+        self.exact = commands.exact
+        self.backend = commands.backend
 
     def prepare_shared_workspace(self, spec: ChatSandboxSpec) -> None:
         """Make the imported owner tree writable through the shared group."""
-        result = self.exec_capture(
+        result = self.commands.exec_capture(
             spec,
             ["/bin/sh", "-c", SHARED_WORKSPACE_PERMISSIONS_SCRIPT],
             workdir="/",
@@ -442,7 +449,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
             'chmod 3770 -- "$collection"; '
             "done"
         )
-        result = self.exec_capture(
+        result = self.commands.exec_capture(
             spec,
             ["/bin/sh", "-c", script, "sh", CHAT_STATE_DIR, *PRIVATE_MEMBER_HOME_COLLECTIONS],
             workdir="/",
@@ -463,7 +470,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         user_gid: int,
     ) -> None:
         """Expose one member's credential-free workspace/state writes to peers."""
-        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
+        validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         # Private homes are never widened, not even by their owner: their config and plugins run
         # with that member's credentials at every process start. Of /agent-state/claude only
         # projects/ is shared, so only it is opened.
@@ -473,7 +480,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
             _group_walk(CHAT_STATE_DIR, skip=(".platform", "claude", *private), databases=True),
             _group_walk(CLAUDE_SHARED_PROJECTS_DIR, history=True),
         ]
-        result = self.exec_capture(
+        result = self.commands.exec_capture(
             spec,
             ["python3", "-I", "-c", _OPEN_TO_GROUP_PROGRAM, str(user_uid), json.dumps(walks)],
             workdir="/",
@@ -511,7 +518,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
             "done"
         )
         for attempt in range(2):
-            result = self.exec_capture(
+            result = self.commands.exec_capture(
                 spec,
                 ["/bin/sh", "-c", script],
                 workdir="/",
@@ -545,7 +552,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
             "done"
         )
         for uid in sorted(uids):
-            result = self.exec_capture(
+            result = self.commands.exec_capture(
                 spec,
                 ["/bin/sh", "-c", script],
                 workdir="/",
@@ -589,7 +596,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # A partial clone fetches a missing prerequisite through a transport the workspace's own
         # config names (``remote.*.uploadpack``, ``core.sshCommand``). An empty
         # ``GIT_ALLOW_PROTOCOL`` allows none, whatever ``protocol.*.allow`` says.
-        result = self.exec_capture(
+        result = self.commands.exec_capture(
             spec,
             ["/bin/sh", "-c", _import_base_script(), "sh", commit, f"{commit}^{{commit}}"],
             env={

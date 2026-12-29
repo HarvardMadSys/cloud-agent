@@ -62,7 +62,7 @@ class _Chat:
 
     def next_turn(self) -> None:
         source_preparation.import_retained_base(
-            request=self._request, manager=self._manager, spec=self._spec, backend=self._backend
+            request=self._request, files=self._manager.files, spec=self._spec, backend=self._backend
         )
 
     def changes(self) -> list[dict[str, Any]]:
