@@ -77,7 +77,6 @@ PORTS_TO_FOLD = {
     "goals",
     "host_capacity",
     "host_pool",
-    "ledger",
     "local_accounts",
     "mcp",
     "mcp_catalog",

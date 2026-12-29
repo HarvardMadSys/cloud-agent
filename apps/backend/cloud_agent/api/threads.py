@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from typing import TYPE_CHECKING, Annotated, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -49,21 +49,12 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from cloud_agent.domain.execution import JobStreamState
-    from cloud_agent.ports import ConversationQueries, ExecutionQueries
-    from cloud_agent.ports.trajectories import Trajectories
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
 
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _ThreadsStorage(Protocol):
-    """The capabilities the reading surface reaches for."""
-
-    conversation_queries: ConversationQueries
-    execution_queries: ExecutionQueries
-    trajectories: Trajectories
 
 
 #: How many events a stream reads at a time. One upload brings no more, so a stream that keeps up
@@ -120,7 +111,7 @@ async def get_agent_thread(
         False, description="Start at the selected job instead of the newest turn."
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadResponse:
     """Return a bounded recent history page; follow cursors for explicit backfill.
 
@@ -152,7 +143,7 @@ async def get_agent_thread_message(
     offset: int = Query(0, ge=0, le=2**31 - 2),
     limit: int = Query(THREAD_DETAIL_CHARS, ge=1, le=THREAD_DETAIL_CHARS),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadMessageResponse:
     """Read one message in bounded Unicode-character chunks, scoped to its owner."""
     message = await require_store(store).conversation_queries.get_thread_message_chunk(
@@ -171,7 +162,7 @@ async def get_agent_thread_message(
 async def get_agent_thread_stats(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ThreadStats:
     """The tokens of the conversation that a job is in, and how fast its answers were written.
 
@@ -199,7 +190,7 @@ async def list_agent_thread_events(
         ),
     ] = True,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Page every turn's event log, with payloads and turn labels intact."""
     queries = require_store(store).execution_queries
@@ -228,7 +219,7 @@ async def list_agent_job_events(
     ] = 0,
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Page through a job's append-only event log (non-streaming)."""
     job_store = require_store(store)
@@ -259,7 +250,7 @@ def _events_page(
 
 
 async def _finished_job_frames(
-    job_store: _ThreadsStorage,
+    job_store: Storage,
     job_id: str,
     user_id: str,
     cursor: int,
@@ -297,7 +288,7 @@ async def stream_agent_job_events(
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
     after: Annotated[DbBigint, Query(ge=0)] = 0,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     signal: JobEventSignal | None = Depends(get_job_event_signal),
 ) -> StreamingResponse:
     """Stream a job's events as SSE, resumable via ``Last-Event-ID`` (or ``after``).

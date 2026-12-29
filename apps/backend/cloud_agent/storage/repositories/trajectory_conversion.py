@@ -1,18 +1,18 @@
 """The trajectories of ended attempts that have none, made from what was stored of them.
 
 Those are the attempts from before there were records, and the few whose log would have lacked
-something (``cloud_agent.storage._sql.trajectory_events``). It goes when the events go.
+something (``cloud_agent.storage._sql.trajectory_events``). It goes when hosts write records themselves and
+every older attempt is converted.
 """
 
 from __future__ import annotations
 
 from asyncio import to_thread
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.trajectory_resources import resource_records
-from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
@@ -97,7 +97,7 @@ _PROCESSES_SQL = """
 """
 
 
-class PostgresTrajectoryConversion(TrajectoryConversion):
+class PostgresTrajectoryConversion:
     """Makes the logs that ended attempts lack, each in one transaction."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -109,8 +109,8 @@ class PostgresTrajectoryConversion(TrajectoryConversion):
             failure="agent_trajectory_conversion_failed",
         )
 
-    @override
     async def convert(self, *, before: int | None, window: int, max_events: int) -> SummaryPass:
+        """Convert one window of attempts, as ``AttemptSummaries.settle`` summarizes one."""
         return await self._settler.settle(before=before, window=window, max_events=max_events)
 
 
