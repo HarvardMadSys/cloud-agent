@@ -20,10 +20,10 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import ActivationUnknown, SessionBusy
 from cloud_agent_shared.contract.manager_members import (
-    RESUME_FOR_TURN,
+    RESUME_UNDER_LEASE,
     SANDBOX_MADE,
     SETTLE,
-    SUSPEND_FOR_TURN,
+    SUSPEND_UNDER_LEASE,
     SharedSettleRequest,
     SharedSuspensionRequest,
 )
@@ -98,7 +98,7 @@ STEPS = {
     ),
     "suspend the terminals": Step(
         lambda client: client.send_step(
-            SUSPEND_FOR_TURN,
+            SUSPEND_UNDER_LEASE,
             "athr_source",
             SharedSuspensionRequest(token="lease", job_id="ajob_1"),
         ),
@@ -110,7 +110,7 @@ STEPS = {
     ),
     "resume the terminals": Step(
         lambda client: client.send_step(
-            RESUME_FOR_TURN,
+            RESUME_UNDER_LEASE,
             "athr_source",
             SharedSuspensionRequest(token="lease", job_id="ajob_1"),
         ),

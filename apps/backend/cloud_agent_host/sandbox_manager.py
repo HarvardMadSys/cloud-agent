@@ -63,6 +63,7 @@ from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
 from cloud_agent_host.manager_api.subscription_sign_ins import SubscriptionSignInRoutes
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.manager_api.terminals import TerminalRoutes
+from cloud_agent_host.manager_api.turn_suspensions import TurnSuspensions
 from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.memory_room import MemoryProbe
@@ -390,6 +391,7 @@ def create_app(
         archive_controller=archive_controller,
         retained_manager=retained_manager,
         terminals=terminals,
+        turn_suspensions=TurnSuspensions(terminals),
         ephemeral_sign_ins=ephemeral_sign_ins,
         endpoint_calls=endpoint_calls,
         command_pool=ThreadPoolExecutor(

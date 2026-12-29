@@ -33,7 +33,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedStopTurnRequest,
 )
 from cloud_agent_host.manager_api.routing import route, serves
-from cloud_agent_host.manager_api.turn_suspensions import TurnSuspension, TurnSuspensions
+from cloud_agent_host.manager_api.turn_suspensions import TurnSuspension
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
@@ -62,12 +62,12 @@ from cloud_agent_shared.contract.manager_members import (
     POINT_BEFORE_RUN,
     REQUIRE_UNMADE,
     RESIDENCY_LOST,
-    RESUME_FOR_TURN,
+    RESUME_UNDER_LEASE,
     SANDBOX_MADE,
     SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
-    SUSPEND_FOR_TURN,
+    SUSPEND_UNDER_LEASE,
     ChangedLogin,
     MemberState,
     NativeNote,
@@ -125,7 +125,6 @@ class SharedSessionRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
         self._acquiring = _Underway()
-        self._suspensions = TurnSuspensions(context.terminals)
 
     @serves(ACQUIRE)
     async def acquire_shared_chat_sandbox(
@@ -222,13 +221,16 @@ class SharedSessionRoutes:
     @serves(FORGET_INSTALLATION)
     async def forget_shared_installation(self, thread_id: str, body: SharedLeaseRequest) -> Done:
         """Let the install script run again in the workspace that a leased member empties next."""
-        await self._context.supervisor_call(
-            lambda owner: owner.forget_installation(
-                thread_id, self._context.environment_preparation, activation_owner=body.token
-            ),
-            SandboxError,
-            executor=self._context.container_pool,
-        )
+        try:
+            await self._context.supervisor_call(
+                lambda owner: owner.forget_installation(
+                    thread_id, self._context.environment_preparation, activation_owner=body.token
+                ),
+                SandboxError,
+                executor=self._context.container_pool,
+            )
+        finally:
+            await self._context.resume_left_terminals(thread_id)
         return Done.model_construct(ok=True)
 
     @serves(OPEN_RESIDENT)
@@ -480,17 +482,17 @@ class SharedSessionRoutes:
             )
         return MemberState.model_construct(**asdict(descriptor))
 
-    @serves(SUSPEND_FOR_TURN)
+    @serves(SUSPEND_UNDER_LEASE)
     async def suspend_terminals(self, thread_id: str, body: SharedSuspensionRequest) -> Done:
         """Freeze the group's terminals while a leased member's turn prepares the workspace."""
-        await self._suspension_step(self._suspensions.suspend, thread_id, body)
+        await self._suspension_step(self._context.turn_suspensions.suspend, thread_id, body)
         return Done.model_construct(ok=True)
 
-    @serves(RESUME_FOR_TURN)
+    @serves(RESUME_UNDER_LEASE)
     async def resume_terminals(self, thread_id: str, body: SharedSuspensionRequest) -> Done:
         """End the suspension of a leased member's turn, and what older turns left behind."""
         async with self._resuming_terminals_after(thread_id, body.token):
-            await self._suspension_step(self._suspensions.resume, thread_id, body)
+            await self._suspension_step(self._context.turn_suspensions.resume, thread_id, body)
         return Done.model_construct(ok=True)
 
     async def _suspension_step(
@@ -504,39 +506,20 @@ class SharedSessionRoutes:
         )
         turn = TurnSuspension(thread_id, body.token, body.job_id, origin)
         with supervised(SandboxError):
-            await self._context.ordered_step(origin, step, turn, self._turn_leases)
+            leases = self._context.supervisor.turn_leases
+            await self._context.ordered_step(origin, step, turn, leases)
 
     @contextlib.asynccontextmanager
     async def _resuming_terminals_after(self, thread_id: str, token: str) -> AsyncIterator[None]:
         """End the turn's suspension after a request that says the turn is done, or a refusal.
 
-        The supervisor refuses it if it has ended the lease by itself. The terminals fail no
-        request: what cannot be resumed now is left to the chat's next turn and to the control
-        plane's replay.
+        The supervisor refuses it if it has ended the lease by itself.
         """
         try:
             yield
         finally:
-            for turn in self._suspensions.of_chat(thread_id):
-                if turn.token == token:
-                    await self._resume_after(turn)
-
-    async def _resume_after(self, turn: TurnSuspension) -> None:
-        try:
-            await self._context.ordered_step(
-                turn.origin, self._suspensions.resume_after, turn, self._turn_leases
-            )
-        except HTTPException as exc:
-            logger.warning(
-                "shared_terminals_left_suspended thread_id=%s job_id=%s detail=%s",
-                turn.thread_id,
-                turn.job_id,
-                exc.detail,
-            )
-
-    @property
-    def _turn_leases(self) -> TurnLeases:
-        return self._context.require_shared_supervisor().turn_leases
+            self._context.turn_suspensions.turn_done(thread_id, token)
+            await self._context.resume_left_terminals(thread_id)
 
     @route("GET", "/shared-sandboxes/{thread_id}")
     async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:

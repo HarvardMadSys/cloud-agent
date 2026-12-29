@@ -28,9 +28,9 @@ from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared.contract.manager_members import (
-    RESUME_FOR_TURN,
+    RESUME_UNDER_LEASE,
     SETTLE,
-    SUSPEND_FOR_TURN,
+    SUSPEND_UNDER_LEASE,
 )
 
 
@@ -99,7 +99,7 @@ class _Host:
         self.owner.abandon("athr_source", self.lease.token, lost=lost)
 
     def send_step(self, call: Any, _thread_id: str, request: Any) -> Any:
-        if call in {SUSPEND_FOR_TURN, RESUME_FOR_TURN}:
+        if call in {SUSPEND_UNDER_LEASE, RESUME_UNDER_LEASE}:
             return {"ok": True}
         assert call is SETTLE
         settled = self.owner.settle(

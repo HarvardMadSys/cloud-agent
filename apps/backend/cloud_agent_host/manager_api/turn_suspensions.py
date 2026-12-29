@@ -6,9 +6,11 @@ turn's suspension ends only when the turn itself says that it is done with the w
 - it resumes the terminals, once the workspace is prepared,
 - or it settles or abandons its lease. That counts too if the supervisor has ended the lease before
   and refuses the request,
-- and in both cases no step that the sandbox manager runs for it is at work any more.
+- and in both cases no step that the sandbox manager runs for it is at work any more. If one still
+  is as the turn gives its lease back, the suspension ends with that step.
 
-It also ends when a later turn of the same chat has prepared the workspace.
+It also ends when a later turn of the same chat has prepared the workspace. Nothing else ends it if
+the shells could not be resumed: after a hand-back the control plane has no mark for its replay.
 
 The end of a lease alone ends no suspension, and neither does the death of the turn's process. Its
 commands go on without it: Docker unpacks a checkout whose copy has begun, with no process in the
@@ -54,14 +56,24 @@ class TurnSuspensions:
     def __init__(self, terminals: _TerminalManager) -> None:
         self._terminals = terminals
         self._lock = threading.Lock()
-        self._held: set[TurnSuspension] = set()
+        #: Each suspension, and whether its turn has said that it is done with the workspace.
+        self._held: dict[TurnSuspension, bool] = {}
         #: The token of each chat's last turn that has resumed. It suspends nothing again.
         self._resumed: dict[str, str] = {}
 
-    def of_chat(self, thread_id: str) -> list[TurnSuspension]:
-        """What the turns of a chat keep suspended."""
+    def turn_done(self, thread_id: str, token: str) -> None:
+        """Note that a turn has said that it is done with the workspace."""
         with self._lock:
-            return [turn for turn in self._held if turn.thread_id == thread_id]
+            for turn in self._held:
+                if (turn.thread_id, turn.token) == (thread_id, token):
+                    self._held[turn] = True
+
+    def left(self, thread_id: str) -> list[TurnSuspension]:
+        """What the turns of a chat that are done still keep suspended."""
+        with self._lock:
+            return [
+                turn for turn, done in self._held.items() if done and turn.thread_id == thread_id
+            ]
 
     def suspend(self, turn: TurnSuspension, leases: TurnLeases) -> None:
         """Suspend the group's terminals, unless the request comes too late.
@@ -74,7 +86,7 @@ class TurnSuspensions:
                 return
             # Before the lease is looked at, so that the end of the turn finds this suspension. If
             # the turn has ended, the next one's resume drops the note.
-            self._held.add(turn)
+            self._held.setdefault(turn, False)
         if leases.holds(turn.thread_id, turn.token):
             self._terminals.suspend(turn.origin, job_id=turn.job_id)
 
@@ -84,12 +96,13 @@ class TurnSuspensions:
             raise SessionBusy("the workspace is still being prepared")
         with self._lock:
             self._resumed[turn.thread_id] = turn.token
+            older = [held for held in self._held if held.thread_id == turn.thread_id]
         # The turn's own also if only the control plane has suspended for it.
-        for ended in {turn, *self.of_chat(turn.thread_id)}:
+        for ended in {turn, *older}:
             self._end(ended)
 
-    def resume_after(self, turn: TurnSuspension, leases: TurnLeases) -> None:
-        """End the suspension of a turn that is done, unless its chat is at work.
+    def resume_left(self, turn: TurnSuspension, leases: TurnLeases) -> None:
+        """End the suspension of a turn that is done, unless its chat is at work now.
 
         A newer turn may count on the same job's suspension. It ends this one with its own.
         """
@@ -100,4 +113,4 @@ class TurnSuspensions:
         """Resume for the turn, which keeps its suspension if that cannot be confirmed."""
         self._terminals.resume(turn.origin, job_id=turn.job_id)
         with self._lock:
-            self._held.discard(turn)
+            self._held.pop(turn, None)

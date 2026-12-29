@@ -313,9 +313,7 @@ async def test_the_prompt_reaches_the_helper_from_the_request(monkeypatch):
     async def supervisor_call(call, *_translated, **_kwargs):
         return call(supervisor)
 
-    context: Any = SimpleNamespace(
-        supervisor_call=supervisor_call, preparation_pool=None, terminals=None
-    )
+    context: Any = SimpleNamespace(supervisor_call=supervisor_call, preparation_pool=None)
     launch = {"thread_id": "athr_1", "slot_id": 0, "runtime_id": "claude-code"}
     body = SharedForkRequest.model_construct(**dict.fromkeys(SharedForkRequest.model_fields))
     body.members, body.source_native_turn_no = [], 2

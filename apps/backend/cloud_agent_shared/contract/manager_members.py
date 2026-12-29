@@ -246,7 +246,7 @@ ABANDON: Final = Call(
     repeatable=False,
 )
 #: Freezes the terminals of the member's whole group, until the turn resumes them or is over.
-SUSPEND_FOR_TURN: Final = Call(
+SUSPEND_UNDER_LEASE: Final = Call(
     "POST",
     "/shared-sandboxes/{thread_id}/suspend-terminals",
     request=SharedSuspensionRequest,
@@ -256,7 +256,7 @@ SUSPEND_FOR_TURN: Final = Call(
     repeatable=False,
 )
 #: Ends that turn's suspension. The terminals go on once no other turn of the group holds them.
-RESUME_FOR_TURN: Final = Call(
+RESUME_UNDER_LEASE: Final = Call(
     "POST",
     "/shared-sandboxes/{thread_id}/resume-terminals",
     request=SharedSuspensionRequest,

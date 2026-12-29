@@ -6,7 +6,8 @@ The turn asks both the control plane and its host's sandbox manager to suspend a
   ``workspace_preparing`` and ``workspace_ready``, by which it refuses an owner's writes meanwhile.
   If a turn does not resume them, it marks the job as it ends and its replay resumes them later.
 - The sandbox manager notes the turn that asked. It resumes the terminals when the turn asks for it,
-  or when it settles or abandons its lease, also if the supervisor had already ended that lease.
+  or when it settles or abandons its lease, also if the supervisor had already ended that lease. If
+  a setup script of the turn is still at work then, it resumes them when the script has ended.
 
 A turn whose process was killed asks for none of this. The control plane gives up a chat whose turn
 dies during the preparation, so mostly no later turn follows, and only the replay resumes the
@@ -31,8 +32,8 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_members import (
-    RESUME_FOR_TURN,
-    SUSPEND_FOR_TURN,
+    RESUME_UNDER_LEASE,
+    SUSPEND_UNDER_LEASE,
     SharedSuspensionRequest,
 )
 
@@ -53,7 +54,7 @@ def suspend_terminals(
         "terminal_suspend_retry",
         lambda: attempt.control.suspend_terminals("workspace_preparing"),
     )
-    _tell_sandbox_manager(SUSPEND_FOR_TURN, attempt.job, supervisor, token)
+    _tell_sandbox_manager(SUSPEND_UNDER_LEASE, attempt.job, supervisor, token)
 
 
 def resume_terminals(
@@ -64,7 +65,7 @@ def resume_terminals(
     The sandbox manager is asked first: it needs no control plane, which may be away.
     """
     attempt.begin_stage("terminal_resume")
-    _tell_sandbox_manager(RESUME_FOR_TURN, attempt.job, supervisor, token)
+    _tell_sandbox_manager(RESUME_UNDER_LEASE, attempt.job, supervisor, token)
     attempt.ask_after_events("terminal_resume_retry", attempt.control.resume_terminals)
     attempt.terminals_suspended = False
 

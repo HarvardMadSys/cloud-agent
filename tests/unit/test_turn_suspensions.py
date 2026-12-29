@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.archive_policy import hooked_supervisor
@@ -24,15 +25,16 @@ from cloud_agent_shared.contract.manager_members import (
     ACTIVATION_UNKNOWN,
     BUSY,
     LEASE_LOST,
-    RESUME_FOR_TURN,
+    RESUME_UNDER_LEASE,
     SETTLE,
-    SUSPEND_FOR_TURN,
+    SUSPEND_UNDER_LEASE,
     SharedSettleRequest,
     SharedSuspensionRequest,
 )
+from cloud_agent_shared.environment import BoundEnvironment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -70,9 +72,10 @@ class _Host:
             transport_factory=StandInTransportFactory(),
         )
         app = manager_app(self.supervisor)  # type: ignore[arg-type]
+        self._context = app.state.context
         self.client = ManagerWire(app).client
         self.shell = _Shell()
-        self.terminals = app.state.context.terminals
+        self.terminals = self._context.terminals
         self.terminals._sessions = {_spec().thread_id: {"terminal": self.shell}}
 
     def acquire(self, attempt: int, *, chat: str = _CHAT) -> str:
@@ -88,11 +91,11 @@ class _Host:
 
     def suspend(self, token: str, *, job: str = "ajob_1", chat: str = _CHAT) -> None:
         asked = SharedSuspensionRequest(token=token, job_id=job)
-        self.client.send_step(SUSPEND_FOR_TURN, chat, asked)
+        self.client.send_step(SUSPEND_UNDER_LEASE, chat, asked)
 
     def resume(self, token: str, *, job: str = "ajob_1", chat: str = _CHAT) -> None:
         asked = SharedSuspensionRequest(token=token, job_id=job)
-        self.client.send_step(RESUME_FOR_TURN, chat, asked)
+        self.client.send_step(RESUME_UNDER_LEASE, chat, asked)
 
     def abandon(self, token: str) -> None:
         self.client.abandon_shared(_CHAT, token=token, lost=False)
@@ -102,6 +105,24 @@ class _Host:
         _, member = self.supervisor._state.member(_CHAT)
         with self.supervisor._state.lock:
             member.lease_token = member.lease_owner = None
+
+    def run_step(self, step: str, token: str, meanwhile: Callable[[], None]) -> None:
+        """Send the turn's request for a setup or for forgetting one, and do ``meanwhile`` in it."""
+
+        def work(*_args: Any, **_more: Any) -> dict[str, Any]:
+            meanwhile()
+            return {}
+
+        self._context.environment_preparation = SimpleNamespace(
+            status=lambda *_args: {}, prepare=work, forget_installation=work
+        )
+        # The turn has stopped waiting, so what its request answers tells nobody anything.
+        with contextlib.suppress(SandboxManagerError):
+            if step == "setup":
+                environment = BoundEnvironment(binding_id="bind", setup_script="make")
+                self.client.prepare_environment(_CHAT, environment, activation_owner=token)
+            else:
+                self.client.forget_installation(_CHAT, token=token)
 
     @contextlib.contextmanager
     def forgetting_setup(self, token: str) -> Iterator[None]:
@@ -205,6 +226,44 @@ def test_a_setup_that_still_runs_keeps_the_terminals_frozen(host, last_request: 
     host.suspend(newer, job="ajob_2")
     host.resume(newer, job="ajob_2")
     assert not host.shell.frozen
+
+
+@pytest.mark.parametrize("step", ["setup", "forgetting"])
+def test_the_last_step_of_a_turn_that_gave_up_ends_its_suspension(host, step: str):
+    """After a hand-back nothing else would, if no later turn comes."""
+    token = host.acquire(1)
+    host.suspend(token)
+    frozen: list[bool] = []
+
+    def gives_up() -> None:
+        host.abandon(token)
+        frozen.append(host.shell.frozen)
+
+    host.run_step(step, token, gives_up)
+
+    assert frozen == [True]
+    assert not host.shell.frozen
+
+
+@pytest.mark.parametrize("step", ["setup", "forgetting"])
+@pytest.mark.parametrize("lease_over", [False, True])
+def test_a_step_that_ends_thaws_nothing_for_a_turn_that_has_not_said_it_is_done(
+    host, step: str, lease_over: bool
+):
+    """The turn's process may have died, or go on with a command of its own."""
+    token = host.acquire(1)
+    host.suspend(token)
+    reached: list[bool] = []
+
+    def goes_on() -> None:
+        if lease_over:
+            host.supervisor_ends_the_lease()
+        reached.append(True)
+
+    host.run_step(step, token, goes_on)
+
+    assert reached
+    assert host.shell.frozen
 
 
 @pytest.mark.parametrize("step", ["setup_running", "forgetting_setup"])

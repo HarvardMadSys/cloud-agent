@@ -15,12 +15,12 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.contract.manager_members import (
-    RESUME_FOR_TURN,
-    SUSPEND_FOR_TURN,
+    RESUME_UNDER_LEASE,
+    SUSPEND_UNDER_LEASE,
     SharedSuspensionRequest,
 )
 
-_STEPS = {SUSPEND_FOR_TURN: "manager suspends", RESUME_FOR_TURN: "manager resumes"}
+_STEPS = {SUSPEND_UNDER_LEASE: "manager suspends", RESUME_UNDER_LEASE: "manager resumes"}
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, *, away: bool = False) -> tuple[int, list[Any]]:
