@@ -2,7 +2,7 @@
 import type { StatusTone } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
-import { number } from '../shared';
+import { ago, number } from '../shared';
 
 interface PoolState {
   tone: StatusTone;
@@ -41,15 +41,73 @@ const HELD: Record<string, string> = {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** Until an administrator does something. */
-function stoppedBy(code: string, decision: Record<string, unknown>): string {
+const NEEDS_DECISION = 'Needs a decision';
+
+/**
+ * A step that the control plane refused when the controller took it, by its code: in short, and in
+ * a sentence. The controller looks again as usual, and takes the step again if it is still due.
+ */
+const REFUSED: Record<string, [string, string]> = {
+  action_refused: ['Last step refused', 'Its last step was refused without a reason.'],
+  autoscaling_acquire_blocked: [
+    NEEDS_DECISION,
+    'It cannot add a server until you decide about the one whose adding has stopped.',
+  ],
+  autoscaling_at_capacity: [
+    'At its maximum',
+    'It cannot add a server: it has the most it may have. One that failed or is being removed counts until it is gone.',
+  ],
+  autoscaling_connection_unverified: [
+    'Account not verified',
+    'It cannot add a server: its cloud account, or the SSH key of all servers, is not verified. Test both in the settings.',
+  ],
+  autoscaling_disabled: ['It was turned off', 'It was turned off before it could add a server.'],
+  autoscaling_member_not_found: [
+    'Server is gone',
+    'It cannot remove the idle server that it chose: that one is no longer its own.',
+  ],
+  autoscaling_member_not_idle: [
+    'Server is in use',
+    'It cannot remove the server that it chose: turns run on it, or it has sandboxes.',
+  ],
+  autoscaling_member_not_retirable: [
+    'Server is not ready',
+    'It cannot remove the server that it chose: that one is not ready, or is being removed already.',
+  ],
+  autoscaling_minimum_capacity: [
+    'At its minimum',
+    'It cannot remove a server: it has the fewest it may have.',
+  ],
+  autoscaling_operation_in_flight: [
+    'Waits for a server',
+    'It cannot add or remove a server while another one is being added or removed.',
+  ],
+  autoscaling_placement_pinned: [
+    'One server is chosen',
+    'It cannot add or remove a server while new sandboxes go to one chosen server. Set their placement to Automatic.',
+  ],
+  autoscaling_profile_unavailable: [
+    'No free server setup',
+    'It cannot add a server: each of its server setups has one. Add a setup in the settings, or remove a server.',
+  ],
+  autoscaling_scale_down_disabled: [
+    'May not remove one',
+    'It cannot remove a server: that is turned off in the settings.',
+  ],
+  idempotency_conflict: [
+    'Asked for twice',
+    'It had asked for another step at the same time, so this one was refused.',
+  ],
+};
+
+/** Until an administrator does something, or null if its own last step was refused. */
+function stoppedBy(code: string, decision: Record<string, unknown>): string | null {
   if (code === 'placement_pinned') return 'One server is chosen';
   if (code === 'failed_servers') {
     const failed = decision.failed_servers as { count?: number } | undefined;
     return failed?.count ? `${failed.count} servers failed` : 'Its servers failed';
   }
-  if (/^(acquire|retire)_/.test(code)) return 'Needs a decision';
-  return 'Last step refused';
+  return /^(acquire|retire)_/.test(code) ? NEEDS_DECISION : null;
 }
 
 function heldBy(code: string, most: number): PoolState {
@@ -62,21 +120,49 @@ function heldBy(code: string, most: number): PoolState {
 export const mostOf = ({ policy }: CloudLabAutoscalingSnapshot) =>
   Math.max(policy.min_hosts, policy.max_hosts);
 
+/**
+ * The controller looks at the servers every 5 minutes at most. After this long without a look the
+ * control plane takes it to have been away too (`_WATCH_GAP`).
+ */
+const WATCH_GAP_MS = 10 * 60_000;
+
+/** Whether the controller still looks. One that has never looked has left no time. */
+const looks = ({ runtime }: CloudLabAutoscalingSnapshot) =>
+  Date.now() - Date.parse(runtime.observed_at ?? '') <= WATCH_GAP_MS;
+
 export function poolState(pool: CloudLabAutoscalingSnapshot): PoolState {
   const { policy, runtime } = pool;
   if (!policy.enabled) return { tone: 'neutral', state: 'Off' };
-  const { blocker_code: blocker, last_decision: decision } = runtime;
-  if (blocker) return { tone: 'error', state: 'Stopped', why: stoppedBy(blocker, decision) };
+  const { observed_at: observed, blocker_code: blocker, last_decision: decision } = runtime;
+  if (!looks(pool)) {
+    const why = observed ? `Last looked ${ago(observed)}` : 'Has not looked yet';
+    return { tone: 'error', state: 'Not working', why };
+  }
+  if (blocker) {
+    const why = stoppedBy(blocker, decision) ?? REFUSED[blocker]?.[0] ?? 'Last step refused';
+    return { tone: 'error', state: 'Stopped', why };
+  }
   const { action, code } = decision;
   if (action === 'hold') return heldBy(text(code), mostOf(pool));
   // Right after it is turned on, the last decision is still from when it was off.
   return DOING[text(action)] ?? { tone: 'success', state: 'On' };
 }
 
-/** The controller's own sentence about it. */
-export function poolReason({ policy, runtime }: CloudLabAutoscalingSnapshot): string | undefined {
-  if (!policy.enabled) return undefined;
-  return runtime.blocker_message || text(runtime.last_decision.message) || undefined;
+/** The controller's own sentence. For a refused step it has a general one, and a code. */
+function controllerReason({ runtime }: CloudLabAutoscalingSnapshot): string {
+  const { blocker_code: code, blocker_message: message, last_decision: decision } = runtime;
+  if (code && stoppedBy(code, decision) === null)
+    return REFUSED[code]?.[1] ?? `${message ?? 'Its last step was refused.'} (${code})`;
+  return message || text(decision.message);
+}
+
+/** Why it is in its state, in whole sentences. */
+export function poolReasons(pool: CloudLabAutoscalingSnapshot): string[] {
+  if (!pool.policy.enabled) return [];
+  const away = pool.runtime.observed_at
+    ? 'The controller should look at the servers at least every 5 minutes. It has stopped, or fails each time. The rest here is from its last look.'
+    : 'The controller should look at the servers at least every 5 minutes, and has not done so yet.';
+  return [looks(pool) ? '' : away, controllerReason(pool)].filter(Boolean);
 }
 
 const DECIDED: Record<string, string> = {
@@ -92,9 +178,11 @@ const DECIDED: Record<string, string> = {
   release_short_of_storage: 'Remove a server that lacks room',
 };
 
-/** What the controller last decided. The reason is {@link poolReason}. */
+/** What the controller last decided. The reason is among {@link poolReasons}. */
 export function lastDecision({ runtime }: CloudLabAutoscalingSnapshot): string {
-  const action = text(runtime.last_decision.action);
+  const { blocker_code: blocker, last_decision: decision } = runtime;
+  if (blocker && stoppedBy(blocker, decision) === null) return 'Refused';
+  const action = text(decision.action);
   return action ? (DECIDED[action] ?? action.replaceAll('_', ' ')) : 'None yet';
 }
 
@@ -160,6 +248,22 @@ export function serversByState(servers: PoolServer[]): string {
   return [...counts].map(([state, count]) => `${number(count)} ${state}`).join(', ');
 }
 
+/** While one server is chosen for new sandboxes, no limit is checked, and the last ones hold. */
+const UNCHECKED = 'autoscaling_inactive';
+
+/**
+ * The turns that its servers run together now. A server takes none before it is ready, nor while
+ * its limit is not confirmed.
+ */
+export function turnsTogether(servers: PoolServer[]): number {
+  return servers
+    .filter(
+      ({ member, slots }) =>
+        member.state === 'active' && (!slots?.blocker_code || slots.blocker_code === UNCHECKED),
+    )
+    .reduce((sum, { slots }) => sum + (slots?.applied_slots ?? 0), 0);
+}
+
 const atOnce = (turns: number) => `${number(turns)} ${turns === 1 ? 'turn' : 'turns'} at once`;
 
 /** The turns it may run at once, once it has a limit or is asked for one. */
@@ -171,27 +275,40 @@ export function memberTurns({ member, slots }: PoolServer): string | null {
   return `${atOnce(applied)}, changing to ${number(wanted)}`;
 }
 
+const HOST_NOT_READY = 'its host is not ready';
+const REPORT_OLD = 'the last report of its host is old';
+
 /** Why the controller could not set a server's limit. */
 const UNSET: Record<string, string> = {
-  host_not_ready: 'its host is not ready',
+  host_not_ready: HOST_NOT_READY,
+  autoscaling_host_not_ready: HOST_NOT_READY,
   host_launch_error: 'its host cannot start turns',
   host_heartbeat_stale: 'its host stopped reporting',
   capacity_missing: 'its host has not reported its size',
   capacity_incomplete: 'its host has not reported its whole size',
-  capacity_stale: 'the last report of its host is old',
+  capacity_stale: REPORT_OLD,
+  autoscaling_capacity_stale: REPORT_OLD,
   capacity_below_minimum: 'it is too small for two turns',
-  autoscaling_inactive: 'auto-scaling is off or stopped',
   awaiting_host_apply: 'its host has not applied it yet',
+  autoscaling_member_not_ready: 'it is not ready yet',
+  autoscaling_member_not_live: 'it is being removed',
+  autoscaling_placement_pinned: 'one server was chosen for new sandboxes meanwhile',
+  autoscaling_host_binding_changed: 'its host changed meanwhile',
+  autoscaling_capacity_changed: 'its host reported another size meanwhile',
+  autoscaling_revision_conflict: 'the settings of auto-scaling changed meanwhile',
+  autoscaling_runtime_conflict: 'the controller looked twice at the same time',
   autoscaling_slot_fence_refused: 'the change was refused',
 };
 
 const SILENT =
   'It stopped reporting and no longer counts as a working server, but it still takes a place under the maximum. Restart it. If its machine is gone, delete what is left at the provider, then choose Remove server on its page and tick that it is gone.';
 
-/** Why a server that should take turns has no confirmed limit, or no longer counts. */
-function limitNote({ member, slots }: PoolServer): string | null {
-  if (member.state !== 'active' || !slots?.blocker_code) return null;
+/** Why a server has no confirmed limit, or no longer counts. */
+function limitNote({ slots }: PoolServer): string | null {
+  if (!slots?.blocker_code) return null;
   if (slots.readiness === 'silent') return SILENT;
+  if (slots.blocker_code === UNCHECKED)
+    return 'Its limit is not checked while new sandboxes go to one chosen server.';
   return `Its limit is not confirmed: ${UNSET[slots.blocker_code] ?? slots.blocker_code}.`;
 }
 

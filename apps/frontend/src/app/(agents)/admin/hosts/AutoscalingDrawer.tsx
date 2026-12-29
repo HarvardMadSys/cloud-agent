@@ -11,7 +11,7 @@ import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { StatusText } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
-import { LiveText } from '@/lib/liveClock';
+import { LiveText, useLiveClock } from '@/lib/liveClock';
 
 import { ReadNotice } from '../ReadNotice';
 import { serverHref } from '../serverName';
@@ -24,17 +24,18 @@ import {
   memberState,
   memberTurns,
   mostOf,
-  poolReason,
+  poolReasons,
   poolServers,
   poolState,
   serversByState,
+  turnsTogether,
   type PoolServer,
 } from './autoscalingWords';
 import { AUTOSCALING_SETTINGS } from './ComputeCredentials';
 
 /** How the controller sizes a server: `desired_slots_v1`. */
 const TURNS_AT_ONCE =
-  'What its servers run together. Each runs 3 turns for every 8 logical cores, or 1 for every 4 GiB of memory after the first 8, whichever is fewer, and at most 128. One too small for 2 turns gets no limit.';
+  'What its servers run together now. One that is not ready, does not report or has no confirmed limit is not counted. Each runs 3 turns for every 8 logical cores, or 1 for every 4 GiB of memory after the first 8, whichever is fewer, and at most 128. One too small for 2 turns gets no limit.';
 
 /**
  * What auto-scaling does and why, the servers it added, and what it gave up on. What it is set to
@@ -80,24 +81,24 @@ export function AutoscalingDrawer({
 function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<string, string> }) {
   const { policy, runtime } = pool;
   const { tone, state, why } = poolState(pool);
-  const reason = poolReason(pool) ?? why;
+  const reasons = poolReasons(pool);
+  if (reasons.length === 0 && why) reasons.push(why);
   const servers = poolServers(pool);
-  const turns = runtime.slot_status.reduce(
-    (sum, { applied_slots: slots }) => sum + (slots ?? 0),
-    0,
-  );
-  const { pressure_since: since, cooldown_until: cooldown, last_decision_at: decided } = runtime;
+  const { pressure_since: since, last_decision_at: decided } = runtime;
   return (
     <>
       <div>
         <p className="text-[15px] font-medium leading-6">
           <StatusText tone={tone}>{state}</StatusText>
         </p>
-        {reason && (
-          <p className="mt-1 text-pretty text-sm leading-5 text-secondary [overflow-wrap:anywhere]">
+        {reasons.map((reason) => (
+          <p
+            key={reason}
+            className="mt-1 text-pretty text-sm leading-5 text-secondary [overflow-wrap:anywhere]"
+          >
             {reason}
           </p>
-        )}
+        ))}
       </div>
       <Facts look="drawer" label="Now">
         <Fact label="Servers">{serversByState(servers)}</Fact>
@@ -109,7 +110,7 @@ function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<s
             </span>
           }
         >
-          {number(turns)}
+          {number(turnsTogether(servers))}
         </Fact>
         <Fact label="Turns for a new server">
           {runtime.queue_pressure === 0 ? 'None' : `${number(runtime.queue_pressure)} waiting`}
@@ -124,17 +125,22 @@ function Pool({ pool, names }: { pool: CloudLabAutoscalingSnapshot; names: Map<s
           {decided && <Under value={decided} />}
         </Fact>
         <Fact label="Cooldown">
-          {cooldown ? (
-            <>
-              Until <Time value={cooldown} form="short" />
-            </>
-          ) : (
-            'None'
-          )}
+          <Cooldown until={runtime.cooldown_until} />
         </Fact>
         <Failures pool={pool} />
       </Facts>
       <Servers servers={servers} names={names} />
+    </>
+  );
+}
+
+/** The controller keeps the time after it has passed. */
+function Cooldown({ until }: { until: string | null }) {
+  const waits = useLiveClock(() => Date.parse(until ?? '') > Date.now());
+  if (until === null || !waits) return <>None</>;
+  return (
+    <>
+      Until <Time value={until} form="short" />
     </>
   );
 }

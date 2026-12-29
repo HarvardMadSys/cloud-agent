@@ -26,12 +26,14 @@ function shown(pool: CloudLabAutoscalingSnapshot) {
   return { lines, title };
 }
 
+/** Three are there or on their way. */
 const three = [
   autoscalingMember('one'),
   autoscalingMember('two', 'retiring'),
   autoscalingMember('three', 'blocked'),
   autoscalingMember('coming', 'provisioning'),
   autoscalingMember('gone', 'released'),
+  { ...autoscalingMember('failed', 'retiring'), given_up: true },
 ];
 const decided = (last_decision: Record<string, unknown>, policy = {}) => ({
   ...autoscalingPool(policy, { last_decision }),
@@ -42,16 +44,29 @@ it('is off, or on with the servers it holds and may hold', () => {
   const off = autoscalingPool({ enabled: false }, { last_decision: { action: 'disabled' } });
   expect(shown(off).lines).toEqual(['Off']);
   // The servers it added stay when it is turned off.
-  expect(shown({ ...off, members: three }).lines).toEqual(['Off', '3 added']);
-  expect(shown(autoscalingPool()).lines).toEqual(['On', '0 added, 6 at most']);
-  expect(shown(decided({ action: 'steady' })).lines).toEqual(['On', '3 added, 6 at most']);
+  expect(shown({ ...off, members: three }).lines).toEqual(['Off', '3 servers']);
+  expect(shown(autoscalingPool()).lines).toEqual(['On', '0 servers, 6 at most']);
+  expect(shown(decided({ action: 'steady' })).lines).toEqual(['On', '3 servers, 6 at most']);
   // Just turned on, before the controller has looked.
   expect(shown(decided({ action: 'disabled' })).lines[0]).toBe('On');
 });
 
+it('says that the controller has stopped looking, whatever it said last', () => {
+  const after = (minutes: number, runtime = {}, policy = {}) => {
+    const observed_at = new Date(Date.now() - minutes * 60_000).toISOString();
+    return shown(autoscalingPool(policy, { observed_at, ...runtime })).lines;
+  };
+  expect(after(9)[0]).toBe('On');
+  expect(after(11)).toEqual(['Not working', 'Last looked 11m ago']);
+  const blocked = { blocker_code: 'failed_servers', blocker_message: 'Three failed.' };
+  expect(after(180, blocked)).toEqual(['Not working', 'Last looked 3h ago']);
+  expect(after(0, { observed_at: null })).toEqual(['Not working', 'Has not looked yet']);
+  expect(after(180, {}, { enabled: false })).toEqual(['Off']);
+});
+
 it('says what it is doing', () => {
   for (const action of ['acquire_in_progress', 'scale_up_minimum', 'scale_up_pressure'])
-    expect(shown(decided({ action })).lines).toEqual(['Adding a server', '3 added, 6 at most']);
+    expect(shown(decided({ action })).lines).toEqual(['Adding a server', '3 servers, 6 at most']);
   for (const action of ['retire_in_progress', 'scale_down_idle', 'release_short_of_storage'])
     expect(shown(decided({ action })).lines[0]).toBe('Removing a server');
 });
@@ -66,7 +81,7 @@ it('says why it adds none though turns wait, with the whole sentence under the p
   expect(held('cooldown').lines).toEqual(['Waiting', 'In its cooldown']);
   // A reason that a newer control plane gives.
   expect(held('something_new')).toEqual({
-    lines: ['Cannot grow', '3 added, 6 at most'],
+    lines: ['Cannot grow', '3 servers, 6 at most'],
     title: 'something_new.',
   });
 });
@@ -85,5 +100,9 @@ it('says what stopped it', () => {
   expect(stopped('failed_servers', { failed_servers: { count: 3 } }).lines[1]).toBe(
     '3 servers failed',
   );
-  expect(stopped('profile_reserved').lines[1]).toBe('Last step refused');
+  expect(stopped('autoscaling_at_capacity').lines[1]).toBe('At its maximum');
+  expect(stopped('something_new')).toEqual({
+    lines: ['Stopped', 'Last step refused'],
+    title: 'Resolve it first. (something_new)',
+  });
 });

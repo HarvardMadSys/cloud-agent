@@ -759,6 +759,8 @@ It never holds more than **Maximum hosts**.
 While turns wait and it adds none, **Auto-scaling** over the list in **Admin →
 Servers** says why in a few words. Press it for the whole reason, the last decision,
 the cooldown, the pool's servers and those that failed.
+**Not working** means that the controller has not looked at the pool for 10 minutes:
+read the control plane's log, where each look that fails is a `compute_autoscaler_failed`.
 
 - **A server that stops reporting.** After 15 minutes without a heartbeat it no
   longer counts toward the minimum, and the pool grows past it. It is still

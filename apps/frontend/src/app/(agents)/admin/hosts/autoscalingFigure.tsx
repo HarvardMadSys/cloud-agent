@@ -2,18 +2,25 @@ import { StatusText } from '@/components/ui/StatusText';
 import type { CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
 import type { Shown } from '../Figure';
-import { mostOf, poolReason, poolState } from './autoscalingWords';
+import { countOf } from '../shared';
+import { mostOf, poolReasons, poolState } from './autoscalingWords';
 
-/** "3 added, 6 at most": what the pool has, without a server that is still being added. */
+/**
+ * "3 servers, 6 at most": those that are there or on their way. The drawer names the others, which
+ * failed.
+ */
 function heldServers(pool: CloudLabAutoscalingSnapshot): string | undefined {
-  const held = pool.members.filter(({ state }) => !['released', 'provisioning'].includes(state));
-  if (pool.policy.enabled) return `${held.length} added, ${mostOf(pool)} at most`;
-  return held.length > 0 ? `${held.length} added` : undefined;
+  const held = pool.members.filter(
+    ({ state, given_up: failed }) => !failed && !['released', 'blocked'].includes(state),
+  );
+  const servers = countOf(held.length, 'server', 'servers');
+  if (pool.policy.enabled) return `${servers}, ${mostOf(pool)} at most`;
+  return held.length > 0 ? servers : undefined;
 }
 
 /**
  * Auto-scaling as one figure: off, on with the servers it holds, what it is doing, or why it adds
- * none. The controller's own sentence shows under the pointer, and in what the figure opens.
+ * none. The whole reason shows under the pointer, and in what the figure opens.
  */
 export function autoscalingFigure(pool: CloudLabAutoscalingSnapshot): Shown {
   const { tone, state, why } = poolState(pool);
@@ -25,6 +32,6 @@ export function autoscalingFigure(pool: CloudLabAutoscalingSnapshot): Shown {
       </StatusText>
     ),
     note: why ?? heldServers(pool),
-    title: poolReason(pool),
+    title: poolReasons(pool).join(' ') || undefined,
   };
 }

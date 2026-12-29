@@ -11,6 +11,7 @@ import { quietOverview } from '@/test/adminOverview';
 import { autoscalingPool } from '@/test/autoscaling';
 
 import { POOL_REFRESH_MS } from '../hosts/useRunnerPool';
+import { SERVERS_REFRESH_MS } from '../hosts/useServerInventory';
 import AdminServersPage from './page';
 import { answerPool, host, mocked, pool, resetCalls } from './poolTestFixtures';
 
@@ -75,7 +76,7 @@ describe('the figures over the servers', () => {
     expect(figure('Turns running')).toEqual(['3 of 12', '2 waiting']);
     expect(figure('Online')).toEqual(['1 of 3', '1 paused, 1 offline']);
     expect(figure('Sandboxes')).toEqual(['1,031', '109 stopped']);
-    expect(figure('Auto-scaling')).toEqual(['On', '0 added, 6 at most']);
+    expect(figure('Auto-scaling')).toEqual(['On', '0 servers, 6 at most']);
     const links = within(strip()).getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       '/admin/activity?level=turns&days=90&state=running',
@@ -127,11 +128,61 @@ describe('the figures over the servers', () => {
     ]);
   });
 
-  it('say so when the servers were never read', async () => {
+  it('say so when the servers were never read, or not again', async () => {
+    const serversRead = await getComputeServers();
     vi.mocked(getComputeServers).mockRejectedValue(new Error('Not now'));
     render(<AdminServersPage />);
     await screen.findByRole('link', { name: 'Turns running 3 of 12' });
     expect(figure('Online')).toEqual(['—', 'No reading']);
+    vi.mocked(getComputeServers).mockResolvedValue(serversRead);
+    await act(() => vi.advanceTimersByTimeAsync(SERVERS_REFRESH_MS));
+    expect(figure('Online')).toEqual(['1 of 3', '1 paused, 1 offline']);
+    vi.mocked(getComputeServers).mockRejectedValue(new Error('Not now'));
+    await act(() => vi.advanceTimersByTimeAsync(SERVERS_REFRESH_MS));
+    expect(figure('Online')).toEqual(['—', 'No reading']);
+  });
+
+  it('leave out what the hosts said once they cannot be read again', async () => {
+    render(<AdminServersPage />);
+    await screen.findByRole('link', { name: 'Turns running 3 of 12' });
+    mocked.list.mockRejectedValue(new Error('Not now'));
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({ turns: { running: 20, waiting: 0 } }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(POOL_REFRESH_MS));
+    expect(figure('Turns running')).toEqual(['20', 'None waiting']);
+    expect(figure('Online')).toEqual(['—', 'No reading']);
+  });
+
+  it('wait for a read that takes longer than the time between two', async () => {
+    const answersAfter = (seconds: number) =>
+      vi.mocked(getAdminOverview).mockImplementation(
+        (signal) =>
+          new Promise((resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason));
+            const answer = quietOverview({ turns: { running: 7, waiting: 0 } });
+            setTimeout(() => resolve(answer), seconds * 1000);
+          }),
+      );
+    // Each step is drawn, as a page does by itself: what a poll sends goes out before the next.
+    const pass = async (seconds: number) => {
+      for (let past = 0; past < seconds; past += 5)
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+    };
+    answersAfter(45);
+    render(<AdminServersPage />);
+    vi.mocked(getCloudLabAutoscaling).mockClear();
+    await pass(50);
+    expect(figure('Turns running')).toEqual(['7 of 12', 'None waiting']);
+    // The others are read meanwhile.
+    expect(getCloudLabAutoscaling).toHaveBeenCalledOnce();
+
+    // One that never answers is given up, and sent again.
+    vi.mocked(getAdminOverview).mockReturnValue(new Promise(() => undefined));
+    await pass(30);
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
+    await pass(90);
+    expect(figure('Turns running')).toEqual(['0 of 12', 'None waiting']);
   });
 
   it('close the page once one of them is refused', async () => {

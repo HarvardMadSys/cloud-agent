@@ -1,16 +1,24 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { autoscalingMember, autoscalingPool } from '@/test/autoscaling';
 
 import { AutoscalingDrawer } from './AutoscalingDrawer';
 
-afterEach(cleanup);
-
 const NOON = '2026-10-11T12:00:00Z';
+const LATER = '2026-10-11T12:05:00Z';
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse(NOON) + 60_000 });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
 const NAMES = new Map([['a', 'cedar']]);
 
 function open(data: CloudLabAutoscalingSnapshot | null, error: string | null = null) {
@@ -49,7 +57,7 @@ describe('the drawer of auto-scaling', () => {
           observed_at: NOON,
           queue_pressure: 3,
           pressure_since: NOON,
-          cooldown_until: NOON,
+          cooldown_until: LATER,
           last_decision: { action: 'hold', code: 'cooldown', message: 'Turns wait for it.' },
           last_decision_at: NOON,
           slot_status: [slots('a'), slots('b', { applied_slots: 4 })],
@@ -67,6 +75,9 @@ describe('the drawer of auto-scaling', () => {
     expect(fact('Turns for a new server')).toHaveTextContent(/^3 waiting, since Oct/);
     expect(fact('Last decision')).toHaveTextContent(/^No new server yetOct/);
     expect(fact('Cooldown')).toHaveTextContent(/^Until Oct/);
+    // The controller keeps the time after it has passed.
+    act(() => vi.advanceTimersByTime(5 * 60_000));
+    expect(fact('Cooldown')).toHaveTextContent(/^None$/);
     expect(within(drawer).queryByText('Failed servers')).not.toBeInTheDocument();
     expect(within(drawer).getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
@@ -110,14 +121,45 @@ describe('the drawer of auto-scaling', () => {
     expect(server('host-b')).toHaveTextContent('the last report of its host is old.');
     expect(server('host-quiet')).toHaveTextContent('Not reporting');
     expect(server('host-quiet')).toHaveTextContent('it still takes a place under the maximum');
-    // It has no host to have a limit yet.
     expect(server('host-new')).toHaveTextContent(
-      /^host-newBeing addedprofile-aWaits for a node\.$/,
+      /^host-newBeing addedprofile-aIts limit is not confirmed: its host is not ready\.Waits for a node\.$/,
     );
+    // Only what takes turns now is in the sum.
+    expect(fact('Turns at once')).toHaveTextContent(/^4$/);
 
     expect(screen.queryByRole('link', { name: 'host-gone' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 removed' }));
     expect(server('host-gone')).toHaveTextContent(/^host-goneRemovedprofile-a$/);
+  });
+
+  it('counts the turns of the servers that take some', () => {
+    open({
+      ...autoscalingPool(
+        {},
+        {
+          slot_status: [
+            slots('a', { applied_slots: 4 }),
+            // Its limit stays while nothing is checked.
+            slots('b', { applied_slots: 5, blocker_code: 'autoscaling_inactive' }),
+            slots('held', { blocker_code: 'awaiting_host_apply', readiness: 'settling' }),
+            slots('stuck'),
+          ],
+        },
+      ),
+      members: [member('a'), member('b'), member('held'), member('stuck', { state: 'blocked' })],
+    });
+    expect(fact('Turns at once')).toHaveTextContent(/^9$/);
+    fireEvent.click(screen.getByRole('button', { name: 'About Turns at once' }));
+    expect(screen.getByText(/has no confirmed limit is not counted/)).toBeInTheDocument();
+  });
+
+  it('says that the controller has stopped looking, and what it said last', () => {
+    const blocker = { blocker_code: 'acquire_blocked', blocker_message: 'Decide about cedar.' };
+    open(autoscalingPool({}, { observed_at: '2026-10-11T09:00:00Z', ...blocker }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Observed 3h ago');
+    expect(screen.getByText('Not working')).toBeInTheDocument();
+    expect(screen.getByText(/from its last look/)).toBeInTheDocument();
+    expect(screen.getByText('Decide about cedar.')).toBeInTheDocument();
   });
 
   it('says what it gave up on and why, and each thing once', () => {
@@ -134,6 +176,7 @@ describe('the drawer of auto-scaling', () => {
       ...autoscalingPool({}, { last_decision: { action: 'steady', failed_servers } }),
       members,
     });
+    expect(fact('Servers')).toHaveTextContent('1 given up');
     expect(server('cedar')).toHaveTextContent('Given upprofile-aNo SSH keys.Deleting it.');
     expect(fact('Failed servers')).toHaveTextContent(/^2 in a rowNo SSH keys\.Oct/);
     expect(fact('No node placed')).toHaveTextContent('1 in a row');
@@ -157,7 +200,7 @@ describe('the drawer of auto-scaling', () => {
   });
 
   it('is plain while it is off, and before the controller has looked', () => {
-    open(autoscalingPool({ enabled: false }, { last_decision: {} }));
+    open(autoscalingPool({ enabled: false }, { last_decision: {}, observed_at: null }));
     expect(screen.getByText('Not observed yet')).toBeInTheDocument();
     expect(fact('Servers')).toHaveTextContent('None');
     expect(fact('Turns for a new server')).toHaveTextContent('None');

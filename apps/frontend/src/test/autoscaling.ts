@@ -1,7 +1,7 @@
 // The auto-scaling pool as the control plane sends it, for unit tests and browser specs.
 import type { CloudLabAutoscalingMember, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
-/** Auto-scaling that is on, holds no server and has nothing to do. */
+/** Auto-scaling that is on, holds no server, has nothing to do and was looked at just now. */
 export function autoscalingPool(
   policy: Partial<CloudLabAutoscalingSnapshot['policy']> = {},
   runtime: Partial<CloudLabAutoscalingSnapshot['runtime']> = {},
@@ -46,7 +46,7 @@ export function autoscalingPool(
       blocker_code: null,
       blocker_message: null,
       updated_at: null,
-      observed_at: null,
+      observed_at: new Date().toISOString(),
       queue_pressure: 0,
       slot_status: [],
       ...runtime,

@@ -92,8 +92,8 @@ function ServersView() {
         }
         figures={(shown) => (
           <ServersFigures
-            servers={shown}
-            hosts={pool && hosts}
+            servers={runners.refreshFailed ? { ...shown, error: 'The hosts were not read' } : shown}
+            hosts={pool && !runners.refreshFailed ? hosts : null}
             allocations={inventory?.allocations ?? []}
             onDenied={runners.deny}
           />

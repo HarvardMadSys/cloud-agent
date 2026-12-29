@@ -1,13 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { StatStrip } from '@/components/ui/StatStrip';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeAllocation } from '@/lib/api/compute';
-import { usePoll } from '@/lib/usePoll';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 
-import { useAdminView } from '../adminKept';
+import { useAdminView, type AdminView } from '../adminKept';
 import { Figure, serversOnline, turnsNow } from '../Figure';
 import { RUNNING_HREF, SANDBOXES_HREF } from '../overview/present';
 import { overviewSummary } from '../reads/overview';
@@ -27,10 +27,24 @@ const current = <T,>({ data, error }: PartRead<T>): PartRead<T> => ({
   error,
 });
 
-/**
- * All servers together, over the list of them: what no card or row of the list says. The figures
- * are read again as often as the hosts are.
- */
+/** A read that is sent again as often as the hosts are read, but not before it has answered. */
+function useFigure<T>(view: AdminView<T>, onDenied: () => void): PartRead<T> {
+  const { data, error, loading, retry } = usePartRead(view, 0, onDenied);
+  const [first] = useState(startRead);
+  const reading = useRef(first);
+  usePoll(
+    () => {
+      if (loading && awaitsRead(reading.current)) return;
+      reading.current = startRead();
+      retry();
+    },
+    POOL_REFRESH_MS,
+    { everyReturn: true },
+  );
+  return { data, error };
+}
+
+/** All servers together, over the list of them: what no card or row of the list says. */
 export function ServersFigures({
   servers,
   hosts,
@@ -39,25 +53,23 @@ export function ServersFigures({
 }: {
   /** The servers that the list under the figures shows. */
   servers: PartRead<ServerSummary[]>;
-  /** Null until the pool is read. */
+  /** Null until the pool is read, and once it cannot be read again. */
   hosts: AgentRunnerHost[] | null;
   /** The managed servers, with the removed ones. */
   allocations: ComputeAllocation[];
   onDenied: () => void;
 }) {
-  const [refreshKey, setRefreshKey] = useState(0);
   const [open, setOpen] = useState(false);
-  usePoll(() => setRefreshKey((value) => value + 1), POOL_REFRESH_MS, { everyReturn: true });
-  const overview = usePartRead(useAdminView(overviewSummary), refreshKey, onDenied);
-  const running = usePartRead(useAdminView(sandboxCount, 'running', false), refreshKey, onDenied);
-  const stopped = usePartRead(useAdminView(sandboxCount, 'stopped', false), refreshKey, onDenied);
-  const pool = usePartRead(useAdminView(autoScaling), refreshKey, onDenied);
+  const overview = useFigure(useAdminView(overviewSummary), onDenied);
+  const running = useFigure(useAdminView(sandboxCount, 'running', false), onDenied);
+  const stopped = useFigure(useAdminView(sandboxCount, 'stopped', false), onDenied);
+  const pool = useFigure(useAdminView(autoScaling), onDenied);
   const both = running.data &&
     stopped.data && { running: running.data.count, stopped: stopped.data.count };
   return (
     <>
       <StatStrip label="All servers">
-        <Figure label="Online" read={servers}>
+        <Figure label="Online" read={current(servers)}>
           {serversOnline}
         </Figure>
         <Figure label="Turns running" href={RUNNING_HREF} read={current(overview)}>
