@@ -11,6 +11,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import SecretStr
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
@@ -68,7 +69,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
             status="verified",
         )
     # Autoscaled servers sign in with the one key every server does.
-    await repo.set_sign_in_key(ssh_id)
+    await repo.set_sign_in_key(ssh_id, **BY_ADMIN)
     policy = {
         "enabled": True,
         "min_hosts": 0,
@@ -93,7 +94,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
         expected_revision=0,
         policy=policy,
         profile_snapshots={"race-route": {"id": "race-route"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     queued = await repo.create_autoscale_allocation_operation(
         expected_revision=1,
@@ -164,7 +165,7 @@ async def test_rotation_cannot_cross_autoscale_assertion_to_provider_resolution(
             expected_revision=1,
             policy={**policy, "enabled": False},
             profile_snapshots={},
-            requested_by="admin",
+            **BY_ADMIN,
         )
         with pytest.raises(ValueError, match="autoscaling_connection_in_use"):
             await repo.save_connection(

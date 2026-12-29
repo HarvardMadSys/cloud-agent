@@ -341,7 +341,7 @@ class _Manager:
         self.calls = []
         self.installed_after = None
 
-    def ensure_sandbox_mcp(self, spec):
+    def install_program(self):
         self.installed_after = [argv for argv, _kwargs in self.calls]
         if self.fail_at == "install":
             raise SandboxError("could not install the sandbox MCP program")
@@ -358,6 +358,9 @@ class _Manager:
 @pytest.fixture(autouse=True)
 def _fresh_host(monkeypatch):
     monkeypatch.setattr(sandbox_mcp, "_known_clean", set())
+    monkeypatch.setattr(
+        sandbox_mcp, "install_sandbox_mcp_once", lambda commands, _spec: commands.install_program()
+    )
 
 
 def _spec(name="chat-1"):

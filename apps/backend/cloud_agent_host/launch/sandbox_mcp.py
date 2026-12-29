@@ -48,7 +48,7 @@ class SandboxMcpFacet(LaunchFacet):
         whatever holds the gateway's address.
         """
         return admit_sandbox_mcp(
-            context.manager,
+            context.commands,
             context.spec,
             slot_id=context.slot_id,
             credential=self.relay_credential,

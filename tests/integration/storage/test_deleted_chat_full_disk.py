@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.sandbox_restores import settled_stopped_group
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -197,7 +198,7 @@ async def test_it_is_never_deleted_without_an_archive_once_archives_are_disabled
 ):
     await _refused(job_pool, job_store, minutes_ago=61)
     disabled = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=1, settings={"enabled": False}
+        expected_revision=1, settings={"enabled": False}, **BY_ADMIN
     )
     assert disabled is not None
 

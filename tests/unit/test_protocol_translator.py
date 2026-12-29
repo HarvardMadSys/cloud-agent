@@ -299,6 +299,63 @@ def test_a_broken_stream_is_a_failure_not_a_success(service, upstream, data, mon
     assert [(one["outcome"], one["status_code"]) for one in requests] == [("failed", 200)]
 
 
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [("refusal", 429), ("broken stream", 200)],
+    ids=["refusal", "broken-stream"],
+)
+def test_a_request_is_recorded_before_the_cli_hears_that_it_failed(
+    upstream, monkeypatch, client, answer, status
+):
+    requests = _request_records(monkeypatch)
+    emit = compat_server.emit_record
+
+    def slow(line: bytes) -> bool:
+        time.sleep(0.2)
+        return emit(line)
+
+    monkeypatch.setattr(compat_server, "emit_record", slow)
+
+    def refused(handler, body):
+        handler.send_response(429)
+        handler.send_header("content-length", "2")
+        handler.end_headers()
+        handler.wfile.write(b"{}")
+
+    def broken(handler, body):
+        upstream.stream(handler, _sse(_chunk("partial"), done=False))
+
+    upstream.respond = refused if answer == "refusal" else broken
+    binding = _binding(client)
+    server, port = _serve(binding)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request(
+            "POST",
+            _path(binding),
+            body=json.dumps(_body(binding)),
+            headers={"authorization": f"Bearer {_TOKEN}"},
+        )
+        response = connection.getresponse()
+        if answer == "refusal":
+            response.read()
+        else:
+            # As far as the event a CLI takes for the end, not to the end of the connection.
+            last = b"response.failed" if client == "responses" else b"event: error"
+            text = b""
+            while last not in text or not text.endswith(b"\n\n"):
+                piece = response.read1(65536)
+                assert piece, text
+                text += piece
+        # The CLI's turn can end here.
+        assert [(one["outcome"], one["status_code"]) for one in requests] == [("failed", status)]
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+
+
 def _request_records(monkeypatch) -> list[dict[str, Any]]:
     """The records of ended requests, as the service writes them."""
     requests: list[dict[str, Any]] = []

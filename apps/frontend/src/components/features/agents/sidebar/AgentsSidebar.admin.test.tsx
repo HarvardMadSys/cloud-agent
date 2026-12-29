@@ -46,7 +46,7 @@ describe('AgentsSidebar on an admin page', () => {
     vi.useFakeTimers();
     await act(async () => render(<AgentsSidebar adminNavigation={{ backHref: '/a' }} />));
     const sections = screen.getByRole('navigation', { name: 'Admin sections' });
-    expect(within(sections).getAllByRole('link')).toHaveLength(10);
+    expect(within(sections).getAllByRole('link')).toHaveLength(11);
     expect(within(sections).getByRole('link', { name: 'Usage' })).toHaveAttribute(
       'aria-current',
       'page',

@@ -306,7 +306,7 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
     <div>
       <div className="mt-6 flex items-center justify-between gap-3">
         <div className="flex items-center gap-1">
-          <h3 id="mcp-selection" className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          <h3 id="mcp-selection" className="text-sm font-semibold text-foreground">
             {t('attach.mcp')}
           </h3>
           <About name={t('attach.mcp')}>{t('mcpSession.about')}</About>

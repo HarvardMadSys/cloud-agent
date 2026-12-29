@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 
-import { FormField } from '@/components/ui/FormField';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
+import { DialogFrame } from '@/components/ui/DialogFrame';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { FormField } from '@/components/ui/FormField';
 import {
   createOperatorModelConnection,
   OPERATOR_MAX_NAME_CHARS,
@@ -17,9 +20,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { Refusal } from '@/lib/utils/errors';
-import { ErrorText } from '@/components/ui/ErrorText';
 
-import { HeadingAbout } from '../console';
 import {
   initialFields,
   isAccessDenied,
@@ -31,7 +32,7 @@ import {
   refusedFields,
   type ProvidedField,
   type ProvidedFields,
-} from './providedModelsForm';
+} from './connectionForm';
 
 const inputClass = 'ui-input w-full';
 
@@ -44,16 +45,10 @@ const PROBLEM_KEYS: Record<ProvidedField, TranslationKey> = {
   api_key: 'connections.invalid.key',
 };
 
-function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
+function actionLabel(adding: boolean, busy: boolean, verify: boolean, t: Translate): string {
   if (busy) return t(verify ? 'connections.verifyingShort' : 'connections.busy');
+  if (adding) return t('adminModels.form.add');
   return t(verify ? 'connections.verifySave' : 'connections.save');
-}
-
-/** The form's name, and what saving it costs. */
-function formHeading(editing: boolean, t: Translate) {
-  return editing
-    ? { name: t('adminModels.form.editTitle'), about: t('adminModels.form.verifyNote') }
-    : { name: t('adminModels.form.addTitle'), about: t('adminModels.form.createNote') };
 }
 
 /** A key that is not required is one kept as it is. */
@@ -76,7 +71,7 @@ async function submit(
  * Saving verifies every model before anything is stored, which can take minutes and cannot be
  * cancelled once sent; a refusal keeps every input.
  */
-export function ProvidedConnectionForm({
+export function ConnectionDialog({
   connection: edited,
   onSaved,
   onCancel,
@@ -86,7 +81,7 @@ export function ProvidedConnectionForm({
   /** `null`: nothing was changed. */
   onSaved: (saved: OperatorModelConnection | null) => void;
   onCancel: () => void;
-  onAccessDenied?: (cause: unknown) => void;
+  onAccessDenied: () => void;
 }) {
   const t = useT();
   // As it was when the form opened: what differs from that is what was changed here, whatever the
@@ -133,7 +128,7 @@ export function ProvidedConnectionForm({
       if (mounted.current) onSaved(saved);
     } catch (cause) {
       if (mounted.current) {
-        if (isAccessDenied(cause)) onAccessDenied?.(cause);
+        if (isAccessDenied(cause)) onAccessDenied();
         setResults(refusedModels(cause) ?? []);
         setProblems(refusedFields(cause));
       }
@@ -141,50 +136,63 @@ export function ProvidedConnectionForm({
     }
   }
 
-  const heading = formHeading(Boolean(connection), t);
   const incomplete = !current.name || !current.base_url || (keyRequired && !current.key);
+  const working = Boolean(busy);
 
   return (
-    <form
+    <DialogFrame
+      size="md"
+      title={
+        connection
+          ? t('adminModels.form.edit', { name: connection.name })
+          : t('adminModels.form.addTitle')
+      }
+      closeLabel={t('adminModels.close')}
+      onClose={onCancel}
+      busy={working}
+      initialFocus="input"
       onSubmit={(event) => {
         event.preventDefault();
         void run(save);
       }}
       noValidate
-      aria-label={heading.name}
-      className="mt-4 space-y-4 rounded-xl border border-border p-4"
+      footer={
+        <>
+          <Button onClick={onCancel} disabled={working}>
+            {t('connections.cancel')}
+          </Button>
+          <Button type="submit" look="primary" disabled={incomplete} busy={working}>
+            {actionLabel(!connection, working, verify, t)}
+          </Button>
+        </>
+      }
     >
-      <HeadingAbout {...heading}>
-        <h3 className="text-sm font-semibold">{heading.name}</h3>
-      </HeadingAbout>
-      <fieldset disabled={busy} aria-label={heading.name} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField
-            label={t('adminModels.form.name')}
-            about={t('adminModels.form.nameHint')}
-            error={problem('name')}
-          >
-            <input
-              className={inputClass}
-              value={fields.name}
-              onChange={(event) => edit({ name: event.target.value })}
-              maxLength={OPERATOR_MAX_NAME_CHARS}
-              autoComplete="off"
-            />
-          </FormField>
-          <FormField label={t('connections.url')} error={problem('base_url')}>
-            <input
-              className={inputClass}
-              type="url"
-              value={fields.base_url}
-              onChange={(event) => edit({ base_url: event.target.value })}
-              maxLength={2048}
-              placeholder="https://api.example.com/v1"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </FormField>
-        </div>
+      <fieldset disabled={working} className="space-y-4">
+        <FormField
+          label={t('adminModels.form.name')}
+          about={t('adminModels.form.nameHint')}
+          error={problem('name')}
+        >
+          <input
+            className={inputClass}
+            value={fields.name}
+            onChange={(event) => edit({ name: event.target.value })}
+            maxLength={OPERATOR_MAX_NAME_CHARS}
+            autoComplete="off"
+          />
+        </FormField>
+        <FormField label={t('connections.url')} error={problem('base_url')}>
+          <input
+            className={`${inputClass} font-mono`}
+            type="url"
+            value={fields.base_url}
+            onChange={(event) => edit({ base_url: event.target.value })}
+            maxLength={2048}
+            placeholder="https://api.example.com/v1"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </FormField>
         <FormField
           label={t('connections.key')}
           about={t('adminModels.form.keyHint')}
@@ -204,38 +212,25 @@ export function ProvidedConnectionForm({
           />
         </FormField>
       </fieldset>
-      <div role="status" aria-live="polite">
-        {busy && verify ? (
-          <p className="text-sm text-secondary">{t('adminModels.form.verifying')}</p>
-        ) : null}
-      </div>
+      {verify ? (
+        <p role="status" className="mt-4 text-[13px] leading-5 text-secondary">
+          {t(
+            working
+              ? 'adminModels.form.verifying'
+              : connection
+                ? 'adminModels.form.verifyNote'
+                : 'adminModels.form.createNote',
+          )}
+        </p>
+      ) : null}
       {error ? (
-        <ErrorText role="alert" className="text-sm">
+        <ErrorText role="alert" className="mt-4 text-sm">
           {error}
         </ErrorText>
       ) : null}
       {results.length ? (
         <ModelStatusList statuses={results} notUsable={t('adminModels.form.notVerified')} />
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={incomplete}
-          aria-disabled={busy}
-          aria-busy={busy}
-          className="ui-button ui-button-primary ui-button-held"
-        >
-          {actionLabel(busy, verify, t)}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="ui-button ui-button-secondary"
-        >
-          {t('connections.cancel')}
-        </button>
-      </div>
-    </form>
+    </DialogFrame>
   );
 }

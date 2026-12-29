@@ -323,7 +323,7 @@ function EventRowView({
     return (
       <details
         data-block-key={blockKey}
-        className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900"
+        className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-surface"
       >
         <summary
           className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}

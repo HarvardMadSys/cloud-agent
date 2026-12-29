@@ -51,6 +51,7 @@ from cloud_agent_host.runtimes.claude.background import (
     json_object,
     require_readable,
 )
+from cloud_agent_host.runtimes.claude.late_messages import id_in_turn, id_sent_again
 from cloud_agent_host.runtimes.claude.usage import SessionUsage
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
 from cloud_agent_host.shortened_record import SHORTENED
@@ -185,9 +186,6 @@ Replay = tuple[str, list[PendingInput]]
 
 #: Begins the id of a request that withdraws a message, and the message's own id follows.
 _WITHDRAW = "withdraw-"
-#: How the UUID of a message sent into a running turn begins. Claude keeps the UUID in its history,
-#: where ``claude-session-fork``, which has the same constant, knows the message by it.
-SENT_INTO_TURN = "5e17da7e-1a7e-"
 
 
 def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInput]:
@@ -1033,6 +1031,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._pushed_back: deque[str] = deque()
         #: The owner's messages written into the latest turn: the id each was sent with, and its own.
         self.sent_messages: dict[str, str] = {}
+        #: The texts of those that Claude read too late, by the same ids, the latest turn's first.
+        self._unread: dict[str, str] = {}
         self._model: str | None = None
         #: Pinned by the first turn alongside the model; ``None`` is Auto.
         self._reasoning_effort: str | None = None
@@ -1087,7 +1087,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if self._process is None or not self.process_alive():
             raise DriverError("Claude resident process is not alive")
         # A new id each time: a message that came back to the queue may be sent again.
-        sent_as = SENT_INTO_TURN + str(uuid.uuid4())[len(SENT_INTO_TURN) :]
+        sent_as = id_in_turn()
         self.sent_messages[sent_as] = pending.message_id
         self._write_line(
             self.runtime.user_message_line(pending.text, message_id=sent_as), activation=turn
@@ -1167,7 +1167,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
 
         It belongs to nobody: it is interrupted and read to its end. Its messages go as the
         platform's next turns, so the native history holds them twice, once unanswered. A Fork
-        does not count that one (:data:`SENT_INTO_TURN`).
+        does not count that one (:mod:`.late_messages`).
 
         When the end of such a turn may still come, the process is retired and the next turn
         resumes the session in a new one. Otherwise that end would settle the next turn, and
@@ -1176,6 +1176,10 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
 
         Returns the lines by which Claude said that it had read some of the messages.
         """
+        texts = {pending.message_id: pending.text for pending in unread}
+        sent = self.sent_messages.items()
+        late = {sent_as: texts[own] for sent_as, own in sent if own in texts}
+        self._unread = {**late, **self._unread}
         turn = _UnansweredTurn(self, unread)
         if not turn.read_to_its_end():
             self.retire_after_turn = True
@@ -1293,6 +1297,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self.usage.start_turn()
         self.sent_messages = {}
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
+        turn.prompt_id = id_sent_again(self._unread, turn_input.prompt) or turn.prompt_id
         try:
             self._write_line(
                 self.runtime.user_message_line(turn_input.prompt, message_id=turn.prompt_id),

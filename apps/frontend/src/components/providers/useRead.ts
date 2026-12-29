@@ -33,10 +33,14 @@ export interface Read<T> extends Shown<T> {
   replace: (change: (old: T | null) => T) => void;
 }
 
-/** A kept read as a view shows it: the last answer at once, and a read behind it. */
+/**
+ * A kept read as a view shows it: the last answer at once, and a read behind it. While not
+ * `active`, it sends none, and `loading` stays true where nothing is kept.
+ */
 export function useRead<T, A extends readonly unknown[]>(
   resource: KeptRead<T, A>,
   args: A,
+  { active = true }: { active?: boolean } = {},
 ): Read<T> {
   const account = useSignedInAccount();
   const id = hashKey(resource.keyOf(account ?? '', ...args));
@@ -84,11 +88,12 @@ export function useRead<T, A extends readonly unknown[]>(
   );
 
   useEffect(() => {
+    if (!active) return;
     void send('read');
     return () => {
       visit.last += 1;
     };
-  }, [send, visit]);
+  }, [send, visit, active]);
 
   const refresh = useCallback(() => {
     show(() => ({ refreshing: true }));
