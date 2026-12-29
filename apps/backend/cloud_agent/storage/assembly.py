@@ -132,7 +132,6 @@ if TYPE_CHECKING:
         WebSearchRepository,
     )
     from cloud_agent.ports.admin_queries import (
-        AdminAccountImpactQueries,
         AdminConversationQueries,
         AdminCredentialQueries,
         AdminDatabaseQueries,
@@ -237,9 +236,7 @@ class Storage:
 
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:
         """The admin read models, and the read behind the private metrics endpoint."""
-        self.admin_account_impact: AdminAccountImpactQueries = PostgresAdminAccountImpactQueries(
-            pool
-        )
+        self.admin_account_impact = PostgresAdminAccountImpactQueries(pool)
         self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
         self.admin_credentials: AdminCredentialQueries = PostgresAdminCredentialQueries(pool)
         self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)
