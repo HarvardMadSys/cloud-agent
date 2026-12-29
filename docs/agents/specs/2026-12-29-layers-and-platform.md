@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-29.
 - **Status**: accepted. Five agents reviewed the architecture independently, each from one specialty, objected to single lines and agreed on this version. The steps under [Order](#order) are being built.
-- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 4 here replaces, and whose other phases stay; [the frontend plan](2026-12-20-frontend-refactor.md), whose Wave D goes before the web part of step 4; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
+- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 4 here replaces, and whose other phases stay; [the frontend plan](2026-12-20-frontend-refactor.md), which decides the web part; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
 
 ## Summary
 
@@ -67,7 +67,7 @@ The picture leaves out three things:
 A module imports only from its own layer and the layers below it. Packages in one layer do not form a cycle.
 
 ```text
-WEB            app (routes) > features > data (one resource store) > domain > ui > platform (API client)
+WEB            app (routes) > features > data > domain > ui > platform (API client)      proposed
 
 CONTROL PLANE  one main process, three relay processes
  routes        owner, admin and worker API; relays
@@ -215,16 +215,7 @@ One entry in the shared catalog and one package under `runtimes/`. The catalog h
 
 ### The web app
 
-```text
-app        routes
-features   agents  settings  teams  usage  ...      each with one public entry
-data       reads, cache, push                       one way to read and to refresh
-domain     trajectory, jobs, models                 plain TypeScript, no React
-ui         buttons, dialogs, tables
-platform   API client, i18n, storage
-```
-
-One store keeps what is read, by resource and owner, and the change feed refreshes it. It replaces nine ways of keeping a read, one family of pages at a time, and the old way is deleted in the same pull request. An ESLint rule holds the order, with a list of exceptions that only gets shorter.
+[The frontend plan](2026-12-20-frontend-refactor.md) decides the web app's layers and how it keeps what it reads. This record gives it two findings: 30 of the 44 folders import each other in one cycle, and there are nine ways to keep a read. The first line of the picture above is a proposal until that plan settles the order.
 
 ## What goes
 
@@ -253,7 +244,7 @@ Pieces of one step can be built at the same time unless the text says otherwise.
 | 1 | `outbound`, then `relays/`. Definitions of loops and services. The splits on the host. One mapping of errors. The figures for queues |
 | 2 | The turn ledger, first for running turns and then for queued ones. After it, one after another: the stored outcome, decisions to retry, the advancer. The `Call` contract between runner and Sandbox Manager. The suspension of terminals |
 | 3 | `ChatWorkspace`, `ModelConnections`, `ConversationAccess`, the shared parts of queues |
-| 4 | Ports, one capability at a time. After them, packages in `application/`, compute first, and folders for the host's 65 loose modules. Agent CLI facts in the catalog. The web app's store and order |
+| 4 | Ports, one capability at a time. After them, packages in `application/`, compute first, and folders for the host's 65 loose modules. Agent CLI facts in the catalog |
 | 5 | What the owner decides above. `agent_sandboxes`, with 61 columns, split into state, readings and deletion |
 
 | Piece | What it shows before it merges |
@@ -265,7 +256,6 @@ Pieces of one step can be built at the same time unless the text says otherwise.
 | `ChatWorkspace` | The order of registration, fence and request. A run on a real host |
 | `ModelConnections` | Both sets of API tests unchanged. No claim carries a key of the deployment |
 | Ports | The SQL text is unchanged |
-| Web store | The number of requests and the size of the first load |
 
 Moves are made when few open pull requests touch the files, and an open pull request is never asked to wait.
 
