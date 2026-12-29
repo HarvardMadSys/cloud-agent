@@ -201,6 +201,16 @@ def test_every_turn_is_found_or_refused_in_a_history_with_all_faults(script, mar
     assert found > (3 * refused if marked else refused / 2)
 
 
+def test_the_last_equal_prompt_does_not_stand_in_for_a_missing_one(script):
+    """No run was interrupted, so nothing explains why the history holds one of the two."""
+    sent = ["go on", "build it", "go on", "push"]
+    entries = _history(*map(_answered, ["go on", "build it", "push"]))
+    assert [_place(script, entries, sent, turn) for turn in (1, 3, 4)] == [None, None, 3]
+
+    newest = _history(*map(_answered, ["build it", "go on"]))
+    assert _place(script, newest, sent[:3], 3) == 2
+
+
 def test_a_missing_prompt_is_not_hidden_by_a_late_copy_or_a_command(script):
     """The count is right in each of these histories, or off by one for another reason."""
     sent = ["build it", "test it", "commit", "push"]

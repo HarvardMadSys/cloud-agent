@@ -298,6 +298,10 @@ def place_of_prompt(entries: list[dict[str, Any]], prompt: Prompt) -> int | None
     found = place_in_history(prompt.nth, len(equal), *prompt[3:])
     if found is None:
         return None
+    # The rule takes the newest turn to be the last prompt. The last equal one need not be.
+    missing = prompt.of - len(equal)
+    if missing > sum(prompt[4:]) and equal[found - 1] != len(prompts):
+        return None
     # A stopped turn may be one that Claude opened by itself for a message sent into a run, whose
     # record has no mark in an old chat. It would stand in for a prompt that is missing.
     stopped = {place for place in equal if _was_stopped(entries, prompts[place - 1] + 1)}
