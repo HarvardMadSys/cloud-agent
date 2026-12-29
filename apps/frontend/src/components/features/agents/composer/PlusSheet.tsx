@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { IconButton } from '@/components/ui/IconButton';
 import { BackIcon } from '@/components/ui/icons';
 import { SHEET_CARD, SheetGroup, SheetRow } from '@/components/ui/SheetList';
-import { useBackCloses } from '@/lib/backCloses';
+import { useSheetPages } from '@/components/ui/useSheetPages';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { GoalIcon } from '../goal/GoalIcon';
 import { SkillIcon } from '../skills/SkillDialog';
@@ -39,43 +39,6 @@ const MODEL_ICON = (
     <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5m8 4.5v9" />
   </RowIcon>
 );
-
-/** One page of the sheet at a time, as tall as the first one, so that the sheet stays still. */
-function useSheetPages(first: Page | null) {
-  const [page, setPage] = useState(first);
-  const [height, setHeight] = useState<number>();
-  const list = useRef<HTMLDivElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  const left = useRef(page);
-  const rows = useRef<Partial<Record<Page, HTMLButtonElement | null>>>({});
-  useEffect(() => {
-    if (left.current === page) return;
-    const row = left.current && rows.current[left.current];
-    left.current = page;
-    (page ? back.current : row)?.focus({ preventScroll: true });
-  }, [page]);
-  const leave = () => setPage(null);
-  useBackCloses(page !== null && page !== first, leave);
-  return {
-    page,
-    height,
-    list,
-    back,
-    leave,
-    /** For the row that opens `to`; `before` reads what that page shows. */
-    row: (to: Page, before?: () => void) => ({
-      opens: true,
-      rowRef: (element: HTMLButtonElement | null) => {
-        rows.current[to] = element;
-      },
-      onClick: () => {
-        before?.();
-        setHeight(list.current?.offsetHeight);
-        setPage(to);
-      },
-    }),
-  };
-}
 
 /**
  * What the + button opens on a phone, where a task's message box is one row: what can be added to

@@ -21,7 +21,7 @@ function renderChat() {
   return render(
     <div className="flex flex-col">
       <JobMainPane
-        panels={{ tab: 'chat', subagent: null } as unknown as JobDetailPanels}
+        panels={{ tab: 'chat', column: 'chat', subagent: null } as unknown as JobDetailPanels}
         job={{ id: 'job-1' } as AgentJob}
         events={[]}
         threadJobs={[]}
