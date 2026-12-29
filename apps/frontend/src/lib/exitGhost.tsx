@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { playExit } from '@/lib/fade';
 import { translationOf } from '@/lib/geometry';
 import { motionAllowed } from '@/lib/motion';
+import { raise } from '@/lib/topLayer';
 
 /** Marks the copy, so a second exit never copies a copy. */
 const GHOST = 'data-exit-ghost';
@@ -212,6 +213,7 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
   queueMicrotask(() => {
     if (!when() || !parent.isConnected) return;
     parent.insertBefore(ghost, after?.parentNode === parent ? after : null);
+    if (ghost.hasAttribute('popover')) raise(ghost);
     for (const [index, [top, left]] of scrolled) {
       const copy = index === 0 ? ghost : copies[index - 1];
       copy.scrollTop = top;
@@ -220,7 +222,9 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
     try {
       const leaving = panel ? from.transform : `${from.transform} scale(0.98)`;
       exitCopy(ghost, from, { opacity: 0, transform: leaving });
-      if (panel) playExit(panel, { transform: 'scale(1)' }, { transform: 'scale(0.98)' });
+      // A drawer goes back over the edge it came from.
+      const away = panel?.matches('.ui-drawer-panel') ? 'translateX(24px)' : 'scale(0.98)';
+      if (panel) playExit(panel, { transform: 'scale(1)' }, { transform: away });
     } catch {
       ghost.remove();
     }

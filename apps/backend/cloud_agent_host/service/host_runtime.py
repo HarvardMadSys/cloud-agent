@@ -104,23 +104,18 @@ def write_handover(fd: int, line: str) -> None:
             os.close(fd)
 
 
-def read_handover(
-    fd: int,
-    *,
-    timeout_s: float = HANDOVER_TIMEOUT_S,
-    clock: Callable[[], float] = time.monotonic,
-) -> str | None:
+def read_handover(fd: int, *, timeout_s: float = HANDOVER_TIMEOUT_S) -> str | None:
     """Read the child's answer; ``None`` when the deadline passes first.
 
     An empty string means the child closed the descriptor without answering,
     which is no proof that it never accepted the turn. A transport error
     propagates. The descriptor is always closed.
     """
-    deadline = clock() + timeout_s
+    deadline = time.monotonic() + timeout_s
     chunks: list[bytes] = []
     try:
         while True:
-            remaining = deadline - clock()
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
             try:

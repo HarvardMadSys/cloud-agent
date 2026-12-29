@@ -49,6 +49,7 @@ from cloud_agent_host.session_lifecycle import (
     conflict_kind,
 )
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
+from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.log_context import carry
@@ -465,6 +466,7 @@ class SharedSessionRoutes:
                 operation_id=body.operation_id,
                 source_native_session_id=body.source_native_session_id,
                 source_native_turn_no=body.source_native_turn_no,
+                prompt=None if body.prompt is None else ForkPrompt(**body.prompt.model_dump()),
                 numbered=None
                 if body.latest_native_turn_no is None
                 else NumberedTurns(

@@ -1,7 +1,7 @@
 """The retained workspace: files, terminals and git state, through the sandbox manager.
 
 Retained mutations are fenced through the durable thread-wide barrier
-(`_require_mutable_workspace_ready`). An attached terminal's input, resize and kill go through
+(`_require_files_ready`). An attached terminal's input, resize and kill go through
 `_terminal_control`: one read, and no start fence, since none can start the container.
 """
 
@@ -171,11 +171,11 @@ def _terminal_sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPExcept
     return _sandbox_manager_http_error(exc)
 
 
-async def _require_mutable_workspace_ready(*, job: JobRow, store: SandboxRepository) -> None:
-    """Fence retained mutations through the durable thread-wide barrier."""
+async def _require_files_ready(*, job: JobRow, store: SandboxRepository) -> None:
+    """Refuse a change of the files while the chat's sandbox prepares, stops, moves or forks."""
     _require_workspace_sandbox(job)
     thread_id = job.get("thread_id")
-    if not thread_id or not await store.thread_workspace_ready(thread_id=str(thread_id)):
+    if not thread_id or not await store.thread_files_ready(thread_id=str(thread_id)):
         raise _workspace_not_ready()
 
 
@@ -729,7 +729,7 @@ async def write_agent_job_workspace_file(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
     repositories.require_open(safe_path)
-    await _require_mutable_workspace_ready(job=job, store=job_store.sandbox)
+    await _require_files_ready(job=job, store=job_store.sandbox)
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
         raise typed_error(
