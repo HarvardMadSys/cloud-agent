@@ -61,7 +61,7 @@ from cloud_agent.application.accounts import (
     require_strong_password,
     require_usable_signup,
 )
-from cloud_agent.application.sign_in_provider import offered_provider
+from cloud_agent.application.sign_in_provider import creates_accounts, offered_provider
 from cloud_agent.deployment.site_content import site_content
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
@@ -259,7 +259,9 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         setup_required=await _setup_pending(request),
         max_accounts_per_browser=MAX_ACCOUNTS_PER_BROWSER,
         sign_in_provider=offer,
-        provider_signup_enabled=offer is not None and signup_flag_enabled(),
+        provider_signup_enabled=(
+            offer is not None and signup_flag_enabled() and creates_accounts()
+        ),
     )
 
 

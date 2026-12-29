@@ -204,6 +204,12 @@ class ModelAccountClaim:
 
     handle: str
     until: datetime
+    #: The provider account the handle stands for, where the provider also signs people in.
+    identity_key: str | None = None
+    #: The connection the owner's last setup saved.
+    connection_id: str | None = None
+    #: The handle was made by this claim: no account stands behind it yet.
+    first: bool = False
 
 
 def plain_https(url: str) -> bool:

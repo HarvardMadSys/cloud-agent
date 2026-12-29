@@ -48,6 +48,7 @@ from cloud_agent.domain.model_connections import (
 from cloud_agent.domain.model_sign_in import (
     CALLBACK_PATH,
     MODEL_SIGN_IN_SETTINGS,
+    ModelAccountClaim,
     SignInProvider,
     configured_provider,
 )
@@ -97,6 +98,18 @@ SETUP_CLAIM_SECONDS = 600
 
 class SignInLimitReached(Exception):
     """The owner started :data:`STARTS_PER_HOUR` sign-ins in the last hour; none was issued."""
+
+
+class AccountLink(Protocol):
+    """The owner's link to the provider, where it also signs people in here."""
+
+    async def held(self) -> str | None:
+        """The provider account the owner is linked to, or ``None``."""
+        ...
+
+    async def learn(self, token: str) -> str | None:
+        """The account ``token`` names, linked to an owner who has no link yet."""
+        ...
 
 
 class SignInStorage(Protocol):
@@ -351,6 +364,7 @@ async def _save_verified(
     models: list[str],
     key: str,
     report: ReportProgress | None,
+    connection_id: str | None = None,
 ) -> SignInSaved:
     """Verify the configured models with the provider's new key and save the usable ones.
 
@@ -361,7 +375,7 @@ async def _save_verified(
         store.model_connections,
         user_id=user_id,
         values={
-            "id": new_connection_id(),
+            "id": connection_id or new_connection_id(),
             "name": name,
             "base_url": provider.base_url,
             "api_key_ciphertext": model_connection_cipher().encrypt(key),
@@ -418,7 +432,7 @@ async def bounded_request(
     method: str,
     url: str,
     *,
-    body: dict[str, str] | None = None,
+    body: Mapping[str, Any] | None = None,
     headers: Mapping[str, str] | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -519,37 +533,66 @@ def _account_unavailable(provider: SignInProvider) -> Unavailable:
     )
 
 
-async def request_account_key(
+@dataclass(frozen=True)
+class IssuedKey:
+    """A key on the owner's account at the provider, and the token that names the account."""
+
+    key: str
+    identity_token: str | None
+
+
+async def ask_account(
     provider: SignInProvider,
+    action: str = "",
     *,
     handle: str,
+    fields: Mapping[str, Any] | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> str:
-    """A key on the owner's account at the provider, which makes it the first time.
+) -> tuple[int, Any]:
+    """One request about the owner's account to the account URL, or to ``action`` under it.
 
-    The application secret goes only to the account URL, on the Base URL's origin. A
-    refusal here is the deployment's configuration or the provider's limit, never
-    something the owner can change, so any answer without a key is ``Unavailable``.
+    The application secret goes only there, on the Base URL's origin.
     """
-    headers = secret_headers(provider.account_url)
+    url = f"{provider.account_url}/{action}" if action else provider.account_url
+    headers = secret_headers(url)
     if not headers:
         raise _account_unavailable(provider)
     body = {
         "application": (urlsplit(_web_base_url()).hostname or "").lower(),
         "handle": handle,
+        **(fields or {}),
     }
     try:
-        status, answer = await bounded_request(
-            "POST",
-            provider.account_url,
-            body=body,
-            headers=headers,
-            resolve=resolve,
-            transport=transport,
+        return await bounded_request(
+            "POST", url, body=body, headers=headers, resolve=resolve, transport=transport
         )
     except NoAnswer:
         raise _account_unavailable(provider) from None
+
+
+async def request_account_key(
+    provider: SignInProvider,
+    *,
+    handle: str,
+    unlinked: bool = False,
+    resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> IssuedKey:
+    """A key on the owner's account at the provider, which makes it the first time.
+
+    With ``unlinked`` the owner has no linked account, so the provider forgets one linked
+    earlier and answers for the account it made. A refusal here is the deployment's
+    configuration or the provider's limit, never something the owner can change, so any
+    answer without a key is ``Unavailable``.
+    """
+    status, answer = await ask_account(
+        provider,
+        handle=handle,
+        fields={"unlink": True} if unlinked else None,
+        resolve=resolve,
+        transport=transport,
+    )
     key = _answered_key(answer) if status in (200, 201) else None
     if key is None:
         logger.warning(
@@ -557,13 +600,61 @@ async def request_account_key(
             extra={"event": "agent_model_account_failed", "http_status": status},
         )
         raise _account_unavailable(provider)
-    return key
+    token = answer.get("identity_token")
+    return IssuedKey(key, token if isinstance(token, str) and token else None)
+
+
+def _permission_needed(provider: SignInProvider) -> Refused:
+    return Refused(
+        "conflict",
+        "model_account_permission_needed",
+        f"Your linked {provider.name} account has not been allowed to serve your models here. "
+        "Allow it under Settings → Account, then set up your models again.",
+    )
+
+
+async def _account_key(
+    store: SignInStorage,
+    provider: SignInProvider,
+    claim: ModelAccountClaim,
+    link: AccountLink | None,
+    *,
+    user_id: str,
+    connection_id: str,
+) -> str:
+    """The claim's key, once the account it is on is the owner's linked one or becomes it."""
+    held = await link.held() if link is not None else None
+    if held is not None and claim.identity_key != held:
+        raise _permission_needed(provider)
+    issued = await request_account_key(
+        provider, handle=claim.handle, unlinked=link is not None and held is None
+    )
+    named = (
+        await link.learn(issued.identity_token)
+        if link is not None and issued.identity_token
+        else held
+    )
+    await store.model_connections.record_model_account(
+        user_id=user_id, until=claim.until, identity_key=named, connection_id=connection_id
+    )
+    if held is not None and named is not None and named != held:
+        # The linked account is gone at the provider, which answered for another.
+        raise _permission_needed(provider)
+    return issued.key
 
 
 async def create_account(
-    store: SignInStorage, *, user_id: str, report: ReportProgress | None = None
+    store: SignInStorage,
+    *,
+    user_id: str,
+    report: ReportProgress | None = None,
+    link: AccountLink | None = None,
 ) -> SignInSaved:
     """Have the provider make the owner's account there, and save the verified connection.
+
+    With ``link``, the provider also signs people in here: the account it makes becomes the
+    owner's linked one, and an owner already linked to another is set up on that one, once
+    they allowed it (``application.model_account_link``).
 
     The owner's setup claim comes first, so that two setups at once cannot each be issued
     a key: the provider keeps one per account, and the later would revoke the earlier. The
@@ -590,7 +681,10 @@ async def create_account(
         async with asyncio.timeout(SETUP_SECONDS):
             name, models = await _reserve(store, provider, user_id=user_id)
             _tell_key_stage(report)
-            key = await request_account_key(provider, handle=claim.handle)
+            connection_id = new_connection_id()
+            key = await _account_key(
+                store, provider, claim, link, user_id=user_id, connection_id=connection_id
+            )
             logger.info("agent_model_account_issued", extra={"event": "agent_model_account_issued"})
             return await _save_verified(
                 store,
@@ -600,6 +694,7 @@ async def create_account(
                 models=models,
                 key=key,
                 report=report,
+                connection_id=connection_id,
             )
     except TimeoutError:
         raise _account_unavailable(provider) from None

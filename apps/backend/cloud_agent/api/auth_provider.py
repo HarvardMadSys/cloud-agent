@@ -42,8 +42,16 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application import account_security, sign_in_provider as provider_flow
+from cloud_agent.application.model_account_link import (
+    KEY_SCOPE,
+    models_of,
+    open_account,
+    shared_provider,
+    use_linked_account,
+)
 from cloud_agent.domain.errors import Refused
 from cloud_agent.schemas.accounts import (
+    ProviderAccountResponse,
     ProviderFinishRequest,
     ProviderLinkRequest,
     ProviderRedirectResponse,
@@ -53,9 +61,11 @@ from cloud_agent.schemas.session import ProviderFinishResponse
 
 if TYPE_CHECKING:
     from cloud_agent.application.accounts import LocalAccountFlows, SignedIn
+    from cloud_agent.application.model_account_link import Models
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.domain.sign_in_provider import IdentityProvider
     from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.ports.accounts import SessionOwner
 
 router = APIRouter(prefix="/v1/auth/provider", tags=["auth"], route_class=LocalAuthRoute)
 
@@ -134,8 +144,40 @@ async def start_provider_link(
     """Start linking the provider to the signed-in account, once its owner confirmed it."""
     provider, callback = provider_flow.ready_provider()
     owner = await require_owner(request)
-    if owner.account.provider_key is not None:
+    if owner.account.provider_key is not None and await _models(request, owner) != "needed":
         raise provider_flow.already_linked(provider)
+    await _confirm_link(body, request, background, owner)
+    states = _states(request)
+    if await provider_flow.links_started(states, owner.account.id) >= provider_flow.LINKS_PER_HOUR:
+        raise typed_error(
+            429,
+            "provider_link_rate_limited",
+            "You started linking too many times in the last hour. Try again later.",
+            **{"Retry-After": "3600"},
+        )
+    url = await provider_flow.begin(
+        states,
+        provider,
+        callback=callback,
+        flow="link",
+        binding=owner.account.id,
+        scope=KEY_SCOPE if shared_provider() is not None else None,
+    )
+    return ProviderRedirectResponse(authorization_url=url)
+
+
+async def _models(request: Request, owner: SessionOwner) -> Models:
+    return await models_of(
+        require_store(app_storage(request)),
+        user_id=owner.account.id,
+        held=owner.account.provider_key,
+    )
+
+
+async def _confirm_link(
+    body: ProviderLinkRequest, request: Request, background: BackgroundTasks, owner: SessionOwner
+) -> None:
+    """Confirm the owner of the account, for a change to how it can be signed in to."""
     await count_owner_proof(request, owner)
     phone = phone_flows(request, background)
     await account_security.confirm_owner(
@@ -147,17 +189,30 @@ async def start_provider_link(
         purpose="link_provider",
         session_started_at=owner.session_started_at,
     )
-    states = _states(request)
-    if await provider_flow.links_started(states, owner.account.id) >= provider_flow.LINKS_PER_HOUR:
+
+
+@router.get("/account", response_model=ProviderAccountResponse)
+async def provider_account(request: Request) -> ProviderAccountResponse:
+    """What the signed-in account's linked provider account is for."""
+    return ProviderAccountResponse(models=await _models(request, await require_owner(request)))
+
+
+@router.post("/open", response_model=ProviderRedirectResponse, dependencies=_LOCAL_WRITE)
+async def open_provider_account(
+    body: ProviderLinkRequest, request: Request, background: BackgroundTasks
+) -> ProviderRedirectResponse:
+    """Answer where the owner opens their account at the provider, once they confirmed it.
+
+    Whoever opens an account a setup made can sign in with it here, so the proof is the one
+    linking needs.
+    """
+    owner = await require_owner(request)
+    if await _models(request, owner) != "given":
         raise typed_error(
-            429,
-            "provider_link_rate_limited",
-            "You started linking too many times in the last hour. Try again later.",
-            **{"Retry-After": "3600"},
+            409, "provider_not_linked", "No account at the provider is set up for your models."
         )
-    url = await provider_flow.begin(
-        states, provider, callback=callback, flow="link", binding=owner.account.id
-    )
+    await _confirm_link(body, request, background, owner)
+    url = await open_account(require_store(app_storage(request)), user_id=owner.account.id)
     return ProviderRedirectResponse(authorization_url=url)
 
 
@@ -185,7 +240,7 @@ async def finish_provider_sign_in(
         browser_value=_flow_cookie(request),
         account_id=owner.account.id if owner is not None else None,
     )
-    subject = await provider_flow.identify(
+    subject, token = await provider_flow.identify(
         provider, code=body.code, verifier=verifier, callback=callback
     )
     flows = local_flows(request)
@@ -199,6 +254,16 @@ async def finish_provider_sign_in(
             account_id=owner.account.id,
             details={"provider": provider.name},
         )
+        shared = shared_provider()
+        if shared is not None:
+            # The link stands without it: Account settings then offers to allow it again.
+            await use_linked_account(
+                require_store(app_storage(request)),
+                shared,
+                user_id=owner.account.id,
+                identity_key=provider.identity_key(subject),
+                token=token,
+            )
         return ProviderFinishResponse(outcome="linked")
     outcome, signed_in = await _sign_in(request, response, flows, provider, subject)
     session = await signed_in_response(request, response, owners, signed_in)
@@ -251,6 +316,20 @@ async def _create(
             failure="signup_disabled",
         )
         raise typed_error(403, "signup_disabled", "Sign-up is not open on this deployment.")
+    if not provider_flow.creates_accounts():
+        await record_sign_in(
+            request,
+            method="provider",
+            identifier=f"provider:{subject}",
+            account_id=None,
+            failure="signup_disabled",
+        )
+        raise typed_error(
+            403,
+            "provider_not_linked_here",
+            f"No account here is linked to that {provider.name} account. Sign up here first, "
+            "then link it under Settings → Account.",
+        )
     await prepare_sign_in(request, None)
     await enforce_rate_limits(request, signup_rules(request))
     account = await provider_flow.create_linked_account(flows, provider, subject)
