@@ -336,13 +336,39 @@ def test_an_agent_told_of_before_its_call_is_one_agent() -> None:
     assert {span["agent"] for span in spans if "agent" in span} == {agent["no"]}
 
 
-def test_a_whole_turns_count_is_only_on_the_attempt() -> None:
-    """So the counts of a turn's other spans can be summed."""
-    total = {"usage_scope": "attempt", "usage": {"input_tokens": 9, "output_tokens": 2}}
+def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
+    """A result of Claude Code counts the answers since the one before it, and more may follow."""
+    counts = {"input_tokens": 5, "output_tokens": 1}
+    whole = {"phase": "result", "usage_scope": "attempt", "usage": {**counts, "input_tokens": 9}}
     turn = {
-        "runtime": "grok",
-        "events": [{"event_type": "usage", "payload": total, "at": str(NOON)}],
+        "runtime": "claude-code",
+        "events": [
+            {"event_type": name, "payload": payload, "at": str(NOON)}
+            for name, payload in (
+                ("usage", {**counts, "usage_id": "m1"}),
+                ("lifecycle", whole),
+                ("usage", {**counts, "usage_id": "m2"}),
+                ("lifecycle", whole),
+                ("usage", {**counts, "usage_id": "m3"}),
+            )
+        ],
     }
-    attempt, told = spans_of(turn)
-    assert attempt["facts"] == {"input_tokens": 9, "output_tokens": 2}
-    assert "facts" not in told
+    attempt, *spans = spans_of(turn)
+    assert attempt["facts"] == {"input_tokens": 18, "output_tokens": 2, "counted_through": 3}
+    assert [span["no"] for span in _of("answer", spans)] == [1, 3, 5]
+    # So nothing is counted twice, whichever spans are summed.
+    assert not any("facts" in span for span in _of("event", spans))
+
+
+def test_a_request_has_the_id_of_its_answer_and_is_not_the_answer() -> None:
+    """It can be stored first, and the answer's tokens still go to the answer."""
+    told = {"outcome": "completed", "duration_ms": 1500, "response_id": "m1", "model": "m"}
+    request, answer = _read(
+        "claude-code",
+        ("model_request", told),
+        ("usage", {"input_tokens": 5, "output_tokens": 2, "usage_id": "m1"}),
+    )
+    assert (request["kind"], request["name"], request["state"]) == ("request", "m", "done")
+    assert request["started_at"] == (NOON - timedelta(milliseconds=1500)).isoformat()
+    assert "input_tokens" not in request["facts"]
+    assert (answer["kind"], answer["facts"]["input_tokens"]) == ("answer", 5)

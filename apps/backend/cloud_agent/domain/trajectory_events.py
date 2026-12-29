@@ -72,6 +72,15 @@ _NAMING: Final = (
     "agent_thread_id",
     "usage_id",
 )
+_FACTS_OF_A_REQUEST: Final = (
+    "protocol",
+    "status_code",
+    "first_byte_ms",
+    "request_bytes",
+    "response_bytes",
+    "response_id",
+    "provider_request_id",
+)
 #: Where a payload says something in words, in the order they are looked for.
 _WORDS: Final = ("text", "content", "summary_text", "detail", "message")
 #: The phase of the owner's Stop: what is cut after it did not fail.
@@ -545,6 +554,26 @@ class EventReader:
             self._break_off(self._agent(payload), self._failed())
         self._other(event_type, payload, state=self._failed())
 
+    def _request(self, event_type: str, payload: Mapping[str, Any]) -> None:
+        """A request to a model's provider, which is told of as it ends.
+
+        It says nothing of the answers that are being written: it may be another's. Its answer is
+        the one with the same ``response_id``, if the runtime tells that.
+        """
+        del event_type
+        told = payload.get("duration_ms")
+        length = min(told, _LONGEST_MS) if is_count(told) else None
+        facts = {name: payload.get(name) for name in _FACTS_OF_A_REQUEST}
+        self._open(
+            "request",
+            name=payload.get("model"),
+            at=self._at and known_time(self._at - timedelta(milliseconds=length or 0)),
+            state=self._ending({"status": payload.get("outcome")}),
+            duration_ms=length,
+            facts=facts,
+            data=_Said(payload, "model", "outcome", "duration_ms", *facts).else_,
+        )
+
     def _message(self, event_type: str, payload: Mapping[str, Any]) -> None:
         """A message the owner sent into the turn."""
         del event_type
@@ -579,7 +608,8 @@ class EventReader:
             attempt = self._spans.get(ATTEMPT)
             total = attempt.facts if attempt is not None else {}
             summed = {name: total.get(name, 0) + count for name, count in tokens.items()}
-            self._write(Note(no=ATTEMPT, at=self._at, facts=summed))
+            covered = {"counted_through": self._last_no}
+            self._write(Note(no=ATTEMPT, at=self._at, facts=summed | covered))
             tokens = {}
         name = payload.get("phase") if event_type == "lifecycle" else event_type
         said = _Said(payload, "truncated", *(("phase",) if event_type == "lifecycle" else ()))
@@ -714,7 +744,8 @@ class EventReader:
         else:
             self._running.pop(span.no, None)
         for fact in ("call_id", "response_id"):
-            if fact in span.facts:
+            # A request has the id of its answer too, and is not the answer.
+            if fact in span.facts and span.kind != "request":
                 key = fact, span.facts[fact]
                 self._named[key] = max(span.no, self._named.get(key, 0))
         if new and span.parent != ATTEMPT and span.kind in ("text", "thinking", "tool"):
@@ -820,5 +851,6 @@ _READERS: Final[dict[str, Callable[[EventReader, str, Mapping[str, Any]], None]]
     "lifecycle": EventReader._lifecycle,
     "error": EventReader._error,
     "user_message": EventReader._message,
+    "model_request": EventReader._request,
     "raw": EventReader._raw,
 }

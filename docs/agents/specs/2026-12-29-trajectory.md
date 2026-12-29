@@ -77,7 +77,7 @@ class Span:
 
 **Some relations are not a parent.** A process can have run during several calls: its facts list them. A request and its answer are joined by the provider's id, which is known only when the request ends. A join that cannot be made is left empty and never guessed from times.
 
-**The attempt is the root.** Span number 0 is the attempt itself: totals, resources and what was cut are notes on it. They are stored in one row beside the attempt.
+**The attempt is the root.** Span number 0 is the attempt itself: totals, resources and what was cut are notes on it. They are stored in one row beside the attempt. Tokens stand on answers. Where a runtime counts a whole turn, that count is on the attempt and says up to which span it covers the answers, so a sum never counts one twice.
 
 **Four states are stored.** A span still open in an attempt that is no longer running did not end: `left` if the attempt finished, such as a background command, and `lost` if it was cut off. Both follow from the attempt, so neither is stored, and nothing has to visit the open spans of a crashed turn.
 
@@ -218,6 +218,7 @@ What the events do not say, the records leave out:
 - Grok Build, Muse Code and Antigravity do not say where one answer ends. Their texts and calls belong to the attempt.
 - OpenCode and Kilo tell a text whole only at the end of the turn. Its length is then up to the end of its answer.
 - After the owner's Stop, OpenCode and Kilo tell only the texts of the turn. The first of them ends what was being written.
+- A request to a provider is told as it ends, often amid an answer that is not its own. It has its answer's `response_id` where the runtime tells that id, as Claude Code does for turns that are not translated. Otherwise the two are not joined.
 - Two subagents that Codex starts at the same moment cannot be told apart until their calls return. What one says before that, and after it, belongs to an event named `agent` in place of its call.
 - A background command that an older host saw no end of stays open.
 
