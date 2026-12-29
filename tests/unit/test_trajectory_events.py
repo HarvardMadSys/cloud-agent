@@ -372,3 +372,19 @@ def test_a_request_has_the_id_of_its_answer_and_is_not_the_answer() -> None:
     assert request["started_at"] == (NOON - timedelta(milliseconds=1500)).isoformat()
     assert "input_tokens" not in request["facts"]
     assert (answer["kind"], answer["facts"]["input_tokens"]) == ("answer", 5)
+
+
+@pytest.mark.parametrize(
+    ("runtime", "usage", "prompt"),
+    [
+        ("claude-code", {"input_tokens": 5, "cache_read_tokens": 90, "cache_write_tokens": 3}, 98),
+        ("claude-code", {"input_tokens": 5, "cache_read_tokens": 90}, None),
+        ("codex", {"input_tokens": 95, "cache_read_tokens": 90}, 95),
+        ("muse", {"input_tokens": 95, "cache_read_tokens": 90}, None),
+    ],
+)
+def test_all_the_input_is_told_only_where_the_counts_say_it(
+    runtime: str, usage: dict[str, int], prompt: int | None
+) -> None:
+    [answer] = _read(runtime, ("usage", usage))
+    assert answer["facts"].get("prompt_tokens") == prompt

@@ -16,7 +16,7 @@
     {"event_type": "error", "payload": {"detail": "1 tool calls failed", "first": "exit: 3\n1 failed"}, "at": "2026-12-29T12:00:13Z"}
   ],
   "spans": [
-    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 60, "cache_write_tokens": 0, "reasoning_tokens": 5, "counted_through": 7}},
+    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 60, "cache_write_tokens": 0, "reasoning_tokens": 5, "prompt_tokens": 100, "counted_through": 7}},
     {"no": 1, "kind": "event", "name": "turn_started", "state": "done", "started_at": "2026-12-29T12:00:00+00:00"},
     {"no": 2, "kind": "thinking", "state": "done", "started_at": "2026-12-29T12:00:01+00:00", "output": "Let me look."},
     {"no": 3, "kind": "text", "state": "done", "started_at": "2026-12-29T12:00:02+00:00", "duration_ms": 1000, "facts": {"block_id": "m1"}, "output": "Running the tests."},
