@@ -2114,6 +2114,22 @@ msgstr "用量页面、Context 和 Admin 中的 token 计数，以及 Admin 中�
 msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the cache hit ratio and the output rate."
 msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
+#: ../developer/upgrade-notes.md
+msgid "Commands and file activity come from the trajectories"
+msgstr "命令和文件活动来自轨迹"
+
+#: ../developer/upgrade-notes.md
+msgid "The commands and the file activity in Context are read from the tables of `0193_trajectory`. Those of a turn from before the update are missing until the worker has come to it."
+msgstr "Context 中的命令和文件活动从 `0193_trajectory` 的表中读取。更新之前的轮次在 worker 处理到之前，它的命令和文件活动不会出现。"
+
+#: ../developer/upgrade-notes.md
+msgid "Some rows of earlier turns change. A background command lasts until its work ended, and one that went on after its run reads **Left running**. A command that was stopped reads **Cancelled** and does not count as failed. The commands of agents that speak ACP are listed, and the lines of very long edits are counted."
+msgstr "较早轮次的部分行会改变。后台命令的时长算到它的工作结束为止，运行结束后仍在继续的命令显示 **Left running**。被停止的命令显示 **Cancelled**，不计为失败。使用 ACP 的 agent 的命令也会列出，很长的编辑也会统计行数。"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events."
+msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的尝试及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

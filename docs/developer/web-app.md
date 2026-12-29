@@ -1327,7 +1327,7 @@ chip, the `e` key and the overview's red marks pass over it
 (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context tab's **File
 activity** such an edit reads **skipped** in grey, and a cancelled call
 **cancelled**; neither counts as a write or as failed
-(`file_activity/normalize.py`). Claude Code checks for identical strings before
+(`file_activity/operations.py`). Claude Code checks for identical strings before
 it looks for the file, so an edit whose two strings are the same reads as skipped
 even when its path was wrong. Results stored before the host recorded them as
 skipped still read as failed.

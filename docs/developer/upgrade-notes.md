@@ -1123,6 +1123,22 @@ input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
+### Commands and file activity come from the trajectories
+
+The commands and the file activity in Context are read from the tables of
+`0193_trajectory`. Those of a turn from before the update are missing until the
+worker has come to it.
+
+Some rows of earlier turns change. A background command lasts until its work ended,
+and one that went on after its run reads **Left running**. A command that was stopped
+reads **Cancelled** and does not count as failed. The commands of agents that speak
+ACP are listed, and the lines of very long edits are counted.
+
+`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET
+/v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and
+its number there, which was its call and event ids. The coverage of `GET
+/v1/agent/jobs/{id}/thread/files` counts calls, which were events.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
