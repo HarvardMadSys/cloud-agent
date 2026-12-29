@@ -17,8 +17,8 @@ from tests.support.held_upstream import HeldUpstream
 from tests.support.services import started_kind, use_services
 
 from cloud_agent import app as app_module
-from cloud_agent.api import github_relay
-from cloud_agent.api._github_relay_records import (
+from cloud_agent.relays.github import relay as github_relay
+from cloud_agent.relays.github.records import (
     CANCEL_WAIT_S,
     LAST_TRY_S,
     CreatedPullRequest,

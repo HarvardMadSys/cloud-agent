@@ -589,7 +589,7 @@ export function createFixture() {
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
     // One that only passes through the tab may leave before or after this request.
     else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
-    else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
+    else if (/\/attempts\/\d+\/trajectory$/.test(api)) json(res, { detail: 'No attempt' }, 404);
     else if (state.files && /\/files$/.test(api) && req.method === 'GET') {
       const file = state.files[url.searchParams.get('path') ?? ''];
       json(res, file ?? { detail: 'Not found' }, file ? 200 : 404);

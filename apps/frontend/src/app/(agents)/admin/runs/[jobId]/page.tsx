@@ -49,7 +49,7 @@ function earlierRun(attempt: AdminAttempt): string {
 
 /** Which sections describe the latest run and which the whole turn. */
 const RESTART_SCOPE =
-  'Tool calls, the whole sandbox and startup show the latest run; the other figures and tokens cover every run.';
+  'Tool calls, their resources and startup show the latest run; the other figures and tokens cover every run.';
 
 /**
  * Said only when the turn ran more than once.

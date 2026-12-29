@@ -20,7 +20,7 @@ from tests.servers.test_mcp_relay_host import (
 )
 from tests.support.log_ids import AccessLines
 
-from cloud_agent.api import _mcp_relay_callers, mcp_relay
+from cloud_agent.relays.mcp import callers as _mcp_relay_callers, relay as mcp_relay
 
 pytestmark = pytest.mark.asyncio
 

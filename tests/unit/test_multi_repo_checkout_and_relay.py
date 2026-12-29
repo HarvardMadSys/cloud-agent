@@ -15,11 +15,11 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.services import use_services
 
-from cloud_agent.api import github_relay
-from cloud_agent.api._github_relay_limits import RelayLimits
-from cloud_agent.api._github_relay_records import PullRequestRecords
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.application.prompt_injections import claim_prompt
+from cloud_agent.relays.github import relay as github_relay
+from cloud_agent.relays.github.limits import RelayLimits
+from cloud_agent.relays.github.records import PullRequestRecords
 from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,

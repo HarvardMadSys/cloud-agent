@@ -35,7 +35,6 @@ function summary(overrides: Partial<TurnResourceSummaryApi> = {}): TurnResourceS
     measurement_id: '00000000-0000-4000-8000-000000000001',
     state: 'final',
     source: 'kata-guest-member-window-v1',
-    received_at: '2026-09-10T08:02:00Z',
     window: {
       duration_ms: 130_000,
       observed_through_ms: 130_000,

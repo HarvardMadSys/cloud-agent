@@ -15,6 +15,7 @@ from cloud_agent.storage.repositories.command_execution_queries import (
     PostgresCommandExecutionQueries,
 )
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
+from cloud_agent.storage.repositories.configuration import PostgresConfigurationRepository
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
@@ -67,6 +68,7 @@ from cloud_agent.storage.repositories.subscription_models import (
 )
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
+from cloud_agent.storage.repositories.trajectories import PostgresTrajectoryRepository
 from cloud_agent.storage.repositories.trajectory_conversion import PostgresTrajectoryConversion
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
 from cloud_agent.storage.repositories.web_search import PostgresWebSearchRepository
@@ -83,6 +85,7 @@ __all__ = [
     "PostgresChangeWakes",
     "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
+    "PostgresConfigurationRepository",
     "PostgresContextQueries",
     "PostgresConversationCommands",
     "PostgresConversationQueries",
@@ -123,6 +126,7 @@ __all__ = [
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
     "PostgresTrajectoryConversion",
+    "PostgresTrajectoryRepository",
     "PostgresUserProfileRepository",
     "PostgresWebSearchRepository",
     "PostgresWorkInsightsRepository",

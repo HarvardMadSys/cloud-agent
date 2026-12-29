@@ -1,7 +1,8 @@
 """The two ways a flow declines: a refusal its caller can act on, or an outage.
 
 ``cloud_agent.api.errors`` maps them onto status codes and the error envelope: ``type`` is its
-``error.type``, ``message`` its sentence and ``details`` further fields, all safe to show the owner.
+``error.type``, ``message`` its sentence and ``details`` further fields, values that JSON has or
+times. All of it is safe to show whoever asked.
 """
 
 from __future__ import annotations

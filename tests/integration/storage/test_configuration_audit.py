@@ -164,6 +164,7 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_runner_hosts SET settings_desired='{"agent_timeout_s": 1800}',
+                   settings_revision=0,
                    runtime_versions_available='{"claude-code": ["2.1.220", "2.1.300"]}'"""
         )
         await conn.execute(

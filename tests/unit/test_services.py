@@ -9,7 +9,8 @@ import pytest
 from starlette.applications import Starlette
 from tests.support.services import application, use_services
 
-from cloud_agent.api.services import ApiServices, ModelRelayServices
+from cloud_agent.api.services import ApiServices
+from cloud_agent.relays.model.services import ModelRelayServices
 from cloud_agent.workers import process_services
 from cloud_agent.workers.process_services import (
     GitHubRelayServices,

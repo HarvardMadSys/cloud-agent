@@ -6,7 +6,7 @@ import gc
 
 import pytest
 
-from cloud_agent.api._github_relay_limits import (
+from cloud_agent.relays.github.limits import (
     CALLER_MAX_IN_FLIGHT,
     MAX_IN_FLIGHT,
     UNATTRIBUTED_MAX_IN_FLIGHT,

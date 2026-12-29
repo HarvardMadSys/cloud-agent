@@ -193,6 +193,20 @@ export interface ApiSchemas {
     started_at: string;
     status: string;
   };
+  /** An attempt's tool calls and processes, and what the sandbox measured of them together. */
+  AdminAttemptTrajectory: {
+    attempt_id: number;
+    attempt_no: number;
+    context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
+    continuity_mode?: 'hot' | 'warm_native' | null;
+    duration_ms?: number | null;
+    member_window?: ApiSchemas['TurnResourceSummary'] | null;
+    spans: ApiSchemas['SpanView'][];
+    spans_cut?: boolean;
+    started_at?: string | null;
+    tool_time_ms?: number | null;
+    tool_timing_exact?: boolean;
+  };
   /** One recorded action, as the Audit log page shows it. */
   AdminAuditLogEntry: {
     /** Dotted action name, e.g. ``agent.runner_host.drain``. */
@@ -849,15 +863,18 @@ export interface ApiSchemas {
     duration_ms?: number | null;
     started_at?: string | null;
   };
-  /** Measurements fetched for one selected execution attempt. */
-  AgentAttemptTelemetry: {
+  /** An attempt and those of its spans that were asked for, in the order they were opened. */
+  AgentAttemptTrajectory: {
     attempt_id: number;
     attempt_no: number;
     context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
     continuity_mode?: 'hot' | 'warm_native' | null;
     duration_ms?: number | null;
-    resources?: ApiSchemas['AttemptResources'] | null;
+    spans: ApiSchemas['SpanView'][];
+    spans_cut?: boolean;
     started_at?: string | null;
+    tool_time_ms?: number | null;
+    tool_timing_exact?: boolean;
   };
   /** What this deployment will actually accept, for the task composer. */
   AgentConfigResponse: {
@@ -993,7 +1010,6 @@ export interface ApiSchemas {
     repo: string | null;
     repositories?: ApiSchemas['ThreadRepositoryView'][];
     resident_state?: 'stopped' | 'starting' | 'live' | 'restarting' | 'lost' | null;
-    resources?: ApiSchemas['AttemptResources'] | null;
     revision: number;
     runtime: string;
     sandbox_id?: string | null;
@@ -1270,7 +1286,6 @@ export interface ApiSchemas {
     repo: string | null;
     repositories?: ApiSchemas['ThreadRepositoryView'][];
     resident_state?: 'stopped' | 'starting' | 'live' | 'restarting' | 'lost' | null;
-    resources?: ApiSchemas['AttemptResources'] | null;
     revision: number;
     runtime: string;
     sandbox_id?: string | null;
@@ -1814,7 +1829,7 @@ export interface ApiSchemas {
     uncached_input_tokens?: number | null;
     wall_seconds: number;
   };
-  /** Compact timing needed by the trajectory, without process/resource detail. */
+  /** When an attempt ran, and how long at least one of its tool calls did. */
   AgentTrajectoryAttemptTiming: {
     attempt_id: number;
     attempt_no: number;
@@ -1822,20 +1837,19 @@ export interface ApiSchemas {
     continuity_mode?: 'hot' | 'warm_native' | null;
     duration_ms?: number | null;
     started_at?: string | null;
-    tool_calls_truncated?: boolean;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
   };
-  /** Attempt timing for one requested turn, including an empty queued turn. */
+  /** The attempts of one requested turn; a queued one has none yet. */
   AgentTrajectoryJobTiming: {
     attempts?: ApiSchemas['AgentTrajectoryAttemptTiming'][];
     job_id: string;
   };
-  /** One bounded owner-scoped set of turns whose timing the trajectory needs. */
+  /** The caller's turns whose times are asked for. */
   AgentTrajectoryTimingRequest: {
     job_ids: string[];
   };
-  /** Timing rows in the request's job order and each job's attempt order. */
+  /** The turns in the order of the request, each with its attempts oldest first. */
   AgentTrajectoryTimingResponse: {
     jobs: ApiSchemas['AgentTrajectoryJobTiming'][];
   };
@@ -1932,33 +1946,6 @@ export interface ApiSchemas {
     id: number;
     path: string;
     size_bytes: number;
-  };
-  /**
-   * One attempt's telemetry.
-   *
-   * ``coverage = 0`` with null counters means "turn totals unavailable", not zero use.
-   * ``turn_summary`` is reported and populated independently of the rest.
-   */
-  AttemptResources: {
-    coverage?: number;
-    cpu_usec?: number | null;
-    io_read_bytes?: number | null;
-    io_write_bytes?: number | null;
-    mem_avg_bytes?: number | null;
-    mem_peak_bytes?: number | null;
-    net_rx_bytes?: number | null;
-    net_tx_bytes?: number | null;
-    process_events_lost?: number;
-    process_observation_complete?: boolean;
-    process_observer?: string | null;
-    processes?: ApiSchemas['ProcessObservation'][];
-    processes_truncated?: boolean;
-    sample_count?: number;
-    sampler_version?: string | null;
-    tool_calls?: ApiSchemas['ToolCallResources'][];
-    tool_calls_truncated?: boolean;
-    tool_time_ms?: number | null;
-    turn_summary?: ApiSchemas['TurnResourceSummary'] | null;
   };
   /** How many accounts an announcement to this one state and access would reach now. */
   AudienceCount: {
@@ -2209,6 +2196,18 @@ export interface ApiSchemas {
   ChangedFiles: {
     count?: number;
     paths?: string[];
+  };
+  /** A setting of the save that somebody else changed since the review. */
+  ChangedSetting: {
+    at?: string | null;
+    /** Who changed it. Absent when no record says so. */
+    by?: string | null;
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
+    value: string | number | boolean | null;
   };
   /** Check an existing SSH machine against server setup before it is added. */
   CheckServerRequest: {
@@ -2681,6 +2680,24 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** The body of the 409 answer. */
+  ConfigurationChangedAnswer: {
+    detail: ApiSchemas['ConfigurationChangedDetail'];
+  };
+  /** The typed envelope of the conflict. */
+  ConfigurationChangedDetail: {
+    error: ApiSchemas['ConfigurationChangedError'];
+  };
+  /**
+   * Nothing was saved: what somebody else changed since the review.
+   *
+   * Of a secret it may be the setting that says where it is sent.
+   */
+  ConfigurationChangedError: {
+    message: string;
+    settings: ApiSchemas['ChangedSetting'][];
+    type: 'configuration_changed';
+  };
   /** What administrators can configure, in the order the admin pages show it. */
   ConfigurationResponse: {
     pages: ApiSchemas['SettingsPageView'][];
@@ -3091,6 +3108,18 @@ export interface ApiSchemas {
     folded_tokens?: number;
     index: number;
     items: [string, string, number][];
+  };
+  /** What a save changes in one document. */
+  DocumentChanges: {
+    /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
+    changes: Record<string, unknown>;
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server and no other. */
+    host?: string | null;
+    /** The same of single settings of changes, for each that was reviewed at another revision. */
+    reviewed?: Record<string, unknown>;
+    /** The revision the changes were reviewed against. */
+    reviewed_revision: number;
   };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
@@ -3958,6 +3987,7 @@ export interface ApiSchemas {
   KeptSignInList: {
     kept: ApiSchemas['KeptSignIn'][];
   };
+  Kind: 'attempt' | 'stage' | 'answer' | 'thinking' | 'text' | 'tool' | 'message' | 'request' | 'process' | 'event';
   /** The latest observed request, and what is known about it. */
   LatestContext: {
     compacted_after: boolean;
@@ -4717,30 +4747,6 @@ export interface ApiSchemas {
     method: 'HEAD' | 'GET' | 'PUT' | 'POST' | 'DELETE';
     url: string;
   };
-  /** One process created during a turn, observed by the Kata guest kernel. */
-  ProcessObservation: {
-    comm: string;
-    cpu_usec?: number | null;
-    duration_ms?: number | null;
-    executable?: string | null;
-    exit_code?: number | null;
-    io_rchar_bytes?: number | null;
-    io_read_bytes?: number | null;
-    io_wchar_bytes?: number | null;
-    io_write_bytes?: number | null;
-    mem_peak_bytes?: number | null;
-    observed_exec?: boolean;
-    observed_exit?: boolean;
-    observed_fork?: boolean;
-    pid: number;
-    ppid?: number | null;
-    process_seq: number;
-    started_at?: string | null;
-    started_offset_ms: number;
-    tgid: number;
-    tool_call_seqs?: number[];
-    uid: number;
-  };
   /** The profile, the account email, and the account's fixed companion picture. */
   ProfileResponse: {
     companion_data_url: string;
@@ -5012,6 +5018,14 @@ export interface ApiSchemas {
     relayed?: boolean;
     runtimes: string[];
     updated_at: string;
+  };
+  /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
+  RefusedSetting: {
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    message: string;
   };
   /** Release only the automated drain owned by this opaque token. */
   ReleaseHostDrainFenceRequest: {
@@ -5332,6 +5346,16 @@ export interface ApiSchemas {
     scope?: 'container';
     source?: 'docker-stats';
   };
+  /** Changes to one or more documents, saved together or not at all. */
+  SaveConfigurationRequest: {
+    documents: ApiSchemas['DocumentChanges'][];
+    /** Why, for the audit record of each document. */
+    note?: string | null;
+  };
+  /** Every document of the save, with its revision now. */
+  SaveConfigurationResponse: {
+    documents: ApiSchemas['SavedDocumentView'][];
+  };
   /** Publish all scripts and explicit variable edits atomically. */
   SaveEnvironment: {
     actions?: ApiSchemas['EnvironmentAction'][];
@@ -5354,6 +5378,13 @@ export interface ApiSchemas {
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
+  };
+  /** A document after a save. */
+  SavedDocumentView: {
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    revision: number;
   };
   /** A saved variable; a Secret's value is never sent. */
   SavedVariableView: {
@@ -5521,6 +5552,8 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** What a text names; empty is any of them. */
+    refers_to?: 'server' | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
     /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
@@ -5554,6 +5587,20 @@ export interface ApiSchemas {
     key: string;
     section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
     title: string;
+  };
+  /** The body of the 422 answer. */
+  SettingsRefusedAnswer: {
+    detail: ApiSchemas['SettingsRefusedDetail'];
+  };
+  /** The typed envelope of the refusal. */
+  SettingsRefusedDetail: {
+    error: ApiSchemas['SettingsRefusedError'];
+  };
+  /** Nothing was saved: every setting that needs a change, of every document. */
+  SettingsRefusedError: {
+    message: string;
+    settings: ApiSchemas['RefusedSetting'][];
+    type: 'settings_refused';
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {
@@ -5725,6 +5772,74 @@ export interface ApiSchemas {
     id: string;
     name: string;
     web_url?: string | null;
+  };
+  /**
+   * What a span holds beside its times, as ``cloud_agent_shared.trajectory.facts`` says it.
+   *
+   * A fact that is not known is absent. ``member_window`` is left out: only the admin pages show
+   * it, in a form of its own.
+   */
+  SpanFacts: {
+    block_id?: string;
+    cache_read_tokens?: number;
+    cache_write_tokens?: number;
+    call_id?: string;
+    calls?: number[];
+    container_action?: string;
+    context_window?: number;
+    counted_through?: number;
+    cpu_usec?: number;
+    executable?: string;
+    exit_code?: number;
+    first_byte_ms?: number;
+    input_tokens?: number;
+    input_truncated?: boolean;
+    io_read_bytes?: number;
+    io_write_bytes?: number;
+    mem_peak_bytes?: number;
+    model?: string;
+    output_tokens?: number;
+    output_truncated?: boolean;
+    pid?: number;
+    ppid?: number;
+    prefix?: string;
+    process_events_lost?: number;
+    process_observation_complete?: boolean;
+    process_observer?: string;
+    process_resources_partial?: boolean;
+    processes_truncated?: boolean;
+    prompt_tokens?: number;
+    protocol?: string;
+    provider_request_id?: string;
+    read_ms?: number;
+    reasoning_tokens?: number;
+    request_bytes?: number;
+    resident_action?: string;
+    response_bytes?: number;
+    response_id?: string;
+    returned_exact?: boolean;
+    returned_ms?: number;
+    server?: string;
+    startup_path?: string;
+    status?: string;
+    status_code?: number;
+    stop_reason?: string;
+    summary?: boolean;
+    uid?: number;
+    workspace_action?: string;
+  };
+  /** One thing that happened in an attempt, without its texts. */
+  SpanView: {
+    agent?: number | null;
+    clock: 'exact' | 'read' | 'stored';
+    duration_ms?: number | null;
+    facts: ApiSchemas['SpanFacts'];
+    kind: ApiSchemas['Kind'];
+    name?: string | null;
+    no: number;
+    parent?: number;
+    started_at?: string | null;
+    state: 'open' | 'done' | 'failed' | 'stopped' | 'left' | 'lost';
   };
   /** A sandbox group's whole SSH state at one revision. */
   SshAccess: {
@@ -6003,33 +6118,6 @@ export interface ApiSchemas {
     password?: string | null;
     token: string;
   };
-  /**
-   * Timing and attributable process resources for one tool call.
-   *
-   * A call that ran alongside others has its numbers in the ``shared`` fields, with
-   * ``overlap_n`` above one: upper bounds, to be presented as such.
-   */
-  ToolCallResources: {
-    call_seq: number;
-    cpu_usec_exclusive?: number | null;
-    cpu_usec_shared?: number | null;
-    duration_ms?: number | null;
-    measured_span_ms?: number | null;
-    mem_peak_exclusive_bytes?: number | null;
-    mem_peak_shared_bytes?: number | null;
-    overlap_n?: number;
-    process_count?: number;
-    process_cpu_usec?: number | null;
-    process_io_read_bytes?: number | null;
-    process_io_write_bytes?: number | null;
-    process_mem_peak_bytes?: number | null;
-    process_resources_partial?: boolean;
-    sample_count?: number;
-    started_at?: string | null;
-    timing_source?: string;
-    tool_name: string;
-    tool_use_id: string;
-  };
   /** What happens when an agent calls one tool on one connection. */
   ToolPolicy: 'deny' | 'confirm' | 'allow';
   /** Hand the team to an active member at the revision the owner read. */
@@ -6080,7 +6168,6 @@ export interface ApiSchemas {
     cpu: ApiSchemas['TurnCpuResources'];
     measurement_id: string;
     memory: ApiSchemas['TurnMemoryResources'];
-    received_at?: string | null;
     source: string;
     state: 'collecting' | 'final' | 'interrupted';
     storage_io: ApiSchemas['TurnStorageIoResources'];

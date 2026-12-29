@@ -3933,9 +3933,8 @@ async def test_expired_job_finalization_preserves_an_already_settled_context(
     assert durable["last_settled_job_id"] == job["id"]
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is not None
-    assert (await job_store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
-        "context_status"
-    ] == "new"
+    [attempt] = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
+    assert attempt["context_status"] == "new"
     failed = await job_store.conversation_queries.get_job(job["id"])
     assert failed["state"] == "failed"
     assert "prompt was not replayed" in failed["detail"]
@@ -3996,9 +3995,8 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
     assert durable["active_attempt_id"] is None
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is None
-    assert (await job_store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
-        "context_status"
-    ] == "lost"
+    [attempt] = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
+    assert attempt["context_status"] == "lost"
     failed_child = await job_store.conversation_queries.get_job(child["id"])
     assert failed_child["state"] == "failed"
     assert "lost the retained sandbox context" in failed_child["detail"]
