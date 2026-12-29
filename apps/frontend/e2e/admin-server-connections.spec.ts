@@ -1,0 +1,113 @@
+import type { Page } from '@playwright/test';
+import { heldAdministrator, step, watchShifts, type Read } from './adminPages';
+import { expect, test } from './network-change';
+
+// The pages behind the server settings: Cloud accounts, SSH keys and Server setup.
+
+const ADMIN = '**/api/admin/agent';
+
+const connection = (index: number, provider_id: string) => ({
+  id: `connection-${provider_id}-${index}`,
+  name: provider_id === 'existing_ssh' ? `key ${index}` : `account ${index}`,
+  provider_id,
+  configuration: {},
+  status: 'verified',
+  masked_summary: '',
+  revision: 1,
+  blocked_reasons: [],
+  observed_at: '2026-12-20T00:00:00Z',
+  public_key_fingerprint: 'SHA256:c29tZS1maW5nZXJwcmludC1vZi1hLWtleS1mb3ItdGVzdHM',
+  host_keys: [],
+});
+const connections = ['existing_ssh', 'cloudlab'].flatMap((provider) =>
+  Array.from({ length: 4 }, (_, index) => connection(index, provider)),
+);
+
+const providers = {
+  providers: [],
+  deployment_profiles: [],
+  secret_store_configured: true,
+  ssh_connection_id: connections[0].id,
+};
+
+const setups = Array.from({ length: 6 }, (_, index) => ({
+  id: `automatic-${index}`,
+  label: `Prepared ${index}`,
+  revision: 1,
+  automatic: true,
+  ready: true,
+  pending: false,
+  created_at: '2026-12-20T00:00:00Z',
+  deployment_sha: 'c'.repeat(40),
+  servers: index === 0 ? [{ id: 'server-0', name: 'atlas' }] : [],
+  autoscaling: false,
+  removable: index !== 0,
+  control_plane: null,
+}));
+
+const status = {
+  available: true,
+  deployment_sha: 'c'.repeat(40),
+  blocked_reasons: [],
+  defaults: {
+    control: {
+      connection_id: 'connection-existing_ssh-0',
+      address: 'control.example.test',
+      port: 22,
+      username: 'operator',
+    },
+    chat_network_pool: '172.29.0.0/16',
+    dns_server: '192.0.2.53',
+    protected_cidrs: ['203.0.113.0/24'],
+    slots: 6,
+  },
+  pending_request_id: null,
+};
+
+const PAGES: Record<string, { reads: Read[]; row: string }> = {
+  'cloud-accounts': { reads: ['connections', 'providers', 'servers'], row: 'account 3' },
+  'ssh-keys': { reads: ['servers', 'connections', 'providers'], row: 'key 3' },
+  setup: { reads: ['providers', 'connections', 'audit'], row: 'Prepared 5' },
+};
+
+async function open(page: Page, name: string) {
+  const reads = await heldAdministrator(page, 'few', {
+    connections: { connections },
+    providers,
+  });
+  await page.route(`${ADMIN}/compute-deployment-profiles`, (route) =>
+    route.fulfill({ json: { setups } }),
+  );
+  await page.route(`${ADMIN}/compute-automatic-setup`, (route) => route.fulfill({ json: status }));
+  await watchShifts(page);
+  await page.goto(`/admin/settings/servers/${name}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  return reads;
+}
+
+for (const [size, viewport] of [
+  ['desktop', { width: 1084, height: 685 }],
+  ['400 px', { width: 400, height: 760 }],
+] as const)
+  test.describe(size, () => {
+    test.use({ viewport });
+
+    for (const [name, { reads: order, row }] of Object.entries(PAGES))
+      test(`${name} stays where it is as its answers arrive`, async ({ page }) => {
+        const reads = await open(page, name);
+        await expect(page.locator('[data-outline]').first()).toBeVisible();
+        for (const read of [...order, 'settings', 'queue'] as Read[]) {
+          await step(page, read);
+          await reads.answer(read);
+        }
+        await expect(page.getByText(row, { exact: true })).toBeVisible();
+        await step(page, 'end');
+        const shifts = await page.evaluate(() => window.layoutShifts);
+        const total = shifts.reduce((sum, { value }) => sum + value, 0);
+        expect(total, JSON.stringify(shifts, null, 1)).toBeLessThan(0.01);
+        const beyond = await page
+          .locator('#agents-workspace')
+          .evaluate((main) => main.scrollWidth - main.clientWidth);
+        expect(beyond, 'how far the page scrolls sideways').toBe(0);
+      });
+  });
