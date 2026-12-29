@@ -29,7 +29,12 @@ if TYPE_CHECKING:
         DatabaseQueryResult,
         DatabaseTables,
     )
-    from cloud_agent.schemas.admin_observability import AdminRunList, RunCursor, RunFilters
+    from cloud_agent.schemas.admin_observability import (
+        AdminRunCounts,
+        AdminRunList,
+        RunCursor,
+        RunFilters,
+    )
     from cloud_agent.schemas.admin_sandbox_inventory import (
         AdminSandboxInventoryPage,
         SandboxInventoryCursor,
@@ -213,6 +218,15 @@ class AdminRunQueries(Protocol):
 
         A Fork's copies of its source's turns are left out: they never ran.
         :meth:`AdminConversationQueries.detail` returns them.
+        """
+        ...
+
+    async def count_runs(
+        self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
+    ) -> AdminRunCounts:
+        """Count the runs that :meth:`list_runs` lists, by the step they were created in.
+
+        Steps are counted from midnight UTC, so one of 24 hours is a UTC day.
         """
         ...
 

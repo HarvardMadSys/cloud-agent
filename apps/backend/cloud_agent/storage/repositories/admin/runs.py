@@ -12,7 +12,14 @@ from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.domain.thread_stats import TOKEN_KEY_GROUPS
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.ports.admin_queries import AdminRunQueries
-from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
+from cloud_agent.schemas.admin_observability import (
+    AdminRun,
+    AdminRunCount,
+    AdminRunCounts,
+    AdminRunList,
+    RunCursor,
+    RunFilters,
+)
 from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
 from cloud_agent.storage._sql.attempt_rollups import stored_step_sql, usage_event
 from cloud_agent.storage._sql.rows import load_json
@@ -54,6 +61,22 @@ _RUN_COLUMNS = f"""
      WHERE a.job_id = j.id) AS resource_summary_attempts
 """
 
+#: The runs created in ``[$1, $2)`` that match filters ``$3`` to ``$8``, without a Fork's copies
+#: of its source's turns. The list and its counts select by this one text, so that they agree.
+_LISTED_RUNS_SQL = f"""
+    FROM agent_jobs j LEFT JOIN agent_threads t ON t.id = j.thread_id
+    WHERE j.created_at >= $1 AND j.created_at < $2
+      AND j.fork_source_job_id IS NULL
+      AND ($3::text IS NULL OR j.user_id = $3)
+      AND {works_in_sql("$4")}
+      AND ($5::text IS NULL OR j.state = $5)
+      AND ($6::text IS NULL OR j.runtime = $6)
+      AND ($7::text IS NULL OR j.model = $7)
+      AND ($8::text IS NULL OR EXISTS (
+          SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id AND a.host_id = $8
+      ))
+"""
+
 # Exactly the spellings the accounting understands, and numbers only, so an arbitrary object
 # under a familiar usage key cannot reach the application.
 _USAGE_KEYS_SQL = ", ".join(f"'{key}'" for group in TOKEN_KEY_GROUPS for key in group)
@@ -93,17 +116,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
             rows = await conn.fetch(
                 f"""
                 SELECT {_RUN_COLUMNS}
-                FROM agent_jobs j LEFT JOIN agent_threads t ON t.id = j.thread_id
-                WHERE j.created_at >= $1 AND j.created_at < $2
-                  AND j.fork_source_job_id IS NULL
-                  AND ($3::text IS NULL OR j.user_id = $3)
-                  AND {works_in_sql("$4")}
-                  AND ($5::text IS NULL OR j.state = $5)
-                  AND ($6::text IS NULL OR j.runtime = $6)
-                  AND ($7::text IS NULL OR j.model = $7)
-                  AND ($8::text IS NULL OR EXISTS (
-                      SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id AND a.host_id = $8
-                  ))
+                {_LISTED_RUNS_SQL}
                   AND ($9::timestamptz IS NULL OR (j.created_at, j.id) < ($9, $10::text))
                 ORDER BY j.created_at DESC, j.id DESC
                 LIMIT $11
@@ -131,6 +144,32 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 )
             )
         return AdminRunList(runs=page, since=since, until=until, next_cursor=next_cursor)
+
+    @override
+    async def count_runs(
+        self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
+    ) -> AdminRunCounts:
+        async with read_view(self._pool) as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT date_bin(make_interval(hours => $9), j.created_at,
+                                TIMESTAMPTZ '2001-01-01 00:00:00+00') AS since,
+                       COUNT(*) AS turns,
+                       COUNT(*) FILTER (WHERE j.state = 'failed') AS failed
+                {_LISTED_RUNS_SQL}
+                GROUP BY 1 ORDER BY 1
+                """,
+                since,
+                until,
+                *filter_values(filters),
+                step_hours,
+            )
+        return AdminRunCounts(
+            since=since,
+            until=until,
+            step_hours=step_hours,
+            counts=[AdminRunCount.model_validate(dict(row)) for row in rows],
+        )
 
     @override
     async def get_run(self, job_id: str) -> dict[str, Any] | None:

@@ -398,6 +398,21 @@ export interface ApiSchemas {
     updated_at: string;
     user_id: string;
   };
+  /** The turns created within one step. */
+  AdminRunCount: {
+    failed: number;
+    /** When the step starts, also where the window starts later. */
+    since: string;
+    /** Every turn created in it, whatever became of it. */
+    turns: number;
+  };
+  /** How many turns were created in each step of a window, oldest first, without empty steps. */
+  AdminRunCounts: {
+    counts: ApiSchemas['AdminRunCount'][];
+    since: string;
+    step_hours: number;
+    until: string;
+  };
   /** Stored activities and usage, with no queue analytics. */
   AdminRunDetail: {
     attempts: ApiSchemas['AdminAttempt'][];
