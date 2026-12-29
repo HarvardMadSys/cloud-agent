@@ -1,0 +1,261 @@
+# The layers of the control plane and of the host, top to bottom, and today's exceptions.
+#
+# A module imports only from its own layer and the layers below it, and the packages of one layer
+# do not import each other in a circle. A package here is a folder or a single module directly under
+# `cloud_agent/` or `cloud_agent_host/`. Imports inside functions and for types count too.
+#
+# A layer names packages, or modules of one: a module belongs to the longest name that covers it.
+# `tests/unit/test_layers.py` holds the rules. After a change to a layer, run
+# `uv run python scripts/render_layers.py`, which writes the picture in
+# `docs/developer/code-structure.md`.
+#
+# An exception is `importer -> imported`, under the layer of the importer, with `(types)` where
+# nothing needs the import at run time. The list only gets shorter: delete an exception with its
+# import, and add none. The comment above a group says what ends it. The steps are those of
+# `docs/agents/specs/2026-12-29-layers-and-platform.md`.
+#
+# `max_exceptions` is how long a program's list may be. Whoever removes exceptions lowers it, and
+# nobody raises it. A shorter list passes too, so that two pull requests that each remove one can
+# both merge.
+
+[control_plane]
+title = "Control plane"
+package = "cloud_agent"
+max_exceptions = 38
+layers = [
+    { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
+    { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
+    { name = "application", holds = "Flows: use cases that need several of the layers below", modules = ["application", "deployment", "goals"] },
+    { name = "adapters", holds = "Access to PostgreSQL, to hosts and to outside providers", modules = ["providers", "sandbox_manager", "storage"] },
+    { name = "capabilities", holds = "The rules and services of one feature each", modules = [
+        "accounts", "attachments", "context", "environments", "file_activity", "insights", "mcp", "measurement",
+        "memory", "profile", "profiling", "sandbox_archive", "skills", "source_control", "usage",
+    ] },
+    { name = "ports", holds = "Interfaces that a layer above implements", modules = ["ports"] },
+    { name = "schemas", holds = "The wire models of the API, the hosts and the workers", modules = ["schemas"] },
+    { name = "domain", holds = "Rules and vocabulary, without I/O", modules = ["domain", "task_titles"] },
+    { name = "foundation", holds = "Settings, encryption, tokens and logging", modules = ["crypto", "logging_utils", "setting_definition", "settings", "tokens"] },
+]
+
+[control_plane.exceptions]
+application = [
+    # Step 4, packages in `application/`, of which `goals` and `deployment` become two.
+    "application.compute_autoscale -> deployment.operational_health",
+    "application.compute_steps -> deployment.operational_health",
+    "application.job_admission -> goals.models",
+    "application.owner_termination -> deployment.operational_health",
+    "application.prompt_injections -> goals.prompts",
+]
+adapters = [
+    # The goal vocabulary moves to `domain`.
+    "storage.repositories.goals -> goals.models",
+]
+capabilities = [
+    # The two account commands move to `deployment`.
+    "accounts.bootstrap_admin -> application.accounts",
+    "accounts.bootstrap_admin -> storage.assembly",
+    "accounts.import_accounts -> application.accounts",
+    "accounts.import_accounts -> storage.assembly",
+    # `ProcessLane` moves down.
+    "mcp.pictures -> application.process_lane",
+    # Step 1, `outbound`, which takes the TLS context.
+    "source_control.source_control -> mcp.tls",
+]
+ports = [
+    # Step 4, ports: the types move to `domain` or `schemas`.
+    "ports.context_queries -> context.context_dna (types)",
+    "ports.context_queries -> context.context_insights (types)",
+    "ports.context_queries -> context.context_request (types)",
+    "ports.file_activity -> file_activity.models (types)",
+    "ports.owner_usage -> usage.owner_usage (types)",
+]
+schemas = [
+    # The types move to `domain` or `schemas`.
+    "schemas.admin_observability -> usage.turn_report",
+    "schemas.admin_overview -> usage.admin_usage",
+    "schemas.config -> attachments.models",
+    "schemas.config -> goals.models",
+    "schemas.config -> skills.models",
+    "schemas.config -> source_control.source_control_runtime",
+    "schemas.goals -> goals.models",
+    "schemas.integrations -> source_control.source_control_runtime",
+    "schemas.jobs -> attachments.models",
+    "schemas.jobs -> goals.models",
+    "schemas.jobs -> skills.models",
+    "schemas.session -> accounts.agent_access",
+    "schemas.workers -> attachments.models",
+    # The check of a storage path moves to `domain`.
+    "schemas.compute -> ports.external.host_bootstrap",
+]
+foundation = [
+    # Each owner hands its settings to the registry at assembly.
+    "setting_definition -> source_control.source_control",
+    "settings -> accounts.settings_registry",
+    "settings -> domain.model_sign_in",
+    "settings -> domain.sign_in_provider",
+    "settings -> domain.subscriptions",
+    # Step 1, definitions of loops: `settings` runs its own refresh loop, which records each pass.
+    "settings -> domain.loop_passes",
+    # Step 4, ports: the registry declares the small Protocol it needs from storage.
+    "settings -> ports.settings (types)",
+]
+
+# The design has one more rule for the host: only `sandbox` and `guard` import the container
+# modules of `engine`. It is not held yet, because more than a hundred pairs of modules break it.
+# Nearly all of them import `container.sandbox` or `container.chat_sandbox_models`, so the rule can
+# come once the values in these two have moved down.
+[host]
+title = "Host"
+package = "cloud_agent_host"
+max_exceptions = 85
+layers = [
+    { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
+        "archive_relay", "candidate_check", "claimed_job", "control_plane_client", "environment_tests",
+        "ephemeral_sign_in", "event_sender", "manager_api", "question_change_signals", "runner",
+        "runtime_downloads", "runtime_probe", "runtime_probe_model", "runtime_qualification",
+        "sandbox_incident_routes", "sandbox_manager", "sandbox_manager_client",
+        "sandbox_manager_profiling_policy", "service", "terminal_session", "turn",
+    ] },
+    { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
+    { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
+        "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins", "launch",
+        "member_setup", "model_passthrough", "model_request_log", "native_memories", "native_process_input",
+        "platform_instructions", "protocol_translator", "resident_launch_config", "resident_probe",
+        "resident_transport", "retained_workspace", "runtimes", "sandbox_browser", "sandbox_incidents",
+        "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in", "upload_import", "workspace_download",
+        "workspace_git", "workspace_history",
+    ] },
+    { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
+        "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
+        "container.chat_sandbox_listing", "container.chat_sandbox_markers", "container.chat_sandbox_members",
+        "container.chat_sandbox_observation", "container.chat_sandbox_terminal",
+        "container.chat_sandbox_workspace", "container.chat_sandbox_writers", "container.retained_backend",
+    ] },
+    { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
+    { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
+        "action_receipts", "container", "host_capacity", "memory_room", "runtime_images", "storage_admission",
+        "storage_attestation",
+    ] },
+    { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
+        "__init__", "atomic_file", "bounded_output", "driver_errors", "github_relay_env", "guest_json",
+        "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
+        "project_repositories", "request_meter", "session_lifecycle", "shared_client", "shortened_record",
+        "stream_deltas", "stream_redaction",
+    ] },
+]
+
+[host.exceptions]
+programs = [
+    # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
+    "ephemeral_sign_in -> manager_api.models",
+    "sandbox_manager_client -> manager_api.models",
+    # Step 4, folders for the loose modules, with the values that two of them share moved down.
+    "control_plane_client -> turn.restore_point (types)",
+    "runtime_downloads -> service.local_settings",
+    "runtime_qualification -> service.host_runtime",
+    "service.host_service -> environment_tests",
+]
+supervisor = [
+    # The group's state, declared beside the supervisor that uses it, moves down.
+    "archive.owed_checkpoints -> supervisor.shared_session_state (types)",
+    "archive.sandbox_archive_runtime -> supervisor.shared_session_state (types)",
+    "archive.sandbox_archives -> supervisor.shared_session_state (types)",
+    "archive.sandbox_checkpoint_store -> supervisor.shared_session_state (types)",
+    "archive.sandbox_checkpoints -> supervisor.shared_session_state (types)",
+    "archive.sandbox_deletion_backup -> supervisor.shared_session_supervisor (types)",
+    "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_state (types)",
+    "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_supervisor (types)",
+]
+sessions = [
+    # What these use of the programs and the supervisor, such as the path of a credential, moves down.
+    "environment_preparation -> service.enrollment",
+    "kept_logins -> supervisor.shared_session_state (types)",
+    "native_memories -> claimed_job",
+    "native_memories -> control_plane_client (types)",
+    "native_memories -> sandbox_manager_client (types)",
+    "resident_probe -> sandbox_manager_client",
+    "resident_probe -> supervisor.shared_session_state (types)",
+    "retained_workspace -> manager_api.workspace_commands",
+    "upload_import -> claimed_job (types)",
+    "upload_import -> control_plane_client (types)",
+    "upload_import -> service.enrollment",
+    "workspace_git -> manager_api.workspace_commands",
+    # Step 2, `Call`, as above.
+    "subscription_sign_in -> manager_api.models (types)",
+    # Inside the layer, sessions use launch facets, these use the adapters, and the adapters use what
+    # is installed into a member. What each launch is described by moves down.
+    "launch.facets -> resident_transport (types)",
+    "member_setup.member_homes -> resident_transport (types)",
+    "platform_instructions -> resident_transport (types)",
+    "runtimes.acp.member -> resident_transport (types)",
+    "runtimes.claude.member -> resident_transport (types)",
+    "runtimes.codex.member -> resident_transport (types)",
+    "runtimes.codex.moved_connection -> resident_transport (types)",
+    "runtimes.http_bridge.member -> resident_transport (types)",
+    "runtimes.member_launch -> resident_transport (types)",
+    "runtimes.pi.member -> resident_transport (types)",
+    "runtimes.codex.member -> launch.facet (types)",
+    "runtimes.codex.member -> launch.runtime (types)",
+    "runtimes.http_bridge.member -> launch.facet (types)",
+    "runtimes.http_bridge.member -> launch.runtime (types)",
+    "runtimes.member_launch -> launch.facet (types)",
+    "runtimes.member_launch -> launch.runtime (types)",
+    # Step 4, the facts of a CLI in the catalog.
+    "drivers -> runtimes",
+    "drivers -> runtimes.unreadable",
+    "member_setup.compat_helper -> runtimes.base",
+    "member_setup.first_launch_warmup -> runtimes",
+    "subscription_sign_in -> runtimes",
+    # Helpers that two modules share move to one of their own.
+    "github_relay_trust -> member_setup.install_locks",
+    "model_passthrough -> protocol_translator",
+]
+sandbox = [
+    # Step 1, the splits of `ChatSandboxManager`.
+    "container.chat_sandbox -> archive.sandbox_checkpoints",
+    "container.chat_sandbox -> environment_process",
+    "container.chat_sandbox -> member_setup.first_launch_warmup",
+    "container.chat_sandbox -> member_setup.mcp_helpers",
+    "container.chat_sandbox -> member_setup.runtime_install",
+    "container.chat_sandbox -> runtimes.http_bridge.kilo_mcp",
+    "container.chat_sandbox_create -> archive.sandbox_checkpoints",
+    "container.chat_sandbox_create -> environment_process",
+    "container.chat_sandbox_exec -> github_relay_trust",
+    "container.chat_sandbox_exec -> member_setup.install_locks",
+    "container.chat_sandbox_members -> member_setup.member_preparation",
+    "container.chat_sandbox_members -> runtimes.codex.mcp",
+    "container.chat_sandbox_observation -> member_setup.member_preparation",
+    "container.chat_sandbox_terminal -> environment_process",
+    "container.chat_sandbox_writers -> environment_process",
+    "container.retained_backend -> environment_process",
+]
+guard = [
+    # Step 1, as above: each names the small part of the manager it uses.
+    "network.chat_sandbox_network -> container.chat_sandbox_listing (types)",
+    "network.guarded_workloads -> container.chat_sandbox (types)",
+    "network.idle_host_rules -> container.chat_sandbox (types)",
+    "observe.guest_observer_warmup -> container.chat_sandbox_observation (types)",
+    # A turn's telemetry moves down.
+    "observe.turn_recorder -> supervisor.member_sessions (types)",
+]
+engine = [
+    # Step 1, the splits on the host.
+    "container.exact_container -> archive.sandbox_checkpoints",
+    "container.sandbox -> container.chat_sandbox",
+    "container.sandbox -> network.network_guard",
+    "container.sandbox -> network.network_guard_helper",
+    "container.sandbox -> runtime_images",
+    "container.sandbox -> runtime_qualification",
+    # Data declared beside the code that uses it moves down.
+    "action_receipts -> service.enrollment",
+    "host_capacity -> observe.sandbox_inventory",
+]
+foundation = [
+    # Data declared beside the code that uses it moves down.
+    "bounded_output -> container.sandbox (types)",
+    "line_guard -> runtimes",
+    "session_lifecycle -> container.sandbox",
+    "stream_deltas -> drivers (types)",
+    "stream_deltas -> runtimes",
+    "stream_redaction -> runtimes (types)",
+]

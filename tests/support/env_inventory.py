@@ -451,7 +451,6 @@ FAMILIES: tuple[Family, ...] = (
         "setting; changing the boundary is a design change.",
         names=(
             "AGENT_SANDBOX_BACKEND",
-            "AGENT_SANDBOX_ALLOW_UNISOLATED",
             "AGENT_SANDBOX_IMAGE",
             "AGENT_SANDBOX_NAMESPACE",
             "AGENT_EGRESS_CHAT_NETWORK_POOL",
@@ -636,9 +635,6 @@ FAMILIES: tuple[Family, ...] = (
             "COMPOSE_PROJECT_NAME",
             "PATH",
             "HOME",
-            "LANG",
-            "LC_ALL",
-            "TERM",
             "TMPDIR",
             "HOSTNAME",
             "DOCKER_HOST",

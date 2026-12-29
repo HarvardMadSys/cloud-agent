@@ -301,6 +301,13 @@ msgstr ""
 
 #: ../developer/development.md:86
 msgid ""
+"Each module imports only from its own layer and the layers below it, and "
+"the packages of one layer do not import each other in a circle ([the "
+"layers](code-structure.md#the-layers))."
+msgstr "每个模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入（见[分层](code-structure.md#the-layers)）。"
+
+#: ../developer/development.md:86
+msgid ""
 "HTTP adapters call application flows and the storage capabilities they "
 "need. Bootstrap, application flows, workers and domain modules never "
 "import route modules. Application flows and domain rules never import "

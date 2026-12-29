@@ -15,6 +15,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.runner_fakes import lease_heart
 from tests.support.turn_outcomes import completed_turn
@@ -23,7 +24,7 @@ from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest
 from cloud_agent_host import control_plane_client, sandbox_manager_client
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service
@@ -159,12 +160,8 @@ def test_a_claim_without_the_fork_helper_attests_no_shared_capability(monkeypatc
 
 def test_shared_live_attestation_refuses_a_non_container_backend(monkeypatch):
     _configure_host(monkeypatch)
-    assert (
-        host_capabilities._shared_live_host_capabilities(
-            ProcessBackend(acknowledged_unsafe=True), _stamp()
-        )
-        == []
-    )
+    backend = ProcessBackend(acknowledged_unsafe=True)
+    assert host_capabilities._shared_live_host_capabilities(backend, _stamp()) == []
 
 
 def test_resume_requires_the_exact_native_session():

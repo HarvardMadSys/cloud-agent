@@ -229,8 +229,23 @@ async def test_a_connection_that_changed_drops_the_failure(github, app):
 
 
 async def test_a_listing_ends_at_its_bound_and_the_next_one_starts_again(github, app, monkeypatch):
-    monkeypatch.setattr(repository_listings, "LISTING_BOUND_S", 0.02)
-    listed = await _listed(app, wait_s=None)
+    bounds = []
+
+    def timeout(delay: float) -> asyncio.Timeout:
+        bounds.append((delay, made := asyncio.timeout(delay)))
+        return made
+
+    monkeypatch.setattr(
+        repository_listings, "asyncio", SimpleNamespace(**{**vars(asyncio), "timeout": timeout})
+    )
+    first = asyncio.create_task(_listed(app, wait_s=None))
+    while not github.asked and not first.done():
+        await asyncio.sleep(0)
+    [(delay, bound)] = bounds
+    assert delay == repository_listings.LISTING_BOUND_S
+    # The bound is reached while GitHub has still not answered.
+    bound.reschedule(asyncio.get_running_loop().time())
+    listed = await first
     assert (listed.complete, listed.reading) == (False, False)
     assert github.ended == 1
     github.open.set()

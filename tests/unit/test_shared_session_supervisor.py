@@ -21,6 +21,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import launch_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import (
     StandInManager as _Manager,
     StandInTransport as _Transport,
@@ -42,7 +43,7 @@ from cloud_agent_host.container.chat_sandbox_markers import (
     INITIAL_ARCHIVE_MARKER_ROOT,
 )
 from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
@@ -156,8 +157,7 @@ def _pending_question() -> dict[str, Any]:
 
 
 def test_abandon_before_first_native_locator_keeps_member_stopped():
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
+    supervisor = hooked_supervisor(_Manager())
     fresh_members = [
         SharedMemberManifest(
             thread_id="athr_source",
