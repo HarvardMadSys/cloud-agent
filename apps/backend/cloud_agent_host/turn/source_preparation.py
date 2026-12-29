@@ -68,6 +68,9 @@ _GIT_TIMEOUT_S = 300.0
 #: How long to wait before each further try of a fetch that failed for no lasting reason. All
 #: tries together keep to ``_GIT_TIMEOUT_S``.
 _FETCH_RETRY_WAITS_S = (2.0, 8.0)
+#: What has to be left of that for a further try. A shorter one would only run out of time, and
+#: hide what ended the one before it.
+_FETCH_RETRY_MIN_S = 30.0
 #: How often a running git command checks its deadline and a cancellation.
 _CANCEL_POLL_S = 0.1
 #: How often a bounded read of a sandbox command checks its deadline.
@@ -387,8 +390,8 @@ def _assert_no_credential_on_disk(
             )
 
 
-def _init_repository(workdir: str, stop: threading.Event | None) -> None:
-    init = _run_git(["init", "--quiet", workdir], stop=stop)
+def _init_repository(workdir: str, stop: threading.Event | None, *, timeout_s: float) -> None:
+    init = _run_git(["init", "--quiet", workdir], stop=stop, timeout_s=timeout_s)
     if init.returncode != 0:
         raise WorktreeError(f"git init failed: {init.stderr.strip()[:200]}")
 
@@ -419,7 +422,7 @@ def _fetch_commit(
     deadline = time.monotonic() + _GIT_TIMEOUT_S
     waits = iter(_FETCH_RETRY_WAITS_S)
     while True:
-        _init_repository(workdir, stop)
+        _init_repository(workdir, stop, timeout_s=max(0.0, deadline - time.monotonic()))
         # `--end-of-options` so a ref that survived the caller's shape check still
         # cannot be parsed as an option by a git version we did not anticipate.
         fetch = _run_git(
@@ -437,11 +440,14 @@ def _fetch_commit(
         if (
             wait is None
             or _fetch_failure_reason(said) is not None
-            or time.monotonic() + wait >= deadline
+            or time.monotonic() + wait + _FETCH_RETRY_MIN_S > deadline
         ):
             return said
         _wait_to_retry(wait, stop)
-        shutil.rmtree(os.path.join(workdir, ".git"), ignore_errors=True)
+        try:
+            shutil.rmtree(os.path.join(workdir, ".git"))
+        except OSError as exc:
+            raise WorktreeError("could not remove what an unfinished fetch left") from exc
 
 
 def prepare_worktree(

@@ -177,6 +177,7 @@ def test_a_repository_past_the_size_limit_is_not_tried_again(server, tmp_path):
 def test_a_checkout_that_takes_too_long_tells_the_owner(server, tmp_path, monkeypatch):
     """A first try that failed at once leaves the second one only what is left of the limit."""
     monkeypatch.setattr(source_preparation, "_GIT_TIMEOUT_S", 2.0)
+    monkeypatch.setattr(source_preparation, "_FETCH_RETRY_MIN_S", 0.0)
     hold = threading.Event()
 
     def trouble(handler: _Handler) -> bool:
@@ -193,8 +194,9 @@ def test_a_checkout_that_takes_too_long_tells_the_owner(server, tmp_path, monkey
     assert "could not fetch owner/repo@HEAD: it did not arrive within" in owner_text(failed.value)
 
 
-def test_no_try_begins_past_the_time_limit(server, tmp_path, monkeypatch):
-    monkeypatch.setattr(source_preparation, "_FETCH_RETRY_WAITS_S", (3600.0,))
+def test_no_try_begins_with_too_little_time_left(server, tmp_path, monkeypatch):
+    """It would end as a fetch that took too long, and hide the failure before it."""
+    monkeypatch.setattr(source_preparation, "_GIT_TIMEOUT_S", 25.0)
     server.trouble = _unavailable
     with pytest.raises(RepositoryNotFetched, match=r"could not fetch owner/repo@HEAD$"):
         _checkout(server, tmp_path)
