@@ -1238,7 +1238,8 @@ its target (`target_type`, `target_id`) and the user it affected
   row and raises no revision, except for autoscaling, whose every save starts a
   new revision.
   Values imported from a server's environment at its first contact are recorded
-  as a service's change, by `service:host-settings-import`.
+  as a service's change, by `service:host-settings-import`, and the turns at once
+  that auto-scaling sets by `service:cloudlab-autoscaling`.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each
   with the sentence the page shows. It stops at 5,000 rows and says whether

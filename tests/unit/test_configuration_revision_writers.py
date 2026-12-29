@@ -23,9 +23,6 @@ _REVISIONS = {
 
 #: The statements that raise none, by file and column, and why.
 _WITHOUT_A_REVISION = {
-    # Autoscaling owns the turns at once of its servers: an administrator can neither set them
-    # nor hold a review of them.
-    ("storage/repositories/compute/autoscaling.py", "slots_desired"),
     # That a setup finished is no value an administrator sets.
     ("storage/repositories/compute/profiles.py", "compute_defaults"),
 }
