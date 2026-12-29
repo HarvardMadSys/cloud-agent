@@ -31,6 +31,18 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
+from cloud_agent_shared.contract.manager_host import (
+    APPLY_ARCHIVE_SETTINGS,
+    APPLY_HOST_SETTINGS,
+    APPLY_PROFILING_POLICY,
+    CONFIRM_INCIDENTS,
+    READ_INVENTORY,
+    ArchiveSettingsPush,
+    HostSettingsPush,
+    IncidentsStored,
+    InventoryRequest,
+    ProfilingPolicyPush,
+)
 from cloud_agent_shared.contract.manager_members import (
     ABANDON,
     ACTIVATION_UNKNOWN,
@@ -481,59 +493,52 @@ class SandboxManagerClient:
 
     def apply_profiling_policy(self, policy: dict[str, Any]) -> dict[str, Any]:
         """Hand the sandbox manager one profiling policy and read back what it applied."""
-        return self._request_object(
-            "POST",
-            "/profiling-policy",
-            payload=policy,
+        applied = self._send(
+            APPLY_PROFILING_POLICY,
+            ProfilingPolicyPush.model_construct(**policy),
             refused="sandbox manager rejected the profiling policy",
         )
+        return applied.model_dump(exclude_unset=True)
 
     def apply_host_settings(self, settings: dict[str, int]) -> dict[str, Any]:
         """Hand the sandbox manager the whole set of admin settings and read what it applies.
 
         A setting absent from it returns the sandbox manager to its own value.
         """
-        return self._request_object(
-            "POST",
-            "/host-settings",
-            payload={"settings": settings},
-            # Well under the heartbeat interval, because it runs on the heartbeat thread.
-            timeout=5.0,
+        applied = self._send(
+            APPLY_HOST_SETTINGS,
+            HostSettingsPush.model_construct(settings=settings),
             refused="sandbox manager rejected the runtime settings",
         )
+        return applied.model_dump(exclude_unset=True)
 
     def apply_sandbox_archive_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Relay one complete DB archive policy, without credentials, and read its revision.
 
         Re-sending an equal revision repairs a sandbox manager that restarted.
         """
-        return self._request_object(
-            "POST",
-            "/sandbox-archive-settings",
-            payload={"settings": settings},
-            timeout=5.0,
+        status = self._send(
+            APPLY_ARCHIVE_SETTINGS,
+            ArchiveSettingsPush.model_construct(settings=settings),
             refused="sandbox manager rejected sandbox archive settings",
         )
+        return status.model_dump(exclude_unset=True)
 
     def list(self) -> builtins.list[dict[str, Any]]:
         """Observe every retained container owned by this host's sandbox manager."""
-        body = self._request_object(
-            "GET",
-            "/sandboxes",
+        inventory = self._send(
+            READ_INVENTORY,
+            InventoryRequest.model_construct(),
             service="chat Session Supervisor",
             refused="chat Session Supervisor rejected the lifecycle observation",
         )
-        rows = body.get("sandboxes")
-        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise SandboxManagerError(502, "chat Session Supervisor returned invalid data")
-        return [dict(row) for row in rows]
+        return [row.model_dump(exclude_unset=True) for row in inventory.sandboxes]
 
     def confirm_incidents(self, confirmed: dict[str, builtins.list[str]]) -> None:
         """Tell the sandbox manager which incident rows the control plane stored."""
-        self._request_object(
-            "POST",
-            "/sandbox-incidents/confirm",
-            payload={"confirmed": confirmed},
+        self._send(
+            CONFIRM_INCIDENTS,
+            IncidentsStored.model_construct(confirmed=confirmed),
             service="chat Session Supervisor",
             refused="chat Session Supervisor rejected the incident confirmation",
         )

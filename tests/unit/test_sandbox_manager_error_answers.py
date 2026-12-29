@@ -54,7 +54,7 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
-from cloud_agent_shared.contract import manager_members
+from cloud_agent_shared.contract import manager_host, manager_members
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call
 from cloud_agent_shared.kept_logins import encode_login, login_digest
 from cloud_agent_shared.subscriptions import subscription_vendor
@@ -386,7 +386,7 @@ _ROUTES_OF_EACH_KIND = (
 #: The routes that answer a call of the shared contract.
 _CALLS = {
     (value.method, value.path): value
-    for value in vars(manager_members).values()
+    for value in (*vars(manager_members).values(), *vars(manager_host).values())
     if isinstance(value, Call)
 }
 #: The code of each status that only one refusal of a supervisor has.
@@ -433,7 +433,7 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
 
 def _headers_of(route: Route, failure: Failure) -> dict[str, str]:
     """What a refusal says beside its status: its code in one header, once the route is a call."""
-    call = _CALLS.get((route.method, route.path))
+    call = _CALLS.get((route.method, route.path.partition("?")[0]))
     if call is None:
         return dict(failure.headers)
     kept = {name: value for name, value in failure.headers.items() if name != CONFLICT_HEADER}

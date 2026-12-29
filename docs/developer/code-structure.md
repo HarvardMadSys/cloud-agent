@@ -319,8 +319,9 @@ A route that the runner calls is declared once, as a `Call` in
 types, its refusals, how long the caller waits, and whether the request may be
 sent again. The route's handler names that `Call` with `serves`, and
 `SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
-The routes for installation snapshots and for a member's steps in a turn are
-declared this way. The others still name their path on each side, with `route`.
+The routes for installation snapshots, for a member's steps in a turn, and for
+the host's settings, policies and inventory are declared this way. The others
+still name their path on each side, with `route`.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they

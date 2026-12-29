@@ -18,6 +18,7 @@ import traceback
 import warnings
 from types import CodeType, SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -25,11 +26,16 @@ from fastapi import APIRouter, FastAPI, Query
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from tests.support.manager_members import MemberSupervisor
+from tests.support.manager_pushes import ARCHIVE_POLICY, PROFILING_POLICY, list_everything
 from tests.support.manager_snapshots import CAPTURE, DELETIONS, SnapshotController, snapshot_manager
 from tests.support.manager_wire import ManagerWire, client_over
+from tests.support.process_state import forget_applied_profiling_policy
 
+from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCapture
-from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.manager_api.routing import Refused, bind, served_call, serves
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
@@ -43,6 +49,16 @@ from cloud_agent_shared.contract.call import (
     Call,
     NoFields,
     Refusal,
+)
+from cloud_agent_shared.contract.manager_host import (
+    APPLY_ARCHIVE_SETTINGS,
+    APPLY_HOST_SETTINGS,
+    APPLY_PROFILING_POLICY,
+    CONFIRM_INCIDENTS,
+    READ_INVENTORY,
+    ArchiveStatus,
+    ListedMember,
+    UnreadableContainer,
 )
 from cloud_agent_shared.contract.manager_members import (
     ABANDON,
@@ -66,6 +82,8 @@ from cloud_agent_shared.contract.manager_snapshots import (
     EnvironmentSnapshotImages,
     EnvironmentSnapshotReceipt,
 )
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, SharedMember
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -119,6 +137,11 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
         reason="idle",
         member_activation_generations=None,
     ),
+    APPLY_PROFILING_POLICY: lambda client: client.apply_profiling_policy(PROFILING_POLICY),
+    APPLY_HOST_SETTINGS: lambda client: client.apply_host_settings({"terminal_max_sessions": 9}),
+    APPLY_ARCHIVE_SETTINGS: lambda client: client.apply_sandbox_archive_settings(ARCHIVE_POLICY),
+    CONFIRM_INCIDENTS: lambda client: client.confirm_incidents({"asbx_1": ["incident-1"]}),
+    READ_INVENTORY: lambda client: client.list(),
 }
 
 #: A value for each name that a path of the contract has.
@@ -133,6 +156,11 @@ REPEATED = {
     SIGN_IN_WAIT,
     RESIDENCY_LOST,
     STOP_IDLE,
+    APPLY_PROFILING_POLICY,
+    APPLY_HOST_SETTINGS,
+    APPLY_ARCHIVE_SETTINGS,
+    CONFIRM_INCIDENTS,
+    READ_INVENTORY,
 }
 
 every_call = pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
@@ -146,9 +174,11 @@ def controller() -> SnapshotController:
 @pytest.fixture
 def wire(controller: SnapshotController, monkeypatch: pytest.MonkeyPatch) -> ManagerWire:
     """The client over a manager that answers every call."""
+    forget_applied_profiling_policy()
     wire = ManagerWire(snapshot_manager(controller, monkeypatch, supervisor=MemberSupervisor))
     # Until it has its archive policy, it refuses what is about a chat.
-    wire.client.apply_sandbox_archive_settings({"enabled": False, "revision": 7})
+    wire.client.apply_sandbox_archive_settings(ARCHIVE_POLICY)
+    list_everything(wire.app)
     wire.exchanges.clear()
     return wire
 
@@ -178,10 +208,9 @@ def test_every_call_has_the_one_route_it_declares(call, wire):
     (route,) = here
     assert served_call(route.endpoint) is call
     assert route.response_model is call.answer
-    if route.body_field is None:
-        assert call.request is NoFields
-    else:
-        assert route.body_field.field_info.annotation is call.request
+    asked = [route.body_field] if route.body_field else route.dependant.query_params
+    taken = [field.field_info.annotation for field in asked]
+    assert taken == ([] if call.request is NoFields else [call.request])
 
 
 @every_call
@@ -195,26 +224,34 @@ def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
     assert (exchange.method, exchange.path) == (call.method, path)
     assert exchange.timeout_s == call.timeout_s
     assert exchange.status == 200
-    call.request.model_validate_json(exchange.body)
+    assert (exchange.body == b"") is (call.method == "GET")
+    call.request.model_validate_json(exchange.body or b"{}")
     call.answer.model_validate_json(exchange.answer)
 
 
 @pytest.mark.parametrize("name", [name for name, call in CALLS.items() if call.repeatable])
 def test_a_repeat_is_answered_as_the_first_request_was(name, wire):
-    send = SENT[CALLS[name]]
+    call = CALLS[name]
+    SENT[call](wire.client)
+    SENT[call](wire.client)
 
-    assert send(wire.client) == send(wire.client)
     first, repeat = wire.exchanges
-    assert repeat == first
+    answers = [json.loads(exchange.answer) for exchange in wire.exchanges]
+    if call is APPLY_PROFILING_POLICY:
+        # It says whether it was one.
+        assert [answer.pop("changed") for answer in answers] == [True, False]
+    assert answers[0] == answers[1]
+    assert repeat._replace(answer=b"") == first._replace(answer=b"")
 
 
 @every_call
 def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     SENT[call](wire.client)
     known = json.loads(wire.last().answer)
+    same = client_over(lambda _: httpx.Response(200, json=known))
     newer = client_over(lambda _: httpx.Response(200, json={**known, "added_later": 1}))
 
-    assert SENT[call](newer) == SENT[call](wire.client)
+    assert SENT[call](newer) == SENT[call](same)
     # Nor does a type inside it forbid one.
     assert '"additionalProperties": false' not in json.dumps(call.answer.model_json_schema())
 
@@ -257,8 +294,9 @@ def test_a_value_of_another_type_is_quoted_nowhere(call, wire, capfd, caplog):
     said = [*(str(entry.message) for entry in warned), caplog.text, *capfd.readouterr()]
     said += ["".join(traceback.format_exception(exc)) for exc in raised]
     assert secret not in "\n".join(said)
-    refused = [422, 502] if call.request.model_fields else [502]
-    assert [exc.status_code for exc in raised] == refused
+    # A query carries any value as text, and this one names no chat.
+    first = [503 if call.method == "GET" else 422] if call.request.model_fields else []
+    assert [exc.status_code for exc in raised] == [*first, 502]
 
 
 def _names_in(code: CodeType) -> set[str]:
@@ -504,10 +542,37 @@ def test_a_get_carries_its_request_in_the_query_and_no_body():
     assert raised.value.status_code == 422
 
 
+def _annotated(held: type[Any]) -> dict[str, Any]:
+    return {field.name: field.type for field in dataclasses.fields(held)}
+
+
 def test_a_members_state_names_every_field_the_supervisor_holds():
-    assert list(MemberState.model_fields) == [
-        field.name for field in dataclasses.fields(SharedSessionDescriptor)
-    ]
+    assert MemberState.__annotations__ == _annotated(SharedSessionDescriptor)
+    assert list(MemberState.model_fields) == list(_annotated(SharedSessionDescriptor))
+
+
+def test_the_inventory_names_every_field_the_manager_lists():
+    assert tuple(ListedMember.model_fields) == MEMBER_FIELDS
+    assert ListedMember.__annotations__ == SharedMember.__annotations__
+    assert UnreadableContainer.__annotations__ == _annotated(UnreadableSandbox)
+
+
+def test_the_archive_status_names_every_field_the_controller_reports():
+    archives = SandboxArchiveController(
+        ChatSandboxManager(ContainerBackend(image="img")), namespace="pool", s3_client=Mock()
+    )
+    enabled = SandboxArchivePolicy(
+        enabled=True,
+        region="us-east-1",
+        kms_key_arn="arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+        expected_bucket_owner="123456789012",
+        revision=1,
+    )
+    archives.start()
+    try:
+        assert set(archives.apply(enabled.as_dict())) == set(ArchiveStatus.model_fields)
+    finally:
+        archives.close()
 
 
 def test_the_receipt_names_every_field_the_archive_service_builds(monkeypatch):

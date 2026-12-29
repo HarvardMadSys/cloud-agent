@@ -77,13 +77,15 @@ def _sent(wire: ManagerWire, path: str, body: bytes, *, timeout_s: float) -> Exc
     return exchange
 
 
-def _refused(wire: ManagerWire, send: Any) -> tuple[int, bytes, str]:
+def _refused(wire: ManagerWire, send: Any, *, code: str) -> tuple[int, bytes, str]:
     with pytest.raises(SandboxManagerError) as raised:
         send(wire.client)
     exchange = wire.last()
     assert raised.value.status_code == exchange.status
     assert not raised.value.owner_readable
-    assert exchange.answered_as == JSON_ONLY
+    assert exchange.answered_as == {**JSON_ONLY, "x-refusal": code}
+    assert raised.value.refusal is not None
+    assert raised.value.refusal.code == code
     return exchange.status, exchange.answer, raised.value.message
 
 
@@ -113,20 +115,22 @@ def test_a_profiling_policy_that_is_applied_already(wire):
 
 
 @pytest.mark.parametrize(
-    ("changed", "status", "detail"),
+    ("changed", "status", "code", "detail"),
     [
-        ({"revision": 6}, 409, "policy revision 6 is behind the applied 7"),
-        ({"revision": -1}, 422, "revision must be a non-negative integer"),
-        ({"revision": 8, "mode": "another"}, 422, "unknown profiling mode"),
-        ({"revision": 8, "run": {}}, 422, "the run descriptor is unusable"),
+        ({"revision": 6}, 409, "conflict", "policy revision 6 is behind the applied 7"),
+        ({"revision": -1}, 422, "invalid", "revision must be a non-negative integer"),
+        ({"revision": 8, "mode": "another"}, 422, "invalid", "unknown profiling mode"),
+        ({"revision": 8, "run": {}}, 422, "invalid", "the run descriptor is unusable"),
     ],
     ids=["behind", "negative", "mode", "run"],
 )
-def test_a_profiling_policy_that_is_refused(wire, changed, status, detail):
+def test_a_profiling_policy_that_is_refused(wire, changed, status, code, detail):
     wire.client.apply_profiling_policy(PROFILING_POLICY)
 
     refused = _refused(
-        wire, lambda client: client.apply_profiling_policy({**PROFILING_POLICY, **changed})
+        wire,
+        lambda client: client.apply_profiling_policy({**PROFILING_POLICY, **changed}),
+        code=code,
     )
 
     assert refused == (status, _compact({"detail": detail}), detail)
@@ -194,16 +198,16 @@ def test_an_archive_policy_that_is_refused(wire, controller, monkeypatch):
 
     monkeypatch.setattr(controller, "apply", stale)
     detail = "sandbox archive policy revision is stale"
-    assert _refused(wire, push) == (409, _compact({"detail": detail}), detail)
+    assert _refused(wire, push, code="conflict") == (409, _compact({"detail": detail}), detail)
     monkeypatch.setattr(controller, "apply", unusable)
-    assert _refused(wire, push) == (
+    assert _refused(wire, push, code="invalid") == (
         422,
         b'{"detail":"region is required"}',
         "region is required",
     )
     without = ManagerWire(manager_app(MemberSupervisor()))
     detail = "sandbox manager does not use dynamic sandbox archive settings"
-    assert _refused(without, push) == (409, _compact({"detail": detail}), detail)
+    assert _refused(without, push, code="conflict") == (409, _compact({"detail": detail}), detail)
 
 
 def test_incidents_that_the_control_plane_stored(wire):
@@ -297,7 +301,7 @@ def test_an_inventory_that_docker_did_not_answer(wire):
     wire.app.state.context.supervisor.inventory = lost
 
     detail = "docker did not answer"
-    refused = _refused(wire, lambda client: client.list())
+    refused = _refused(wire, lambda client: client.list(), code="unavailable")
     assert refused == (503, _compact({"detail": detail}), detail)
 
 
