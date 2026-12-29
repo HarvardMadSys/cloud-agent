@@ -69,12 +69,13 @@ pythonpath = ["."]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 timeout = 150
+timeout_method = "thread"
 faulthandler_timeout = 120
 addopts = [
   "-ra",
   "--strict-markers",
   "--strict-config",
-  "--maxfail=1",
+  "--maxfail=3",
 ]
 markers = [
   "external: tests that hit external/local servers",

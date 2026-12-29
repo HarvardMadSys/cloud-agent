@@ -426,7 +426,8 @@ jobs:
             mapfile -t paths <<< "${files}"
           fi
           export REPOSITORY_READS_DIR="${RUNNER_TEMP}/repository-reads"
-          uv run pytest "${record[@]}" -n 4 --dist loadfile -q -m "not external and not dbtest" --junitxml="${RUNNER_TEMP}/unit.xml" "${paths[@]}"
+          df -h /tmp "${RUNNER_TEMP}" | cat; df -i /tmp | cat
+          uv run pytest "${record[@]}" -n 4 --dist loadfile -q --basetemp="${RUNNER_TEMP}/t" -m "not external and not dbtest" --junitxml="${RUNNER_TEMP}/unit.xml" "${paths[@]}"
 
       # After the whole tier: every test file that read docs/ or
       # apps/frontend/ has to be among the ones the step above runs alone
