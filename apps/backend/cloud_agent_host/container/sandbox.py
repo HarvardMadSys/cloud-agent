@@ -119,14 +119,14 @@ def _split_menu(menu: str, default: str) -> list[str]:
 def runtime_menus(labels: dict[str, Any]) -> dict[str, list[str]]:
     """The CLI versions a sandbox image's labels say it holds, by runtime, default first.
 
-    A container has the labels of the image it was made from.
+    A container has the labels of the image it was made from. A runtime with no list of versions
+    has its default alone.
     """
     menus = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_MENU_LABEL_SUFFIX)
     defaults = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX)
     return {
-        runtime_id: _split_menu(menus[runtime_id], default)
+        runtime_id: _split_menu(menus.get(runtime_id, ""), default)
         for runtime_id, default in defaults.items()
-        if runtime_id in menus
     }
 
 

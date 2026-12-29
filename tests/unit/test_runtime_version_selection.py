@@ -77,7 +77,7 @@ def test_a_thread_keeps_the_version_it_started_on() -> None:
     )
 
 
-def test_a_version_the_pins_left_behind_does_not_hold_a_thread_without_a_sandbox() -> None:
+def test_a_version_the_pins_left_behind_does_not_hold_a_thread_without_a_sandbox(caplog) -> None:
     """Its attempts failed before a sandbox existed, and this host's image is a newer one."""
     assert (
         resolve_runtime_version(
@@ -88,6 +88,11 @@ def test_a_version_the_pins_left_behind_does_not_hold_a_thread_without_a_sandbox
             host_default=_DEFAULT,
         )
         == "2.1.220"
+    )
+    (record,) = caplog.records
+    assert (record.event, record.thread_version) == (
+        "agent_runtime_version_unavailable",
+        "2.1.210",
     )
 
 

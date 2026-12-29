@@ -32,6 +32,15 @@ def resolve_runtime_version(
     offered = available.get(runtime)
     if thread_version and (not isinstance(offered, list) or thread_version in offered):
         return thread_version
+    if thread_version:
+        logger.warning(
+            "Runtime version of the thread's earlier attempts not offered by the claiming host",
+            extra={
+                "event": "agent_runtime_version_unavailable",
+                "runtime": runtime,
+                "thread_version": thread_version,
+            },
+        )
     choice = selected.get(runtime)
     if isinstance(choice, str) and choice:
         if isinstance(offered, list) and choice in offered:

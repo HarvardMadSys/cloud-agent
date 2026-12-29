@@ -117,6 +117,34 @@ def test_a_version_the_image_holds_is_neither_probed_nor_remembered(monkeypatch)
     assert not manager.exact.proven.holds_helper(proven, "/opt/runtimes/claude-code/2.1.220")
 
 
+@pytest.mark.parametrize(
+    ("proven", "version", "inspects"),
+    [
+        # A turn's start proves its container first, so this is every follow-up of a chat.
+        (True, "2.1.220", 0),
+        (True, "2.1.300", 0),
+        (False, "2.1.220", 1),
+        (False, "2.1.300", 1),
+    ],
+)
+def test_the_container_is_looked_up_at_most_once(monkeypatch, proven, version, inspects):
+    manager, _execs = _manager(monkeypatch)
+    spec = _spec()
+    if proven:
+        manager.exact.proven.record(spec, _running("container-one"))
+    looked_up: list[ChatSandboxSpec] = []
+
+    def require(asked):
+        looked_up.append(asked)
+        return _running("container-one")
+
+    monkeypatch.setattr(manager.exact, "require", require)
+
+    manager.ensure_downloaded_runtime(spec, "claude-code", version)
+
+    assert len(looked_up) == inspects
+
+
 def test_only_a_copy_that_succeeded_is_remembered(monkeypatch):
     """The copy itself is ``test_runtime_downloads``'s; here it fails once, then succeeds."""
     manager, _execs = _manager(monkeypatch)
@@ -124,12 +152,12 @@ def test_only_a_copy_that_succeeded_is_remembered(monkeypatch):
     manager.exact.proven.record(spec, _running("container-one"))
     copies: list[str] = []
 
-    def copy(_manager, _spec, runtime_id, version):
+    def copy(_manager, _spec, runtime_id, version, _marker):
         copies.append(version)
         if len(copies) == 1:
             raise SandboxError(f"could not activate {runtime_id} {version} in this chat")
 
-    monkeypatch.setattr(runtime_install, "ensure_downloaded_runtime", copy)
+    monkeypatch.setattr(runtime_install, "_install", copy)
 
     with pytest.raises(SandboxError, match="could not activate"):
         manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.300")

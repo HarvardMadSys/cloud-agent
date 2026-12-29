@@ -37,12 +37,14 @@ _NEW = "99.0.0"
 _PINS = dict(SHARED_SANDBOX_RUNTIME_PINS)
 
 
-def _labels(menu: dict[str, str]) -> dict[str, str]:
+def _labels(
+    menu: dict[str, str], names: tuple[str, ...] = ("version", "versions")
+) -> dict[str, str]:
     """The labels ``Dockerfile.agent-sandbox`` gives an image that holds these versions."""
     return {
         f"{RUNTIME_VERSION_LABEL_PREFIX}{runtime}.{name}": version
         for runtime, version in menu.items()
-        for name in ("version", "versions")
+        for name in names
     }
 
 
@@ -78,7 +80,7 @@ class _Host:
             runtime_version=self.old,
             sandbox_image_digest="sha256:" + "a" * 64,
         )
-        self.has_container_of(_PINS)
+        self.has_container_of(_labels(_PINS))
         # The guest's files belong to the test's user, and to root in a chat.
         self.guest_bin = tmp_path / "bin"
         self.guest_bin.mkdir()
@@ -103,13 +105,13 @@ class _Host:
         stub.chmod(0o755)
         return str(stub)
 
-    def has_container_of(self, menu: dict[str, str]) -> None:
+    def has_container_of(self, labels: dict[str, str]) -> None:
         container = container_inspection(
             {
                 "Id": "c1",
                 "Name": "/chat",
                 "State": {"Status": "running", "Running": True},
-                "Config": {"Labels": _labels(menu)},
+                "Config": {"Labels": labels},
             }
         )
         self.manager.exact.proven.record(self.spec, container)
@@ -145,11 +147,21 @@ def test_an_old_chat_still_starts_its_cli_after_the_pin_moved(tmp_path, monkeypa
     host.start_the_cli()
 
 
+@pytest.mark.parametrize("runtime", sorted(_PINS))
+def test_a_container_with_only_the_default_version_label_starts_its_cli(
+    tmp_path, monkeypatch, runtime
+):
+    host = _Host(tmp_path, monkeypatch, runtime)
+    host.has_container_of(_labels(_PINS, names=("version",)))
+
+    host.start_the_cli()
+
+
 @pytest.mark.parametrize("runtime", sorted(set(_PINS) & set(downloadable_runtimes())))
 def test_a_folder_no_label_and_no_marker_vouches_for_is_not_run(tmp_path, monkeypatch, runtime):
     """A copy that was interrupted leaves such a folder."""
     host = _Host(tmp_path, monkeypatch, runtime)
-    host.has_container_of({**_PINS, runtime: "1.0.0"})
+    host.has_container_of(_labels({**_PINS, runtime: "1.0.0"}))
 
     with pytest.raises(RuntimeNotDownloaded):
         host.start_the_cli()

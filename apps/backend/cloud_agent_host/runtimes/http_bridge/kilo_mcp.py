@@ -12,8 +12,9 @@ from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
-#: The digest of the MCP isolation patch reviewed for each Kilo version. A new version is added
-#: and the earlier ones stay: a chat keeps the version its container was made with.
+#: The digest of the MCP isolation patch reviewed for each Kilo version. A pin bump adds an entry
+#: here and never replaces one: a chat keeps the version its container was made with, and is
+#: refused without its entry.
 KILO_MCP_BUILDS = {
     "7.4.17": "1ea8a24628c39800cce5e592bd272cc8bb358f2b8ea07f92f2b96beef8bb2657",
 }

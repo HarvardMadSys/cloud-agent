@@ -90,7 +90,8 @@ def _marker(
     """Where a chat's copy of ``version`` is marked whole; ``None`` for one it needs no copy of.
 
     That is for the chat's own container to say, whose image can be older than the host's: the
-    version it was made with has no marker, and the host may hold it nowhere else.
+    version it was made with has no marker, and the host may hold it nowhere else. The container
+    that the start proved is held in memory; only one not proven yet is inspected.
     """
     if runtime_id not in downloadable_runtimes():
         return None
@@ -103,7 +104,7 @@ def _marker(
 def ensure_downloaded_runtime_once(
     manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
-    """Run :func:`ensure_downloaded_runtime` under the chat's install lock, once per container.
+    """Do :func:`ensure_downloaded_runtime` under the chat's install lock, once per container.
 
     No member can change or remove a copy or its marker, so one found holds for
     the container's life.
@@ -114,7 +115,7 @@ def ensure_downloaded_runtime_once(
             manager,
             spec,
             marker,
-            lambda: ensure_downloaded_runtime(manager, spec, runtime_id, version),
+            lambda: _install(manager, spec, runtime_id, version, marker),
         )
 
 
@@ -123,7 +124,15 @@ def ensure_downloaded_runtime(
 ) -> None:
     """Make ``version`` runnable in this chat; a no-op when it already is."""
     marker = _marker(manager, spec, runtime_id, version)
-    if marker is None or has_root_marker(manager, spec, marker, version):
+    if marker is not None:
+        _install(manager, spec, runtime_id, version, marker)
+
+
+def _install(
+    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str, marker: str
+) -> None:
+    """Copy ``version`` into this chat unless ``marker`` says that a whole copy is there."""
+    if has_root_marker(manager, spec, marker, version):
         return
     prefix = marker.removesuffix(f"/{MARKER}")
     stage = f"/opt/runtimes/{runtime_id}/.install-{secrets.token_hex(8)}"
