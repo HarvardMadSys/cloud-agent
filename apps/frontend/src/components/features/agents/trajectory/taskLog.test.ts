@@ -5,7 +5,7 @@ import * as client from '@/lib/api/client';
 import { jsonResponse } from '@/lib/api/responseTestSupport';
 import { translate, type Translator } from '@/lib/i18n/translate';
 import { saveFile } from '@/lib/saveFile';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { attemptLog, text } from '@/test/trajectories';
 import { saveLog, saveTaskLog } from './taskLog';
 

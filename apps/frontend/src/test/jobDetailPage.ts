@@ -5,7 +5,7 @@ import { turnRows } from '@/components/features/agents/adapt/turnRows';
 import type { AgentJob } from '@/components/features/agents/types';
 import type { AgentConfigApi, AgentJobApi, AgentThreadMessageApi } from '@/lib/api/agents';
 import { getThreadQueue, type ThreadQueueApi } from '@/lib/api/pendingMessages';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { RUNNING_JOB, threadFields } from './agentJobs';
 import { agentConfig, offering, TEST_CONNECTION } from './connectionConfig';

@@ -1,0 +1,73 @@
+@layer base {
+  html {
+    @apply min-h-full;
+  }
+
+  body {
+    text-rendering: optimizeLegibility;
+  }
+
+  :where(*):not(.xterm-viewport) {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ui-border-strong) / 0.45) transparent;
+  }
+
+  ::selection {
+    background: rgb(var(--ui-accent) / 0.18);
+  }
+
+  :where(input, textarea, [contenteditable]) {
+    caret-color: rgb(var(--ui-accent));
+  }
+
+  :where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) {
+    accent-color: rgb(var(--ui-accent));
+  }
+
+  /* One size for every tick box and radio button. */
+  :where(input[type='checkbox'], input[type='radio']) {
+    height: 1rem;
+    width: 1rem;
+    flex-shrink: 0;
+  }
+
+  /*
+   * Preflight gives a placeholder gray-400, 2.6:1 on white. The selectors are preflight's, so a
+   * `placeholder:` class still overrides this.
+   */
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--ui-muted));
+  }
+
+  summary {
+    cursor: pointer;
+  }
+
+  summary::marker {
+    color: rgb(var(--ui-muted));
+    font-size: 0.8em;
+  }
+
+  summary::-webkit-details-marker {
+    color: rgb(var(--ui-muted));
+  }
+
+  /* Copy keeps its last word from standing alone on a line. A menu's and a
+     dialog's text inherits it. What is typed or streamed is left out: its last
+     lines would break anew with each word. Only the style is set, so text that
+     must not wrap still does not. */
+  :where(p, [role='menu'], [role='dialog']) {
+    text-wrap-style: pretty;
+  }
+
+  :where(textarea, .whitespace-pre-wrap, [data-markdown], [data-markdown] p) {
+    text-wrap-style: auto;
+  }
+
+  /* A fallback for controls without a shared UI class. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--ui-focus));
+    outline-offset: 2px;
+  }
+}

@@ -1,7 +1,8 @@
 import { useMemo, useRef } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf } from '@/lib/trajectory/trajectory';
 import { subagentRows } from '../adapt/turnRows';
 import type { OverviewSubagent } from '../conversation/activityOverview';
 import type { SubagentRecord } from '../conversation/SubagentPane';

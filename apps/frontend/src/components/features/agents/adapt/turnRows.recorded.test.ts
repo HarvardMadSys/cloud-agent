@@ -5,14 +5,8 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { AttemptLog, ToldSpan, TrajectoryRecord } from '@/lib/trajectory/spans';
-import {
-  attemptsOf,
-  NO_TRAJECTORY,
-  withHead,
-  withRecords,
-  type Trajectory,
-} from '@/lib/trajectory/trajectory';
+import type { AttemptLog, ToldSpan, Trajectory, TrajectoryRecord } from '@/lib/api/agents/spans';
+import { attemptsOf, NO_TRAJECTORY, withHead, withRecords } from '@/lib/trajectory/trajectory';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { attemptLog } from '@/test/trajectories';
 import { liveStatusOf } from '../trajectory/liveStatus';

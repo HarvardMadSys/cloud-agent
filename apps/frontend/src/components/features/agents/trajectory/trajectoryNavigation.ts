@@ -3,6 +3,7 @@
 // since display numbers move when history backfills.
 
 import type { Translator } from '@/lib/i18n/translate';
+import { spanIdOf } from '../adapt/turnRows';
 import type { TrajectoryLane, TrajectoryStep } from './trajectorySteps';
 
 /** What a filter chip keeps: failed steps, or the steps of one of the overview's lanes. */
@@ -54,6 +55,13 @@ export function filterCounts(steps: TrajectoryStep[]): Record<StepFilter, number
     for (const filter of STEP_FILTERS) if (matchesFilter(step, filter)) counts[filter] += 1;
   }
   return counts;
+}
+
+/** The step a span has of its own, or else the one that holds it. */
+export function stepOfSpan(steps: TrajectoryStep[], spanId: string): TrajectoryStep | undefined {
+  const holds = ({ attemptId, spans }: TrajectoryStep) =>
+    spans.some(({ no }) => spanIdOf({ attempt_id: attemptId }, no) === spanId);
+  return steps.find(({ key }) => key === spanId) ?? steps.find(holds);
 }
 
 /** What the list says when it shows no step. */

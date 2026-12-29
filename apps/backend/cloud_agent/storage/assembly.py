@@ -18,7 +18,6 @@ from cloud_agent.storage.repositories import (
     PostgresAuditLogRepository,
     PostgresAuditRepository,
     PostgresChangeWakes,
-    PostgresCommandExecutionQueries,
     PostgresComputeResourceRepository,
     PostgresContextInsights,
     PostgresConversationCommands,
@@ -26,7 +25,6 @@ from cloud_agent.storage.repositories import (
     PostgresConversationQueries,
     PostgresCredentialQueries,
     PostgresExecutionQueries,
-    PostgresFileActivityQueries,
     PostgresFileRestoreRepository,
     PostgresGitHubRelayRepository,
     PostgresGoalRepository,
@@ -59,6 +57,7 @@ from cloud_agent.storage.repositories import (
     PostgresSubscriptionModelRepository,
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
+    PostgresToolCalls,
     PostgresTrajectoryConversion,
     PostgresTrajectoryRepository,
     PostgresUserProfileRepository,
@@ -92,13 +91,11 @@ if TYPE_CHECKING:
         AttemptCommands,
         AuditLogQueries,
         AuditRepository,
-        CommandExecutionQueries,
         ComputeResourceRepository,
         ConversationCommands,
         ConversationQueries,
         CredentialQueries,
         ExecutionQueries,
-        FileActivityQueries,
         FileRestoreRepository,
         GitHubRelayRepository,
         GoalRepository,
@@ -167,7 +164,6 @@ class Storage:
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
         self.credential_queries: CredentialQueries = PostgresCredentialQueries(pool)
-        self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
         self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
         self.github_relay: GitHubRelayRepository = PostgresGitHubRelayRepository(pool)
         self.goals: GoalRepository = PostgresGoalRepository(pool)
@@ -184,7 +180,6 @@ class Storage:
         self.owner_usage: OwnerUsageQueries = PostgresOwnerUsageRepository(pool)
         self.conversation_contexts = PostgresConversationContexts(pool)
         self.context_insights = PostgresContextInsights(pool)
-        self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
         self.profiling_control: ProfilingControl = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
@@ -213,6 +208,7 @@ class Storage:
         """The runs of a turn: what drives them, and what is recorded and derived of them."""
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
+        self.tool_calls = PostgresToolCalls(pool)
         self.trajectories = PostgresTrajectoryRepository(pool)
         self.trajectory_conversion = PostgresTrajectoryConversion(pool)
 

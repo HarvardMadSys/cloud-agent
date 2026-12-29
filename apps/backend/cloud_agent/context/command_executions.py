@@ -1,209 +1,162 @@
-"""Command executions: what an agent ran, parsed from recorded events only.
-
-An execution is one command-bearing tool call and its result, matched by the recorded
-call identity (``attempt_id`` + call id), never by text: the same text run twice is two
-executions, and a repeated event of one identity is merged. A poll that names a running
-execution's session updates that execution.
-
-- ``failed``: the runtime marked the call an error, or its recorded exit code is not 0;
-- ``completed``: a result was recorded and neither happened, exit code recorded or not;
-- ``running``: no result, and the attempt is still running;
-- ``unknown``: no result, and the attempt is over (a crash, a cancellation, a retry).
-
-A duration is the tool-call duration the platform measured (``recorded``), else the
-interval between the call and result events (``events``, harness lag included).
-"""
+"""The commands of a conversation: what ran, how it ended, and what stands out among them."""
 
 from __future__ import annotations
 
-import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Literal
+import asyncio
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.context.command_program import SHELL, parse_program
-from cloud_agent.domain.command_executions import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    CommandFilter,
-    CommandSort,
-)
-from cloud_agent.domain.cursors import decode_cursor, encode_cursor
+from cloud_agent.context.command_program import parse_program
+from cloud_agent.domain.cursors import cursor_scope, page_of
 
-#: "Slow" from this many milliseconds; published as ``slow_cutoff_ms``. Ten seconds is
-#: what bowenliang123/dsh-context (Apache-2.0) uses.
-SLOW_COMMAND_MS = 10_000
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
 
-#: Characters of a command this read keeps, parses and searches.
-MAX_COMMAND_CHARS = 8_000
-#: Characters of a result shown without asking for the event's own window.
-MAX_OUTPUT_PREVIEW = 2_000
-#: Executions one read assembles, newest first; the response says how many there are.
-MAX_COMMAND_EXECUTIONS = 2_000
-#: Programs listed in the histogram.
-MAX_PROGRAMS = 200
-#: Rows one page returns.
-MAX_COMMAND_PAGE = 200
-DEFAULT_COMMAND_PAGE = 50
-#: Characters of a command search accepts.
-MAX_COMMAND_SEARCH = 200
+    from cloud_agent.domain.tool_calls import (
+        CallOutput,
+        CommandCall,
+        ConversationCalls,
+        ToolCall,
+    )
 
-CommandStatus = Literal["running", "completed", "failed", "unknown"]
-DurationBasis = Literal["recorded", "events"]
-CUMULATIVE_BASIS = Literal["recorded", "mixed", "events", "none"]
+CommandFilter = Literal["all", "failed", "slow", "background"]
+CommandSort = Literal["latest", "slowest"]
+#: ``left_running``: the turn ended and its background work went on. ``unknown``: the attempt was
+#: over before the call returned.
+CommandStatus = Literal["running", "completed", "failed", "cancelled", "left_running", "unknown"]
 
-#: Runtimes whose recorded command tool the platform recognizes.
-SUPPORTED_RUNTIMES = ("claude-code", "codex", "pi", "opencode", "kilo")
-
-#: Recorded command tool names, per runtime, lower-cased; any other name is no command.
-_COMMAND_TOOLS: dict[str, frozenset[str]] = {
-    "claude-code": frozenset({"bash"}),
-    "codex": frozenset({"commandexecution", "exec_command", "shell", "local_shell"}),
-    "pi": frozenset({"bash"}),
-    "opencode": frozenset({"bash"}),
-    "kilo": frozenset({"bash"}),
-}
-#: Tool names that continue or read a command session rather than start one.
-_POLL_TOOLS = frozenset(
-    {"bashoutput", "writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
-)
-#: Input keys a recorded command may sit under, in the order tried.
-_COMMAND_KEYS = ("command", "cmd")
-CONTEXT_COMMANDS_CURSOR_VERSION = 1
+#: "Slow" from this many milliseconds, as in bowenliang123/dsh-context (Apache-2.0).
+SLOW_COMMAND_MS: Final = 10_000
+#: Characters of a command that are kept, parsed and searched.
+MAX_COMMAND_CHARS: Final = 8_000
+#: Characters of an output that come with its row.
+MAX_OUTPUT_PREVIEW: Final = 2_000
+#: The newest commands that one read covers.
+MAX_COMMAND_EXECUTIONS: Final = 2_000
+MAX_PROGRAMS: Final = 200
+MAX_COMMAND_PAGE: Final = 200
+DEFAULT_COMMAND_PAGE: Final = 50
+MAX_COMMAND_SEARCH: Final = 200
+#: Characters of the most repeated command that are sent.
+_REPEATED_CHARS: Final = 500
 
 
-def poll_tool_names() -> tuple[str, ...]:
-    """Recorded tool names that continue an existing command session."""
-    return tuple(sorted(_POLL_TOOLS))
-
-
-class CommandReadTimeout(RuntimeError):
-    """A command read exceeded its overall deadline; retrying may succeed."""
-
-    def __init__(self, seconds: float) -> None:
-        super().__init__(f"The command read did not finish within {seconds:g}s.")
-
-
-class CommandExecution(BaseModel):
-    """One command execution, with only what its records carried."""
-
+class _Sent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    #: Stable row identity: the attempt and the call's recorded id.
-    id: str
+
+class CommandExecution(_Sent):
+    """One command. What is not known of it is null."""
+
+    span_id: str
     job_id: str
-    turn_no: int = Field(ge=0)
-    attempt_id: int
-    attempt_no: int = Field(ge=0)
-    runtime: str
-    tool: str
+    turn_no: int
+    attempt_no: int
     command: str
     command_truncated: bool
-    cwd: str | None = None
-    status: CommandStatus
-    #: The command's own exit code; absent is unknown, never zero.
-    exit_code: int | None = None
-    #: The runtime marked this call an error (a tool error, not an exit code).
-    tool_error: bool = False
-    #: From recorded evidence, never from shell text.
-    background: bool = False
-    #: From an attempt a retry replaced; listed, still a command that ran.
-    superseded: bool = False
-    duration_ms: int | None = Field(None, ge=0)
-    duration_basis: DurationBasis | None = None
-    at: datetime | None = None
-    event_id: int | None = None
-    result_event_id: int | None = None
-    #: A bounded preview; the full result is the result event's own window.
-    output_preview: str = ""
-    output_chars: int = Field(0, ge=0)
-    output_truncated: bool = False
+    cwd: str | None
     program: str
+    status: CommandStatus
+    exit_code: int | None
+    background: bool
+    #: A retry replaced the attempt it ran in.
+    superseded: bool
+    at: datetime | None
+    #: Until its work ended, also when the call returned before that.
+    duration_ms: int | None
+    #: The sandbox measured the time. Otherwise it is the time between the reports of its start and
+    #: its end.
+    duration_measured: bool
+    output_preview: str
+    output_chars: int
+    output_truncated: bool
 
 
-class CommandProgram(BaseModel):
-    """One parsed program and its share of the covered executions."""
+class CommandSummary(_Sent):
+    """Totals of all commands that were read, whatever the filters."""
 
-    model_config = ConfigDict(extra="forbid")
+    total: int
+    #: Those that completed or failed.
+    settled: int
+    failed: int
+    #: Null when none settled.
+    failure_rate: float | None = Field(ge=0, le=1)
+    cumulative_ms: int
+    durations_known: int
+    durations_missing: int
+    background: int
+
+
+class CommandCounts(_Sent):
+    """How many commands each filter shows, under the search and the chosen program."""
+
+    all: int
+    failed: int
+    slow: int
+    background: int
+
+
+class CommandCoverage(_Sent):
+    """Which commands of the conversation were read."""
+
+    executions_total: int
+    executions_covered: int
+    truncated: bool
+    #: Turns copied from the conversation this one was forked from, whose commands are there.
+    copied_jobs_excluded: int
+
+
+class CommandProgram(_Sent):
+    """A program, and its share of the commands that were read."""
 
     name: str
-    count: int = Field(ge=0)
+    count: int
     share: float = Field(ge=0, le=1)
 
 
-class CommandSummary(BaseModel):
-    """Cumulative totals over every covered execution, independent of filters."""
+class SlowestCommand(_Sent):
+    """The slow command that took longest."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    total: int = Field(ge=0)
-    #: Executions with a settled outcome: completed + failed.
-    settled: int = Field(ge=0)
-    failed: int = Field(ge=0)
-    #: failed / settled; null when nothing settled (the denominator is empty).
-    failure_rate: float | None = Field(None, ge=0, le=1)
-    running: int = Field(ge=0)
-    unknown: int = Field(ge=0)
-    #: Sum of the durations actually available, not the session's wall time.
-    cumulative_ms: int = Field(ge=0)
-    durations_known: int = Field(ge=0)
-    durations_missing: int = Field(ge=0)
-    duration_basis: CUMULATIVE_BASIS
-    background: int = Field(ge=0)
+    command: str
+    duration_ms: int
 
 
-class CommandCounts(BaseModel):
-    """Filter counts over the searched/program-narrowed executions."""
+class FailingProgram(_Sent):
+    """The program whose commands failed most often."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    all: int = Field(ge=0)
-    failed: int = Field(ge=0)
-    slow: int = Field(ge=0)
-    background: int = Field(ge=0)
+    name: str
+    count: int
 
 
-class CommandCoverage(BaseModel):
-    """What this read covered, so a bounded subset is never the whole story."""
+class RepeatedCommand(_Sent):
+    """The command that ran most often, if more than once."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    executions_total: int = Field(ge=0)
-    executions_covered: int = Field(ge=0)
-    truncated: bool
-    #: Fork-copied turns are another conversation's commands; not counted here.
-    copied_jobs_excluded: int = Field(ge=0)
-    #: A batch of results reached its bound: a late outcome may be missing.
-    results_partial: bool = False
-    #: Runtimes whose command format this build does not recognize.
-    unsupported_runtimes: list[str] = Field(default_factory=list)
+    command: str
+    count: int
 
 
-class CommandAttention(BaseModel):
-    """The executions worth a second look, over the same narrowed set."""
+class CommandAttention(_Sent):
+    """What stands out among the commands that the filters leave."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    slowest: CommandExecution | None = None
-    failing: CommandProgram | None = None
-    repeats: dict[str, Any] | None = None
-    background: int = Field(ge=0)
+    slowest: SlowestCommand | None
+    failing: FailingProgram | None
+    repeats: RepeatedCommand | None
+    background: int
 
 
-class CommandPage(BaseModel):
-    """The rows this page carries and how many the narrowed set has."""
+class CommandPage(_Sent):
+    """How many commands the filters leave, and the cursor of the next page."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    total: int = Field(ge=0)
-    next_cursor: str | None = None
+    total: int
+    next_cursor: str | None
 
 
-class CommandExecutions(BaseModel):
-    """One conversation's command executions and their cumulative totals."""
-
-    model_config = ConfigDict(extra="forbid")
+class CommandExecutions(_Sent):
+    """One page of a conversation's commands, with what all of them add up to."""
 
     generated_at: datetime
     slow_cutoff_ms: int = SLOW_COMMAND_MS
@@ -214,629 +167,216 @@ class CommandExecutions(BaseModel):
     programs: list[CommandProgram]
     executions: list[CommandExecution]
     page: CommandPage
+    program: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Command:
+    """A command with what is read of its text and its span."""
+
+    told: CommandCall
+    program: str
+    status: CommandStatus
+
+    @property
+    def duration_ms(self) -> int | None:
+        return self.told.call.span.duration_ms
+
+    @property
+    def slow(self) -> bool:
+        return self.duration_ms is not None and self.duration_ms >= SLOW_COMMAND_MS
+
+    def says(self, words: str) -> bool:
+        """Whether the command, its directory or its program has ``words``, in lower case."""
+        return any(
+            words in text.lower() for text in (self.told.command, self.told.cwd or "", self.program)
+        )
+
+
+#: How a command ended, by the state of its span.
+_ENDED: Final[dict[str, CommandStatus]] = {
+    "done": "completed",
+    "failed": "failed",
+    "stopped": "cancelled",
+}
+_FILTERS: Final[dict[CommandFilter, Callable[[_Command], bool]]] = {
+    "all": lambda _: True,
+    "failed": lambda command: command.status == "failed",
+    "slow": lambda command: command.slow,
+    "background": lambda command: command.told.background,
+}
+
+
+def _latest(command: _Command) -> tuple[int, ...]:
+    return command.told.call.place
+
+
+def _slowest(command: _Command) -> tuple[int, ...]:
+    """The commands whose time is not known come last."""
+    length = command.duration_ms
+    return (1 if length is None else -length, *command.told.call.place)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandQuery:
+    """Which commands to show, and in which order."""
+
+    filter: CommandFilter = "all"
+    sort: CommandSort = "latest"
+    q: str = ""
     program: str | None = None
+    cursor: str | None = None
+    limit: int = DEFAULT_COMMAND_PAGE
 
 
-class CommandCursor(BaseModel):
-    """The keyset position of the last row a page returned."""
+class CommandCalls(Protocol):
+    """Where the commands of a conversation are read (``storage.repositories.tool_calls``)."""
 
-    model_config = ConfigDict(extra="forbid")
+    async def commands(
+        self, job_id: str, *, user_id: str, limit: int, chars: int
+    ) -> ConversationCalls[CommandCall] | None:
+        """The newest ``limit`` calls that ran a command, each with ``chars`` of the command."""
+        ...
 
-    v: int = CONTEXT_COMMANDS_CURSOR_VERSION
-    scope: str
-    event_id: int
-    duration_ms: int | None = None
+    async def outputs(
+        self, calls: Sequence[ToolCall], *, user_id: str, chars: int
+    ) -> list[CallOutput]:
+        """What each of ``calls`` gave back, up to ``chars`` of it."""
+        ...
 
 
-def command_cursor_scope(
-    thread_id: str, *, filter: str, sort: str, q: str, program: str | None
-) -> str:
-    """A cursor is bound to the list it was issued for."""
-    return f"{thread_id}|{filter}|{sort}|{q}|{program or ''}"
-
-
-@dataclass
-class _Execution:
-    """Mutable working state of one execution while its records are read."""
-
-    id: str
-    job_id: str
-    turn_no: int
-    attempt_id: int
-    attempt_no: int
-    runtime: str
-    tool: str
-    command: str = ""
-    command_chars: int = 0
-    cwd: str | None = None
-    event_id: int | None = None
-    result_event_id: int | None = None
-    at: datetime | None = None
-    is_error: bool = False
-    exit_code: int | None = None
-    background: bool = False
-    status: CommandStatus = "unknown"
-    duration_ms: int | None = None
-    duration_basis: DurationBasis | None = None
-    output: str = ""
-    output_chars: int = 0
-    session_id: str | None = None
-    result_seen: bool = False
-    superseded: bool = False
-    program: str = SHELL
-
-
-@dataclass
-class CommandAssembly:
-    """A conversation's covered executions, before any filter or page."""
-
-    thread_id: str
-    generated_at: datetime
-    records: list[_Execution]
-    executions_total: int
-    copied_jobs_excluded: int
-    unsupported_runtimes: list[str] = field(default_factory=list)
-    #: A batch of results hit its bound: some outcome may be missing.
-    results_partial: bool = False
-
-
-def _text(value: Any) -> str | None:
-    if isinstance(value, str) and value:
-        return value
-    return None
-
-
-def _integer(value: Any) -> int | None:
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    if isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,9}", value):
-        return int(value)
-    return None
-
-
-def _truth(value: Any) -> bool:
-    return value is True or value == "true"
-
-
-def runtime_command_tools(runtime: str | None) -> frozenset[str] | None:
-    """The command tool names recorded for ``runtime``, or None if unknown."""
-    if runtime is None:
-        return None
-    return _COMMAND_TOOLS.get(runtime)
-
-
-def _is_command_call(runtime: str | None, name: str, payload: Mapping[str, Any]) -> bool:
-    """Whether a recorded tool call is a command this module can name."""
-    lowered = name.lower()
-    tools = runtime_command_tools(runtime)
-    if tools is None or lowered not in tools:
-        return False
-    return _command_text(payload) is not None
-
-
-def _command_text(payload: Mapping[str, Any]) -> str | None:
-    """The command text a call's input carried: a projected row's, or a stored payload's."""
-    projected = payload.get("command_text")
-    if isinstance(projected, str):
-        return projected or None
-    value = payload.get("command")
-    if isinstance(value, str):
-        return value
-    raw_input = payload.get("input")
-    if isinstance(raw_input, str):
-        return raw_input or None
-    if isinstance(raw_input, Mapping):
-        for key in _COMMAND_KEYS:
-            candidate = raw_input.get(key)
-            if isinstance(candidate, str) and candidate:
-                return candidate
-    return None
-
-
-def _recorded_duration(row: Mapping[str, Any]) -> int | None:
-    """The platform's own measured duration for a call, when it recorded one."""
-    duration = row.get("duration_ms")
-    if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
-        return duration
-    return None
-
-
-def _event_duration(call: Mapping[str, Any], result: Mapping[str, Any]) -> int | None:
-    """Call-to-result interval as the platform received the events."""
-    started, ended = call.get("at"), result.get("at")
-    if isinstance(started, datetime) and isinstance(ended, datetime) and ended >= started:
-        return max(0, int((ended - started).total_seconds() * 1000))
-    return None
-
-
-def _merge_call(execution: _Execution, row: Mapping[str, Any]) -> None:
-    """A repeated tool event of the same identity: fill gaps, never duplicate."""
-    command = _command_text(row)
-    if command and not execution.command:
-        execution.command = command[:MAX_COMMAND_CHARS]
-        execution.command_chars = int(row.get("command_chars") or len(command))
-        execution.program = parse_program(execution.command)
-    if not execution.cwd and _text(row.get("cwd")):
-        execution.cwd = str(row["cwd"])
-    if not execution.session_id and _text(row.get("session_id")):
-        execution.session_id = str(row["session_id"])
-    if _truth(row.get("background")):
-        execution.background = True
-
-
-def _structured_evidence(execution: _Execution, structured: Mapping[str, Any]) -> bool:
-    """Apply a native structured outcome; return whether it settled the run.
-
-    Claude Code's ``tool_use_result``: a background launch names the shell id the later
-
-    poll continues, an exit names the status, a timeout is a failure.
-    """
-    shell = structured.get("shellId") or structured.get("bash_id")
-    if isinstance(shell, str) and shell:
-        execution.session_id = execution.session_id or shell
-    if _truth(structured.get("background")):
-        execution.background = True
-    exit_code = _integer(structured.get("exitCode"))
-    if exit_code is None:
-        exit_code = _integer(structured.get("exit_code"))
-    if exit_code is not None:
-        execution.exit_code = exit_code
-        return True
-    if _truth(structured.get("interrupted")) or _truth(structured.get("timedOut")):
-        execution.is_error = True
-        return True
-    return False
-
-
-def _apply_result(execution: _Execution, row: Mapping[str, Any]) -> bool:
-    """Apply a result or a session poll's result; return whether it settled the execution.
-
-    A launch acknowledgement (a background call whose result only says the session
-
-    started) does not.
-    """
-    if not execution.session_id and _text(row.get("session_id")):
-        # The result that opened a session names it; later polls join on it.
-        execution.session_id = str(row["session_id"])
-    structured = row.get("structured_output")
-    settled = (
-        _structured_evidence(execution, structured) if isinstance(structured, Mapping) else False
-    )
-    execution.result_event_id = int(row["event_id"])
-    if _truth(row.get("is_error")):
-        execution.is_error = True
-        settled = True
-    exit_code = _integer(row.get("exit_code"))
-    if exit_code is not None:
-        execution.exit_code = exit_code
-        settled = True
-    if _truth(row.get("background")):
-        execution.background = True
-    content = row.get("content")
-    if isinstance(content, str) and content:
-        execution.output = content
-        execution.output_chars = int(row.get("content_chars") or len(content))
-    status = row.get("status")
-    if status == "running" or (execution.background and not settled):
-        # A poll or launch acknowledgement that reports the session still
-        # running has not settled it.
-        execution.result_seen = False
-        return False
-    execution.result_seen = True
-    return True
-
-
-def _final_status(execution: _Execution, job_state: str, attempt_status: str) -> CommandStatus:
-    if execution.is_error or (execution.exit_code is not None and execution.exit_code != 0):
-        return "failed"
-    if execution.result_seen:
-        return "completed"
-    if attempt_status == "running" or job_state in {"queued", "running"}:
-        return "running"
-    # A background run whose turn ended without a final result is unknown.
-    return "unknown"
-
-
-def _is_poll(row: Mapping[str, Any]) -> bool:
-    """A recorded continuation of a command session, not a new command."""
-    if row.get("event_type") != "tool_use":
-        return False
-    name = str(row.get("tool_name") or "").lower()
-    if name in _POLL_TOOLS:
-        return True
-    return not _text(row.get("command_text")) and bool(_text(row.get("session_id")))
-
-
-def _call_execution(row: Mapping[str, Any], job: Mapping[str, Any], command: str) -> _Execution:
-    """A new execution from the first recorded event of one call identity."""
-    execution = _Execution(
-        id=f"{int(row['attempt_id'])}:{_text(row.get('call_id')) or f'seq{row.get("seq")}'}",
-        job_id=str(row["job_id"]),
-        turn_no=int(row.get("turn_no") or 0),
-        attempt_id=int(row["attempt_id"]),
-        attempt_no=int(row.get("attempt_no") or 0),
-        runtime=str(job.get("runtime") or "unknown"),
-        tool=_text(row.get("tool_name")) or "",
-        command=command[:MAX_COMMAND_CHARS],
-        command_chars=int(row.get("command_chars") or len(command)),
-        cwd=_text(row.get("cwd")),
-        event_id=int(row["event_id"]),
-        at=row.get("at"),
-        background=_truth(row.get("background")),
-        superseded=str(row.get("attempt_status") or "") == "superseded",
-        session_id=_text(row.get("session_id")),
-    )
-    execution.program = parse_program(execution.command)
-    recorded = _recorded_duration(row)
-    if recorded is not None:
-        execution.duration_ms, execution.duration_basis = recorded, "recorded"
-    return execution
-
-
-@dataclass
-class _Index:
-    """The executions a projection's rows have produced so far."""
-
-    records: list[_Execution] = field(default_factory=list)
-    calls: dict[tuple[int, str], _Execution] = field(default_factory=dict)
-    call_rows: dict[tuple[int, str], Mapping[str, Any]] = field(default_factory=dict)
-    sessions: dict[tuple[int, str], _Execution] = field(default_factory=dict)
-    poll_calls: dict[tuple[int, str], _Execution] = field(default_factory=dict)
-
-
-def _index_calls(
-    rows: Sequence[Mapping[str, Any]], jobs: Mapping[str, Mapping[str, Any]], index: _Index
-) -> None:
-    """Read every command call once; a repeated identity only fills gaps."""
-    for row in rows:
-        if row.get("event_type") != "tool_use" or _is_poll(row):
-            continue
-        job = jobs.get(str(row["job_id"]))
-        if job is None:
-            continue
-        name = _text(row.get("tool_name")) or ""
-        command = _text(row.get("command_text"))
-        if command is None or not _is_command_call(str(job.get("runtime") or ""), name, row):
-            continue
-        identity = (int(row["attempt_id"]), _text(row.get("call_id")) or f"seq{row.get('seq')}")
-        existing = index.calls.get(identity)
-        if existing is not None:
-            _merge_call(existing, row)
-            index.call_rows.setdefault(identity, row)
-            continue
-        execution = _call_execution(row, job, command)
-        index.calls[identity] = execution
-        index.call_rows[identity] = row
-        if execution.session_id:
-            index.sessions.setdefault((execution.attempt_id, execution.session_id), execution)
-        index.records.append(execution)
-
-
-def _index_results(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
-    """Fold results and session polls into the calls just indexed."""
-    for row in rows:
-        attempt_id = int(row["attempt_id"])
-        if _is_poll(row):
-            session_id = _text(row.get("session_id"))
-            poll_id = _text(row.get("call_id"))
-            execution = index.sessions.get((attempt_id, session_id)) if session_id else None
-            if execution is None and poll_id:
-                execution = index.calls.get((attempt_id, poll_id))
-            if execution is not None and poll_id:
-                index.poll_calls.setdefault((attempt_id, poll_id), execution)
-            continue
-        if row.get("event_type") != "tool_result":
-            continue
-        call_id = _text(row.get("tool_use_id"))
-        execution = index.calls.get((attempt_id, call_id)) if call_id else None
-        if execution is None and call_id:
-            execution = index.poll_calls.get((attempt_id, call_id))
-        if execution is None:
-            session_id = _text(row.get("session_id"))
-            execution = index.sessions.get((attempt_id, session_id)) if session_id else None
-        if execution is None:
-            continue
-        settled = _apply_result(execution, row)
-        if execution.session_id:
-            index.sessions.setdefault((attempt_id, execution.session_id), execution)
-        # A continued execution runs from its call to its final result.
-        call_row = index.call_rows.get((attempt_id, execution.id.split(":", 1)[1]))
-        if call_row is not None and execution.duration_basis != "recorded" and settled:
-            derived = _event_duration(call_row, row)
-            if derived is not None:
-                execution.duration_ms = derived
-                execution.duration_basis = "events"
-
-
-def _settle(
-    records: Sequence[_Execution],
-    rows: Sequence[Mapping[str, Any]],
-    jobs: Mapping[str, Mapping[str, Any]],
-) -> None:
-    """Apply each execution's recorded outcome, from its attempt and its turn."""
-    attempt_status: dict[int, str] = {}
-    for row in rows:
-        attempt_status.setdefault(int(row["attempt_id"]), str(row.get("attempt_status") or ""))
-    for execution in records:
-        job = jobs.get(execution.job_id) or {}
-        execution.status = _final_status(
-            execution,
-            str(job.get("state") or ""),
-            attempt_status.get(execution.attempt_id, "running"),
-        )
-
-
-def assemble_command_executions(
-    *,
-    thread_id: str,
-    generated_at: datetime,
-    jobs: Sequence[Mapping[str, Any]],
-    rows: Sequence[Mapping[str, Any]],
-    executions_total: int | None = None,
-    results_partial: bool = False,
-) -> CommandAssembly:
-    """Match recorded calls to their results and assemble the covered executions.
-
-    ``rows`` are the projected command calls, their results and the session polls. A
-    result with no covered call adds nothing.
-    """
-    jobs_by_id = {str(job["job_id"]): job for job in jobs if not job.get("copied")}
-    copied = sum(1 for job in jobs if job.get("copied"))
-    unsupported = sorted(
-        {
-            str(job.get("runtime") or "unknown")
-            for job in jobs
-            if not job.get("copied") and job.get("runtime") not in SUPPORTED_RUNTIMES
-        }
-    )
-    ordered = sorted(rows, key=lambda row: (int(row["event_id"]), int(row.get("seq") or 0)))
-    index = _Index()
-    # Calls first, so a result ordered before its call still finds it.
-    _index_calls(ordered, jobs_by_id, index)
-    _index_results(ordered, index)
-    _settle(index.records, ordered, jobs_by_id)
-    return CommandAssembly(
-        thread_id=thread_id,
-        generated_at=generated_at,
-        records=index.records,
-        executions_total=executions_total if executions_total is not None else len(index.records),
-        copied_jobs_excluded=copied,
-        unsupported_runtimes=unsupported,
-        results_partial=results_partial,
-    )
-
-
-def _public(record: _Execution) -> CommandExecution:
-    command = record.command[:MAX_COMMAND_CHARS]
-    output = record.output[:MAX_OUTPUT_PREVIEW]
-    return CommandExecution(
-        id=record.id,
-        job_id=record.job_id,
-        turn_no=record.turn_no,
-        attempt_id=record.attempt_id,
-        attempt_no=record.attempt_no,
-        runtime=record.runtime,
-        tool=record.tool,
-        command=command,
-        command_truncated=record.command_chars > len(command),
-        cwd=record.cwd,
-        status=record.status,
-        exit_code=record.exit_code,
-        tool_error=record.is_error,
-        background=record.background,
-        superseded=record.superseded,
-        duration_ms=record.duration_ms,
-        duration_basis=record.duration_basis,
-        at=record.at,
-        event_id=record.event_id,
-        result_event_id=record.result_event_id,
-        output_preview=output,
-        output_chars=record.output_chars,
-        output_truncated=record.output_chars > len(output),
-        program=record.program,
-    )
-
-
-def _settled(record: _Execution) -> bool:
-    return record.status in {"completed", "failed"}
-
-
-def _slow(record: _Execution) -> bool:
-    return record.duration_ms is not None and record.duration_ms >= SLOW_COMMAND_MS
-
-
-def _matches_filter(record: _Execution, filter: CommandFilter) -> bool:
-    if filter == "failed":
-        return record.status == "failed"
-    if filter == "slow":
-        return _slow(record)
-    if filter == "background":
-        return record.background
-    return True
-
-
-def _summary(records: Sequence[_Execution]) -> CommandSummary:
-    settled = sum(1 for record in records if _settled(record))
-    failed = sum(1 for record in records if record.status == "failed")
-    durations = [record.duration_ms for record in records if record.duration_ms is not None]
-    bases = {record.duration_basis for record in records if record.duration_basis is not None}
-    basis: CUMULATIVE_BASIS = "none"
-    if bases:
-        basis = next(iter(bases)) if len(bases) == 1 else "mixed"
-    return CommandSummary(
-        total=len(records),
-        settled=settled,
-        failed=failed,
-        failure_rate=(failed / settled) if settled else None,
-        running=sum(1 for record in records if record.status == "running"),
-        unknown=sum(1 for record in records if record.status == "unknown"),
-        cumulative_ms=sum(durations),
-        durations_known=len(durations),
-        durations_missing=len(records) - len(durations),
-        duration_basis=basis,
-        background=sum(1 for record in records if record.background),
-    )
-
-
-def _programs(records: Sequence[_Execution]) -> list[CommandProgram]:
-    counts: dict[str, int] = {}
-    for record in records:
-        counts[record.program] = counts.get(record.program, 0) + 1
-    total = len(records)
-    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:MAX_PROGRAMS]
-    return [
-        CommandProgram(
-            name=name,
-            count=count,
-            share=(count / total) if total else 0.0,
-        )
-        for name, count in ranked
-    ]
-
-
-def _narrowed(assembly: CommandAssembly, q: str, program: str | None) -> list[_Execution]:
-    query = q.strip().lower()
-    found = assembly.records
-    if query:
-        found = [
-            record
-            for record in found
-            if query in record.command.lower()
-            or (record.cwd is not None and query in record.cwd.lower())
-            or query in record.program.lower()
-        ]
-    if program is not None:
-        found = [record for record in found if record.program == program]
-    return found
-
-
-def _sorted(records: Iterable[_Execution], sort: CommandSort) -> list[_Execution]:
-    if sort == "slowest":
-        return sorted(
-            records,
-            key=lambda record: (
-                record.duration_ms is None,
-                -(record.duration_ms or 0),
-                -(record.event_id or 0),
-            ),
-        )
-    return sorted(records, key=lambda record: -(record.event_id or 0))
-
-
-def _after_cursor(record: _Execution, cursor: CommandCursor, sort: CommandSort) -> bool:
-    """Whether ``record`` sorts strictly after the cursor's row."""
-    if sort == "latest":
-        return (record.event_id or 0) < cursor.event_id
-    key = (record.duration_ms is None, -(record.duration_ms or 0), -(record.event_id or 0))
-    marker = (
-        cursor.duration_ms is None,
-        -(cursor.duration_ms or 0),
-        -cursor.event_id,
-    )
-    return key > marker
-
-
-def _attention(records: Sequence[_Execution]) -> CommandAttention:
-    slowest: _Execution | None = None
-    for record in records:
-        if record.duration_ms is None or record.duration_ms < SLOW_COMMAND_MS:
-            continue
-        if slowest is None or record.duration_ms > (slowest.duration_ms or 0):
-            slowest = record
-    failing_counts: dict[str, int] = {}
-    for record in records:
-        if record.status == "failed":
-            failing_counts[record.program] = failing_counts.get(record.program, 0) + 1
-    failing = None
-    if failing_counts:
-        name, count = max(failing_counts.items(), key=lambda item: (item[1], item[0]))
-        failing = CommandProgram(
-            name=name,
-            count=count,
-            share=(count / max(1, sum(failing_counts.values()))),
-        )
-    repeat_counts: dict[str, int] = {}
-    for record in records:
-        if record.command:
-            repeat_counts[record.command] = repeat_counts.get(record.command, 0) + 1
-    repeats = None
-    repeated = [(command, count) for command, count in repeat_counts.items() if count >= 2]
-    if repeated:
-        command, count = max(repeated, key=lambda item: (item[1], item[0]))
-        repeats = {"command": command[:500], "count": count}
-    return CommandAttention(
-        slowest=_public(slowest) if slowest is not None else None,
-        failing=failing,
-        repeats=repeats,
-        background=sum(1 for record in records if record.background),
-    )
-
-
-def command_executions_page(
-    assembly: CommandAssembly,
-    *,
-    filter: CommandFilter = "all",
-    sort: CommandSort = "latest",
-    q: str = "",
-    program: str | None = None,
-    cursor: str | None = None,
-    limit: int = DEFAULT_COMMAND_PAGE,
-) -> CommandExecutions:
-    """Apply search, program and state filters, then return one keyset page.
-
-    Summary and programs describe every covered execution; the counts and attention
-    describe the searched/program-narrowed set.
+async def read_command_executions(
+    calls: CommandCalls, job_id: str, *, user_id: str, query: CommandQuery
+) -> CommandExecutions | None:
+    """A page of the commands of the owner's conversation, or None if it is not theirs.
 
     Raises:
         ValueError: the cursor is malformed or belongs to another list.
     """
-    if not 1 <= limit <= MAX_COMMAND_PAGE:
-        raise ValueError(f"limit must be 1..{MAX_COMMAND_PAGE}")
-    scope = command_cursor_scope(
-        assembly.thread_id, filter=filter, sort=sort, q=q.strip(), program=program
+    read = await calls.commands(
+        job_id, user_id=user_id, limit=MAX_COMMAND_EXECUTIONS, chars=MAX_COMMAND_CHARS
     )
-    position = decode_cursor(cursor, CommandCursor, scope)
-    narrowed = _narrowed(assembly, q, program)
-    counts = CommandCounts(
-        all=len(narrowed),
-        failed=sum(1 for record in narrowed if _matches_filter(record, "failed")),
-        slow=sum(1 for record in narrowed if _matches_filter(record, "slow")),
-        background=sum(1 for record in narrowed if _matches_filter(record, "background")),
+    if read is None:
+        return None
+    # Parsing thousands of commands takes a while.
+    view, page = await asyncio.to_thread(_view, job_id, read, query)
+    outputs = await calls.outputs(
+        [command.told.call for command in page], user_id=user_id, chars=MAX_OUTPUT_PREVIEW
     )
-    filtered = [record for record in narrowed if _matches_filter(record, filter)]
-    attention = _attention(filtered)
-    ordered = _sorted(filtered, sort)
-    if position is not None:
-        ordered = [record for record in ordered if _after_cursor(record, position, sort)]
-    page_rows = ordered[:limit]
-    next_cursor = None
-    if len(ordered) > len(page_rows) and page_rows:
-        last = page_rows[-1]
-        next_cursor = encode_cursor(
-            CommandCursor(
-                scope=scope,
-                event_id=last.event_id or 0,
-                duration_ms=last.duration_ms,
-            )
-        )
+    view.executions = list(map(_execution, page, outputs))
+    return view
+
+
+def _view(
+    job_id: str, read: ConversationCalls[CommandCall], query: CommandQuery
+) -> tuple[CommandExecutions, list[_Command]]:
+    """All but the page's own rows, and the commands of the page."""
+    commands = [
+        _Command(told, parse_program(told.command), _status(told.call)) for told in read.calls
+    ]
+    words = query.q.strip().lower()
+    narrowed = [
+        command
+        for command in commands
+        if command.says(words) and query.program in (None, command.program)
+    ]
+    shown = [command for command in narrowed if _FILTERS[query.filter](command)]
+    page, next_cursor = page_of(
+        shown,
+        place=_slowest if query.sort == "slowest" else _latest,
+        cursor=query.cursor,
+        limit=query.limit,
+        scope=cursor_scope(["commands", job_id, query.filter, query.sort, words, query.program]),
+    )
+    programs = Counter(command.program for command in commands)
     return CommandExecutions(
-        generated_at=assembly.generated_at,
-        summary=_summary(assembly.records),
+        generated_at=datetime.now(UTC),
+        summary=_summary(commands),
         coverage=CommandCoverage(
-            executions_total=assembly.executions_total,
-            executions_covered=len(assembly.records),
-            truncated=assembly.executions_total > len(assembly.records),
-            copied_jobs_excluded=assembly.copied_jobs_excluded,
-            unsupported_runtimes=list(assembly.unsupported_runtimes),
-            results_partial=assembly.results_partial,
+            executions_total=read.total,
+            executions_covered=len(commands),
+            truncated=read.total > len(commands),
+            copied_jobs_excluded=read.copied_turns,
         ),
-        counts=counts,
-        attention=attention,
-        programs=_programs(assembly.records),
-        executions=[_public(record) for record in page_rows],
-        page=CommandPage(
-            total=len(filtered),
-            next_cursor=next_cursor,
+        counts=CommandCounts(
+            **{name: sum(map(shows, narrowed)) for name, shows in _FILTERS.items()}
         ),
-        program=program,
+        attention=_attention(shown),
+        programs=[
+            CommandProgram(name=name, count=count, share=count / len(commands))
+            for name, count in sorted(programs.items(), key=lambda item: (-item[1], item[0]))
+        ][:MAX_PROGRAMS],
+        executions=[],
+        page=CommandPage(total=len(shown), next_cursor=next_cursor),
+        program=query.program,
+    ), page
+
+
+def _status(call: ToolCall) -> CommandStatus:
+    if call.span.state != "open":
+        return _ENDED[call.span.state]
+    if call.attempt_status == "running":
+        return "running"
+    left = call.attempt_status == "finished" and "returned_ms" in call.span.facts
+    return "left_running" if left else "unknown"
+
+
+def _summary(commands: Sequence[_Command]) -> CommandSummary:
+    states = Counter(command.status for command in commands)
+    settled = states["completed"] + states["failed"]
+    lengths = [command.duration_ms for command in commands if command.duration_ms is not None]
+    return CommandSummary(
+        total=len(commands),
+        settled=settled,
+        failed=states["failed"],
+        failure_rate=states["failed"] / settled if settled else None,
+        cumulative_ms=sum(lengths),
+        durations_known=len(lengths),
+        durations_missing=len(commands) - len(lengths),
+        background=sum(command.told.background for command in commands),
+    )
+
+
+def _attention(commands: Sequence[_Command]) -> CommandAttention:
+    slowest = min(commands, key=_slowest, default=None)
+    failing = _most(command.program for command in commands if command.status == "failed")
+    repeated = _most(command.told.command for command in commands)
+    return CommandAttention(
+        slowest=SlowestCommand(command=slowest.told.command, duration_ms=slowest.duration_ms or 0)
+        if slowest and slowest.slow
+        else None,
+        failing=FailingProgram(name=failing[0], count=failing[1]) if failing else None,
+        repeats=RepeatedCommand(command=repeated[0][:_REPEATED_CHARS], count=repeated[1])
+        if repeated and repeated[1] > 1
+        else None,
+        background=sum(command.told.background for command in commands),
+    )
+
+
+def _most(texts: Iterable[str]) -> tuple[str, int] | None:
+    """The text that comes most often, and how often."""
+    return max(Counter(texts).items(), key=lambda item: (item[1], item[0]), default=None)
+
+
+def _execution(command: _Command, output: CallOutput) -> CommandExecution:
+    told, call = command.told, command.told.call
+    return CommandExecution(
+        span_id=call.span_id,
+        job_id=call.job_id,
+        turn_no=call.turn_no,
+        attempt_no=call.attempt_no,
+        command=told.command,
+        command_truncated=told.command_chars > len(told.command),
+        cwd=told.cwd,
+        program=command.program,
+        status=command.status,
+        exit_code=call.span.facts.get("exit_code"),
+        background=told.background,
+        superseded=call.superseded,
+        at=call.span.started_at,
+        duration_ms=command.duration_ms,
+        duration_measured=call.span.clock == "exact",
+        output_preview=output.text,
+        output_chars=output.chars,
+        output_truncated=output.chars > len(output.text),
     )

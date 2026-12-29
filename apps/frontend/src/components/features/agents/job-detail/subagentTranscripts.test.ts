@@ -3,8 +3,8 @@ import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
-import { NO_TRAJECTORY, withRead, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, call, text, told } from '@/test/trajectories';
 import { turnRows } from '../adapt/turnRows';

@@ -15,9 +15,6 @@ from tests.support.model_urls import connection_url
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_live_sessions import _codex_turn
 
-from cloud_agent.file_activity.aggregate import group_files, totals_for
-from cloud_agent.file_activity.models import MAX_RECORDED_TEXT
-from cloud_agent.file_activity.normalize import CodexNotification
 from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.container.sandbox import SandboxSpec
@@ -240,30 +237,19 @@ def _item(method: str, **item: object) -> dict:
     return {"method": method, "params": {"item": item, "threadId": "thread-a", "turnId": "turn-a"}}
 
 
-def _file_operations(tmp_path, changes: list[dict]) -> list:
-    """What File Activity reads of a patch whose record Codex wrote past the limit."""
+def _recorded_changes(tmp_path, changes: list[dict]) -> tuple[list[dict], bool]:
+    """The files kept of a patch whose record Codex wrote past the limit, and if any are not."""
     _process, turn = _codex_turn(tmp_path)
     note = _item("item/completed", type="fileChange", id="f", changes=changes, status="completed")
     shorten = CodexRuntime().shorten_line("")
     shorten.feed(_compact(note))
     (event,) = turn.events_for_line(shorten.finish())
     assert (event.event_type, event.payload["truncated"]) == ("raw", True)
-    recorded = json.dumps(event.payload["notification"])
-    assert len(recorded) < MAX_RECORDED_TEXT
-    read = CodexNotification.read(
-        {
-            "id": 1,
-            "attempt_id": 1,
-            "job_id": "j",
-            "file_change_method": "item/completed",
-            "file_change": recorded,
-        }
-    )
-    assert read is not None
-    return read.operations("/w")
+    notification = event.payload["notification"]
+    return notification["params"]["item"]["changes"], notification.get(LISTS_CUT, False)
 
 
-def test_codex_file_changes_keep_their_files_without_counting_the_notice(tmp_path):
+def test_the_files_of_a_long_codex_change_are_kept_without_their_diffs(tmp_path):
     changes = [
         {"path": "/w/old.csv", "kind": {"type": "delete"}, "diff": "row\n" * 5000},
         {"path": "/w/a.py", "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-a\n+b\n+c\n"},
@@ -272,10 +258,13 @@ def test_codex_file_changes_keep_their_files_without_counting_the_notice(tmp_pat
             for n in range(150)
         ),
     ]
-    deleted, updated, *added = _file_operations(tmp_path, changes)
-    assert (deleted.path, deleted.action, deleted.removed) == ("/w/old.csv", "delete", None)
-    assert (updated.path, updated.added, updated.removed) == ("/w/a.py", 2, 1)
-    assert [(one.path, one.added) for one in added] == [(f"/w/{n}.py", None) for n in range(150)]
+    kept, cut = _recorded_changes(tmp_path, changes)
+    assert not cut
+    # A diff that is gone has no lines to count.
+    assert kept == [
+        change if change["path"] == "/w/a.py" else {"path": change["path"], "kind": change["kind"]}
+        for change in changes
+    ]
 
 
 def _deleted(count: int) -> list[dict]:
@@ -287,40 +276,36 @@ def _deleted(count: int) -> list[dict]:
 
 
 def test_a_patch_of_very_many_files_keeps_their_names_longer_than_their_diffs(tmp_path):
-    operations = _file_operations(tmp_path, _deleted(700))
-    assert [one.path for one in operations] == [f"/w/{n:04}.csv" for n in range(700)]
-    assert {(one.action, one.patch_files, one.clipped) for one in operations} == {
-        ("delete", 700, False)
-    }
+    kept, cut = _recorded_changes(tmp_path, _deleted(700))
+    assert [(one["path"], one["kind"]) for one in kept] == [
+        (f"/w/{n:04}.csv", {"type": "delete"}) for n in range(700)
+    ]
+    assert not cut
 
 
 def test_files_a_patch_has_no_room_for_are_not_left_out_silently(tmp_path):
-    *named, rest = _file_operations(tmp_path, _deleted(3000))
+    kept, cut = _recorded_changes(tmp_path, _deleted(3000))
+    assert cut
+    named = [one["path"] for one in kept if "path" in one]
     assert len(named) > 700
-    assert [one.path for one in named] == [f"/w/{n:04}.csv" for n in range(len(named))]
-    # How many files the patch had is not known.
-    assert {(one.patch_files, one.clipped) for one in named} == {(None, True)}
-    assert (rest.path, rest.status, rest.clipped) == (None, "succeeded", True)
-    totals = totals_for(group_files([*named, rest]), [*named, rest])
-    assert (totals.incomplete_changes, totals.unknown_path_operations) == (1, 0)
+    assert named == [f"/w/{n:04}.csv" for n in range(len(named))]
 
 
-def test_a_long_path_is_kept_and_one_that_cannot_be_is_told_of(tmp_path):
+def test_a_long_path_is_kept_and_one_that_cannot_be_is_left_out(tmp_path):
     def moved(name: str, to: str) -> dict:
         kind = {"type": "update", "move_path": f"/w/{to}"}
         return {"path": f"/w/{name}", "kind": kind, "diff": "+row\n" * 100}
 
     long = [moved(f"{n:02}" + "a" * 900, f"{n:02}" + "b" * 900) for n in range(15)]
-    operations = _file_operations(tmp_path, [*_deleted(150), *long])
-    assert [one.path for one in operations[150:]] == [change["path"] for change in long]
-    assert [one.renamed_to for one in operations[150:]] == [
-        change["kind"]["move_path"] for change in long
+    kept, _cut = _recorded_changes(tmp_path, [*_deleted(150), *long])
+    assert [(one["path"], one["kind"]) for one in kept[150:]] == [
+        (change["path"], change["kind"]) for change in long
     ]
 
-    lost, kept, rest = _file_operations(
+    kept, _cut = _recorded_changes(
         tmp_path, [moved("a", "b"), moved("c" * 5000, "d"), moved("e", "f")]
     )
-    assert (lost.path, kept.path, rest.path, rest.clipped) == ("/w/a", "/w/e", None, True)
+    assert [one.get("path") for one in kept] == ["/w/a", None, "/w/e"]
 
 
 def test_a_codex_output_and_diff_say_that_they_are_missing(tmp_path):

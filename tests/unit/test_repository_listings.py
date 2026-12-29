@@ -241,6 +241,7 @@ async def test_a_listing_ends_at_its_bound_and_the_next_one_starts_again(github,
     first = asyncio.create_task(_listed(app, wait_s=None))
     while not github.asked and not first.done():
         await asyncio.sleep(0)
+    assert not first.done()
     [(delay, bound)] = bounds
     assert delay == repository_listings.LISTING_BOUND_S
     # The bound is reached while GitHub has still not answered.

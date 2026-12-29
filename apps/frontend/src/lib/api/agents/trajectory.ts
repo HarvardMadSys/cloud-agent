@@ -1,6 +1,6 @@
 // A conversation's trajectory: its history, what a running turn's log gains, and the log itself.
 
-import type { AttemptHead, AttemptLog, TrajectoryRecord } from '@/lib/trajectory/spans';
+import type { AttemptHead, AttemptLog, TrajectoryRecord } from './spans';
 import { APIError } from '@/lib/utils/errors';
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import type { ApiSchemas } from '../generated';

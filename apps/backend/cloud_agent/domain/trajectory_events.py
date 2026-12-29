@@ -10,6 +10,7 @@ belongs to is read from the spans the log already adds up to, so it can go on fr
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -96,6 +97,12 @@ _FACTS_OF_A_REQUEST: Final = (
 _WORDS: Final = ("text", "content", "summary_text", "detail", "message")
 #: Claude Code's tool that has a skill's text put into the conversation.
 _SKILL: Final = "Skill"
+#: Where the result of a failed command says its exit code in words only: Claude Code on the first
+#: line, and pi on the last, of a text that may be kept as JSON.
+_EXIT_CODE_IN_WORDS: Final = {
+    "claude-code": re.compile(r"\AExit code (\d{1,9})(?:\n|\Z)"),
+    "pi": re.compile(r'Command exited with code (\d{1,9})(?:"\}\])?\Z'),
+}
 #: The phase of the owner's Stop: what is cut after it did not fail.
 OWNER_STOPPED: Final = "cancelled_by_owner"
 #: A phase that ends what another began.
@@ -478,13 +485,13 @@ class EventReader:
     def _end_call(
         self, call: Span, payload: Mapping[str, Any], *, output: Any, data: Mapping[str, Any]
     ) -> None:
-        code, truncated = payload.get("exit_code"), payload.get("truncated")
+        truncated = payload.get("truncated")
         if truncated is None and output is not None and call.facts.get("output_truncated"):
             # Only what it printed as it ran was cut, and this takes its place.
             truncated = False
         facts = {
             "status": payload.get("native_tool_status"),
-            "exit_code": code if is_integer(code) else None,
+            "exit_code": self._exit_code(payload),
             "output_truncated": truncated,
         }
         state = self._ending(payload)
@@ -500,6 +507,16 @@ class EventReader:
         )
         if call.name != _RETURNS_AT_ONCE:
             self._end_agent(call.no)
+
+    def _exit_code(self, payload: Mapping[str, Any]) -> int | None:
+        code, content = payload.get("exit_code"), payload.get("content")
+        if is_integer(code):
+            return code
+        in_words = _EXIT_CODE_IN_WORDS.get(self._runtime)
+        if in_words is None or payload.get("is_error") is not True or not isinstance(content, str):
+            return None
+        said = in_words.search(content)
+        return int(said[1]) if said else None
 
     def _end_agent(self, agent: int) -> None:
         """End the answer that a subagent was at when its call ended."""

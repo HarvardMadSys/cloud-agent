@@ -8,7 +8,8 @@ import { Fragment, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { processCount, type Span } from '@/lib/trajectory/spans';
+import type { Span } from '@/lib/api/agents/spans';
+import { processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
 
 /** A call with its span, once the host's figures were read. */

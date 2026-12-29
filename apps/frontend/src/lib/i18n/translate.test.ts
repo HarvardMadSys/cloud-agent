@@ -97,14 +97,14 @@ describe('loadDictionary', () => {
     // Admin strings (including admin counts and provided-model admin strings) stay out of core.
     expect(translate('zh-CN', 'adminAccounts.tools')).toBe('Account tools');
     expect(translate('zh-CN', 'adminAccounts.total', { count: 2 })).toBe('2 accounts');
-    expect(translate('zh-CN', 'adminModels.title')).toBe('Models this deployment provides');
+    expect(translate('zh-CN', 'adminModels.add')).toBe('Add connection');
 
     await loadAdminDictionary('zh-CN');
     expect(isAdminDictionaryLoaded('zh-CN')).toBe(true);
     expect(adminRequests).toBe(1);
     expect(translate('zh-CN', 'adminAccounts.tools')).toBe('账号工具');
     expect(translate('zh-CN', 'adminAccounts.total', { count: 2 })).toBe('共 2 个账号');
-    expect(translate('zh-CN', 'adminModels.title')).toBe('本部署提供的模型');
+    expect(translate('zh-CN', 'adminModels.add')).toBe('添加连接');
   });
 });
 

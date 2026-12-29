@@ -90,17 +90,14 @@ function SubagentBox({
     <article
       aria-labelledby={titleId}
       aria-current={current || undefined}
-      className={`flex min-w-0 flex-col rounded-lg border bg-white dark:bg-gray-900 ${
+      className={`flex min-w-0 flex-col rounded-lg border bg-surface ${
         current ? 'border-border-strong' : 'border-gray-200 dark:border-white/10'
       }`}
     >
       <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3.5 py-2 dark:border-white/10">
         <ToolIcon kind="subagent" className="mt-px text-violet-600 dark:text-violet-400" />
         <div className="min-w-0 flex-1">
-          <h3
-            id={titleId}
-            className="break-words text-[13px] font-semibold text-gray-900 dark:text-gray-100"
-          >
+          <h3 id={titleId} className="break-words text-[13px] font-semibold text-foreground">
             {title}
           </h3>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
@@ -279,8 +276,8 @@ export function SubagentPaneToggle({
         aria-controls={SUBAGENT_PANE_ID}
         className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums ui-press [@media(pointer:coarse)]:h-11 ${
           open
-            ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
-            : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
+            ? 'border-gray-300 bg-gray-100 text-foreground dark:border-white/20 dark:bg-white/10'
+            : 'border-gray-200 bg-surface text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:text-gray-400 dark:hover:bg-white/5'
         }`}
       >
         <BoxesIcon />

@@ -4,8 +4,9 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { asRecord } from '@/lib/record';
-import { endOf, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
-import { isOver, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, ToldSpan, Trajectory } from '@/lib/api/agents/spans';
+import { endOf } from '@/lib/trajectory/spans';
+import { isOver } from '@/lib/trajectory/trajectory';
 
 interface MeasuredTools {
   count: number;

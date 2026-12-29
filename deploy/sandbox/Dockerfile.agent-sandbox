@@ -233,6 +233,10 @@ RUN python3 -m venv /opt/claude-agent-sdk \
     && rm /opt/claude-agent-sdk/lib/python3*/site-packages/claude_agent_sdk/_bundled/claude \
     && /opt/claude-agent-sdk/bin/python -I -c 'from claude_agent_sdk import fork_session' \
     && /opt/claude-agent-sdk/bin/python -I -c \
+        'from claude_agent_sdk._internal import session_mutations' \
+    && /opt/claude-agent-sdk/bin/python -I -c \
+        'from claude_agent_sdk._internal.session_mutations import _parse_fork_transcript' \
+    && /opt/claude-agent-sdk/bin/python -I -c \
         'from claude_agent_sdk._internal.sessions import _resolve_session_file_path'
 
 # What the runner reads, derived from the pins above. The heartbeat reports the

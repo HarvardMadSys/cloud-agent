@@ -5,11 +5,11 @@ export const metricsEn = {
   'metric.recordedExecution':
     'From each run’s start to its end, summed over the runs. The Trajectory, Context and the status line on the composer all show this number.',
   'metric.usingTools':
-    'Time the sandbox measured tool calls running; overlapping calls count once. Context’s Tool runs times the same calls from when the platform received each call and its result, so the two can differ by a few seconds.',
+    'Time tool calls ran, as the sandbox measured them, or else from each call to its result. Overlapping calls count once. Context’s Tool runs times the same calls from when the platform received each call and its result, so the two can differ by a few seconds.',
   'metric.otherWork':
     'Elapsed minus the time using tools: model requests, thinking and the harness’s own work.',
   'metric.toolRuns':
-    'From a call to its result as the platform received them, outside model requests; parallel calls count once. The Trajectory’s Using tools times the same calls in the sandbox, so the two can differ by a few seconds.',
+    'From a call to its result as the platform received them, outside model requests; parallel calls count once. The Trajectory’s Using tools has the sandbox’s own times of the same calls, so the two can differ by a few seconds.',
   'metric.inputTokens':
     'Everything the model read, as the agent reported it, cache reads and cache writes included. Every screen counts input tokens this way.',
   'metric.inputTokensCount': '{count} input tokens, cache reads and cache writes included.',

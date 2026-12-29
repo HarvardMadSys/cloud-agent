@@ -3,14 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentJob } from '@/lib/api/agents';
 import type { AgentJobApi, AgentThreadApi, StreamedTurn } from '@/lib/api/agents';
-import {
-  attemptsOf,
-  NO_TRAJECTORY,
-  ofTurns,
-  readThrough,
-  streamPlace,
-  type Trajectory,
-} from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf, NO_TRAJECTORY, ofTurns } from '@/lib/trajectory/trajectory';
+import { readThrough, streamPlace } from '@/lib/api/agents/trajectoryPlaces';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
 import {
   ALL_UNREAD,
@@ -20,11 +15,11 @@ import {
   withoutRead,
   type StepsRead,
   type UnreadTurns,
-} from './conversation/stepsRead';
+} from './stepsRead';
 import { withWholePrompts } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
-import { useTrajectoryLog, type TrajectoryLog } from './conversation/useTrajectoryLog';
-import { useTurnStream } from './conversation/useTurnStream';
+import { useTrajectoryLog, type TrajectoryLog } from './useTrajectoryLog';
+import { useTurnStream } from './useTurnStream';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { pause } from '@/lib/api/reconnect';

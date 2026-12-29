@@ -1,6 +1,6 @@
 import type { AgentJobApi, AgentThreadApi, GoalApi, GoalResponseApi } from '@/lib/api/agents';
 import type { ApiSchemas } from '@/lib/api/generated';
-import type { AttemptHead } from '@/lib/trajectory/spans';
+import type { AttemptHead } from '@/lib/api/agents/spans';
 
 export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
   return fields as AgentJobApi;

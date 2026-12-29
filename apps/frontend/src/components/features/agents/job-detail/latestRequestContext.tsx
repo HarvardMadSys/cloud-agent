@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { readLatestRequest, type LatestRequest, type RunRow } from './latestRequest';
 
 const Latest = createContext<LatestRequest | null>(null);

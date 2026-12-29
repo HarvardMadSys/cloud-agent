@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { attemptLog, happened, told } from '@/test/trajectories';
 import { eventFields } from './eventStep';
 import type { RunOutcome } from './runOutcome';

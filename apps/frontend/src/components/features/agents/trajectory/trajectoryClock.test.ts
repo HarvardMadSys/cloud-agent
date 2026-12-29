@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { attemptLog, call, happened, text, thinking, told } from '@/test/trajectories';
 import { momentsByAttempt, stepClock } from './trajectoryClock';

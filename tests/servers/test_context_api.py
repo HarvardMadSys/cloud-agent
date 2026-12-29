@@ -36,9 +36,11 @@ from cloud_agent.domain.conversation_context import (
     RequestContext,
     SpanText,
 )
+from cloud_agent.domain.tool_calls import ConversationCalls
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
+NO_CALLS = ConversationCalls(turns=1, copied_turns=0, attempts=1, total=0, calls=[])
 _THREAD = "/v1/agent/jobs/j1/thread/context"
 _USAGE = "/v1/agent/usage/context"
 #: Every read of a conversation: its path and parameters, and what it asks of the store.
@@ -48,7 +50,7 @@ _READS = {
     "/dna": ({"from": 0, "to": 59}, "carried"),
     "/requests/812:14": ({}, "request"),
     "/content/812:14/output": ({}, "text"),
-    "/commands": ({}, "command_executions"),
+    "/commands": ({}, "commands"),
 }
 
 
@@ -102,7 +104,7 @@ def app(monkeypatch):
     usage = FakeUsageSums()
     storage = SimpleNamespace(
         conversation_contexts=reads,
-        command_executions=reads,
+        tool_calls=reads,
         context_insights=reads,
         owner_usage=reads,
         local_accounts=SESSIONS,
@@ -307,47 +309,19 @@ async def test_a_text_is_read_in_windows(app, offset, read, total, following) ->
 
 
 async def test_the_commands_of_a_conversation_are_listed_as_they_were_asked_for(app) -> None:
-    page = {
-        "generated_at": NOW.isoformat(),
-        "slow_cutoff_ms": 10_000,
-        "summary": {
-            "total": 2,
-            "settled": 1,
-            "failed": 1,
-            "failure_rate": 1.0,
-            "running": 1,
-            "unknown": 0,
-            "cumulative_ms": 1200,
-            "durations_known": 1,
-            "durations_missing": 1,
-            "duration_basis": "recorded",
-            "background": 0,
-        },
-        "coverage": {
-            "executions_total": 2,
-            "executions_covered": 2,
-            "truncated": False,
-            "copied_jobs_excluded": 0,
-            "unsupported_runtimes": [],
-        },
-        "counts": {"all": 2, "failed": 1, "slow": 0, "background": 0},
-        "attention": {"slowest": None, "failing": None, "repeats": None, "background": 0},
-        "programs": [{"name": "git", "count": 2, "share": 1.0}],
-        "executions": [],
-        "page": {"total": 2, "next_cursor": None},
-        "program": None,
-    }
-    app.state.reads.command_executions.return_value = page
-    asked = {"filter": "failed", "sort": "slowest", "q": "git", "program": "git", "cursor": "c"}
-    response = await _get(app, f"{_THREAD}/commands", **asked)
+    app.state.reads.commands.return_value = NO_CALLS
+    app.state.reads.outputs.return_value = []
+    response = await _get(app, f"{_THREAD}/commands", filter="failed")
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
-    assert response.json()["summary"]["failed"] == 1
-    app.state.reads.command_executions.assert_awaited_once_with(
-        job_id="j1", user_id="owner-1", limit=50, **asked
-    )
-    app.state.reads.command_executions.side_effect = ValueError("Not a cursor of this list.")
-    response = await _get(app, f"{_THREAD}/commands", cursor="c")
+    assert response.json()["summary"]["failure_rate"] is None
+    [asked] = app.state.reads.commands.await_args_list
+    assert (asked.args, asked.kwargs["user_id"]) == (("j1",), "owner-1")
+
+
+async def test_a_cursor_of_another_list_is_refused(app) -> None:
+    app.state.reads.commands.return_value = NO_CALLS
+    response = await _get(app, f"{_THREAD}/commands", cursor="not-a-cursor")
     assert response.status_code == 422
     assert response.json()["detail"]["error"]["type"] == "invalid_cursor"
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { attemptLog, told } from '@/test/trajectories';
 import { turnRows } from '../../adapt/turnRows';

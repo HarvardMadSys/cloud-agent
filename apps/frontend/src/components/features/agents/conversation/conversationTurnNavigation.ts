@@ -27,7 +27,7 @@ export interface ConversationTurnDescription {
   messages: AgentThreadMessage[];
   events: AgentEvent[];
   /**
-   * Rows from the durable copy, when the stored event log carries no message for this turn (a
+   * Rows from the durable copy, when the trajectory holds no message of this turn (a
    * fork).
    */
   fallbackResponses: AgentThreadMessage[];

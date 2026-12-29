@@ -72,3 +72,24 @@ test('files go back to before a run, and are put back', async ({ page }) => {
   // The button that was pressed is gone; the new line's takes its focus.
   await expect(page.getByRole('button', { name: 'Put back', exact: true })).toBeFocused();
 });
+
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a tap says why a run’s files cannot be restored', async ({ page, request }) => {
+    await configure(request, {
+      jobs: { source: { files_saved: false, files_not_saved: 'too_large' } },
+    });
+    await page.goto('/source');
+    const restore = page.getByRole('button', { name: 'Restore files', exact: true });
+    await expect(restore).toHaveAttribute('aria-disabled', 'true');
+    const reason = page
+      .getByRole('tooltip')
+      .filter({ hasText: 'The files before this run were not saved: they are too large.' });
+    await expect(reason).toBeHidden();
+    // Playwright takes an aria-disabled button for one that cannot be tapped.
+    await restore.tap({ force: true });
+    await expect(reason).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});

@@ -12843,17 +12843,16 @@
       },
       "CommandAttention": {
         "additionalProperties": false,
-        "description": "The executions worth a second look, over the same narrowed set.",
+        "description": "What stands out among the commands that the filters leave.",
         "properties": {
           "background": {
-            "minimum": 0.0,
             "title": "Background",
             "type": "integer"
           },
           "failing": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CommandProgram"
+                "$ref": "#/components/schemas/FailingProgram"
               },
               {
                 "type": "null"
@@ -12863,19 +12862,17 @@
           "repeats": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/RepeatedCommand"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Repeats"
+            ]
           },
           "slowest": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CommandExecution"
+                "$ref": "#/components/schemas/SlowestCommand"
               },
               {
                 "type": "null"
@@ -12884,6 +12881,9 @@
           }
         },
         "required": [
+          "slowest",
+          "failing",
+          "repeats",
           "background"
         ],
         "title": "CommandAttention",
@@ -12891,25 +12891,21 @@
       },
       "CommandCounts": {
         "additionalProperties": false,
-        "description": "Filter counts over the searched/program-narrowed executions.",
+        "description": "How many commands each filter shows, under the search and the chosen program.",
         "properties": {
           "all": {
-            "minimum": 0.0,
             "title": "All",
             "type": "integer"
           },
           "background": {
-            "minimum": 0.0,
             "title": "Background",
             "type": "integer"
           },
           "failed": {
-            "minimum": 0.0,
             "title": "Failed",
             "type": "integer"
           },
           "slow": {
-            "minimum": 0.0,
             "title": "Slow",
             "type": "integer"
           }
@@ -12925,38 +12921,23 @@
       },
       "CommandCoverage": {
         "additionalProperties": false,
-        "description": "What this read covered, so a bounded subset is never the whole story.",
+        "description": "Which commands of the conversation were read.",
         "properties": {
           "copied_jobs_excluded": {
-            "minimum": 0.0,
             "title": "Copied Jobs Excluded",
             "type": "integer"
           },
           "executions_covered": {
-            "minimum": 0.0,
             "title": "Executions Covered",
             "type": "integer"
           },
           "executions_total": {
-            "minimum": 0.0,
             "title": "Executions Total",
             "type": "integer"
-          },
-          "results_partial": {
-            "default": false,
-            "title": "Results Partial",
-            "type": "boolean"
           },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
-          },
-          "unsupported_runtimes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Unsupported Runtimes",
-            "type": "array"
           }
         },
         "required": [
@@ -12970,7 +12951,7 @@
       },
       "CommandExecution": {
         "additionalProperties": false,
-        "description": "One command execution, with only what its records carried.",
+        "description": "One command. What is not known of it is null.",
         "properties": {
           "at": {
             "anyOf": [
@@ -12984,17 +12965,11 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
           "attempt_no": {
-            "minimum": 0.0,
             "title": "Attempt No",
             "type": "integer"
           },
           "background": {
-            "default": false,
             "title": "Background",
             "type": "boolean"
           },
@@ -13017,25 +12992,13 @@
             ],
             "title": "Cwd"
           },
-          "duration_basis": {
-            "anyOf": [
-              {
-                "enum": [
-                  "recorded",
-                  "events"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Basis"
+          "duration_measured": {
+            "title": "Duration Measured",
+            "type": "boolean"
           },
           "duration_ms": {
             "anyOf": [
               {
-                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -13043,17 +13006,6 @@
               }
             ],
             "title": "Duration Ms"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           },
           "exit_code": {
             "anyOf": [
@@ -13066,27 +13018,19 @@
             ],
             "title": "Exit Code"
           },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
           "job_id": {
             "title": "Job Id",
             "type": "string"
           },
           "output_chars": {
-            "default": 0,
-            "minimum": 0.0,
             "title": "Output Chars",
             "type": "integer"
           },
           "output_preview": {
-            "default": "",
             "title": "Output Preview",
             "type": "string"
           },
           "output_truncated": {
-            "default": false,
             "title": "Output Truncated",
             "type": "boolean"
           },
@@ -13094,19 +13038,8 @@
             "title": "Program",
             "type": "string"
           },
-          "result_event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Event Id"
-          },
-          "runtime": {
-            "title": "Runtime",
+          "span_id": {
+            "title": "Span Id",
             "type": "string"
           },
           "status": {
@@ -13114,50 +13047,48 @@
               "running",
               "completed",
               "failed",
+              "cancelled",
+              "left_running",
               "unknown"
             ],
             "title": "Status",
             "type": "string"
           },
           "superseded": {
-            "default": false,
             "title": "Superseded",
             "type": "boolean"
           },
-          "tool": {
-            "title": "Tool",
-            "type": "string"
-          },
-          "tool_error": {
-            "default": false,
-            "title": "Tool Error",
-            "type": "boolean"
-          },
           "turn_no": {
-            "minimum": 0.0,
             "title": "Turn No",
             "type": "integer"
           }
         },
         "required": [
-          "id",
+          "span_id",
           "job_id",
           "turn_no",
-          "attempt_id",
           "attempt_no",
-          "runtime",
-          "tool",
           "command",
           "command_truncated",
+          "cwd",
+          "program",
           "status",
-          "program"
+          "exit_code",
+          "background",
+          "superseded",
+          "at",
+          "duration_ms",
+          "duration_measured",
+          "output_preview",
+          "output_chars",
+          "output_truncated"
         ],
         "title": "CommandExecution",
         "type": "object"
       },
       "CommandExecutions": {
         "additionalProperties": false,
-        "description": "One conversation's command executions and their cumulative totals.",
+        "description": "One page of a conversation's commands, with what all of them add up to.",
         "properties": {
           "attention": {
             "$ref": "#/components/schemas/CommandAttention"
@@ -13218,14 +13149,15 @@
           "attention",
           "programs",
           "executions",
-          "page"
+          "page",
+          "program"
         ],
         "title": "CommandExecutions",
         "type": "object"
       },
       "CommandPage": {
         "additionalProperties": false,
-        "description": "The rows this page carries and how many the narrowed set has.",
+        "description": "How many commands the filters leave, and the cursor of the next page.",
         "properties": {
           "next_cursor": {
             "anyOf": [
@@ -13239,23 +13171,22 @@
             "title": "Next Cursor"
           },
           "total": {
-            "minimum": 0.0,
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
-          "total"
+          "total",
+          "next_cursor"
         ],
         "title": "CommandPage",
         "type": "object"
       },
       "CommandProgram": {
         "additionalProperties": false,
-        "description": "One parsed program and its share of the covered executions.",
+        "description": "A program, and its share of the commands that were read.",
         "properties": {
           "count": {
-            "minimum": 0.0,
             "title": "Count",
             "type": "integer"
           },
@@ -13280,40 +13211,25 @@
       },
       "CommandSummary": {
         "additionalProperties": false,
-        "description": "Cumulative totals over every covered execution, independent of filters.",
+        "description": "Totals of all commands that were read, whatever the filters.",
         "properties": {
           "background": {
-            "minimum": 0.0,
             "title": "Background",
             "type": "integer"
           },
           "cumulative_ms": {
-            "minimum": 0.0,
             "title": "Cumulative Ms",
             "type": "integer"
           },
-          "duration_basis": {
-            "enum": [
-              "recorded",
-              "mixed",
-              "events",
-              "none"
-            ],
-            "title": "Duration Basis",
-            "type": "string"
-          },
           "durations_known": {
-            "minimum": 0.0,
             "title": "Durations Known",
             "type": "integer"
           },
           "durations_missing": {
-            "minimum": 0.0,
             "title": "Durations Missing",
             "type": "integer"
           },
           "failed": {
-            "minimum": 0.0,
             "title": "Failed",
             "type": "integer"
           },
@@ -13330,24 +13246,12 @@
             ],
             "title": "Failure Rate"
           },
-          "running": {
-            "minimum": 0.0,
-            "title": "Running",
-            "type": "integer"
-          },
           "settled": {
-            "minimum": 0.0,
             "title": "Settled",
             "type": "integer"
           },
           "total": {
-            "minimum": 0.0,
             "title": "Total",
-            "type": "integer"
-          },
-          "unknown": {
-            "minimum": 0.0,
-            "title": "Unknown",
             "type": "integer"
           }
         },
@@ -13355,12 +13259,10 @@
           "total",
           "settled",
           "failed",
-          "running",
-          "unknown",
+          "failure_rate",
           "cumulative_ms",
           "durations_known",
           "durations_missing",
-          "duration_basis",
           "background"
         ],
         "title": "CommandSummary",
@@ -19022,27 +18924,43 @@
         "title": "ExtendComputeRequest",
         "type": "object"
       },
+      "FailingProgram": {
+        "additionalProperties": false,
+        "description": "The program whose commands failed most often.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count"
+        ],
+        "title": "FailingProgram",
+        "type": "object"
+      },
       "FileActivityCoverage": {
         "additionalProperties": false,
-        "description": "What the read covered.",
+        "description": "Which calls were read.",
         "properties": {
           "attempts": {
-            "minimum": 0.0,
             "title": "Attempts",
             "type": "integer"
           },
-          "events_capped": {
-            "default": false,
-            "title": "Events Capped",
-            "type": "boolean"
-          },
-          "events_scanned": {
-            "minimum": 0.0,
-            "title": "Events Scanned",
+          "calls": {
+            "title": "Calls",
             "type": "integer"
           },
+          "capped": {
+            "title": "Capped",
+            "type": "boolean"
+          },
           "turns": {
-            "minimum": 0.0,
             "title": "Turns",
             "type": "integer"
           }
@@ -19050,14 +18968,15 @@
         "required": [
           "turns",
           "attempts",
-          "events_scanned"
+          "calls",
+          "capped"
         ],
         "title": "FileActivityCoverage",
         "type": "object"
       },
       "FileActivityRow": {
         "additionalProperties": false,
-        "description": "One file's recorded activity over the conversation's scanned attempts.",
+        "description": "One file, and what the calls that were read did to it.",
         "properties": {
           "added": {
             "default": 0,
@@ -19168,46 +19087,34 @@
       },
       "FileActivityTotals": {
         "additionalProperties": false,
-        "description": "What the scanned window holds, not a claim about all history.",
+        "description": "What the files that the search finds add up to, and what no file could be named for.",
         "properties": {
           "added": {
-            "minimum": 0.0,
             "title": "Added",
             "type": "integer"
           },
           "added_unknown_files": {
-            "minimum": 0.0,
             "title": "Added Unknown Files",
             "type": "integer"
           },
           "files": {
-            "minimum": 0.0,
             "title": "Files",
             "type": "integer"
           },
           "incomplete_changes": {
-            "minimum": 0.0,
             "title": "Incomplete Changes",
             "type": "integer"
           },
           "removed": {
-            "minimum": 0.0,
             "title": "Removed",
             "type": "integer"
           },
           "removed_unknown_files": {
-            "minimum": 0.0,
             "title": "Removed Unknown Files",
             "type": "integer"
           },
-          "search_unknown_scope": {
-            "minimum": 0.0,
-            "title": "Search Unknown Scope",
-            "type": "integer"
-          },
-          "unknown_path_operations": {
-            "minimum": 0.0,
-            "title": "Unknown Path Operations",
+          "unattributed": {
+            "title": "Unattributed",
             "type": "integer"
           }
         },
@@ -19217,16 +19124,15 @@
           "removed",
           "added_unknown_files",
           "removed_unknown_files",
-          "unknown_path_operations",
-          "incomplete_changes",
-          "search_unknown_scope"
+          "unattributed",
+          "incomplete_changes"
         ],
         "title": "FileActivityTotals",
         "type": "object"
       },
       "FileActivityView": {
         "additionalProperties": false,
-        "description": "One page of the conversation's File Activity, with its own bounds.",
+        "description": "One page of a conversation's files.",
         "properties": {
           "coverage": {
             "$ref": "#/components/schemas/FileActivityCoverage"
@@ -19241,6 +19147,15 @@
           "filter_counts": {
             "additionalProperties": {
               "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "all",
+                "read",
+                "written",
+                "searched",
+                "images"
+              ]
             },
             "title": "Filter Counts",
             "type": "object"
@@ -19269,7 +19184,9 @@
           "generated_at",
           "totals",
           "filter_counts",
-          "coverage"
+          "coverage",
+          "files",
+          "next_cursor"
         ],
         "title": "FileActivityView",
         "type": "object"
@@ -19299,7 +19216,7 @@
       },
       "FileOperation": {
         "additionalProperties": false,
-        "description": "One recorded operation on one file, or one search of unknown scope.",
+        "description": "What one call did to one file, or a call that names no file.",
         "properties": {
           "action": {
             "title": "Action",
@@ -19328,33 +19245,13 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
           "attempt_no": {
             "title": "Attempt No",
             "type": "integer"
           },
-          "call_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Call Id"
-          },
           "clipped": {
-            "default": false,
             "title": "Clipped",
             "type": "boolean"
-          },
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
           },
           "job_id": {
             "title": "Job Id",
@@ -19404,17 +19301,6 @@
             ],
             "title": "Path"
           },
-          "path_basis": {
-            "default": "unknown",
-            "enum": [
-              "absolute",
-              "cwd_relative",
-              "relative",
-              "unknown"
-            ],
-            "title": "Path Basis",
-            "type": "string"
-          },
           "removed": {
             "anyOf": [
               {
@@ -19437,16 +19323,9 @@
             ],
             "title": "Renamed To"
           },
-          "result_event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Event Id"
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -19461,12 +19340,10 @@
             "type": "string"
           },
           "subagent": {
-            "default": false,
             "title": "Subagent",
             "type": "boolean"
           },
           "superseded": {
-            "default": false,
             "title": "Superseded",
             "type": "boolean"
           },
@@ -19480,22 +19357,26 @@
           }
         },
         "required": [
-          "event_id",
-          "attempt_id",
-          "attempt_no",
+          "span_id",
           "job_id",
           "turn_no",
+          "attempt_no",
+          "at",
           "tool",
           "action",
           "kind",
-          "status"
+          "status",
+          "path",
+          "subagent",
+          "superseded",
+          "clipped"
         ],
         "title": "FileOperation",
         "type": "object"
       },
       "FileOperationsPage": {
         "additionalProperties": false,
-        "description": "One page of one file's recorded operations, newest first.",
+        "description": "One page of what was done to one file, the newest first.",
         "properties": {
           "next_cursor": {
             "anyOf": [
@@ -19516,13 +19397,14 @@
             "type": "array"
           },
           "total": {
-            "minimum": 0.0,
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
-          "total"
+          "total",
+          "operations",
+          "next_cursor"
         ],
         "title": "FileOperationsPage",
         "type": "object"
@@ -27977,6 +27859,26 @@
         "title": "RenewalPolicy",
         "type": "object"
       },
+      "RepeatedCommand": {
+        "additionalProperties": false,
+        "description": "The command that ran most often, if more than once.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command",
+          "count"
+        ],
+        "title": "RepeatedCommand",
+        "type": "object"
+      },
       "RepoBranchesResponse": {
         "description": "Branches of one repository the caller is entitled to.",
         "properties": {
@@ -31122,6 +31024,26 @@
           "instructions"
         ],
         "title": "SkillView",
+        "type": "object"
+      },
+      "SlowestCommand": {
+        "additionalProperties": false,
+        "description": "The slow command that took longest.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command",
+          "duration_ms"
+        ],
+        "title": "SlowestCommand",
         "type": "object"
       },
       "SnapshotQueued": {
@@ -52105,7 +52027,7 @@
     "/v1/agent/jobs/{job_id}/thread/files": {
       "get": {
         "description": "One page of the caller's conversation's File Activity.",
-        "operationId": "read_file_activity_v1_agent_jobs__job_id__thread_files_get",
+        "operationId": "get_file_activity_v1_agent_jobs__job_id__thread_files_get",
         "parameters": [
           {
             "in": "path",
@@ -52235,7 +52157,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read File Activity",
+        "summary": "Get File Activity",
         "tags": [
           "file-activity"
         ]
@@ -52244,7 +52166,7 @@
     "/v1/agent/jobs/{job_id}/thread/files/operations": {
       "get": {
         "description": "One page of one file's recorded operations; ``path`` is only ever compared as a string.",
-        "operationId": "read_file_operations_v1_agent_jobs__job_id__thread_files_operations_get",
+        "operationId": "get_file_operations_v1_agent_jobs__job_id__thread_files_operations_get",
         "parameters": [
           {
             "in": "path",
@@ -52334,7 +52256,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Read File Operations",
+        "summary": "Get File Operations",
         "tags": [
           "file-activity"
         ]

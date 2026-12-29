@@ -19,6 +19,7 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { commandsPage } from '@/test/contextCalls';
 import { LanguageMenu } from '@/test/locale';
 import { ContextView } from './ContextView';
 import { ThreadContextProvider } from './threadContextData';
@@ -234,37 +235,7 @@ beforeEach(() => {
   vi.mocked(getAgentThreadContext).mockResolvedValue(view());
   vi.mocked(getThreadContextTiming).mockResolvedValue(null);
   vi.mocked(getThreadContextDna).mockResolvedValue(null);
-  vi.mocked(getThreadContextCommands).mockResolvedValue({
-    generated_at: '2026-10-30T09:00:00Z',
-    slow_cutoff_ms: 10_000,
-    summary: {
-      total: 0,
-      settled: 0,
-      failed: 0,
-      failure_rate: null,
-      cumulative_ms: 0,
-      durations_known: 0,
-      durations_missing: 0,
-      running: 0,
-      unknown: 0,
-      duration_basis: 'recorded',
-      background: 0,
-    },
-    coverage: {
-      executions_total: 0,
-      executions_covered: 0,
-      truncated: false,
-      copied_jobs_excluded: 0,
-      unsupported_runtimes: [],
-      results_partial: false,
-    },
-    counts: { all: 0, failed: 0, slow: 0, background: 0 },
-    attention: { slowest: null, failing: null, repeats: null, background: 0 },
-    programs: [],
-    executions: [],
-    page: { total: 0, next_cursor: null },
-    program: null,
-  });
+  vi.mocked(getThreadContextCommands).mockResolvedValue(commandsPage([]));
   vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
     composition(eventId),
   );
@@ -423,7 +394,7 @@ describe('ContextView', () => {
     ).toBeInTheDocument();
     expect(card('Selected request')).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
   });
 
   it.each([
@@ -515,7 +486,7 @@ describe('ContextView', () => {
     const trend = card('Context trend');
     expect(trend).toContainElement(strip());
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 503 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open run' }));
@@ -588,7 +559,7 @@ describe('ContextView', () => {
     expect(screen.getByText(/This is the clipped preview the platform stored/)).toBeInTheDocument();
     const steps = screen.getAllByRole('button', { name: 'Open step' });
     fireEvent.click(steps[steps.length - 1]);
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
     const turns = screen.getAllByRole('button', { name: 'Open run' });
     fireEvent.click(turns[turns.length - 1]);
     expect(onOpenTurn).toHaveBeenLastCalledWith('j2', 2);

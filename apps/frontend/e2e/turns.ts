@@ -1,5 +1,5 @@
 // A turn as a spec writes it: the spans of its attempts, and the records that a running one gains.
-import type { AttemptLog, ToldSpan, TrajectoryRecord } from '../src/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan, TrajectoryRecord } from '../src/lib/api/agents/spans';
 import { attemptLog, happened, told } from '../src/test/trajectories';
 import { ago } from './fixture';
 

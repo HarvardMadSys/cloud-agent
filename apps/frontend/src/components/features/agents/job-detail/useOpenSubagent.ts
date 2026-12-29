@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import type { AgentEvent } from '../types';
 import { subagentStartedBy, turnActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';

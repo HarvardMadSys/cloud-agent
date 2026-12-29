@@ -2130,57 +2130,49 @@ export interface ApiSchemas {
     observed_at: string;
     source: string;
   };
-  /** The executions worth a second look, over the same narrowed set. */
+  /** What stands out among the commands that the filters leave. */
   CommandAttention: {
     background: number;
-    failing?: ApiSchemas['CommandProgram'] | null;
-    repeats?: Record<string, unknown> | null;
-    slowest?: ApiSchemas['CommandExecution'] | null;
+    failing: ApiSchemas['FailingProgram'] | null;
+    repeats: ApiSchemas['RepeatedCommand'] | null;
+    slowest: ApiSchemas['SlowestCommand'] | null;
   };
-  /** Filter counts over the searched/program-narrowed executions. */
+  /** How many commands each filter shows, under the search and the chosen program. */
   CommandCounts: {
     all: number;
     background: number;
     failed: number;
     slow: number;
   };
-  /** What this read covered, so a bounded subset is never the whole story. */
+  /** Which commands of the conversation were read. */
   CommandCoverage: {
     copied_jobs_excluded: number;
     executions_covered: number;
     executions_total: number;
-    results_partial?: boolean;
     truncated: boolean;
-    unsupported_runtimes?: string[];
   };
-  /** One command execution, with only what its records carried. */
+  /** One command. What is not known of it is null. */
   CommandExecution: {
-    at?: string | null;
-    attempt_id: number;
+    at: string | null;
     attempt_no: number;
-    background?: boolean;
+    background: boolean;
     command: string;
     command_truncated: boolean;
-    cwd?: string | null;
-    duration_basis?: 'recorded' | 'events' | null;
-    duration_ms?: number | null;
-    event_id?: number | null;
-    exit_code?: number | null;
-    id: string;
+    cwd: string | null;
+    duration_measured: boolean;
+    duration_ms: number | null;
+    exit_code: number | null;
     job_id: string;
-    output_chars?: number;
-    output_preview?: string;
-    output_truncated?: boolean;
+    output_chars: number;
+    output_preview: string;
+    output_truncated: boolean;
     program: string;
-    result_event_id?: number | null;
-    runtime: string;
-    status: 'running' | 'completed' | 'failed' | 'unknown';
-    superseded?: boolean;
-    tool: string;
-    tool_error?: boolean;
+    span_id: string;
+    status: 'running' | 'completed' | 'failed' | 'cancelled' | 'left_running' | 'unknown';
+    superseded: boolean;
     turn_no: number;
   };
-  /** One conversation's command executions and their cumulative totals. */
+  /** One page of a conversation's commands, with what all of them add up to. */
   CommandExecutions: {
     attention: ApiSchemas['CommandAttention'];
     counts: ApiSchemas['CommandCounts'];
@@ -2188,35 +2180,32 @@ export interface ApiSchemas {
     executions: ApiSchemas['CommandExecution'][];
     generated_at: string;
     page: ApiSchemas['CommandPage'];
-    program?: string | null;
+    program: string | null;
     programs: ApiSchemas['CommandProgram'][];
     slow_cutoff_ms?: number;
     summary: ApiSchemas['CommandSummary'];
   };
-  /** The rows this page carries and how many the narrowed set has. */
+  /** How many commands the filters leave, and the cursor of the next page. */
   CommandPage: {
-    next_cursor?: string | null;
+    next_cursor: string | null;
     total: number;
   };
-  /** One parsed program and its share of the covered executions. */
+  /** A program, and its share of the commands that were read. */
   CommandProgram: {
     count: number;
     name: string;
     share: number;
   };
-  /** Cumulative totals over every covered execution, independent of filters. */
+  /** Totals of all commands that were read, whatever the filters. */
   CommandSummary: {
     background: number;
     cumulative_ms: number;
-    duration_basis: 'recorded' | 'mixed' | 'events' | 'none';
     durations_known: number;
     durations_missing: number;
     failed: number;
-    failure_rate?: number | null;
-    running: number;
+    failure_rate: number | null;
     settled: number;
     total: number;
-    unknown: number;
   };
   /** Finish a multipart upload. The part list is the request body, which S3 checks itself. */
   CompleteArchiveMultipartUpload: {
@@ -3183,14 +3172,19 @@ export interface ApiSchemas {
     request_id: string;
     target_expires_at: string;
   };
-  /** What the read covered. */
+  /** The program whose commands failed most often. */
+  FailingProgram: {
+    count: number;
+    name: string;
+  };
+  /** Which calls were read. */
   FileActivityCoverage: {
     attempts: number;
-    events_capped?: boolean;
-    events_scanned: number;
+    calls: number;
+    capped: boolean;
     turns: number;
   };
-  /** One file's recorded activity over the conversation's scanned attempts. */
+  /** One file, and what the calls that were read did to it. */
   FileActivityRow: {
     added?: number;
     added_unknown_ops?: number;
@@ -3210,7 +3204,7 @@ export interface ApiSchemas {
     type_label: string;
     writes?: number;
   };
-  /** What the scanned window holds, not a claim about all history. */
+  /** What the files that the search finds add up to, and what no file could be named for. */
   FileActivityTotals: {
     added: number;
     added_unknown_files: number;
@@ -3218,16 +3212,15 @@ export interface ApiSchemas {
     incomplete_changes: number;
     removed: number;
     removed_unknown_files: number;
-    search_unknown_scope: number;
-    unknown_path_operations: number;
+    unattributed: number;
   };
-  /** One page of the conversation's File Activity, with its own bounds. */
+  /** One page of a conversation's files. */
   FileActivityView: {
     coverage: ApiSchemas['FileActivityCoverage'];
-    files?: ApiSchemas['FileActivityRow'][];
-    filter_counts: Record<string, number>;
+    files: ApiSchemas['FileActivityRow'][];
+    filter_counts: Partial<Record<'all' | 'read' | 'written' | 'searched' | 'images', number>>;
     generated_at: string;
-    next_cursor?: string | null;
+    next_cursor: string | null;
     totals: ApiSchemas['FileActivityTotals'];
   };
   /** What a restore does to the files. */
@@ -3241,35 +3234,31 @@ export interface ApiSchemas {
     /** Files that were deleted since, and come back. */
     returns?: ApiSchemas['ChangedFiles'];
   };
-  /** One recorded operation on one file, or one search of unknown scope. */
+  /** What one call did to one file, or a call that names no file. */
   FileOperation: {
     action: string;
     added?: number | null;
-    at?: string | null;
-    attempt_id: number;
+    at: string | null;
     attempt_no: number;
-    call_id?: string | null;
-    clipped?: boolean;
-    event_id: number;
+    clipped: boolean;
     job_id: string;
     kind: 'read' | 'write' | 'edit' | 'search' | 'image';
     patch_files?: number | null;
     patch_index?: number | null;
-    path?: string | null;
-    path_basis?: 'absolute' | 'cwd_relative' | 'relative' | 'unknown';
+    path: string | null;
     removed?: number | null;
     renamed_to?: string | null;
-    result_event_id?: number | null;
+    span_id: string;
     status: 'succeeded' | 'failed' | 'skipped' | 'cancelled' | 'pending' | 'not_recorded';
-    subagent?: boolean;
-    superseded?: boolean;
+    subagent: boolean;
+    superseded: boolean;
     tool: string;
     turn_no: number;
   };
-  /** One page of one file's recorded operations, newest first. */
+  /** One page of what was done to one file, the newest first. */
   FileOperationsPage: {
-    next_cursor?: string | null;
-    operations?: ApiSchemas['FileOperation'][];
+    next_cursor: string | null;
+    operations: ApiSchemas['FileOperation'][];
     total: number;
   };
   /** One restore of the files of a chat's workspace. */
@@ -4876,6 +4865,11 @@ export interface ApiSchemas {
     stop_claims_before_seconds?: number;
     stop_new_groups_before_seconds?: number;
   };
+  /** The command that ran most often, if more than once. */
+  RepeatedCommand: {
+    command: string;
+    count: number;
+  };
   /** Branches of one repository the caller is entitled to. */
   RepoBranchesResponse: {
     branches?: string[];
@@ -5428,6 +5422,11 @@ export interface ApiSchemas {
     source_revision?: string | null;
     source_url?: string | null;
     updated_at: string;
+  };
+  /** The slow command that took longest. */
+  SlowestCommand: {
+    command: string;
+    duration_ms: number;
   };
   /** The snapshot build queued, and the commit it installs. */
   SnapshotQueued: {

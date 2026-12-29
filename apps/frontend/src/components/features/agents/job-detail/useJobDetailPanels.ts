@@ -1,8 +1,9 @@
 'use client';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { OpenPoint } from '../context/ContextSections';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import {
   normalizeStepTab,
@@ -14,7 +15,7 @@ import { createStepsReader, type TrajectoryStep } from '../trajectory/trajectory
 import type { AgentJob, ToolUseEvent } from '../types';
 import { useResizablePane } from '../useResizablePane';
 import { useStepLink } from './useStepLink';
-import type { StepFilter } from '../trajectory/trajectoryNavigation';
+import { stepOfSpan, type StepFilter } from '../trajectory/trajectoryNavigation';
 import {
   useWorkspaceTabs,
   type SideChatTab,
@@ -318,10 +319,19 @@ export function useJobDetailPanels({
     [openRun],
   );
 
-  // The Context view names a request by its stored event, which no step does, so its turn opens.
-  const openContextPoint = useCallback(
-    ({ jobId, turnNo }: { jobId: string; turnNo: number }) => openRun(jobId, turnNo),
-    [openRun],
+  // The Context view names what it lists by its span: open that step, or the turn if this page has
+  // not read it.
+  const openContextPoint = useCallback<OpenPoint>(
+    ({ jobId, turnNo, spanId }) => {
+      const step = spanId === null ? undefined : stepOfSpan(getTrajectorySteps(), spanId);
+      if (!step) {
+        openRun(jobId, turnNo);
+        return;
+      }
+      setTab('trajectory');
+      selectStep(step.key);
+    },
+    [getTrajectorySteps, openRun, selectStep],
   );
 
   useStepLink({

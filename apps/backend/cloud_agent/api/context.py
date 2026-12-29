@@ -23,6 +23,10 @@ from cloud_agent.context.command_executions import (
     MAX_COMMAND_PAGE,
     MAX_COMMAND_SEARCH,
     CommandExecutions,
+    CommandFilter,
+    CommandQuery,
+    CommandSort,
+    read_command_executions,
 )
 from cloud_agent.context.context_dna import MAX_DNA_REQUESTS, DnaBands, window_bands
 from cloud_agent.context.context_insights import (
@@ -43,10 +47,6 @@ from cloud_agent.context.context_view import (
     MAX_VIEW_POINTS,
     ThreadContextView,
     assemble_thread_context,
-)
-from cloud_agent.domain.command_executions import (  # noqa: TC001 — FastAPI resolves annotations at runtime.
-    CommandFilter,
-    CommandSort,
 )
 from cloud_agent.domain.context_insights import (
     ContextRange,
@@ -153,21 +153,19 @@ async def get_thread_context_commands(
     """One page of the caller's conversation's command executions."""
     context_store = require_store(store)
     try:
-        page = await context_store.command_executions.command_executions(
-            job_id=job_id,
+        page = await read_command_executions(
+            context_store.tool_calls,
+            job_id,
             user_id=user["user_id"],
-            filter=filter,
-            sort=sort,
-            q=q,
-            program=program,
-            cursor=cursor,
-            limit=limit,
+            query=CommandQuery(
+                filter=filter, sort=sort, q=q, program=program, cursor=cursor, limit=limit
+            ),
         )
     except ValueError as error:
         raise typed_error(422, "invalid_cursor", str(error)) from None
     if page is None:
         raise _not_found(job_id)
-    return CommandExecutions.model_validate(page)
+    return page
 
 
 MAX_CONTENT_WINDOW = 20_000

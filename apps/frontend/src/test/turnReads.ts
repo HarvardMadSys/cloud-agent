@@ -7,8 +7,7 @@ import { vi } from 'vitest';
 
 import type { AgentJobApi, AgentThreadApi, AgentThreadMessageApi } from '@/lib/api/agents';
 import { jsonResponse, recordFrame, turnFrame } from '@/lib/api/responseTestSupport';
-import type { AttemptLog } from '@/lib/trajectory/spans';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
 import { jobRow, threadFields } from './agentJobs';
 import { deferred } from './deferred';
 import { headOf, text, turnLog } from './trajectories';

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
-import type { Span } from '@/lib/trajectory/spans';
+import type { Span } from '@/lib/api/agents/spans';
 import { attemptLog, attemptTrajectory, call, observed, span } from '@/test/trajectories';
 import { turnRows } from '../adapt/turnRows';
 import type { AgentEvent } from '../types';

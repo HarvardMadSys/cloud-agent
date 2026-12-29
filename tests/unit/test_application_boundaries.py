@@ -122,7 +122,6 @@ PORT_IMPORT_EXCEPTIONS = {
     # live in the same module; moving the one a port names would split the
     # tree. The code-structure plan moves these modules' models to schemas/
     # whole, one pull request per module.
-    ("ports/file_activity.py", "cloud_agent.file_activity.models"),
     ("ports/owner_usage.py", "cloud_agent.usage.owner_usage"),
 }
 

@@ -6,7 +6,7 @@
 import { useCallback } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { isThreadOf, type ActivityOverview } from '../conversation/activityOverview';
 import { SUBAGENT_PANE_ID, SubagentPane } from '../conversation/SubagentPane';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';

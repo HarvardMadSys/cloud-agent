@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { attemptLog, call, text } from '@/test/trajectories';
-import type { AttemptHead, TrajectoryRecord } from './spans';
-import {
-  attemptsOf,
-  NO_TRAJECTORY,
-  ofTurns,
-  readThrough,
-  streamPlace,
-  withHead,
-  withRead,
-  withRecords,
-} from './trajectory';
+import type { AttemptHead, TrajectoryRecord } from '@/lib/api/agents/spans';
+import { attemptsOf, NO_TRAJECTORY, ofTurns, withHead, withRead, withRecords } from './trajectory';
 
 const running = (attempt_id: number): AttemptHead => {
   const { job_id: _job, turn_no: _turn, seq: _seq, spans: _spans, ...head } = attemptLog();
@@ -47,7 +38,7 @@ describe('what the page holds of a conversation', () => {
     ]);
 
     expect(outputs(held)).toEqual([['Hello', null]]);
-    expect(streamPlace(attemptsOf(held, 'ajob_1'))).toBe('1.6');
+    expect(attemptsOf(held, 'ajob_1')[0].seq).toBe(6);
   });
 
   it('keeps every turn, attempt and span that gained nothing as the object it was', () => {
@@ -97,7 +88,6 @@ describe('what the page holds of a conversation', () => {
       turn,
       running(2),
     );
-    expect(streamPlace(attemptsOf(held, 'ajob_1'))).toBe('2.0');
     const next = withRecords(held, 'ajob_1', [open(1, 1, 2), grow(2, 'two', 2)]);
 
     expect(outputs(next)).toEqual([['one'], ['two']]);
@@ -115,40 +105,5 @@ describe('what the page holds of a conversation', () => {
 
     expect([...ofTurns(held, new Set(['ajob_2'])).keys()]).toEqual(['ajob_2']);
     expect(ofTurns(held, new Set(['ajob_1', 'ajob_2']))).toBe(held);
-  });
-});
-
-describe('where the next read begins', () => {
-  const attempts = (...told: [status: string, seq?: number][]) =>
-    withRead(
-      NO_TRAJECTORY,
-      told.map(([status, seq = 1], index) => ({
-        ...attemptLog([], { attempt_id: index + 1, job_id: `ajob_${index + 1}`, status }),
-        seq,
-      })),
-    );
-
-  it('reads the newest attempt again, which can be measured after its end', () => {
-    expect(readThrough(attempts(['finished'], ['finished'], ['finished']))).toBe(2);
-  });
-
-  it('reads again from the first attempt that was running', () => {
-    expect(readThrough(attempts(['finished'], ['running'], ['finished']))).toBe(1);
-  });
-
-  it('reads an attempt whose records have not come, though it is told to be over', () => {
-    expect(
-      readThrough(attempts(['finished'], ['finished'], ['superseded', 0], ['running', 0])),
-    ).toBe(1);
-  });
-
-  it('does not wait for the records of an attempt that has none', () => {
-    expect(readThrough(attempts(['finished', 0], ['finished'], ['finished']))).toBe(2);
-  });
-
-  it('reads everything where nothing before is over', () => {
-    expect(readThrough(NO_TRAJECTORY)).toBe(0);
-    expect(readThrough(attempts(['finished']))).toBe(0);
-    expect(streamPlace([])).toBe('0.0');
   });
 });

@@ -217,7 +217,7 @@ function EventRow({
         ) : null}
         <button
           type="button"
-          onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, eventId: step })}
+          onClick={() => onOpenPoint({ jobId: event.job_id, turnNo: event.turn_no, spanId: null })}
           className="ui-button ui-button-ghost text-[13px]"
         >
           {t(step === null ? 'context.openTurn' : 'context.openStep')}

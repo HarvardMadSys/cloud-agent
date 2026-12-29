@@ -2,7 +2,8 @@
 
 import { useT } from '@/components/providers';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { callPlaces, type Span } from '@/lib/trajectory/spans';
+import type { Span } from '@/lib/api/agents/spans';
+import { callPlaces } from '@/lib/trajectory/spans';
 
 function formatIo(read: number | undefined, write: number | undefined): string | null {
   const shownRead = formatBytes(read);

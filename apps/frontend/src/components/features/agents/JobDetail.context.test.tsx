@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
+import { commandsPage } from '@/test/contextCalls';
 import { displayJob } from '@/test/displayJob';
 import { jobUsage } from '@/test/responses';
 import '@testing-library/jest-dom/vitest';
@@ -19,37 +20,7 @@ import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
-vi.mocked(getThreadContextCommands).mockResolvedValue({
-  generated_at: '2026-10-30T09:00:00Z',
-  slow_cutoff_ms: 10_000,
-  summary: {
-    total: 0,
-    settled: 0,
-    failed: 0,
-    failure_rate: null,
-    cumulative_ms: 0,
-    durations_known: 0,
-    durations_missing: 0,
-    running: 0,
-    unknown: 0,
-    duration_basis: 'recorded',
-    background: 0,
-  },
-  coverage: {
-    executions_total: 0,
-    executions_covered: 0,
-    truncated: false,
-    copied_jobs_excluded: 0,
-    unsupported_runtimes: [],
-    results_partial: false,
-  },
-  counts: { all: 0, failed: 0, slow: 0, background: 0 },
-  attention: { slowest: null, failing: null, repeats: null, background: 0 },
-  programs: [],
-  executions: [],
-  page: { total: 0, next_cursor: null },
-  program: null,
-});
+vi.mocked(getThreadContextCommands).mockResolvedValue(commandsPage([]));
 
 function job(id: string, threadId: string): AgentJob {
   return displayJob({

@@ -344,7 +344,7 @@ export function EntryText({
           onClick={() =>
             entry.event_id === null
               ? onOpenTurn(entry.job_id, entry.turn_no)
-              : onOpenPoint({ jobId: entry.job_id, turnNo: entry.turn_no, eventId: entry.event_id })
+              : onOpenPoint({ jobId: entry.job_id, turnNo: entry.turn_no, spanId: null })
           }
           className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
         >

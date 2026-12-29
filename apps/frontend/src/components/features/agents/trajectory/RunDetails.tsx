@@ -6,7 +6,7 @@ import { useSignedInAccount, useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 
 import { createAgentJob, type AgentJobApi, type AgentJobUsageApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { useJobUsageReads } from '../AgentReadProvider';
 
 import { TabPanel } from './StepDetailParts';

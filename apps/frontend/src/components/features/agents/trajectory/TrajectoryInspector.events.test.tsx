@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { jobRow } from '@/test/agentJobs';
 import {
   answer,
@@ -142,7 +142,7 @@ describe('the Raw tab', () => {
   it('lists what an answer is made of, folded, and asks the server for nothing', () => {
     inspect(ATTEMPT, '1:2', 'raw');
 
-    expect(screen.getByText(/^3 stored records compose this step\./)).toBeInTheDocument();
+    expect(screen.getByText(/^3 entries compose this step\./)).toBeInTheDocument();
     expect(screen.getByText('Truncated by the platform.')).toBeInTheDocument();
     expect(titles()).toEqual(['#2 · answer', '#3 · thinking', '#5 · text']);
     expect(boxes()).toEqual([]);
@@ -168,7 +168,7 @@ describe('the Raw tab', () => {
   it('counts a single record as one', () => {
     inspect(ATTEMPT, '1:1', 'raw');
 
-    expect(screen.getByText(/^1 stored record composes this step\./)).toBeInTheDocument();
+    expect(screen.getByText(/^1 entry composes this step\./)).toBeInTheDocument();
     expect(titles()).toEqual(['#1 · event · init']);
   });
 });

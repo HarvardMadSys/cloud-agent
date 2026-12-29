@@ -2,13 +2,16 @@
 // attempt or a span that gained nothing stays the object it was, so that what was made of it can be
 // kept with it.
 
+import type {
+  AttemptHead,
+  AttemptLog,
+  ToldSpan,
+  Trajectory,
+  TrajectoryRecord,
+} from '@/lib/api/agents/spans';
 import { sameValue } from '@/lib/record';
 
 import { apply } from './apply';
-import type { AttemptHead, AttemptLog, ToldSpan, TrajectoryRecord } from './spans';
-
-/** Each turn's attempts, by the turn's job id, the oldest first. */
-export type Trajectory = ReadonlyMap<string, readonly AttemptLog[]>;
 
 export const NO_TRAJECTORY: Trajectory = new Map();
 const NO_ATTEMPTS: readonly AttemptLog[] = [];
@@ -63,29 +66,6 @@ export function withRecords(
 export function ofTurns(held: Trajectory, jobIds: ReadonlySet<string>): Trajectory {
   const kept = [...held].filter(([jobId]) => jobIds.has(jobId));
   return kept.length === held.size ? held : new Map(kept);
-}
-
-/**
- * The attempt after which the next read of the conversation begins. All up to it are over and are
- * here whole. The newest with records is read again even so: a stream can have broken off within
- * them, and what a sandbox measured can come after the attempt's end.
- */
-export function readThrough(trajectory: Trajectory): number {
-  const attempts = [...trajectory.values()].flat().sort((a, b) => a.attempt_id - b.attempt_id);
-  let whole = 0;
-  let before = 0;
-  for (const attempt of attempts) {
-    if (attempt.seq > 0) whole = before;
-    if (!isOver(attempt)) break;
-    before = attempt.attempt_id;
-  }
-  return whole;
-}
-
-/** The place in a turn's log after which its stream goes on, as the stream is asked for it. */
-export function streamPlace(attempts: readonly AttemptLog[]): string {
-  const newest = attempts.at(-1);
-  return newest ? `${newest.attempt_id}.${newest.seq}` : '0.0';
 }
 
 function withAttempt(
