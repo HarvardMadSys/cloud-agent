@@ -69,7 +69,6 @@ PORTS_TO_FOLD = {
     "file_activity_queries",
     "file_restores",
     "goal_wakeups",
-    "goals",
     "host_pool",
     "ledger",
     "local_accounts",
