@@ -160,6 +160,7 @@ def test_an_unsized_request_is_listed_once_its_answer_has_ended():
         ("tool_result", {"chars": 4000}),
         ("thinking", _claude_usage("msg_2", 0, 0, 0, 0)),
         ("raw", {"preview_id": "msg_2:1", "delta": "I am"}),
+        ("model_request", {"outcome": "completed", "model": "claude-haiku"}),
         ("thinking", {**_claude_usage("msg_9", 5, 5, 5, 1), "parent_tool_use_id": "toolu_1"}),
         ("message", _claude_usage("msg_2", 0, 0, 0, 0)),
     ]

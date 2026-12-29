@@ -88,7 +88,7 @@ class _LiveProcess:
     def stderr_text(self) -> str:
         return ""
 
-    def request_prefixes(self) -> list[dict]:
+    def meter_records(self) -> list[object]:
         """No request meter runs beside this stand-in."""
         return []
 

@@ -28,7 +28,7 @@ from cloud_agent_host.bounded_output import (
 )
 from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_env
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.request_prefixes import PrefixRecords
+from cloud_agent_host.request_meter import MeterRecord, MeterRecords
 from cloud_agent_host.runtime_images import DownloadedVersions
 from cloud_agent_shared.egress import SandboxNetwork, network_from_env
 from cloud_agent_shared.errors import SandboxError
@@ -213,17 +213,17 @@ class SandboxProcess(ABC):
         """Return whatever the agent wrote to stderr."""
 
     #: The member request meter's records, split from stderr by ``sieve_stderr``.
-    _prefix_records: PrefixRecords | None = None
+    _meter_records: MeterRecords | None = None
 
     def sieve_stderr(self, chunk: str) -> str:
         """Take the member request meter's records out of one stderr chunk, returning the rest."""
-        if self._prefix_records is None:
-            self._prefix_records = PrefixRecords()
-        return self._prefix_records.feed(chunk)
+        if self._meter_records is None:
+            self._meter_records = MeterRecords()
+        return self._meter_records.feed(chunk)
 
-    def request_prefixes(self) -> list[dict[str, Any]]:
+    def meter_records(self) -> list[MeterRecord]:
         """The request-meter records read from stderr since the last call."""
-        records = self._prefix_records
+        records = self._meter_records
         return records.take() if records is not None else []
 
     def write_line(self, text: str) -> None:

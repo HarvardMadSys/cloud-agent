@@ -23,6 +23,7 @@ from tests.support.compat_cli import write_wrapper
 from cloud_agent_host import protocol_translator as compat_server
 from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.protocol_translator import Binding, LaunchError, _Server
+from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import (
     CATALOG_PLACEHOLDER,
     ORIGIN_PLACEHOLDER,
@@ -252,11 +253,16 @@ def test_a_translated_request_is_measured_as_the_cli_sent_it(service, upstream, 
     else:
         body = _body(binding, instructions="be brief", tools=tools)
     assert _call(port, _path(binding), token=_TOKEN, body=body)[0] == 200
-    (line,) = written
-    record = read_record(line.decode().rstrip("\n"))
+    prefix, ended = (line.decode().rstrip("\n") for line in written)
+    record = read_record(prefix)
     assert record["mode"] == "translated" and record["protocol"] == binding.client
     assert record["system"]["chars"] == len("be brief")
     assert record["entries"][0][0] == "shell"
+    # What went to the provider is another request: in its own protocol, for the bound model.
+    request = read_model_request(ended)
+    assert request["mode"] == "translated" and request["protocol"] == "chat_completions"
+    assert request["model"] == binding.model and request["outcome"] == "completed"
+    assert request["request_bytes"] == len(json.dumps(upstream.requests[-1]["body"]))
 
 
 def test_the_model_cannot_be_chosen_by_the_caller(service, upstream):

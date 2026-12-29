@@ -31,12 +31,12 @@ import socket
 import ssl
 import sys
 import threading
-import zlib
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from cloud_agent_host.model_request_log import ModelRequest, RequestLog, decoded_start
 from cloud_agent_host.protocol_translator import (
     CONNECT_TIMEOUT_S,
     IDLE_TIMEOUT_S,
@@ -65,11 +65,17 @@ from cloud_agent_shared.protocol_compat import (
     upstream_port,
     upstream_scheme,
 )
-from cloud_agent_shared.request_prefix import MAX_MEASURED_BODY_BYTES, protocol_for_path
+from cloud_agent_shared.request_prefix import (
+    MAX_MEASURED_BODY_BYTES,
+    MODEL_CHARS,
+    protocol_for_path,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, MutableMapping
     from http.server import ThreadingHTTPServer
+
+    from cloud_agent_shared.model_request import Outcome
 
 MAX_FORWARD_BODY_BYTES = 128 * 1024 * 1024
 #: What one read of an answer relays at most.
@@ -175,17 +181,6 @@ class PassthroughBinding:
         return location
 
 
-def _decoded(data: bytes, encoding: str) -> bytes:
-    """What of ``data`` can be read, for its reason alone; the CLI gets it as it came."""
-    if encoding not in {"gzip", "x-gzip", "deflate"}:
-        return data
-    try:
-        # 32 more than the window's size reads the header of gzip and of zlib alike.
-        return zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(data, MAX_REFUSAL_BYTES)
-    except zlib.error:
-        return b""
-
-
 class _Refused(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
@@ -218,6 +213,8 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         """Start the connection with no upstream yet."""
         super().setup()
         self._upstream: http.client.HTTPConnection | None = None
+        #: The model request being relayed, until its end is recorded.
+        self._request: ModelRequest | None = None
 
     def finish(self) -> None:
         """The CLI's connection is over: so is its upstream one."""
@@ -310,18 +307,39 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
             return
         done = threading.Event()
         self._readable = False
+        self._begin(path, body)
         try:
             connection, early = self._send(path, body, done)
             self._measure(path, body)
             self._answer(path, body, done, connection, early)
         except _Refused as refused:
+            self._end("failed")
             self._refuse(refused.status, refused.message)
         except _ClientGone:
+            self._end("cancelled")
             _log("the client closed the request")
             self.close_connection = True
             self._drop_upstream()
         finally:
+            self._end("failed")
             done.set()
+
+    def _begin(self, path: str, body: bytes) -> None:
+        """Follow a request that is about to be sent, if a model answers it."""
+        protocol = protocol_for_path(path) if self.command == "POST" else None
+        self._request = (
+            None
+            if protocol is None
+            else self.server.requests.begin(protocol, request_bytes=len(body))
+        )
+
+    def _end(self, outcome: Outcome) -> None:
+        """Record the request's end; a failure after the CLI left is the CLI's doing."""
+        if self._request is not None:
+            if outcome == "failed" and self._client_left():
+                outcome = "cancelled"
+            self._request.end(outcome)
+            self._request = None
 
     def _send(
         self, path: str, body: bytes, done: threading.Event
@@ -390,7 +408,11 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         ):
             return
         try:
-            self.server.meter.report(protocol, json.loads(body), emit_record)
+            value = json.loads(body)
+            model = value.get("model")
+            if self._request is not None and isinstance(model, str) and model:
+                self._request.model = model[:MODEL_CHARS]
+            self.server.meter.report(protocol, value, emit_record)
         except Exception:
             return
 
@@ -428,11 +450,16 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         if asked is not None and self._encoding(response) in _UNREADABLE:
             self._drop_upstream()
             self._readable = True
+            model = self._request.model if self._request is not None else None
+            self._end("failed")
+            self._begin(path, body)
+            if self._request is not None:
+                self._request.model = model
             connection, early = self._send(path, body, done)
             response = self._response(connection, early)
             asked = self._limit_refused(path, body, response)
         start = b"" if asked is None else self._start_of(response)
-        said = _decoded(start, self._encoding(response)) if start else b""
+        said = decoded_start(start, self._encoding(response), MAX_REFUSAL_BYTES) if start else b""
         if message := refusals.longest_answer(said, asked):
             _log("the model gives no answer this long")
             self._drop_upstream()
@@ -449,16 +476,17 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
     def _response(
         self, connection: http.client.HTTPConnection, early: http.client.HTTPResponse | None
     ) -> http.client.HTTPResponse:
-        if early is not None:
-            return early
         try:
-            if connection.sock is not None:
+            if early is None and connection.sock is not None:
                 connection.sock.settimeout(IDLE_TIMEOUT_S)
-            return connection.getresponse()
+            response = connection.getresponse() if early is None else early
         except (OSError, http.client.HTTPException):
             _log("the provider did not answer")
             self._drop_upstream()
             raise _Refused(502, "The model provider did not answer.") from None
+        if self._request is not None:
+            self._request.answered(response.status, response.getheader)
+        return response
 
     def _limit_refused(
         self, path: str, body: bytes, response: http.client.HTTPResponse
@@ -480,8 +508,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
     def _encoding(response: http.client.HTTPResponse) -> str:
         return (response.getheader("content-encoding") or "").strip().lower()
 
-    @staticmethod
-    def _start_of(response: http.client.HTTPResponse) -> bytes:
+    def _start_of(self, response: http.client.HTTPResponse) -> bytes:
         """The start of a refusal, which has to be relayed ahead of what is left of it."""
         data = b""
         with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
@@ -490,7 +517,12 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
                 if not piece:
                     break
                 data += piece
+        self._received(data)
         return data
+
+    def _received(self, data: bytes) -> None:
+        if self._request is not None:
+            self._request.received(data)
 
     def _relay(self, response: http.client.HTTPResponse, start: bytes) -> bool:
         """Relay ``response`` whole; whether its upstream connection can be used again.
@@ -522,6 +554,7 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
         except OSError as exc:
             raise _ClientGone from exc
         if bodiless:
+            self._end("completed")
             return True
         return self._relay_body(response, start, chunked=chunked)
 
@@ -539,12 +572,17 @@ class _PassthroughHandler(BaseHTTPRequestHandler):
                 return False
             if not data:
                 break
+            self._received(data)
             self._write(b"%x\r\n%s\r\n" % (len(data), data) if chunked else data)
         if response.length:
             # ``read1`` reports a close before the declared length as an end, not an error.
             _log("the provider's answer broke off")
             self.close_connection = True
             return False
+        # Before the CLI reads the end, after which its turn may be over at once. An answer that
+        # its connection ends looks whole when the CLI's leaving closed that connection.
+        by_length = response.length is not None or response.chunked
+        self._end("completed" if by_length or not self._client_left() else "cancelled")
         if chunked:
             self._write(b"0\r\n\r\n")
         return True
@@ -557,6 +595,7 @@ class _PassthroughServer(LoopbackServer):
         super().__init__(sock, _PassthroughHandler, _log)
         self.binding = binding
         self.meter = PrefixMeter(mode="passthrough")
+        self.requests = RequestLog(mode="passthrough", emit=lambda line: emit_record(line))
         self.tls = ssl.create_default_context()
 
 
