@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from cloud_agent.domain.backoff import doubling_backoff
+
 #: Automatic attempts one deletion request may spend before an administrator
 #: has to resume it.
 DELETION_RETRY_MAX_ATTEMPTS = 8
@@ -68,9 +70,7 @@ class DeletionDecision:
 
 
 def _retry_delay_seconds(retry_count: int) -> float:
-    return min(
-        DELETION_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0)), DELETION_RETRY_MAX_SECONDS
-    )
+    return doubling_backoff(DELETION_RETRY_BASE_SECONDS, DELETION_RETRY_MAX_SECONDS, retry_count)
 
 
 def is_last_deletion_attempt(
