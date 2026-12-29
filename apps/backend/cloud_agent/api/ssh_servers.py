@@ -37,10 +37,9 @@ from cloud_agent.domain.ssh_servers import (
     CHECKS_PER_HOUR,
     MAX_ADDRESS_CHARS,
     MAX_DESCRIPTION_CHARS,
-    SshServerConflict,
-    SshServerUnavailable,
     require_host_name,
 )
+from cloud_agent_shared import log_context
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
     SshAccessError,
@@ -321,10 +320,6 @@ def _changed() -> HTTPException:
     return typed_error(409, "ssh_server_changed", "The server changed. Refresh and try again.")
 
 
-def _taken(name: str) -> HTTPException:
-    return typed_error(409, "ssh_server_name_taken", f"You already have a server named {name}.")
-
-
 async def _update(
     store: _Storage,
     user_id: str,
@@ -334,17 +329,14 @@ async def _update(
     event: str,
     detail: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    try:
-        row = await store.ssh_servers.update_ssh_server(
-            user_id=user_id,
-            server_id=server_id,
-            revision=revision,
-            values=values,
-            event=event,
-            detail=detail,
-        )
-    except SshServerConflict:
-        raise _taken(str(values.get("name"))) from None
+    row = await store.ssh_servers.update_ssh_server(
+        user_id=user_id,
+        server_id=server_id,
+        revision=revision,
+        values=values,
+        event=event,
+        detail=detail,
+    )
     if row is None:
         raise _changed()
     return row
@@ -450,22 +442,19 @@ async def create_server(
     cipher = _cipher()
     server_id = str(uuid.uuid4())
     public_key, private_key = generate_key_pair(key_comment(body.name, server_id))
-    try:
-        row = await store.ssh_servers.create_ssh_server(
-            user_id=user["user_id"],
-            values={
-                "id": server_id,
-                "name": body.name,
-                "description": body.description,
-                "address": body.address,
-                "port": body.port,
-                "username": body.username,
-                "public_key": public_key,
-                "private_key_ciphertext": cipher.encrypt(private_key),
-            },
-        )
-    except SshServerConflict:
-        raise _taken(body.name) from None
+    row = await store.ssh_servers.create_ssh_server(
+        user_id=user["user_id"],
+        values={
+            "id": server_id,
+            "name": body.name,
+            "description": body.description,
+            "address": body.address,
+            "port": body.port,
+            "username": body.username,
+            "public_key": public_key,
+            "private_key_ciphertext": cipher.encrypt(private_key),
+        },
+    )
     return _view(row)
 
 
@@ -716,6 +705,7 @@ async def list_bindings(
     )
     if rows is None:
         raise typed_error(404, "thread_not_found", "Conversation not found.")
+    log_context.add(thread_id=thread_id)
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
 
 
@@ -731,17 +721,11 @@ async def replace_bindings(
     """Choose exactly the servers this chat can reach, effective at once."""
     response.headers["Cache-Control"] = "no-store"
     store = require_store(store)
-    try:
-        rows = await store.ssh_servers.replace_thread_ssh_bindings(
-            user_id=user["user_id"], thread_id=thread_id, server_ids=body.server_ids
-        )
-    except SshServerUnavailable as exc:
-        raise typed_error(
-            422,
-            "ssh_server_unavailable",
-            "Only servers that passed their check can be selected.",
-        ) from exc
+    rows = await store.ssh_servers.replace_thread_ssh_bindings(
+        user_id=user["user_id"], thread_id=thread_id, server_ids=body.server_ids
+    )
     if rows is None:
         raise typed_error(404, "thread_not_found", "Conversation not found.")
+    log_context.add(thread_id=thread_id)
     background.add_task(push_ssh_access, store, thread_ids=[thread_id])
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])

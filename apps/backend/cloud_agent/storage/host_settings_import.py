@@ -20,6 +20,9 @@ from cloud_agent_shared.host_settings import (
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
+#: Who the audit trail names for the values a heartbeat imports.
+SETTINGS_IMPORT_ACTOR = "service:host-settings-import"
+
 
 def plan_settings_import(
     row: Mapping[str, Any],

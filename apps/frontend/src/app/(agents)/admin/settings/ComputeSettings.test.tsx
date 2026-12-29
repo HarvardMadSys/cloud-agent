@@ -50,6 +50,7 @@ function cloud(id: string, label: string): ComputeCatalog['providers'][number] {
 }
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   ssh_connection_id: null,
   providers: [sshProvider, cloud('cloudlab', 'CloudLab'), cloud('chameleon', 'Chameleon')],
   deployment_profiles: [],

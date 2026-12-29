@@ -2,6 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { USE_CASE } from './fixture';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
+import { routeSignedOut } from './signedOutFixtures';
 
 const CLAUSE = 'This placeholder clause stands in for the text a deployment publishes. '
   .repeat(5)
@@ -12,29 +13,7 @@ const SECTIONS = Array.from(
 );
 const TERMS = ['Last updated: January 1, 2026.', ...SECTIONS].join('\n\n');
 async function serve(page: Page, sent: unknown[], changes: object = {}) {
-  await page.route('**/api/v1/auth/config', (route) =>
-    route.fulfill({ json: { signup_enabled: true } }),
-  );
-  await page.route('**/api/v1/session/me', (route) =>
-    route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
-  );
-  await page.route('**/api/v1/auth/options', (route) =>
-    route.fulfill({
-      json: {
-        signup_enabled: true,
-        phone_signup_enabled: false,
-        email_delivery: true,
-        require_email_verification: true,
-        phone: { enabled: false, default_country_code: '' },
-        turnstile_site_key: '',
-        terms_url: '',
-        terms_text: TERMS,
-        setup_required: false,
-        max_accounts_per_browser: 5,
-        ...changes,
-      },
-    }),
-  );
+  await routeSignedOut(page, { terms_text: TERMS, ...changes });
   await page.route('**/api/v1/auth/signup', (route) => {
     sent.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true } });

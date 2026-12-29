@@ -10,6 +10,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.usage.turn_report import JobUsageResponse, summarize_job_rollups, usage_source
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.ports import ConversationQueries, LedgerRepository
@@ -55,4 +56,5 @@ async def get_job_usage(
     usage = await job_usage_response(job_store, job_id=job_id, user_id=user["user_id"])
     if usage is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id)
     return usage

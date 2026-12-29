@@ -62,6 +62,7 @@ vi.mock('./CloudLabAutoscaling', () => ({
 }));
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: true,
   ssh_connection_id: 'ssh-account',
   deployment_profiles: [{ id: 'secure-kata', label: 'Kata isolation' }],
@@ -196,6 +197,7 @@ beforeEach(() => {
   vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [] });
   vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: true,
     deployment_sha: 'c'.repeat(40),
     blocked_reasons: [],

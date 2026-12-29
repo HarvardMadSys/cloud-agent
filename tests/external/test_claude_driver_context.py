@@ -11,6 +11,7 @@ import os
 import runpy
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -480,6 +481,22 @@ def _fork_helper(monkeypatch, config):
     )
 
 
+def _when_queued(session, count, then):
+    """Call ``then`` once the CLI says that it holds ``count`` messages sent into the turn."""
+    next_line, queued = session.next_line, []
+
+    def watched(timeout):
+        line = next_line(timeout)
+        record = json.loads(line) if line else {}
+        if record.get("state") == "queued" and record["command_uuid"] in session.sent_messages:
+            queued.append(line)
+            if len(queued) == count:
+                then()
+        return line
+
+    session.next_line = watched
+
+
 def _place(helper, entries, prompt, nth=1, of=1):
     return helper["place_of_prompt"](entries, helper["Prompt"](*fork_prompt(prompt, nth, of)))
 
@@ -493,8 +510,8 @@ def test_a_message_read_in_time_leaves_no_prompt_in_the_history(native_driver, m
     turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
     events = turn.iter_events()
     next(event for event in events if event.event_type == "tool_use")
+    _when_queued(source, 1, (workspace / "go").touch)
     assert turn.inject("Also test it.", message_id="apmsg_in_time").accepted
-    (workspace / "go").touch()
     assert [event.event_type for event in events].count("user_message") == 1
     assert turn.wait().status == "completed"
     _turn(source, "Commit.")
@@ -565,11 +582,15 @@ def test_a_command_is_found_with_any_space_before_its_arguments(native_driver, m
 @pytest.mark.parametrize("late", [["continue", "and test it"], ["one", "two", "three"]])
 def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypatch, late):
     """Claude reads all that wait at once, and keeps only the last one's id."""
-    _gateway, open_session, config = native_driver
+    gateway, open_session, config = native_driver
     helper = _fork_helper(monkeypatch, config)
     source = open_session()
+    # Claude answers the prompt once it has every message, and has no answer to them at the Stop.
+    all_queued = threading.Event()
+    gateway.holds.extend([all_queued, threading.Event()])
+    _when_queued(source, len(late), all_queued.set)
     turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
-    # As if a tool ran, whose end the host has not read. Claude has no tool and answers at once.
+    # As if a tool ran, whose end the host has not read.
     turn._open_tool_uses.add("toolu_ended")
     events = turn.iter_events()
     next(event for event in events if "init" in json.dumps(event.payload, default=str))
@@ -577,6 +598,8 @@ def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypa
         assert turn.inject(text, message_id=f"apmsg_{text}").accepted
     assert not [event for event in events if event.event_type == "user_message"]
     assert not source.retire_after_turn
+    # A Stop that comes before Claude's request leaves its hold.
+    gateway.holds.clear()
     for text in late:
         _turn(source, text)
     source_id = source.runtime.session_id
@@ -587,7 +610,7 @@ def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypa
     assert helper["_prompt_texts"](record) == late
     own = helper["assistant_anchor"](entries, 1)
     assert own == next(entry["uuid"] for entry in entries if entry["type"] == "assistant")
-    # The link holds without the record of the Stop, which is not there if the answer had ended.
+    # The link holds without the record of the Stop, which is not there if the answer ends first.
     unstopped = [entry for entry in entries if not helper["_is_interrupted"]([entry])]
     assert len(unstopped) < len(entries)
     at = unstopped.index(record) + 1

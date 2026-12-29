@@ -64,6 +64,7 @@ const parameters = {
   slots: 2,
 };
 const available: AutomaticComputeSetupStatus = {
+  revision: 0,
   available: true,
   deployment_sha: RELEASE,
   blocked_reasons: [],
@@ -102,6 +103,7 @@ function answer({
   vi.mocked(api.getComputeProviders).mockResolvedValue({
     providers: [],
     deployment_profiles: [],
+    revision: 0,
     secret_store_configured: true,
     ssh_connection_id: key,
   } satisfies ComputeCatalog);
@@ -227,6 +229,7 @@ describe('Server setup', () => {
     answer({
       key: null,
       status: {
+        revision: 0,
         available: false,
         deployment_sha: null,
         blocked_reasons: [

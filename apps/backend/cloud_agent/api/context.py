@@ -56,6 +56,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
@@ -90,6 +91,7 @@ async def get_thread_context(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=result.get("thread_id"))
     # Tens of milliseconds of CPU at 50 turns of 1,000 requests, read every 5 s, so it leaves
     # the event loop.
     return await asyncio.to_thread(
@@ -114,6 +116,7 @@ async def get_thread_context_timing(
     )
     if result is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id, thread_id=result.get("thread_id"))
     # Off the event loop, as the view above.
     return await asyncio.to_thread(assemble_timing, result["attempts"])
 
@@ -137,6 +140,7 @@ async def get_thread_context_dna(
     )
     if bands is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return bands
 
 
@@ -181,6 +185,7 @@ async def get_thread_context_commands(
         raise typed_error(422, "invalid_cursor", str(error)) from None
     if page is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return CommandExecutions.model_validate(page)
 
 
@@ -221,6 +226,7 @@ async def get_request_composition(
     )
     if result is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return result
 
 
@@ -243,6 +249,7 @@ async def get_event_content(
     )
     if row is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     total = int(row["total_chars"] or 0)
     end = offset + len(row["text"] or "")
     return EventContent(

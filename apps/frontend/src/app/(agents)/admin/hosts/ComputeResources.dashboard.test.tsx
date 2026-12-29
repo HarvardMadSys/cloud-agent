@@ -87,6 +87,7 @@ beforeEach(() => {
   vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [] });
   vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: true,
     deployment_sha: 'c'.repeat(40),
     blocked_reasons: [],

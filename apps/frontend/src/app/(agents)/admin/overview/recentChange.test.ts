@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+
+import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
+import { auditEntry } from '@/test/adminOverview';
+
+import { recentChange } from './recentChange';
+
+const NAMES = {
+  hostSettings: [
+    { key: 'sandbox_memory_mib', label: 'Memory', unit: 'MiB' } as HostSettingDefinition,
+  ],
+  settings: [
+    { key: 'accounts.signup_enabled', label: 'Public sign-up' },
+    { key: 'compute.max_servers', label: 'Most servers' },
+  ] as AdminSettingDefinition[],
+  servers: new Map([['compute-1', { name: 'hazel', allocationId: 'a-1' }]]),
+};
+
+const said = (over: Partial<AdminAuditLogEntry>) => {
+  const { text, detail } = recentChange(auditEntry(1, over), NAMES);
+  return [text, detail];
+};
+
+describe('a recent change', () => {
+  it('is named by the setting it changed, with the value before and after', () => {
+    expect(
+      said({
+        action: 'agent.settings.update',
+        details: {
+          revision: 4,
+          changes: { 'accounts.signup_enabled': { previous: false, value: true } },
+        },
+      }),
+    ).toEqual(['Changed Public sign-up', 'Off → On']);
+    expect(
+      said({
+        action: 'agent.settings.update',
+        details: {
+          changes: {
+            'compute.max_servers': { previous: 4, value: 6 },
+            'mail.sender_name': { previous: '', value: 'Lab' },
+          },
+        },
+      }),
+    ).toEqual(['Changed 2 settings', 'Most servers: 4 → 6 and 1 more']);
+  });
+
+  it('reads the older shape of a server setting, and names the server', () => {
+    const details = {
+      changes: { sandbox_memory_mib: 8192 },
+      old_values: { sandbox_memory_mib: 4096 },
+    };
+    expect(said({ action: 'agent.host_settings.set', details })).toEqual([
+      'Changed Memory',
+      '4 GiB → 8 GiB',
+    ]);
+    expect(
+      said({
+        action: 'agent.runner_host.set_settings',
+        details: { ...details, host: 'compute-1' },
+      }),
+    ).toEqual(['Changed Memory on hazel', '4 GiB → 8 GiB']);
+  });
+
+  it('says what was done and to what where no value was recorded', () => {
+    expect(said({ action: 'agent.runner_host.drain', details: { host: 'compute-1' } })).toEqual([
+      'Paused new work on hazel',
+      null,
+    ]);
+    expect(said({ action: 'agent.settings.update', details: { revision: 4 } })).toEqual([
+      'Changed application settings',
+      null,
+    ]);
+    expect(
+      said({ action: 'agent.compute.allocation.retire', target_label: 'elm', details: {} }),
+    ).toEqual(['Requested releasing a server', 'elm']);
+  });
+
+  it('does not repeat a value that its sentence has, nor the number of a revision', () => {
+    expect(
+      said({
+        action: 'agent.runtime_version.set',
+        details: { runtime: 'codex', old_version: '1.0', new_version: '1.1' },
+      })[1],
+    ).toBeNull();
+    expect(
+      said({
+        action: 'agent.sandbox_archive_settings.set',
+        details: {
+          old_revision: 1,
+          new_revision: 2,
+          old_settings: { enabled: true, region: 'a' },
+          new_settings: { enabled: true, region: 'b' },
+        },
+      }),
+    ).toEqual(['Changed sandbox archive settings', 'region: a → b']);
+  });
+});

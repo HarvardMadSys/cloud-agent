@@ -328,6 +328,8 @@ class _SharedLiveAttempt:
         self.manifest = shared_group_manifest(reservation, thread_id=job.thread_id)
         self.supervisor: SandboxManagerClient | None = None
         self.source: GitSourcePrefetch | None = None
+        self.lease = {}  # until the sandbox manager gives one
+        self.lease_not_begun = False  # nor did it do anything toward one
         self.lease_token: str | None = None
         self.snapshot: EnvironmentSnapshotRef | None = None
         self.snapshot_outcome: str | None = None
@@ -341,8 +343,8 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
-        #: What a failed restore found out about the stored checkpoint.
-        self.checkpoint_valid: bool | None = None
+        self.checkpoint_valid: bool | None = None  # what a failed restore found out about it
+        self.unasked = False  # The acquire never reached the sandbox manager.
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
         self.imported_base: str | None = None
@@ -459,8 +461,7 @@ class _SharedLiveAttempt:
                 self.measurement, SANDBOX_MANAGER_PRODUCER, "supervisor_acquire"
             )
             acquire_calls.append(acquire_call)
-            # Before each request, so a proof made during it is never taken for
-            # younger than it is.
+            # Before each request, so a proof made during it is never taken for younger than it is.
             self.acquire_started = time.monotonic()
             return supervisor.acquire_shared(
                 spec,
@@ -495,6 +496,7 @@ class _SharedLiveAttempt:
                 "sandbox_busy", with_reason("sandbox busy", owner_text(stopped.refusal))
             ) from stopped
         except SandboxManagerError as exc:
+            self.lease_not_begun = exc.not_begun and not refusals
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
                 self.checkpoint_valid = exc.checkpoint_valid
                 raise HandBack(
@@ -503,6 +505,7 @@ class _SharedLiveAttempt:
                     else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
+            self.unasked = exc.never_sent and not refusals
             if self.snapshot is not None and exc.timed_out:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
@@ -658,13 +661,13 @@ class _SharedLiveAttempt:
             # a turn lost in between then repeats the script and never skips it.
             supervisor, token = self._acquired()
             supervisor.forget_installation(job.thread_id, token=token)
-        self.manager.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
+        self.manager.files.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
         self.stage = _stage(self.measurement, "checkout")
         if self.source is None:
             raise SandboxError("a new chat's source was never prepared")
         observer = operation_profiling.stage_observer(self.measurement)
         self.base_sha = self.source.import_into(
-            self.manager, spec, observer=observer, stopped=self._cancelled
+            self.manager.files, spec, observer=observer, stopped=self._cancelled
         )
         self.repository_bases = getattr(self.source, "repository_bases", {})
         if self.snapshot_outcome is not None:
@@ -680,13 +683,13 @@ class _SharedLiveAttempt:
         self.reused_workspace = False
         self.stage = _stage(self.measurement, "workspace_permissions")
         if not self._needs_binary():
-            self.manager.prepare_shared_workspace(spec)
+            self.manager.files.prepare_shared_workspace(spec)
             return
         # The preflight's question about PATH, which nothing from here to there changes: asked now,
         # its exec costs the turn no time of its own.
         self.binary_found, _ = run_beside(
             self._has_binary,
-            lambda: self.manager.prepare_shared_workspace(spec),
+            lambda: self.manager.files.prepare_shared_workspace(spec),
             name="turn-binary-check",
         )
 
@@ -713,7 +716,7 @@ class _SharedLiveAttempt:
         if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
             self.imported_base = import_retained_base(
                 request=SourceRequest.for_job(job),
-                manager=self.manager,
+                files=self.manager.files,
                 spec=self.spec,
                 backend=self.retained,
                 max_bytes=source_import_max_bytes(self.settings),
@@ -740,7 +743,7 @@ class _SharedLiveAttempt:
             lambda: _import_uploads(
                 job=self.job,
                 control=self.control,
-                manager=self.manager,
+                files=self.manager.files,
                 spec=self.spec,
                 # A recovered baseline already holds the earlier thread uploads; a
                 # replacement first turn can still add files of its own.
@@ -1278,7 +1281,8 @@ class _SharedLiveAttempt:
             return self._hand_back(back)
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
-            room = sandbox_room(self.manager, self.spec)
+            ran = self.lease.get("container_id") or self.reservation.get("container_id")
+            room = sandbox_room(self.manager, self.spec, container_id=ran)
         if room.stopped:
             # The next attempt starts it again.
             stopped = HandBack(SANDBOX_STOPPED, self._owner_detail(exc, room))

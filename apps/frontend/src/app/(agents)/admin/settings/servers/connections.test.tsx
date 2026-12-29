@@ -41,6 +41,7 @@ vi.mock('@/lib/api/compute', async (original) => ({
 
 const provider = { ...providerFields, capabilities: {}, fields: [], connection_fields: [] };
 const catalog: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: true,
   ssh_connection_id: 'new-servers',
   deployment_profiles: [],
@@ -142,6 +143,7 @@ beforeEach(() => {
     policy: { connection_id: 'lab-account' },
   } as CloudLabAutoscalingSnapshot);
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: true,
     deployment_sha: null,
     blocked_reasons: [],
@@ -382,7 +384,7 @@ describe('SSH keys', () => {
     vi.mocked(api.validateComputeConnection).mockResolvedValue({
       connection: { ...made, status: 'verified' },
     });
-    vi.mocked(api.setComputeSshKey).mockResolvedValue({ ssh_connection_id: 'made' });
+    vi.mocked(api.setComputeSshKey).mockResolvedValue({ revision: 1, ssh_connection_id: 'made' });
     render(<SshKeysPage />);
     await screen.findByText('No SSH keys yet.');
     fireEvent.click(screen.getByRole('button', { name: 'Create key' }));

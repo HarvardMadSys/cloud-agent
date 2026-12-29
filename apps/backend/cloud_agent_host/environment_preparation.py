@@ -24,7 +24,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
+    from cloud_agent_host.container.sandbox_markers import SandboxMarkers
     from cloud_agent_host.setup import SetupResult
     from cloud_agent_shared.environment import BoundEnvironment
 
@@ -155,15 +157,15 @@ def run_step(
 
 
 def write_setup_marker(
-    write: Callable[..., None],
-    spec: Any,
+    markers: SandboxMarkers,
+    spec: ChatSandboxSpec,
     container_id: str,
     *,
     setup_fingerprint: str,
     binding_id: str,
     snapshot_id: str | None = None,
 ) -> None:
-    """Write the root-only "installation done" marker through ``write``."""
+    """Write the root-only "installation done" marker."""
     payload = json.dumps(
         {
             "v": 1,
@@ -174,7 +176,7 @@ def write_setup_marker(
         separators=(",", ":"),
         sort_keys=True,
     ).encode()
-    write(spec, payload, expected_container_id=container_id)
+    markers.write_environment_setup_marker(spec, payload, expected_container_id=container_id)
 
 
 class EnvironmentPreparation:
@@ -373,7 +375,7 @@ class EnvironmentPreparation:
         for another workspace, so its update script still runs here.
         """
         try:
-            raw = backend.manager.read_environment_setup_marker(
+            raw = backend.manager.markers.read_environment_setup_marker(
                 backend.spec, expected_container_id=container_id
             )
             marker = json.loads(raw) if raw else None
@@ -415,7 +417,7 @@ class EnvironmentPreparation:
             return
         try:
             write_setup_marker(
-                backend.manager.write_environment_setup_marker,
+                backend.manager.markers,
                 backend.spec,
                 container_id,
                 setup_fingerprint=environment.setup_fingerprint,
@@ -493,7 +495,7 @@ class EnvironmentPreparation:
 
         What the start script started still runs, so that one keeps to once per boot.
         """
-        backend.manager.clear_environment_setup_marker(
+        backend.manager.markers.clear_environment_setup_marker(
             backend.spec, expected_container_id=container_id
         )
         path, lock_path = self._receipt(container_id)

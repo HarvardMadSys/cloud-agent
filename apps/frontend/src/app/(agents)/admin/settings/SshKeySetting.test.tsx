@@ -30,7 +30,7 @@ const keys = [
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(setComputeSshKey).mockResolvedValue({ ssh_connection_id: 'key-b' });
+  vi.mocked(setComputeSshKey).mockResolvedValue({ revision: 0, ssh_connection_id: 'key-b' });
 });
 afterEach(cleanup);
 
