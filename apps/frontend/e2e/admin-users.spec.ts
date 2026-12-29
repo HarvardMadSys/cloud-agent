@@ -579,6 +579,15 @@ test.describe('on a phone', () => {
       const bar = page.getByRole('group', { name: '12 selected' });
       await expect(bar.getByRole('button')).toHaveText(['Approve', 'More', 'Clear']);
       const inSight = async (target: Locator) => {
+        // A menu grows as it opens.
+        await target.evaluate((element) =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter(({ effect }) => (effect as KeyframeEffect).target?.contains(element))
+              .map(({ finished }) => finished),
+          ),
+        );
         const box = (await target.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width);
