@@ -14,6 +14,7 @@ import httpx
 from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
@@ -32,6 +33,19 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
+from cloud_agent_shared.contract.manager_host import (
+    APPLY_ARCHIVE_SETTINGS,
+    APPLY_HOST_SETTINGS,
+    APPLY_PROFILING_POLICY,
+    CONFIRM_INCIDENTS,
+    READ_INVENTORY,
+    ArchiveSettingsPush,
+    HostSettingsPush,
+    IncidentsStored,
+    InventoryRequest,
+    ListedSandbox,
+    ProfilingPolicyPush,
+)
 from cloud_agent_shared.contract.manager_members import (
     ABANDON,
     ACTIVATION_UNKNOWN,
@@ -72,6 +86,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.contract.call import Call, Refusal
+
+logger = get_logger("cloud_agent_host.runner")
 
 
 @dataclass
@@ -228,6 +244,26 @@ def _body(model: BaseModel) -> dict[str, Any]:
     type would quote its value.
     """
     return model.model_dump(mode="json", warnings=False)
+
+
+def _usable_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The listed ``rows`` that a :class:`ListedSandbox` takes; the others are logged by field."""
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            kept.append(ListedSandbox.model_validate(row).model_dump(exclude_unset=True))
+        except ValidationError as exc:
+            # Never the value, which the error's own text quotes.
+            wrong = exc.errors(include_input=False, include_url=False, include_context=False)
+            logger.warning(
+                "sandbox_inventory_row_dropped",
+                extra={
+                    "event": "sandbox_inventory_row_dropped",
+                    "sandbox_id": str(row.get("sandbox_id"))[:128],
+                    "wrong": [f"{'.'.join(map(str, e['loc']))}:{e['type']}" for e in wrong[:5]],
+                },
+            )
+    return kept
 
 
 def _group_identity(
@@ -432,8 +468,28 @@ class SandboxManagerClient:
         ``timeout`` is the caller's own, for one that has less time than the call allows. ``refused``
         introduces a refusal that brings no sentence.
         """
+        body = self._ask(
+            call, request, timeout=timeout, service=service, refused=refused, **path_values
+        )
+        try:
+            return call.answer.model_validate(body)
+        except ValidationError:
+            # Its text quotes the answer, which can hold a credential.
+            raise SandboxManagerError(502, f"{service} returned invalid data") from None
+
+    def _ask[Request: BaseModel](
+        self,
+        call: Call[Request, Any],
+        request: Request,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+        service: str = "sandbox manager",
+        refused: str | None = None,
+        **path_values: str,
+    ) -> dict[str, Any]:
+        """The JSON object that answers ``request``, which its caller has yet to validate."""
         path = call.url_path(**path_values)
-        body = self._request_object(
+        return self._request_object(
             call.method,
             path,
             params=call.query(request),
@@ -443,11 +499,6 @@ class SandboxManagerClient:
             service=service,
             call=call,
         )
-        try:
-            return call.answer.model_validate(body)
-        except ValidationError:
-            # Its text quotes the answer, which can hold a credential.
-            raise SandboxManagerError(502, f"{service} returned invalid data") from None
 
     def send_step[Request: BaseModel, Answer: BaseModel](
         self,
@@ -488,59 +539,60 @@ class SandboxManagerClient:
 
     def apply_profiling_policy(self, policy: dict[str, Any]) -> dict[str, Any]:
         """Hand the sandbox manager one profiling policy and read back what it applied."""
-        return self._request_object(
-            "POST",
-            "/profiling-policy",
-            payload=policy,
+        applied = self._send(
+            APPLY_PROFILING_POLICY,
+            ProfilingPolicyPush.model_construct(**policy),
             refused="sandbox manager rejected the profiling policy",
         )
+        return applied.model_dump(exclude_unset=True)
 
     def apply_host_settings(self, settings: dict[str, int]) -> dict[str, Any]:
         """Hand the sandbox manager the whole set of admin settings and read what it applies.
 
         A setting absent from it returns the sandbox manager to its own value.
         """
-        return self._request_object(
-            "POST",
-            "/host-settings",
-            payload={"settings": settings},
-            # Well under the heartbeat interval, because it runs on the heartbeat thread.
-            timeout=5.0,
+        applied = self._send(
+            APPLY_HOST_SETTINGS,
+            HostSettingsPush.model_construct(settings=settings),
             refused="sandbox manager rejected the runtime settings",
         )
+        return applied.model_dump(exclude_unset=True)
 
     def apply_sandbox_archive_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Relay one complete DB archive policy, without credentials, and read its revision.
 
         Re-sending an equal revision repairs a sandbox manager that restarted.
         """
-        return self._request_object(
-            "POST",
-            "/sandbox-archive-settings",
-            payload={"settings": settings},
-            timeout=5.0,
+        status = self._send(
+            APPLY_ARCHIVE_SETTINGS,
+            ArchiveSettingsPush.model_construct(settings=settings),
             refused="sandbox manager rejected sandbox archive settings",
         )
+        return status.model_dump(exclude_unset=True)
 
     def list(self) -> builtins.list[dict[str, Any]]:
-        """Observe every retained container owned by this host's sandbox manager."""
-        body = self._request_object(
-            "GET",
-            "/sandboxes",
-            service="chat Session Supervisor",
-            refused="chat Session Supervisor rejected the lifecycle observation",
+        """Observe every retained container owned by this host's sandbox manager.
+
+        A row that breaks its type is left out, for that sandbox alone to go unobserved: a refused
+        listing would stop the idle stops, checkpoints and incidents of the whole host.
+        """
+        service = "chat Session Supervisor"
+        body = self._ask(
+            READ_INVENTORY,
+            InventoryRequest.model_construct(),
+            service=service,
+            refused=f"{service} rejected the lifecycle observation",
         )
         rows = body.get("sandboxes")
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise SandboxManagerError(502, "chat Session Supervisor returned invalid data")
-        return [dict(row) for row in rows]
+            raise SandboxManagerError(502, f"{service} returned invalid data")
+        return _usable_rows(rows)
 
     def confirm_incidents(self, confirmed: dict[str, builtins.list[str]]) -> None:
         """Tell the sandbox manager which incident rows the control plane stored."""
-        self._request_object(
-            "POST",
-            "/sandbox-incidents/confirm",
-            payload={"confirmed": confirmed},
+        self._send(
+            CONFIRM_INCIDENTS,
+            IncidentsStored.model_construct(confirmed=confirmed),
             service="chat Session Supervisor",
             refused="chat Session Supervisor rejected the incident confirmation",
         )
