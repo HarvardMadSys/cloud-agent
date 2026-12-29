@@ -240,7 +240,8 @@ def write_record(record: Record) -> dict[str, Any]:
 def read_record(value: Any) -> Record:
     """The record that ``value``, parsed from JSON, stands for.
 
-    What cannot be stored is replaced, and values that are no facts are left out.
+    What cannot be stored is replaced, and values that are no facts are left out. Stored records are
+    never changed, so what this refuses may become less in a later release and never more.
 
     Raises:
         InvalidRecordError: it is no record.
