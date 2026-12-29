@@ -5,25 +5,15 @@ import type { Sent } from '../sent';
 // A missing exit code is unknown, not zero, and a capped read still reports the conversation's true
 // total.
 
-export type CommandStatus = ApiSchemas['CommandExecution']['status'];
 export type CommandFilter = keyof ApiSchemas['CommandCounts'];
 export type CommandSort = 'latest' | 'slowest';
-export type CommandDurationBasis = NonNullable<ApiSchemas['CommandExecution']['duration_basis']>;
 
 export type CommandExecutionApi = Sent<ApiSchemas['CommandExecution']>;
-
-export type CommandProgramApi = Sent<ApiSchemas['CommandProgram']>;
-
-export type CommandSummaryApi = Sent<ApiSchemas['CommandSummary']>;
-
-export type CommandCoverageApi = Sent<ApiSchemas['CommandCoverage']>;
 
 /** The schema leaves `repeats` an open object; the server sends the command and its count. */
 export type CommandAttentionApi = Sent<Omit<ApiSchemas['CommandAttention'], 'repeats'>> & {
   repeats: { command: string; count: number } | null;
 };
-
-export type CommandPageApi = Sent<ApiSchemas['CommandPage']>;
 
 export type ThreadCommandsApi = Sent<Omit<ApiSchemas['CommandExecutions'], 'attention'>> & {
   attention: CommandAttentionApi;

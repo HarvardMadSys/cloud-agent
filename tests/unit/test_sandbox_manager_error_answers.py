@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
     SharedSupervisor,
@@ -21,7 +22,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxImageReplaced,
     SandboxRestoreFailed,
 )
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import (
     AgentChoiceRefused,
     ForkPointTooFar,

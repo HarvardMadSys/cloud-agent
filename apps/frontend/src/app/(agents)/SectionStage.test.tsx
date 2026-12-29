@@ -2,10 +2,11 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Suspense, useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { onTaskPage } from '@/components/features/agents/conversation/turnAddress';
 import { openSection } from '@/components/features/agents/sectionOpening';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
+import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
 import { SectionStage } from './SectionStage';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -54,6 +55,8 @@ function Shell() {
 
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
 
+// The shell downloads it once it knows an administrator, before a link to Admin can be pressed.
+beforeAll(() => DeferredAdminOutline.load());
 beforeEach(() => {
   Element.prototype.scrollTo = vi.fn();
   segments = ['ajob_1'];

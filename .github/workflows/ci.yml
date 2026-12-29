@@ -633,12 +633,14 @@ jobs:
 
   # The `dbtest` tier, which `test` deselects. It needs a real Postgres because
   # what it pins lives in SQL: `FOR UPDATE SKIP LOCKED` and lease_generation
-  # fencing. Sharded like `test`, each shard with its own Postgres.
+  # fencing. Sharded like `test`, each shard with its own Postgres. Hosted on
+  # every event, like the Docker checks: Docker on the pool's machines has stopped
+  # starting containers more than once, and the job then waits until its limit.
   test-db:
     name: Tests (Postgres, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
+    runs-on: [ubuntu-24.04]
     timeout-minutes: 30
     strategy:
       fail-fast: false

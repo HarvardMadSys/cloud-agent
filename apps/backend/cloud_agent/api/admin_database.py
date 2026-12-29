@@ -16,12 +16,13 @@ from typing import TYPE_CHECKING
 from urllib.parse import SplitResult, quote, urljoin, urlsplit, urlunsplit
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field, SecretStr, field_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, RedirectResponse
 
 from cloud_agent import settings
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import (
     get_client_ip,
@@ -36,9 +37,7 @@ from cloud_agent.settings import setting_env
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
-router = APIRouter(
-    prefix="/admin/agent", tags=["admin-database"], dependencies=[Depends(verify_admin_access)]
-)
+router = admin_router("/admin/agent", tags=["admin-database"])
 
 PGADMIN_PATH = "/admin/agent/pgadmin"
 #: The service the ``pgadmin`` Compose profile runs; it needs no declaration.
@@ -432,12 +431,8 @@ def _restore_url(root: Path | None) -> str | None:
 
 
 @router.get("/database-tools", response_model=DatabaseTools)
-async def database_tools(
-    response: Response,
-    _admin: str = Depends(verify_admin_access),
-) -> DatabaseTools:
+async def database_tools(_admin: str = Depends(verify_admin_access)) -> DatabaseTools:
     """Show a launch link only while the private service answers its health ping."""
-    response.headers["Cache-Control"] = "no-store"
     config = pgadmin_config()
     root = setup_root()
     bootstrap = (
@@ -466,12 +461,10 @@ async def database_tools(
 async def setup_pgadmin(
     body: PgAdminSetup,
     request: Request,
-    response: Response,
     admin: str = Depends(verify_admin_access),
     store: Storage | None = Depends(get_storage),
 ) -> DatabaseTools:
     """Initialize once; existing accounts and password changes remain in pgAdmin."""
-    response.headers["Cache-Control"] = "no-store"
     root, bootstrap = setup_root(), pgadmin_config(bootstrap=True)
     if bootstrap is None or root is None:
         raise HTTPException(status_code=503, detail="pgAdmin setup is not configured.")
