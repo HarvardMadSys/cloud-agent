@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import TYPE_CHECKING
 
@@ -11,7 +12,6 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
-    import asyncio
     from collections.abc import Callable, Iterable
 
     from cloud_agent.ports import HostPoolRepository
@@ -57,21 +57,24 @@ class OfflineHostAlerts:
             self._waiting |= due
             logger.warning("Offline hosts could not be read for their alert", exc_info=True)
             return
-        for host, silent_by_plan in sorted(offline.items()):
-            # A plan and the interval may both end while the host stays offline.
-            if silent_by_plan or self._reported_lately(host) or not await self._deliver(host):
-                self._waiting.add(host)
+        # A plan and the interval may both end while the host stays offline.
+        later = {
+            host for host, planned in offline.items() if planned or self._reported_lately(host)
+        }
+        self._waiting |= later
+        # Side by side, so a receiver that does not answer takes the time of one delivery.
+        await asyncio.gather(*(self._deliver(host) for host in sorted(offline.keys() - later)))
 
     def _reported_lately(self, host: str) -> bool:
         at = self._reported.get(host)
         return at is not None and self._clock() - at < number_setting("queue_alert_cooldown_s")
 
-    async def _deliver(self, host: str) -> bool:
+    async def _deliver(self, host: str) -> None:
         try:
             await deliver_event(HOST_OFFLINE_EVENT, {"host": host})
         except Exception as exc:
             # Webhook URLs often contain credentials: never log the client's message or traceback.
             logger.warning("operational alert delivery failed (%s)", type(exc).__name__)
-            return False
+            self._waiting.add(host)
+            return
         self._reported[host] = self._clock()
-        return True

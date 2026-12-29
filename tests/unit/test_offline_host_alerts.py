@@ -28,6 +28,8 @@ class _Bench:
         #: What the webhook does for a host, instead of taking the event.
         self.fails: dict[str, Exception] = {}
         self.holds: asyncio.Event | None = None
+        #: The hosts whose event is on its way.
+        self.sending: set[str] = set()
         self.unreadable = False
         self._found: list[str] = []
         self.alerts = OfflineHostAlerts(self, clock=lambda: self.now)  # type: ignore[arg-type]
@@ -47,6 +49,7 @@ class _Bench:
     async def deliver(self, event: str, details: dict[str, str]) -> None:
         assert event == "host_offline"
         if self.holds is not None:
+            self.sending.add(details["host"])
             await self.holds.wait()
         if error := self.fails.get(details["host"]):
             raise error
@@ -149,19 +152,20 @@ async def test_hosts_that_cannot_be_read_are_tried_again(bench: _Bench) -> None:
 
 async def test_a_webhook_that_does_not_answer_holds_up_no_pass(bench: _Bench) -> None:
     bench.holds = asyncio.Event()
-    bench.goes_offline("first")
+    bench.goes_offline("a", "b")
     await bench.run_pass()
     async with asyncio.timeout(5):
         await bench.run_pass()
-        bench.goes_offline("second")
+        bench.goes_offline("later")
         await bench.run_pass()
         await bench.run_pass()
     assert bench.told == []
+    assert bench.sending == {"a", "b"}, "one after another, they would add up their time limits"
 
     bench.holds.set()
     await bench.run_pass()
     await bench.run_pass()
-    assert bench.told == ["first", "second"]
+    assert bench.told == ["a", "b", "later"]
 
 
 async def test_the_reaper_keeps_what_waits_from_one_pass_to_the_next(
