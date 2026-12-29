@@ -10,6 +10,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from tests.support.services import use_services
 from tests.unit.test_host_pool_api import ClaimRecorder
 
 from cloud_agent.api import hosts, routes
@@ -33,6 +34,7 @@ def control_plane(monkeypatch) -> Iterator[tuple[str, ClaimRecorder, list[int]]]
     store = ClaimRecorder()
     beats: list[int] = []
     app = FastAPI()
+    use_services(app)
     app.include_router(hosts.router)
     app.include_router(routes.router)
     app.dependency_overrides[get_storage] = lambda: store

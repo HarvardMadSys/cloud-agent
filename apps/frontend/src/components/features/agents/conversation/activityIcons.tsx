@@ -1,3 +1,4 @@
+import { MCP_LOGO } from '@/components/ui/mcpLogo';
 import type { ToolKind } from './toolSummary';
 
 export function Chevron({ className = '' }: { className?: string }) {
@@ -27,10 +28,16 @@ const TOOL_PATHS: Record<ToolKind, string> = {
   subagent:
     'M12 4v3M8 7h8a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Zm1.5 6v1.5m5-1.5v1.5M2.5 12v3m19-3v3',
   tasks: 'm4 6 1.5 1.5L8 5m3 1h9M4 12l1.5 1.5L8 11m3 1h9M4 18l1.5 1.5L8 17m3 1h9',
-  mcp: 'M9 3v4m6-4v4M7 7h10v3a5 5 0 0 1-10 0V7Zm5 8v6',
+  mcp: MCP_LOGO.d,
   question:
     'M20 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.4A8 8 0 1 1 20 11.5ZM9.9 9.4a2.15 2.15 0 1 1 3 2c-.55.2-.9.65-.9 1.2v.2M12 15.2h.01',
   other: 'M14.7 6.3a5 5 0 0 0-6.4 6.4l-5 5a2.12 2.12 0 0 0 3 3l5-5a5 5 0 0 0 6.4-6.4l-3 3-3-3 3-3Z',
+};
+
+/** The lines' width, for a kind that is not drawn at 2. */
+const TOOL_WEIGHTS: Partial<Record<ToolKind, number>> = {
+  subagent: 1.8,
+  mcp: MCP_LOGO.strokeWidth,
 };
 
 export function ToolIcon({ kind, className = '' }: { kind: ToolKind; className?: string }) {
@@ -42,7 +49,7 @@ export function ToolIcon({ kind, className = '' }: { kind: ToolKind; className?:
       fill="none"
       viewBox="0 0 24 24"
       stroke="currentColor"
-      strokeWidth={kind === 'subagent' ? 1.8 : 2}
+      strokeWidth={TOOL_WEIGHTS[kind] ?? 2}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d={TOOL_PATHS[kind]} />
     </svg>

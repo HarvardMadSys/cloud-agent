@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import account_record
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_teams
 from cloud_agent.api.deps import get_owner_directory
@@ -124,7 +125,7 @@ async def api(monkeypatch):
     teams = FakeTeams()
     gateway = FakeOwners()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(team_admin=teams)
+    use_services(app, storage=SimpleNamespace(team_admin=teams))
     app.dependency_overrides[get_owner_directory] = lambda: gateway
     app.include_router(admin_teams.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

@@ -1,4 +1,4 @@
-"""Each registered CLI's live session, the driver that opens it, and its launch steps.
+"""The driver that opens a CLI's live session, and the CLI's launch steps.
 
 Not part of the API of :mod:`cloud_agent_host.runtimes`: the sessions build on
 :mod:`cloud_agent_host.drivers`, which imports that API.
@@ -8,53 +8,22 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.drivers import DialectRuntime, LiveDriver, SessionType
+from cloud_agent_host.drivers import DialectRuntime, LiveDriver
 from cloud_agent_host.runtimes import get_runtime
-from cloud_agent_host.runtimes.acp import member as acp_member
-from cloud_agent_host.runtimes.acp.session import AcpSession
-from cloud_agent_host.runtimes.claude import member as claude_member
-from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
-from cloud_agent_host.runtimes.codex import member as codex_member
-from cloud_agent_host.runtimes.codex.session import CodexAppServerSession
-from cloud_agent_host.runtimes.http_bridge import member as http_member
-from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
-from cloud_agent_host.runtimes.pi import member as pi_member
-from cloud_agent_host.runtimes.pi.session import PiRpcSession
+from cloud_agent_host.runtimes.registry import agent_clis
 
 if TYPE_CHECKING:
     from cloud_agent_host.runtimes import AgentRuntime
     from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
-
-#: The session class that speaks each CLI's live protocol, and whether a message reaches
-#: its running turn.
-_LIVE_SESSIONS: dict[str, tuple[SessionType, bool]] = {
-    "claude-code": (ClaudeCodeLiveSession, True),
-    "codex": (CodexAppServerSession, True),
-    "pi": (PiRpcSession, False),
-    "opencode": (HttpAgentLiveSession, False),
-    "kilo": (HttpAgentLiveSession, False),
-    "grok": (AcpSession, False),
-    "muse": (AcpSession, False),
-    "antigravity": (AcpSession, False),
-}
-
-#: Each CLI's own steps in a member's launch.
-_MEMBER_LAUNCHES: dict[str, MemberLaunch] = {
-    "claude-code": claude_member.LAUNCH,
-    "codex": codex_member.LAUNCH,
-    "pi": pi_member.LAUNCH,
-    "opencode": http_member.OPENCODE_LAUNCH,
-    "kilo": http_member.KILO_LAUNCH,
-    "grok": acp_member.GROK_LAUNCH,
-    "muse": acp_member.MUSE_LAUNCH,
-    "antigravity": acp_member.ANTIGRAVITY_LAUNCH,
-}
+#: Read with this module, so that a package that cannot be imported stops the process at its
+#: start and not at a turn.
+_CLIS = agent_clis()
 
 
 def member_launch(runtime_id: str) -> MemberLaunch:
     """A registered CLI's own launch steps. Raises ``KeyError`` for any other id."""
-    return _MEMBER_LAUNCHES[runtime_id]
+    return _CLIS[runtime_id].launch
 
 
 def get_driver(runtime_id: str) -> LiveDriver[DialectRuntime]:
@@ -64,5 +33,5 @@ def get_driver(runtime_id: str) -> LiveDriver[DialectRuntime]:
 
 def driver_for(runtime: AgentRuntime) -> LiveDriver[DialectRuntime]:
     """A new driver for a dialect adapter, which carries one session's state."""
-    session_type, mid_turn = _LIVE_SESSIONS[runtime.name]
-    return LiveDriver(runtime, session_type=session_type, mid_turn=mid_turn)
+    entry = _CLIS[runtime.name]
+    return LiveDriver(runtime, session_type=entry.session, mid_turn=entry.mid_turn)

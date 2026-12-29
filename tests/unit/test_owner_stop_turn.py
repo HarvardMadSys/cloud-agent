@@ -262,7 +262,7 @@ def test_a_stop_the_cli_ended_at_its_boundary_keeps_the_chat(monkeypatch):
     )
 
     assert result == 0
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
@@ -311,7 +311,7 @@ def test_a_stop_without_a_native_boundary_is_still_lost(monkeypatch, frame):
     )
 
     assert result == 0
-    supervisor.settle_shared.assert_not_called()
+    supervisor.send_step.assert_not_called()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
     assert finish.call_args.args[0] == "cancelled"

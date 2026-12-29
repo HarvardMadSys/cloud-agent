@@ -122,10 +122,10 @@ async def test_admin_views_show_the_newest_checkpoint(ledger_db, ledger_store):
         )
 
     detail = await queries.detail("asbx_receipt")
-    trajectory = await queries.trajectory("asbx_receipt", cursor=None, limit=10)
+    history = await queries.history("asbx_receipt", cursor=None, limit=10)
 
-    assert detail is not None and trajectory is not None
-    for latest in (detail.latest_checkpoint, trajectory.latest_checkpoint):
+    assert detail is not None and history is not None
+    for latest in (detail.latest_checkpoint, history.latest_checkpoint):
         assert latest is not None
         assert latest.id == "1" * 32
         assert latest.size_bytes == 1001

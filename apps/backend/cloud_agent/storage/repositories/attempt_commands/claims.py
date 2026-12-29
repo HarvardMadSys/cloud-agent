@@ -1027,9 +1027,6 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 attempt_id,
                 released_row["thread_id"],
             )
-            # Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
-            # changed no row.
-            await release_host_slot(conn, released_row["host_id"])
             # Spends one of the group's restore attempts only if the restore may have begun:
             # its host reserved the group, or says the restore failed.
             restored_state = await release_restore(
@@ -1068,5 +1065,9 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                     detail="the automatic round was cancelled before it ran",
                 )
                 await fail_discontinuous_follow_ups(conn, parent_job_id=released)
+            # The slot last, as the reaper gives it back: the host row comes after the group,
+            # which the restore above may take. Hung off the guarded attempt UPDATE, so it runs
+            # once even when the job UPDATE changed no row.
+            await release_host_slot(conn, released_row["host_id"])
         await self._wakes.committed(job_events=(released,))
         return True

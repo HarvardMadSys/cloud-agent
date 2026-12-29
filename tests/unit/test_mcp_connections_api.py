@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 from tests.support.owners import SESSIONS, FakeOwners, use_session_secret
 from tests.support.refusals import raises_http
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities, OneFake
 from tests.support.unstorable import refuse_unstorable
 
@@ -343,6 +344,7 @@ class FakeStore(AllCapabilities):
 
 def _client(store: FakeStore, *, user_id: str = _OWNER) -> TestClient:
     app = FastAPI()
+    use_services(app)
     app.include_router(mcp_connections.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: OneFake(store)
@@ -1164,7 +1166,7 @@ class TestAuthorization:
             # Started as the owner; finished by whatever session the browser has.
             del client.app.dependency_overrides[mcp_authorization._callback_session_user]
             owners = FakeOwners()
-            client.app.state.owners = owners
+            use_services(client.app, owners=owners)
             started = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
             assert started.status_code == 200, started.text
             state = parse_qs(urlsplit(started.json()["authorization_url"]).query)["state"][0]
