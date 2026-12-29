@@ -59,7 +59,7 @@ common changes, start with these files (backend paths are relative to
 | Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
-| CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; discovery facts are in `cloud_agent_shared/runtime_catalog.py`, shared pins in `shared_protocol.py`, image pins in `deploy/sandbox/Dockerfile.agent-sandbox`. |
+| CLI behavior or version compatibility | `cloud_agent_host/runtimes/` and `drivers.py`; the facts about each CLI, its version in the image included, are in `cloud_agent_shared/runtime_catalog.py`, and `deploy/sandbox/Dockerfile.agent-sandbox` holds the same versions. |
 | Browser UI or a BFF route | `apps/frontend/src/`; browser API clients are in `src/lib/api/agents/`, job-page components and hooks in `components/features/agents/job-detail/`. |
 
 Keep a change in the module that owns the behavior. Extract a flow when it

@@ -227,14 +227,14 @@ msgstr "CLI 行为或版本兼容性"
 
 #: ../developer/development.md
 msgid ""
-"`cloud_agent_host/runtimes/` and `drivers.py`; discovery facts are in "
-"`cloud_agent_shared/runtime_catalog.py`, shared pins in "
-"`shared_protocol.py`, image pins in `deploy/sandbox/Dockerfile.agent-"
-"sandbox`."
+"`cloud_agent_host/runtimes/` and `drivers.py`; the facts about each CLI, "
+"its version in the image included, are in "
+"`cloud_agent_shared/runtime_catalog.py`, and `deploy/sandbox/Dockerfile"
+".agent-sandbox` holds the same versions."
 msgstr ""
-"`cloud_agent_host/runtimes/` 和 `drivers.py`。CLI 的发现信息在 "
-"`cloud_agent_shared/runtime_catalog.py`，共用的版本固定在 "
-"`shared_protocol.py`，镜像里的版本固定在 `deploy/sandbox/Dockerfile.agent-sandbox`。"
+"`cloud_agent_host/runtimes/` 和 `drivers.py`。每个 CLI 的信息（包括它在镜像中的版本）在 "
+"`cloud_agent_shared/runtime_catalog.py`，`deploy/sandbox/Dockerfile.agent-"
+"sandbox` 写有同样的版本。"
 
 #: ../developer/development.md
 msgid "Browser UI or a BFF route"
