@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 from tests.support.provider_shapes import provider_shapes
-from tests.unit.test_model_passthrough import _post, meter, provider, records  # noqa: F401
+from tests.unit.test_model_passthrough import _post, meter, provider, records, written  # noqa: F401
 from tests.unit.test_protocol_translator import (
     _TOKEN,
     _binding,
@@ -37,6 +37,7 @@ from tests.unit.test_protocol_translator import (
 
 from cloud_agent_host import model_passthrough
 from cloud_agent_host.member_setup import mcp_helpers
+from cloud_agent_host.model_request_log import decoded_start
 from cloud_agent_shared.protocol_compat import refusals
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -301,7 +302,8 @@ def test_a_compressed_refusal_is_read_and_not_asked_for_again(
 
 def test_a_refusal_that_unpacks_to_very_much_is_read_only_in_part() -> None:
     data = gzip.compress(b" " * 50_000_000 + json.dumps(_TOO_LONG[0]).encode())
-    assert len(model_passthrough._decoded(data, "gzip")) == model_passthrough.MAX_REFUSAL_BYTES
+    limit = model_passthrough.MAX_REFUSAL_BYTES
+    assert len(decoded_start(data, "gzip", limit)) == limit
 
 
 # -- OpenCode, Kilo and pi: the script their wrappers load ---------------------------------

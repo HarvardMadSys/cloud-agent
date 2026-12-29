@@ -197,7 +197,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
-| `model_passthrough`, `protocol_translator`, `request_prefixes` | The loopback services beside a member's CLI: the request meter and the protocol translator |
+| `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
 | `subscription_sign_in`, `kept_logins`, `github_relay_env`, `github_relay_trust`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `environment_preparation`, `environment_process`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, script processes, tests, the setup script and manual commands |
 | `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
@@ -332,7 +332,7 @@ advertises them without loading host adapters. Version pins are in
 | `host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
 | `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |
 | `model_connections`, `subscriptions`, `subscription_models`, `kept_logins` | Model connections, and an owner's own subscription: its vendors, models and kept sign-in |
-| `protocol_compat/`, `request_prefix` | Responses and Anthropic Messages clients on a Chat Completions upstream, and the size a model request sends ahead of the conversation |
+| `protocol_compat/`, `request_prefix`, `model_request` | Responses and Anthropic Messages clients on a Chat Completions upstream, the size a model request sends ahead of the conversation, and how each request went |
 | `sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, `sandbox_restore` | Archive object keys and policy, bucket names, and moving a stopped group to another host |
 | `sandbox_incidents`, `sandbox_resources`, `turn_resources`, `operation_profiling`, `profiling/` | Incidents, resource readings and operation profiling |
 | `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `json_values`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, counting a JSON text's values, token estimates, a CLI's own notes, and safe workspace paths |
