@@ -145,8 +145,8 @@ _S, _A, _R, _N = Reached.SETTLED, Reached.ADMITTED, Reached.RESERVED, Reached.NO
     [
         # What the membership names, and the answer if its active attempt is this one, another, none.
         ("turn", "turn", (_S, _S, _S)),
-        ("turn", "other", (_N, _N, _N)),
-        ("turn", None, (_N, _N, _N)),
+        ("turn", "other", (_S, _S, _S)),
+        ("turn", None, (_S, _S, _S)),
         ("other", "turn", (_A, _A, _A)),
         ("other", "other", (_R, _N, _N)),
         ("other", None, (_R, _N, _N)),

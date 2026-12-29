@@ -169,6 +169,34 @@ async def test_an_admitted_turn_is_not_handed_back(scene: _Scene) -> None:
     )
 
 
+async def _forget_the_admission(scene: _Scene) -> None:
+    """A state that no call leaves: the membership says settled, and no longer admitted."""
+    async with scene.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_thread_sandbox_memberships SET admitted_job_id = NULL, admitted_at = NULL "
+            "WHERE thread_id = $1 AND last_settled_job_id = $2",
+            scene.turn["thread_id"],
+            scene.turn["id"],
+        )
+
+
+async def test_a_settled_turn_is_not_handed_back(scene: _Scene) -> None:
+    await scene.later_turn("settled")
+    await _forget_the_admission(scene)
+    attempt = scene.claim["attempt_id"]
+    assert (
+        await _ends(scene, lambda conn: end_attempt(conn, HandedBack(attempt, "sandbox_busy")))
+        is None
+    )
+
+
+async def test_a_settled_turn_does_not_run_again_when_its_lease_expires(scene: _Scene) -> None:
+    await scene.later_turn("settled")
+    await _forget_the_admission(scene)
+    ended = await _ends(scene, _expire(scene))
+    assert ended is not None and ended.state == "failed"
+
+
 async def test_an_expired_lease_names_the_turns_that_fail_with_the_chat(scene: _Scene) -> None:
     await scene.later_turn("admitted")
     behind = await _two_behind(scene)

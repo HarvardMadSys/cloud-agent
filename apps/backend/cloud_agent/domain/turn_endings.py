@@ -140,9 +140,12 @@ def how_far(
     active_attempt_id: int | None,
 ) -> Reached:
     """How far the turn ``job_id`` got, by what its chat's membership names."""
+    # Whatever else it names: a settled prompt that ran again would run twice.
+    if last_settled_job_id == job_id:
+        return Reached.SETTLED
     if admitted_job_id == job_id:
-        return Reached.SETTLED if last_settled_job_id == job_id else Reached.ADMITTED
-    if active_attempt_id == attempt_id and last_settled_job_id != job_id:
+        return Reached.ADMITTED
+    if active_attempt_id == attempt_id:
         return Reached.RESERVED
     return Reached.NOTHING
 

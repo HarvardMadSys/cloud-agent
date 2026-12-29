@@ -18,9 +18,9 @@ LeaseExpired  Queued, or failed after the last try,  Its membership names the tu
 
 An attempt that was restoring a sandbox gives it back to its checkpoint first, which takes the
 attempt off the membership: that never loses the chat, unless the checkpoint is given up.
-A turn whose prompt was admitted never goes back to the queue. The rules are functions in
-:mod:`cloud_agent.domain.turn_endings`. What a membership or a group becomes stays with the
-statements of :mod:`cloud_agent.storage._sql.sandbox_transitions`.
+A turn whose prompt was admitted, or that settled, never goes back to the queue. The rules are
+functions in :mod:`cloud_agent.domain.turn_endings`. What a membership or a group becomes stays with
+the statements of :mod:`cloud_agent.storage._sql.sandbox_transitions`.
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
 membership and group, the goal, the turns queued behind it, the messages sent into it, the host's
@@ -281,7 +281,7 @@ async def end_attempt(conn: Any, cause: HandedBack | LeaseExpired) -> Ended | No
     """End an attempt that did not say how its turn ended, and put the turn back in the queue.
 
     The turn ends too if it may not run again. ``None``, with nothing written, when a claim is
-    handed back whose prompt was admitted.
+    handed back whose prompt was admitted, or that settled.
     """
     if isinstance(cause, HandedBack):
         return await _hand_back(conn, cause)
@@ -432,7 +432,8 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         WHERE id = $1
           AND NOT EXISTS (
                 SELECT 1 FROM agent_thread_sandbox_memberships m
-                WHERE m.admitted_job_id = agent_attempts.job_id
+                WHERE m.thread_id = agent_attempts.thread_id
+                  AND agent_attempts.job_id IN (m.admitted_job_id, m.last_settled_job_id)
           )
         RETURNING job_id, host_id, thread_id
         """,
