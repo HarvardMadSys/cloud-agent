@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
 import { apply } from '@/lib/trajectory/apply';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { attemptLog, call, happened, ownerMessage, text, thinking } from '@/test/trajectories';
+import {
+  attemptLog,
+  call,
+  happened,
+  ownerMessage,
+  text,
+  thinking,
+  told,
+} from '@/test/trajectories';
 import type { AgentEvent } from '../types';
 import { runsUnderGoal, subagentRows, turnRows, type TurnState } from './turnRows';
 

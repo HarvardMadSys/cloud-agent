@@ -156,7 +156,7 @@ export function AssistantStepDetails({
 
       <DetailSection title={t('stepDetails.preview')} onOpen={() => onSelectTab('preview')}>
         {texts.length > 0 ? (
-          <div className="max-h-40 overflow-hidden text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
+          <div className="max-h-40 space-y-2 overflow-hidden text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
             {texts.map(({ text }, index) => (
               <Markdown key={index} text={text} />
             ))}

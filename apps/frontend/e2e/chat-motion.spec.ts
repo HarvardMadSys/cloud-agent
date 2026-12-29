@@ -1,27 +1,15 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, stepRow, workLines, type Level } from './chatLevels';
+import { configure, emitRecords, streaming } from './fixture';
 import { playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
+import { at, attempt, call, setUp, tells, text, thinking, type Part } from './turns';
 
 // How the chat moves (`lib/glide.ts`): what a run adds or folds away, a
 // disclosure and a sent message displace the rows around them, which slide to
 // where they now are and leave nothing on themselves at rest. Positions are
 // read on every frame, so a row that jumps and one that slides can be told
 // apart.
-
-function event(id: number, event_type: string, payload: Record<string, unknown>) {
-  const created_at = new Date(Date.now() - (100 - id) * 1000).toISOString();
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at,
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
 
 /** What the page notes about its own frames, for the test to read back. */
 interface Noted {
@@ -30,33 +18,24 @@ interface Noted {
 }
 
 const REPLY = 'The parser now reads both forms.';
+const STARTED = setUp(99);
+const READ = call('Read', { file_path: 'src/parser.ts' }, 'export {}', at(95, 1));
 const steps = [
-  event(1, 'lifecycle', { phase: 'started' }),
-  event(2, 'lifecycle', { phase: 'workspace_ready' }),
-  event(3, 'lifecycle', { phase: 'turn_started' }),
-  event(4, 'thinking', { text: 'The two forms differ in their separator.\n\nBoth are lists.' }),
-  event(5, 'tool_use', { id: 'a', name: 'Read', input: { file_path: 'src/parser.ts' } }),
-  event(6, 'tool_result', { tool_use_id: 'a', content: 'export {}', is_error: false }),
+  ...STARTED,
+  thinking('The two forms differ in their separator.\n\nBoth are lists.', at(96)),
+  READ,
 ];
+/** The number of the span after `steps`. */
+const NEXT = steps.length + 1;
 
-async function configure(request: APIRequestContext, data: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data })).ok()).toBe(true);
-}
-
-async function emit(request: APIRequestContext, events: unknown[]) {
-  const response = await request.post('/__fixture/emit', { data: { job: 'source', events } });
-  expect(response.ok()).toBe(true);
-  return response.json();
-}
-
-async function running(page: Page, request: APIRequestContext, events: unknown[] = steps) {
+async function running(page: Page, request: APIRequestContext, spans: Part[] = steps) {
   await configure(request, {
     jobs: { source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 } },
-    threadEvents: { source: events },
+    attempts: [attempt(spans)],
   });
   await page.goto('/source');
   await expect(page.getByRole('status', { name: 'Agent status' })).toBeVisible();
-  await expect.poll(async () => (await emit(request, [])).streams).toBeGreaterThan(0);
+  await streaming(request);
   await settled(page.locator('body'));
 }
 
@@ -70,9 +49,6 @@ async function finish(request: APIRequestContext) {
       },
     },
   });
-  await emit(request, [
-    { id: 90, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
-  ]);
 }
 
 /**
@@ -142,7 +118,7 @@ test('a reply arriving in a run slides the status under it, and leaves nothing b
   });
   // Slow enough that a busy machine draws the slide too.
   await playbackRate(page, 0.1);
-  await emit(request, [event(7, 'message', { text: REPLY })]);
+  await emitRecords(request, [tells(NEXT, text(REPLY))]);
   await expect(page.getByText(REPLY, { exact: true })).toBeVisible();
   await settled(page.locator('body'));
   const after = (await status.boundingBox())!.y;
@@ -161,7 +137,7 @@ for (const level of ['Compact', 'Standard'] as Level[]) {
     page,
     request,
   }) => {
-    await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+    await running(page, request, [...steps, text(REPLY, at(93))]);
     await chooseLevel(page, level);
     const work = level === 'Compact' ? workLines(page) : stepRow(page, 'Read parser.ts');
     await settled(page.locator('body'));
@@ -183,7 +159,7 @@ test('a lower level chosen while a run goes on fades its steps away, and the rep
   page,
   request,
 }) => {
-  await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+  await running(page, request, [...steps, text(REPLY, at(93))]);
   await chooseLevel(page, 'Detailed');
   await settled(page.locator('body'));
   await follow(page, REPLY);
@@ -201,7 +177,7 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
   page,
   request,
 }) => {
-  await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+  await running(page, request, [...steps, text(REPLY, at(93))]);
   await finish(request);
   await chooseLevel(page, 'Compact');
   const toggle = workLines(page);
@@ -241,7 +217,7 @@ async function middleOf(row: Locator) {
 
 test('a step takes a press while the reply still slides over it', async ({ page, request }) => {
   const long = Array.from({ length: 12 }, (_, index) => `Point ${index + 1}. ${REPLY}`);
-  await running(page, request, [...steps, event(7, 'message', { text: long.join('\n\n') })]);
+  await running(page, request, [...steps, text(long.join('\n\n'), at(93))]);
   await finish(request);
   await chooseLevel(page, 'Compact');
   const line = workLines(page);
@@ -278,16 +254,16 @@ test('a step takes a press while the reply still slides over it', async ({ page,
 test('a step opens although the run moved it before the release', async ({ page, request }) => {
   const notes = Array.from({ length: 30 }, (_, index) => `Note ${index + 1}. ${REPLY}`);
   await running(page, request, [
-    ...steps.slice(0, 3),
-    event(4, 'message', { text: notes.join('\n\n') }),
-    ...steps.slice(4),
+    ...STARTED,
+    text(notes.join('\n\n'), at(96)),
+    READ,
   ]);
   const row = stepRow(page, 'Read parser.ts');
   const { x, y, onTop } = await middleOf(row);
   expect(await onTop()).toBe(true);
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await emit(request, [event(20, 'message', { text: notes.slice(0, 3).join('\n\n') })]);
+  await emitRecords(request, [tells(NEXT, text(notes.slice(0, 3).join('\n\n')))]);
   await expect.poll(onTop).toBe(false);
   await page.mouse.up();
   await expect(row).toHaveAttribute('aria-expanded', 'true');
@@ -312,7 +288,7 @@ test('a sent message rises into the conversation once', async ({ page, request }
 
 test('with reduced motion nothing slides and no copy is drawn', async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
+  await running(page, request, [...steps, text(REPLY, at(93))]);
   await chooseLevel(page, 'Compact');
   await follow(page, REPLY);
   await finish(request);

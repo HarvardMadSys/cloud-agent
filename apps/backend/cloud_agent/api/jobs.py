@@ -169,13 +169,7 @@ async def get_agent_job(
     # it.
     if job.get("goal") is not None:
         job = {**job, "goal": await job_store.goals.get_goal(thread_id=str(job["thread_id"]))}
-    attempt_telemetry = await job_store.execution_queries.job_attempts_telemetry(job_id=job_id)
-    telemetry = attempt_telemetry[-1] if attempt_telemetry else None
-    return _job_response(
-        job,
-        telemetry,
-        attempt_telemetry,
-    )
+    return _job_response(job, await job_store.execution_queries.newest_attempt(job_id=job_id))
 
 
 @router.post("/jobs/{job_id}/cancel", response_model=AgentJobCancelResponse)

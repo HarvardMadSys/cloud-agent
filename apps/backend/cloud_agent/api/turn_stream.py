@@ -24,7 +24,7 @@ from cloud_agent.api._trajectory_views import record_json, timing_fields
 from cloud_agent.api.deps import get_job_event_signal, get_storage, require_store
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.trajectory import LogPlace
-from cloud_agent.schemas.trajectory import MAX_TIMED_ATTEMPTS, AgentTrajectoryAttemptTiming
+from cloud_agent.schemas.trajectory import AgentTrajectoryAttemptTiming
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
@@ -117,10 +117,8 @@ class _Reader:
         self.over = self.caught_up and news.turn.state in TERMINAL_STATES
 
     async def _attempt_frames(self) -> AsyncIterator[str]:
-        turns = await self._trajectories.attempts(
-            [self._job_id], user_id=self._user_id, limit=MAX_TIMED_ATTEMPTS
-        )
-        for attempt in turns.get(self._job_id, ()):
+        turn = await self._trajectories.own_turn(self._job_id, user_id=self._user_id)
+        for attempt in turn.attempts if turn else ():
             view = AgentTrajectoryAttemptTiming(**timing_fields(attempt))
             yield f"event: attempt\ndata: {view.model_dump_json()}\n\n"
 

@@ -1,50 +1,22 @@
 import { type Locator } from '@playwright/test';
 import { box, configure, noUnknownCalls, openTrajectory } from './fixture';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
 const SUBJECTS = ['Read the logs', 'Write the parser', 'Add the tests', 'Run the tests', 'Report'];
 
-function stored(id: number, eventType: string, payload: Record<string, unknown>) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: `2026-10-17T00:00:${String(id).padStart(2, '0')}Z`,
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
-
-function storedEvents() {
-  return [
-    stored(1, 'message', { text: 'I will plan the work first.', usage_id: 'msg_1' }),
-    ...SUBJECTS.flatMap((subject, index) => [
-      stored(index * 2 + 2, 'tool_use', {
-        id: `t${index + 1}`,
-        name: 'Grep',
-        input: { pattern: subject, path: 'src' },
-        usage_id: 'msg_1',
-      }),
-      stored(index * 2 + 3, 'tool_result', {
-        tool_use_id: `t${index + 1}`,
-        content: `src/app.py:${index + 1}: ${subject}`,
-      }),
-    ]),
-    stored(20, 'tool_use', {
-      id: 'build',
-      name: 'Bash',
-      input: { command: 'make build', description: 'Build it' },
-      usage_id: 'msg_2',
-    }),
-    stored(21, 'tool_result', { tool_use_id: 'build', content: 'built' }),
-  ];
-}
+const TURN = attempt([
+  answer(),
+  text('I will plan the work first.'),
+  ...SUBJECTS.map((subject, index) =>
+    call('Grep', { pattern: subject, path: 'src' }, `src/app.py:${index + 1}: ${subject}`),
+  ),
+  answer(),
+  call('Bash', { command: 'make build', description: 'Build it' }, 'built'),
+]);
 
 test.beforeEach(async ({ request }) => {
-  const config = { threadEvents: { source: storedEvents() } };
-  await configure(request, config);
+  await configure(request, { attempts: [TURN] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -63,7 +35,7 @@ for (const width of [1440, 404]) {
     const calls = page.locator('[data-grouped] [data-step-key]');
     await expect(calls).toHaveCount(0);
 
-    const single = page.locator('[data-step-key="tool:source:1:build"]');
+    const single = page.locator('[data-step-key]').filter({ hasText: 'Build it' });
     const line = await box(group);
     expect(line.height).toBeLessThanOrEqual((await box(single)).height + 0.5);
     const labelLeft = async (within: Locator) =>

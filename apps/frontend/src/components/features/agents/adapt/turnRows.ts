@@ -241,13 +241,13 @@ function rowsWhere(
   for (const attempt of attempts) {
     const standing = standingOf(attempt, turn);
     const own = keyed(standing);
-    const whole = keyed({ ...standing, live: false });
+    const over = keyed({ ...standing, live: false });
     // OpenCode and Kilo end a text only with the turn, so it goes on no longer than its answer.
     const ended = new Set<number>();
     for (const span of attempt.spans) {
       if (span.kind === 'answer' && !isBeingWritten(span)) ended.add(span.no);
-      const isWhole = span.kind === 'text' && ended.has(span.parent);
-      const row = draws(span) ? rowOf(span, isWhole ? whole : own) : null;
+      const hasEnded = span.kind === 'text' && ended.has(span.parent);
+      const row = draws(span) ? rowOf(span, hasEnded ? over : own) : null;
       if (row) add(rows, row);
     }
   }

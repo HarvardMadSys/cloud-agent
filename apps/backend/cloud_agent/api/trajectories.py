@@ -13,21 +13,15 @@ from cloud_agent.api._revalidation import revalidated_json
 from cloud_agent.api._trajectory_views import (
     history_json,
     record_json,
-    timing_fields,
     trajectory_fields,
 )
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.domain.trajectory import HistoryPlace
 from cloud_agent.schemas.trajectory import (
     MAX_SPANS,
-    MAX_TIMED_ATTEMPTS,
     AgentAttemptRecords,
     AgentAttemptTrajectory,
     AgentThreadTrajectory,
-    AgentTrajectoryAttemptTiming,
-    AgentTrajectoryJobTiming,
-    AgentTrajectoryTimingRequest,
-    AgentTrajectoryTimingResponse,
 )
 from cloud_agent_shared.storable_fields import (
     BIGINT_MAX,
@@ -124,34 +118,6 @@ async def read_attempt_records(
     items = ",".join(record_json(record, stored_at=True) for record in records)
     content = f'{{"records":[{items}],"has_more":{"true" if more else "false"}}}'
     return Response(content, media_type="application/json")
-
-
-@router.post("/jobs/trajectory-telemetry", response_model=AgentTrajectoryTimingResponse)
-async def read_attempt_times(
-    body: AgentTrajectoryTimingRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
-) -> AgentTrajectoryTimingResponse:
-    """When each attempt of some of the caller's turns ran, and how long its tools did."""
-    turns = await require_store(store).trajectories.attempts(
-        body.job_ids, user_id=user["user_id"], limit=MAX_TIMED_ATTEMPTS + 1
-    )
-    if sum(map(len, turns.values())) > MAX_TIMED_ATTEMPTS:
-        raise HTTPException(status_code=413, detail="Too many attempts in trajectory batch")
-    if len(turns) != len(body.job_ids):
-        raise HTTPException(status_code=404, detail="Job not found")
-    return AgentTrajectoryTimingResponse(
-        jobs=[
-            AgentTrajectoryJobTiming(
-                job_id=job_id,
-                attempts=[
-                    AgentTrajectoryAttemptTiming(**timing_fields(attempt))
-                    for attempt in turns[job_id]
-                ],
-            )
-            for job_id in body.job_ids
-        ]
-    )
 
 
 @router.get(

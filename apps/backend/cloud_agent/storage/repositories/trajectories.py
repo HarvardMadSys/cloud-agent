@@ -50,14 +50,6 @@ _IS_OWN_SQL: Final = """
     AND EXISTS (SELECT FROM agent_threads t WHERE t.id = j.thread_id AND t.deleted_at IS NULL)
 """
 
-#: Up to ``$3`` attempts, and one row more for each turn that may have none.
-_TURNS_SQL: Final = f"""
-    {_ATTEMPTS_SQL.format(more="")}
-    WHERE j.id = ANY($1::text[]) AND {_IS_OWN_SQL}
-    ORDER BY j.id, a.attempt_no, a.id
-    LIMIT $3 + CARDINALITY($1)
-"""
-
 #: The statement's snapshot, as a text that sorts with the time it was taken. The next transaction
 #: id only grows, and while it stays, the transactions still running only become fewer.
 _VERSION_SQL: Final = """
@@ -220,12 +212,6 @@ class PostgresTrajectoryRepository(Trajectories):
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
-
-    @override
-    async def attempts(
-        self, job_ids: Sequence[str], *, user_id: str, limit: int
-    ) -> dict[str, list[Attempt]]:
-        return _by_turn(await self._pool.fetch(_TURNS_SQL, job_ids, user_id, limit))
 
     @override
     async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn | None:

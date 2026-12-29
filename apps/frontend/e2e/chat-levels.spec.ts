@@ -9,9 +9,22 @@ import {
   workLines,
   type Level,
 } from './chatLevels';
-import { box, configure, emitEvents, event, noUnknownCalls, outlineGone, view } from './fixture';
+import { box, configure, emitRecords, noUnknownCalls, outlineGone, view } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import {
+  at,
+  attempt,
+  call,
+  ends,
+  happened,
+  opens,
+  setUp,
+  tells,
+  text,
+  thinking,
+  type Part,
+} from './turns';
 
 // Chat's three levels, in the real page. Going up a level only adds: Compact folds each stretch of
 // work into one line, Standard draws a row for each step, and Detailed has the same rows open.
@@ -21,98 +34,71 @@ const FIRST_WORDS = 'I will read the parser first.';
 const LATER_WORDS = 'The test expected the wrong separator.';
 const REASONING = 'The two forms differ in their separator.';
 
-/** One finished call, whose result came `took` seconds after it was made. */
-function call(
-  id: number,
-  name: string,
-  input: Record<string, unknown>,
-  content: string,
-  { failed = false, took = 0 } = {},
-) {
-  const age = 600 - id * 10;
-  return [
-    event(id, 'tool_use', { id: `call-${id}`, name, input }, age),
-    event(
-      id + 1,
-      'tool_result',
-      { tool_use_id: `call-${id}`, content, ...(failed ? { is_error: true } : {}) },
-      age - took,
-    ),
-  ];
-}
-
 const numbered = (word: string, count: number) =>
   Array.from({ length: count }, (_, index) => `${word} ${index + 1}`);
 
 const FAILED_TESTS = ['Exit code 1', ...numbered('failing', 29), '2 failed, 5 passed in 0.40s'];
 const PASSED_TESTS = [...numbered('passing', 29), '7 passed in 0.31s'];
 
-const said = (id: number, text: string) => event(id, 'message', { text }, 600 - id * 10);
-const thought = (id: number, text: string) => event(id, 'thinking', { text }, 600 - id * 10);
-
-/** The run's setup: the workspace took 2 seconds. */
-const SETUP = [
-  event(1, 'lifecycle', { phase: 'started' }, 610),
-  event(2, 'lifecycle', { phase: 'workspace_ready' }, 608),
-  event(3, 'lifecycle', { phase: 'turn_started' }, 607),
-];
+const READ = call(
+  'Read',
+  { file_path: 'src/parser.py' },
+  '     1→def parse(text):\n     2→    pass',
+  at(520, 0),
+);
+const edit = (before: string, after: string, secondsAgo: number) =>
+  call(
+    'Edit',
+    { file_path: 'src/parser.py', old_string: before, new_string: after },
+    'The file src/parser.py has been updated.',
+    at(secondsAgo, 0),
+  );
+const TEST_FILE = {
+  file_path: 'tests/test_parser.py',
+  content: `${numbered('line', 30).join('\n')}\n`,
+};
+const TEST_AGAIN = { command: 'python3 -m pytest -v tests', description: 'Run the tests again' };
 
 /** Up to the failed command. Six calls are steps in the whole run, and the to-do call is none. */
 const WORK = [
-  ...SETUP,
-  said(4, FIRST_WORDS),
-  thought(5, `${REASONING}\n\nBoth are lists of words.`),
-  ...call(
-    6,
+  ...setUp(610),
+  text(FIRST_WORDS, at(560)),
+  thinking(`${REASONING}\n\nBoth are lists of words.`, at(550)),
+  call(
     'TodoWrite',
     { todos: [{ content: 'Read the parser', status: 'in_progress', activeForm: 'Reading' }] },
     'Todos have been modified successfully.',
+    at(540, 0),
   ),
-  ...call(8, 'Read', { file_path: 'src/parser.py' }, '     1→def parse(text):\n     2→    pass'),
-  ...call(
-    10,
-    'Edit',
-    { file_path: 'src/parser.py', old_string: '    pass', new_string: '    return text' },
-    'The file src/parser.py has been updated.',
-  ),
-  thought(12, 'The empty text needs an answer too.'),
-  ...call(
-    13,
-    'Edit',
-    { file_path: 'src/parser.py', old_string: 'return text', new_string: 'return text.split()' },
-    'The file src/parser.py has been updated.',
-  ),
-  ...call(
-    15,
+  READ,
+  edit('    pass', '    return text', 500),
+  thinking('The empty text needs an answer too.', at(480)),
+  edit('return text', 'return text.split()', 470),
+  call(
     'Bash',
     { command: 'python3 -m pytest -v', description: 'Run the parser tests' },
     FAILED_TESTS.join('\n'),
-    { failed: true, took: 4 },
+    { state: 'failed', ...at(450, 4) },
   ),
 ];
+const NEXT = WORK.length + 1;
 
 const FINISHED = [
   ...WORK,
-  said(17, LATER_WORDS),
-  ...call(
-    18,
+  text(LATER_WORDS, at(430)),
+  call(
     'Write',
-    { file_path: 'tests/test_parser.py', content: `${numbered('line', 30).join('\n')}\n` },
+    TEST_FILE,
     'File created successfully at: tests/test_parser.py',
+    at(420, 0),
   ),
-  ...call(
-    20,
-    'Bash',
-    { command: 'python3 -m pytest -v tests', description: 'Run the tests again' },
-    PASSED_TESTS.join('\n'),
-    { took: 2 },
-  ),
-  said(22, ANSWER),
-  event(
-    23,
+  call('Bash', TEST_AGAIN, PASSED_TESTS.join('\n'), at(400, 2)),
+  text(ANSWER, at(380)),
+  happened(
     'diff',
+    {},
     {
-      text: [
+      output: [
         'diff --git a/src/parser.py b/src/parser.py',
         '--- a/src/parser.py',
         '+++ b/src/parser.py',
@@ -122,8 +108,8 @@ const FINISHED = [
         '+    return text.split()',
         '',
       ].join('\n'),
+      ...at(360),
     },
-    360,
   ),
 ];
 
@@ -137,10 +123,10 @@ const STEPS = [
 ];
 const FAILED = 'Run the parser tests';
 
-async function open(page: Page, request: APIRequestContext, events: unknown[], job: object = {}) {
+async function open(page: Page, request: APIRequestContext, spans: Part[], job: object = {}) {
   await configure(request, {
     jobs: { source: { current_attempt_id: 1, ...job } },
-    threadEvents: { source: events },
+    attempts: [attempt(spans)],
   });
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
@@ -294,19 +280,19 @@ async function places(page: Page) {
   });
 }
 
-for (const { state, job, events } of [
-  { state: 'finished', job: {}, events: FINISHED },
+for (const { state, job, spans } of [
+  { state: 'finished', job: {}, spans: FINISHED },
   {
     state: 'stopped',
     job: { state: 'cancelled' },
-    events: [...WORK, said(17, LATER_WORDS)],
+    spans: [...WORK, text(LATER_WORDS, at(430))],
   },
 ]) {
   test(`going up a level removes no row and moves none, in a ${state} run`, async ({
     page,
     request,
   }) => {
-    await open(page, request, events, job);
+    await open(page, request, spans, job);
     const seen: Partial<Record<Level, Awaited<ReturnType<typeof places>>>> = {};
     for (const level of LEVELS) {
       await chooseLevel(page, level);
@@ -320,7 +306,7 @@ for (const { state, job, events } of [
       // The rows of the lower level, in its order, among those of the higher one.
       expect(higher.drawn.filter((key) => lower.drawn.includes(key))).toEqual(lower.drawn);
       expect(higher.drawn.length).toBeGreaterThan(lower.drawn.length);
-      // Every event keeps its reading place, once.
+      // Every span keeps its reading place, once.
       expect(higher.marked).toEqual(lower.marked);
     }
     expect(new Set(standard!.marked).size).toBe(standard!.marked.length);
@@ -365,26 +351,24 @@ test('what the reader opened or closed stays so while the run goes on', async ({
   await open(page, request, WORK, RUNNING);
   await stepRow(page, 'Edit parser.py').click();
   await expect(evidence(page, 'Edit parser.py')).toBeVisible();
-  await emitEvents(request, [said(17, LATER_WORDS), ...FINISHED.filter(({ id }) => id === 20)]);
+  const again = NEXT + 1;
+  await emitRecords(request, [
+    tells(NEXT, text(LATER_WORDS)),
+    opens(again, call('Bash', TEST_AGAIN, null)),
+  ]);
   await expect(stepRow(page, 'Run the tests again')).toBeVisible();
   await expect(stepRow(page, 'Edit parser.py')).toHaveAttribute('aria-expanded', 'true');
   await expect(evidence(page, 'Edit parser.py')).toBeVisible();
 
   await chooseLevel(page, 'Detailed');
   await stepRow(page, 'Run the tests again').click();
-  await emitEvents(
-    request,
-    FINISHED.filter(({ id }) => id === 21),
-  );
+  await emitRecords(request, [ends(again, { output: PASSED_TESTS.join('\n') })]);
   await expect(stepRow(page, 'Run the tests again')).toContainText('7 passed');
   await expect(stepRow(page, 'Run the tests again')).toHaveAttribute('aria-expanded', 'false');
 
   await chooseLevel(page, 'Compact');
   await workLines(page).click();
-  await emitEvents(
-    request,
-    FINISHED.filter(({ id }) => id === 18),
-  );
+  await emitRecords(request, [opens(again + 1, call('Write', TEST_FILE, null))]);
   await expect(stepRow(page, 'Write test_parser.py')).toBeVisible();
   await expect(workLines(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(stepRow(page, 'Edit parser.py')).toHaveAttribute('aria-expanded', 'true');
@@ -393,15 +377,14 @@ test('what the reader opened or closed stays so while the run goes on', async ({
 /** A run of many steps, each under words of the agent's. */
 const LONG = [
   ...Array.from({ length: 24 }, (_, index) => [
-    said(index * 3 + 1, `Now part ${index + 1}.`),
-    ...call(
-      index * 3 + 2,
+    text(`Now part ${index + 1}.`),
+    call(
       'Bash',
       { command: `make part-${index + 1}`, description: `Build part ${index + 1}` },
       numbered(`part ${index + 1} line`, 14).join('\n'),
     ),
   ]).flat(),
-  said(80, ANSWER),
+  text(ANSWER),
 ];
 
 test('the row being read stays where it is when the level changes', async ({ page, request }) => {
@@ -450,12 +433,14 @@ async function expectSaidOnce(page: Page) {
   await expect(transcript.locator('.ui-pulse').or(thinkingMark(page))).toHaveCount(2);
 }
 
-const AGAIN = FINISHED.filter(({ id }) => id === 20);
-const AGAIN_ENDS = FINISHED.filter(({ id }) => id === 21);
+const LATER = text(LATER_WORDS, at(430));
+/** The last command, still running. */
+const RUNS_AGAIN = call('Bash', TEST_AGAIN, null, { state: 'open', ...at(400) });
+const RAN_AGAIN = call('Bash', TEST_AGAIN, PASSED_TESTS.join('\n'), at(400, 2));
 
 for (const level of LEVELS) {
   test(`a live run says once what its agent does, in ${level}`, async ({ page, request }) => {
-    await open(page, request, [...WORK, said(17, LATER_WORDS), ...AGAIN], RUNNING);
+    await open(page, request, [...WORK, LATER, RUNS_AGAIN], RUNNING);
     await chooseLevel(page, level);
     const status = page.getByRole('status', { name: 'Agent status' });
     if (level === 'Compact') {
@@ -474,7 +459,7 @@ for (const level of LEVELS) {
     await expect(thinkingMark(page)).toHaveCount(0);
 
     // Between two calls no row runs.
-    await emitEvents(request, AGAIN_ENDS);
+    await emitRecords(request, [ends(NEXT + 1, { output: PASSED_TESTS.join('\n') })]);
     await expect(status).toHaveText('Thinking…');
     if (level === 'Compact') {
       await expect(workLines(page)).toHaveText(['Thinking, after 5 steps']);
@@ -490,7 +475,7 @@ test('the mark of reasoning turns while the agent thinks, and is still with redu
   page,
   request,
 }) => {
-  await open(page, request, [...WORK, said(17, LATER_WORDS), ...AGAIN, ...AGAIN_ENDS], RUNNING);
+  await open(page, request, [...WORK, LATER, RAN_AGAIN], RUNNING);
   await chooseLevel(page, 'Detailed');
   const mark = thinkingMark(page);
   const leaves = mark.locator('.ui-reasoning-leaf');
@@ -578,7 +563,7 @@ test.describe('on a touch screen', () => {
 });
 
 test('a stopped run folds as a finished one does in Compact', async ({ page, request }) => {
-  await open(page, request, [...WORK, said(17, LATER_WORDS), ...AGAIN], { state: 'cancelled' });
+  await open(page, request, [...WORK, LATER, RUNS_AGAIN], { state: 'cancelled' });
   await chooseLevel(page, 'Compact');
   const transcript = view(page);
   // Stopped, it recovered from nothing.
@@ -671,11 +656,12 @@ test('no level is wider than a phone', async ({ page, request }) => {
   const wide = 'x'.repeat(300);
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, request, [
-    ...FINISHED.filter(({ id }) => id < 22),
-    ...call(24, 'Bash', { command: `echo ${wide}`, description: `Print ${wide}` }, wide),
-    ...call(26, 'Write', { file_path: `src/${wide}.py`, content: `${wide}\n` }, 'ok'),
-    thought(28, wide),
-    said(30, ANSWER),
+    // Up to its answer.
+    ...FINISHED.slice(0, -2),
+    call('Bash', { command: `echo ${wide}`, description: `Print ${wide}` }, wide),
+    call('Write', { file_path: `src/${wide}.py`, content: `${wide}\n` }, 'ok'),
+    thinking(wide),
+    text(ANSWER),
   ]);
   for (const level of LEVELS) {
     await chooseLevel(page, level);

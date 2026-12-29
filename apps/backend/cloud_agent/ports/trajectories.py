@@ -34,16 +34,6 @@ class Trajectories(Protocol):
     A method without ``user_id`` leaves it to the caller to check who may read the turn.
     """
 
-    async def attempts(
-        self, job_ids: Sequence[str], *, user_id: str, limit: int
-    ) -> dict[str, list[Attempt]]:
-        """The attempts of each of the user's turns ``job_ids``, oldest first.
-
-        A turn that is not the user's, or that is in a deleted conversation, is left out. An
-        answer with ``limit`` attempts or more can lack some.
-        """
-        ...
-
     async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn | None:
         """The user's turn, or None if it is not theirs or its conversation was deleted."""
         ...
