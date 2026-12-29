@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useLocale } from '@/components/providers';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { enterSends } from '../../composerKeys';
 import { BAND, useNimboMoment, type NimboReaction } from '../reactions';
 import type { NimboRoom } from './index';
 import {
@@ -165,7 +166,7 @@ function watchPrompt(
   };
   const empty = () => box.value.trim() === '';
   const pressed = (event: KeyboardEvent) => {
-    const runs = event.key === 'Enter' && !event.shiftKey && !event.altKey;
+    const runs = event.key === 'Enter' && !event.shiftKey && !event.altKey && enterSends(event);
     if (runs && !event.repeat && !isComposingText(event) && empty()) fire(NOTHING);
   };
   const pointed = (event: PointerEvent) => {

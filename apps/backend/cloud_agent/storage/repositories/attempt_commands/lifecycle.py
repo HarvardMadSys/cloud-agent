@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, override
 
-from cloud_agent.domain.execution import CANCELLED, QUEUED, RUNNING, TERMINAL_STATES
+from cloud_agent.domain.execution import CANCELLED, QUEUED, RUNNING
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.fences import leased_attempt_sql
@@ -64,18 +64,12 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         job_id: str,
         attempt_id: int,
         lease_generation: int,
-        from_states: tuple[str, ...],
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
         goal_envelope: GoalReportEnvelope | None = None,
         terminals_left: bool = False,
     ) -> bool:
-        if goal_envelope is not None and to_state not in TERMINAL_STATES:
-            # Nothing clears a report when a turn goes back to the queue.
-            raise ValueError(f"a turn moved to {to_state} cannot have a goal report")
-        if to_state not in TERMINAL_STATES:
-            raise ValueError(f"a turn does not end {to_state}")
         async with self._pool.acquire() as conn, conn.transaction():
             # Attempt, conversation, jobs: the end of the turn can pause this conversation's goal.
             # Without the explicit first lock, a concurrent abort and the job UPDATE can each hold
@@ -89,7 +83,6 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     job_id=job_id,
                     attempt_id=attempt_id,
                     lease_generation=lease_generation,
-                    from_states=from_states,
                     state=to_state,
                     detail=detail,
                     base_sha=base_sha,

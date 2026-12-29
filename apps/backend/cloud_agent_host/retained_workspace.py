@@ -13,8 +13,8 @@ import signal
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_UID_BASE
-from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, SandboxNotRunning
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.guest_json import load_guest_json

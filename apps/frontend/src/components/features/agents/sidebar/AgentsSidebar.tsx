@@ -360,7 +360,7 @@ export function AgentsSidebar({
         hidden={!shown}
         style={{ width: pane.width }}
         // A phone's list arrives with its frame instead (`AgentsShell`).
-        className={`${!shown ? 'hidden' : wasDrawn ? 'flex' : 'md:ui-enter flex'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
+        className={`${!shown ? 'hidden' : wasDrawn ? 'flex' : 'md:ui-enter flex'} min-h-0 shrink-0 flex-col bg-surface-muted pb-safe-b ${stale}`}
       >
         <ActiveRowSlide on={marked} list={sidebarRef} />
         <SidebarBrand action={shown && headerAction} />

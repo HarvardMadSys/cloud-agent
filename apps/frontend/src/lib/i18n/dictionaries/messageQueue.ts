@@ -40,7 +40,8 @@ export const messageQueueEn = english({
   'queue.save': 'Save',
   'queue.saving': 'Saving…',
   'queue.cancelEdit': 'Cancel',
-  'queue.editHint': 'Held while you edit; nothing behind it is sent · ⏎ save · Esc cancel',
+  'queue.editHint': 'Held while you edit; nothing behind it is sent',
+  'queue.editKeys': '⏎ save · Esc cancel',
   'queue.emptyPrompt': 'A queued message cannot be empty.',
   'queue.sessionReset':
     '/clear, /new and /reset do not work in a task. To start over, open New task.',

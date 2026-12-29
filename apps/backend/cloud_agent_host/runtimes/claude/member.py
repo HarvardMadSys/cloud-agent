@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, override
 
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import (
     CLAUDE_SHARED_PROJECTS_DIR,
+    MEMBER_UID_BASE,
     claude_member_config_dir,
 )
 from cloud_agent_host.container.sandbox import SANDBOX_PATH

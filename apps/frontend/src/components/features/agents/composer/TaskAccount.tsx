@@ -13,7 +13,11 @@ import { accountPlanName } from '@/lib/subscriptionQuotaFormat';
 import { SubscriptionMark } from '../SubscriptionMark';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { COMPOSER_POPOVER_SURFACE } from './composerMenuStyles';
-import { findSource, modelsModeName, runtimeSubscription } from '@/components/features/agents/models/providedModels';
+import {
+  findSource,
+  modelsModeName,
+  runtimeSubscription,
+} from '@/components/features/agents/models/providedModels';
 import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
 

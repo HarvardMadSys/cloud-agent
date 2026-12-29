@@ -5,12 +5,16 @@ locks, in order
     agent_jobs turn-1: no key update
     agent_threads chat-1: no key update
   - agent_notification_changes turn-1 job: no key update
+  - agent_goal_wakeups #1: no key update
   - agent_runner_hosts runner-a: no key update
 
 rows
 agent_attempts turn-1-attempt-1: updated
   status: "running" -> "superseded"
   finished_at: null -> now
+agent_goal_wakeups #1: updated
+  waiting_job_id: "turn-1" -> null
+  renewed updated_at
 agent_job_events new: inserted
   job_id: "turn-1"
   attempt_id: turn-1-attempt-1

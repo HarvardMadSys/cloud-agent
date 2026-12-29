@@ -141,9 +141,11 @@ describe('a server that answers', () => {
   });
 
   it.each([
-    ['no_move_target', /No other server can take its sandboxes now/],
-    ['cannot_move', /a checkpoint failed. The others still move first/],
-  ])('goes on after %s only once leaving the sandboxes is agreed to', async (code, words) => {
+    ['no_move_target', /Add another server first/, /until another server joins/],
+    ['checkpoints_off', /Checkpoints are off, .* Turn them on first/, /until checkpoints are on/],
+    ['settings_not_applied', /Try again in a minute/, /Leave them on it/],
+    ['cannot_move', /fell silent while they ran. The others still move first/, /Leave them on it/],
+  ])('goes on after %s only once what follows is agreed to', async (code, words, agreement) => {
     mocked.remove.mockRejectedValueOnce(refused(code));
     openServer();
     const dialog = await open('runner-a');
@@ -152,7 +154,7 @@ describe('a server that answers', () => {
     expect(dialog.getByRole('button', { name: 'Remove anyway' })).toBeDisabled();
 
     mocked.remove.mockResolvedValueOnce(pool([host({ status: 'disabled' })]));
-    fireEvent.click(dialog.getByRole('checkbox', { name: /Leave them on it/ }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: agreement }));
     press(dialog, 'Remove anyway');
     await waitFor(() => expect(mocked.remove).toHaveBeenLastCalledWith('runner-a', false, true));
     expect(mocked.remove).toHaveBeenCalledTimes(2);

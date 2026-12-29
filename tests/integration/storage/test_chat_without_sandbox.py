@@ -61,7 +61,6 @@ async def _end(store: Storage, claim: Any, state: str = "failed") -> None:
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state=state,
         detail="no sandbox",
     )
@@ -163,9 +162,8 @@ async def test_nothing_goes_with_a_sandbox_unseen(job_pool):
         "WHERE confrelid = 'agent_sandboxes'::regclass AND contype = 'f' AND confdeltype <> 'r' "
         "AND confdeltype <> 'a'"
     )
-    # Nothing writes the last of them any more.
-    unseen = {row["name"] for row in tables if row["name"] not in FORGET_UNUSED_MEMBER_SQL}
-    assert unseen == {"agent_model_connection_scan_keys"}
+    assert tables
+    assert {row["name"] for row in tables if row["name"] not in FORGET_UNUSED_MEMBER_SQL} == set()
 
 
 async def test_a_reservation_whose_answer_was_lost_does_not_keep_the_chat(job_store: Storage):

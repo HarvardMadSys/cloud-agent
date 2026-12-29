@@ -130,12 +130,12 @@ which covers every account. `/settings/usage`, where it was, redirects to it
 (`next.config.js`), and the browser keeps the fragment. Each section also answers
 to the id it had there, such as `settings-context-insights`, so a link saved then
 still lands on it (`formerId` in
-[`layout.tsx`](../../apps/frontend/src/components/ui/SettingsRows.tsx)).
+[`SettingsRows.tsx`](../../apps/frontend/src/components/ui/SettingsRows.tsx)).
 
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
 answers are kept in the browser's memory under the account they were read for
-([`settingsReads.ts`](../../apps/frontend/src/components/features/agents/accountReads.ts)),
+([`accountReads.ts`](../../apps/frontend/src/components/features/agents/accountReads.ts)),
 and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too
@@ -2671,6 +2671,33 @@ The pane's file list has two tabs: **All files**, the workspace's tree, and
 When the workspace has no files and no changes, as a new conversation without
 a repository does, the pane says it has no files yet and offers **Refresh
 files** in place of the tree and preview.
+
+## On a phone
+
+The page reaches the edges of the screen, under the camera and the home bar, and
+its controls keep clear of them. `styles/tokens.css` has what is covered at each
+edge as `--ui-safe-*`. The app's frame, the page and the task list each keep
+their own edge clear (`pt-safe-t`, `pb-safe-b`), so their ground is drawn to it.
+A layer over the whole window takes `top-view-t bottom-view-b` when its ground
+reaches the edge, as a side pane's does, and `top-clear-t bottom-clear-b` when it
+stays inside, as a dialog does.
+
+A touch keyboard makes the window smaller where the browser supports it
+(`interactiveWidget` in `app/layout.tsx`). A Safari before 27.3 lays the keyboard
+over the window instead, so
+[`windowEdges.ts`](../../apps/frontend/src/lib/windowEdges.ts) moves the edges of
+these layers to what the keyboard leaves.
+
+Hover styles apply only to a pointer that can hover, since a tap would leave them
+behind: `hover:` classes by a setting in `tailwind.config.ts`, and rules in
+`styles/` by their media query, which `hoverStyles.test.ts` checks. Under a finger
+a control is tinted while it is held instead (`touch.css`), and a menu that a tap
+opened marks none of its rows.
+
+Return on a touch screen breaks the line in a message box, and **Send** or
+**Run** sends it: a message starts a run and cannot be taken back. Command or
+Control with Return still sends from a keyboard attached to it (`enterSends` in
+`composerKeys.ts`).
 
 ## Buttons
 
