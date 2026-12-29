@@ -32,6 +32,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.kept_logins import KeptLoginCopy, read_kept_login
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.models import TerminalSignIn
+from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once
 from cloud_agent_host.subscription_sign_in import member_vendor_home, sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S, keepable_vendor
@@ -190,7 +191,7 @@ class _DockerEphemeralSignInRunner:
             container_id = inspection.container_id
             self._manager.ensure_private_member_collections(spec)
             if needs_copy and version:
-                self._manager.ensure_downloaded_runtime(spec, runtime_id, version)
+                ensure_downloaded_runtime_once(self._manager.commands, spec, runtime_id, version)
             _prepare_member_home(self._manager, spec, runtime_id=runtime_id, thread_id=thread_id)
             backend = RetainedChatBackend(self._manager, spec)
             sign_in = TerminalSignIn(

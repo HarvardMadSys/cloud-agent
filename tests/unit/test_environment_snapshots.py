@@ -39,10 +39,10 @@ from cloud_agent_host.container.sandbox import (
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.environment_tests import _remove_orphans, environment_run_spec
-from cloud_agent_host.manager_api.models import EnvironmentSnapshotCaptureRequest
 from cloud_agent_host.manager_api.snapshots import SnapshotRoutes
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
+from cloud_agent_shared.contract.manager_snapshots import EnvironmentSnapshotCaptureRequest
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentVariable,

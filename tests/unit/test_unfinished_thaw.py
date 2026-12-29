@@ -51,7 +51,7 @@ class _Guest:
 
     def __init__(self) -> None:
         self.manager = ChatSandboxManager(ContainerBackend(image="img"))
-        self.manager.exec_capture = self.capture
+        self.manager.commands.exec_capture = self.capture
         self.stopped = {10001: False, MEMBER_UID_BASE: False, _SERVICE: False}
         self.receipts: set[int] = set()
         self.manifest: bytes | None = None
@@ -125,7 +125,7 @@ def test_the_owners_are_listed_again_before_every_identity_is_asked():
             raise SandboxError(failures.pop())
         return capture(spec, argv, **kwargs)
 
-    guest.manager.exec_capture = fail_once
+    guest.manager.commands.exec_capture = fail_once
     with pytest.raises(SandboxError, match="timed out"):
         guest.thaw(manifest)
 
@@ -142,7 +142,7 @@ def test_a_caller_that_cannot_wait_ends_the_thaw_and_leaves_the_manifest():
         timeouts.append(kwargs["timeout_s"])
         return capture(spec, argv, **kwargs)
 
-    guest.manager.exec_capture = timed
+    guest.manager.commands.exec_capture = timed
     with pytest.raises(writers.WritersStillStopped, match="took too long"):
         writers.thaw(
             guest.manager, _SPEC, slot_ids=[0], manifest=manifest, until=time.monotonic() - 1
@@ -179,7 +179,7 @@ def test_a_resume_that_fails_once_is_repeated():
             raise SandboxError(failures.pop())
         return capture(spec, argv, **kwargs)
 
-    guest.manager.exec_capture = fail_once
+    guest.manager.commands.exec_capture = fail_once
     guest.thaw(manifest)
 
     assert not any(guest.stopped.values())
@@ -284,7 +284,7 @@ def test_a_census_that_begins_after_its_freeze_failed_stops_nothing(
             raise SandboxError(_TIMED_OUT)
         return local_exec(spec, argv, **kwargs)
 
-    monkeypatch.setattr(manager, "exec_capture", not_begun)
+    monkeypatch.setattr(manager.commands, "exec_capture", not_begun)
     with pytest.raises(SandboxError, match="timed out"):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="b" * 32)
 

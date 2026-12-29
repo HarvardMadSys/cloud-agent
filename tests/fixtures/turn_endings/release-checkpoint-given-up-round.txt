@@ -1,0 +1,59 @@
+A host reports the checkpoint invalid for the last time, for an automatic round.
+
+locks, in order
+  - agent_attempts turn-2-attempt-4: update
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_runner_hosts runner-c: no key update
+  - agent_admin_sandbox_changes asbx_restore sandbox: no key update
+    agent_sandboxes asbx_restore: no key update
+  - agent_environment_bindings #1: key share
+  - agent_jobs turn-1: key share
+
+rows
+agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempts turn-2-attempt-4: updated
+  status: "running" -> "aborted"
+  finished_at: null -> now
+  release_reason: null -> "sandbox_checkpoint_invalid"
+agent_job_events new: inserted
+  job_id: "turn-2"
+  attempt_id: turn-2-attempt-4
+  seq: 1
+  event_type: "attempt_aborted"
+  payload: {"reason": "sandbox_checkpoint_invalid"}
+  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
+  now: created_at, occurred_at
+agent_jobs turn-2: updated
+  state: "running" -> "failed"
+  current_attempt_id: turn-2-attempt-4 -> null
+  detail: null -> "not run because the sandbox could not be restored"
+  claim_retry_at: null -> in 45 s
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_runner_hosts runner-c: updated
+  slots_used: 1 -> 0
+agent_sandbox_events new: inserted
+  sandbox_id: "asbx_restore"
+  generation: 5
+  event_type: "state_changed"
+  from_state: "restoring"
+  to_state: "lost"
+  source: "system"
+  details: {}
+  now: created_at
+agent_sandboxes asbx_restore: updated
+  state: "restoring" -> "lost"
+  last_error: null -> "sandbox restore released: sandbox_checkpoint_invalid"
+  restore_attempt_id: turn-2-attempt-4 -> null
+  checkpoint_invalid_reports: {"runner-c": {"last": earlier, "count": 3, "first": earlier}} -> {"runner-c": {"last": now, "count": 4, "first": = first}}
+  renewed last_activity_at, updated_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "execution_failed"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the automatic round could not run: its sandbox could not be restored"
+  renewed updated_at, goal_updated_at, revision, last_activity_at
