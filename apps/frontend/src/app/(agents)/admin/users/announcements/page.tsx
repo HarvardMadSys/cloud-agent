@@ -22,7 +22,7 @@ import { ListedTime } from '../ListedTime';
 import { useUsersListWords } from '../listWords';
 import { OffsetPager } from '../OffsetPager';
 import { useUsersTabs } from '../UsersTabs';
-import { audience, MailState, timeOf } from './describe';
+import { audience, FailedCount, MailState, timeOf } from './describe';
 
 /** Where the page of the list starts, which the address keeps. */
 function offsetFromQuery(query: string): number {
@@ -44,7 +44,7 @@ function columnsOf(t: Translator, locale: Locale): ListColumn<MailEntry>[] {
             {entry.subject}
           </RowName>
           <span className={`mt-1 ${PHONE_LINE}`}>
-            <MailState entry={entry} />
+            <MailState entry={entry} /> <FailedCount entry={entry} />
           </span>
         </>
       ),
@@ -70,7 +70,12 @@ function columnsOf(t: Translator, locale: Locale): ListColumn<MailEntry>[] {
       label: t('adminAccounts.mail.state'),
       folds: 'phone',
       width: 'w-[18%]',
-      cell: (entry) => <MailState entry={entry} />,
+      cell: (entry) => (
+        <span className="flex flex-wrap items-center gap-x-2.5">
+          <MailState entry={entry} />
+          <FailedCount entry={entry} />
+        </span>
+      ),
       bones: ['w-16'],
     },
     {

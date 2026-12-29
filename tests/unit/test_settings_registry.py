@@ -85,7 +85,7 @@ def test_secret_configuration_requires_a_stable_key(monkeypatch):
     monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY", raising=False)
     with pytest.raises(SettingsEncryptionError):
         settings.encode_changes({"serper_api_key": "secret-that-must-never-be-persisted"})
-    assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
+    assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": None}
 
 
 def test_unchanged_and_stale_snapshots_do_not_decode_secrets(monkeypatch):
@@ -160,6 +160,20 @@ def test_merged_validation_refuses_inconsistent_limits():
     }
     with pytest.raises(ValueError, match="cannot exceed"):
         settings.validate_settings_update(initial, values)
+
+
+@pytest.mark.parametrize(
+    ("changed", "value"),
+    [("goals.wakeup_backoff_seconds", 20.0), ("goals.wakeup_backoff_max_seconds", 1.0)],
+)
+def test_a_crossed_pair_is_refused_first_at_what_was_changed(changed: str, value: int) -> None:
+    initial = {**settings.initial_settings(), "goals.wakeup_backoff_max_seconds": 10.0}
+    refused: dict[str, ValueError] = {}
+    settings.validate_settings_update(
+        initial, {**initial, **settings.encode_changes({changed: value})}, refused
+    )
+    assert set(refused) == {"goals.wakeup_backoff_seconds", "goals.wakeup_backoff_max_seconds"}
+    assert next(iter(refused)) == changed
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -267,7 +281,7 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     assert "cloudagent2026" not in str(short.value)
     assert settings.encode_changes({key: "k" * 32})[key]
     # Clearing a new one is still a supported answer.
-    assert settings.encode_changes({key: None}) == {key: ""}
+    assert settings.encode_changes({key: None}) == {key: None}
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
     with pytest.raises(ValueError, match="at least 32 bytes") as refused:
@@ -334,7 +348,7 @@ async def test_a_secret_that_cannot_be_decrypted_is_named_in_the_log(monkeypatch
         await settings.synchronize_settings(repository)
     assert _warnings(caplog) == [
         "settings synchronization failed "
-        "(SettingsEncryptionError: Stored secret for Serper API key could not be decrypted)"
+        "(SettingsEncryptionError: Stored secret for Serper API key (serper_api_key) could not be decrypted)"
     ]
 
 
@@ -458,7 +472,10 @@ def test_a_saved_github_api_url_this_release_refuses_is_kept_and_refused_by_the_
 
 def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
     monkeypatch.setenv("AGENT_GITHUB_API", "http://github.example.org/api/v3")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API URL"):
+    with pytest.raises(
+        ValueError,
+        match=r"Invalid initial configuration for GitHub API address \(AGENT_GITHUB_API\)",
+    ):
         settings.initial_settings()
 
 
@@ -665,10 +682,10 @@ def _saved_smtp() -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("change", "named"),
     [
-        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
+        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host (accounts.smtp_host)"),
         (
             {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
-            "SMTP host and SMTP port",
+            "SMTP host (accounts.smtp_host) and SMTP port (accounts.smtp_port)",
         ),
     ],
 )
@@ -832,7 +849,9 @@ def test_a_first_start_takes_a_mail_setting_in_any_case_and_refuses_a_mistyped_o
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "TLS")
     assert settings.initial_settings()["accounts.smtp_security"] == "tls"
     monkeypatch.setenv("AGENT_SMTP_SECURITY", "startls")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for SMTP security"):
+    with pytest.raises(
+        ValueError, match=r"Invalid initial configuration for SMTP security \(AGENT_SMTP_SECURITY\)"
+    ):
         settings.initial_settings()
 
 

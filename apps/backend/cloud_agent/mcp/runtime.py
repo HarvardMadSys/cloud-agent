@@ -11,16 +11,17 @@ from cloud_agent.mcp.host import McpHost, SessionKey
 from cloud_agent.mcp.net_policy import policy_from_environment
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
 
-    from cloud_agent.ports import CredentialQueries
-    from cloud_agent.ports.credential_queries import AttemptFence
+    from cloud_agent.domain.execution import AttemptFence
 
 
-class McpRuntimeStorage(Protocol):
-    """The capability needed to fence upstream sessions."""
+class _LiveConnections(Protocol):
+    """What reaping asks of ``Storage.credential_queries``."""
 
-    credential_queries: CredentialQueries
+    async def live_mcp_connections(
+        self, attempts: Collection[AttemptFence]
+    ) -> dict[AttemptFence, set[int]]: ...
 
 
 def get_host() -> McpHost:
@@ -35,7 +36,7 @@ _HOST_INSTANCE: McpHost | None = None
 HOST_MAINTENANCE_INTERVAL_S = 30.0
 
 
-async def reap_host_sessions(store: McpRuntimeStorage) -> None:
+async def reap_host_sessions(credentials: _LiveConnections) -> None:
     """Reclaim sockets whose job or connection is no longer live, or whose server is refused now.
 
     One fenced read answers for every attempt holding a session. Once a read fails,
@@ -60,7 +61,7 @@ async def reap_host_sessions(store: McpRuntimeStorage) -> None:
                     raise RuntimeError("this pass's MCP authority read failed") from failed
                 attempts = _attempts(built.session_keys()) | {attempt}
                 try:
-                    found = await store.credential_queries.live_mcp_connections(attempts - asked)
+                    found = await credentials.live_mcp_connections(attempts - asked)
                 except (Exception, asyncio.CancelledError) as error:
                     # A read its check's timeout cancelled answered nothing either.
                     failed = error
@@ -89,12 +90,12 @@ def _attempts(keys: Iterable[SessionKey]) -> set[AttemptFence]:
     return attempts
 
 
-async def maintain_host_sessions(store: McpRuntimeStorage) -> None:
+async def maintain_host_sessions(credentials: _LiveConnections) -> None:
     """Keep reaping this listener's upstream sessions."""
     succeeded = pass_recorder()
     while True:
         await asyncio.sleep(HOST_MAINTENANCE_INTERVAL_S)
-        await reap_host_sessions(store)
+        await reap_host_sessions(credentials)
         succeeded()
 
 

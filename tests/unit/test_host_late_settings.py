@@ -49,7 +49,7 @@ def test_the_lease_is_a_bounded_runner_setting() -> None:
     # Above one heartbeat interval plus one request timeout, at most the cap.
     assert lease.minimum > attempt_lease._UNRENEWABLE_LEASE_S
     assert lease.maximum == 900
-    with pytest.raises(ValueError, match="Turn lease"):
+    with pytest.raises(ValueError, match="Move a turn after silence of"):
         validate_admin_change({"lease_ttl_s": 40})
     assert validate_admin_change({"lease_ttl_s": 300}) == {"lease_ttl_s": 300}
 

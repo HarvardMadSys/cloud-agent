@@ -15,7 +15,7 @@ from cloud_agent_host.claimed_job import (
     model_connection_launch,
     require_residency_connection,
 )
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
+from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
@@ -25,6 +25,7 @@ from cloud_agent_host.runtimes import (
     PiRuntime,
     RuntimeConnectionUnsupportedError,
 )
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.model_connections import (
     ModelConnectionAccess,
     runtime_protocol,

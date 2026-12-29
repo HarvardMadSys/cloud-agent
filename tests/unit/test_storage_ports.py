@@ -46,20 +46,12 @@ PORTS_DIR = PRODUCTION / "ports"
 #: the class in the assembly, then delete the port and its name here. ``teams``
 #: was the first.
 PORTS_TO_FOLD = {
-    "admin_conversations",
-    "admin_database",
-    "admin_overview",
     "admin_runs",
-    "admin_sandboxes",
     "admin_usage",
-    "agent_memory",
-    "attachments",
     "attempt_commands",
-    "audit",
     "compute_resources",
     "conversation_commands",
     "conversation_queries",
-    "credential_queries",
     "environment_snapshots",
     "environments",
     "execution_queries",
@@ -67,20 +59,13 @@ PORTS_TO_FOLD = {
     "goal_wakeups",
     "host_pool",
     "local_accounts",
-    "mcp",
-    "mcp_catalog",
     "metrics",
     "model_connections",
     "operation_measurements",
-    "operator_models",
-    "owner_work",
     "pending_messages",
-    "projects",
-    "residency",
     "sandbox",
     "session_fork",
     "settings",
-    "skills",
     "source_control",
     "subscription_logins",
 }
@@ -90,9 +75,9 @@ PORTS_TO_FOLD = {
 #: ``ports/external/`` implement no storage and are not read here.
 SEVERAL_IMPLEMENTATIONS = {"ChangeWakes"}
 
-#: Protocols that go with a listed port: what ``admin_sandboxes`` returns as its
-#: ``inventory``, and the two parts of ``environments`` that a claim uses.
-PARTS_OF_LISTED_PORTS = {"AdminSandboxInventory", "EnvironmentExecutionRepository"}
+#: Protocols that go with a listed port: the two parts of ``environments`` that a
+#: claim uses.
+PARTS_OF_LISTED_PORTS = {"EnvironmentExecutionRepository"}
 
 #: Packages above storage that the imports do not show to be: ``metrics`` does not
 #: import it yet, and storage still imports ``goals.models``.

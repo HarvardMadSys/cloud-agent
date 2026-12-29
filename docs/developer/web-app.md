@@ -2227,7 +2227,7 @@ The Git tab says there are no changes only after a read of the workspace found
 none. While its first read is on the way it says it is loading. When the turn's
 workspace cannot be read yet, as before a host takes the turn, it says
 **Workspace not ready** and that the changes show once it is ready. The host
-returns at most 2 MiB of a Git read (the **Command output size limit** host
+returns at most 2 MiB of a Git read (the **Largest command output** host
 setting). A larger diff, such as thousands of generated files or one very large
 file, is answered with 413, and the tab says the changes are too large to
 preview there. It offers **Open Files**, whose **Changes** list names every
@@ -2713,6 +2713,17 @@ Return on a touch screen breaks the line in a message box, and **Send** or
 **Run** sends it: a message starts a run and cannot be taken back. Command or
 Control with Return still sends from a keyboard attached to it (`enterSends` in
 `composerKeys.ts`).
+
+Back closes what is open over the page before it leaves the page, one thing for
+one press: a dialog, a list inside a sheet, the task list, the workspace, the
+to-dos and subagents, a step's details, a subagent's conversation, and the
+Trajectory or Context tab, from which it goes to Chat. Whatever opens over a
+page says so with `useBackCloses(open, close)`
+([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), as every modal
+dialog does already. Each open thing has an entry in the browser's history. One
+closed in another way leaves its entry behind, since taking it out would drop a
+page that is on its way. The next thing to open takes that entry over, and Back
+goes past it.
 
 A phone is a window up to 639px wide, or one as low as a phone held on its side
 ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it

@@ -23,7 +23,6 @@ from cloud_agent.mcp.models import (
     McpConnection,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url, protected_policy
 from cloud_agent.mcp.pictures import Picture, picture_lane, smaller_pictures
 from cloud_agent.mcp.transports import (
     SESSION_CLOSE_TIMEOUT_S,
@@ -32,6 +31,11 @@ from cloud_agent.mcp.transports import (
     TransportError,
     connect_streamable,
     reading_at_most,
+)
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    normalize_url,
+    protected_policy,
 )
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.storable_text import encodable_json, storable_text

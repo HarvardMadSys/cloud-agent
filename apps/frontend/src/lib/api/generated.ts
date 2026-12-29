@@ -370,7 +370,7 @@ export interface ApiSchemas {
     /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing`, `queued_for_removed_host` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the server signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
     /** The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read. */
     removed_servers: string[];
@@ -798,6 +798,13 @@ export interface ApiSchemas {
     until: string;
     usage: ApiSchemas['AdminUsageAggregate'];
   };
+  /** The provided models' cost of one whole UTC day, up to now for today. */
+  AdminUsageDayCost: {
+    cost_microusd: number;
+    date: string;
+    requests: number;
+    unpriced_requests: number;
+  };
   /** One breakdown row; its key is the complete stored identity. */
   AdminUsageGroup: {
     key?: string | null;
@@ -809,6 +816,7 @@ export interface ApiSchemas {
     first_day: string;
     last_day: string;
     requests: number;
+    unpriced_requests: number;
   };
   /**
    * What the deployment's provided models cost, as the model relay recorded it.
@@ -820,6 +828,7 @@ export interface ApiSchemas {
    * connection is billed by that owner's provider and is not in it.
    */
   AdminUsageProvidedCost: {
+    by_day?: ApiSchemas['AdminUsageDayCost'][];
     by_model?: Record<string, number>;
     by_user?: Record<string, number>;
     cost_microusd: number;
@@ -828,6 +837,7 @@ export interface ApiSchemas {
     last_day: string;
     previous: ApiSchemas['AdminUsagePreviousCost'];
     requests: number;
+    unpriced_requests: number;
   };
   /** One read view's totals, UTC day buckets and two independent breakdowns. */
   AdminUsageResponse: {
@@ -1878,6 +1888,16 @@ export interface ApiSchemas {
     path: string;
     size_bytes: number;
   };
+  /** How many accounts an announcement to this one state and access would reach now. */
+  AudienceCount: {
+    admission: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
+    count: number;
+    status: 'active' | 'suspended';
+  };
+  /** The accounts with a verified address, by state and access; a pair without any is left out. */
+  AudienceResponse: {
+    counts: ApiSchemas['AudienceCount'][];
+  };
   /** The named admin token behind a ``named_token`` actor, whose label is the owner's name. */
   AuditActorToken: {
     id: string;
@@ -1983,20 +2003,26 @@ export interface ApiSchemas {
     source: 'global' | 'environment' | null;
     value: string | null;
   };
-  /** One broadcast and a page of its recipients. */
+  /** One broadcast, its text as every recipient reads it, and a page of its recipients. */
   BroadcastDetailResponse: {
     broadcast: ApiSchemas['BroadcastEntry'];
+    html: string;
     recipients: ApiSchemas['BroadcastRecipientEntry'][];
+    text: string;
     total_recipients: number;
   };
   /** One broadcast as the administration page lists it. */
   BroadcastEntry: {
     created_at: string;
     created_by: string;
+    erased_count: number;
+    failed_count: number;
     id: string;
     recipient_count: number;
     scheduled_at: string | null;
     sent_at: string | null;
+    sent_count: number;
+    skipped_count: number;
     status: 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled';
     subject: string;
     target_admissions: string[];
@@ -2017,7 +2043,9 @@ export interface ApiSchemas {
     delivery_problem?: string | null;
     html: string;
     recipient_count: number;
+    sender?: string | null;
     subject: string;
+    takes_request_key?: true;
     text: string;
   };
   /** One recipient's outcome. */
@@ -2118,6 +2146,18 @@ export interface ApiSchemas {
   ChangedFiles: {
     count?: number;
     paths?: string[];
+  };
+  /** A setting of the save that somebody else changed since the review. */
+  ChangedSetting: {
+    at?: string | null;
+    /** Who changed it. Absent when no record says so. */
+    by?: string | null;
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
+    value: string | number | boolean | null;
   };
   /** Check an existing SSH machine against server setup before it is added. */
   CheckServerRequest: {
@@ -2582,6 +2622,24 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** The body of the 409 answer. */
+  ConfigurationChangedAnswer: {
+    detail: ApiSchemas['ConfigurationChangedDetail'];
+  };
+  /** The typed envelope of the conflict. */
+  ConfigurationChangedDetail: {
+    error: ApiSchemas['ConfigurationChangedError'];
+  };
+  /**
+   * Nothing was saved: what somebody else changed since the review.
+   *
+   * Of a secret it may be the setting that says where it is sent.
+   */
+  ConfigurationChangedError: {
+    message: string;
+    settings: ApiSchemas['ChangedSetting'][];
+    type: 'configuration_changed';
+  };
   /** What administrators can configure, in the order the admin pages show it. */
   ConfigurationResponse: {
     pages: ApiSchemas['SettingsPageView'][];
@@ -2787,6 +2845,10 @@ export interface ApiSchemas {
   /** Send now, or at ``scheduled_at``. */
   CreateBroadcastRequest: {
     body_markdown?: string;
+    /** Answer with the message that ``request_key`` stands for, or refuse with ``not_created`` where there is none; never create one. */
+    repeat_only?: boolean;
+    /** Chosen by the caller for one message and repeated when it tries again: a create whose key is known answers with the message that exists and sends nothing. */
+    request_key?: string | null;
     /** Omitted sends within the next pass. Without an offset, UTC. */
     scheduled_at?: string | null;
     subject?: string;
@@ -2955,6 +3017,18 @@ export interface ApiSchemas {
     index: number;
     items: [string, ApiSchemas['Category'], number][];
     span_id: string;
+  };
+  /** What a save changes in one document. */
+  DocumentChanges: {
+    /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
+    changes: Record<string, unknown>;
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server and no other. */
+    host?: string | null;
+    /** The same of single settings of changes, for each that was reviewed at another revision. */
+    reviewed?: Record<string, unknown>;
+    /** The revision the changes were reviewed against. */
+    reviewed_revision: number;
   };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
@@ -3674,6 +3748,8 @@ export interface ApiSchemas {
     description: string;
     /** The host environment variable a host's first complete heartbeat imports. */
     env: string;
+    /** The name the admin pages showed before, a search word. */
+    former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
     guide: string;
     key: string;
@@ -4900,6 +4976,14 @@ export interface ApiSchemas {
     runtimes: string[];
     updated_at: string;
   };
+  /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
+  RefusedSetting: {
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    message: string;
+  };
   /** Release only the automated drain owned by this opaque token. */
   ReleaseHostDrainFenceRequest: {
     fence_token: string;
@@ -5087,7 +5171,7 @@ export interface ApiSchemas {
     state: 'downloading' | 'updated' | 'failed';
     version: string;
   };
-  /** Every agent the Settings page can update. */
+  /** Every agent the Agents page can update. */
   RuntimeUpgradesResponse: {
     /** Online servers not yet on the saved registry; no update starts until empty. */
     registry_waiting_on?: string[];
@@ -5215,6 +5299,16 @@ export interface ApiSchemas {
     scope?: 'container';
     source?: 'docker-stats';
   };
+  /** Changes to one or more documents, saved together or not at all. */
+  SaveConfigurationRequest: {
+    documents: ApiSchemas['DocumentChanges'][];
+    /** Why, for the audit record of each document. */
+    note?: string | null;
+  };
+  /** Every document of the save, with its revision now. */
+  SaveConfigurationResponse: {
+    documents: ApiSchemas['SavedDocumentView'][];
+  };
   /** Publish all scripts and explicit variable edits atomically. */
   SaveEnvironment: {
     actions?: ApiSchemas['EnvironmentAction'][];
@@ -5237,6 +5331,13 @@ export interface ApiSchemas {
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
+  };
+  /** A document after a save. */
+  SavedDocumentView: {
+    document: 'application' | 'servers' | 'server';
+    /** The server, for the document server. */
+    host?: string | null;
+    revision: number;
   };
   /** A saved variable; a Secret's value is never sent. */
   SavedVariableView: {
@@ -5373,6 +5474,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers';
+    /** The name the admin pages showed before, a search word. */
+    former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
     guide?: string | null;
     /** Unique in its document. */
@@ -5387,6 +5490,8 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** What a text names; empty is any of them. */
+    refers_to?: 'server' | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
     /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
@@ -5420,6 +5525,20 @@ export interface ApiSchemas {
     key: string;
     section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
     title: string;
+  };
+  /** The body of the 422 answer. */
+  SettingsRefusedAnswer: {
+    detail: ApiSchemas['SettingsRefusedDetail'];
+  };
+  /** The typed envelope of the refusal. */
+  SettingsRefusedDetail: {
+    error: ApiSchemas['SettingsRefusedError'];
+  };
+  /** Nothing was saved: every setting that needs a change, of every document. */
+  SettingsRefusedError: {
+    message: string;
+    settings: ApiSchemas['RefusedSetting'][];
+    type: 'settings_refused';
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {
@@ -6592,10 +6711,17 @@ export interface ApiSchemas {
     context_status: 'new' | 'live' | 'restored';
     idle_timeout_seconds?: number;
     native_session_id?: string | null;
+    /** How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn. */
+    outcome?: ApiSchemas['WorkerSettledOutcome'] | null;
     prompt_lost?: boolean;
     repository_bases?: Record<string, unknown> | null;
     residency_generation: number;
     sandbox_generation: number;
+  };
+  /** How the worker has decided that a turn ends, before its finish says the same. */
+  WorkerSettledOutcome: {
+    detail?: string | null;
+    state: 'succeeded' | 'failed' | 'cancelled';
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {

@@ -32,7 +32,7 @@ after the reaper has superseded the attempt, when:
 - its last acknowledged renewal is a whole lease old.
 
 A lease must therefore outlast one heartbeat interval plus one request timeout
-(40 seconds): the **Turn lease** setting takes 41 seconds or more, and an
+(40 seconds): the **Move a turn after silence of** setting takes 41 seconds or more, and an
 `AGENT_LEASE_TTL` outside its range is ignored in favour of the default. A
 cancellation does not stop renewal; the lease is kept while the runner releases
 or drains the turn.
@@ -156,7 +156,7 @@ suspend and resume wait for the events queued before them.
 A streaming turn therefore survives a control plane that is away for less than
 what is left of its lease. A renewal goes out every 30 seconds, so with the
 default lease of 120 seconds that is at least 75 seconds. For longer
-interruptions, raise **Turn lease**. A turn whose server is gone then also takes
+interruptions, raise **Move a turn after silence of**. A turn whose server is gone then also takes
 that much longer to be given up on. An agent whose model is reached through the
 control plane also depends on how long it repeats a model request, which for
 Codex is about 70 seconds.
@@ -215,6 +215,23 @@ Repeating a settlement returns the recorded boundary for the same live attempt
 and activation, without moving the workspace epoch or the native turn ordinal. A
 sandbox manager restart loses its in-memory receipt, so an uncertain completion
 across a restart fails closed.
+
+The settlement also stores how the runner has decided that the turn ends
+(`agent_jobs.settled_outcome`), in the words of the `finish` that follows it. If
+the lease ends before that `finish` arrives, the reaper **ends the turn as the
+settlement said**, so a turn whose agent completed it is not shown as failed, and
+the chat keeps its context. The last events of the turn may be missing then:
+
+- The report of a goal's round counts as unavailable, which pauses the goal.
+- If a message was sent into the turn and no event says that the agent took it,
+  the queue pauses and the message goes back into it. Its owner decides whether to
+  send it again.
+
+A Stop that nobody has answered still cancels the turn. The reaper fails the turn,
+as before the outcome was stored, when a runner of an older release did not send
+one, and when the database refuses it: `agent_settled_outcome_not_stored` in the
+log says that the settlement was recorded without it, and
+`agent_settled_outcome_refused` that the reaper could not apply it.
 
 ## When a retained conversation can continue
 

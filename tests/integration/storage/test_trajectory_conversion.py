@@ -11,7 +11,7 @@ from tests.integration.storage.test_recorded_events import NOON, TURNS, _events,
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.schemas.resources import WorkerResourcesRequest
-from cloud_agent.storage._sql import events as events_sql
+from cloud_agent.storage._sql import events as events_sql, trajectory
 from cloud_agent.storage._sql.trajectory_events import record_end
 from cloud_agent.storage.repositories import trajectory_conversion
 from cloud_agent.storage.repositories.attempt_commands import reports
@@ -101,6 +101,26 @@ async def test_an_attempt_that_ended_before_totals_were_kept_gets_them(job_store
 
     assert await job_pool.fetchval("SELECT tool_calls FROM agent_attempt_totals") == 1
     assert (await _settle(job_store)).attempts == 0
+
+
+async def test_a_long_turn_is_summed_up_once(job_store, job_pool, monkeypatch) -> None:
+    monkeypatch.setattr(trajectory_conversion, "_PAGE", 1)
+    fence = await _fence(job_store)
+    calls = [
+        ReportedEvent("tool_use", {"name": "Bash", "id": str(n)}, n, NOON) for n in range(1, 4)
+    ]
+    await job_store.attempt_commands.append_events(**fence, events=calls)
+    await _end(job_pool)
+    await _forget(job_pool)
+    await job_pool.execute("DELETE FROM agent_attempt_totals")
+
+    async def too_early(*_: object) -> None:
+        raise AssertionError("summed up before its last record")
+
+    monkeypatch.setattr(trajectory, "keep_totals", too_early)
+    assert (await _settle(job_store)).attempts == 1
+
+    assert await job_pool.fetchval("SELECT tool_calls FROM agent_attempt_totals") == 3
 
 
 async def test_what_the_sandbox_measured_is_on_the_calls_and_processes(job_store, job_pool) -> None:

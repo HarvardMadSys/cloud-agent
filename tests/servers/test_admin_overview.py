@@ -12,7 +12,7 @@ from tests.support.services import use_services
 
 from cloud_agent.api import admin_overview
 from cloud_agent.api.deps import verify_admin_access
-from cloud_agent.ports.admin_queries import (
+from cloud_agent.domain.admin_overview import (
     FailedTurns,
     HostTurns,
     PendingApplications,

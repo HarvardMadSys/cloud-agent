@@ -95,7 +95,7 @@ class RuntimeDefinition:
 
     Efforts are ordered weakest to strongest; none means the CLI has no such
     control. An empty ``npm_package`` with no ``releases`` cannot be updated
-    from the Settings page: Kilo's build carries an isolation patch, and Grok
+    from the Agents page: Kilo's build carries an isolation patch, and Grok
     Build is a binary the image pins. ``releases`` are vendor builds no image
     may carry, newest first. ``fork`` is false for the runtimes on ACP, which
     has none. ``reset_commands`` are the messages on which the CLI drops the
@@ -454,7 +454,7 @@ def runtime_resumes_interrupted(runtime: str) -> bool:
 
 
 def downloadable_runtimes() -> dict[str, RuntimeDefinition]:
-    """Runtimes an admin can update from the Settings page, keyed by runtime ID."""
+    """Runtimes an admin can update from the Agents page, keyed by runtime ID."""
     return {
         definition.name: definition
         for definition in RUNTIME_CATALOG

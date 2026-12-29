@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0200_record_notes_index"
+_BEFORE = "0203_record_notes_index"
 
 
 def _call() -> list[Record]:

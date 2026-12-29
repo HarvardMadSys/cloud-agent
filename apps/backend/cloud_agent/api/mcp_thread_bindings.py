@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -14,7 +14,6 @@ from cloud_agent.api.mcp_connections_shared import (
     CapabilityView,
     _bad_request,
     _capability_view,
-    _McpConnectionsStorage,
     _not_found,
     _require_store,
 )
@@ -24,6 +23,9 @@ from cloud_agent.mcp.models import CapabilityKind, ConnectionStatus, ExecutionLo
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared import log_context
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -54,9 +56,7 @@ class BindingsResponse(BaseModel):
     bindings: list[BindingResponse] = Field(default_factory=list)
 
 
-async def _require_thread(
-    job_store: _McpConnectionsStorage, *, thread_id: str, user_id: str
-) -> None:
+async def _require_thread(job_store: Storage, *, thread_id: str, user_id: str) -> None:
     """Refuse a thread this user does not own."""
     thread = await job_store.conversation_queries.get_thread(thread_id)
     if thread is None or str(thread.get("user_id")) != user_id:
@@ -68,7 +68,7 @@ async def _require_thread(
 async def get_thread_bindings(
     thread_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> BindingsResponse:
     """What one session may use, and what each connection offers."""
     job_store = _require_store(store)
@@ -84,7 +84,7 @@ async def update_thread_binding(
     connection_id: int,
     body: McpBindingInput,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> BindingsResponse:
     """Change one server without overwriting another server's rules."""
     if body.connection_id != connection_id:
@@ -93,7 +93,7 @@ async def update_thread_binding(
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
     rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
     [prepared] = await prepare_bindings(
-        job_store.mcp,
+        job_store,
         [body],
         user_id=user["user_id"],
         require_usable=False,
@@ -118,7 +118,7 @@ async def update_thread_binding(
 
 
 async def _binding_views(
-    job_store: _McpConnectionsStorage, *, thread_id: str, user_id: str
+    job_store: Storage, *, thread_id: str, user_id: str
 ) -> list[BindingResponse]:
     """Render every binding on one thread, with what each connection offers."""
     rows = await job_store.mcp.list_mcp_bindings(thread_id=thread_id)

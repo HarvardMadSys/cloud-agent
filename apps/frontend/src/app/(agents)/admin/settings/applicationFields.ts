@@ -54,6 +54,7 @@ function toField(
     description: descriptionOf(definition, snapshot.secret_configured[key]),
     guide: definition.guide,
     choices: choicesOf(definition),
+    unit: definition.unit,
     integer: definition.kind === 'integer',
     minimum: definition.minimum,
     maximum: definition.maximum,

@@ -6,12 +6,12 @@ import pathlib
 import re
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-API_DIR = REPO_ROOT / "apps" / "backend" / "cloud_agent" / "api"
+CONTROL = REPO_ROOT / "apps" / "backend" / "cloud_agent"
 
-#: Every module in the API package. Enumerated rather than listed: a surface that
+#: Every module of the API and of the relays. Enumerated rather than listed: a surface that
 #: moves into its own module must be covered without editing this tuple, and a
 #: list is how the module nobody remembers stays unchecked.
-MODULES = tuple(sorted(path.name for path in API_DIR.glob("*.py")))
+MODULES = tuple(sorted([*(CONTROL / "api").glob("*.py"), *(CONTROL / "relays").rglob("*.py")]))
 
 PARAMETER = re.compile(
     r"^[ \t]*(?P<name>\w+):[ \t]*(?P<annotation>[^=\n]+?)[ \t]*=[ \t]*Depends\(get_storage\)",
@@ -35,11 +35,12 @@ def test_no_handler_annotates_one_port_for_the_whole_store() -> None:
     found = 0
     wrong: list[tuple[str, str, str]] = []
     for module in MODULES:
-        for match in PARAMETER.finditer((API_DIR / module).read_text(encoding="utf-8")):
+        for match in PARAMETER.finditer(module.read_text(encoding="utf-8")):
             found += 1
             annotation = match.group("annotation").strip()
             if annotation and any(port in annotation for port in ports):
-                wrong.append((module, match.group("name"), annotation))
+                name = str(module.relative_to(CONTROL))
+                wrong.append((name, match.group("name"), annotation))
 
     # A regex that matched nothing would pass every module silently.
     assert found >= 5, f"only {found} store dependencies were found; the pattern has drifted"

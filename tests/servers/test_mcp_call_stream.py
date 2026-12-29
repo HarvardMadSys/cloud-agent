@@ -18,7 +18,6 @@ from tests.servers.test_mcp_relay_host import (
     store as store,
 )
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import runtime as mcp_runtime
 from cloud_agent.mcp.host import HostError, McpHost
@@ -26,6 +25,7 @@ from cloud_agent.mcp.jsonrpc import JsonRpcError
 from cloud_agent.mcp.protocol import Handshake, ProtocolError
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.relays.mcp import relay as mcp_relay
 
 pytestmark = pytest.mark.asyncio
 

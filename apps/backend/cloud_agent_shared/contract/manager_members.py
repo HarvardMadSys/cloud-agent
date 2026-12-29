@@ -6,30 +6,50 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE, Call, Done, Refusal
+from cloud_agent_shared.contract.call import (
+    INVALID,
+    NOT_FOUND,
+    UNAVAILABLE,
+    Call,
+    Done,
+    Facts,
+    Refusal,
+)
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN
 from cloud_agent_shared.sandbox_manager_wire import (  # noqa: TC001 — Pydantic resolves the types.
     ContextStatus,
     ResidentState,
 )
 
+
+class ContainerChange(Facts):
+    """What a refused acquire had done to the group's container by then; no other call says it.
+
+    A repeat finds that container, and would report only ``reuse``.
+    """
+
+    container_action: Literal["create", "start", "reuse", "none"] | None = Field(
+        None, alias="X-Sandbox-Container-Action"
+    )
+
+
 #: An operation in progress holds the group, and ends by itself: ask again.
-TRANSITION: Final = Refusal("transition", 409)
+TRANSITION: Final = Refusal("transition", 409, ContainerChange)
 #: Another owner uses the member, or the group. It lasts until someone acts.
-BUSY: Final = Refusal("busy", 409)
+BUSY: Final = Refusal("busy", 409, ContainerChange)
 #: The group changed while the request worked: ask again.
-CHANGED: Final = Refusal("changed", 409)
+CHANGED: Final = Refusal("changed", 409, ContainerChange)
 #: The request carries a stale lease or fence.
-LEASE_LOST: Final = Refusal("lease_lost", 409)
+LEASE_LOST: Final = Refusal("lease_lost", 409, ContainerChange)
 #: The manager restarted since it gave out the lease, and did nothing for the request.
-ACTIVATION_UNKNOWN: Final = Refusal("activation_unknown", 409)
+ACTIVATION_UNKNOWN: Final = Refusal("activation_unknown", 409, ContainerChange)
 #: The group's final archive waits for the disk to have room.
-DISK_FULL: Final = Refusal("disk_full", 409)
+DISK_FULL: Final = Refusal("disk_full", 409, ContainerChange)
 CONFLICTS: Final = (TRANSITION, BUSY, CHANGED, LEASE_LOST, ACTIVATION_UNKNOWN, DISK_FULL)
 #: The chat's sandbox or its agent's session does not exist any more.
 GONE: Final = Refusal("gone", 410)
-#: The sandbox could not be made from its checkpoint, which still holds the chat.
-RESTORE_FAILED: Final = Refusal("restore_failed", 424)
+#: The host has a container of the sandbox, or may still make one.
+SANDBOX_MADE: Final = Refusal("sandbox_made", 409)
 
 _STEP_REFUSALS: Final = (*CONFLICTS, GONE, UNAVAILABLE)
 
@@ -106,6 +126,12 @@ class SharedSettleRequest(SharedLeaseRequest):
 
     job_id: str = Field(..., min_length=1, max_length=256)
     context_status: Literal["new", "live", "restored"]
+
+
+class SharedUnusedRequest(BaseModel):
+    """The sandbox that a new chat's turn could not get."""
+
+    sandbox_id: str = Field(..., min_length=1, max_length=256)
 
 
 class MemberState(BaseModel):
@@ -288,5 +314,16 @@ STOP_IDLE: Final = Call(
     # A stop that finds an archive still owed uploads it before it answers.
     timeout_s=1800,
     # The generations are its fence, and each beat's answer names the stop until it is seen.
+    repeatable=True,
+)
+#: Succeeds only if the host has no container of the sandbox and makes none.
+REQUIRE_UNMADE: Final = Call(
+    "POST",
+    "/shared-sandboxes/{thread_id}/unused",
+    request=SharedUnusedRequest,
+    answer=Done,
+    refusals=(*_STEP_REFUSALS, SANDBOX_MADE),
+    timeout_s=60,
+    # It changes nothing, and the chat's next turn asks again if it gets no sandbox either.
     repeatable=True,
 )

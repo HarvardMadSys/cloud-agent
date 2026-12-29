@@ -99,7 +99,7 @@ SETTINGS: Loop[ListenerNeeds] = Loop(
 
 MCP_SESSIONS: Loop[ListenerNeeds] = Loop(
     name="mcp_maintenance_task",
-    run=lambda needs: maintain_host_sessions(needs.storage),
+    run=lambda needs: maintain_host_sessions(needs.storage.credential_queries),
     interval=HOST_MAINTENANCE_INTERVAL_S,
     stop_place=2,
     shares="the upstream MCP sessions that tool calls and connection tests open",
@@ -224,7 +224,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="agent_memory_task",
-        run=lambda needs: agent_memory.maintain_agent_memories(needs.storage.agent_memory),
+        run=lambda needs: agent_memory.maintain_agent_memories(needs.storage),
         interval=agent_memory.PURGE_INTERVAL_S,
         stop_place=16,
         shares=None,

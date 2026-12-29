@@ -11,16 +11,18 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.detached_work import start_detached
-from cloud_agent.application.owner_access import (
+from cloud_agent.application.conversation_access import (
     AGENT_ACCESS_WITHDRAWN,
     AgentAccessUnavailable,
-    owner_may_use_agent,
+    Denied,
+    account_access,
+    chat_repository_access,
+    require_allowed,
 )
+from cloud_agent.application.detached_work import start_detached
 from cloud_agent.application.pending_messages import settle_queue
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.goals import GoalAction, GoalReport
-from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING, QueuedTurnLimitReached
 from cloud_agent.goals.decision import GoalContext, decide
 from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, MAX_REASON_CHARS
@@ -29,11 +31,8 @@ from cloud_agent.goals.retry_policy import capped_backoff, is_exhausted, wakeup_
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
-    RepoNotAllowed,
     RepoRenamed,
     RepoWithheld,
-    require_entitled_repo,
-    require_repositories,
 )
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 from cloud_agent_shared.log_context import bind
@@ -367,8 +366,8 @@ async def _check_access(
     """Why this conversation may not continue, asking before any transaction opens.
 
     An automatic round has no request of the owner's to admit it, so the owner's
-    Agent access is asked here. A directory that cannot answer raises
-    :class:`AgentAccessUnavailable`, which the consumer turns into a retry.
+    Agent access is asked here. When nobody can tell, the reason is raised, which
+    the consumer turns into a retry.
     """
     if turn is None:
         return None
@@ -387,7 +386,8 @@ async def _check_access(
             reason="context_lost",
             message="the conversation's session is gone; it cannot be resumed from a transcript",
         )
-    if not await owner_may_use_agent(owners, user_id=str(turn["user_id"])):
+    account = await account_access(owners, str(turn["user_id"]))
+    if isinstance(account, Denied):
         logger.warning(
             "agent_goal_owner_access_withdrawn",
             extra={
@@ -401,36 +401,33 @@ async def _check_access(
             reason="access_denied",
             message=AGENT_ACCESS_WITHDRAWN + " Resume the goal once access is restored.",
         )
-    try:
-        await require_repositories(
-            conversation_repositories(turn),
-            lambda repo: require_entitled_repo(
-                repo,
-                turn["user_id"],
-                store=store.source_control,
-                app_credentials=app_credentials,
-            ),
-            project=turn.get("project_name"),
-        )
-    except RepoNotAllowed as exc:
+    require_allowed(account)
+    repositories = await chat_repository_access(
+        turn,
+        turn["user_id"],
+        source_control=store.source_control,
+        app_credentials=app_credentials,
+    )
+    if isinstance(repositories, Denied):
         logger.warning(
             "agent_goal_repo_not_allowed",
             extra={
                 "event": "agent_goal_repo_not_allowed",
                 "thread_id": turn["thread_id"],
                 "job_id": turn["id"],
-                "detail": str(exc),
+                "detail": str(repositories.reason),
             },
         )
         return GoalAction(
             kind="pause",
             reason="access_denied",
             message=(
-                str(exc)
-                if isinstance(exc, RepoRenamed | RepoWithheld)
+                str(repositories.reason)
+                if isinstance(repositories.reason, RepoRenamed | RepoWithheld)
                 else "this conversation no longer has access to its repository"
             ),
         )
+    require_allowed(repositories)
     return None
 
 

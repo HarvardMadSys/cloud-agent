@@ -17,6 +17,7 @@ from cloud_agent.domain.trajectory import ConversionPass
 from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.trajectory_resources import TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
@@ -169,12 +170,13 @@ async def _convert(conn: Any, attempt_id: int) -> None:
         await forget_records(conn, attempt_id)
         await _convert_events(conn, attempt_id, runtime)
         await _convert_resources(conn, attempt_id)
+        await keep_totals(conn, attempt_id)
 
 
 async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> None:
     reader, after = EventReader(runtime), 0
     while rows := await conn.fetch(_EVENTS_SQL, attempt_id, after, _PAGE):
-        await append_records(conn, attempt_id, await to_thread(_read, reader, rows))
+        await append_records(conn, attempt_id, await to_thread(_read, reader, rows), sum_up=False)
         after = rows[-1]["seq"]
 
 
@@ -192,7 +194,8 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         return
     window = load_json(report["turn_summary"])
     if window:
-        await append_records(conn, attempt_id, [Note(no=ATTEMPT, facts={"member_window": window})])
+        note = Note(no=ATTEMPT, facts={"member_window": window})
+        await append_records(conn, attempt_id, [note], sum_up=False)
     calls = [_said(row) for row in await conn.fetch(_CALLS_SQL, attempt_id)]
     processes = [_said(row) for row in await conn.fetch(_PROCESSES_SQL, attempt_id)]
     measured = report["sample_count"] or report["process_observer"]
@@ -207,7 +210,7 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         [span for span in spans.values() if span.kind == "tool" or _starts_the_turn(span)],
         last_no=max(spans),
     )
-    await append_records(conn, attempt_id, records)
+    await append_records(conn, attempt_id, records, sum_up=False)
 
 
 def _starts_the_turn(span: Span) -> bool:

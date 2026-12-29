@@ -10,7 +10,7 @@ close every member process still running on the old state.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.application.model_connection_save import VerificationRefused
-    from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository, ResidencyRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 class _ConnectionRoute(SensitiveRoute):
@@ -78,12 +78,6 @@ class _ConnectionRoute(SensitiveRoute):
 router = APIRouter(
     prefix="/v1/agent/model-connections", tags=["model-connections"], route_class=_ConnectionRoute
 )
-
-
-class _Storage(Protocol):
-    model_connections: ModelConnectionRepository
-    residency: ResidencyRepository
-    host_pool: HostPoolRepository
 
 
 def _clean(cleaner: Any, value: Any) -> Any:
@@ -279,14 +273,14 @@ def _view(row: dict[str, Any]) -> ModelConnectionView:
     )
 
 
-def _connections(store: _Storage | None, user: dict[str, Any]) -> OwnerModelConnections:
+def _connections(store: Storage | None, user: dict[str, Any]) -> OwnerModelConnections:
     return OwnerModelConnections(require_store(store), user["user_id"])
 
 
 @router.get("", response_model=ModelConnectionList)
 async def list_connections(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelConnectionList:
     """The owner's live connections."""
     rows = await require_store(store).model_connections.list_model_connections(
@@ -341,7 +335,7 @@ async def create_connection(
     body: ModelConnectionCreate,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelConnectionView | Response:
     """Verify every model, then add the connection; nothing is stored if one fails."""
     OwnerModelConnections.require_enabled()
@@ -359,7 +353,7 @@ async def update_connection(
     body: ModelConnectionUpdate,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelConnectionView | Response:
     """Edit, rotate the key of, enable or disable a connection.
 
@@ -384,7 +378,7 @@ async def update_connection(
 async def delete_connection(
     connection_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete a connection: its key is erased and its running processes are closed."""
     await _connections(store, user).delete(connection_id)
@@ -395,7 +389,7 @@ async def delete_connection(
 async def discover_for_form(
     body: DiscoverModelsRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> DiscoveredModels:
     """List the provider's model ids for the add or edit form, saving nothing.
 
@@ -412,7 +406,7 @@ async def discover_for_form(
 @router.get("/kept-models", response_model=KeptModelOffers)
 async def kept_models(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> KeptModelOffers:
     """The models the sign-in provider keeps for this deployment that the owner could add.
 
@@ -440,7 +434,7 @@ async def add_model(
     connection_id: str,
     body: AddModelRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelConnectionView:
     """Add one model to the connection's list: an edit that verifies it with the saved key.
 
@@ -454,7 +448,7 @@ async def add_model(
 async def refresh_efforts(
     connection_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> RefreshedConnectionView:
     """Read again which reasoning levels the provider declares for this connection's models.
 
@@ -482,7 +476,7 @@ async def recheck(
     connection_id: str,
     body: RecheckModelRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ModelConnectionView:
     """Verify one saved model, whose check could not finish, again for one hourly check.
 

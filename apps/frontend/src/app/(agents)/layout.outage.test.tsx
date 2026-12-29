@@ -9,6 +9,8 @@ import { getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
 import AgentsLayout from './layout';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './admin/AdminSessionOutage';
 
 const route = vi.hoisted(() => ({ pathname: '/' }));
 vi.mock('next/navigation', () => ({

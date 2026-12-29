@@ -1,0 +1,185 @@
+/*
+ * When the turns were created: those that did not fail stand on the baseline, and those that failed
+ * hang below it, to one scale.
+ */
+.plot {
+  margin-top: 0.5rem;
+}
+
+.area {
+  position: relative;
+}
+
+/* On a phone the reading has a line of its own. */
+.reading {
+  min-height: 1.25rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  color: rgb(var(--ui-secondary));
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 6px 0 2px;
+  border-radius: 2px;
+  background-color: rgb(var(--ui-status-error));
+}
+
+@media (width >= 40rem) {
+  .plot {
+    padding-left: 2.75rem;
+  }
+
+  .reading {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 8rem;
+    line-height: 2rem;
+    text-align: right;
+  }
+}
+
+.scale {
+  position: absolute;
+  left: 0;
+  margin-top: -2px;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: rgb(var(--ui-muted));
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width < 40rem) {
+  .plot {
+    margin: 1.25rem -4px 0;
+  }
+
+  .scale {
+    left: 4px;
+    margin-top: -18px;
+  }
+
+  .below {
+    display: none;
+  }
+}
+
+@media (width >= 40rem) {
+  .scale {
+    left: -2.75rem;
+  }
+}
+
+/* Counts that a Refresh could not renew. */
+.plot[data-stale] .columns {
+  opacity: 0.5;
+}
+
+.columns {
+  display: flex;
+  height: 100%;
+  border-radius: 4px;
+  outline-offset: 4px;
+}
+
+.column {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+}
+
+.above {
+  display: flex;
+  width: 100%;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid rgb(var(--ui-border));
+}
+
+.bar,
+.failed {
+  display: block;
+  width: min(100% - min(4px, 25%), 40px);
+  flex: none;
+  transition:
+    height var(--ui-duration-smooth) var(--ui-ease),
+    background-color var(--ui-duration-fast) var(--ui-ease),
+    opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.bar {
+  border-radius: 4px 4px 0 0;
+  background-color: rgb(var(--ui-muted));
+}
+
+.failed {
+  border-radius: 0 0 4px 4px;
+  background-color: rgb(var(--ui-status-error));
+}
+
+/* The period starts or ends within it, so more of it was not counted. */
+.column[data-partial] .bar {
+  background-color: rgb(var(--ui-muted) / 0.35);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-muted));
+}
+
+.columns[data-picked] .column[aria-selected='false'] .bar {
+  background-color: rgb(var(--ui-border-strong));
+}
+
+.columns[data-picked] .column[data-partial][aria-selected='false'] .bar {
+  background-color: rgb(var(--ui-border) / 0.5);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-border-strong));
+}
+
+.columns[data-picked] .column[aria-selected='false'] .failed {
+  opacity: 0.35;
+}
+
+.column[aria-selected='true'] .bar,
+.columns .column[data-at] .bar {
+  background-color: rgb(var(--ui-foreground));
+  box-shadow: none;
+}
+
+.dates {
+  position: relative;
+  height: 1rem;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: rgb(var(--ui-muted));
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width < 40rem) {
+  .dates {
+    margin-inline: 4px;
+  }
+}
+
+.dates span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .bar,
+  .failed,
+  .swatch {
+    forced-color-adjust: none;
+  }
+}

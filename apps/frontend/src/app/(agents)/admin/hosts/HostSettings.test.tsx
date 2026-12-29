@@ -42,7 +42,7 @@ const definitions = [
   definition('future_setting'),
 ];
 const terminalLifetime: HostSettingDefinition = {
-  ...definition('terminal_hard_ttl_s', 'Terminal max lifetime'),
+  ...definition('terminal_hard_ttl_s', 'Close any terminal after'),
   unit: 'seconds',
   default: 28800,
   minimum: 60,
@@ -88,7 +88,7 @@ describe("one server's sandbox settings", () => {
       />
     );
     const { rerender } = render(view(1));
-    const label = 'Terminal max lifetime for runner-a';
+    const label = 'Close any terminal after for runner-a';
 
     expect(screen.getByLabelText(label)).toBeVisible();
     fireEvent.change(screen.getByLabelText(label), { target: { value: '2' } });
@@ -117,7 +117,7 @@ describe("one server's sandbox settings", () => {
       />
     );
     const { rerender } = render(view(false));
-    fireEvent.change(screen.getByLabelText('Terminal max lifetime for runner-a'), {
+    fireEvent.change(screen.getByLabelText('Close any terminal after for runner-a'), {
       target: { value: '0' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -135,17 +135,14 @@ describe("one server's sandbox settings", () => {
 });
 
 describe('ServerDefaultsNote', () => {
-  it('links to each Settings tab whose values every server shares', () => {
+  it('links to each place whose values every server shares', () => {
     render(<ServerDefaultsNote />);
-    for (const [name, tab] of [
-      ['sandbox defaults', 'sandbox'],
-      ['agent versions', 'versions'],
-      ['compute setup', 'compute'],
+    for (const [name, href] of [
+      ['sandbox defaults', '/admin/settings?tab=sandbox'],
+      ['agent versions', '/admin/agents'],
+      ['compute setup', '/admin/settings?tab=compute'],
     ]) {
-      expect(screen.getByRole('link', { name })).toHaveAttribute(
-        'href',
-        `/admin/settings?tab=${tab}`,
-      );
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
     }
   });
 });

@@ -26,11 +26,10 @@ vi.mock('@/lib/api/admin', async (importOriginal) => ({
   getAgentRunnerHosts: vi.fn(),
 }));
 vi.mock('../hosts/ComputeResources', () => ({
-  default: (props: { banners?: ReactNode; footer?: ReactNode; hostsPending: boolean }) => (
+  default: (props: { banners?: ReactNode; hostsPending: boolean }) => (
     <section aria-label="Servers">
       {props.hostsPending ? 'Servers are being read' : 'Servers were read'}
       {props.banners}
-      {props.footer}
     </section>
   ),
 }));

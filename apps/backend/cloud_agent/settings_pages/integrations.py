@@ -29,26 +29,30 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "github_app_id",
-                    "GitHub App ID",
+                    "App ID",
+                    former_label="GitHub App ID",
                     default="",
                     env="AGENT_GITHUB_APP_ID",
                 ),
                 Setting(
                     "github_app_client_id",
-                    "GitHub OAuth client ID",
+                    "OAuth client ID",
+                    former_label="GitHub OAuth client ID",
                     default="",
                     env="AGENT_GITHUB_APP_CLIENT_ID",
                 ),
                 Setting(
                     "github_app_client_secret",
-                    "GitHub OAuth client secret",
+                    "OAuth client secret",
+                    former_label="GitHub OAuth client secret",
                     default="",
                     secret=True,
                     env="AGENT_GITHUB_APP_CLIENT_SECRET",
                 ),
                 Setting(
                     "github_app_private_key",
-                    "GitHub App private key",
+                    "Private key",
+                    former_label="GitHub App private key",
                     default="",
                     secret=True,
                     env="AGENT_GITHUB_APP_PRIVATE_KEY",
@@ -58,7 +62,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "github_app_install_url",
-                    "GitHub installation URL",
+                    "Installation page",
+                    former_label="GitHub installation URL",
                     default="",
                     url=True,
                     check=_github_install_url,
@@ -71,7 +76,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "github_coauthor",
-                    "Agent commit co-author",
+                    "Commit co-author",
+                    former_label="Agent commit co-author",
                     default="",
                     env="AGENT_GITHUB_COAUTHOR",
                     description=(
@@ -87,20 +93,23 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "gitlab_client_id",
-                    "GitLab OAuth client ID",
+                    "OAuth client ID",
+                    former_label="GitLab OAuth client ID",
                     default="",
                     env="AGENT_GITLAB_OAUTH_CLIENT_ID",
                 ),
                 Setting(
                     "gitlab_client_secret",
-                    "GitLab OAuth client secret",
+                    "OAuth client secret",
+                    former_label="GitLab OAuth client secret",
                     default="",
                     secret=True,
                     env="AGENT_GITLAB_OAUTH_CLIENT_SECRET",
                 ),
                 Setting(
                     "gitlab_redirect_uri",
-                    "GitLab callback URL",
+                    "Callback address",
+                    former_label="GitLab callback URL",
                     default="",
                     url=True,
                     check=_gitlab_redirect_uri,
@@ -118,7 +127,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "repo_allowlist",
-                    "Repository allowlist",
+                    "Allowed repositories",
+                    former_label="Repository allowlist",
                     default="",
                     comma_separated=True,
                     env="AGENT_REPO_ALLOWLIST",
@@ -135,14 +145,16 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "mcp_registry_url",
-                    "MCP registry URL",
+                    "Registry",
+                    former_label="MCP registry URL",
                     default="https://registry.modelcontextprotocol.io",
                     url=True,
                     https_only=True,
                 ),
                 Setting(
                     "mcp_github_client_id",
-                    "GitHub MCP sign-in client ID",
+                    "GitHub client ID",
+                    former_label="GitHub MCP sign-in client ID",
                     default="",
                     env="AGENT_MCP_GITHUB_CLIENT_ID",
                     description=(
@@ -152,7 +164,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_github_client_secret",
-                    "GitHub MCP sign-in client secret",
+                    "GitHub client secret",
+                    former_label="GitHub MCP sign-in client secret",
                     default="",
                     secret=True,
                     env="AGENT_MCP_GITHUB_CLIENT_SECRET",
@@ -167,7 +180,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "web_search_provider",
-                    "Web search provider",
+                    "Search with",
+                    former_label="Web search provider",
                     default="auto",
                     choices={
                         "auto": "The first with a key",
@@ -225,7 +239,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "github_api_url",
-                    "GitHub API URL",
+                    "GitHub API address",
+                    former_label="GitHub API URL",
                     default="https://api.github.com",
                     url=True,
                     https_only=True,
@@ -243,7 +258,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "github_request_timeout_s",
-                    "GitHub request timeout (seconds)",
+                    "GitHub timeout",
+                    former_label="GitHub request timeout (seconds)",
                     default=30.0,
                     minimum=0.1,
                     maximum=300,
@@ -252,7 +268,8 @@ PAGE = SettingsPage(
                 # Bounds how long a revoked permission still reads as granted.
                 Setting(
                     "github_repository_cache_s",
-                    "GitHub repository cache duration (seconds)",
+                    "Keep GitHub repository lists for",
+                    former_label="GitHub repository cache duration (seconds)",
                     default=60.0,
                     minimum=1,
                     maximum=3600,
@@ -261,7 +278,8 @@ PAGE = SettingsPage(
                 # Also the Retry-After a caller refused in the meantime is given.
                 Setting(
                     "github_reload_interval_s",
-                    "GitHub configuration retry interval (seconds)",
+                    "Retry GitHub setup every",
+                    former_label="GitHub configuration retry interval (seconds)",
                     default=30.0,
                     minimum=1,
                     maximum=3600,
@@ -269,7 +287,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "gitlab_request_timeout_s",
-                    "GitLab request timeout (seconds)",
+                    "GitLab timeout",
+                    former_label="GitLab request timeout (seconds)",
                     default=20.0,
                     minimum=0.1,
                     maximum=300,
@@ -283,14 +302,16 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "mcp_public_base_url",
-                    "MCP OAuth callback base URL",
+                    "OAuth callback address",
+                    former_label="MCP OAuth callback base URL",
                     default="",
                     url=True,
                     env="AGENT_MCP_PUBLIC_BASE_URL",
                 ),
                 Setting(
                     "mcp_request_timeout_s",
-                    "MCP request timeout (seconds)",
+                    "Request timeout",
+                    former_label="MCP request timeout (seconds)",
                     default=120.0,
                     minimum=0.1,
                     maximum=300,
@@ -298,7 +319,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_connect_timeout_s",
-                    "MCP connection timeout (seconds)",
+                    "Connection timeout",
+                    former_label="MCP connection timeout (seconds)",
                     default=10.0,
                     minimum=0.1,
                     maximum=300,
@@ -306,7 +328,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_metadata_timeout_s",
-                    "MCP metadata timeout (seconds)",
+                    "Metadata timeout",
+                    former_label="MCP metadata timeout (seconds)",
                     default=20.0,
                     minimum=0.1,
                     maximum=300,
@@ -314,7 +337,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_allow_private_targets",
-                    "Allow private MCP targets",
+                    "Private addresses",
+                    former_label="Allow private MCP targets",
                     default=False,
                     applies_to="New connections",
                     consequence=Consequence(
@@ -328,7 +352,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_allow_plain_http",
-                    "Allow HTTP MCP targets",
+                    "Plain HTTP",
+                    former_label="Allow HTTP MCP targets",
                     default=False,
                     applies_to="New connections",
                     env="AGENT_MCP_ALLOW_PLAIN_HTTP",
@@ -344,7 +369,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "mcp_catalog_sync_seconds",
-                    "MCP catalog refresh interval (seconds)",
+                    "Refresh every",
+                    former_label="MCP catalog refresh interval (seconds)",
                     default=3600.0,
                     minimum=1,
                     maximum=86_400,
@@ -352,7 +378,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_catalog_retry_seconds",
-                    "MCP catalog retry interval (seconds)",
+                    "Retry after",
+                    former_label="MCP catalog retry interval (seconds)",
                     default=300.0,
                     minimum=1,
                     maximum=3600,
@@ -360,7 +387,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_catalog_sync_timeout_s",
-                    "MCP catalog refresh timeout (seconds)",
+                    "Refresh timeout",
+                    former_label="MCP catalog refresh timeout (seconds)",
                     default=240.0,
                     minimum=0.1,
                     maximum=600,
@@ -368,7 +396,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_catalog_request_timeout_s",
-                    "MCP catalog request timeout (seconds)",
+                    "Request timeout",
+                    former_label="MCP catalog request timeout (seconds)",
                     default=15.0,
                     minimum=0.1,
                     maximum=300,
@@ -376,7 +405,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "mcp_catalog_storage_timeout_s",
-                    "MCP catalog storage timeout (seconds)",
+                    "Storage timeout",
+                    former_label="MCP catalog storage timeout (seconds)",
                     default=10.0,
                     minimum=0.1,
                     maximum=300,
