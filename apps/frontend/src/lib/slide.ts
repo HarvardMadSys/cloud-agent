@@ -41,18 +41,20 @@ export function playSlide(
   if (y !== undefined) part('translateY', `${y}px`, '0');
   if (scaleY !== undefined) part('scaleY', `${scaleY}`, '1');
   const frames = [{ transform: start.join(' ') }, { transform: end.join(' ') }];
+  const fill = delay === undefined ? 'none' : 'backwards';
   if (pace === 'snappy') {
     return element.animate(frames, {
       duration: UI_DURATION_SNAPPY_MS,
       easing: UI_SPRING_SNAPPY,
-      fill: 'none',
+      delay,
+      fill,
     });
   }
   return element.animate(frames, {
     duration: pace === 'short' ? UI_DURATION_SNAPPY_MS : UI_DURATION_SMOOTH_MS,
     easing: UI_SPRING_SMOOTH,
     delay,
-    fill: delay === undefined ? 'none' : 'backwards',
+    fill,
   });
 }
 
