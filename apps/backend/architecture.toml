@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 39
+max_exceptions = 37
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -173,14 +173,12 @@ programs = [
     "service.host_service -> environment_tests",
 ]
 sessions = [
-    # What these use of the programs and the supervisor, such as the path of a credential, moves down.
+    # What these use of the programs, such as the path of a credential, moves down.
     "environment_preparation -> service.enrollment",
-    "kept_logins -> supervisor.shared_session_state (types)",
     "native_memories -> claimed_job",
     "native_memories -> control_plane_client (types)",
     "native_memories -> sandbox_manager_client (types)",
     "resident_probe -> sandbox_manager_client",
-    "resident_probe -> supervisor.shared_session_state (types)",
     "retained_workspace -> manager_api.workspace_commands",
     "upload_import -> claimed_job (types)",
     "upload_import -> control_plane_client (types)",
