@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject }
 import { leaveGhost } from '@/lib/exitGhost';
 import { hiddenHeight } from '@/lib/geometry';
 import { UI_DURATION_ENTER_MS } from '@/lib/motion';
-import { raise } from '@/lib/topLayer';
+import { keepRaised, raise } from '@/lib/topLayer';
 
 function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CSSProperties>;
@@ -349,6 +349,7 @@ export function useAnchoredPopover(
     let frame = 0;
     let lastSeen = '';
     const follow = () => {
+      keepRaised();
       const trigger = triggerRef.current;
       if (trigger) {
         const rects = [trigger.getBoundingClientRect()];

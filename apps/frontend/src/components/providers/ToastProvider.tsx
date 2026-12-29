@@ -129,9 +129,15 @@ export function ToastProvider() {
   const list = useRef<HTMLDivElement>(null);
   const top = useToastTop(toasts.length > 0);
   useHeldTimers(list, toasts.length > 0, handlers);
-  // The top layer draws what came last above the rest, such as a menu open under a new toast.
-  const newest = toasts[0]?.id;
-  useLayoutEffect(() => (newest && list.current ? raise(list.current) : undefined), [newest]);
+  // Each toast that comes is over what is open by then, such as a menu. One that goes changes
+  // nothing: a menu opened since stays over the others.
+  const known = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const ids = toasts.map(({ id }) => id);
+    const came = ids.some((id) => !known.current.includes(id));
+    known.current = ids;
+    if (came && list.current) raise(list.current);
+  }, [toasts]);
   return (
     <div ref={list} data-toasts="" className="pointer-events-none fixed inset-x-4 top-0 z-[9999]">
       {toasts.map((toast) => (

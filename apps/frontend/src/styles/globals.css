@@ -53,6 +53,11 @@
     background: none;
   }
 
+  /* Out of the top layer for a moment, as when React moves its row, it keeps its box and focus. */
+  [popover]:where(:not([hidden])) {
+    display: block;
+  }
+
   :root {
     --ui-surface: 255 255 255;
     --ui-surface-raised: 255 255 255;

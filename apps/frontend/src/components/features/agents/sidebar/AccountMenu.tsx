@@ -332,11 +332,15 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   });
   useTopLayerEscape(submenu !== null, closeSubmenu, submenuParent);
 
+  useLayoutEffect(
+    () => (submenu && submenuPanel.current ? raise(submenuPanel.current) : undefined),
+    [submenu],
+  );
+
   // Beside its parent item: to the right when it fits, else to the left, else over the menu. Placed
   // again with the menu, and with a window whose edge moved while the menu stayed where it was.
   useLayoutEffect(() => {
     if (!submenu) return;
-    if (submenuPanel.current) raise(submenuPanel.current);
     const place = () => {
       const item = submenuParent.current?.getBoundingClientRect();
       const panel = menu.current?.getBoundingClientRect();
