@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { openSelect } from '@/components/ui/__tests__/select';
+import { SEARCH_SETTLE_MS } from '@/lib/useSearchText';
+
+import { choiceFilter, linkFilter, textFilter } from './listFilters';
+import { ListToolbar, type ListSelection } from './ListToolbar';
+import { ENGLISH_LIST_WORDS, ListWordsProvider } from './listWords';
+
+const INITIAL = { q: '', view: 'all', state: 'any', order: 'name', owner: '', team: 'Blue' };
+type State = typeof INITIAL;
+const seen = vi.fn<(state: State) => void>();
+
+const STATES = [
+  { value: 'any', label: 'Any state' },
+  { value: 'running', label: 'Running' },
+];
+const ORDERS = [
+  { value: 'name', label: 'Name' },
+  { value: 'newest', label: 'Newest' },
+];
+
+function List({
+  start = {},
+  ordered = false,
+  waiting = 3,
+  selection,
+}: {
+  start?: Partial<State>;
+  ordered?: boolean;
+  waiting?: number | null;
+  selection?: ListSelection;
+}) {
+  const [state, setState] = useState<State>({ ...INITIAL, team: '', ...start });
+  const change = (next: Partial<State>) => {
+    seen({ ...state, ...next });
+    setState({ ...state, ...next });
+  };
+  const team = linkFilter({
+    key: 'team',
+    label: 'Team',
+    applied: state.team,
+    onRemove: () => change({ team: '' }),
+  });
+  const order = choiceFilter({
+    key: 'order',
+    label: 'Order',
+    value: state.order,
+    initial: 'name',
+    options: ORDERS,
+    sorts: true,
+    onChange: (value) => change({ order: value }),
+  });
+  return (
+    <>
+      <ListToolbar
+        search={{ label: 'Find a server', value: state.q, onChange: (q) => change({ q }) }}
+        views={{
+          items: [
+            { value: 'all', label: 'All' },
+            { value: 'waiting', label: 'Waiting', count: waiting, attention: true },
+          ],
+          current: state.view,
+          onChange: (view) => change({ view }),
+        }}
+        filters={[
+          ...(state.team ? [team] : []),
+          choiceFilter({
+            key: 'state',
+            label: 'State',
+            value: state.state,
+            initial: 'any',
+            options: STATES,
+            onChange: (value) => change({ state: value }),
+          }),
+          textFilter({
+            key: 'owner',
+            label: 'Owner',
+            value: state.owner,
+            onChange: (owner) => change({ owner }),
+          }),
+          ...(ordered ? [order] : []),
+        ]}
+        onClearFilters={() => change({ ...INITIAL, team: '' })}
+        onRefresh={() => undefined}
+        selection={selection}
+      />
+      <a href="#next">Next</a>
+    </>
+  );
+}
+
+const field = () => screen.getByRole('searchbox', { name: 'Find a server' });
+const settle = () => act(async () => vi.advanceTimersByTimeAsync(SEARCH_SETTLE_MS));
+/** The panel is placed in a frame, and takes the focus once it is. */
+async function openFilters(name: string | RegExp = 'Filter') {
+  const button = screen.getByRole('button', { name });
+  fireEvent.click(button);
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  return { button, panel: screen.getByRole('dialog') };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  seen.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('the search', () => {
+  it('is reached with / from the page, and applies once typing pauses', async () => {
+    render(<List />);
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(field()).toHaveFocus();
+    fireEvent.change(field(), { target: { value: 'birch' } });
+    expect(seen).not.toHaveBeenCalled();
+    await settle();
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'birch' }));
+  });
+
+  it('of one part of the row applies too when its panel closes before typing pauses', async () => {
+    render(<List />);
+    const { panel } = await openFilters();
+    fireEvent.change(within(panel).getByRole('searchbox', { name: 'Owner' }), {
+      target: { value: 'ada ' },
+    });
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ owner: 'ada' }));
+  });
+
+  it('leaves / to a field and to a dialog', async () => {
+    render(<List />);
+    const { panel } = await openFilters();
+    fireEvent.keyDown(within(panel).getByRole('searchbox', { name: 'Owner' }), { key: '/' });
+    fireEvent.keyDown(panel, { key: '/' });
+    expect(field()).not.toHaveFocus();
+  });
+
+  it('is emptied by Escape, and left by a second one', async () => {
+    render(<List start={{ q: 'birch' }} />);
+    field().focus();
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field()).toHaveValue('');
+    expect(field()).toHaveFocus();
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(field()).not.toHaveFocus();
+    await settle();
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ q: '' }));
+  });
+});
+
+describe('the views', () => {
+  it('press one at a time, with their counts', () => {
+    render(<List />);
+    const views = screen.getByRole('group', { name: 'Show' });
+    expect(within(views).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText('3')).toHaveClass('text-status-info');
+    fireEvent.click(within(views).getByRole('button', { name: 'Waiting 3' }));
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'waiting' }));
+  });
+
+  it('keep the room of a number that is being counted, and call for nothing at 0', () => {
+    const { rerender } = render(<List waiting={null} />);
+    const room = screen.getByRole('button', { name: 'Waiting' }).querySelector('.min-w-\\[3ch\\]');
+    expect(room).toBeInTheDocument();
+    rerender(<List waiting={0} />);
+    expect(screen.getByText('0')).not.toHaveClass('text-status-info');
+  });
+});
+
+describe('the filters', () => {
+  it('are behind one button, apply at once, and are named under the bar until they are removed', async () => {
+    render(<List />);
+    expect(screen.queryByText('Owner')).not.toBeInTheDocument();
+    const { panel } = await openFilters();
+    expect(panel).toHaveFocus();
+    const select = within(panel).getByRole('combobox', { name: 'State' });
+    fireEvent.click(within(openSelect(select)).getByRole('option', { name: 'Running' }));
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'running' }));
+    fireEvent.change(within(panel).getByRole('searchbox', { name: 'Owner' }), {
+      target: { value: 'ada' },
+    });
+    await settle();
+    expect(screen.getByRole('button', { name: 'Filter 2' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter State' }));
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'any', owner: 'ada' }));
+    expect(screen.getByRole('button', { name: 'Filter 1' })).toBeInTheDocument();
+  });
+
+  it('end together with one button, once there are two', () => {
+    render(<List start={{ state: 'running', owner: 'ada', q: 'birch' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(seen).toHaveBeenLastCalledWith({ ...INITIAL, team: '' });
+    cleanup();
+    render(<List start={{ state: 'running' }} />);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    cleanup();
+    // A search counts as one.
+    render(<List start={{ state: 'running', q: 'birch' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(seen).toHaveBeenLastCalledWith({ ...INITIAL, team: '' });
+  });
+
+  it('close with Escape and with Tab past their end, back to the button', async () => {
+    render(<List />);
+    const first = await openFilters();
+    fireEvent.keyDown(first.panel, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(first.button).toHaveFocus();
+    const { button, panel } = await openFilters();
+    const owner = within(panel).getByRole('searchbox', { name: 'Owner' });
+    owner.focus();
+    fireEvent.keyDown(owner, { key: 'Tab' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('are called Sort and filter where one of them orders the rows', async () => {
+    render(<List ordered start={{ order: 'newest' }} />);
+    const { panel } = await openFilters('Sort and filter 1');
+    expect(within(panel).getByRole('combobox', { name: 'Order' })).toHaveTextContent('Newest');
+  });
+
+  it('name one that a link set, which has no field', async () => {
+    render(<List start={{ team: 'Blue' }} />);
+    expect(screen.getByText('Blue')).toBeInTheDocument();
+    const { panel } = await openFilters();
+    expect(within(panel).queryByText('Team')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter Team' }));
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ team: '' }));
+  });
+});
+
+describe('ticked rows', () => {
+  it('put what can be done with them in the place of the bar', () => {
+    const onClear = vi.fn();
+    const { rerender } = render(
+      <List selection={{ count: 0, actions: <button>Stop</button>, onClear }} />,
+    );
+    expect(field()).toBeVisible();
+    rerender(<List selection={{ count: 3, actions: <button>Stop</button>, onClear }} />);
+    const bar = screen.getByRole('group', { name: '3 selected' });
+    expect(within(bar).getByRole('button', { name: 'Stop' })).toBeVisible();
+    // The bar keeps its place, unseen.
+    expect(document.querySelector('[data-search-field]')!.parentElement).toHaveClass('invisible');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
+    expect(onClear).toHaveBeenCalledOnce();
+  });
+});
+
+it('speaks the words a translated page gives it', () => {
+  render(
+    <ListWordsProvider value={{ ...ENGLISH_LIST_WORDS, filter: '筛选', refresh: '刷新' }}>
+      <List />
+    </ListWordsProvider>,
+  );
+  expect(screen.getByRole('button', { name: '筛选' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '刷新' })).toBeInTheDocument();
+});

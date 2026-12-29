@@ -24,12 +24,17 @@ export function navigationMock() {
   };
 }
 
-/** Clears the query and has it follow what the page writes to the address bar. */
+const fromAddress = () => search.set(window.location.search);
+
+/** Clears the query and has it follow the address bar: what the page writes, Back and Forward. */
 export function followAddressBar() {
   search.value = '';
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  for (const method of ['replaceState', 'pushState'] as const) {
+    const write = window.history[method].bind(window.history);
+    vi.spyOn(window.history, method).mockImplementation((data, unused, url) => {
+      write(data, unused, url);
+      fromAddress();
+    });
+  }
+  window.addEventListener('popstate', fromAddress);
 }

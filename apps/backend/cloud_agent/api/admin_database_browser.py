@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -33,15 +34,7 @@ class _Storage(Protocol):
     audit: AuditRepository
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/database",
-    tags=["admin-database-browser"],
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/database", tags=["admin-database-browser"])
 
 
 @router.get("/tables", response_model=DatabaseTables)

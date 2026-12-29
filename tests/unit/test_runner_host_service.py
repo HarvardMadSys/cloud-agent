@@ -13,6 +13,7 @@ import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
+from tests.support.process_backend import ProcessBackend
 from tests.support.process_state import (
     flush_profiling_sink,
     forget_measurement_deliveries,
@@ -25,7 +26,6 @@ from tests.support.runner_fakes import (
 
 from cloud_agent_host import claimed_job, measurement_delivery, runner
 from cloud_agent_host.container import sandbox
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.service import (
     attempt_lease,
     host_capabilities,

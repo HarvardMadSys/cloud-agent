@@ -784,7 +784,7 @@ async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -
             message=resolved.error or "this connection is not usable",
         )
 
-    mcp_host = McpHost(policy=_policy())
+    mcp_host = McpHost(policy=_policy)
 
     async def discover() -> CapabilitySnapshot:
         return await mcp_host.discover(

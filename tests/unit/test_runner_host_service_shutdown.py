@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from tests.support.process_backend import ProcessBackend
 from tests.support.runner_fakes import NoRuntimeDownloads
 
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.service import host_capabilities, host_service, runner_stop
 from cloud_agent_host.service.enrollment import HostIdentity
 from cloud_agent_shared import shared_protocol
