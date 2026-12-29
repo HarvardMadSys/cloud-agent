@@ -12,7 +12,10 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.control_plane_answers import raise_for_another_refusal
+from cloud_agent_host.control_plane_answers import (
+    NotTheControlPlane,
+    raise_for_another_refusal,
+)
 from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
@@ -60,7 +63,10 @@ logger = get_logger(__name__)
 
 
 def worker_client(**kwargs: Any) -> httpx.Client:
-    """The client of a turn or a run, to which a proxy's refusal is an outage and not an end."""
+    """The client of a turn or a run, to which a proxy's refusal is an outage and not an end.
+
+    A 401, 403 or 404 is read whole to tell whose it is, also when the answer is streamed.
+    """
     return keepalive_client(event_hooks={"response": [raise_for_another_refusal]}, **kwargs)
 
 
@@ -126,7 +132,11 @@ def _answers_stop(response: httpx.Response) -> bool:
 
 def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     """Log a control call's failure, without tokens or response bodies."""
-    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+    status: int | None = None
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+    elif isinstance(exc, NotTheControlPlane):
+        status = exc.status_code
     logger.warning(
         "agent_control_failure operation=%s job_id=%s error_type=%s status_code=%s",
         operation,
@@ -281,7 +291,8 @@ class ControlPlane:
     def record_measurement(self, job_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """Post one measurement and return its status and body.
 
-        Nothing is raised on a non-2xx: a 409 here is a measurement conflict, not a lost lease.
+        Nothing is raised on the control plane's own non-2xx: a 409 here is a measurement
+        conflict, not a lost lease. A proxy's refusal is raised, and sent again like an outage.
         """
         response = self._client.post(
             f"{self._base}/v1/agent/worker/jobs/{job_id}/measurements",

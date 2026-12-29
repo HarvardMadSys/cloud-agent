@@ -19,7 +19,8 @@ def is_own_refusal(status: int, body: bytes) -> bool:
     """Whether a refusal with ``status`` has the control plane's own form.
 
     It names what it refuses as ``{"detail": {"error": {...}}}``. Only for a path or a record it
-    does not have may the detail be words alone.
+    does not have may the detail be words alone. Another FastAPI server answers a path it does not
+    have in those words too, but a control plane older than a request must be able to say so.
     """
     try:
         answer = json.loads(body)
@@ -33,15 +34,22 @@ def is_own_refusal(status: int, body: bytes) -> bool:
     return status == 404 and isinstance(detail, str)
 
 
+def is_passing_refusal(status: int, body: bytes) -> bool:
+    """Whether something else gave a refusal that would be final from the control plane."""
+    return status in _FINAL_STATUSES and not is_own_refusal(status, body)
+
+
 class NotTheControlPlane(httpx.TransportError):
     """Something between this host and the control plane refused the request, which never arrived."""
+
+    def __init__(self, status_code: int, *, request: httpx.Request | None = None) -> None:
+        """Keep the status of the refusal, for the log."""
+        super().__init__(f"HTTP {status_code}, but not from the control plane", request=request)
+        self.status_code = status_code
 
 
 def raise_for_another_refusal(response: httpx.Response) -> None:
     """Raise :class:`NotTheControlPlane` for a final refusal that is not the control plane's."""
-    if response.status_code in _FINAL_STATUSES and not is_own_refusal(
-        response.status_code, response.read()
-    ):
-        raise NotTheControlPlane(
-            f"HTTP {response.status_code}, but not from the control plane", request=response.request
-        )
+    status = response.status_code
+    if status in _FINAL_STATUSES and is_passing_refusal(status, response.read()):
+        raise NotTheControlPlane(status, request=response.request)

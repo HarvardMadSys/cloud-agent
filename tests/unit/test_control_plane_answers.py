@@ -12,11 +12,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cloud_agent.api import hosts, worker
+from cloud_agent.api import environments, hosts, worker
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import typed_error
 from cloud_agent_host.control_plane_answers import NotTheControlPlane, is_own_refusal
-from cloud_agent_host.control_plane_client import ControlPlane, worker_client
+from cloud_agent_host.control_plane_client import (
+    ControlPlane,
+    _log_control_failure,
+    worker_client,
+)
+from cloud_agent_host.measurement_delivery import classify_exception
 from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.service import attempt_lease, enrollment
 from cloud_agent_host.service.attempt_lease import Heartbeater, _retry_control_receipt
@@ -81,6 +86,7 @@ def test_what_the_control_plane_refuses_a_host_or_a_turn_with_is_its_own() -> No
     app = FastAPI()
     app.include_router(hosts.router)
     app.include_router(worker.router)
+    app.include_router(environments.router)
     app.dependency_overrides[get_storage] = object
     with TestClient(app) as client:
         answers = [
@@ -95,8 +101,17 @@ def test_what_the_control_plane_refuses_a_host_or_a_turn_with_is_its_own() -> No
             )
             for credential in ("", "Bearer wrong")
         ]
+        for path in ("claim", "run-1"):
+            answers += [
+                client.post(
+                    f"/v1/agent/worker/environment-runs/{path}",
+                    json={},
+                    headers={"Authorization": credential},
+                )
+                for credential in ("", "Bearer wrong")
+            ]
         answers.append(client.post("/v1/agent/host/not-there"))
-    assert [answer.status_code for answer in answers] == [401, 401, 401, 401, 404]
+    assert [answer.status_code for answer in answers] == [401] * 8 + [404]
     assert all(is_own_refusal(answer.status_code, answer.content) for answer in answers)
     assert isinstance(typed_error(403, "refused", "No.").detail["error"], dict)
 
@@ -156,6 +171,23 @@ def test_events_and_receipts_outlast_a_proxys_refusal(quick: None) -> None:
         finally:
             control.close()
     assert len(asked) == 4
+
+
+def test_a_measurement_a_proxy_refused_is_sent_again() -> None:
+    with _server([(403, _PAGE)]) as (url, _asked):
+        control = ControlPlane(url, "token")
+        try:
+            with pytest.raises(NotTheControlPlane) as refused:
+                control.record_measurement(_JOB, {})
+        finally:
+            control.close()
+    assert classify_exception(refused.value).retryable
+
+
+def test_the_log_has_the_status_of_a_proxys_refusal(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING"):
+        _log_control_failure("heartbeat", _JOB, NotTheControlPlane(403))
+    assert "error_type=NotTheControlPlane status_code=403" in caplog.text
 
 
 def test_a_refusal_of_something_else_is_named_as_that() -> None:
