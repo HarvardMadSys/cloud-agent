@@ -51,7 +51,7 @@ class Attempt:
 
     @property
     def tools_exact(self) -> bool:
-        """Whether the sandbox measured every one of its tool calls."""
+        """Whether the sandbox measured all of the time that its tool calls ran."""
         return self.totals is not None and self.totals.tools_exact
 
 

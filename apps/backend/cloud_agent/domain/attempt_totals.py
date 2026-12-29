@@ -40,11 +40,12 @@ class AttemptTotals:
 
     tool_calls: int
     failed_tool_calls: int
-    #: Those of which it is not known how long they ran.
+    #: Those of which it is not known how long they ran. Not those that the runtime told of only
+    #: once they were over, which count for no time.
     untimed_tool_calls: int
     #: The time during which at least one tool call ran, so parallel ones count once.
     tools_ms: int
-    #: Whether the sandbox measured every one of the calls.
+    #: Whether the sandbox measured every one of the calls that this time is made of.
     tools_exact: bool
     #: From the first thing that was recorded to the last.
     recorded_ms: int

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -170,6 +171,32 @@ async def test_every_token_counts_once(job_pool, job_store: Storage, records, ex
             {"recorded_ms": 25, "first_output_at": _at(25)},
             id="a text that is not over is no output yet",
         ),
+        pytest.param(
+            [_open(1, "thinking", 5, None), _open(2, "text", 30, 20)],
+            {"recorded_ms": 45, "first_output_at": _at(5)},
+            id="a reasoning that came whole",
+        ),
+        pytest.param(
+            [_open(1, "tool", 0, 100, clock="exact"), _open(2, "tool", 200, None)],
+            {
+                "tool_calls": 2,
+                "tools_ms": 100,
+                "tools_exact": True,
+                "recorded_ms": 200,
+                "first_output_at": NOON,
+            },
+            id="a call that was told of once it was over",
+        ),
+        pytest.param(
+            [_open(1, "tool", 0, None, state="open"), End(no=1, state="stopped")],
+            {"tool_calls": 1, "untimed_tool_calls": 1, "first_output_at": NOON},
+            id="a call whose end has no time",
+        ),
+        pytest.param(
+            [_open(1, "tool", 0, 5, at=None)],
+            {"tool_calls": 1, "untimed_tool_calls": 1},
+            id="a call that ran for a while, nobody knows when",
+        ),
         pytest.param([_open(1, "text", 0, 5, at=None)], {}, id="no times"),
         pytest.param(
             [_open(1, "text", 0, MAX_COUNT)],
@@ -195,11 +222,15 @@ async def test_random_attempts_add_up_as_counting_them_by_hand_does(
     for _ in range(60):
         spans = [_random_span(chance, no) for no in range(1, chance.randrange(2, 14))]
         records: list[Record] = [*spans]
+        untimed = [span for span in spans if span.duration_ms is None and chance.random() < 0.5]
+        for span in untimed:
+            records[span.no - 1] = replace(span, state="open")
+            records.append(End(no=span.no, state=span.state))
         whole = {}
         if chance.random() < 0.3:
             whole = {"output_tokens": 1000, "counted_through": chance.randrange(1, 14)}
             records.append(Note(no=ATTEMPT, facts=whole))
-        assert await _totals(job_pool, job_store, *records) == _by_hand(spans, whole)
+        assert await _totals(job_pool, job_store, *records) == _by_hand(spans, whole, untimed)
 
 
 def _random_span(chance: random.Random, no: int) -> Open:
@@ -220,7 +251,7 @@ def _random_span(chance: random.Random, no: int) -> Open:
     )
 
 
-def _by_hand(spans: list[Open], whole: dict[str, int]) -> AttemptTotals:
+def _by_hand(spans: list[Open], whole: dict[str, int], untimed: list[Open]) -> AttemptTotals:
     """The same totals, each millisecond and each count one by one."""
     tools = [span for span in spans if span.kind == "tool"]
     lengths = [span.facts.get("returned_ms", span.duration_ms) for span in tools]
@@ -238,8 +269,7 @@ def _by_hand(spans: list[Open], whole: dict[str, int]) -> AttemptTotals:
     output = [
         span.at + timedelta(milliseconds=0 if span.kind == "tool" else span.duration_ms or 0)
         for span in spans
-        if span.kind == "tool"
-        or (span.kind in {"thinking", "text"} and span.duration_ms is not None)
+        if span.kind in {"tool", "thinking", "text"}
     ]
     counted = [
         span.facts
@@ -260,9 +290,14 @@ def _by_hand(spans: list[Open], whole: dict[str, int]) -> AttemptTotals:
     return AttemptTotals(
         tool_calls=len(tools),
         failed_tool_calls=sum(span.state == "failed" for span in tools),
-        untimed_tool_calls=lengths.count(None),
+        untimed_tool_calls=sum(
+            length is None and span in untimed for span, length in zip(tools, lengths, strict=True)
+        ),
         tools_ms=len(busy),
-        tools_exact=bool(tools) and all(span.clock == "exact" for span in tools),
+        tools_exact={
+            span.clock for span, length in zip(tools, lengths, strict=True) if length is not None
+        }
+        == {"exact"},
         recorded_ms=max(end for _, end in seen) - min(start for start, _ in seen) if seen else 0,
         first_output_at=min(output, default=None),
         **tokens,

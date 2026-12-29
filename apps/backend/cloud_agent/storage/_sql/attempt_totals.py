@@ -23,16 +23,20 @@ _LONGEST_MS: Final = 7 * 24 * 3600 * 1000
 _SUMS: Final = {
     "tool_calls": "(COUNT(*) FILTER (WHERE s.is_tool))::integer",
     "failed_tool_calls": "(COUNT(*) FILTER (WHERE s.is_tool AND s.state = 'failed'))::integer",
-    "untimed_tool_calls": "(COUNT(*) FILTER (WHERE s.is_tool AND s.ran IS NULL))::integer",
+    # One record told of a call and of its end: a plan that Codex changed, for one.
+    "untimed_tool_calls": """(COUNT(*) FILTER (
+        WHERE s.is_tool AND s.ran IS NULL
+              AND (s.returned_ms IS NOT NULL OR s.opened IS DISTINCT FROM s.ended)))::integer""",
     "tools_ms": """(SELECT COALESCE(SUM(UPPER(busy) - LOWER(busy)), 0)::bigint
                     FROM UNNEST(RANGE_AGG(s.ran) FILTER (WHERE s.is_tool)) AS busy)""",
-    "tools_exact": "COALESCE(BOOL_AND(s.clock = 'exact') FILTER (WHERE s.is_tool), FALSE)",
+    "tools_exact": """COALESCE(
+        BOOL_AND(s.clock = 'exact') FILTER (WHERE s.is_tool AND s.ran IS NOT NULL), FALSE)""",
     # Without processes, which can outlive everything else, and the attempt's own start-up.
     "recorded_ms": """COALESCE(MAX(s.started + COALESCE(s.duration_ms, 0)) - MIN(s.started), 0)""",
     "first_output_at": f"""MIN(CASE
         WHEN s.is_tool THEN s.started_at
-        WHEN s.kind IN ('thinking', 'text') AND s.duration_ms IS NOT NULL
-            THEN s.started_at + LEAST(s.duration_ms, {_LONGEST_MS}) * INTERVAL '1 millisecond'
+        WHEN s.kind IN ('thinking', 'text') AND s.state <> 'open' THEN s.started_at
+            + LEAST(COALESCE(s.duration_ms, 0), {_LONGEST_MS}) * INTERVAL '1 millisecond'
     END)""",
 } | {
     # Not LEAST, which leaves out a null.
@@ -60,7 +64,7 @@ _SUMS_SQL: Final = f"""
                      AND (span.no = 0 OR span.kind = 'answer' AND span.no > COALESCE(span.covered, 0))
                     THEN span.facts END AS counts
         FROM (
-            SELECT no, kind, state, clock, facts, started_at, duration_ms,
+            SELECT no, kind, state, clock, facts, started_at, duration_ms, opened, ended,
                    COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
                    CASE WHEN kind NOT IN ('process', 'stage')
                         THEN FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint END AS started,
