@@ -377,13 +377,17 @@ async def test_counts_are_of_the_turns_that_the_list_shows_by_when_they_were_cre
         )
         return found.counts
 
-    midnight = START.replace(hour=0, minute=0, second=0, microsecond=0)
-    for hours in (1, 6, 24):
+    # The window starts at 10:00, and the steps at midnight.
+    day = START.replace(hour=0)
+    for hours, expected in {
+        1: [(10, 1, 0), (11, 2, 1), (40, 1, 1)],
+        6: [(6, 3, 1), (36, 1, 1)],
+        24: [(0, 3, 1), (24, 1, 1)],
+    }.items():
         counts = await count(hours)
-        assert sum(step.turns for step in counts) == 4
-        steps = [(step.since - midnight) / timedelta(hours=hours) for step in counts]
-        assert steps == sorted(steps)
-        assert all(step.is_integer() for step in steps)
+        assert [(step.since, step.turns, step.failed) for step in counts] == [
+            (day + timedelta(hours=after), turns, failed) for after, turns, failed in expected
+        ]
     assert await count(6, user_id="nobody") == []
 
 

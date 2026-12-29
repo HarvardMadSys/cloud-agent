@@ -150,7 +150,8 @@ MAX_RUN_STEPS = 400
 
 def check_run_steps(*, since: datetime, until: datetime, step_hours: int) -> None:
     """Refuse a step so short that the answer would be long."""
-    if (until - since) / timedelta(hours=step_hours) > MAX_RUN_STEPS:
+    # A window that starts within a step touches one more than its length holds.
+    if (until - since) / timedelta(hours=step_hours) > MAX_RUN_STEPS - 1:
         raise ValueError(f"Use a longer step: a window has at most {MAX_RUN_STEPS} steps.")
 
 
