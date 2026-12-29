@@ -2747,6 +2747,15 @@ msgstr "**Admin → Usage** 读取 `GET /admin/agent/usage`。除了报告的 to
 
 #: ../developer/operations.md:1085
 msgid ""
+"**Window.** The last 24 hours, or the last 7, 30 or 90 days, up to now. "
+"**Dates…** takes whole UTC days instead, 90 at most; today's part ends "
+"now."
+msgstr ""
+"**窗口**。截至现在的最近 24 小时，或最近 7、30 或 90 天。**Dates…** 改为选择完整的 UTC 日，最多 90 "
+"天；其中今天只算到现在。"
+
+#: ../developer/operations.md:1085
+msgid ""
 "**Account status.** A ranked user whose account can no longer run agents "
 "carries the status People shows for it: Suspended, Closed, Access "
 "withdrawn, Waiting for review or Declined (the response's `accounts`). A "
@@ -2803,13 +2812,12 @@ msgid ""
 "it shows, unshortened. The cost column's header names the whole UTC days "
 "it covers, since the other columns count the window. The response ranks "
 "the 20 largest users and models and adds up the rest as Other; when it "
-"did, the button says it downloads the shown rows (**Download shown users "
-"as CSV**), and the file has those rows and Other."
+"did, the tooltip of the ranking's **CSV** button says so, and the file "
+"has the rows shown and Other."
 msgstr ""
 "**CSV**。每个排名都可以下载为 CSV，带标题行，数字与列表显示的一致，且不缩写。费用列的标题写明它覆盖的完整 UTC "
 "日，因为其他列统计的是窗口。响应只列出用量最大的 20 个用户和模型，其余合计为 "
-"Other；出现这种情况时，按钮会说明下载的是显示的行（**Download shown users as CSV**），文件包含这些行和 "
-"Other。"
+"Other；出现这种情况时，该排名的 **CSV** 按钮的提示会说明这一点，文件包含显示的行和 Other。"
 
 #: ../developer/operations.md:1118
 msgid "Operation measurements"

@@ -166,6 +166,7 @@ const ANSWERS: Record<string, unknown> = {
       { runtime, versions: [], deprecated: null, error: null },
     ]),
   ),
+  '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),

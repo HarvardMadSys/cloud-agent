@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
-import { heldAdministrator, readsOf, step, watchShifts, type Read } from './adminPages';
+import { heldAdministrator, readsOf, step, watchShifts } from './adminPages';
 import { routeAdmin } from './adminTabFixtures';
 import { expect, test } from './network-change';
 
@@ -137,9 +137,6 @@ test('an address that names no tab of a server says so', async ({ page }) => {
   await expect(page.getByText('Page not found')).toBeVisible();
 });
 
-const HISTORY = '**/api/admin/agent/runner-hosts/*/capacity-history*';
-const minute = (index: number) => new Date(Date.now() - (60 - index) * 60_000).toISOString();
-
 for (const [name, viewport] of [
   ['desktop', { width: 1084, height: 1400 }],
   ['400 px', { width: 400, height: 2000 }],
@@ -150,42 +147,10 @@ for (const [name, viewport] of [
     }) => {
       await page.setViewportSize(viewport);
       const reads = await heldAdministrator(page, 'few');
-      let release!: () => void;
-      const released = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await page.route(HISTORY, async (route) => {
-        await released;
-        await route.fulfill({
-          json: {
-            host: 'compute-000',
-            capacity_epoch: 'epoch-1',
-            since: minute(0),
-            until: minute(60),
-            observed_at: minute(60),
-            resolution_seconds: 60,
-            semantics: 'sampled_observation',
-            points: Array.from({ length: 60 }, (_, index) => ({
-              bucket_at: minute(index),
-              sampled_at: minute(index),
-              linux_boot_id: 'boot-a',
-              cpu_percent: 40,
-              cpu_logical_count: 32,
-              cpu_window_seconds: 30,
-              cpu_missing_reason: null,
-              memory_total_bytes: 128,
-              memory_available_bytes: 86,
-              memory_used_bytes: 42,
-              memory_used_percent: 32.8,
-              memory_missing_reason: null,
-            })),
-          },
-        });
-      });
       await watchShifts(page);
       await page.goto(SERVER);
       await expect(page.locator('[data-outline="admin:server"]')).toBeVisible();
-      const asked: Read[] = readsOf('/admin/servers');
+      const asked = readsOf(SERVER).filter((read) => read !== 'capacityHistory');
       for (const read of order === 'in turn' ? asked : asked.reverse()) {
         await step(page, read);
         await reads.answer(read);
@@ -195,7 +160,7 @@ for (const [name, viewport] of [
       const facts = page.getByText('exp-0');
       const before = await facts.boundingBox();
       await step(page, 'history');
-      release();
+      await reads.answer('capacityHistory');
       await expect(page.getByRole('img', { name: 'CPU usage (%)' })).toBeVisible();
       expect(await facts.boundingBox()).toEqual(before);
       await step(page, 'end');
