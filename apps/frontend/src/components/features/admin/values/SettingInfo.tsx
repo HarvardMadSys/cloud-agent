@@ -1,4 +1,5 @@
 import { About } from '@/components/ui/About';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { UrlText } from '@/components/ui/UrlText';
@@ -7,7 +8,7 @@ import { LearnMore } from '../LearnMore';
 import type { Saved, SettingField } from './types';
 import { allowedInWords, isChange, valueInWords } from './words';
 
-const ACTION = 'ui-button ui-button-ghost px-2.5 text-xs';
+const SMALL = 'px-2.5 text-xs';
 
 interface SettingInfoProps {
   field: SettingField;
@@ -42,25 +43,25 @@ function InfoActions({
   return (
     <>
       {onHistory ? (
-        <button type="button" onClick={act(onHistory)} className={ACTION}>
+        <Button look="ghost" onClick={act(onHistory)} className={SMALL}>
           History
-        </button>
+        </Button>
       ) : null}
       {canReset(field, saved) ? (
-        <button
-          type="button"
+        <Button
+          look="ghost"
           onClick={act(onReset)}
-          className={`${ACTION} ${secret ? '!text-status-error' : ''}`}
+          className={secret ? `${SMALL} !text-status-error` : SMALL}
         >
           {reset}
-        </button>
+        </Button>
       ) : null}
       {link ? (
         <CopyButton
           text={link}
           label="Copy link"
           copiedLabel="Copied"
-          className={`${ACTION} ml-auto`}
+          className={`${buttonClass('ghost')} ${SMALL} ml-auto`}
         />
       ) : null}
     </>

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { announce } from '@/lib/announce';
 import { chordAriaLabel } from '@/lib/keyboardShortcuts';
@@ -125,9 +126,10 @@ export function SaveBar({ count, places, blockedBy, onDiscard, onReview, onDown 
           <span className="font-medium">{countOf(shown, 'unsaved change')}</span>
           <span className="ml-1.5 text-muted max-[899px]:hidden">{where.join(', ')}</span>
         </p>
-        <button type="button" onClick={onDiscard} className="ui-button ui-button-ghost shrink-0">
+        <Button look="ghost" onClick={onDiscard} className="shrink-0">
           Discard
-        </button>
+        </Button>
+        {/* A held `Button` ignores a press; this one goes to the value that is not allowed. */}
         <Tooltip
           content={
             blockedBy === undefined ? 'Review' : `${blockedBy} has a value that is not allowed`
@@ -140,7 +142,7 @@ export function SaveBar({ count, places, blockedBy, onDiscard, onReview, onDown 
             aria-disabled={blockedBy !== undefined}
             aria-keyshortcuts={chordAriaLabel('S', apple)}
             onClick={onReview}
-            className="ui-button ui-button-primary ui-button-held shrink-0"
+            className={`${buttonClass('primary')} ui-button-held shrink-0`}
           >
             Review
           </button>
