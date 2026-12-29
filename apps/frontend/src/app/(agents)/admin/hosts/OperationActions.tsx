@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import { useConfirm } from '@/components/ui/useConfirm';
 import {
   actOnComputeOperation,
@@ -10,7 +11,6 @@ import {
 import { useAction } from '@/lib/useAction';
 
 import { Notice } from '../console';
-import { buttonClass } from './compute-ui';
 
 const WHY_LAST: Record<LastCopyReason, string> = {
   source_ended_copy_kept: 'The old server has ended.',
@@ -18,23 +18,32 @@ const WHY_LAST: Record<LastCopyReason, string> = {
 };
 
 /**
- * Retry or cancel an operation. A cancel that may delete the last copy of a Host's files asks
+ * Try again or cancel an operation. A cancel that may delete the last copy of a Host's files asks
  * first, and tells the server which reason was read: the move may have stopped for another since.
  */
 export default function OperationActions({
   operation,
+  titleId,
+  server,
   onOperation,
   onRefused,
 }: {
   operation: ComputeOperation;
+  /** The element that names it. */
+  titleId: string;
+  /** The name of its server, where that has a record. */
+  server?: string;
   onOperation: (operation: ComputeOperation) => void;
   /** Read the operation again: it may no longer be what this page shows. */
   onRefused: () => void;
 }) {
-  const { busy, error, run } = useAction<'ask'>();
+  const { busy, error, run } = useAction<'retry' | 'cancel'>();
   const { confirm, confirmation } = useConfirm({ cancelLabel: 'Keep the copy', lang: 'en' });
 
-  const act = (send: () => Promise<{ operation: ComputeOperation }>, key?: 'ask') =>
+  const act = (
+    send: () => Promise<{ operation: ComputeOperation }>,
+    key: 'retry' | 'cancel' = 'cancel',
+  ) =>
     run(async () => {
       try {
         onOperation((await send()).operation);
@@ -46,11 +55,9 @@ export default function OperationActions({
 
   async function cancel() {
     const { id, cancel_acknowledgement: reason } = operation;
-    // The server first asks the old one for its files, for up to a minute.
-    const key = operation.kind === 'rotate' ? 'ask' : undefined;
-    if (!reason) return act(() => actOnComputeOperation(id, 'cancel'), key);
+    if (!reason) return act(() => actOnComputeOperation(id, 'cancel'));
     const agreed = await confirm({
-      title: 'Cancel the move and delete the copy?',
+      title: `Cancel the move${server ? ` of ${server}` : ''} and delete the copy?`,
       danger: true,
       confirmLabel: 'Cancel move and delete copy',
       children: (
@@ -68,33 +75,37 @@ export default function OperationActions({
 
   const allows = (action: ComputeOperation['allowed_actions'][number]) =>
     operation.allowed_actions.includes(action);
+  if (!allows('retry') && !allows('cancel') && !error) return confirmation;
   return (
     <>
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         {allows('retry') && (
-          <button
-            type="button"
-            className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy !== false}
-            onClick={() => void act(() => actOnComputeOperation(operation.id, 'retry'))}
+          <Button
+            size="sm"
+            aria-describedby={titleId}
+            busy={busy === 'retry'}
+            held={busy === 'cancel'}
+            onClick={() => void act(() => actOnComputeOperation(operation.id, 'retry'), 'retry')}
           >
-            Retry operation
-          </button>
+            Try again
+          </Button>
         )}
         {allows('cancel') && (
-          <button
-            type="button"
-            className={`${buttonClass} ui-button-held`}
-            aria-disabled={busy !== false}
-            onClick={() => {
-              if (!busy) void cancel();
-            }}
+          <Button
+            size="sm"
+            aria-describedby={titleId}
+            busy={busy === 'cancel'}
+            held={busy === 'retry'}
+            onClick={() => void cancel()}
           >
-            {busy === 'ask' ? 'Checking the old server…' : 'Cancel operation'}
-          </button>
+            {/* The old server is asked for its files first, for up to a minute. */}
+            {busy === 'cancel' && operation.kind === 'rotate'
+              ? 'Checking the old server…'
+              : 'Cancel'}
+          </Button>
         )}
       </div>
-      <Notice error className="my-3">
+      <Notice error className="mt-2">
         {error}
       </Notice>
       {confirmation}

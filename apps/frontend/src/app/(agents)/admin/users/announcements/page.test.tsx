@@ -62,6 +62,19 @@ afterEach(() => {
 });
 
 describe('the list of announcements', () => {
+  it('says how many of a message failed, where any did', async () => {
+    answer([
+      about('sent', { sent_count: 119, failed_count: 2 }),
+      about('sending', { sent_count: 4, failed_count: 0 }),
+      // As the release before answers.
+      about('failed'),
+    ]);
+    render(<AnnouncementsPage />);
+    expect(cell(await rowOf('About sent'), 2)).toHaveTextContent(/^Sent ?2 not confirmed$/);
+    expect(cell(await rowOf('About sending'), 2)).toHaveTextContent(/^Sending$/);
+    expect(cell(await rowOf('About failed'), 2)).toHaveTextContent(/^Not confirmed$/);
+  });
+
   it('leads from each to its own page, and to a new one', async () => {
     answer([entry()]);
     render(<AnnouncementsPage />);
@@ -108,7 +121,7 @@ describe('the list of announcements', () => {
       'Approved, waiting, and declined users (active and suspended), 3',
       'Sent',
     ]);
-    expect(await said('About failed')).toEqual(['Everyone (suspended), 1', 'Failed']);
+    expect(await said('About failed')).toEqual(['Everyone (suspended), 1', 'Not confirmed']);
     expect(await said('About cancelled')).toEqual(['Approved users, 1', 'Cancelled']);
   });
 

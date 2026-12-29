@@ -18,7 +18,13 @@ export default function NewAnnouncementPage() {
         }
         title={t('adminAccounts.mail.new')}
       />
-      <AnnouncementForm onSent={() => router.push('/admin/users/announcements')} />
+      <AnnouncementForm
+        onSent={(earlier) =>
+          router.push(
+            `/admin/users/announcements${earlier ? `/${encodeURIComponent(earlier)}` : ''}`,
+          )
+        }
+      />
     </AdminPage>
   );
 }

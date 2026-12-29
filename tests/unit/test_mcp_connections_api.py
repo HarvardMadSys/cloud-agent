@@ -1786,7 +1786,7 @@ class TestTheOAuthPostsAreBounded:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from cloud_agent.mcp import transports as transports_module
-        from cloud_agent.mcp.net_policy import EgressPolicy
+        from cloud_agent.outbound.addresses import EgressPolicy
 
         monkeypatch.setattr(transports_module, "MAX_EXCHANGE_BYTES", 1024)
         stream = _CountingBody(b"x" * 256, 64)
@@ -1804,8 +1804,8 @@ class TestTheOAuthPostsAreBounded:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from cloud_agent.mcp import transports as transports_module
-        from cloud_agent.mcp.net_policy import EgressPolicy
         from cloud_agent.mcp.transports import TransportError
+        from cloud_agent.outbound.addresses import EgressPolicy
 
         monkeypatch.setattr(transports_module, "MAX_EXCHANGE_BYTES", 1024)
         stream = _CountingBody(b"x" * 256, 64)

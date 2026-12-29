@@ -18,7 +18,7 @@ import { Outlined, TableOutline } from '../outlines';
 import { LEASE_SOON_MS, leaseLeft } from '../overview/present';
 import { serverHref } from '../serverName';
 import { timeTitle } from '../shared';
-import { buttonClass, inputClass } from './compute-ui';
+import { inputClass } from './compute-ui';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import {
   allocationHosts,
@@ -223,28 +223,6 @@ function ListControls({ placement, children }: { placement: ReactNode; children:
   );
 }
 
-function ReleasedToggle({
-  count,
-  shown,
-  onChange,
-}: {
-  count: number;
-  shown: boolean;
-  onChange: (shown: boolean) => void;
-}) {
-  if (count === 0) return null;
-  return (
-    <button
-      type="button"
-      aria-pressed={shown}
-      className={buttonClass}
-      onClick={() => onChange(!shown)}
-    >
-      {shown ? 'Hide released' : `Show released (${count})`}
-    </button>
-  );
-}
-
 /** Where new sandboxes go and a short table, while the servers are read. */
 function ServerListOutline() {
   return (
@@ -270,7 +248,7 @@ function ServerListOutline() {
 
 export default function ComputeServerList({
   loading = false,
-  footer,
+  removed,
   allocations,
   inventory,
   catalog,
@@ -281,8 +259,8 @@ export default function ComputeServerList({
 }: {
   /** A read the list is drawn from is still on its way. */
   loading?: boolean;
-  /** What the page adds under the list. */
-  footer?: ReactNode;
+  /** Opens the servers out of use, at the far end of the filters. */
+  removed?: ReactNode;
   allocations: ComputeAllocation[];
   inventory: ComputeServerSnapshot | null;
   catalog: ComputeCatalog | null;
@@ -295,12 +273,10 @@ export default function ComputeServerList({
 }) {
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('');
-  const [showReleased, setShowReleased] = useState(false);
   const currentAllocations = allocations.filter((allocation) => !isTerminalAllocation(allocation));
-  const releasedCount = allocations.length - currentAllocations.length;
   const existingServers = listExistingServers(currentAllocations, inventory, serverGroups);
   const matches = (text: string) => text.toLowerCase().includes(search.toLowerCase());
-  const shownAllocations = (showReleased ? allocations : currentAllocations).filter(
+  const shownAllocations = currentAllocations.filter(
     (allocation) =>
       (!providerFilter || allocation.provider_id === providerFilter) &&
       matches(
@@ -318,9 +294,7 @@ export default function ComputeServerList({
   );
 
   const filtered =
-    currentAllocations.length + existingServers.length > 5 ||
-    releasedCount > 0 ||
-    Boolean(search || providerFilter);
+    currentAllocations.length + existingServers.length > 5 || Boolean(search || providerFilter);
 
   return (
     <Outlined
@@ -331,23 +305,27 @@ export default function ComputeServerList({
       className="flex flex-col gap-4"
     >
       <ListControls placement={placement}>
-        {filtered && (
+        {(filtered || removed) && (
           <>
-            <SearchField
-              label="Search servers"
-              placeholder="Find a server…"
-              value={search}
-              onChange={setSearch}
-              className="w-full sm:w-52"
-            />
-            <Select
-              aria-label="Filter server source"
-              className={`${inputClass} sm:!w-44`}
-              value={providerFilter}
-              onValueChange={setProviderFilter}
-              options={sourceOptions(catalog)}
-            />
-            <ReleasedToggle count={releasedCount} shown={showReleased} onChange={setShowReleased} />
+            {filtered && (
+              <>
+                <SearchField
+                  label="Search servers"
+                  placeholder="Find a server…"
+                  value={search}
+                  onChange={setSearch}
+                  className="w-full sm:w-52"
+                />
+                <Select
+                  aria-label="Filter server source"
+                  className={`${inputClass} sm:!w-44`}
+                  value={providerFilter}
+                  onValueChange={setProviderFilter}
+                  options={sourceOptions(catalog)}
+                />
+              </>
+            )}
+            {removed}
           </>
         )}
       </ListControls>
@@ -355,8 +333,8 @@ export default function ComputeServerList({
         <EmptyState className="border-y border-border/60 py-10 text-center text-sm">
           {search || providerFilter
             ? 'No matching servers.'
-            : releasedCount > 0 && !showReleased
-              ? 'No active servers. Released servers are hidden.'
+            : removed
+              ? 'No servers in use.'
               : 'Add your first server to run sandboxes.'}
         </EmptyState>
       ) : (
@@ -365,7 +343,6 @@ export default function ComputeServerList({
             <ServerTableHead />
             <tbody>
               {shownAllocations.map((allocation) => {
-                const terminal = isTerminalAllocation(allocation);
                 const hostIds = allocation.nodes.flatMap((node) => node.hosts);
                 const hosts = allocationHosts(allocation, inventory);
                 const providerName =
@@ -386,11 +363,11 @@ export default function ComputeServerList({
                     sandboxes={hosts.reduce((total, host) => total + host.retained_groups, 0)}
                     load={loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null}
                     lease={
-                      !terminal && allocation.expires_at
+                      allocation.expires_at
                         ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
                         : undefined
                     }
-                    warning={terminal ? undefined : allocation.blocked_reasons[0]?.message}
+                    warning={allocation.blocked_reasons[0]?.message}
                   />
                 );
               })}
@@ -413,7 +390,6 @@ export default function ComputeServerList({
           </table>
         </TableScroll>
       )}
-      <div className="mt-2 empty:hidden">{footer}</div>
     </Outlined>
   );
 }

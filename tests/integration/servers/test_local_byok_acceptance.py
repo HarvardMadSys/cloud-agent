@@ -127,7 +127,7 @@ async def byok(monkeypatch):
 
     monkeypatch.setattr(model_connection_check, "_system_resolve", public_dns)
     monkeypatch.setattr(
-        model_connection_check, "pinned_transport", lambda **_: httpx.MockTransport(provider)
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(provider)
     )
     mails = []
 

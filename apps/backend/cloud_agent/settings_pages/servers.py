@@ -45,7 +45,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "compute.cloudlab_api_url",
-                    "CloudLab API URL",
+                    "API address",
+                    former_label="CloudLab API URL",
                     default="",
                     url=True,
                     https_only=True,
@@ -63,7 +64,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "runtime_registry_url",
-                    "Agent package registry",
+                    "Package registry",
+                    former_label="Agent package registry",
                     default="",
                     check=_package_registry_url,
                     hint=(
@@ -84,7 +86,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "compute.registration_url",
-                    "Compute node registration URL",
+                    "Registration address",
+                    former_label="Compute node registration URL",
                     default="",
                     url=True,
                     https_only=True,
@@ -92,7 +95,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "compute.poll_seconds",
-                    "Compute scheduling interval (seconds)",
+                    "Check servers every",
+                    former_label="Compute scheduling interval (seconds)",
                     default=30,
                     minimum=5,
                     maximum=300,
@@ -100,7 +104,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "compute.observation_seconds",
-                    "Compute observation interval (seconds)",
+                    "Read cloud leases every",
+                    former_label="Compute observation interval (seconds)",
                     default=120,
                     minimum=30,
                     maximum=300,
@@ -108,7 +113,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "sandbox_manager_url_allowed_hosts",
-                    "Sandbox manager host allowlist",
+                    "Allowed sandbox manager addresses",
+                    former_label="Sandbox manager host allowlist",
                     default="",
                     comma_separated=True,
                     env="AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS",
