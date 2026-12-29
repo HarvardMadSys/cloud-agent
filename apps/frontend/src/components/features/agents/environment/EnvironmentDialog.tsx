@@ -206,13 +206,11 @@ export function EnvironmentDialog({
       setSaved(false);
       return action();
     });
-  /** For the requests that name the version shown, which may not be the newest. */
-  const performOnNewest = (action: () => Promise<unknown>) => perform(() => onNewest(action()));
   const saveAndTest = () =>
-    performOnNewest(async () => {
+    perform(async () => {
       const current = await ensureSaved();
       setTab('test');
-      const { run: started, globals: used } = await testCurrentVersion(current, globals);
+      const { run: started, globals: used } = await onNewest(testCurrentVersion(current, globals));
       setRun(started);
       setGlobals(used);
       setRunVersion({ revision: current.revision, global: used.revision });
@@ -280,8 +278,9 @@ export function EnvironmentDialog({
         busy={busy}
         restoring={restoring}
         setRestoring={setRestoring}
+        onNewest={onNewest}
         adopt={adopt}
-        perform={performOnNewest}
+        perform={perform}
         focusHistoryTab={() => document.getElementById(`${titleId}-tab-history`)?.focus()}
       />
     ),

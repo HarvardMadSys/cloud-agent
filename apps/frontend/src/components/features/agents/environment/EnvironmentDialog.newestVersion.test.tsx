@@ -23,6 +23,7 @@ vi.mock('@/components/providers', () => ({ useT: () => t, useLocale: () => ({ lo
 vi.mock('@/lib/api/environments', () => ({
   getEnvironmentHistory: vi.fn(),
   getEnvironmentRun: vi.fn(),
+  getGlobalEnvironment: vi.fn(async () => globalEnvironment()),
   restoreEnvironment: vi.fn(),
   saveEnvironment: vi.fn(),
   saveGlobalVariables: vi.fn(),
@@ -164,7 +165,9 @@ it.each([
 it('moves an unchanged form to the newest version when its test is refused', async () => {
   savedElsewhere({ setup_script: 'yarn' });
   vi.mocked(testEnvironment).mockImplementation(async (_, revision) => {
-    if (revision !== versions[0].revision) throw conflict();
+    if (revision !== versions[0].revision) {
+      throw new APIError('environment_changed', 'Environment version changed', 409);
+    }
     return { id: 'run', state: 'queued', steps: [] } as never;
   });
   open();
