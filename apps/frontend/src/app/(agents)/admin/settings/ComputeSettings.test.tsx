@@ -100,8 +100,8 @@ describe('Settings → Compute', () => {
     const autoscaling = screen.getByRole('region', { name: 'Auto-scaling' });
     const hosted = screen.getByText('Hosted compute services');
     for (const [before, after] of [
-      [servers, hosted],
-      [hosted, autoscaling],
+      [servers, autoscaling],
+      [autoscaling, hosted],
     ]) {
       expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
