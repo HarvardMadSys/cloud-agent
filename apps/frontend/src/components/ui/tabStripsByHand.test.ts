@@ -35,7 +35,6 @@ const OTHER_CHOICES = [
   // Kinds of machine as cards, none of them chosen at first.
   'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
   // Buttons that each start a review.
-  'app/(agents)/admin/sandboxes/BatchSandboxManagement.tsx',
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',
   // Requests ranked by size, any of which can be the one shown.
