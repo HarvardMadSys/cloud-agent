@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage._sql.incidents import INCIDENT_ENDED_SQL
@@ -171,7 +172,7 @@ class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
                 conn,
                 attempt_id=attempt_id,
                 lease_generation=lease_generation,
-                events=(("lifecycle", dict(payload), None),),
+                events=(ReportedEvent.now("lifecycle", dict(payload)),),
             )
         if shown is not None:
             await self._wakes.committed(job_events=[job_id])
@@ -191,7 +192,7 @@ async def _notify_running_turns(
     told: list[str] = []
     for turn in await conn.fetch(_RUNNING_TURNS_SQL, sandbox_id):
         events = tuple(
-            ("lifecycle", dict(notice["payload"]), None)
+            ReportedEvent.now("lifecycle", dict(notice["payload"]))
             for notice in notices
             if notice.get("thread_id") in (None, turn["thread_id"])
         )

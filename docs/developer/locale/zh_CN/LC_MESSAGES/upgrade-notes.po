@@ -2018,6 +2018,32 @@ msgid ""
 msgstr "API 对一份服务器设置最多接受 16 MiB，因此发布包最大约为 11 MiB。"
 
 #: ../developer/upgrade-notes.md:1051
+msgid "Turns record when their steps began"
+msgstr "轮次会记录各步骤的开始时间"
+
+#: ../developer/upgrade-notes.md:1053
+msgid ""
+"`0192_trajectory_times` adds `agent_job_events.occurred_at`, `started_at`"
+" on `agent_tool_call_resources` and `agent_process_observations`, and "
+"`agent_attempts.deployment_sha`. They are empty for every row the "
+"database already holds, since those times were never kept. The revision "
+"changes only the catalog and waits at most five seconds for each table's "
+"lock. The control plane being replaced serves on it. The downgrade drops "
+"the columns, and the recorded times with them."
+msgstr ""
+"`0192_trajectory_times` 新增 "
+"`agent_job_events.occurred_at`、`agent_tool_call_resources` 和 "
+"`agent_process_observations` 上的 `started_at`，以及 "
+"`agent_attempts.deployment_sha`。数据库中已有的行在这些列上都为空，因为这些时间从未保存过。该修订只修改系统目录，等待每张表的锁最多五秒。被替换的控制平面可以在该修订上继续提供服务。降级会删除这些列，记录下的时间也随之删除。"
+
+#: ../developer/upgrade-notes.md:1060
+msgid ""
+"Update the control plane first, then the hosts. The older control plane "
+"refuses the resource report of an updated host, so the turns that end in "
+"between keep no tool timing. The turns themselves are not affected."
+msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具耗时。轮次本身不受影响。"
+
+#: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
@@ -2083,4 +2109,3 @@ msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应�
 #: ../developer/upgrade-notes.md:1079
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
-

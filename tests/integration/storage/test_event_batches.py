@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -17,6 +18,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import db_config
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL as JOB_EVENTS,
     OWNER_CHANGES_CHANNEL as OWNER,
@@ -133,7 +135,10 @@ async def test_a_batch_that_fails_part_way_stores_none_of_it(job_store, job_pool
         with pytest.raises(RuntimeError, match="second event"):
             await job_store.attempt_commands.append_events(
                 **fence,
-                events=[("message", {"text": "first"}, 1), ("message", {"text": "second"}, 2)],
+                events=[
+                    ReportedEvent("message", {"text": "first"}, 1),
+                    ReportedEvent("message", {"text": "second"}, 2),
+                ],
             )
         assert await heard.until_quiet(job_pool) == [], "nothing committed, so nothing to read"
     finally:
@@ -146,12 +151,15 @@ async def test_a_batch_that_fails_part_way_stores_none_of_it(job_store, job_pool
 async def test_a_batch_sent_again_whole_stores_nothing_twice(job_store, job_pool):
     """A lost answer is retried whole, and a control plane rolled back gets the same numbers."""
     job, fence = await _claimed(job_store)
-    batch = [("message", {"text": "the answer"}, 1), ("tool_use", {"name": "ls"}, 2)]
+    batch = [
+        ReportedEvent("message", {"text": "the answer"}, 1),
+        ReportedEvent("tool_use", {"name": "ls"}, 2),
+    ]
 
     first = await job_store.attempt_commands.append_events(**fence, events=batch)
     replay = await job_store.attempt_commands.append_events(**fence, events=batch)
     overlap = await job_store.attempt_commands.append_events(
-        **fence, events=[batch[1], ("message", {"text": "and more"}, 3)]
+        **fence, events=[batch[1], ReportedEvent("message", {"text": "and more"}, 3)]
     )
     single = await job_store.attempt_commands.append_event(
         **fence, event_type="message", payload={"text": "and more"}, event_seq=3
@@ -168,6 +176,43 @@ async def test_a_batch_sent_again_whole_stores_nothing_twice(job_store, job_pool
         (3, 3, "message"),
     ]
     assert await _assistant_messages(job_pool, job["id"]) == ["the answer", "and more"]
+
+
+@pytest.mark.parametrize("alone", [True, False], ids=["single_insert", "batch_insert"])
+async def test_an_event_keeps_when_it_happened_beside_when_it_arrived(job_store, job_pool, alone):
+    """A sender's batch gives many rows one arrival; what happened first stays visible."""
+    _, fence = await _claimed(job_store)
+    happened = datetime(2026, 1, 1, 12, 0, 0, 250_000, tzinfo=UTC)
+    events = [
+        ReportedEvent("tool_use", {"id": "a", "name": "ls"}, 1, happened),
+        ReportedEvent("tool_result", {"tool_use_id": "a"}, 2, happened + timedelta(milliseconds=3)),
+        ReportedEvent("message", {"text": "from a host that states no time"}, 3),
+    ]
+    for batch in [[event] for event in events] if alone else [events]:
+        await job_store.attempt_commands.append_events(**fence, events=batch)
+    # Sent again with another time, as no runner does: the stored one stands.
+    await job_store.attempt_commands.append_events(
+        **fence, events=[events[0]._replace(occurred_at=datetime.now(UTC))]
+    )
+
+    rows = await job_pool.fetch(
+        "SELECT occurred_at, created_at FROM agent_job_events WHERE attempt_id = $1 ORDER BY seq",
+        fence["attempt_id"],
+    )
+    assert [row["occurred_at"] for row in rows] == [event.occurred_at for event in events]
+    assert all(row["created_at"] > happened for row in rows)
+
+
+async def test_an_event_the_control_plane_writes_says_when(job_store, job_pool):
+    _, fence = await _claimed(job_store)
+    before = datetime.now(UTC)
+    event_id = await job_store.attempt_commands.append_event(
+        **fence, event_type="lifecycle", payload={"phase": "workspace_preparing"}
+    )
+    occurred_at = await job_pool.fetchval(
+        "SELECT occurred_at FROM agent_job_events WHERE id = $1", event_id
+    )
+    assert before <= occurred_at <= datetime.now(UTC)
 
 
 async def test_a_batchs_side_effects_run_in_its_order(job_store, job_pool):
@@ -192,10 +237,10 @@ async def test_a_batchs_side_effects_run_in_its_order(job_store, job_pool):
         await job_store.attempt_commands.append_events(
             **fence,
             events=[
-                ("lifecycle", {"phase": "workspace_preparing"}, 1),
-                ("message", {"text": "one", "usage": usage}, 2),
-                ("lifecycle", {"phase": "workspace_ready"}, 3),
-                ("message", {"text": "two", "usage": usage}, 4),
+                ReportedEvent("lifecycle", {"phase": "workspace_preparing"}, 1),
+                ReportedEvent("message", {"text": "one", "usage": usage}, 2),
+                ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 3),
+                ReportedEvent("message", {"text": "two", "usage": usage}, 4),
             ],
         )
         assert await usage_hints() == [job["id"]]
@@ -204,8 +249,8 @@ async def test_a_batchs_side_effects_run_in_its_order(job_store, job_pool):
         await job_store.attempt_commands.append_events(
             **fence,
             events=[
-                ("lifecycle", {"phase": "workspace_ready"}, 5),
-                ("lifecycle", {"phase": "workspace_preparing"}, 6),
+                ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 5),
+                ReportedEvent("lifecycle", {"phase": "workspace_preparing"}, 6),
             ],
         )
         assert await usage_hints() == [], "no usage, no hint"
@@ -218,7 +263,7 @@ async def test_a_batch_without_its_lease_stores_none_of_it(job_store, job_pool):
     """A Stop does not turn a lost lease into an answer: the fence still refuses first."""
     job, fence = await _claimed(job_store)
     stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
-    batch = [("message", {"text": "late"}, 1)]
+    batch = [ReportedEvent("message", {"text": "late"}, 1)]
 
     assert await job_store.attempt_commands.append_events(**stale, events=batch) is None
     await _expire_attempt(job_pool, job_store, fence["attempt_id"])
@@ -232,13 +277,13 @@ async def test_a_batch_without_its_lease_stores_none_of_it(job_store, job_pool):
 async def test_a_batch_answers_whether_its_job_was_asked_to_stop(job_store, job_pool):
     """Read in the batch's own transaction: a replay reads it again, and a Stop refuses nothing."""
     job, fence = await _claimed(job_store)
-    batch = [("message", {"text": "working"}, 1)]
+    batch = [ReportedEvent("message", {"text": "working"}, 1)]
 
     before = await job_store.attempt_commands.append_events(**fence, events=batch)
     assert await job_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
     replay = await job_store.attempt_commands.append_events(**fence, events=batch)
     after = await job_store.attempt_commands.append_events(
-        **fence, events=[("lifecycle", {"phase": "cancelled_by_owner"}, 2)]
+        **fence, events=[ReportedEvent("lifecycle", {"phase": "cancelled_by_owner"}, 2)]
     )
 
     assert before is not None and replay is not None and after is not None
@@ -254,7 +299,7 @@ async def test_a_batch_refreshes_the_thread_stats_read_before_it(job_store, job_
     """An attempt's stored stats rollup is reduced again once a batch adds to it."""
     job, fence = await _claimed(job_store)
     looking = await job_store.attempt_commands.append_events(
-        **fence, events=[("message", {"text": "Looking."}, 1)]
+        **fence, events=[ReportedEvent("message", {"text": "Looking."}, 1)]
     )
     assert looking is not None and looking.event_ids
     before = await job_store.execution_queries.thread_stats(
@@ -264,7 +309,10 @@ async def test_a_batch_refreshes_the_thread_stats_read_before_it(job_store, job_
 
     calls = await job_store.attempt_commands.append_events(
         **fence,
-        events=[("tool_use", {"id": "call-1", "name": "ls"}, 2), ("tool_use", {"id": "call-2"}, 3)],
+        events=[
+            ReportedEvent("tool_use", {"id": "call-1", "name": "ls"}, 2),
+            ReportedEvent("tool_use", {"id": "call-2"}, 3),
+        ],
     )
     assert calls is not None and calls.event_ids
     after = await job_store.execution_queries.thread_stats(job_id=job["id"], user_id=job["user_id"])
@@ -284,8 +332,10 @@ _USAGE = {"input_tokens": 3, "output_tokens": 1}
 def _as_the_route_sends(events: list) -> list:
     """Numbered events with their payloads validated, so each carries its one encoding."""
     return [
-        (event_type, WorkerEventRequest(event_type=event_type, payload=payload).payload, seq)
-        for event_type, payload, seq in events
+        event._replace(
+            payload=WorkerEventRequest(event_type=event.event_type, payload=event.payload).payload
+        )
+        for event in events
     ]
 
 
@@ -336,7 +386,10 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
     first = await job_store.attempt_commands.append_events(
         **fence,
         events=_as_the_route_sends(
-            [("message", {"text": "Looking."}, 1), ("tool_use", {"name": "ls"}, 2)]
+            [
+                ReportedEvent("message", {"text": "Looking."}, 1),
+                ReportedEvent("tool_use", {"name": "ls"}, 2),
+            ]
         ),
     )
     owner = await _listen(OWNER)
@@ -347,17 +400,22 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
             events=[
                 *_as_the_route_sends(
                     [
-                        ("tool_use", {"name": "ls"}, 2),
-                        ("lifecycle", {"phase": "workspace_preparing"}, 3),
-                        ("message", answer, 4),
-                        ("user_message", {"text": "Also run the linter."}, 5),
-                        ("lifecycle", {"phase": "workspace_ready"}, 6),
-                        ("lifecycle", {"phase": "turn_started"}, 7),
+                        ReportedEvent("tool_use", {"name": "ls"}, 2),
+                        ReportedEvent("lifecycle", {"phase": "workspace_preparing"}, 3),
+                        ReportedEvent("message", answer, 4),
+                        ReportedEvent("user_message", {"text": "Also run the linter."}, 5),
+                        ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 6),
+                        ReportedEvent("lifecycle", {"phase": "turn_started"}, 7),
                     ]
                 ),
-                ("lifecycle", {"phase": "sandbox_incident", "incident": "out_of_memory"}, None),
+                ReportedEvent(
+                    "lifecycle", {"phase": "sandbox_incident", "incident": "out_of_memory"}, None
+                ),
                 *_as_the_route_sends(
-                    [("message", {"text": "Ready."}, 8), ("usage", {"usage": _USAGE}, 9)]
+                    [
+                        ReportedEvent("message", {"text": "Ready."}, 8),
+                        ReportedEvent("usage", {"usage": _USAGE}, 9),
+                    ]
                 ),
             ],
         )
@@ -405,7 +463,10 @@ async def test_a_mixed_batch_is_stored_as_one_append_after_another_stored_it(job
     again = await job_store.attempt_commands.append_events(
         **fence,
         events=_as_the_route_sends(
-            [("lifecycle", {"phase": "workspace_preparing"}, 3), ("message", answer, 4)]
+            [
+                ReportedEvent("lifecycle", {"phase": "workspace_preparing"}, 3),
+                ReportedEvent("message", answer, 4),
+            ]
         ),
     )
     assert again is not None and again.event_ids == ids[1:3]
@@ -432,7 +493,10 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
     _job, fence = await _claimed(job_store)
 
     def deltas(numbers: range) -> list:
-        return [("raw", {"protocol": "reply-preview", "delta": f"piece {n}"}, n) for n in numbers]
+        return [
+            ReportedEvent("raw", {"protocol": "reply-preview", "delta": f"piece {n}"}, n)
+            for n in numbers
+        ]
 
     async with job_pool.acquire() as conn:
         logged: list = []
@@ -452,10 +516,10 @@ async def test_a_batch_stores_its_rows_in_one_statement(job_store, job_pool):
         hundred = await statements(deltas(range(6, 106)))
         mixed = await statements(
             [
-                ("lifecycle", {"phase": "workspace_ready"}, 106),
+                ReportedEvent("lifecycle", {"phase": "workspace_ready"}, 106),
                 *deltas(range(107, 149)),
-                ("tool_use", {"name": "ls", "usage": _USAGE}, 149),
-                ("message", {"text": "Done.", "usage": _USAGE}, 150),
+                ReportedEvent("tool_use", {"name": "ls", "usage": _USAGE}, 149),
+                ReportedEvent("message", {"text": "Done.", "usage": _USAGE}, 150),
             ]
         )
         conn.remove_query_logger(logged.append)
@@ -481,9 +545,9 @@ async def test_a_number_a_batch_repeats_lands_once(job_store, job_pool):
     appended = await job_store.attempt_commands.append_events(
         **fence,
         events=[
-            ("message", {"text": "once"}, 1),
-            ("raw", {"delta": "unnumbered"}, None),
-            ("message", {"text": "twice"}, 1),
+            ReportedEvent("message", {"text": "once"}, 1),
+            ReportedEvent("raw", {"delta": "unnumbered"}, None),
+            ReportedEvent("message", {"text": "twice"}, 1),
         ],
     )
 

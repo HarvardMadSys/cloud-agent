@@ -7,8 +7,9 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cloud_agent.schemas._host_reports import (
-    ReportedText,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+from cloud_agent.schemas._host_reports import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    ReportedText,
+    ReportedTime,
 )
 from cloud_agent_shared.storable_fields import DbBigint, DbInteger, StorableName
 
@@ -28,6 +29,8 @@ class ToolCallResources(BaseModel):
     tool_name: str
     #: ``exact`` from the sandbox's own hooks; ``message`` brackets the call from its events.
     timing_source: str = "message"
+    #: Null for a call recorded before start times were.
+    started_at: datetime | None = None
     #: Null for a call that never returned.
     duration_ms: int | None = None
     sample_count: int = 0
@@ -61,6 +64,8 @@ class ProcessObservation(BaseModel):
     ppid: int | None = None
     comm: str
     executable: str | None = None
+    #: Null for a process recorded before start times were.
+    started_at: datetime | None = None
     #: Relative to the turn's observer cursor, not wall clock.
     started_offset_ms: int
     duration_ms: int | None = None
@@ -368,6 +373,7 @@ class WorkerToolCallResources(BaseModel):
     tool_use_id: ReportedText = Field(..., max_length=200)
     tool_name: ReportedText = Field(..., max_length=120)
     timing_source: Literal["message", "exact"] = "message"
+    started_at: ReportedTime | None = None
     duration_ms: DbBigint | None = Field(None, ge=0)
     process_count: DbInteger = Field(0, ge=0)
     process_cpu_usec: DbBigint | None = Field(None, ge=0)
@@ -406,6 +412,7 @@ class WorkerProcessObservation(BaseModel):
     ppid: DbBigint | None = Field(None, ge=1)
     comm: ReportedText = Field(..., min_length=1, max_length=64)
     executable: ReportedText | None = Field(None, max_length=512)
+    started_at: ReportedTime | None = None
     started_offset_ms: DbBigint = Field(..., ge=0)
     duration_ms: DbBigint | None = Field(None, ge=0)
     exit_code: int | None = Field(None, ge=0, le=255)

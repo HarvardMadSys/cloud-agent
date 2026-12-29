@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
+from tests.support.event_uploads import event_json
 
-from cloud_agent_host import control_plane_client
 from cloud_agent_shared.event_payloads import FLATTENING_NOTICE, MAX_EVENT_PAYLOAD_DEPTH
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ def _depth(value: Any) -> int:
 def _encoded(sender: str, payload: dict[str, Any]) -> bytes:
     """One event of an upload, as the runner encodes it or as it was reported."""
     if sender == "runner":
-        return control_plane_client._event_json("tool_use", payload, 1)
+        return event_json("tool_use", payload, 1)
     return json.dumps({"event_type": "tool_use", "payload": payload, "event_seq": 1}).encode()
 
 

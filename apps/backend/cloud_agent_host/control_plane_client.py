@@ -63,14 +63,20 @@ def keepalive_client(**kwargs: Any) -> httpx.Client:
     return SharedClient(limits=_CONTROL_PLANE_LIMITS, **kwargs)
 
 
-def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
+def _event_json(row: Row, event_seq: int) -> bytes:
     r"""One event, already redacted, as an upload carries it.
 
     It is flattened to the depth the control plane stores, and half a surrogate pair
     (which UTF-8 cannot encode) or a NUL (which the control plane cannot store, and the
     encoder escapes as ``\u0000``) is replaced, only when its text shows it must be.
     """
-    body = {"event_type": event_type, "payload": payload, "event_seq": event_seq}
+    payload = row.payload
+    body = {
+        "event_type": row.event_type,
+        "payload": payload,
+        "event_seq": event_seq,
+        "occurred_at": row.occurred_at.isoformat(timespec="microseconds"),
+    }
     try:
         text = _upload_json(body)
         if "\\u0000" not in text and not needs_flattening(payload, text):
@@ -295,9 +301,9 @@ class ControlPlane:
 
     def _queue(self, rows: list[Row]) -> None:
         """Number and queue ``rows``, already masked; the caller holds ``_appending``."""
-        for event_type, payload in rows:
+        for row in rows:
             self._event_seq += 1
-            self._events.put(_event_json(event_type, payload, self._event_seq))
+            self._events.put(_event_json(row, self._event_seq))
 
     def flush(self) -> None:
         """Wait until every queued event is stored, or raise what made the sender give up."""

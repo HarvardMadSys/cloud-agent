@@ -11,6 +11,7 @@ import time
 import tomllib
 
 import pytest
+from tests.support.turn_clock import MIDNIGHT
 from tests.unit.test_guest_observer import _cursor, _event, _snapshot
 from tests.unit.test_live_sessions import _codex_turn
 
@@ -88,7 +89,7 @@ def test_a_command_that_ran_before_codex_announced_it_keeps_its_time_and_process
     )
 
     (window,) = tracker.windows()
-    rows, counts = attribute_processes(observation, [window])
+    rows, counts = attribute_processes(observation, [window], clock=MIDNIGHT)
 
     assert (window.source, window.duration_ms) == ("message", 34)
     assert {row["pid"]: row["tool_call_seqs"] for row in rows} == {41: [1], 42: [], 43: []}

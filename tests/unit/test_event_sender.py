@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.support.event_uploads import event_json
 
 from cloud_agent_host import control_plane_client, event_sender
 from cloud_agent_host.claimed_job import LeaseLost
@@ -226,7 +227,9 @@ def test_the_error_a_turn_reports_after_an_upload_was_given_up_on_is_still_sent(
 
     assert plane.endpoints() == ["events:batch", "events:batch", "finish"]
     assert plane.uploads() == [[1], [2]]
-    assert plane.events()[-1] == {
+    sent = plane.events()[-1]
+    sent.pop("occurred_at")
+    assert sent == {
         "event_type": "error",
         "payload": {"text": "shared turn failed"},
         "event_seq": 2,
@@ -236,7 +239,7 @@ def test_the_error_a_turn_reports_after_an_upload_was_given_up_on_is_still_sent(
 @pytest.mark.parametrize("bound", ["_EVENT_QUEUE_MAX_EVENTS", "_EVENT_QUEUE_MAX_BYTES"])
 def test_an_append_waits_while_the_sender_holds_its_fill(monkeypatch, bound):
     """The queue is bounded by count and by bytes, so a stuck sender still pushes back."""
-    size = len(control_plane_client._event_json("message", {"text": "part 1"}, 1))
+    size = len(event_json("message", {"text": "part 1"}, 1))
     monkeypatch.setattr(event_sender, bound, 2 if bound.endswith("EVENTS") else 2 * size)
     held = _Held()
     plane = _Plane(held)

@@ -26629,6 +26629,18 @@
             "title": "Process Seq",
             "type": "integer"
           },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
           "started_offset_ms": {
             "title": "Started Offset Ms",
             "type": "integer"
@@ -33266,6 +33278,18 @@
             "title": "Sample Count",
             "type": "integer"
           },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
           "timing_source": {
             "default": "message",
             "title": "Timing Source",
@@ -34790,6 +34814,19 @@
             "title": "Event Type",
             "type": "string"
           },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it happened, by the worker's clock.",
+            "title": "Occurred At"
+          },
           "payload": {
             "anyOf": [
               {
@@ -35891,6 +35928,18 @@
             "minimum": 1.0,
             "title": "Process Seq",
             "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           },
           "started_offset_ms": {
             "maximum": 9.223372036854776e+18,
@@ -37033,6 +37082,18 @@
             "default": false,
             "title": "Process Resources Partial",
             "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           },
           "timing_source": {
             "default": "message",

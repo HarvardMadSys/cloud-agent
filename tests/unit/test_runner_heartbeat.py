@@ -290,6 +290,8 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
         assert clock.now == 360
         assert not heart.lease_lost and not heart.cancel_requested
         assert clock.expires_at > clock.now
+        for event in dispatch_events:
+            event.pop("occurred_at")
         assert dispatch_events == [
             {"event_type": "lifecycle", "payload": {"phase": "turn_started"}, "event_seq": 1}
         ]

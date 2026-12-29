@@ -19,6 +19,7 @@ from cloud_agent.domain.execution import (
     QUEUED,
     RUNNING,
     ClaimRow,
+    ReportedEvent,
 )
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
@@ -355,6 +356,8 @@ class _ClaimAttestation(NamedTuple):
     serves_followups: bool
     #: Whether its host has no room for another container.
     storage_low: bool
+    #: The release this control plane runs, or None where it was not deployed as one.
+    deployment_sha: str | None
 
 
 def _parse_attestation(
@@ -387,6 +390,7 @@ def _parse_attestation(
         ),
         serves_followups=compatible_shared_sandbox_followup_attested(attestation),
         storage_low=attestation.get("storage_low") is True,
+        deployment_sha=expected_deployment_sha,
     )
 
 
@@ -735,9 +739,9 @@ async def _start_attempt(
             (job_id, thread_id, attempt_no, lease_owner, lease_generation,
              lease_expires_at, base_sha, host_id,
              sandbox_runtime, sandbox_image_digest, runtime_version,
-             host_kernel, guest_kernel)
+             host_kernel, guest_kernel, deployment_sha)
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
-                $8, $9, $10, $11, $12)
+                $8, $9, $10, $11, $12, $17)
         RETURNING id, attempt_no, lease_generation,
                   sandbox_runtime, sandbox_image_digest, runtime_version,
                   (SELECT COUNT(*) FROM agent_job_events e
@@ -770,6 +774,7 @@ async def _start_attempt(
         EVENT_ATTEMPT_ABORTED,
         SANDBOX_MANAGER_UNAVAILABLE,
         _UNSERVED_RUN_GAP_S,
+        attestation.deployment_sha,
     )
     await conn.execute(
         "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2, "
@@ -989,7 +994,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 conn,
                 job_id=released,
                 attempt_id=attempt_id,
-                events=[(EVENT_ATTEMPT_ABORTED, {"reason": reason}, None)],
+                events=[ReportedEvent.now(EVENT_ATTEMPT_ABORTED, {"reason": reason})],
             )
             # Fenced on this attempt still being current. A cancelled owner gets `cancelled`:
             # nothing would ever move a `queued` row with `cancel_requested` again.

@@ -3,13 +3,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from datetime import datetime
 
     from cloud_agent.domain.goals import GoalReportOutcome, GoalReportParse
+
+
+class ReportedEvent(NamedTuple):
+    """One event of an attempt, to be stored after those before it."""
+
+    event_type: str
+    payload: dict[str, Any] | None
+    #: The runner's own number for it, so that a repeated upload stores it once.
+    event_seq: int | None = None
+    #: When it happened, where it happened. None is "not known"; the row's own time says when it
+    #: arrived.
+    occurred_at: datetime | None = None
+
+    @classmethod
+    def now(cls, event_type: str, payload: dict[str, Any] | None) -> ReportedEvent:
+        """An event the control plane writes itself, about this moment."""
+        return cls(event_type, payload, occurred_at=datetime.now(UTC))
 
 
 @dataclass(frozen=True, slots=True)

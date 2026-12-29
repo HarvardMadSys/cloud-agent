@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.turn_clock import MIDNIGHT
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
@@ -773,7 +774,7 @@ def test_tool_marker_instrumentation_is_not_counted_as_user_workload():
     )
     windows = [ToolWindow("one", "Bash", opened_mono=11.000, closed_mono=11.010)]
 
-    rows, counts = attribute_processes(observation, windows)
+    rows, counts = attribute_processes(observation, windows, clock=MIDNIGHT)
 
     assert [row["pid"] for row in rows] == [41, 42]
     assert rows[0]["executable"] == TOOL_MARK_HELPER
@@ -793,7 +794,7 @@ def test_overlapping_tool_windows_keep_ambiguity_instead_of_picking_one():
         ToolWindow("two", "Bash", opened_mono=11.003, closed_mono=11.020),
     ]
 
-    rows, counts = attribute_processes(observation, windows)
+    rows, counts = attribute_processes(observation, windows, clock=MIDNIGHT)
 
     assert rows[0]["tool_call_seqs"] == [1, 2]
     assert counts == {1: 1, 2: 1}
@@ -819,7 +820,7 @@ def test_an_exact_window_is_compared_on_the_guest_clock_without_the_error_band()
     )
     bracket = ToolWindow("two", "Read", opened_mono=11.060, closed_mono=11.080)
 
-    rows, counts = attribute_processes(observation, [exact, bracket])
+    rows, counts = attribute_processes(observation, [exact, bracket], clock=MIDNIGHT)
 
     # 10 ms before the exact window is outside it, full stop. The same 10 ms
     # is inside the 100 ms error band a message-level window must allow.
@@ -986,6 +987,7 @@ def test_counters_wait_for_every_task_s_final_deschedule():
     rows, _counts = attribute_processes(
         observation,
         [ToolWindow("one", "Bash", opened_mono=11.000, closed_mono=11.010)],
+        clock=MIDNIGHT,
     )
     (call,) = add_process_resources([{"call_seq": 1, "process_count": 1}], rows)
     assert call["process_cpu_usec"] is None
@@ -1029,7 +1031,7 @@ def test_process_rows_carry_the_counters_onto_the_wire():
         truncated=False,
     )
 
-    rows, _counts = attribute_processes(observation, [])
+    rows, _counts = attribute_processes(observation, [], clock=MIDNIGHT)
 
     assert rows[0]["cpu_usec"] == 15_000
     assert rows[0]["mem_peak_bytes"] == 2_228_224
