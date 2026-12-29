@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { expectReady } from '@/test/heldRequest';
-import { answerQueue } from '@/test/jobDetailPage';
+import { answerQueue, did } from '@/test/jobDetailPage';
 import { deferred } from '@/test/deferred';
 import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { waitingBody } from '@/test/connectionConfig';
+import { call, text } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -16,7 +17,6 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
-import type { AgentJob } from './types';
 
 answerQueue('ajob_1', 'succeeded');
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
@@ -168,48 +168,13 @@ describe('Improve prompt in a conversation', () => {
 
   it('keeps the draft on Escape in the result, with a step inspector open beside the chat', async () => {
     vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
-    const job: AgentJob = {
-      ...JOB,
-      events: [
-        {
-          kind: 'tool_use',
-          tool: 'Bash',
-          id: 't1',
-          detail: 'pytest -q',
-          input: { command: 'pytest -q' },
-          output: ['2 passed'],
-          resultState: 'received',
-          attemptNo: 1,
-          sourceEventId: 42,
-        },
-        { kind: 'message', text: 'The fix is ready.', attemptNo: 1, sourceEventId: 44 },
-      ],
-    };
-    const events = [
-      {
-        id: 42,
-        job_id: 'ajob_1',
-        turn_no: 1,
-        attempt_id: 1,
-        seq: 1,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'Bash', input: { command: 'pytest -q' } },
-        created_at: null,
-      },
-      {
-        id: 43,
-        job_id: 'ajob_1',
-        turn_no: 1,
-        attempt_id: 1,
-        seq: 2,
-        event_type: 'tool_result',
-        payload: { tool_use_id: 't1', content: '2 passed', is_error: false },
-        created_at: null,
-      },
-    ];
+    const page = did(JOB, [
+      call('Bash', { command: 'pytest -q' }, '2 passed'),
+      text('The fix is ready.'),
+    ]);
     // Compact folds a finished run's calls.
     localStorage.setItem(transcriptPresentationDefaultKey('alice'), 'standard');
-    await optimizeDraft({ job, events, userId: 'alice' });
+    await optimizeDraft({ ...page, userId: 'alice' });
     fireEvent.click(trajectoryLink('Run pytest -q'));
     await screen.findByRole('region', { name: 'Step details' });
     preview()!.focus();

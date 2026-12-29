@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 import pytest
+from cloud_agent.storage._sql.context_reductions import KeptReductions
 from tests.support.context_queries import (
     OTHER,
     OWNER,
@@ -16,7 +17,6 @@ from tests.support.context_queries import (
 )
 from tests.support.runtime_lines import RUNTIME_IDS, closing_lines, opened_turn, well_formed_lines
 
-from cloud_agent.storage._sql.context_reductions import KeptReductions
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories import context_queries
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts

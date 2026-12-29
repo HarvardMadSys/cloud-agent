@@ -1,0 +1,43 @@
+The lease of a settled turn expires after its owner's access ended.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+    agent_jobs turn-2: no key update
+    agent_threads chat-1: no key update
+  - agent_thread_sandbox_memberships chat-1: no key update
+  - agent_sandboxes asbx_restore: key share
+    agent_thread_sandbox_memberships chat-1: update
+  - agent_notification_changes turn-2 job: no key update
+  - agent_runner_hosts runner-a: no key update
+
+rows
+agent_attempts turn-2-attempt-1: updated
+  status: "running" -> "superseded"
+  finished_at: null -> now
+agent_job_events new: inserted
+  job_id: "turn-2"
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  event_type: "attempt_superseded"
+  payload: {"reason": "lease_expired", "attempt_no": 1}
+  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
+  now: created_at, occurred_at
+agent_jobs turn-2: updated
+  state: "running" -> "cancelled"
+  terminal_resume_pending: false -> true
+  detail: null -> "This response was stopped because Agent access ended for this account."
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_runner_hosts runner-a: updated
+  slots_used: 1 -> 0
+agent_thread_sandbox_memberships chat-1: updated
+  residency_generation: 2 -> 3
+  resident_state: "live" -> "restarting"
+  admitted_job_id: "turn-2" -> null
+  admitted_at: earlier -> null
+  last_error: null -> "job finalization expired after context settlement"
+  residency_status: "hot" -> "none"
+  renewed updated_at, residency_last_active_at
+agent_threads chat-1: renewed last_activity_at

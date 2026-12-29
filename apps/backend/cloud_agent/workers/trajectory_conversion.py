@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.workers.periodic import Pass, run_every
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
+    from cloud_agent.storage.assembly import Storage
 
 INTERVAL_S = 15.0
 #: Attempts one look covers.
@@ -27,15 +27,15 @@ class TrajectoryConverter:
     window with nothing to convert is one short query.
     """
 
-    def __init__(self, conversion: TrajectoryConversion) -> None:
+    def __init__(self, store: Storage) -> None:
         """Start with the newest attempts."""
-        self._conversion = conversion
+        self._store = store
         #: Where the next older window starts; None to begin below the newest one.
         self._reached: int | None = None
 
     async def run_once(self) -> None:
         """One pass: the newest window, then one older window with what is left of the budget."""
-        convert = self._conversion.convert
+        convert = self._store.trajectory_conversion.convert
         newest = await convert(before=None, window=WINDOW, max_events=MAX_EVENTS_PER_PASS)
         left = MAX_EVENTS_PER_PASS - newest.events
         if not newest.settled or left <= 0:
@@ -48,14 +48,12 @@ class TrajectoryConverter:
             self._reached = older.oldest
 
 
-async def convert_trajectories(
-    conversion: TrajectoryConversion, *, interval_seconds: float = INTERVAL_S
-) -> None:
+async def convert_trajectories(store: Storage, *, interval_seconds: float = INTERVAL_S) -> None:
     """Run a pass every ``interval_seconds``, forever."""
     await run_every(
         interval_seconds,
         Pass(
-            TrajectoryConverter(conversion).run_once,
+            TrajectoryConverter(store).run_once,
             deadline_seconds=PASS_DEADLINE_S,
             description="Trajectory conversion pass",
             event="agent_trajectory_conversion",

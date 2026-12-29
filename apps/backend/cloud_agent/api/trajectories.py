@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
@@ -13,21 +13,15 @@ from cloud_agent.api._revalidation import revalidated_json
 from cloud_agent.api._trajectory_views import (
     history_json,
     record_json,
-    timing_fields,
     trajectory_fields,
 )
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.domain.trajectory import HistoryPlace
 from cloud_agent.schemas.trajectory import (
     MAX_SPANS,
-    MAX_TIMED_ATTEMPTS,
     AgentAttemptRecords,
     AgentAttemptTrajectory,
     AgentThreadTrajectory,
-    AgentTrajectoryAttemptTiming,
-    AgentTrajectoryJobTiming,
-    AgentTrajectoryTimingRequest,
-    AgentTrajectoryTimingResponse,
 )
 from cloud_agent_shared.storable_fields import (
     BIGINT_MAX,
@@ -40,14 +34,7 @@ from cloud_agent_shared.trajectory.facts import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import ConversationQueries, Trajectories
-
-
-class _TrajectoryStorage(Protocol):
-    """The capabilities these reads reach for."""
-
-    conversation_queries: ConversationQueries
-    trajectories: Trajectories
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
@@ -78,7 +65,7 @@ async def read_thread_trajectory(
     ] = None,
     limit: int = Query(_PAGE_SIZE, ge=1, le=_PAGE_SIZE),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """What was done in the conversation that a turn is in, the newest attempts first.
 
@@ -113,7 +100,7 @@ async def read_attempt_records(
     ] = 0,
     limit: int = Query(_PAGE_SIZE, ge=1, le=_PAGE_SIZE),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """The log of one attempt of the caller's turn, as it is stored."""
     trajectory_store = require_store(store)
@@ -126,34 +113,6 @@ async def read_attempt_records(
     return Response(content, media_type="application/json")
 
 
-@router.post("/jobs/trajectory-telemetry", response_model=AgentTrajectoryTimingResponse)
-async def read_attempt_times(
-    body: AgentTrajectoryTimingRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
-) -> AgentTrajectoryTimingResponse:
-    """When each attempt of some of the caller's turns ran, and how long its tools did."""
-    turns = await require_store(store).trajectories.attempts(
-        body.job_ids, user_id=user["user_id"], limit=MAX_TIMED_ATTEMPTS + 1
-    )
-    if sum(map(len, turns.values())) > MAX_TIMED_ATTEMPTS:
-        raise HTTPException(status_code=413, detail="Too many attempts in trajectory batch")
-    if len(turns) != len(body.job_ids):
-        raise HTTPException(status_code=404, detail="Job not found")
-    return AgentTrajectoryTimingResponse(
-        jobs=[
-            AgentTrajectoryJobTiming(
-                job_id=job_id,
-                attempts=[
-                    AgentTrajectoryAttemptTiming(**timing_fields(attempt))
-                    for attempt in turns[job_id]
-                ],
-            )
-            for job_id in body.job_ids
-        ]
-    )
-
-
 @router.get(
     "/jobs/{job_id}/attempts/{attempt_id}/trajectory",
     response_model=AgentAttemptTrajectory,
@@ -163,7 +122,7 @@ async def read_attempt_trajectory(
     attempt_id: int = Path(ge=1, le=2**63 - 1),
     kind: list[Kind] = Query(description="The kinds of span to read."),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentAttemptTrajectory:
     """One attempt of the caller's turn with its spans, which hold no text."""
     trajectory_store = require_store(store)

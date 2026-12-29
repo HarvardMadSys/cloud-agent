@@ -1,8 +1,9 @@
 """The composition root for persistence: every capability, over one pool.
 
-It has no methods and no SQL: it names one Postgres implementation per capability, so a caller asks
-for the capability it needs. Attributes are annotated with their *port*, so callers reach the narrow
-Protocol and never import the class; where a port only mirrored its repository the class is named.
+It has no methods and no SQL: it names one Postgres implementation per capability. Routes and flows
+take ``Storage`` and call ``store.<capability>.<method>``, and nothing outside this package names a
+repository class. An attribute annotated with a port still has one that repeats its repository; the
+annotation goes with the port (``tests/unit/test_storage_ports.py`` lists the ones left).
 """
 
 from __future__ import annotations
@@ -93,9 +94,7 @@ if TYPE_CHECKING:
         AuditRepository,
         CommandExecutionQueries,
         ComputeResourceRepository,
-        ContextInsights,
         ConversationCommands,
-        ConversationContexts,
         ConversationQueries,
         CredentialQueries,
         ExecutionQueries,
@@ -127,9 +126,6 @@ if TYPE_CHECKING:
         SubscriptionLoginRepository,
         SubscriptionModelRepository,
         TeamAdminQueries,
-        TeamRepository,
-        Trajectories,
-        TrajectoryConversion,
         UserProfileRepository,
         WebSearchRepository,
     )
@@ -186,8 +182,8 @@ class Storage:
         self.model_preferences = PostgresModelPreferenceRepository(pool)
         self.notification_maintenance = PostgresNotificationMaintenanceRepository(pool)
         self.owner_usage: OwnerUsageQueries = PostgresOwnerUsageRepository(pool)
-        self.conversation_contexts: ConversationContexts = PostgresConversationContexts(pool)
-        self.context_insights: ContextInsights = PostgresContextInsights(pool)
+        self.conversation_contexts = PostgresConversationContexts(pool)
+        self.context_insights = PostgresContextInsights(pool)
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
         self.profiling_control: ProfilingControl = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
@@ -207,7 +203,7 @@ class Storage:
         self.work_insights = PostgresWorkInsightsRepository(pool)
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
         self.user_profile: UserProfileRepository = PostgresUserProfileRepository(pool)
-        self.teams: TeamRepository = PostgresTeamRepository(pool)
+        self.teams = PostgresTeamRepository(pool)
         self.team_admin: TeamAdminQueries = PostgresTeamAdminQueries(pool)
         self.web_search: WebSearchRepository = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
@@ -217,8 +213,8 @@ class Storage:
         """The runs of a turn: what drives them, and what is recorded and derived of them."""
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
-        self.trajectories: Trajectories = PostgresTrajectoryRepository(pool)
-        self.trajectory_conversion: TrajectoryConversion = PostgresTrajectoryConversion(pool)
+        self.trajectories = PostgresTrajectoryRepository(pool)
+        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""

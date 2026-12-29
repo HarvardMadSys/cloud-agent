@@ -17,12 +17,14 @@ import {
   tell,
   textFrame,
   textsOf,
+  unanswered,
   waitingTurn,
 } from '@/test/turnReads';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AgentThreadMessageApi } from '@/lib/api/agents';
 import { attemptsOf } from '@/lib/trajectory/trajectory';
 import { attemptLog, text } from '@/test/trajectories';
 import { AgentReadProvider } from './AgentReadProvider';
@@ -34,6 +36,14 @@ const first = endedTurn(1);
 const second = endedTurn(2);
 const FIRST = logOf(first, ['One']);
 const SECOND = logOf(second, ['Two']);
+
+const message = (
+  id: number,
+  jobId: string,
+  role: 'user' | 'assistant',
+  content: string,
+  fields: Partial<AgentThreadMessageApi> = {},
+): AgentThreadMessageApi => ({ id, job_id: jobId, role, content, created_at: null, ...fields });
 
 /** Every state that was drawn, one after another: the turn, how it stands, and all texts. */
 let drawn: string[];
@@ -204,6 +214,54 @@ describe('the next turn of a conversation', () => {
     ]);
   });
 
+  it('shows the turns before it whole while its own steps are read', async () => {
+    const prompt = 'Write the parser, and handle the empty input too';
+    const asked = { ...endedTurn(1), task_prompt: prompt };
+    serve([asked], [FIRST]);
+    const page = await opened('job-1');
+    serve([asked, second], [FIRST, SECOND]);
+    server.messages = [
+      message(1, 'job-1', 'user', prompt.slice(0, 20), {
+        content_truncated: true,
+        next_offset: 20,
+      }),
+      message(2, 'job-1', 'assistant', 'One'),
+      message(3, 'job-2', 'assistant', 'Stored'),
+    ];
+    const steps = hold('steps');
+    page.rerender({ id: 'job-2' });
+    await settle(STEPS_WAIT_MS);
+    const earlier = () => page.result.current.job?.historyTurns?.[0];
+    expect(page.result.current.loading).toBe(true);
+    expect(page.result.current.job?.threadMessages?.at(-1)?.content).toBe('Stored');
+    // The page had its prompt whole, and the conversation has only the beginning.
+    expect(earlier()?.messages[0].content).toBe(prompt);
+    expect(earlier()?.events).toMatchObject([{ kind: 'message', text: 'One' }]);
+    const before = earlier();
+    await steps.release();
+    expect(earlier()).toBe(before);
+    expect(page.result.current.job?.events).toMatchObject([{ kind: 'message', text: 'Two' }]);
+  });
+
+  it('shows the turn before it whole although only the stream has told of its end', async () => {
+    serve([first, runningTurn(2)], [FIRST, logOf(runningTurn(2), ['Two'])]);
+    const page = await opened('job-2');
+    // The read that follows the end has not answered when the next turn is opened.
+    answerOnce('row', unanswered);
+    await tell(rowFrame(second));
+    serve([first, second, waitingTurn(3)], [FIRST, SECOND]);
+    server.messages = [message(1, 'job-2', 'assistant', 'Stored')];
+    const steps = hold('steps');
+    page.rerender({ id: 'job-3' });
+    await settle(STEPS_WAIT_MS);
+    expect(page.result.current.job?.id).toBe('job-3');
+    expect(page.result.current.job?.historyTurns?.[1].events).toMatchObject([
+      { kind: 'message', text: 'Two' },
+    ]);
+    await steps.release();
+    expect(page.result.current.loading).toBe(false);
+  });
+
   it('reads all that is new again when its first read was not finished', async () => {
     const page = await opened('job-2');
     const later = [endedTurn(3), endedTurn(4), endedTurn(5)];
@@ -253,6 +311,26 @@ describe('the next turn of a conversation', () => {
     expect(page.result.current.job?.events).toMatchObject([{ kind: 'message', text: 'One' }]);
     await steps.release();
     expect(page.result.current.loading).toBe(false);
+  });
+
+  it('leaves the running turn before it to be read before it is followed again', async () => {
+    const running = runningTurn(1);
+    serve([running], [logOf(running, ['One'])]);
+    const page = await opened('job-1');
+    serve([running, waitingTurn(2)], [logOf(running, ['One', 'Missed'])]);
+    hold('steps');
+    page.rerender({ id: 'job-2' });
+    await settle(STEPS_WAIT_MS);
+    const steps = hold('steps');
+    page.rerender({ id: 'job-1' });
+    await settle(STEPS_WAIT_MS);
+    expect(page.result.current.job?.state).toBe('running');
+    expect(server.streams).toHaveLength(1);
+    await steps.release();
+    expect(server.streams.map(({ jobId, after }) => [jobId, after])).toEqual([
+      ['job-1', '1.1'],
+      ['job-1', '1.2'],
+    ]);
   });
 });
 

@@ -7,7 +7,7 @@ reads them sends them on, and most of a page is made of them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -50,6 +50,15 @@ class Attempt:
     def tools_exact(self) -> bool:
         """Whether the sandbox measured all of the time that its tool calls ran."""
         return self.totals is not None and self.totals.tools_exact
+
+
+class OwnTurn(NamedTuple):
+    """An owner's turn with its attempts, oldest first."""
+
+    attempts: list[Attempt]
+    model_connection_id: str | None
+    #: Of two reads of a turn, the one whose version is greater saw all that the other did.
+    version: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -160,3 +169,15 @@ class TurnNews:
     turn: TurnState
     #: Changes whenever the times or the state of an attempt do.
     attempts: str
+
+
+class ConversionPass(NamedTuple):
+    """What one window of attempts still needed, and where the next older one starts."""
+
+    #: Events read to convert the attempts that lacked something, and how many those are.
+    events: int
+    attempts: int
+    #: Whether every ended attempt of the window is now converted.
+    settled: bool
+    #: The window's oldest attempt, to pass as ``before`` next; None when nothing is older.
+    oldest: int | None

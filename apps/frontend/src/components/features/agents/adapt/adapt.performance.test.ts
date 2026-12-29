@@ -9,7 +9,7 @@ import {
   withRecords,
   type Trajectory,
 } from '@/lib/trajectory/trajectory';
-import { attemptSummary, RUNNING_JOB, threadFields } from '@/test/agentJobs';
+import { attemptHead, RUNNING_JOB, threadFields } from '@/test/agentJobs';
 import { attemptLog, call, text, thinking } from '@/test/trajectories';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
@@ -115,16 +115,7 @@ describe('a conversation of 20,000 spans', () => {
       name: 'Bash',
     });
     const running = adapt(current, { thread, trajectory: open });
-    const over = withHead(
-      open,
-      { job_id: current.id, turn_no: current.turn_no },
-      {
-        ...attemptSummary(20),
-        status: 'finished',
-        tool_time_ms: null,
-        tool_timing_exact: false,
-      },
-    );
+    const over = withHead(open, { job_id: current.id, turn_no: current.turn_no }, attemptHead(20));
     const ended = adapt({ ...current, state: 'failed' }, { thread, trajectory: over });
     const earlier = new Set(running.events);
     expect(ended.events.filter((row) => !earlier.has(row))).toEqual([

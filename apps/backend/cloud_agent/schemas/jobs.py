@@ -32,9 +32,6 @@ from cloud_agent.schemas.mcp import (  # noqa: TC001 — Pydantic resolves annot
 from cloud_agent.schemas.projects import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     ThreadRepositoryView,
 )
-from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    AgentAttemptSummary,
-)
 from cloud_agent.skills.models import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
@@ -353,8 +350,6 @@ class AgentJobResponse(BaseModel):
     started_at: str | None = None
     finished_at: str | None = None
     duration_ms: int | None = None
-    # Summaries only; an attempt's details have their own endpoint.
-    attempt_telemetry: list[AgentAttemptSummary] = Field(default_factory=list)
     # The composer is gated on these.
     github_connected: bool = False
     github_install_url: str | None = None

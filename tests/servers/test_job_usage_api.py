@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from cloud_agent.ports.trajectories import OwnTurn
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.trajectories import attempt, totals
@@ -14,7 +15,6 @@ from cloud_agent.api import usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.attempt_totals import TOKEN_COUNTS
-from cloud_agent.ports.trajectories import OwnTurn
 
 VERSION = "00000000000000000042.999999"
 

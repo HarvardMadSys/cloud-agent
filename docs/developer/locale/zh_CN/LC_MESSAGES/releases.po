@@ -592,10 +592,10 @@ msgstr "依次部署两台机器"
 
 #: ../../deploy/release/README.md:237
 msgid ""
-"Both machines take the same release in one rollout: until the first "
-"release, neither side supports the other's previous release. Run the "
-"phases in this order, with the environment above set on each machine:"
-msgstr "两台机器在同一次上线中换到同一个版本：在第一次发布之前，哪一边都不支持对方的上一个版本。在每台机器上设置好上面的环境变量后，按以下顺序运行各阶段："
+"Both machines take the same release in one rollout. Each side works with "
+"the other's previous release until the rollout ends. Run the phases in "
+"this order, with the environment above set on each machine:"
+msgstr "两台机器在同一次上线中换到同一个版本。上线结束之前，每一边都能与对方的上一个版本配合工作。在每台机器上设置好上面的环境变量后，按以下顺序运行各阶段："
 
 #: ../../deploy/release/README.md:241
 msgid ""

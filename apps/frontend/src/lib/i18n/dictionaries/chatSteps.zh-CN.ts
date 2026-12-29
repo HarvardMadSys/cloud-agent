@@ -38,7 +38,6 @@ export const chatStepsZhCN: Record<keyof typeof chatStepsEn, string> = {
   'step.exitCode': '退出码 {code}',
 
   'step.subagentTool': '子 Agent 工具',
-  'step.delegatedBy': '委派自 {id}',
   'step.evidence': '{title}的详情',
   'step.showEarlier': '显示前面的 {count} 行',
   'step.showAllLines': '显示全部 {count} 行',

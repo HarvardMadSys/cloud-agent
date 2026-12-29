@@ -1358,6 +1358,28 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
                 operation["source_thread_id"],
             )
+            # The same of the turns alone whose prompts end with this turn's text.
+            result.update(
+                await conn.fetchrow(
+                    """
+                    SELECT COUNT(*) FILTER (WHERE NOT later) AS prompt_nth,
+                           COUNT(*) AS prompt_of,
+                           COUNT(*) FILTER (WHERE cut_short AND NOT later) AS prompt_interrupted_to,
+                           COUNT(*) FILTER (WHERE cut_short AND later) AS prompt_interrupted_after
+                    FROM (
+                        SELECT native_turn_no > $3 AS later,
+                               POSITION($2 IN COALESCE(detail, '')) > 0 AS cut_short
+                        FROM agent_jobs
+                        WHERE thread_id = $1 AND native_turn_no IS NOT NULL
+                          AND RIGHT(RTRIM(task_prompt, E' \\t\\r\\n'), LENGTH($4::text)) = $4
+                    ) alike
+                    """,
+                    operation["source_thread_id"],
+                    RUN_INTERRUPTED,
+                    result["source_native_turn_no"],
+                    str(source["task_prompt"]).strip(),
+                )
+            )
             result["files_point"] = await conn.fetchval(
                 _FILES_AFTER_SQL,
                 operation["source_thread_id"],

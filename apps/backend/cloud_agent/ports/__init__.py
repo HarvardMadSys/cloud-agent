@@ -1,9 +1,12 @@
-"""Ports the control plane depends on, declared by the layer that calls them.
+"""Contracts that have several implementations, and storage ports still to be removed.
 
-Each port is a :class:`typing.Protocol` naming one domain's persistence
-operations. ``cloud_agent.storage`` implements them; nothing here imports
-``cloud_agent.storage``, so the dependency points inward and a caller can be
-handed any object with the right shape.
+A port is a :class:`typing.Protocol` that its callers and its implementations
+both import. It stays only while it has several implementations, as
+``change_wakes`` and the adapters in ``external`` do. The ones exported here each
+repeat one repository: do not add another. A repository's own methods and their
+docstrings are its contract, and callers reach them through
+``cloud_agent.storage.assembly.Storage``. Nothing here imports
+``cloud_agent.storage``.
 """
 
 from __future__ import annotations
@@ -17,9 +20,7 @@ from cloud_agent.ports.audit import AuditRepository
 from cloud_agent.ports.audit_log import AuditLogQueries
 from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
-from cloud_agent.ports.context_insights import ContextInsights
 from cloud_agent.ports.conversation_commands import ConversationCommands
-from cloud_agent.ports.conversation_contexts import ConversationContexts
 from cloud_agent.ports.conversation_queries import ConversationQueries
 from cloud_agent.ports.credential_queries import CredentialQueries
 from cloud_agent.ports.environments import (
@@ -60,9 +61,6 @@ from cloud_agent.ports.ssh_servers import SshServerRepository
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.ports.subscription_models import SubscriptionModelRepository
 from cloud_agent.ports.team_admin import TeamAdminQueries
-from cloud_agent.ports.teams import TeamRepository
-from cloud_agent.ports.trajectories import Trajectories
-from cloud_agent.ports.trajectory_conversion import TrajectoryConversion
 from cloud_agent.ports.user_profile import UserProfileRepository
 from cloud_agent.ports.web_search import WebSearchAdmission, WebSearchRepository
 
@@ -75,9 +73,7 @@ __all__ = [
     "AuditRepository",
     "CommandExecutionQueries",
     "ComputeResourceRepository",
-    "ContextInsights",
     "ConversationCommands",
-    "ConversationContexts",
     "ConversationQueries",
     "CredentialQueries",
     "EnvironmentBindingRepository",
@@ -116,9 +112,6 @@ __all__ = [
     "SubscriptionLoginRepository",
     "SubscriptionModelRepository",
     "TeamAdminQueries",
-    "TeamRepository",
-    "Trajectories",
-    "TrajectoryConversion",
     "UserProfileRepository",
     "WebSearchAdmission",
     "WebSearchRepository",

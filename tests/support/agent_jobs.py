@@ -23,6 +23,8 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
 
 
@@ -49,13 +51,14 @@ async def create_job(store: Storage, **overrides) -> dict:
     return await store.conversation_commands.create_job(**params)
 
 
-async def job_events(store: Storage, job_id: str, *, after_id: int = 0) -> list[dict]:
-    """The job's events after ``after_id``, each with its ``payload`` parsed."""
-    events, _ = await store.execution_queries.list_events_after(job_id=job_id, after_id=after_id)
-    return [
-        {**event, "payload": event["payload_json"] and json.loads(event["payload_json"])}
-        for event in events
-    ]
+async def job_events(pool: asyncpg.Pool, job_id: str) -> list[dict]:
+    """The events stored for the job, oldest first, each with its ``payload`` parsed."""
+    rows = await pool.fetch(
+        "SELECT id, attempt_id, seq, event_type, payload FROM agent_job_events "
+        "WHERE job_id = $1 ORDER BY id",
+        job_id,
+    )
+    return [{**row, "payload": row["payload"] and json.loads(row["payload"])} for row in rows]
 
 
 async def settled(pool, store: Storage, job_id: str) -> None:
@@ -82,6 +85,26 @@ async def expire_attempt(pool, store: Storage, attempt_id: int) -> None:
             "WHERE id = $1",
             attempt_id,
         )
+
+
+async def as_released_by(pool, attempt_id: int, release: str) -> None:
+    """Leave of a released attempt's reason only what a control plane of that release wrote.
+
+    An ``earlier`` one wrote it to the event alone. For ``this`` one, the event is given another
+    reason, so that a reader of the event is found out.
+    """
+    if release == "earlier":
+        changed = await pool.fetchval(
+            "UPDATE agent_attempts SET release_reason = NULL WHERE id = $1 RETURNING TRUE",
+            attempt_id,
+        )
+    else:
+        changed = await pool.fetchval(
+            """UPDATE agent_job_events SET payload = '{"reason": "read_from_the_event"}'
+            WHERE attempt_id = $1 AND event_type = 'attempt_aborted' RETURNING TRUE""",
+            attempt_id,
+        )
+    assert changed
 
 
 def shared_claim_attestation() -> dict[str, object]:

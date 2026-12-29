@@ -1,4 +1,4 @@
-"""Postgres implementation of the ConversationContexts port.
+"""What the model requests of an owner's conversation carried.
 
 What the texts of a conversation add up to is read from their stored sizes. A text itself is read
 only for its preview, or when its reader asks for it.
@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from operator import attrgetter
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, override
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from cloud_agent.domain.attempt_timing import WRITTEN_KINDS, AttemptTiming
 from cloud_agent.domain.carried_context import PLATFORM
@@ -28,7 +28,6 @@ from cloud_agent.domain.conversation_context import (
     TurnAttempt,
     recorded_texts,
 )
-from cloud_agent.ports.conversation_contexts import ConversationContexts
 from cloud_agent.storage._sql.attempt_totals import (
     ATTEMPT_TIMES_SQL,
     CONTEXT_COLUMNS_SQL,
@@ -217,15 +216,19 @@ _TEXT_SQL: Final = f"""
 """
 
 
-class PostgresConversationContexts(ConversationContexts):
-    """Reads the sizes of the texts, and what the requests were told to have used."""
+class PostgresConversationContexts:
+    """Reads one conversation, named by any of its turns.
+
+    Every answer comes from one moment. It is None for a conversation that is not the user's or was
+    deleted, and for a request or a text that is not in it.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def overview(self, job_id: str, *, user_id: str, newest: int) -> ContextOverview | None:
+        """The conversation with its ``newest`` requests."""
         async with self._reading() as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None:
@@ -245,10 +248,10 @@ class PostgresConversationContexts(ConversationContexts):
                 ],
             )
 
-    @override
     async def carried(
         self, job_id: str, *, user_id: str, first: int, last: int
     ) -> CarriedTexts | None:
+        """The texts that the requests with the indices ``first`` to ``last`` carried."""
         async with self._reading() as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None:
@@ -257,10 +260,10 @@ class PostgresConversationContexts(ConversationContexts):
             wanted = range(first, last + 1)
             return await _texts(conn, requests, [i for i in wanted if i in requests.indices])
 
-    @override
     async def request(
         self, job_id: str, *, user_id: str, answer: tuple[int, int], previews: int
     ) -> RequestContext | None:
+        """The request that ``answer`` answered, with a preview of its ``previews`` largest texts."""
         attempt_id, no = answer
         async with self._reading() as conn:
             conversation = await _conversation(conn, job_id, user_id)
@@ -288,8 +291,8 @@ class PostgresConversationContexts(ConversationContexts):
                 marks=await _marks(conn, _REPORTS_SQL, [attempt_id]),
             )
 
-    @override
     async def times(self, job_id: str, *, user_id: str) -> list[AttemptTiming] | None:
+        """What the time of each attempt went to, for those that recorded any."""
         async with self._reading() as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None:
@@ -307,7 +310,6 @@ class PostgresConversationContexts(ConversationContexts):
             for row in rows
         ]
 
-    @override
     async def text(
         self,
         job_id: str,
@@ -318,6 +320,7 @@ class PostgresConversationContexts(ConversationContexts):
         offset: int,
         limit: int,
     ) -> SpanText | None:
+        """``limit`` characters after the first ``offset`` of what a span was given or gave."""
         row = await self._pool.fetchrow(_TEXT_SQL, job_id, user_id, *span, side, offset, limit)
         return SpanText(**row) if row is not None else None
 

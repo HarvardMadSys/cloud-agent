@@ -3,16 +3,17 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentEvent } from '../types';
+import type { ToolUseEvent } from '../types';
 import { SubagentLinks, SubagentSwitch } from './SubagentSwitch';
 
 afterEach(cleanup);
 
-const DELEGATION: Extract<AgentEvent, { kind: 'tool_use' }> = {
+const DELEGATION: ToolUseEvent = {
   kind: 'tool_use',
   tool: 'Task',
   detail: 'Review',
   input: { description: 'Review', prompt: 'Check the tests.' },
+  resultState: 'waiting',
 };
 
 function renderSwitch() {

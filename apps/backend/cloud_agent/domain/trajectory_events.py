@@ -445,6 +445,7 @@ class EventReader:
                 "status": status,
                 "input_truncated": payload.get("truncated"),
                 "written_ms": payload.get("block_ms"),
+                "output_truncated": payload.get("truncated") if over else None,
             },
             data=said.less("output") | _error_of(state, payload) if over else said.else_,
         )

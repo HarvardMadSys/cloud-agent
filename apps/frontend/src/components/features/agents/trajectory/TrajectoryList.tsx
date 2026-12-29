@@ -11,7 +11,6 @@ import type {
   RecordedFileSelection,
   RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
-import type { AgentJob } from '../types';
 import type { TodoSection, TrajectoryPlan } from './planSections';
 import { PlanChecklist, RunOutcomeCard } from './RunPlan';
 import { CallGroupHeader } from './TrajectoryCallGroup';

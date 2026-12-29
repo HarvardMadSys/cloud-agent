@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
-import { configure, event, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { answer, attempt, call, text } from './turns';
 
 // The first opening of the Trajectory and the Context tab: their code is loaded while the page is
 // idle, and Context's read starts with the reader's first move toward the tab.
@@ -88,13 +89,11 @@ async function holdContext(page: Page) {
   return { asked, release };
 }
 
+const MAKE = call('Bash', { command: 'make' }, 'built');
+
 test.beforeEach(async ({ request }) => {
-  const events = [
-    event(1, 'tool_use', { id: 'call-1', name: 'Bash', input: { command: 'make' } }),
-    event(2, 'tool_result', { tool_use_id: 'call-1', content: 'built' }),
-    event(3, 'message', { text: 'The build passes.', usage_id: 'm1' }),
-  ];
-  await configure(request, { threadEvents: { source: events } });
+  const turn = attempt([answer(), MAKE, text('The build passes.')]);
+  await configure(request, { attempts: [turn] });
 });
 test.afterEach(noUnknownCalls);
 
@@ -147,12 +146,12 @@ test('Trajectory opens at its top each time, and Chat comes back at its end', as
   page,
   request,
 }) => {
-  const events = Array.from({ length: 60 }, (_, at) => [
-    event(3 * at + 1, 'message', { text: `Part ${at} is next.`, usage_id: `m${at}` }),
-    event(3 * at + 2, 'tool_use', { id: `call-${at}`, name: 'Bash', input: { command: 'make' } }),
-    event(3 * at + 3, 'tool_result', { tool_use_id: `call-${at}`, content: 'built' }),
-  ]).flat();
-  await configure(request, { threadEvents: { source: events } });
+  const parts = Array.from({ length: 60 }, (_, index) => [
+    answer(),
+    text(`Part ${index} is next.`),
+    MAKE,
+  ]);
+  await configure(request, { attempts: [attempt(parts.flat())] });
   await page.goto('/source');
   const scroller = page.getByRole('region', { name: 'Task progress', exact: true });
   const top = () => scroller.evaluate((node) => Math.round(node.scrollTop));

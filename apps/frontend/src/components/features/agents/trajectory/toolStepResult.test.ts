@@ -4,27 +4,17 @@ import type { Translator } from '@/lib/i18n/translate';
 
 import { stripAnsi } from './ansi';
 import { delegationResultState, resultEmptyText } from './toolStepResult';
-import type { StepStatus, ToolResultView, TrajectoryStep } from './trajectorySteps';
+import type { StepStatus, TrajectoryStep } from './trajectorySteps';
 
 /** Says the key it is given, so a test names what the viewer would say. */
 const t: Translator = (key) => key;
 
-/** A tool step with only the fields these helpers read. */
-function step(
-  status: StepStatus,
-  overrides: { result?: Partial<ToolResultView>; ambiguity?: TrajectoryStep['ambiguity'] } = {},
-): TrajectoryStep {
-  const { result, ambiguity } = overrides;
-  return {
-    key: 'tool-1',
-    kind: 'tool',
+/** A call with only the fields these helpers read. */
+const step = (status: StepStatus, text?: string) =>
+  ({
     status,
-    ...(result
-      ? { result: { text: '', isError: false, exitCode: null, eventIds: [], ...result } }
-      : {}),
-    ...(ambiguity ? { ambiguity } : {}),
-  } as TrajectoryStep;
-}
+    ...(text === undefined ? {} : { result: { text, isError: false, exitCode: null } }),
+  }) as TrajectoryStep;
 
 describe('stripAnsi', () => {
   it('leaves text without escapes as it is', () => {
@@ -49,54 +39,29 @@ describe('stripAnsi', () => {
 });
 
 describe('resultEmptyText', () => {
-  it('is empty when no result was recorded', () => {
-    expect(resultEmptyText(step('waiting'), t)).toBe('');
-  });
-
   it('is the recorded text', () => {
-    expect(resultEmptyText(step('completed', { result: { text: 'done', eventIds: [4] } }), t)).toBe(
-      'done',
-    );
+    expect(resultEmptyText(step('completed', 'done'), t)).toBe('done');
   });
 
-  it('says the tool returned nothing for a stored result without text', () => {
-    expect(resultEmptyText(step('completed', { result: { eventIds: [4] } }), t)).toBe(
-      'stepDetails.noOutput',
-    );
-  });
-
-  it('is empty for a result without text that no stored event holds', () => {
-    expect(resultEmptyText(step('completed', { result: { eventIds: [] } }), t)).toBe('');
+  it('says that the tool returned nothing, once it returned', () => {
+    expect(resultEmptyText(step('completed', ''), t)).toBe('stepDetails.noOutput');
+    expect(resultEmptyText(step('waiting'), t)).toBe('');
   });
 });
 
 describe('delegationResultState', () => {
-  it('is unknown when the records disagree, whatever the status', () => {
-    for (const ambiguity of ['duplicate_call', 'duplicate_result'] as const) {
-      expect(delegationResultState(step('completed', { ambiguity, result: {} }))).toBe('unknown');
-      expect(delegationResultState(step('failed', { ambiguity }))).toBe('unknown');
-    }
-  });
-
-  it('is unknown when the status is unknown', () => {
-    expect(delegationResultState(step('unknown', { result: {} }))).toBe('unknown');
-  });
-
   it("is the step's own status while it waits, or after it was stopped or failed", () => {
     for (const status of ['cancelled', 'waiting', 'failed'] as const) {
       expect(delegationResultState(step(status))).toBe(status);
-      expect(delegationResultState(step(status, { result: { text: 'partial' } }))).toBe(status);
+      expect(delegationResultState(step(status, 'partial'))).toBe(status);
     }
   });
 
-  it('is received when a result was recorded', () => {
-    expect(delegationResultState(step('completed', { result: { text: 'done' } }))).toBe('received');
-    expect(delegationResultState(step('recorded', { result: {} }))).toBe('received');
-  });
-
-  it('is not recorded when no result was', () => {
-    for (const status of ['completed', 'recorded', 'not_recorded'] as const) {
+  it('is received when a result was recorded, and not recorded otherwise', () => {
+    for (const status of ['completed', 'recorded', 'skipped'] as const) {
+      expect(delegationResultState(step(status, ''))).toBe('received');
       expect(delegationResultState(step(status))).toBe('not_recorded');
     }
+    expect(delegationResultState(step('not_recorded'))).toBe('not_recorded');
   });
 });

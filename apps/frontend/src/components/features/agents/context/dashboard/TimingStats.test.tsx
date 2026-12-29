@@ -1,27 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import {
-  getAgentTrajectoryTimings,
-  type AgentJobApi,
-  type ThreadTimingApi,
-} from '@/lib/api/agents';
-import { APIError } from '@/lib/utils/errors';
+import type { AgentJobApi, ThreadTimingApi } from '@/lib/api/agents';
+import { NO_TRAJECTORY, type Trajectory } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
+import { attemptLog } from '@/test/trajectories';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
-import type { TrajectoryStep } from '../../trajectory/trajectorySteps';
 import { TimingStats } from './TimingStats';
 
 // The Start-up and wrap-up slice shows only when every turn is loaded, every attempt ended with its
 // length and Elapsed is longer than the spans; ContextDashboard.test.tsx covers that case.
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentTrajectoryTimings: vi.fn(),
-}));
 
 /** Two executions whose recorded spans add up to 10s, 4s of it tool runs. */
 const TIMING: ThreadTimingApi = {
@@ -49,37 +40,17 @@ function turns(ms: number): AgentJobApi[] {
       current_attempt_id: turn,
       telemetry_attempt_id: turn,
       duration_ms: ms,
-      attempt_telemetry: [
-        {
-          attempt_id: turn,
-          attempt_no: 1,
-          duration_ms: ms,
-          continuity_mode: null,
-          context_status: null,
-          started_at: null,
-        },
-      ],
     }),
   );
 }
 
-/** A tool call of a turn the page has not loaded the row of. */
-const OLDER_TURN_STEP = {
-  key: 'older',
-  diagnostic: false,
-  kind: 'tool',
-  jobId: 'job-0',
-  sourceEvents: [{ event_type: 'tool_use' }],
-} as unknown as TrajectoryStep;
+/** A turn the page has not loaded the row of. */
+const OLDER_TURN: Trajectory = new Map([['job-0', [attemptLog([], { job_id: 'job-0' })]]]);
 
-function show(jobs: AgentJobApi[], steps: TrajectoryStep[] = []) {
+function show(jobs: AgentJobApi[], trajectory = NO_TRAJECTORY) {
   render(
     <LocaleProvider>
-      <ConversationMetricsProvider
-        job={{ state: 'done', conversationState: 'idle' }}
-        jobs={jobs}
-        getSteps={() => steps}
-      >
+      <ConversationMetricsProvider jobs={jobs} trajectory={trajectory} getSteps={() => []}>
         <TimingStats timing={TIMING} loading={false} />
       </ConversationMetricsProvider>
     </LocaleProvider>,
@@ -88,17 +59,11 @@ function show(jobs: AgentJobApi[], steps: TrajectoryStep[] = []) {
 
 const centre = () => screen.getByText('elapsed').closest('[title]')!;
 
-beforeEach(() => {
-  vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
-    new APIError('UNKNOWN_ERROR', 'Not found', 405),
-  );
-});
-
 afterEach(cleanup);
 
 describe('Timing stats bar', () => {
   it('draws no start-up and wrap-up while a turn is not loaded, and says what the centre leaves out', async () => {
-    show(turns(6_000), [OLDER_TURN_STEP]);
+    show(turns(6_000), OLDER_TURN);
     expect(await screen.findByText('12s')).toBeInTheDocument();
     expect(centre()).toHaveTextContent('12s');
     await waitFor(() =>
@@ -111,12 +76,8 @@ describe('Timing stats bar', () => {
   });
 
   it('says why the centre has no time, not that a total leaves runs out', async () => {
-    const untimed = turns(6_000).map((job) => ({
-      ...job,
-      duration_ms: null,
-      attempt_telemetry: job.attempt_telemetry!.map((row) => ({ ...row, duration_ms: null })),
-    }));
-    show(untimed, [OLDER_TURN_STEP]);
+    const untimed = turns(6_000).map((job) => ({ ...job, duration_ms: null }));
+    show(untimed, OLDER_TURN);
     await waitFor(() => expect(centre()).toHaveTextContent('—'));
     expect(centre().getAttribute('title')).toMatch(/Not available: no loaded run has a recorded/);
     expect(centre().getAttribute('title')).not.toMatch(/leaves out runs/);

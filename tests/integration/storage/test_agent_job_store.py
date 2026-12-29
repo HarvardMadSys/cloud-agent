@@ -20,6 +20,7 @@ from tests.support.agent_jobs import (
     settled as _settled,
     shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.audit import BY_ADMIN
 from tests.support.db import due_stop, heartbeat_one, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import refused_fork
@@ -1209,7 +1210,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert (await job_store.conversation_queries.get_job(first["id"]))["native_turn_no"] == 1
     assert (await job_store.conversation_queries.get_job(second["id"]))["state"] == "queued"
 
-    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768})
+    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768}, **BY_ADMIN)
     assert (await job_store.host_pool.host_settings())["sandbox_disk_mib"] == 32768
     second_claim = await _claim(
         job_store,
@@ -2092,19 +2093,19 @@ async def test_concurrent_claims_keep_queued_turns_in_order(job_pool, job_store:
 
 async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(job_store: Storage):
     job = await _create_job(job_store, task_prompt="archive-fenced work")
+    archives = {
+        "enabled": True,
+        "region": "us-east-1",
+        "kms_key_arn": (
+            "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+        ),
+        "expected_bucket_owner": "123456789012",
+        "max_archive_bytes": 2 * 1024**3,
+        "multipart_threshold_bytes": 8 * 1024**2,
+        "multipart_part_bytes": 8 * 1024**2,
+    }
     configured = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings={
-            "enabled": True,
-            "region": "us-east-1",
-            "kms_key_arn": (
-                "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-            ),
-            "expected_bucket_owner": "123456789012",
-            "max_archive_bytes": 2 * 1024**3,
-            "multipart_threshold_bytes": 8 * 1024**2,
-            "multipart_part_bytes": 8 * 1024**2,
-        },
+        expected_revision=0, settings=archives, **BY_ADMIN
     )
     assert configured is not None and configured["revision"] == 1
 
@@ -2146,18 +2147,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(j
 
     next_job = await _create_job(job_store, task_prompt="archive revision changed")
     next_policy = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=1,
-        settings={
-            "enabled": True,
-            "region": "us-east-1",
-            "kms_key_arn": (
-                "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-            ),
-            "expected_bucket_owner": "123456789012",
-            "max_archive_bytes": 1024**3,
-            "multipart_threshold_bytes": 8 * 1024**2,
-            "multipart_part_bytes": 8 * 1024**2,
-        },
+        expected_revision=1, settings={**archives, "max_archive_bytes": 1024**3}, **BY_ADMIN
     )
     assert next_policy is not None and next_policy["revision"] == 2
     assert (
@@ -2553,7 +2543,7 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
     assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
 
 
-async def test_event_seq_and_global_cursor(job_store: Storage):
+async def test_event_seq_and_global_id(job_pool, job_store: Storage):
     """Events get per-attempt seq 1..n and a strictly increasing global id."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
@@ -2570,11 +2560,10 @@ async def test_event_seq_and_global_cursor(job_store: Storage):
         ids.append(event_id)
     assert ids == sorted(ids)
 
-    events = await job_events(job_store, job["id"])
+    events = await job_events(job_pool, job["id"])
+    assert [event["id"] for event in events] == ids
     assert [event["seq"] for event in events] == [1, 2, 3]
     assert [event["payload"]["index"] for event in events] == [0, 1, 2]
-
-    assert await job_events(job_store, job["id"], after_id=ids[1]) == events[2:]
 
 
 async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
@@ -2655,7 +2644,7 @@ async def test_zombie_worker_is_fenced_out_after_reap(job_pool, job_store: Stora
     assert actions == [{"job_id": job["id"], "attempt_id": old["attempt_id"], "action": "queued"}]
 
     # The supersede is announced as an append-only control event.
-    events = await job_events(job_store, job["id"])
+    events = await job_events(job_pool, job["id"])
     assert events[-1]["event_type"] == "attempt_superseded"
     assert events[-1]["payload"]["reason"] == "lease_expired"
 
@@ -3312,7 +3301,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         )
         is None
     )
-    assert await job_store.host_pool.set_active_runner_host(host="runner-b")
+    assert await job_store.host_pool.set_active_runner_host(host="runner-b", **BY_ADMIN)
     child = await append_follow_up(
         job_pool,
         parent_job_id=job["id"],
@@ -3962,8 +3951,8 @@ async def test_expired_job_finalization_preserves_an_already_settled_context(
     assert durable["last_settled_job_id"] == job["id"]
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is not None
-    [attempt] = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
-    assert attempt["context_status"] == "new"
+    [attempt] = await job_store.trajectories.turn(job["id"])
+    assert attempt.context_status == "new"
     failed = await job_store.conversation_queries.get_job(job["id"])
     assert failed["state"] == "failed"
     assert "prompt was not replayed" in failed["detail"]
@@ -4024,8 +4013,8 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
     assert durable["active_attempt_id"] is None
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is None
-    [attempt] = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
-    assert attempt["context_status"] == "lost"
+    [attempt] = await job_store.trajectories.turn(job["id"])
+    assert attempt.context_status == "lost"
     failed_child = await job_store.conversation_queries.get_job(child["id"])
     assert failed_child["state"] == "failed"
     assert "lost the retained sandbox context" in failed_child["detail"]
@@ -4559,7 +4548,7 @@ async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(jo
     assert reserved["active_attempt_id"] == retry["attempt_id"]
 
 
-async def test_a_release_records_the_reason_it_was_given(job_store: Storage):
+async def test_a_release_records_the_reason_it_was_given(job_pool, job_store: Storage):
     """'This host cannot start turns' is what the trail is read for."""
     job = await _create_job(job_store)
     claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
@@ -4568,7 +4557,7 @@ async def test_a_release_records_the_reason_it_was_given(job_store: Storage):
         job_id=job["id"], attempt_id=claim["attempt_id"], reason="launch_failed"
     )
 
-    events = await job_events(job_store, job["id"])
+    events = await job_events(job_pool, job["id"])
     aborted = [e for e in events if e["event_type"] == "attempt_aborted"]
     assert aborted and aborted[0]["payload"]["reason"] == "launch_failed"
     assert aborted[0]["attempt_id"] == claim["attempt_id"]
@@ -4620,7 +4609,7 @@ async def test_releasing_with_the_wrong_generation_is_refused(job_store: Storage
     assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is not None
 
 
-async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage):
+async def test_a_release_writes_its_event_into_the_right_job(job_pool, job_store: Storage):
     """agent_job_events.job_id has no foreign key, so a mismatched pair would land
     a control event in another job's stream — possibly another tenant's."""
     victim = await _create_job(job_store)
@@ -4631,11 +4620,11 @@ async def test_a_release_writes_its_event_into_the_right_job(job_store: Storage)
     wrong = victim["id"] if claim["id"] != victim["id"] else target["id"]
     await job_store.attempt_commands.release_claim(job_id=wrong, attempt_id=claim["attempt_id"])
 
-    stray = await job_events(job_store, wrong)
+    stray = await job_events(job_pool, wrong)
     assert not [e for e in stray if e["event_type"] == "attempt_aborted"], (
         "the event must follow the attempt's real job, not the caller's claim"
     )
-    owned = await job_events(job_store, claim["id"])
+    owned = await job_events(job_pool, claim["id"])
     assert [e for e in owned if e["event_type"] == "attempt_aborted"]
 
 

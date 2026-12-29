@@ -11,7 +11,7 @@ import { executionSteps } from './trajectoryStepText';
 
 afterEach(cleanup);
 
-const show = (...spans: Parameters<typeof attemptLog>[0]) =>
+const show = (...spans: ReturnType<typeof answer>) =>
   render(<Harness attempts={[attemptLog(spans)]} />);
 
 function row(label: string): HTMLElement {

@@ -39,7 +39,7 @@ There are four, and every runtime's turn can be written with them.
 
 A thing without a length, such as a Stop, is one record: an `open` that carries its end. A process and a request found only afterwards are written the same way.
 
-All but `grow` can also have **`data`**: what the runtime said beside the text, as it said it. It stays in the log with the text. Facts are the few values that readers filter and add up, and no reader needs a key of `data`.
+All but `grow` can also have **`data`**: what the runtime said beside the text, as it said it. It stays in the log with the text. Facts are the few values that readers filter and add up in SQL. A page that shows one step can also show what stands in its `data`, such as the trigger of a compaction.
 
 Each record has `at`, when it happened, on the attempt's one clock. A record without a known time says so by leaving it empty.
 

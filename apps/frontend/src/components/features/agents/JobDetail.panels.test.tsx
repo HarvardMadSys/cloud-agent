@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
-import '@/test/jobDetailPage';
-
+import { conversationOf, did, settledTurn } from '@/test/jobDetailPage';
 import { trajectoryLink } from '@/test/chatSteps';
-
-import { storedOnClock } from '@/test/storedEvents';
 
 import '@testing-library/jest-dom/vitest';
 
@@ -21,7 +18,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import {
   cancelAgentJob,
-  getAgentAttemptTrajectory,
   getAgentJobFiles,
   getAgentJobGit,
   listAgentTerminals,
@@ -33,7 +29,6 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 
-import { jobRow } from '@/test/agentJobs';
 import { expectReady } from '@/test/heldRequest';
 
 import { DeferredActivityList } from './conversation/DeferredActivityList';
@@ -41,13 +36,11 @@ import { DeferredSubagentConversation } from './conversation/DeferredSubagentCon
 import { JobDetail } from './JobDetail';
 import { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 
-import type { AgentJob } from './types';
-
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { stubMedia } from '@/lib/mediaTestSupport';
 
-import { attemptTrajectory } from '@/test/trajectories';
+import { call, text, turnLog } from '@/test/trajectories';
 import { gitView, workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 
 import {
@@ -73,61 +66,15 @@ describe('JobDetail panels and workspace', () => {
 
     afterEach(() => vi.unstubAllGlobals());
 
-    function transcriptInspectorFixture() {
-      showStandardActivity();
-      vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(attemptTrajectory());
-      return {
-        job: makeJob({
-          state: 'done',
-          events: [
-            {
-              kind: 'tool_use',
-              tool: 'Bash',
-              id: 't1',
-              detail: 'pytest -q',
-              input: { command: 'pytest -q' },
-              output: ['2 passed'],
-              resultState: 'received',
-              attemptNo: 1,
-              sourceEventId: 42,
-            },
-            {
-              kind: 'message',
-              text: 'The fix is ready.',
-              attemptNo: 1,
-              sourceEventId: 44,
-            },
-          ],
-        }),
-        stored: [
-          {
-            id: 42,
-            job_id: 'ajob_1',
-            turn_no: 1,
-            attempt_id: 1,
-            seq: 1,
-            event_type: 'tool_use',
-            payload: { id: 't1', name: 'Bash', input: { command: 'pytest -q' } },
-            created_at: null,
-          },
-          {
-            id: 43,
-            job_id: 'ajob_1',
-            turn_no: 1,
-            attempt_id: 1,
-            seq: 2,
-            event_type: 'tool_result',
-            payload: { tool_use_id: 't1', content: '2 passed', is_error: false },
-            created_at: null,
-          },
-        ],
-      };
-    }
+    const PAGE = did(makeJob({ state: 'done' }), [
+      call('Bash', { command: 'pytest -q' }, '2 passed'),
+      text('The fix is ready.'),
+    ]);
+    beforeEach(showStandardActivity);
 
     it('moves keyboard focus into the transcript tool inspector and restores the control that opened it', async () => {
       viewport();
-      const { job, stored } = transcriptInspectorFixture();
-      render(<JobDetail job={job} events={stored} userId={READER} />);
+      render(<JobDetail {...PAGE} userId={READER} />);
       const link = trajectoryLink('Run pytest -q');
       link.focus();
       // A focused control's keyboard activation produces a click with detail 0.
@@ -148,8 +95,7 @@ describe('JobDetail panels and workspace', () => {
 
     it('closes the activity display menu on Escape without closing the tool inspector', async () => {
       viewport();
-      const { job, stored } = transcriptInspectorFixture();
-      render(<JobDetail job={job} events={stored} userId={READER} />);
+      render(<JobDetail {...PAGE} userId={READER} />);
       fireEvent.click(trajectoryLink('Run pytest -q'));
       await screen.findByRole('region', { name: 'Step details' });
 
@@ -189,8 +135,7 @@ describe('JobDetail panels and workspace', () => {
           trigger = () => this.callback([], this as unknown as ResizeObserver);
         },
       );
-      const { job, stored } = transcriptInspectorFixture();
-      render(<JobDetail job={job} events={stored} userId={READER} />);
+      render(<JobDetail {...PAGE} userId={READER} />);
       const region = screen.getByRole('region', { name: 'Task progress' });
       const hidden = () => region.classList.contains('hidden');
       const rect = (top: number, height: number) => ({
@@ -215,8 +160,8 @@ describe('JobDetail panels and workspace', () => {
       });
       const rowTops: Record<string, number> = {
         'ajob_1:prompt': 0,
-        'ajob_1:e42': 600,
-        'ajob_1:e44': 900,
+        'ajob_1:e1:1': 600,
+        'ajob_1:e1:2': 900,
       };
       for (const anchor of region.querySelectorAll<HTMLElement>(
         '[data-turn-key], [data-block-key]',
@@ -269,50 +214,34 @@ describe('JobDetail panels and workspace', () => {
     const NO_TODOS = 'The agent has not listed any to-dos in this run.';
     const open = (list: 'to-dos' | 'subagents' = 'to-dos') =>
       fireEvent.click(screen.getByRole('button', { name: `Show ${list}` }));
-    function activityEvents(
-      subject = 'Implement the activity window',
-      attemptNo = 1,
-    ): AgentJob['events'] {
-      return [
+    /** A plan whose second to-do is `subject`, and a subagent. */
+    const planAndAgent = (subject = 'Implement the activity window') => [
+      call(
+        'update_plan',
         {
-          kind: 'tool_use',
-          tool: 'update_plan',
-          detail: 'Update the plan',
-          input: {
-            plan: [
-              { step: 'Inspect the transcript events', status: 'completed' },
-              { step: subject, status: 'in_progress' },
-            ],
-          },
-          resultState: 'received',
-          output: ['Plan updated'],
-          attemptNo,
-          sourceEventId: attemptNo * 10 + 1,
-        },
-        {
-          kind: 'tool_use',
-          tool: 'spawn_agent',
-          id: `spawn-review-${attemptNo}`,
-          detail: 'Review window interactions',
-          input: {
-            task_name: 'Review window interactions',
-            message: 'Check focus restoration and floating layout.',
-          },
-          output: [
-            JSON.stringify({
-              agent_id: `agent-ui-review-${attemptNo}`,
-              agents_states: { [`agent-ui-review-${attemptNo}`]: { status: 'running' } },
-            }),
+          plan: [
+            { step: 'Inspect the transcript events', status: 'completed' },
+            { step: subject, status: 'in_progress' },
           ],
-          resultState: 'received',
-          attemptNo,
-          sourceEventId: attemptNo * 10 + 2,
         },
-      ];
-    }
+        'Plan updated',
+      ),
+      call(
+        'spawn_agent',
+        {
+          task_name: 'Review window interactions',
+          message: 'Check focus restoration and floating layout.',
+        },
+        JSON.stringify({
+          agent_id: 'agent-ui-review',
+          agents_states: { 'agent-ui-review': { status: 'running' } },
+        }),
+      ),
+    ];
+    const [PLAN, AGENT] = planAndAgent();
 
     it('opens beside the transcript when asked and renders only populated sections', () => {
-      const view = render(<JobDetail job={makeJob({ events: activityEvents() })} />);
+      const view = render(<JobDetail {...did(makeJob(), planAndAgent())} />);
 
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       open();
@@ -327,49 +256,33 @@ describe('JobDetail panels and workspace', () => {
       expect(details).toHaveFocus();
       expect(within(activity).getByText('Implement the activity window')).toBeVisible();
       expect(within(activity).getByText('1 of 2 marked completed')).toBeVisible();
-      expect(within(activity).queryByText(/agent-ui-review-1/)).not.toBeInTheDocument();
+      expect(within(activity).queryByText(/agent-ui-review/)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Hide to-dos' })).toHaveTextContent('1/2');
       open('subagents');
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       const agents = screen.getByRole('region', SUBAGENTS);
       // The id appears once as the launch target and once as its recorded state row.
-      expect(within(agents).getAllByText(/agent-ui-review-1/)).toHaveLength(2);
+      expect(within(agents).getAllByText(/agent-ui-review/)).toHaveLength(2);
       expect(screen.getByRole('button', { name: 'Hide subagents' })).toHaveTextContent('1');
       open();
       expect(screen.queryByRole('region', { name: 'To-do activity' })).not.toBeInTheDocument();
       expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
 
-      view.rerender(<JobDetail job={makeJob({ events: activityEvents().slice(0, 1) })} />);
+      view.rerender(<JobDetail {...did(makeJob(), [PLAN])} />);
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
       expect(screen.queryByRole('button', { name: /^(Show|Hide) subagents$/ })).toBeNull();
-      view.rerender(<JobDetail job={makeJob({ events: activityEvents().slice(1) })} />);
+      view.rerender(<JobDetail {...did(makeJob(), [AGENT])} />);
       expect(screen.getByRole('region', WINDOW)).toHaveTextContent(NO_TODOS);
       open('subagents');
       expect(screen.getByRole('region', SUBAGENTS)).toBeVisible();
     });
 
     it('shows the to-dos toggle at zero, and no subagents toggle, when recorded activity is empty', () => {
-      const job = makeJob({
-        events: [
-          {
-            kind: 'tool_use',
-            tool: 'update_plan',
-            detail: 'Empty plan',
-            input: { plan: [] },
-            attemptNo: 1,
-          },
-          {
-            kind: 'tool_use',
-            tool: 'list_agents',
-            detail: 'No agents',
-            input: {},
-            output: [JSON.stringify({ agents_states: {} })],
-            resultState: 'received',
-            attemptNo: 1,
-          },
-        ],
-      });
-      const view = render(<JobDetail job={job} />);
+      const idle = did(makeJob(), [
+        call('update_plan', { plan: [] }, null),
+        call('list_agents', {}, JSON.stringify({ agents_states: {} })),
+      ]);
+      const view = render(<JobDetail {...idle} />);
 
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveTextContent('0/0');
@@ -378,18 +291,18 @@ describe('JobDetail panels and workspace', () => {
       expect(screen.getByRole('region', WINDOW)).toHaveTextContent(NO_TODOS);
       fireEvent.click(screen.getByRole('button', { name: 'Hide to-dos' }));
 
-      view.rerender(<JobDetail job={{ ...job, events: activityEvents() }} />);
+      view.rerender(<JobDetail {...did(makeJob(), planAndAgent())} />);
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       open();
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
       // The open pane stays when the to-dos go, with the toggle back at zero.
-      view.rerender(<JobDetail job={job} />);
+      view.rerender(<JobDetail {...idle} />);
       expect(screen.getByRole('region', WINDOW)).toHaveTextContent(NO_TODOS);
       expect(screen.getByRole('button', { name: 'Hide to-dos' })).toHaveTextContent('0/0');
     });
 
     it('closes, reopens, and returns focus without stopping the task', () => {
-      render(<JobDetail job={makeJob({ events: activityEvents() })} />);
+      render(<JobDetail {...did(makeJob(), planAndAgent())} />);
 
       const toggle = screen.getByRole('button', { name: 'Show to-dos' });
       expect(toggle).toHaveAttribute('aria-controls', 'job-activity-window');
@@ -416,58 +329,33 @@ describe('JobDetail panels and workspace', () => {
     });
 
     it('follows the selected attempt instead of mixing activity', () => {
-      render(
-        <JobDetail
-          job={makeJob({
-            state: 'done',
-            currentAttemptNo: 2,
-            attempts: [
-              { no: 1, status: 'superseded' },
-              { no: 2, status: 'finished' },
-            ],
-            events: [
-              ...activityEvents('Superseded implementation plan', 1),
-              ...activityEvents('Current implementation plan', 2),
-            ],
-          })}
-        />,
-      );
+      const turn = settledTurn('ajob_1', 1);
+      const attempts = [
+        turnLog(turn, planAndAgent('Superseded implementation plan'), {
+          attempt_id: 99,
+          status: 'superseded',
+        }),
+        turnLog(turn, planAndAgent('Current implementation plan'), { attempt_no: 2 }),
+      ];
+      render(<JobDetail {...conversationOf([turn], attempts)} />);
 
       open();
-      let activity = screen.getByRole('region', WINDOW);
-      expect(within(activity).getByText('Current implementation plan')).toBeVisible();
-      expect(
-        within(activity).queryByText('Superseded implementation plan'),
-      ).not.toBeInTheDocument();
+      const pane = () => within(screen.getByRole('region', WINDOW));
+      expect(pane().getByText('Current implementation plan')).toBeVisible();
+      expect(pane().queryByText('Superseded implementation plan')).not.toBeInTheDocument();
       fireEvent.click(screen.getByText('Execution history (2)'));
       fireEvent.click(screen.getByRole('button', { name: '1 · superseded' }));
-      activity = screen.getByRole('region', WINDOW);
-      expect(within(activity).getByText('Superseded implementation plan')).toBeVisible();
-      expect(within(activity).queryByText('Current implementation plan')).not.toBeInTheDocument();
+      expect(pane().getByText('Superseded implementation plan')).toBeVisible();
+      expect(pane().queryByText('Current implementation plan')).not.toBeInTheDocument();
     });
 
     it('shows a subagent’s conversation in place of the chat and returns to it', () => {
-      const record = (id: number, type: string, payload: Record<string, unknown>) =>
-        storedOnClock(id, type, payload, { job_id: 'ajob_1' });
-      render(
-        <JobDetail
-          job={makeJob({ events: activityEvents() })}
-          events={
-            [
-              record(12, 'tool_use', {
-                id: 'spawn-review-1',
-                name: 'spawn_agent',
-                input: { task_name: 'Review window interactions' },
-              }),
-              record(13, 'message', {
-                text: 'Focus returns to the toggle.',
-                agent_thread_id: 'agent-ui-review-1',
-              }),
-              record(14, 'message', { text: 'The main agent’s own reply' }),
-            ] as never
-          }
-        />,
-      );
+      const page = did(makeJob(), [
+        ...planAndAgent(),
+        text('Focus returns to the toggle.', { agent: 2 }),
+        text('The main agent’s own reply'),
+      ]);
+      render(<JobDetail {...page} />);
 
       open('subagents');
       const panel = screen.getByRole('region', SUBAGENTS);
@@ -501,80 +389,23 @@ describe('JobDetail panels and workspace', () => {
     });
 
     it('opens an earlier turn’s subagent from its call and keeps it for the trajectory tab', async () => {
-      const record = (
-        id: number,
-        jobId: string,
-        turnNo: number,
-        event_type: string,
-        payload: Record<string, unknown>,
-      ) =>
-        storedOnClock(id, event_type, payload, {
-          job_id: jobId,
-          turn_no: turnNo,
-          attempt_id: turnNo * 10,
-        });
-      const launch = {
-        id: 'toolu_audit',
-        name: 'Agent',
-        input: { description: 'Audit old code', prompt: 'Look for dead code.' },
-      };
+      const earlier = settledTurn('ajob_0', 1);
+      const newest = settledTurn('ajob_1', 2);
+      const attempts = [
+        turnLog(earlier, [
+          call(
+            'Agent',
+            { description: 'Audit old code', prompt: 'Look for dead code.' },
+            'Dead code is in src/dead.ts',
+          ),
+          call('Read', { file_path: 'src/dead.ts' }, 'function unused() {}', { agent: 1 }),
+          text('Unused helpers remain in src/dead.ts.', { agent: 1 }),
+          text('Main agent summary'),
+        ]),
+        turnLog(newest, [call('Bash', { command: 'pytest -q' }, '2 passed')]),
+      ];
       showStandardActivity();
-      render(
-        <JobDetail
-          userId={READER}
-          job={makeJob({
-            turnNo: 2,
-            historyTurns: [
-              {
-                jobId: 'ajob_0',
-                turnNo: 1,
-                forkable: false,
-                state: 'done',
-                messages: [],
-                events: [
-                  {
-                    kind: 'tool_use',
-                    tool: 'Agent',
-                    id: 'toolu_audit',
-                    detail: 'Audit old code',
-                    input: launch.input,
-                    resultState: 'received',
-                    output: ['Dead code is in src/dead.ts'],
-                    attemptNo: 1,
-                    sourceEventId: 501,
-                  },
-                  { kind: 'message', text: 'Main agent summary', attemptNo: 1 },
-                ],
-              },
-            ],
-          })}
-          threadJobs={[
-            jobRow({ id: 'ajob_0', state: 'succeeded', turn_no: 1, current_attempt_id: 10 }),
-            jobRow({ id: 'ajob_1', state: 'running', turn_no: 2, current_attempt_id: 20 }),
-          ]}
-          events={
-            [
-              record(501, 'ajob_0', 1, 'tool_use', launch),
-              record(502, 'ajob_0', 1, 'tool_use', {
-                id: 'toolu_dead_read',
-                name: 'Read',
-                input: { file_path: 'src/dead.ts' },
-                parent_tool_use_id: 'toolu_audit',
-              }),
-              record(503, 'ajob_0', 1, 'message', {
-                text: 'Unused helpers remain in src/dead.ts.',
-                parent_tool_use_id: 'toolu_audit',
-              }),
-              record(504, 'ajob_0', 1, 'message', { text: 'Main agent summary' }),
-              record(505, 'ajob_1', 2, 'tool_use', {
-                id: 'toolu_tests',
-                name: 'Bash',
-                input: { command: 'pytest -q' },
-              }),
-            ] as never
-          }
-        />,
-      );
+      render(<JobDetail {...conversationOf([earlier, newest], attempts)} userId={READER} />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Switch to subagent: Audit old code' }));
       const view = screen.getByRole('region', { name: 'Subagent: Audit old code' });

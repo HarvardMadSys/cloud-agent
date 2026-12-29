@@ -4,208 +4,129 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { RUNNING_JOB } from '@/test/agentJobs';
-import { stepRow, stepToggle } from '@/test/chatSteps';
+import { stepToggle } from '@/test/chatSteps';
+import { attemptLog, call, told } from '@/test/trajectories';
+import { turnRows } from '../adapt/turnRows';
+import { ToolStepDetails } from '../trajectory/ToolStepDetails';
+import { stepsOfTurn } from '../trajectory/turnSteps';
 import { ActivityWindow } from './ActivityWindow';
 import { buildActivityOverview } from './activityOverview';
-import { toDisplayJob } from '../adapt/jobAdapter';
 import { EventList } from './ChatMessages';
-import { eventBlockKey } from './conversationTurnNavigation';
-import { ToolActivityDetails } from './ToolActivityDetails';
-import { ToolStepDetails } from '../trajectory/ToolStepDetails';
-import { buildTrajectorySteps } from '../trajectory/trajectorySteps';
 import { DeferredActivityList } from './DeferredActivityList';
+import { ToolActivityDetails } from './ToolActivityDetails';
+
+type Told = ReturnType<typeof told>;
 
 beforeAll(() => DeferredActivityList.load());
 
 afterEach(cleanup);
 
-const job = {
-  ...RUNNING_JOB,
-  id: 'job',
-  repo: 'owner/repo',
-  task_prompt: 'Fix the tests',
-  model: 'model',
-  base_sha: 'abc',
-} satisfies AgentJobApi;
+const rowsOf = (...spans: Told[]) => turnRows([attemptLog(spans)]);
+const overviewOf = (...spans: Told[]) => buildActivityOverview(rowsOf(...spans));
 
-function event(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  overrides: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    event_type,
-    payload,
-    attempt_id: 1,
-    seq: id,
-    created_at: null,
-    job_id: 'job',
-    turn_no: 1,
-    ...overrides,
-  };
+/** The agents' cards in the window that the turn's count opens. */
+function renderCards(...spans: Told[]) {
+  render(
+    <ActivityWindow
+      kind="subagents"
+      overview={overviewOf(...spans)}
+      turnNo={1}
+      attemptNo={1}
+      onClose={() => {}}
+      onOpenSubagent={() => {}}
+    />,
+  );
+  return screen.getByRole('region', { name: 'Subagents details' });
 }
 
-describe('task and delegation activity in the conversation', () => {
-  it.each(['flat text', 'serialized text block', 'structured output'] as const)(
-    'renders three Claude tasks by joining %s create results to later status updates',
-    (resultFormat) => {
-      function createResult(id: string, subject: string): Record<string, unknown> {
-        if (resultFormat === 'structured output') {
-          return {
-            content: 'Task created.',
-            structured_output: { task: { id, subject } },
-          };
-        }
-        const acknowledgement = `Task #${id} created successfully: ${subject}`;
-        return {
-          content:
-            resultFormat === 'serialized text block'
-              ? JSON.stringify([{ type: 'text', text: acknowledgement }])
-              : acknowledgement,
-        };
-      }
+/** The first call as Trajectory's inspector shows it. */
+function renderInspector(...spans: Told[]) {
+  const [step] = stepsOfTurn({ jobId: 'ajob_1', turnNo: 1, attempts: [attemptLog(spans)] });
+  render(<ToolStepDetails step={step} tab="summary" onSelectTab={vi.fn()} />);
+}
 
-      const tasks = [
-        {
-          subject: 'Create notification helper script',
-          description: 'Write the notification helper script.',
-          status: 'completed',
-          label: 'Completed',
-        },
-        {
-          subject: 'Configure global hooks for Stop and Elicitation',
-          description: 'Configure the two hooks in the global settings.',
-          status: 'in_progress',
-          label: 'In progress',
-        },
-        {
-          subject: 'Validate settings JSON and test',
-          description: 'Validate the settings file and test notifications.',
-          status: 'completed',
-          label: 'Completed',
-        },
-      ];
-      const creates = tasks.flatMap(({ subject, description }, index) => [
-        event(index * 2 + 1, 'tool_use', {
-          id: `create-${index + 1}`,
-          name: 'TaskCreate',
-          input: { subject, description },
-        }),
-        event(index * 2 + 2, 'tool_result', {
-          tool_use_id: `create-${index + 1}`,
-          ...createResult(String(index + 1), subject),
-        }),
-      ]);
-      const updates = tasks.flatMap(({ status }, index) => [
-        event(index * 2 + 7, 'tool_use', {
-          id: `update-${index + 1}`,
-          name: 'TaskUpdate',
-          input: { taskId: String(index + 1), status },
-        }),
-        event(index * 2 + 8, 'tool_result', {
-          tool_use_id: `update-${index + 1}`,
-          content: `Updated task #${index + 1} status`,
-        }),
-      ]);
-      const overview = buildActivityOverview(
-        toDisplayJob(job, { events: [...creates, ...updates] }).events,
-      );
-
-      expect(overview.taskActivity?.tasks).toHaveLength(3);
-      expect(overview.taskActivity?.tasks).toMatchObject(
-        tasks.map(({ subject, description, status }, index) => ({
-          id: String(index + 1),
-          subject,
-          description,
-          status,
-        })),
-      );
-      render(<ToolActivityDetails activity={overview.taskActivity!} />);
-      expect(screen.getByText('2 of 3 marked completed')).toBeInTheDocument();
-      const rows = screen.getAllByRole('listitem');
-      expect(rows).toHaveLength(3);
-      tasks.forEach(({ subject, description, label }, index) => {
-        const row = within(rows[index]);
-        expect(row.getByText(`#${index + 1}`)).toBeInTheDocument();
-        expect(row.getByText(subject)).toBeInTheDocument();
-        expect(row.getByText(label)).toBeInTheDocument();
-        expect(row.getByText(description).closest('details')).not.toHaveAttribute('open');
-      });
-      expect(screen.queryByText(/^Task #\d+$/)).not.toBeInTheDocument();
-      expect(screen.queryByText('Status not recorded')).not.toBeInTheDocument();
-    },
-  );
-
-  it('reconciles a waiting create when its text result backfills before a status update', () => {
-    const create = event(1, 'tool_use', {
-      id: 'create',
-      name: 'TaskCreate',
-      input: { subject: 'Review notifications', description: 'Check the hook behavior.' },
-    });
-    const initial = buildActivityOverview(toDisplayJob(job, { events: [create] }).events);
-    expect(initial.taskActivity?.tasks).toHaveLength(1);
-    expect(initial.taskActivity?.tasks[0]).toMatchObject({
-      subject: 'Review notifications',
-      description: 'Check the hook behavior.',
-    });
-    expect(initial.taskActivity?.tasks[0].id).toBeUndefined();
-    const { rerender } = render(<ToolActivityDetails activity={initial.taskActivity!} />);
-
-    const backfilled = buildActivityOverview(
-      toDisplayJob(job, {
-        events: [
-          create,
-          event(2, 'tool_result', {
-            tool_use_id: 'create',
-            content: 'Task #1 created successfully: Review notifications',
-          }),
-          event(3, 'tool_use', {
-            id: 'update',
-            name: 'TaskUpdate',
-            input: { taskId: '1', status: 'completed' },
-          }),
-          event(4, 'tool_result', {
-            tool_use_id: 'update',
-            content: 'Updated task #1 status',
-          }),
-        ],
-      }).events,
-    );
-    expect(backfilled.taskActivity?.tasks).toHaveLength(1);
-    expect(backfilled.taskActivity?.tasks[0]).toMatchObject({
-      id: '1',
-      subject: 'Review notifications',
-      description: 'Check the hook behavior.',
+describe('the to-dos of a turn', () => {
+  const TASKS = [
+    {
+      subject: 'Create notification helper script',
+      description: 'Write the notification helper script.',
       status: 'completed',
+      label: 'Completed',
+    },
+    {
+      subject: 'Configure global hooks for Stop and Elicitation',
+      description: 'Configure the two hooks in the global settings.',
+      status: 'in_progress',
+      label: 'In progress',
+    },
+    {
+      subject: 'Validate settings JSON and test',
+      description: 'Validate the settings file and test notifications.',
+      status: 'completed',
+      label: 'Completed',
+    },
+  ];
+  const said = (id: number, subject: string) => `Task #${id} created successfully: ${subject}`;
+
+  it.each<[string, (id: number, subject: string) => Partial<Told>]>([
+    ['text', (id, subject) => ({ output: said(id, subject) })],
+    ['a block of text', (id, subject) => ({ output: [{ type: 'text', text: said(id, subject) }] })],
+    [
+      'structured output',
+      (id, subject) => ({
+        output: 'Task created.',
+        data: { structured_output: { task: { id: `${id}`, subject } } },
+      }),
+    ],
+  ])('join what created each, answered with %s, to its later updates', (_answer, answerOf) => {
+    const creates = TASKS.map(({ subject, description }, index) =>
+      call('TaskCreate', { subject, description }, null, answerOf(index + 1, subject)),
+    );
+    const updates = TASKS.map(({ status }, index) =>
+      call('TaskUpdate', { taskId: `${index + 1}`, status }, `Updated task #${index + 1} status`),
+    );
+    const { taskActivity } = overviewOf(...creates, ...updates);
+
+    expect(taskActivity?.tasks).toHaveLength(3);
+    render(<ToolActivityDetails activity={taskActivity!} />);
+    expect(screen.getByText('2 of 3 marked completed')).toBeInTheDocument();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    TASKS.forEach(({ subject, description, label }, index) => {
+      const row = within(rows[index]);
+      expect(row.getByText(`#${index + 1}`)).toBeInTheDocument();
+      expect(row.getByText(subject)).toBeInTheDocument();
+      expect(row.getByText(label)).toBeInTheDocument();
+      expect(row.getByText(description).closest('details')).not.toHaveAttribute('open');
     });
-    rerender(<ToolActivityDetails activity={backfilled.taskActivity!} />);
-    expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByText('1 of 1 marked completed')).toBeInTheDocument();
-    expect(screen.queryByText('Task #1')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Task #\d+$/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Status not recorded')).not.toBeInTheDocument();
   });
 
-  it('leaves a recorded native plan to the to-do bar, without waiting for a tool result', () => {
-    const events = [
-      event(1, 'raw', {
-        protocol: 'codex-app-server',
-        notification: {
-          method: 'turn/plan/updated',
-          params: {
-            threadId: 'thread',
-            turnId: 'turn',
-            plan: [
-              { step: 'Inspect failures', status: 'completed' },
-              { step: 'Repair tests', status: 'inProgress' },
-            ],
-          },
-        },
-      }),
+  it('keep one entry for a task whose creation returns after it was shown', () => {
+    const [{ subject, description }] = TASKS;
+    const create = call('TaskCreate', { subject, description }, null, { state: 'open' });
+    const before = overviewOf(create).taskActivity!;
+    expect(before.tasks).toMatchObject([{ subject, description }]);
+    expect(before.tasks[0].id).toBeUndefined();
+    const { rerender } = render(<ToolActivityDetails activity={before} />);
+
+    const after = overviewOf(
+      { ...create, state: 'done', output: said(1, subject) },
+      call('TaskUpdate', { taskId: '1', status: 'completed' }, 'Updated task #1 status'),
+    ).taskActivity!;
+    expect(after.tasks).toMatchObject([{ id: '1', subject, description, status: 'completed' }]);
+    rerender(<ToolActivityDetails activity={after} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('1 of 1 marked completed')).toBeInTheDocument();
+  });
+
+  it('are what the plan of a Codex agent says, which draws no row', () => {
+    const plan = [
+      { step: 'Inspect failures', status: 'completed' },
+      { step: 'Repair tests', status: 'in_progress' },
     ];
-    const rows = toDisplayJob(job, { events }).events;
+    const rows = rowsOf(call('update_plan', { explanation: null, plan }, null));
     const { container } = render(<EventList events={rows} jobId="job" presentation="detailed" />);
     expect(container).toBeEmptyDOMElement();
     expect(buildActivityOverview(rows).taskActivity?.tasks).toMatchObject([
@@ -213,23 +134,19 @@ describe('task and delegation activity in the conversation', () => {
       { subject: 'Repair tests' },
     ]);
   });
+});
 
-  it('keeps the launch result distinct from a background agent’s state', () => {
-    const events = [
-      event(1, 'tool_use', {
-        id: 'delegate',
-        name: 'Task',
-        input: {
-          description: 'Review tests',
-          subagent_type: 'Explore',
-          run_in_background: true,
-          prompt: 'Review test coverage without changing files.',
-        },
-      }),
-      event(2, 'tool_result', { tool_use_id: 'delegate', content: 'Started in background.' }),
-    ];
-    const rows = toDisplayJob(job, { events }).events;
-    render(<EventList events={rows} jobId="job" />);
+describe('a call that starts a subagent', () => {
+  it('returned, which does not say that a background agent did', () => {
+    const input = {
+      description: 'Review tests',
+      subagent_type: 'Explore',
+      run_in_background: true,
+      prompt: 'Review test coverage without changing files.',
+    };
+    render(
+      <EventList events={rowsOf(call('Task', input, 'Started in background.'))} jobId="job" />,
+    );
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
     fireEvent.click(stepToggle('Review tests'));
     expect(screen.getByText('Background requested')).toBeInTheDocument();
@@ -237,479 +154,175 @@ describe('task and delegation activity in the conversation', () => {
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
 
-  describe('a Claude subagent card, from records shaped like the pinned CLI’s', () => {
-    function delegation(background: boolean, content: unknown[], structured: object) {
-      return [
-        event(1, 'tool_use', {
-          id: 'toolu_delegate',
-          name: 'Agent',
-          input: {
-            description: 'Inspect the workspace',
-            prompt: 'Reply with the word inspected.',
-            subagent_type: 'Explore',
-            run_in_background: background,
-          },
-        }),
-        event(2, 'tool_result', {
-          tool_use_id: 'toolu_delegate',
-          is_error: false,
-          content: JSON.stringify(content),
-          structured_output: structured,
-        }),
-      ];
-    }
-
-    function renderCards(events: AgentThreadEventApi[]) {
-      render(
-        <ActivityWindow
-          kind="subagents"
-          overview={buildActivityOverview(toDisplayJob(job, { events }).events)}
-          turnNo={1}
-          attemptNo={1}
-          onClose={() => {}}
-          onOpenSubagent={() => {}}
-        />,
-      );
-      return screen.getByRole('region', { name: 'Subagents details' });
-    }
-
-    it('shows the answer the Agent call returned to the main agent', () => {
-      const blocks = [{ type: 'text', text: '## Findings\n\n- inspected' }];
-      const cards = renderCards(
-        delegation(false, blocks, {
-          status: 'completed',
-          prompt: 'Reply with the word inspected.',
-          agentId: 'aa9397b543b5f2ff7',
-          agentType: 'Explore',
-          content: blocks,
-          totalDurationMs: 11,
-          totalTokens: 2,
-          totalToolUseCount: 0,
-        }),
-      );
-      const reply = within(cards).getByRole('region', { name: 'Subagent reply' });
-      expect(within(reply).getByText('Completed')).toBeInTheDocument();
-      expect(within(reply).getByRole('heading', { name: 'Findings' })).toBeInTheDocument();
-      expect(within(reply).getByRole('listitem')).toHaveTextContent('inspected');
-      expect(cards).not.toHaveTextContent('"type"');
-      expect(within(cards).queryByText('Agent state not recorded')).not.toBeInTheDocument();
-    });
-
-    it('does not show a background launch notice as the answer', () => {
-      const notice =
-        'Async agent launched successfully.\nagentId: a0bc416394db49101\nThe agent is working in the background.';
-      const cards = renderCards(
-        delegation(true, [{ type: 'text', text: notice }], {
-          isAsync: true,
-          status: 'async_launched',
-          agentId: 'a0bc416394db49101',
-          description: 'Inspect the workspace',
-          prompt: 'Reply with the word inspected.',
-          canReadOutputFile: true,
-        }),
-      );
-      expect(
-        within(cards).getByText('Started in the background, so this call has no reply.'),
-      ).toBeInTheDocument();
-      expect(cards).not.toHaveTextContent('Async agent launched successfully');
-      expect(within(cards).queryByText('Completed')).not.toBeInTheDocument();
-    });
-
-    it('shows the unpacked answer in the inspector, not the stored content blocks', () => {
-      const blocks = [{ type: 'text', text: '## Findings\n\n- inspected' }];
-      const steps = buildTrajectorySteps(
-        delegation(false, blocks, { status: 'completed', agentId: 'aa9397b543b5f2ff7' }),
-      );
-      render(
-        <ToolStepDetails
-          step={steps.find((step) => step.callId === 'toolu_delegate')!}
-          tab="summary"
-          onSelectTab={vi.fn()}
-        />,
-      );
-      const reply = screen.getByRole('region', { name: 'Subagent reply' });
-      expect(within(reply).getByText('Completed')).toBeInTheDocument();
-      expect(within(reply).getByRole('listitem')).toHaveTextContent('inspected');
-      expect(reply).not.toHaveTextContent('"type"');
-    });
-
-    it('keeps saying a state was not recorded for a launch that reports neither', () => {
-      const cards = renderCards([
-        event(1, 'tool_use', {
-          id: 'spawn',
-          name: 'spawn_agent',
-          input: { task_name: 'Review', message: 'Review the change.' },
-        }),
-        event(2, 'tool_result', {
-          tool_use_id: 'spawn',
-          content: JSON.stringify({ agent_id: 'reviewer' }),
-        }),
-      ]);
-      expect(within(cards).getByText('Agent state not recorded')).toBeInTheDocument();
-      expect(
-        within(cards).queryByRole('region', { name: 'Subagent reply' }),
-      ).not.toBeInTheDocument();
-    });
+  it('shows the state of the agent that an interrupted wait was for', () => {
+    const receiverThreadIds = ['child'];
+    const wait = call(
+      'wait',
+      { receiverThreadIds },
+      { receiverThreadIds, agentsStates: { child: { status: 'running' } } },
+      { state: 'stopped' },
+    );
+    render(<EventList events={rowsOf(wait)} jobId="job" />);
+    fireEvent.click(screen.getByRole('button', { name: /Cancelled/ }));
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
 
-  describe('subagent replies from the other runtimes’ records', () => {
-    function renderCards(events: AgentThreadEventApi[]) {
-      render(
-        <ActivityWindow
-          kind="subagents"
-          overview={buildActivityOverview(toDisplayJob(job, { events }).events)}
-          turnNo={1}
-          attemptNo={1}
-          onClose={() => {}}
-          onOpenSubagent={() => {}}
-        />,
-      );
-      return screen.getByRole('region', { name: 'Subagents details' });
-    }
-
-    function task(content: string) {
-      return [
-        event(1, 'tool_use', {
-          id: 'call-task',
-          name: 'task',
-          input: { description: 'Review the change', prompt: 'Review.', subagent_type: 'general' },
-        }),
-        event(2, 'tool_result', { tool_use_id: 'call-task', is_error: false, content }),
-      ];
-    }
-
-    it('reads an OpenCode or Kilo task’s answer out of its envelope', () => {
-      const cards = renderCards(
-        task(
-          '<task id="ses_child" state="completed">\n<task_result>\n## Review\n\n- No issues.\n</task_result>\n</task>',
-        ),
-      );
-      const reply = within(cards).getByRole('region', { name: 'Subagent reply' });
-      expect(within(reply).getByRole('heading', { name: 'Review' })).toBeInTheDocument();
-      expect(within(reply).getByRole('listitem')).toHaveTextContent('No issues.');
-      expect(cards).not.toHaveTextContent('task_result');
-      expect(within(cards).queryByRole('note')).not.toBeInTheDocument();
-    });
-
-    it('says when only the start of a task’s answer was stored', () => {
-      const clipped = `<task id="ses_child" state="completed">\n<task_result>\n${'finding '.repeat(600)}`;
-      const cards = renderCards(task(clipped.slice(0, 4000)));
-      expect(within(cards).getByRole('note')).toHaveTextContent('The stored reply was cut short.');
-    });
-
-    it('shows a Codex agent’s answer from the state its wait call returned', () => {
-      function collab(id: number, method: string, item: Record<string, unknown>) {
-        return event(id, 'raw', {
-          protocol: 'codex-app-server',
-          notification: { method, params: { threadId: 'main', turnId: 'turn', item } },
-        });
-      }
-      const spawn = {
-        type: 'collabAgentToolCall',
-        id: 'call-spawn',
-        tool: 'spawnAgent',
-        prompt: 'Review the change.',
-        receiverThreadIds: ['worker'],
-      };
-      const wait = {
-        type: 'collabAgentToolCall',
-        id: 'call-wait',
-        tool: 'wait',
-        receiverThreadIds: ['worker'],
-      };
-      const cards = renderCards([
-        collab(1, 'item/started', { ...spawn, status: 'inProgress' }),
-        collab(2, 'item/completed', {
-          ...spawn,
-          status: 'completed',
-          agentsStates: { worker: { status: 'running', message: null } },
-        }),
-        collab(3, 'item/started', { ...wait, status: 'inProgress' }),
-        collab(4, 'item/completed', {
-          ...wait,
-          status: 'completed',
-          agentsStates: { worker: { status: 'completed', message: '**No issues** found.' } },
-        }),
-      ]);
-      const reply = within(cards).getByRole('region', { name: 'Subagent reply' });
-      expect(reply).toHaveTextContent('No issues found.');
-      expect(within(reply).getByText('No issues').tagName).toBe('STRONG');
-      expect(within(cards).getAllByText('Completed')).toHaveLength(1);
-    });
-  });
-
-  it('shows a Codex MCP tool named like a delegation as an ordinary call', () => {
-    // As the Codex driver records one: the tool's own name, and the server it went to.
-    const events = [
-      event(1, 'tool_use', {
-        id: 'mcp-1',
-        name: 'review__task',
-        input: { description: 'Review the change', prompt: 'Review.' },
-        mcp_server: 'session',
-      }),
-      event(2, 'tool_result', { tool_use_id: 'mcp-1', is_error: false, content: 'Looks good.' }),
-    ];
-    const rows = toDisplayJob(job, { events }).events;
+  it('is not an MCP tool of the same name', () => {
+    // As Codex records one: the tool's own name, and the server it went to.
+    const review = call(
+      'review__task',
+      { description: 'Review the change', prompt: 'Review.' },
+      'Looks good.',
+      { facts: { server: 'session' } },
+    );
+    const rows = rowsOf(review);
     render(<EventList events={rows} jobId="job" />);
-    // Drawn as a call to its server, not as one that starts a subagent.
     const toggle = stepToggle('review · task');
     expect(toggle).toHaveTextContent('Looks good.');
     expect(toggle.querySelector('[data-tool-kind]')).toHaveAttribute('data-tool-kind', 'mcp');
     expect(buildActivityOverview(rows).subagents).toEqual([]);
     cleanup();
 
-    const step = buildTrajectorySteps(events).find((item) => item.callId === 'mcp-1')!;
-    render(<ToolStepDetails step={step} tab="summary" onSelectTab={vi.fn()} />);
+    renderInspector(review);
     expect(screen.queryByRole('region', { name: 'Subagent reply' })).not.toBeInTheDocument();
     expect(screen.queryByText(/The agent.s reply was not recorded/)).not.toBeInTheDocument();
   });
+});
 
-  it('shows missing results as waiting only for the current active attempt', () => {
-    const events = [
-      event(1, 'tool_use', { id: 'task', name: 'Task', input: { description: 'Review' } }),
-    ];
-    expect(toDisplayJob(job, { events }).events[0]).toMatchObject({ resultState: 'waiting' });
-    expect(toDisplayJob({ ...job, current_attempt_id: 2 }, { events }).events[0]).toMatchObject({
-      resultState: 'not_recorded',
+describe('what a subagent answered', () => {
+  function delegation(background: boolean, words: string, structured: object) {
+    const input = {
+      description: 'Inspect the workspace',
+      prompt: 'Reply with the word inspected.',
+      subagent_type: 'Explore',
+      run_in_background: background,
+    };
+    return call('Agent', input, [{ type: 'text', text: words }], {
+      data: { structured_output: structured },
     });
-    expect(toDisplayJob({ ...job, state: 'succeeded' }, { events }).events[0]).toMatchObject({
-      resultState: 'not_recorded',
-    });
+  }
+  const ANSWERED = delegation(false, '## Findings\n\n- inspected', {
+    status: 'completed',
+    agentId: 'aa9397b543b5f2ff7',
+    agentType: 'Explore',
   });
 
-  it('draws a delegated call whose start is missing, and leaves child replies in Trajectory', () => {
-    const events = [
-      event(1, 'tool_use', {
-        name: 'Bash',
-        id: 'child-tool',
-        input: { command: 'npm test' },
-        parent_tool_use_id: 'delegate',
+  it('is on its card what the call returned to the main agent', () => {
+    const cards = renderCards(ANSWERED);
+    const reply = within(cards).getByRole('region', { name: 'Subagent reply' });
+    expect(within(reply).getByText('Completed')).toBeInTheDocument();
+    expect(within(reply).getByRole('heading', { name: 'Findings' })).toBeInTheDocument();
+    expect(within(reply).getByRole('listitem')).toHaveTextContent('inspected');
+    expect(cards).not.toHaveTextContent('"type"');
+    expect(within(cards).queryByText('Agent state not recorded')).not.toBeInTheDocument();
+  });
+
+  it('is the same in the inspector', () => {
+    renderInspector(ANSWERED);
+    const reply = screen.getByRole('region', { name: 'Subagent reply' });
+    expect(within(reply).getByText('Completed')).toBeInTheDocument();
+    expect(within(reply).getByRole('listitem')).toHaveTextContent('inspected');
+    expect(reply).not.toHaveTextContent('"type"');
+  });
+
+  it('is not the notice that it was started in the background', () => {
+    const notice =
+      'Async agent launched successfully.\nagentId: a0bc416394db49101\nThe agent is working in the background.';
+    const cards = renderCards(
+      delegation(true, notice, {
+        isAsync: true,
+        status: 'async_launched',
+        agentId: 'a0bc416394db49101',
       }),
-      event(2, 'message', { text: 'Child findings', parent_tool_use_id: 'delegate' }),
-    ];
-    const rows = toDisplayJob(job, { events }).events;
-    expect(rows).toHaveLength(1);
-    render(<EventList events={rows} jobId="job" />);
-    expect(stepRow('Run npm test')).toHaveAttribute('data-block-key', 'job:e1');
-    expect(screen.queryByText('Child findings')).not.toBeInTheDocument();
-    expect(buildTrajectorySteps(events).some((step) => step.detail === 'Child findings')).toBe(
-      true,
     );
+    expect(
+      within(cards).getByText('Started in the background, so this call has no reply.'),
+    ).toBeInTheDocument();
+    expect(cards).not.toHaveTextContent('Async agent launched successfully');
+    expect(within(cards).queryByText('Completed')).not.toBeInTheDocument();
+  });
+
+  it('is said to be missing for a launch that reports neither an answer nor a state', () => {
+    const input = { task_name: 'Review', message: 'Review the change.' };
+    const cards = renderCards(call('spawn_agent', input, { agent_id: 'reviewer' }));
+    expect(within(cards).getByText('Agent state not recorded')).toBeInTheDocument();
+    expect(within(cards).queryByRole('region', { name: 'Subagent reply' })).not.toBeInTheDocument();
+  });
+
+  const task = (answer: string) =>
+    call(
+      'task',
+      { description: 'Review the change', prompt: 'Review.', subagent_type: 'general' },
+      answer,
+    );
+
+  it('is read out of the envelope of OpenCode and Kilo', () => {
+    const cards = renderCards(
+      task(
+        '<task id="ses_child" state="completed">\n<task_result>\n## Review\n\n- No issues.\n</task_result>\n</task>',
+      ),
+    );
+    const reply = within(cards).getByRole('region', { name: 'Subagent reply' });
+    expect(within(reply).getByRole('heading', { name: 'Review' })).toBeInTheDocument();
+    expect(within(reply).getByRole('listitem')).toHaveTextContent('No issues.');
+    expect(cards).not.toHaveTextContent('task_result');
+    expect(within(cards).queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('is said to be cut when only its start was stored', () => {
+    const clipped = `<task id="ses_child" state="completed">\n<task_result>\n${'finding '.repeat(600)}`;
+    const cards = renderCards(task(clipped.slice(0, 4000)));
+    expect(within(cards).getByRole('note')).toHaveTextContent('The stored reply was cut short.');
+  });
+
+  it('is what the wait for a Codex agent returned', () => {
+    const receiverThreadIds = ['worker'];
+    const cards = renderCards(
+      call(
+        'spawn_agent',
+        { prompt: 'Review the change.', receiverThreadIds },
+        { receiverThreadIds, agentsStates: { worker: { status: 'running', message: null } } },
+      ),
+      call(
+        'wait',
+        { receiverThreadIds },
+        {
+          receiverThreadIds,
+          agentsStates: { worker: { status: 'completed', message: '**No issues** found.' } },
+        },
+      ),
+    );
+    const reply = within(cards).getByRole('region', { name: 'Subagent reply' });
+    expect(reply).toHaveTextContent('No issues found.');
+    expect(within(reply).getByText('No issues').tagName).toBe('STRONG');
+    expect(within(cards).getAllByText('Completed')).toHaveLength(1);
   });
 });
 
-describe('recorded delegation hierarchy', () => {
-  it('keeps a native activity anchor stable when its start backfills before the completion', () => {
-    const item = {
-      type: 'collabAgentToolCall',
-      id: 'native-call',
-      tool: 'spawnAgent',
-      status: 'completed',
-      receiverThreadIds: ['child'],
-      prompt: 'Review',
-      agentsStates: {},
-    };
-    const completed = event(2, 'raw', {
-      protocol: 'codex-app-server',
-      notification: {
-        method: 'item/completed',
-        params: { item },
-      },
-    });
-    const started = event(1, 'raw', {
-      protocol: 'codex-app-server',
-      notification: {
-        method: 'item/started',
-        params: { item: { ...item, status: 'inProgress' } },
-      },
-    });
-    const initial = toDisplayJob(job, { events: [completed] }).events[0];
-    const backfilled = toDisplayJob(job, { events: [started, completed] }).events[0];
-    expect(initial.sourceEventId).not.toBe(backfilled.sourceEventId);
-    expect(eventBlockKey(job.id, initial, 0)).toBe(eventBlockKey(job.id, backfilled, 0));
+it('lists what a subagent did under the call that started it, each a way to its step', () => {
+  const spans = [
+    call('Agent', { description: 'Review' }, 'No issues.'),
+    call('Read', { file_path: 'src/a.py' }, 'x', { agent: 1 }),
+    call('Bash', { command: 'make' }, 'Error 1', { agent: 1, state: 'failed' }),
+  ];
+  const [launch, ...delegated] = stepsOfTurn({
+    jobId: 'ajob_1',
+    turnNo: 1,
+    attempts: [attemptLog(spans)],
   });
-
-  it('never pairs an explicit unmatched child result with a neighbouring parent', () => {
-    const events = [
-      event(1, 'tool_use', { id: 'delegate', name: 'Task', input: { description: 'Review' } }),
-      event(2, 'tool_result', {
-        tool_use_id: 'missing-child',
-        parent_tool_use_id: 'delegate',
-        content: 'Child output',
-      }),
-    ];
-    const rows = toDisplayJob(job, { events }).events;
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ kind: 'tool_use', resultState: 'waiting' });
-    expect(rows[0]).not.toHaveProperty('output');
-    expect(rows[1]).toMatchObject({ kind: 'tool_result', text: 'Child output' });
-  });
-
-  it('preserves ambiguous results instead of presenting a verified pairing', () => {
-    const events = [
-      event(1, 'tool_use', { id: 'delegate', name: 'Task', input: { description: 'First' } }),
-      event(2, 'tool_use', { id: 'delegate', name: 'Task', input: { description: 'Second' } }),
-      event(3, 'tool_result', { tool_use_id: 'delegate', content: 'Some result' }),
-    ];
-    const rows = toDisplayJob(job, { events }).events;
-    expect(rows).toHaveLength(3);
-    expect(
-      rows
-        .slice(0, 2)
-        .every((row) => row.kind === 'tool_use' && row.resultState === 'unknown' && !row.output),
-    ).toBe(true);
-  });
-
-  it('shows an interrupted native collaboration call as interrupted in Chat', () => {
-    const events = [
-      event(1, 'raw', {
-        protocol: 'codex-app-server',
-        notification: {
-          method: 'item/completed',
-          params: {
-            threadId: 'thread',
-            turnId: 'turn',
-            item: {
-              type: 'collabAgentToolCall',
-              id: 'wait-call',
-              tool: 'wait',
-              status: 'interrupted',
-              receiverThreadIds: ['child'],
-              agentsStates: { child: { status: 'running' } },
-            },
-          },
-        },
-      }),
-    ];
-    render(<EventList events={toDisplayJob(job, { events }).events} jobId="job" />);
-    const toggle = screen.getByRole('button', { name: /Cancelled/ });
-    fireEvent.click(toggle);
-    expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.queryByText('Completed')).not.toBeInTheDocument();
-  });
-
-  it('links backfilled child activity independently of model-message ownership', () => {
-    const events = [
-      event(1, 'tool_use', {
-        name: 'Bash',
-        id: 'child',
-        input: { command: 'npm test' },
-        usage_id: 'child-message',
-        parent_tool_use_id: 'delegate',
-      }),
-      event(2, 'tool_use', {
-        name: 'Agent',
-        id: 'delegate',
-        input: { description: 'Review' },
-        usage_id: 'main-message',
-      }),
-      event(3, 'tool_result', {
-        tool_use_id: 'child',
-        content: 'Tests passed',
-        parent_tool_use_id: 'delegate',
-      }),
-    ];
-    const steps = buildTrajectorySteps(events);
-    const parent = steps.find((step) => step.callId === 'delegate')!;
-    const child = steps.find((step) => step.callId === 'child')!;
-    expect(child.delegationParentKey).toBe(parent.key);
-    expect(child.parentKey).not.toBe(parent.key);
-    expect(parent.delegatedKeys).toContain(child.key);
-    const onSelectStep = vi.fn();
-    render(
-      <ToolStepDetails
-        step={parent}
-        tab="summary"
-        delegatedSteps={[child]}
-        onSelectStep={onSelectStep}
-        onSelectTab={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: /Bash/ }));
-    expect(onSelectStep).toHaveBeenCalledWith(child.key);
-  });
-
-  it('links a Codex subagent thread’s records under the spawn that started it', () => {
-    const owned = { agent_thread_id: 'child-t', parent_tool_use_id: 'call-spawn' };
-    const spawn = {
-      type: 'collabAgentToolCall',
-      id: 'call-spawn',
-      tool: 'spawnAgent',
-      prompt: 'CHILD-TASK',
-      receiverThreadIds: ['child-t'],
-    };
-    function notification(id: number, thread: string, method: string, extra: object) {
-      return event(id, 'raw', {
-        protocol: 'codex-app-server',
-        notification: { method, params: { threadId: thread, ...extra } },
-        ...(thread === 'main' ? {} : { agent_thread_id: thread }),
-      });
-    }
-    const steps = buildTrajectorySteps(
-      [
-        notification(1, 'main', 'item/started', { item: { ...spawn, status: 'inProgress' } }),
-        notification(2, 'child-t', 'thread/status/changed', { status: { type: 'active' } }),
-        notification(3, 'main', 'item/completed', { item: { ...spawn, status: 'completed' } }),
-        {
-          ...notification(4, 'child-t', 'item/completed', {
-            item: {
-              type: 'userMessage',
-              id: 'child-in',
-              content: [{ type: 'text', text: 'CHILD-TASK' }],
-            },
-          }),
-          payload: {
-            ...notification(4, 'child-t', 'item/completed', {
-              item: {
-                type: 'userMessage',
-                id: 'child-in',
-                content: [{ type: 'text', text: 'CHILD-TASK' }],
-              },
-            }).payload,
-            ...owned,
-          },
-        },
-        event(5, 'message', { text: 'CHILD-ANSWER', native_item_id: 'child-msg', ...owned }),
-        event(6, 'message', { text: 'PARENT-DONE', native_item_id: 'main-msg' }),
-      ],
-      {
-        isAttemptActive: () => false,
-        inputs: [{ jobId: 'job', turnNo: 1, text: 'delegate', at: null }],
-      },
-    );
-    const parent = steps.find((step) => step.callId === 'call-spawn')!;
-    const child = steps.find((step) => step.detail === 'CHILD-ANSWER')!;
-    expect(child.delegationParentKey).toBe(parent.key);
-    expect(child.label).toBe('Subagent message');
-    expect(parent.delegatedKeys).toEqual([child.key]);
-    const user = steps.filter((step) => step.kind === 'user');
-    expect(user.map((step) => step.inputText)).toEqual(['delegate']);
-    expect(user[0].sourceEvents).toHaveLength(0);
-    expect(steps.filter((step) => step.delegationParentKey).map((step) => step.key)).toEqual([
-      child.key,
-    ]);
-  });
-
-  it('does not link activity across attempts or jobs, or to ambiguous calls', () => {
-    const parent = event(1, 'tool_use', {
-      name: 'Task',
-      id: 'delegate',
-      input: { description: 'Review' },
-    });
-    const childPayload = { name: 'Bash', id: 'child', parent_tool_use_id: 'delegate' };
-    const steps = buildTrajectorySteps([
-      parent,
-      event(2, 'tool_use', childPayload, { attempt_id: 2 }),
-      event(3, 'tool_use', childPayload, { job_id: 'other', turn_no: 2 }),
-    ]);
-    expect(
-      steps.filter((step) => step.callId === 'child').every((step) => !step.delegationParentKey),
-    ).toBe(true);
-    const ambiguous = buildTrajectorySteps([
-      parent,
-      { ...parent, id: 4, seq: 4 },
-      event(5, 'tool_use', childPayload),
-    ]);
-    expect(ambiguous.find((step) => step.callId === 'child')?.delegationParentKey).toBeUndefined();
-  });
+  expect(launch.delegatedKeys).toEqual(delegated.map(({ key }) => key));
+  const onSelectStep = vi.fn();
+  render(
+    <ToolStepDetails
+      step={launch}
+      tab="summary"
+      delegatedSteps={delegated}
+      onSelectStep={onSelectStep}
+      onSelectTab={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('button', { name: /^Step 2.*Completed$/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Step 3.*Failed$/ }));
+  expect(onSelectStep).toHaveBeenCalledExactlyOnceWith('1:3');
 });

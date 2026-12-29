@@ -50,11 +50,10 @@ describe('figuresText', () => {
     expect(figuresText({ elapsed: '12s', toolCalls: 1 }, t)).toBe('Elapsed 12s · 1 tool call');
   });
 
-  it('leaves out a number not known yet, never writing it as 0', () => {
+  it('leaves out a time not known yet, and calls before there is one', () => {
     expect(figuresText({ elapsed: null, toolCalls: 4 }, t)).toBe('4 tool calls');
-    expect(figuresText({ elapsed: '8s', toolCalls: null }, t)).toBe('Elapsed 8s');
     expect(figuresText({ elapsed: '8s', toolCalls: 0 }, t)).toBe('Elapsed 8s');
-    expect(figuresText({ elapsed: null, toolCalls: null }, t)).toBeNull();
+    expect(figuresText({ elapsed: null, toolCalls: 0 }, t)).toBeNull();
   });
 });
 
@@ -189,7 +188,7 @@ describe('ComposerStatusLine', () => {
     vi.mocked(useConversationMetrics).mockReturnValue({
       elapsed: null,
       leftOut: false,
-      toolCalls: null,
+      toolCalls: 0,
     });
     const noTodos = { todo: undefined };
     const { container, rerender } = render(line(noTodos));
@@ -200,7 +199,7 @@ describe('ComposerStatusLine', () => {
     vi.mocked(useConversationMetrics).mockReturnValue({
       elapsed: '8s',
       leftOut: false,
-      toolCalls: null,
+      toolCalls: 0,
     });
     rerender(line(noTodos));
     expect(container.firstElementChild).toHaveClass('h-7');

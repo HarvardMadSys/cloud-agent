@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { deferred } from '@/test/deferred';
-import { attemptLog } from '@/test/trajectories';
+import { attemptLog, text } from '@/test/trajectories';
 import {
   getAgentJob,
   getAgentJobThread,
@@ -427,7 +427,10 @@ describe('a task shown before', () => {
       job: { ...JOB, thread_id: 'thread-a' },
       thread: { thread_id: 'thread-a', jobs: [], messages: [], sync_cursor: 'then' } as never,
       trajectory: new Map([
-        ['job-a', [41, 42].map((attemptId) => attemptLog([], { attempt_id: attemptId }))],
+        [
+          'job-a',
+          [41, 42].map((attemptId) => attemptLog([text('Said')], { attempt_id: attemptId })),
+        ],
       ]),
       ended: true,
       prompts: new Map(),

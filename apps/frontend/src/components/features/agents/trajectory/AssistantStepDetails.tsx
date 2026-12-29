@@ -1,7 +1,7 @@
 'use client';
 
-// What one answer of the model produced. Turn totals are deliberately absent: a per-turn number placed
-// on one step reads as this step's cost.
+// What one answer of the model produced. Turn totals are deliberately absent: a per-turn number
+// placed on one step reads as this step's cost.
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
@@ -83,6 +83,7 @@ export function AssistantStepDetails({
   const blocks = step.blocks ?? [];
   const usage = step.usage;
   const hasContent = blocks.some((block) => block.text.trim().length > 0);
+  const texts = blocks.filter((block) => block.type === 'text');
   const thinkingBlocks = blocks.filter((block) => block.type === 'thinking').length;
 
   if (tab === 'preview') {
@@ -154,11 +155,13 @@ export function AssistantStepDetails({
       </Facts>
 
       <DetailSection title={t('stepDetails.preview')} onOpen={() => onSelectTab('preview')}>
-        {hasContent ? (
-          <div className="max-h-40 overflow-hidden text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
-            <Markdown text={blocks.find((block) => block.type === 'text')?.text ?? ''} />
+        {texts.length > 0 ? (
+          <div className="max-h-40 space-y-2 overflow-hidden text-[12px] leading-relaxed text-gray-700 dark:text-gray-300">
+            {texts.map(({ text }, index) => (
+              <Markdown key={index} text={text} />
+            ))}
           </div>
-        ) : !tools.length ? (
+        ) : !hasContent && !tools.length ? (
           <EmptyNote>{t('stepDetails.noContent')}</EmptyNote>
         ) : null}
         {thinkingBlocks > 0 ? (

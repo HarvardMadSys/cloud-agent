@@ -5,10 +5,9 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Final, Literal, TypedDict
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
-from cloud_agent.schemas.resources import (
-    AgentAttemptSummary,
+from cloud_agent.schemas.resources import (  # noqa: TC001 — as above.
     TurnResourceSummary,
 )
 from cloud_agent_shared.trajectory.facts import (
@@ -20,8 +19,6 @@ from cloud_agent_shared.trajectory.records import (  # noqa: TC001 — as above.
     State,
 )
 
-MAX_TIMED_TURNS: Final = 100
-MAX_TIMED_ATTEMPTS: Final = 2_000
 #: The most spans in one answer. A host reports at most 4,096 processes of an attempt.
 MAX_SPANS: Final = 5_000
 
@@ -98,9 +95,16 @@ class SpanView(BaseModel):
     facts: SpanFacts
 
 
-class AgentTrajectoryAttemptTiming(AgentAttemptSummary):
+class AgentTrajectoryAttemptTiming(BaseModel):
     """When an attempt ran, and how long at least one of its tool calls did."""
 
+    attempt_id: int
+    attempt_no: int
+    continuity_mode: Literal["hot", "warm_native"] | None = None
+    context_status: Literal["new", "live", "restored", "lost"] | None = None
+    #: When a host claimed the turn, before its container was started.
+    started_at: str | None = None
+    duration_ms: int | None = None
     #: ``running``, ``finished``, or how it was cut off.
     status: str
     #: Null for an attempt that has no spans, or a call without a length.
@@ -237,31 +241,3 @@ class AgentAttemptRecords(BaseModel):
     records: list[RecordView]
     #: Whether more may follow the last one.
     has_more: bool
-
-
-class AgentTrajectoryTimingRequest(BaseModel):
-    """The caller's turns whose times are asked for."""
-
-    job_ids: list[Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[^\x00]+$")]] = (
-        Field(min_length=1, max_length=MAX_TIMED_TURNS)
-    )
-
-    @model_validator(mode="after")
-    def unique_jobs(self) -> AgentTrajectoryTimingRequest:
-        """Refuse repeated ids."""
-        if len(set(self.job_ids)) != len(self.job_ids):
-            raise ValueError("job_ids must be unique")
-        return self
-
-
-class AgentTrajectoryJobTiming(BaseModel):
-    """The attempts of one requested turn; a queued one has none yet."""
-
-    job_id: str
-    attempts: list[AgentTrajectoryAttemptTiming] = Field(default_factory=list)
-
-
-class AgentTrajectoryTimingResponse(BaseModel):
-    """The turns in the order of the request, each with its attempts oldest first."""
-
-    jobs: list[AgentTrajectoryJobTiming]

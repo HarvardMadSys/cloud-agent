@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -14,6 +14,7 @@ from cloud_agent.api._project_filter import (  # noqa: TC001 — FastAPI resolve
     ProjectIdFilter,
     TemporaryFilter,
 )
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.owner_usage import resolve_period, usage_unavailable
@@ -62,43 +63,22 @@ from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import (
-        CommandExecutionQueries,
-        ContextInsights,
-        ConversationContexts,
-        OwnerUsageQueries,
-    )
-    from cloud_agent.ports.admin_queries import AdminUsageQueries
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
 
-class _ContextStorage(Protocol):
-    """The capabilities these reads reach for; every call names the owner."""
-
-    conversation_contexts: ConversationContexts
-    context_insights: ContextInsights
-    command_executions: CommandExecutionQueries
-    owner_usage: OwnerUsageQueries
-    admin_usage: AdminUsageQueries
-
-
-def _no_store(response: Response) -> None:
-    """An owner's context must not outlive the read."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(_no_store)])
+router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(never_cached)])
 
 
 @router.get("/jobs/{job_id}/thread/context", response_model=ThreadContextView)
 async def get_thread_context(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ThreadContextView:
     """The Context view of the caller's conversation holding ``job_id``."""
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     overview = await context_store.conversation_contexts.overview(
         job_id, user_id=user["user_id"], newest=MAX_VIEW_POINTS
     )
@@ -114,10 +94,10 @@ async def get_thread_context(
 async def get_thread_context_timing(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ThreadTiming:
     """Where the caller's conversation's execution time went."""
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     attempts = await context_store.conversation_contexts.times(job_id, user_id=user["user_id"])
     if attempts is None:
         raise _not_found(job_id)
@@ -130,14 +110,14 @@ async def get_thread_context_dna(
     first: Annotated[DbBigint, Query(alias="from", ge=0)],
     last: Annotated[DbBigint, Query(alias="to", ge=0)],
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> DnaBands:
     """The texts that each request from ``from`` to ``to`` carried."""
     if last < first or last - first + 1 > MAX_DNA_REQUESTS:
         raise typed_error(
             422, "invalid_range", f"Ask for 1 to {MAX_DNA_REQUESTS} requests at a time."
         )
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     carried = await context_store.conversation_contexts.carried(
         job_id, user_id=user["user_id"], first=first, last=last
     )
@@ -168,10 +148,10 @@ async def get_thread_context_commands(
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(DEFAULT_COMMAND_PAGE, ge=1, le=MAX_COMMAND_PAGE),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> CommandExecutions:
     """One page of the caller's conversation's command executions."""
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     try:
         page = await context_store.command_executions.command_executions(
             job_id=job_id,
@@ -223,10 +203,10 @@ async def get_request_composition(
     job_id: str,
     span_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> RequestComposition:
     """What the request carried that the span ``span_id`` answered, labelled by kind."""
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     request = await context_store.conversation_contexts.request(
         job_id,
         user_id=user["user_id"],
@@ -245,10 +225,10 @@ async def get_carried_content(
     side: Side,
     offset: int = Query(0, ge=0, le=10_000_000),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> CarriedContent:
     """A part of what went into a span of the caller's conversation, or came out of it."""
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     found = await context_store.conversation_contexts.text(
         job_id,
         user_id=user["user_id"],
@@ -317,10 +297,10 @@ async def read_context_insights(
     project_id: ProjectIdFilter = None,
     day: date | None = Query(None, description="One UTC day of the range."),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ContextStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ContextInsightsPage:
     """A ranked page of the owner's conversations with runs in the range."""
-    context_store: _ContextStorage = require_store(store)
+    context_store = require_store(store)
     filters = _filters(q, repo, temporary, project_id, day)
     scope = context_cursor_scope(sort, period, filters)
     try:

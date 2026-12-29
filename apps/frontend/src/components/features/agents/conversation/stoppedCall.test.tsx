@@ -4,10 +4,12 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { ToldSpan } from '@/lib/trajectory/spans';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { stepResult, stepRow, stepToggle, workLine } from '@/test/chatSteps';
-import { displayEvents } from '../adapt/transcriptFold';
+import { attemptLog, call, happened } from '@/test/trajectories';
+import { turnRows } from '../adapt/turnRows';
 import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
@@ -25,34 +27,19 @@ const NOTICE =
   'wait for the user to tell you how to proceed. Correction to the text above: this call was ' +
   'stopped while running, not refused before it ran.';
 
-function stored(id: number, event_type: string, payload: Record<string, unknown>) {
-  return { id, attempt_id: 1, seq: id, event_type, payload, created_at: null } as AgentJobEventApi;
-}
+/** How a stopped call is recorded, and that a runtime's notice is no output of it. */
+const STOPPED: Partial<ToldSpan> = { state: 'stopped', facts: { status: 'cancelled' } };
+const NOTICED: Partial<ToldSpan> = { ...STOPPED, data: { is_error: true } };
 
 /** A turn that ran the linter, which failed, then the tests, which the owner stopped. */
 const LOG = [
-  stored(1, 'tool_use', { id: 'lint', name: 'Bash', input: { command: 'npm run lint' } }),
-  stored(2, 'tool_result', {
-    tool_use_id: 'lint',
-    content: 'Exit code 1\n2 errors',
-    is_error: true,
-  }),
-  stored(3, 'tool_use', { id: 'test', name: 'Bash', input: { command: 'npm test' } }),
-  stored(4, 'tool_result', {
-    tool_use_id: 'test',
-    content: NOTICE,
-    is_error: true,
-    native_tool_status: 'cancelled',
-  }),
-  stored(5, 'lifecycle', { phase: 'cancelled_by_owner' }),
+  call('Bash', { command: 'npm run lint' }, 'Exit code 1\n2 errors', { state: 'failed' }),
+  call('Bash', { command: 'npm test' }, NOTICE, NOTICED),
+  happened('cancelled_by_owner'),
 ];
 
-function renderLog(
-  presentation: TranscriptPresentation,
-  log: AgentJobEventApi[] = LOG,
-  job = STOPPED_JOB,
-) {
-  const events = displayEvents(log, job);
+function renderLog(presentation: TranscriptPresentation, log = LOG, job = STOPPED_JOB) {
+  const events = turnRows([attemptLog(log)], job);
   render(<EventList {...{ events, jobId, presentation }} />);
 }
 
@@ -86,14 +73,7 @@ describe('a call the owner stopped', () => {
 
   it('shows what a stopped call returned when that is its own output', () => {
     // Codex records an interrupted call's own result, which is no error.
-    renderLog('standard', [
-      stored(1, 'tool_use', { id: 'tail', name: 'Bash', input: { command: 'tail -f log' } }),
-      stored(2, 'tool_result', {
-        tool_use_id: 'tail',
-        content: 'line 1\nline 2',
-        native_tool_status: 'cancelled',
-      }),
-    ]);
+    renderLog('standard', [call('Bash', { command: 'tail -f log' }, 'line 1\nline 2', STOPPED)]);
     const row = openRow('Run tail -f log', 'standard');
 
     expect(stepResult('Run tail -f log')).toHaveTextContent('Stopped by you');
@@ -112,18 +92,9 @@ describe('a call the owner stopped', () => {
   });
 
   it('keeps a stopped subagent call’s message out of what the subagent returned', () => {
+    const review = { description: 'Review the change', prompt: 'Review it.' };
     renderLog('standard', [
-      stored(1, 'tool_use', {
-        id: 'review',
-        name: 'Agent',
-        input: { description: 'Review the change', prompt: 'Review it.' },
-      }),
-      stored(2, 'tool_result', {
-        tool_use_id: 'review',
-        content: '[Request interrupted by user for tool use]',
-        is_error: true,
-        native_tool_status: 'cancelled',
-      }),
+      call('Agent', review, '[Request interrupted by user for tool use]', NOTICED),
     ]);
 
     expect(screen.getAllByText('Stopped by you').length).toBeGreaterThan(0);

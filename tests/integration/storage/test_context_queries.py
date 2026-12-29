@@ -6,6 +6,8 @@ import threading
 from datetime import timedelta
 
 import pytest
+from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
+from cloud_agent.storage._sql.context import ASCII_CLASS, CJK_CLASS
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.context_queries import (
@@ -29,9 +31,7 @@ from cloud_agent.context.context_insights import (
     InsightsFilters,
     context_cursor_scope,
 )
-from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.context.context_view import assemble_thread_context
-from cloud_agent.storage._sql.context import ASCII_CLASS, CJK_CLASS
 from cloud_agent.storage.repositories import context_queries
 from cloud_agent_shared.request_prefix import measure
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts

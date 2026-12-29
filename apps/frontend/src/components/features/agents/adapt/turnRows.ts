@@ -176,7 +176,12 @@ const ROWS: Partial<
 
 const made = new WeakMap<object, { standing: string; row: AgentEvent | null }>();
 
-function rowOf(span: ToldSpan, standing: Standing, key: string): AgentEvent | null {
+/** How a span's attempt stands, and the same as the key of the rows made of it. */
+type KeyedStanding = readonly [Standing, key: string];
+
+const keyed = (standing: Standing): KeyedStanding => [standing, Object.values(standing).join()];
+
+function rowOf(span: ToldSpan, [standing, key]: KeyedStanding): AgentEvent | null {
   // What a running call prints is not in its row. It is a new span with the same facts.
   const source = span.kind === 'tool' && span.state === 'open' ? span.facts : span;
   const known = made.get(source);
@@ -235,9 +240,14 @@ function rowsWhere(
   const rows: AgentEvent[] = [];
   for (const attempt of attempts) {
     const standing = standingOf(attempt, turn);
-    const key = Object.values(standing).join();
+    const own = keyed(standing);
+    const over = keyed({ ...standing, live: false });
+    // OpenCode and Kilo end a text only with the turn, so it goes on no longer than its answer.
+    const ended = new Set<number>();
     for (const span of attempt.spans) {
-      const row = draws(span) ? rowOf(span, standing, key) : null;
+      if (span.kind === 'answer' && !isBeingWritten(span)) ended.add(span.no);
+      const hasEnded = span.kind === 'text' && ended.has(span.parent);
+      const row = draws(span) ? rowOf(span, hasEnded ? over : own) : null;
       if (row) add(rows, row);
     }
   }

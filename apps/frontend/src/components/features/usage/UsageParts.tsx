@@ -47,12 +47,21 @@ export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
 /** Under a group: a state of its figures, such as readings that are missing. */
 export const FOOTNOTE = 'max-w-2xl text-pretty px-4 text-[13px] leading-5 text-muted';
 
-export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
+export function LoadError({
+  error,
+  busy,
+  onRetry,
+}: {
+  error: TranslationKey;
+  busy?: boolean;
+  onRetry: () => void;
+}) {
   const { t } = useLocale();
   return (
     <RetryNotice
       className="min-h-[3.25rem] justify-between bg-surface px-4 py-2.5 text-[13px] leading-5"
       message={t(error)}
+      busy={busy}
       onRetry={onRetry}
     />
   );

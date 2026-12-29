@@ -97,18 +97,17 @@ function stageOf(span: ToldSpan): SetupStage[] {
 /**
  * The stages that the spans of a setup tell of, in order. The end of the workspace's preparation is
  * a stage of its own: it stands before those that are known to be later, and before the agent's
- * start.
+ * start unless that is known to be earlier.
  */
 export function stagesOf(spans: readonly ToldSpan[]): SetupStage[] {
   const stages = spans.flatMap(stageOf);
   for (const span of spans) {
     if (span.name !== 'workspace_preparing' || span.state !== 'done') continue;
     const at = endOf(span);
-    const next = stages.findIndex((stage) =>
-      at === null || stage.at === null
-        ? AGENT_START.has(stage.phase)
-        : Date.parse(stage.at) > Date.parse(at),
-    );
+    const next = stages.findIndex((stage) => {
+      const later = Date.parse(stage.at ?? '') - Date.parse(at ?? '');
+      return later > 0 || (AGENT_START.has(stage.phase) && !(later < 0));
+    });
     const place = next < 0 ? stages.length : next;
     const phase = 'workspace_ready';
     stages.splice(place, 0, { phase, label: STAGE_LABEL[phase], at, scripts: [] });

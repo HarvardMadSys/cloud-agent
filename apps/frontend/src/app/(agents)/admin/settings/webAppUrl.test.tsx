@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 
 import ApplicationSettings from './ApplicationSettings';
 import { otherWebOrigin, webAppUrlWarning } from './webAppUrl';
-import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -66,19 +66,13 @@ describe('the Web app URL compared with the address the console is open at', () 
     );
   });
 
-  it('warns beside the saved value, while editing, and in the review, without refusing it', async () => {
+  it('warns at the setting and in the review, without refusing it', async () => {
     const served = window.location.origin;
     render(<ApplicationSettings />);
-
-    const shown = await screen.findByLabelText('Web app URL');
+    const field = await screen.findByLabelText('Web app URL');
     expect(screen.getByText(/^This console is open at/)).toHaveTextContent(
       `but the Web app URL is ${ALIAS}.`,
     );
-    fireEvent.click(
-      within(shown.closest('form')!.parentElement!).getByRole('button', { name: /^Edit / }),
-    );
-
-    const field = screen.getByLabelText('Web app URL');
     fireEvent.change(field, { target: { value: served } });
     expect(screen.queryByText(/^This console is open at/)).not.toBeInTheDocument();
 
@@ -86,14 +80,14 @@ describe('the Web app URL compared with the address the console is open at', () 
     expect(field).toHaveAccessibleDescription(
       expect.stringContaining('but the Web app URL is https://alias.example.org.'),
     );
-    fireEvent.click(screen.getByRole('button', { name: /^Review .* changes$/ }));
-    const review = screen.getByRole('dialog', { name: 'Review changes' });
+    const review = await openReview();
     expect(review).toHaveTextContent('Sign-in callbacks and links in emails are built from');
-    expectReady(within(review).getByRole('button', { name: 'Apply changes' }));
-    fireEvent.click(within(review).getByRole('button', { name: 'Apply changes' }));
-    expect(vi.mocked(setAgentAdminSettings).mock.calls[0].slice(0, 2)).toEqual([
-      { web_base_url: 'https://alias.example.org' },
-      1,
-    ]);
+    saveIn(review);
+    await waitFor(() =>
+      expect(vi.mocked(setAgentAdminSettings).mock.calls[0].slice(0, 2)).toEqual([
+        { web_base_url: 'https://alias.example.org' },
+        1,
+      ]),
+    );
   });
 });

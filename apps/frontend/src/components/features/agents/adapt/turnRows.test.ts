@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
 import { apply } from '@/lib/trajectory/apply';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { attemptLog, call, happened, ownerMessage, text, thinking } from '@/test/trajectories';
+import {
+  attemptLog,
+  call,
+  happened,
+  ownerMessage,
+  text,
+  thinking,
+  told,
+} from '@/test/trajectories';
 import type { AgentEvent } from '../types';
 import { runsUnderGoal, subagentRows, turnRows, type TurnState } from './turnRows';
 
@@ -62,6 +70,11 @@ describe('what the agent and the owner wrote', () => {
     expect(streams([text('Let me ', open), text('Done.')])).toEqual([true, false]);
     // OpenCode says that a text was cut, and ends it only with the turn.
     expect(streams([text('Let me ', { ...open, facts: { status: 'failed' } })])).toEqual([false]);
+    // Nor does it end one as the next answer begins.
+    const first = text('First.', { parent: 1, ...open });
+    const second = [told('answer', open), text('Second', { parent: 3, ...open })];
+    expect(streams([told('answer'), first, ...second])).toEqual([false, true]);
+    expect(streams([told('answer', open), first])).toEqual([true]);
     // A turn stopped while the model wrote has no more of the text than this.
     expect(streams([text('Half an answ', open)], STOPPED, 'finished')).toEqual([false]);
     expect(streams([text('Half an answ', open)], RUNNING, 'superseded')).toEqual([false]);

@@ -1,5 +1,7 @@
 // HTTP contract fixtures. Unknown API calls fail visibly, so that a new UI dependency cannot
 // silently pass.
+import { apply } from '../src/lib/trajectory/apply.ts';
+
 const timestamp = '2026-10-17T00:00:00Z';
 const connectionId = `mconn_${'f'.repeat(32)}`;
 const connection = {
@@ -77,7 +79,6 @@ function job(id, prompt = id) {
     resident_state: 'live',
     cancel_requested: false,
     current_attempt_id: null,
-    attempt_telemetry: [],
     base_sha: 'a'.repeat(40),
     output_branch: `agent/thread-${id}`,
     published_pr_url: null,
@@ -126,19 +127,34 @@ function turnsOf(jobs, threadId) {
     .sort((a, b) => a.turn_no - b.turn_no);
 }
 
+/** The record that says all of a span at once. */
+const opening = ({ started_at: at, ...span }) => ({ record: 'open', at, ...span });
+/** The spans that a log adds up to. */
+function spansOf(records) {
+  const spans = new Map();
+  for (const record of records) {
+    const span = apply(spans.get(record.no), record);
+    if (span) spans.set(record.no, span);
+  }
+  return [...spans.values()];
+}
+const recordFrame = (record) => frame('record', record, `${record.attempt_id}.${record.seq}`);
+const OVER = new Set(['succeeded', 'failed', 'cancelled']);
+
 export function createFixture() {
   let state;
   const held = new Map();
   const streams = new Set();
   const changeStreams = new Set();
-  const jobStreams = new Map();
+  /** The open streams of turns, by job, each with how it last told that the turn stands. */
+  const turnStreams = new Map();
   function close() {
     for (const { res } of held.values()) res.destroy();
     held.clear();
     for (const res of streams) res.end();
     streams.clear();
     changeStreams.clear();
-    jobStreams.clear();
+    turnStreams.clear();
   }
   function reset() {
     close();
@@ -163,7 +179,8 @@ export function createFixture() {
       delayMessage: false,
       delayThread: false,
       messages: [],
-      threadEvents: {},
+      // Each attempt's head and the records of its log, by its id.
+      attempts: new Map(),
       changes: {},
       usage: {},
       usageSource: {},
@@ -192,9 +209,62 @@ export function createFixture() {
       group?.delete(res);
     });
   }
-  function jobStream(id) {
-    if (!jobStreams.has(id)) jobStreams.set(id, new Set());
-    return jobStreams.get(id);
+  function streamsOf(id) {
+    if (!turnStreams.has(id)) turnStreams.set(id, new Map());
+    return turnStreams.get(id);
+  }
+  function holdAttempt({ seq: _seq, spans = [], ...head }) {
+    state.attempts.set(head.attempt_id, { head, records: [] });
+    return addRecords(head.attempt_id, spans.map(opening));
+  }
+  /** Puts records at the end of an attempt's log, and returns them with their places. */
+  function addRecords(id, records) {
+    const log = state.attempts.get(id).records;
+    const placed = records.map((record, index) => ({
+      attempt_id: id,
+      seq: log.length + index + 1,
+      stored_at: record.at,
+      ...record,
+    }));
+    log.push(...placed);
+    return placed;
+  }
+  /** The attempts of some turns, the oldest first. The one a running turn names runs with it. */
+  function attemptsOf(turns) {
+    const rows = new Map(turns.map((turn) => [turn.id, turn]));
+    return [...state.attempts.values()]
+      .filter(({ head }) => rows.has(head.job_id))
+      .sort((a, b) => a.head.attempt_id - b.head.attempt_id)
+      .map(({ head, records }) => {
+        const turn = rows.get(head.job_id);
+        if (turn.current_attempt_id !== head.attempt_id) return { head, records };
+        const started_at = head.started_at ?? turn.started_at ?? null;
+        const running = turn.state === 'running' && { status: 'running', duration_ms: null };
+        return { head: { ...head, started_at, ...running }, records };
+      });
+  }
+  /**
+   * Tells a turn's streams how its attempts stand and how it does, where they have not told that
+   * yet, and between the two the `records` that were added. The stream of a turn that is over ends.
+   */
+  function tellTurn(id, records = [], to = [...streamsOf(id).keys()]) {
+    const turn = state.jobs.get(id);
+    if (!turn) return;
+    const heads = attemptsOf([turn]).map(({ head: { job_id: _job, turn_no: _no, ...head } }) =>
+      frame('attempt', head),
+    );
+    const { state: now, current_attempt_id, published_pr_url } = turn;
+    const waiting_for_sign_in = turn.waiting_for_sign_in ?? false;
+    const standing = { state: now, current_attempt_id, waiting_for_sign_in, published_pr_url };
+    const said = { heads: heads.join(''), turn: frame('turn', standing) };
+    for (const res of to) {
+      const told = streamsOf(id).get(res);
+      if (told.heads !== said.heads) res.write(said.heads);
+      for (const record of records) res.write(recordFrame(record));
+      if (told.turn !== said.turn) res.write(said.turn);
+      streamsOf(id).set(res, said);
+      if (OVER.has(now)) res.end();
+    }
   }
   async function handle(req, res) {
     const url = new URL(req.url, 'http://fixture.invalid');
@@ -209,23 +279,32 @@ export function createFixture() {
       return true;
     }
     if (path === '/__fixture/config') {
-      // `jobs` changes the named jobs' fields, and adds a named job it does not have.
-      const { jobs = {}, ...settings } = await body(req);
+      // `jobs` changes the named jobs' fields, and adds a named job it does not have. `attempts`
+      // are held in place of those with their ids.
+      const { jobs = {}, attempts = [], ...settings } = await body(req);
       Object.assign(state, settings);
       for (const [id, fields] of Object.entries(jobs)) {
         state.jobs.set(id, Object.assign(state.jobs.get(id) ?? job(id), fields));
       }
+      attempts.forEach(holdAttempt);
+      for (const id of turnStreams.keys()) tellTurn(id);
       json(res, {});
       return true;
     }
-    // A job's events on its open streams, stored for a reload too, and its usage and any `changes`
-    // (`{ event, data }`) on the owner's change streams.
+    // What the log of a job's attempt gains, on the job's open streams and for a reload too; with
+    // `drop` those streams break off. Also the job's usage and any `changes` (`{ event, data }`),
+    // on the owner's change streams.
     if (path === '/__fixture/emit') {
-      const { job: id, events = [], usage: counts, source = null, changes = [] } = await body(req);
-      state.threadEvents[id] = [...(state.threadEvents[id] ?? []), ...events];
-      for (const res of jobStream(id)) {
-        for (const event of events) res.write(frame(event.event_type, event, event.id));
+      const said = await body(req);
+      const { job: id, records = [], drop, usage: counts, source = null, changes = [] } = said;
+      if (records.length > 0) {
+        const { current_attempt_id: current, turn_no } = state.jobs.get(id);
+        const attempt_id = current ?? 1;
+        const isHeld = state.attempts.has(attempt_id);
+        if (!isHeld) holdAttempt({ attempt_id, attempt_no: 1, job_id: id, turn_no });
+        tellTurn(id, addRecords(attempt_id, records));
       }
+      if (drop) for (const res of streamsOf(id).keys()) res.end();
       for (const res of changeStreams) {
         for (const { event, data } of changes) res.write(frame(event, data));
       }
@@ -236,7 +315,7 @@ export function createFixture() {
           res.write(frame('usage', { id, usage: usage(counts, source) }));
         }
       }
-      json(res, { streams: jobStream(id).size, changeStreams: changeStreams.size });
+      json(res, { streams: streamsOf(id).size, changeStreams: changeStreams.size });
       return true;
     }
     if (path === '/__fixture/state') {
@@ -565,12 +644,23 @@ export function createFixture() {
         state.delayThread = false;
         held.set('thread', { res, value: thread });
       } else json(res, thread);
-    } else if (/\/thread\/events$/.test(api)) {
+    } else if (/\/thread\/trajectory$/.test(api)) {
+      const value = state.jobs.get(api.split('/')[4]);
       const after = Number(url.searchParams.get('after') ?? 0);
-      const events = (state.threadEvents[api.split('/')[4]] ?? []).filter(
-        (event) => event.id > after,
+      const attempts = attemptsOf(turnsOf(state.jobs, value?.thread_id))
+        .filter(({ head }) => head.attempt_id > after)
+        .map(({ head, records }) => ({ ...head, seq: records.length, spans: spansOf(records) }));
+      // The newest first.
+      if (value) json(res, { attempts: attempts.reverse(), next: null });
+      else json(res, { detail: 'Unknown job' }, 404);
+    } else if (/\/attempts\/\d+\/records$/.test(api)) {
+      const after = Number(url.searchParams.get('after') ?? 0);
+      const spans = url.searchParams.getAll('span').map(Number);
+      const { records } = state.attempts.get(Number(api.split('/')[6])) ?? { records: [] };
+      const asked = records.filter(
+        ({ seq, no }) => seq > after && (spans.length === 0 || spans.includes(no)),
       );
-      json(res, { events, next_cursor: events.at(-1)?.id ?? after, has_more: false });
+      json(res, { records: asked, has_more: false });
     } else if (/\/thread\/environment$/.test(api))
       json(res, {
         binding_id: 'binding-source',
@@ -612,9 +702,17 @@ export function createFixture() {
     } else if (/\/terminals\/[^/]+\/stream$/.test(api)) {
       state.terminalStreams += 1;
       stream(req, res);
-    } else if (/^\/v1\/agent\/jobs\/[^/]+\/stream$/.test(api))
-      stream(req, res, undefined, jobStream(api.split('/')[4]));
-    else if (api === '/v1/agent/changes')
+    } else if (/^\/v1\/agent\/jobs\/[^/]+\/trajectory\/stream$/.test(api)) {
+      const id = api.split('/')[4];
+      const [attempt, seq] = url.searchParams.get('after').split('.').map(Number);
+      const records = attemptsOf([state.jobs.get(id)])
+        .flatMap((held) => held.records)
+        .filter((one) => one.attempt_id > attempt || (one.attempt_id === attempt && one.seq > seq));
+      stream(req, res);
+      streamsOf(id).set(res, {});
+      req.on('close', () => streamsOf(id).delete(res));
+      tellTurn(id, records, [res]);
+    } else if (api === '/v1/agent/changes')
       stream(
         req,
         res,

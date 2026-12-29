@@ -1,16 +1,19 @@
 import { type Page } from '@playwright/test';
 import { configure, noUnknownCalls, STANDARD_ACTIVITY } from './fixture';
 import { expect, test } from './network-change';
+import { attempt, call, text } from './turns';
 
 // The muted ink is left to timestamps, counts, keyboard hints, placeholders and short states; a
 // character's ink is told by its computed color.
 
-const at = '2026-10-17T00:00:00Z';
+const started_at = '2026-10-17T00:00:00Z';
+const done = (name: string, input: object, of: { parent?: number; agent?: number } = {}) =>
+  call(name, input, 'ok', { started_at, duration_ms: 0, facts: { status: 'completed' }, ...of });
 const CALLS = [
-  { name: 'Read', input: { file_path: 'apps/frontend/src/styles/globals.css' } },
-  { name: 'Grep', input: { pattern: 'text-muted', path: 'apps/frontend/src' } },
-  { name: 'Bash', input: { command: 'npm run lint' } },
-  { name: 'Edit', input: { file_path: 'apps/frontend/tailwind.config.ts' } },
+  done('Read', { file_path: 'apps/frontend/src/styles/globals.css' }),
+  done('Grep', { pattern: 'text-muted', path: 'apps/frontend/src' }),
+  done('Bash', { command: 'npm run lint' }),
+  done('Edit', { file_path: 'apps/frontend/tailwind.config.ts' }),
 ];
 const REPLY = [
   'I read the stylesheet and the Tailwind config.',
@@ -20,74 +23,32 @@ const REPLY = [
   '',
   'The lint passes after the change.',
 ].join('\n');
-function storedEvents(
-  jobId: string,
-  calls: { name: string; input: Record<string, unknown>; parent?: string }[],
-) {
-  return [
-    ...calls.map(({ name, input, parent }, index) => ({
-      id: index + 1,
-      attempt_id: 1,
-      seq: index + 1,
-      event_type: 'tool_use',
-      payload: {
-        id: `call_${index + 1}`,
-        name,
-        input,
-        output: 'ok',
-        native_tool_status: 'completed',
-        ...(parent ? { parent_tool_use_id: parent } : {}),
-      },
-      created_at: at,
-      job_id: jobId,
-      turn_no: 1,
-    })),
-    {
-      id: calls.length + 1,
-      attempt_id: 1,
-      seq: calls.length + 1,
-      event_type: 'message',
-      payload: { text: REPLY },
-      created_at: '2026-10-17T00:00:05Z',
-      job_id: jobId,
-      turn_no: 1,
-    },
-  ];
-}
+const SAID = text(REPLY, { started_at: '2026-10-17T00:00:05Z' });
+/** A plan, a subagent with two calls of its own, and the agent's calls after it. */
 const PROCESS_CALLS = [
-  {
-    name: 'TodoWrite',
-    input: {
-      todos: [
-        {
-          content: 'Read the theme variables',
-          status: 'completed',
-          activeForm: 'Reading the theme variables',
-        },
-        {
-          content: 'Map the inks to Tailwind classes',
-          status: 'completed',
-          activeForm: 'Mapping the inks to Tailwind classes',
-        },
-        { content: 'Run the lint', status: 'in_progress', activeForm: 'Running the lint' },
-      ],
-    },
-  },
-  {
-    name: 'Agent',
-    input: {
-      description: 'Review the colour tokens',
-      prompt: 'Review the colour tokens in globals.css and report any that fail contrast.',
-      subagent_type: 'reviewer',
-      model: 'fixture-model',
-    },
-  },
-  {
-    name: 'Read',
-    input: { file_path: 'apps/frontend/src/styles/globals.css' },
-    parent: 'call_2',
-  },
-  { name: 'Grep', input: { pattern: '--ui-', path: 'apps/frontend/src' }, parent: 'call_2' },
+  done('TodoWrite', {
+    todos: [
+      {
+        content: 'Read the theme variables',
+        status: 'completed',
+        activeForm: 'Reading the theme variables',
+      },
+      {
+        content: 'Map the inks to Tailwind classes',
+        status: 'completed',
+        activeForm: 'Mapping the inks to Tailwind classes',
+      },
+      { content: 'Run the lint', status: 'in_progress', activeForm: 'Running the lint' },
+    ],
+  }),
+  done('Agent', {
+    description: 'Review the colour tokens',
+    prompt: 'Review the colour tokens in globals.css and report any that fail contrast.',
+    subagent_type: 'reviewer',
+    model: 'fixture-model',
+  }),
+  done('Read', { file_path: 'apps/frontend/src/styles/globals.css' }, { parent: 2, agent: 2 }),
+  done('Grep', { pattern: '--ui-', path: 'apps/frontend/src' }, { parent: 2, agent: 2 }),
   ...CALLS,
 ];
 const TASKS = [
@@ -300,10 +261,10 @@ test.use({ viewport: { width: 1084, height: 685 } });
 
 test.beforeEach(async ({ request }) => {
   const config = {
-    threadEvents: {
-      source: storedEvents('source', CALLS),
-      worked: storedEvents('worked', PROCESS_CALLS),
-    },
+    attempts: [
+      attempt([...CALLS, SAID]),
+      attempt([...PROCESS_CALLS, SAID], { attempt_id: 2, job_id: 'worked' }),
+    ],
     jobs: {
       worked: {
         title: 'Map the theme inks to classes',

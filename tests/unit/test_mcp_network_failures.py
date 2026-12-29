@@ -72,7 +72,7 @@ def _transport(
     config = RemoteTransportConfig(
         endpoint=normalize_url(url),
         auth=AuthProfile(kind=AuthKind.NONE),
-        policy=policy,
+        policy=lambda: policy,
         secret=None,
     )
     return StreamableHttpTransport(config, client or build_client(), owns_client=True)

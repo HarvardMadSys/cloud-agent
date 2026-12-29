@@ -21,10 +21,11 @@ import {
   type WorkspaceTab,
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
+import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { KEYBOARD_INPUT_SELECTOR, isFreshEscape, matchesShortcut } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
 export const WORKSPACE_WIDTH_STORAGE_KEY = 'agents.workspace.width';
 const TRANSCRIPT_MIN_WIDTH = 400;
@@ -354,29 +355,14 @@ export function useJobDetailPanels({
     setFocusJobId(null);
   }, [tab]);
 
-  // Escape closes this layer only. Controls that consume Escape themselves keep it, and so does an
-  // element marked `data-keeps-escape`. In the empty message box Escape would stop the run, so this
-  // layer closes first.
-  useEffect(() => {
-    if (!inspector) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isFreshEscape(event)) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], [data-keeps-escape], #job-workspace-pane`,
-        ) &&
-        !isEmptyMessageBoxEscape(event)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      closeInspector();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [closeInspector, inspector]);
+  // A field keeps its Escape, except the empty message box, where the key would stop the run.
+  useEscape(inspector !== null, 'pane', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const kept = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], #job-workspace-pane`;
+    if (target?.closest(kept) && !isEmptyMessageBoxEscape(event)) return false;
+    closeInspector();
+    return undefined;
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

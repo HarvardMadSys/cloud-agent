@@ -1,7 +1,7 @@
-import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
-import type { AttemptLog, Span, ToldSpan } from '@/lib/trajectory/spans';
+import type { AgentAttemptTrajectoryApi, AgentJobApi } from '@/lib/api/agents';
+import type { AttemptHead, AttemptLog, Span, ToldSpan } from '@/lib/trajectory/spans';
 
-import { attemptSummary } from './agentJobs';
+import { attemptHead } from './agentJobs';
 
 /** A span that ended, timed as the agent's output was read, with nothing else known about it. */
 export function span(no: number, kind: Span['kind'], fields: Partial<Span> = {}): Span {
@@ -38,10 +38,7 @@ export function attemptTrajectory(
   fields: Partial<AgentAttemptTrajectoryApi> = {},
 ): AgentAttemptTrajectoryApi {
   return {
-    ...attemptSummary(attemptId),
-    status: 'finished',
-    tool_time_ms: null,
-    tool_timing_exact: false,
+    ...attemptHead(attemptId),
     spans: [],
     spans_cut: false,
     ...fields,
@@ -50,8 +47,11 @@ export function attemptTrajectory(
 
 type Said = Omit<Partial<ToldSpan>, 'no'>;
 
-/** A span of an attempt's log that ended, with its contents. Its number is its place there. */
-export function told(kind: ToldSpan['kind'], fields: Said = {}): Said & Pick<ToldSpan, 'kind'> {
+/** A span as a test writes it. Its number is its place in its log. */
+export type Told = Said & Pick<ToldSpan, 'kind'>;
+
+/** A span of an attempt's log that ended, with its contents. */
+export function told(kind: ToldSpan['kind'], fields: Said = {}): Told {
   return { kind, ...fields };
 }
 
@@ -66,28 +66,21 @@ export const call = (name: string, input: unknown, output: unknown, fields: Said
   told('tool', { name, input, output, ...fields });
 
 /** An answer of the model that is span `no` of its log, followed by what it wrote and called. */
-export const answer = (
-  no: number,
-  parts: (Said & Pick<ToldSpan, 'kind'>)[],
-  facts: ToldSpan['facts'] = {},
-) => [
+export const answer = (no: number, parts: Told[], facts: ToldSpan['facts'] = {}) => [
   told('answer', { facts: { response_id: `msg_${no}`, ...facts } }),
   ...parts.map((part) => ({ parent: no, ...part })),
 ];
 
 /** An attempt that is over, with `spans` numbered from 1, or from 0 where the first is its own. */
 export function attemptLog(
-  spans: readonly (Said & Pick<ToldSpan, 'kind'>)[] = [],
+  spans: readonly Told[] = [],
   fields: Partial<AttemptLog> = {},
 ): AttemptLog {
   const from = spans[0]?.kind === 'attempt' ? 0 : 1;
   return {
-    ...attemptSummary(fields.attempt_id ?? 1),
+    ...attemptHead(fields.attempt_id ?? 1),
     job_id: 'ajob_1',
     turn_no: 1,
-    status: 'finished',
-    tool_time_ms: null,
-    tool_timing_exact: false,
     seq: spans.length,
     spans: spans.map(({ kind, ...said }, index) => ({
       ...span(index + from, kind),
@@ -98,4 +91,25 @@ export function attemptLog(
     })),
     ...fields,
   };
+}
+
+/** The log of the turn's current attempt, which did `spans`. */
+export function turnLog(
+  job: Pick<AgentJobApi, 'id' | 'turn_no' | 'state' | 'current_attempt_id'>,
+  spans: readonly Told[] = [],
+  fields: Partial<AttemptLog> = {},
+): AttemptLog {
+  return attemptLog(spans, {
+    attempt_id: job.current_attempt_id ?? 1,
+    job_id: job.id,
+    turn_no: job.turn_no,
+    status: job.state === 'running' ? 'running' : 'finished',
+    ...fields,
+  });
+}
+
+/** How an attempt stands, as a turn's stream tells it: without its log, and without its turn. */
+export function headOf(log: AttemptLog): AttemptHead {
+  const { job_id: _job, turn_no: _turn, seq: _seq, spans: _spans, ...head } = log;
+  return head;
 }

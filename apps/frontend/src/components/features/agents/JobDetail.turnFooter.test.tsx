@@ -1,21 +1,14 @@
 // @vitest-environment jsdom
-import { settledTurn } from '@/test/jobDetailPage';
+import { conversationOf, settledTurn } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import { call, turnLog } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  getAgentAttemptTrajectory,
-  getAgentJobGit,
-  type AgentJobApi,
-  type AgentThreadApi,
-  type AgentThreadEventApi,
-} from '@/lib/api/agents';
+import { getAgentAttemptTrajectory, getAgentJobGit, type AgentJobApi } from '@/lib/api/agents';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
-import { threadFields } from '@/test/agentJobs';
 import { gitStatus, gitView } from '@/test/workspace';
 
 const LIVE_PATCH = [
@@ -38,19 +31,6 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
   });
 }
 
-function toolCall(job: AgentJobApi, seq: number): AgentThreadEventApi {
-  return {
-    id: job.turn_no! * 100 + seq,
-    job_id: job.id,
-    turn_no: job.turn_no!,
-    attempt_id: job.current_attempt_id!,
-    seq,
-    event_type: 'tool_use',
-    payload: { id: `call-${seq}`, name: 'Bash', input: { command: `npm test -- ${seq}` } },
-    created_at: null,
-  };
-}
-
 /**
  * A conversation of two turns whose workspace has a change, as the page
  * receives it: opened at its newest turn, or at the earlier one's own URL.
@@ -65,35 +45,17 @@ function conversation(
 ) {
   const jobs = [rawJob('earlier-turn', 1, earlier), rawJob('newest-turn', 2, newest)];
   const current = openAt === 'earlier' ? jobs[0] : jobs[1];
-  const events = Array.from({ length: calls }, (_, index) => toolCall(current, index + 1));
-  const thread: AgentThreadApi = {
-    ...threadFields('footer-thread'),
-    jobs,
-    messages: jobs.flatMap((job) => {
-      const question = {
-        id: job.turn_no! * 10,
-        role: 'user' as const,
-        content: job.task_prompt,
-        job_id: job.id,
-        created_at: null,
-      };
-      // A turn still running has not answered yet.
-      if (job.state !== 'succeeded') return [question];
-      const answer = { ...question, id: question.id + 1, role: 'assistant' as const };
-      return [question, { ...answer, content: `Answer for ${job.id}` }];
-    }),
-  };
-  return {
-    job: toDisplayJob(current, {
-      gitMetadata: gitStatus({ branch: 'main', changes: [{ code: ' M', path: 'src/app.ts' }] }),
-      events,
-      thread,
-      threadEvents: events,
-    }),
-    events,
-    threadJobs: jobs,
-    userId: 'footer-owner',
-  };
+  const spans = Array.from({ length: calls }, (_, index) =>
+    call('Bash', { command: `npm test -- ${index + 1}` }, null, { state: 'open' }),
+  );
+  // A turn still running has not answered yet.
+  const answered = jobs.filter((job) => job.state === 'succeeded');
+  const page = conversationOf(jobs, spans.length > 0 ? [turnLog(current, spans)] : [], {
+    open: current,
+    replies: Object.fromEntries(answered.map(({ id }) => [id, [{ content: `Answer for ${id}` }]])),
+    gitMetadata: gitStatus({ branch: 'main', changes: [{ code: ' M', path: 'src/app.ts' }] }),
+  });
+  return { ...page, userId: 'footer-owner' };
 }
 
 function footerOf(jobId: string): HTMLElement {

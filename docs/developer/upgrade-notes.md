@@ -305,6 +305,14 @@ The Sandbox Manager's allowed hosts, which earlier releases saved as
 allowlist** in Admin → Settings: until then, the control plane accepts any
 hostname.
 
+### Mail settings take only the values they list
+
+**Email provider** and **SMTP security** in **Admin → Settings → Accounts** no
+longer take any text. A wrong value saved earlier stays, and keeps account mail
+off as before, until a listed one replaces it. A value that differs from a
+listed one only in case or surrounding space now stands for it: a provider saved
+as `SMTP`, which kept account mail off, sends mail after the upgrade.
+
 ### Each host has its own sandbox manager credential
 
 One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held
@@ -883,10 +891,12 @@ deployment has a private Compose override, add it with a second `-f`.
 ### Host settings that never applied are gone
 
 `AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`,
-`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` and
-`AGENT_RUNNER_VERSION` were documented for a host, but its Compose file never
-passed them on, so they had no effect. Delete these lines from a host's `.env`.
-`AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' runtime, as before.
+`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS`,
+`AGENT_SANDBOX_ALLOW_UNISOLATED` and `AGENT_RUNNER_VERSION` were documented for a
+host, but its Compose file never passed them on, so they had no effect. Delete
+these lines from a host's `.env`. `AGENT_SANDBOX_BACKEND` alone chooses the
+sandboxes' runtime, as before. Its value `process`, with which no host could
+start, is gone.
 
 ### `AGENT_WEB_VARIANT` is gone
 
@@ -1079,9 +1089,20 @@ that server or for all. Host Compose now also passes
 other values there, it counts until the server's first report. A first report of
 1024 is taken for the old default and not saved.
 
+### Attempts name why they went back to the queue
+
+`0193_release_reason` adds `agent_attempts.release_reason`, by which a claim now
+counts how often a turn went back to the queue because its sandbox manager was
+away. It is empty for every row the database already holds, and for an attempt that
+the control plane being replaced still releases. The reason of those is read from
+their events, so turns that wait during the upgrade, or after a rollback, are tried
+again as before. The revision changes only the catalog and waits at most five
+seconds for the table's lock. The control plane being replaced serves on it. The
+downgrade drops the column, and the events keep the reasons.
+
 ### Tables for the trajectories of turns
 
-`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision
+`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision
 waits at most five seconds for the lock of `agent_attempts`, and the control plane
 being replaced serves on it. The downgrade drops both tables.
 
@@ -1098,7 +1119,7 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0195_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0196_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
@@ -1107,7 +1128,7 @@ the downgrade drops the index.
 
 ### The Context view reads the trajectories
 
-`0196_context_totals` adds the sizes of texts to `agent_spans` and what each
+`0197_context_totals` adds the sizes of texts to `agent_spans` and what each
 attempt's requests carried to `agent_attempt_totals`. It waits at most five seconds
 for each table, and it marks the newest record of every attempt, so that the worker
 converts the attempts again, the newest first. The control plane being replaced
@@ -1126,7 +1147,7 @@ among what it carried. The time of a request goes up to the start of the next on
 
 ### Token counts and times come from the trajectories
 
-`0194_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+`0195_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
 five seconds for the lock of `agent_attempts`, and the control plane being replaced
 serves on it. The downgrade drops the table.
 
@@ -1142,14 +1163,33 @@ input `prompt_tokens`, which was `normalized_input_tokens`. `GET
 /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the
 cache hit ratio and the output rate.
 
+### Conversations are read from the trajectories
+
+The web app reads the steps of a conversation from `agent_records` and
+`agent_spans`. A turn from before the update shows its prompt and its reply at
+once, and its steps only once the worker has come to it. A turn that runs
+during the update shows no live steps, and gets its steps once it is over and
+the worker has come to it.
+
+Pages open from the release before have to be loaded again: the reads they make
+are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET
+/v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST
+/v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a
+turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`,
+`GET /v1/agent/jobs/{id}/trajectory/stream` and `GET
+/v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web
+app](web-app.md)). A proxy of your own must pass
+`/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the
+edge](operations.md#the-edge-and-request-logs)).
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
 records still open, with less detail:
 
 - **Trajectories.** A Codex event stored without the mark that names its
-  protocol shows as a raw step, and a Claude progress counter that a run kept
-  as a diagnostic shows as a step of its own.
+  protocol, and a Claude progress counter that a run kept as a diagnostic, are
+  in **Raw** in a run's details and are not steps.
 - **Audit log.** A sandbox archive settings change recorded without the
   settings before and after it reads *Changed sandbox archive settings*. A
   server request whose server was removed by an earlier build lost its result,

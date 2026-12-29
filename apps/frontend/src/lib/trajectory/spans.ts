@@ -16,13 +16,13 @@ export type ToldSpan = Span & Readonly<Required<Pick<ToldSpanView, 'input' | 'ou
 /** One line of an attempt's log. A field that says nothing is absent. */
 export type TrajectoryRecord = ApiSchemas['AgentAttemptRecords']['records'][number];
 
-/** When an attempt ran, how it stands, and how long its tool calls took together. */
-export type AttemptHead = Sent<ApiSchemas['AgentTrajectoryAttemptTiming']>;
-
 /** An attempt, and its spans as its log up to `seq` adds up to them, in the order they opened. */
 export type AttemptLog = Readonly<
   Omit<Sent<ApiSchemas['AgentAttemptLog']>, 'spans'> & { spans: readonly ToldSpan[] }
 >;
+
+/** When an attempt ran, how it stands, and how long its tool calls took together. */
+export type AttemptHead = Omit<AttemptLog, 'job_id' | 'turn_no' | 'seq' | 'spans'>;
 
 export function spansOfKind(spans: Span[], kind: Span['kind']): Span[] {
   return spans.filter((span) => span.kind === kind);

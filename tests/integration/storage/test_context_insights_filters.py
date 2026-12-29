@@ -8,6 +8,8 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
+from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from tests.support.context_queries import (
     BASE,
     OTHER,
@@ -24,10 +26,8 @@ from cloud_agent.context.context_insights import (
     compose,
     context_cursor_scope,
 )
-from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.domain.projects import resolve_project_repositories
 from cloud_agent.storage.repositories import context_queries
-from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

@@ -6,26 +6,18 @@ import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { listAllAgentThreadEvents, type AgentThreadEventApi } from '@/lib/api/agents';
+import { readAttemptRecords, readTrajectory } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/trajectory/spans';
 import { expectWaiting, press } from '@/test/heldRequest';
+import { attemptLog } from '@/test/trajectories';
 import type { AgentJob } from '../types';
 import { ThreadActions } from './ThreadActions';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  listAllAgentThreadEvents: vi.fn(),
+  readTrajectory: vi.fn(),
+  readAttemptRecords: vi.fn(async () => []),
 }));
-
-const EVENT: AgentThreadEventApi = {
-  id: 1,
-  job_id: 'ajob_1',
-  turn_no: 1,
-  attempt_id: 1,
-  seq: 1,
-  event_type: 'message',
-  payload: { text: 'hello' },
-  created_at: null,
-};
 
 const JOB = { id: 'ajob_1', threadId: 'athr_1', title: 'A task', pinnedAt: null } as AgentJob;
 
@@ -60,10 +52,8 @@ afterEach(() => {
 
 describe('Download log in the task menu', () => {
   it('says it downloads, shows the download icon, and says when the download started', async () => {
-    let finish!: (events: AgentThreadEventApi[]) => void;
-    vi.mocked(listAllAgentThreadEvents).mockReturnValueOnce(
-      new Promise((resolve) => (finish = resolve)),
-    );
+    let finish!: (attempts: AttemptLog[]) => void;
+    vi.mocked(readTrajectory).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
     const saved: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
@@ -76,12 +66,13 @@ describe('Download log in the task menu', () => {
     const item = screen.getByRole('menuitem', { name: 'Download log' });
     expect(item.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     press(item);
-    expectWaiting(screen.getByRole('menuitem', { name: 'Downloading…' }), listAllAgentThreadEvents);
+    expectWaiting(screen.getByRole('menuitem', { name: 'Downloading…' }), readTrajectory);
     expect(started).not.toHaveBeenCalled();
 
-    await act(async () => finish([EVENT]));
+    await act(async () => finish([attemptLog()]));
 
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(readAttemptRecords).toHaveBeenCalledWith('ajob_1', 1, expect.anything());
     expect(saved).toEqual(['task-log-athr_1.ndjson']);
     expect(started).toHaveBeenCalledWith('Download started: task-log-athr_1.ndjson');
   });

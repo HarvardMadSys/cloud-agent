@@ -16,7 +16,7 @@ import { runRecovery } from './job-detail/runRecovery';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useViewKeys } from './job-detail/singleKeys';
 import { useSingleKeysPreference } from '../settings/singleKeysPreference';
-import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
+import { terminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import {
   JobActivityPane,
   useActivityPane,
@@ -136,7 +136,6 @@ export function JobDetail({
   const isArchived = Boolean(job.archivedAt);
   const contextLost = hasLostContext(job);
   const questionTurn = questionTurnOf(job, threadJobs, contextLost);
-  const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
   useEffect(() => setActionAcceptedJobId(null), [job.id, setActionAcceptedJobId]);
 
@@ -416,7 +415,7 @@ export function JobDetail({
           {...{ trajectory, loading, failed }}
           threadJobs={threadJobs}
           lineage={lineage}
-          terminalWorkspaceReady={terminalWorkspaceReady}
+          terminalWorkspaceReady={terminalWorkspaceReady(job)}
           onReview={canReview ? openReview : undefined}
           onWatchPr={canWatchPr ? () => void watchPr() : undefined}
           onSignedIn={signInAgain.signedIn}

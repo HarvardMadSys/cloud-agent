@@ -119,7 +119,7 @@ function StepRowView({
   const reading = readStep(events, t);
   const running = events.findLast((event) => event.resultState === 'waiting');
   const startedAt = liveTool?.call.at ?? running?.at ?? undefined;
-  const starter = nested ? undefined : events[0].starter;
+  const note = !nested && events[0].starter ? t('step.subagentTool') : undefined;
   return (
     <div data-block-key={row.anchors[0]} className="relative min-w-0">
       <OverlaidAnchors anchors={row.anchors.slice(1)} />
@@ -127,14 +127,10 @@ function StepRowView({
         open={open}
         controls={id}
         onToggle={() => setOpen(!open)}
-        tooltip={
-          starter
-            ? `${reading.summary} · ${t('step.delegatedBy', { id: starter })}`
-            : reading.summary
-        }
+        tooltip={note ? `${reading.summary} · ${note}` : reading.summary}
         mark={<StepMark reading={reading} />}
         title={reading.title}
-        note={starter ? t('step.subagentTool') : undefined}
+        note={note}
         result={
           reading.running || reading.result ? (
             <StepOutcome reading={reading} tool={liveTool} />

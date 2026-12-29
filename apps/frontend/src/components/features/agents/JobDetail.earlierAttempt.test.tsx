@@ -10,14 +10,13 @@ import { transcriptPresentationDefaultKey } from './conversation/transcriptPrese
 import { JobDetail } from './JobDetail';
 import type { AgentEvent } from './types';
 
-const call = (attemptNo: number, id: string, failed = false): AgentEvent => ({
+const failedCall = (attemptNo: number, command: string): AgentEvent => ({
   kind: 'tool_use',
   tool: 'Bash',
-  id,
-  detail: id,
-  input: { command: id },
-  resultState: failed ? 'failed' : 'received',
-  outputIsError: failed,
+  detail: command,
+  input: { command },
+  resultState: 'failed',
+  outputIsError: true,
   output: ['out'],
   attemptNo,
 });
@@ -43,8 +42,8 @@ it('says recovered only of the attempt that completed, not of one it replaced', 
           { no: 2, status: 'finished' },
         ],
         events: [
-          call(1, 'make lint', true),
-          call(2, 'make test', true),
+          failedCall(1, 'make lint'),
+          failedCall(2, 'make test'),
           { kind: 'message', text: 'Final answer', attemptNo: 2 },
         ],
       })}

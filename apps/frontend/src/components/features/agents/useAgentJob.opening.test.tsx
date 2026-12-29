@@ -15,11 +15,14 @@ import {
   unanswered,
 } from '@/test/turnReads';
 import { act, cleanup, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentJobGitMetadata, type AgentThreadMessageApi } from '@/lib/api/agents';
+import { PREFETCH_FRESH_MS, type AgentReadScope } from '@/lib/api/agentReadScope';
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
+import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { openTask, resetTaskOpenings } from './taskOpening';
 import type { AgentEvent, AgentJob } from './types';
 import { STEPS_WAIT_MS, useAgentJob } from './useAgentJob';
@@ -40,9 +43,9 @@ const reply = (turnNo: number, content: string): AgentThreadMessageApi => ({
 const written = (events: AgentEvent[]) =>
   events.flatMap((event) => (event.kind === 'message' ? [event.text] : []));
 
-/** What the page has of each turn's replies: those in its steps, or `stored:` while it reads them. */
+/** Each turn's replies on the page: those in its steps, or `stored:` while it reads them. */
 function repliesOf(job: AgentJob): string[][] {
-  const stored = (messages: { id: string; content: string; role: string }[] = []) =>
+  const stored = (messages: AgentJob['threadMessages'] = []) =>
     messages.filter(({ role }) => role === 'assistant').map(({ content }) => `stored: ${content}`);
   const turns = (job.historyTurns ?? []).map(({ events, messages }) => {
     const said = written(events);
@@ -213,6 +216,41 @@ describe('a conversation that opens', () => {
     await settle();
     expect(result.current.loading).toBe(false);
     expect(asked('steps')).toHaveLength(1);
+  });
+});
+
+describe('a conversation that was read ahead', () => {
+  /** Opens the task with the owner's reads, which `before` has used. */
+  async function openAfter(before: (reads: AgentReadScope) => void) {
+    let reads!: AgentReadScope;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <AgentReadProvider userId="alice">{children}</AgentReadProvider>
+    );
+    const page = renderHook(
+      ({ id }) => {
+        reads = useAgentReads();
+        return useAgentJob(id);
+      },
+      { initialProps: { id: '' }, wrapper },
+    );
+    before(reads);
+    await settle(PREFETCH_FRESH_MS / 2);
+    const ahead = server.requests.length;
+    page.rerender({ id: 'job-2' });
+    await settle();
+    expect(textsOf(page.result.current.trajectory)).toEqual(['One', 'Two', 'Three']);
+    expect(page.result.current.loading).toBe(false);
+    return { ahead, all: server.requests.length };
+  }
+
+  it('by the click that opens it is not asked for again', async () => {
+    const asks = await openAfter((reads) => reads.prefetch('job-2', { opening: true }));
+    expect(asks).toEqual({ ahead: 3, all: 3 });
+  });
+
+  it('for a mouse that rested is asked for again while no pushes say that it stands', async () => {
+    const asks = await openAfter((reads) => reads.prefetch('job-2'));
+    expect(asks).toEqual({ ahead: 2, all: 5 });
   });
 });
 

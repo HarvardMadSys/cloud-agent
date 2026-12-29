@@ -1,11 +1,11 @@
-"""Postgres implementation of the ContextInsights port.
+"""An owner's conversations compared by what their model requests carried.
 
 Everything but the owner's prompts comes from what each attempt adds up to.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Any, Final
 
 from cloud_agent.domain.context_insights import (
     ContextActivityDay,
@@ -20,7 +20,6 @@ from cloud_agent.domain.context_insights import (
     RecordedComposition,
     RecordedShare,
 )
-from cloud_agent.ports.context_insights import ContextInsights
 from cloud_agent.storage._sql.attempt_totals import (
     CONTEXT_COLUMNS_SQL,
     JOIN_CONTEXT_SQL,
@@ -243,17 +242,21 @@ _CATEGORIES: Final[tuple[RecordedCategory, ...]] = (
 )
 
 
-class PostgresContextInsights(ContextInsights):
-    """Ranks conversations and sums their runs."""
+class PostgresContextInsights:
+    """Ranks the conversations of a range."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def ranking(
         self, runs: ContextRange, *, sort: ContextSort, after: RankingPlace | None, limit: int
     ) -> ContextRanking:
+        """``limit`` conversations with runs in the range, after the place that a page ended at.
+
+        The page and the sums come from one moment. The first page also has what every matching
+        conversation adds up to by day, by project and by the kinds of its texts.
+        """
         owned = (runs.user_id, runs.since, runs.until)
         filters = runs.filters
         project = (filters.repo, filters.temporary, filters.project_id)
