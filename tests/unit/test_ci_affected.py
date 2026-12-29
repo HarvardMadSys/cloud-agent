@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -341,16 +342,38 @@ def test_the_builds_skip_only_changes_no_build_reads(path: str, built: bool) -> 
         "src/config/contentSecurityPolicy.ts",
         "src/config/extensionRegistry.ts",
         "src/middleware.ts",
+        "scripts/preload-nonce-loader.js",
+        "src/config/env.ts",
+        "src/lib/bootScript.ts",
         "next.config.js",
+        "postcss.config.js",
+        "tailwind.config.ts",
+        "tsconfig.json",
         "package.json",
         "package-lock.json",
         "e2e/vscode.spec.ts",
         "e2e/extensionRegistry.ts",
+        "e2e/workspaceFiles.ts",
     ],
 )
 def test_a_change_to_vs_code_builds_it(path: str) -> None:
     assert (ROOT / WEB / path).is_file()
     assert _plan(f"{WEB}src/components/Button.tsx", WEB + path).web_vscode
+
+
+def test_whatever_the_security_policy_imports_builds_vs_code() -> None:
+    source = ROOT / WEB / "src"
+    todo, seen = [source / "middleware.ts"], set()
+    while todo:
+        path = todo.pop()
+        seen.add(path)
+        for name in re.findall(r"from '((?:@/|\.)[^']+)'", path.read_text()):
+            start = source if name.startswith("@/") else path.parent
+            imported = (start / f"{name.removeprefix('@/')}.ts").resolve()
+            todo += [imported] if imported not in seen else []
+    assert len(seen) > 1
+    missing = [str(path) for path in seen if not _plan(str(path.relative_to(ROOT))).web_vscode]
+    assert missing == []
 
 
 def test_other_changes_build_the_web_app_without_vs_code() -> None:

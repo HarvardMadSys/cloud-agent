@@ -320,9 +320,10 @@ check only the changed files their ignore files do not name. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
 ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
 browser tests that open it, unless the change is to VS Code's own files, the
-package manifest or lock, `next.config.js` or the Content-Security-Policy. What
-those tests alone would catch therefore shows on `dev`, after the merge. A push
-and an image always have VS Code.
+package manifest or lock, the build's configuration files and loaders, or the
+Content-Security-Policy. What those tests alone would catch therefore shows on
+`dev`, after the merge. A push, an image and a run started by hand always have
+VS Code.
 TypeScript always checks the whole program.
 
 Everything runs whenever these rules cannot tell what a change affects: for a

@@ -38,9 +38,9 @@ cannot tell the effect of runs in full, so a wrong choice runs too much:
   check and ESLint that `next build` repeats run in `Web` on every such
   change.
 - `Web builds` leaves VS Code out unless the change is to its files, the
-  package manifest or lock, the Next.js configuration or the
-  Content-Security-Policy. It takes more than half of a build's time, and few
-  pull requests touch it. The run on `dev` after the merge has it, with its
+  package manifest or lock, a configuration file or loader of the build, or
+  the Content-Security-Policy. It takes more than half of a build's time, and
+  few pull requests touch it. The run on `dev` after the merge has it, with its
   browser tests, and so does every image.
 
 `readers` prints the test files a change under docs/ or apps/frontend/ can
@@ -110,12 +110,17 @@ NOT_BUILT = re.compile(
     rf"|^{re.escape(OPENAPI)}$"
 )
 #: What VS Code on a task's workspace is made of: its own files, its packages,
-#: how Next.js builds them, and the policy its page runs under.
+#: what builds every module, the policy its page runs under with all that the
+#: policy imports, and its browser tests. The app's modules that the editor
+#: imports are left out: they reach the API client, and following them would
+#: build VS Code for most pull requests.
 VSCODE = re.compile(
-    r"^apps/frontend/(?:package(?:-lock)?\.json$|next\.config\.js$"
-    r"|scripts/vscode-|src/app/vscode|src/components/features/agents/vscode/"
-    r"|src/middleware\.ts$|src/config/(?:contentSecurityPolicy|extensionRegistry)\.ts$"
-    r"|e2e/(?:vscode\.spec|extensionRegistry)\.ts$)"
+    r"^apps/frontend/(?:package(?:-lock)?\.json$|tsconfig\.json$"
+    r"|(?:next|postcss|tailwind)\.config\.[jt]s$|scripts/[\w-]*-loader\.js$"
+    r"|src/app/vscode|src/components/features/agents/vscode/"
+    r"|src/middleware\.ts$|src/config/(?:contentSecurityPolicy|extensionRegistry|env)\.ts$"
+    r"|src/lib/(?:bootScript|sidebarPlace|theme)\.ts$"
+    r"|e2e/(?:vscode\.spec|extensionRegistry|workspaceFiles)\.ts$)"
 )
 #: What decides how ESLint lints the web app. ESLint 8 merges every
 #: .eslintrc from the linted file's directory up to the root, and a
