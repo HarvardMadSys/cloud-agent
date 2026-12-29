@@ -5,9 +5,11 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { agentName } from './agentNames';
 import {
   downloads,
+  isDownloading,
   isRelease,
   lacking,
   lackingLines,
+  onlineServers,
   versionLabel,
   type Agent,
   type VersionChange,
@@ -38,10 +40,10 @@ function changeText(agent: Agent, to: string): string {
  * it.
  */
 function downloadText(agent: Agent, version: string): string {
-  const missing = lacking(agent, version).length || agent.servers.length;
-  const where =
-    missing === 1 ? '1 server downloads and checks' : `${missing} servers download and check`;
-  return `${where} ${version} first. New tasks switch once every server has it.`;
+  const count = lacking(agent, version).length || onlineServers(agent).length;
+  const servers = count === 0 ? 'The servers' : `${count} servers`;
+  const where = count === 1 ? '1 server downloads and checks' : `${servers} download and check`;
+  return `${where} ${version} first. New tasks switch once every online server has it.`;
 }
 
 /** Asks before new tasks get another version. */
@@ -65,6 +67,7 @@ export function VersionChangeDialog({
 }) {
   const downloading = downloads(agent, change);
   const install = isRelease(agent) && !agent.saved;
+  const stopped = isDownloading(agent) ? agent.update?.upgrade?.version : null;
   return (
     <ConfirmDialog
       title={title(agent, change)}
@@ -91,6 +94,9 @@ export function VersionChangeDialog({
         <p className="break-words text-status-warning">
           It waits until every online server uses the saved package registry. Not yet: {waitingOn}.
         </p>
+      )}
+      {stopped && stopped !== change.to && (
+        <p className="break-words text-status-warning">This stops the installation of {stopped}.</p>
       )}
       <p>Tasks that already started keep their version.</p>
     </ConfirmDialog>

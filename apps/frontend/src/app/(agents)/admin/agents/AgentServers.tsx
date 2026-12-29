@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ForwardIcon } from '@/components/ui/icons';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { hostStatusLabel } from '../hosts/format';
 import { agentName } from './agentNames';
 import { isRelease, reach, releaseNotes, versionLabel, type Agent } from './versions';
 
@@ -59,6 +60,11 @@ function AgentServersDialog({ agent, onClose }: { agent: Agent; onClose: () => v
                   <tr key={host.host} className={DATA_ROW}>
                     <th scope="row" className={`${DATA_TD} pl-0 font-medium`}>
                       {server}
+                      {host.status !== 'online' && (
+                        <span className="block text-xs font-normal capitalize text-muted">
+                          {hostStatusLabel(host)}
+                        </span>
+                      )}
                     </th>
                     <td className={`${DATA_TD} tabular-nums`}>
                       {host.runtime_versions?.[runtime] ??

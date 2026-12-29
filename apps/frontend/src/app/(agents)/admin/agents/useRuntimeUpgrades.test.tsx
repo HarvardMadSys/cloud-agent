@@ -81,3 +81,19 @@ it('drops a poll sent before an update, and polls again after it', async () => {
   await pass(3_000);
   expect(getRuntimeUpgrades).toHaveBeenCalledTimes(3);
 });
+
+it('reads again after an update that was refused', async () => {
+  const poll = deferred<RuntimeUpgrades>();
+  vi.mocked(getRuntimeUpgrades)
+    .mockResolvedValueOnce(upgrades('downloading'))
+    .mockReturnValueOnce(poll.promise)
+    .mockResolvedValue(upgrades('failed'));
+  vi.mocked(requestRuntimeUpgrade).mockRejectedValue(new Error('No such release'));
+  const { result } = show();
+  await pass(0);
+  await pass(3_000);
+  await act(async () => {
+    await expect(result.current.update('codex', '1.0.0')).rejects.toThrow('No such release');
+  });
+  expect(result.current.items?.[0].upgrade?.state).toBe('failed');
+});

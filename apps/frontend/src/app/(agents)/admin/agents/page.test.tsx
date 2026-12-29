@@ -161,6 +161,29 @@ describe('the version for new tasks', () => {
     ).not.toHaveLength(0);
   });
 
+  it('says nothing of a server that is offline and lacks it', async () => {
+    const hosts = [
+      server('runner-a'),
+      server('runner-b', {
+        status: 'offline',
+        runtime_versions_available: { 'claude-code': ['2.1.220'] },
+      }),
+    ];
+    list.mockResolvedValue(pool({ hosts }));
+    vi.mocked(getRuntimeUpgrades).mockResolvedValue(upgrades([runtimeUpgrade()]));
+    setVersion.mockResolvedValue(pool({ hosts, runtime_versions: { 'claude-code': '2.1.235' } }));
+    render(<AdminAgentsPage />);
+    const select = await menu();
+    await screen.findByText('2.1.300');
+    chooseOption(select, '2.1.235');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/runner-b|download/);
+    confirm('Change version');
+    // No online server has to download it, so new tasks get it at once.
+    await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText(/runner-b/)).not.toBeInTheDocument();
+  });
+
   it('says when the servers do not agree on a default', async () => {
     list.mockResolvedValue(
       pool({
@@ -207,7 +230,7 @@ describe('the servers of an agent', () => {
     ).toEqual([
       'ServerDefaultAvailable versions',
       'runner-a2.1.2202.1.220, 2.1.235',
-      'runner-b2.1.220Not reported',
+      'runner-boffline2.1.220Not reported',
     ]);
   });
 

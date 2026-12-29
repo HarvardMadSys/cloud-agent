@@ -95,10 +95,15 @@ export function useRuntimeUpgrades({
     async (runtime: string, version: string) => {
       // A poll started before the request must not paint the old state after it.
       latest.current += 1;
-      const next = await requestRuntimeUpgrade(runtime, version);
-      if (mounted.current) adopt(next);
+      try {
+        const next = await requestRuntimeUpgrade(runtime, version);
+        if (mounted.current) adopt(next);
+      } catch (cause) {
+        void load();
+        throw cause;
+      }
     },
-    [adopt, mounted],
+    [adopt, load, mounted],
   );
 
   return { items, waitingOn, error, update, reload: load };

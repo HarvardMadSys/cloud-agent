@@ -11,7 +11,9 @@ import { agentName, KNOWN_AGENTS } from './agentNames';
 import { AgentServers } from './AgentServers';
 import DinoProgress from './DinoProgress';
 import {
+  isDownloading,
   isRelease,
+  onlineServers,
   releaseNotes,
   savedVersionWarnings,
   versionChoices,
@@ -28,8 +30,6 @@ const TIGHT = '[@container(max-width:639.98px)]:px-2';
 const CELL = `${DATA_TD} ${TIGHT}`;
 const ACTION =
   'ui-button whitespace-nowrap px-2.5 text-[13px] [@media(pointer:fine)]:min-h-7 disabled:cursor-not-allowed';
-
-const isDownloading = ({ update }: Agent) => update?.upgrade?.state === 'downloading';
 
 function Columns() {
   return (
@@ -100,7 +100,8 @@ export function AgentTableOutline() {
 function Download({ agent, brief = false }: { agent: Agent; brief?: boolean }) {
   const upgrade = agent.update?.upgrade;
   if (!upgrade) return null;
-  const servers = agent.servers.length;
+  // The progress is the mean of the online servers.
+  const servers = onlineServers(agent).length;
   const installing = `Installing ${upgrade.version}`;
   const label = `${installing} on ${servers === 1 ? '1 server' : `${servers} servers`}`;
   return (

@@ -87,7 +87,7 @@ describe('an update', () => {
     expect(
       screen.getByRole('dialog', { name: 'Update Claude Code to 2.1.300?' }),
     ).toHaveTextContent(
-      'Now: Default (2.1.220). New: 2.1.300.1 server downloads and checks 2.1.300 first. New tasks switch once every server has it.',
+      'Now: Default (2.1.220). New: 2.1.300.1 server downloads and checks 2.1.300 first. New tasks switch once every online server has it.',
     );
     expect(startUpdate).not.toHaveBeenCalled();
     listUpdates.mockResolvedValue(upgrades([downloading(5)]));
@@ -137,6 +137,15 @@ describe('an update', () => {
     await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', previous));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(told));
     expect(startUpdate).not.toHaveBeenCalled();
+  });
+
+  it('is stopped by another version, which the dialog says', async () => {
+    listUpdates.mockResolvedValue(upgrades([downloading(40)]));
+    render(<AdminAgentsPage />);
+    const select = await menu();
+    await screen.findAllByRole('progressbar');
+    chooseOption(select, '2.1.235');
+    expect(screen.getByRole('dialog')).toHaveTextContent('This stops the installation of 2.1.300.');
   });
 
   it('that failed says on which server, and is tried again', async () => {
@@ -238,7 +247,7 @@ describe('any release on npm', () => {
 
     chooseOption(select, '2.1.250');
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      '1 server downloads and checks 2.1.250 first. New tasks switch once every server has it.',
+      '1 server downloads and checks 2.1.250 first. New tasks switch once every online server has it.',
     );
     confirm('Change version');
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.250'));

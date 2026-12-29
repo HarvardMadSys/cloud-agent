@@ -63,6 +63,8 @@ export function agentsOf(
 /** A vendor's own release, which no image carries: without a version it does not run. */
 export const isRelease = ({ update }: Agent) => update?.source === 'release';
 
+export const isDownloading = ({ update }: Agent) => update?.upgrade?.state === 'downloading';
+
 /** The saved version is on no server any more. */
 export const isUnavailable = ({ saved, versions }: Agent) =>
   saved !== '' && !versions.includes(saved);
@@ -112,13 +114,18 @@ export function versionChoices(agent: Agent): SelectItem[] {
   return [...own, { label: 'On servers', options: options(versions) }, download];
 }
 
+/** The servers that start tasks now, which are also the ones an update waits for. */
+export const onlineServers = ({ servers }: Agent) =>
+  servers.filter(({ host }) => host.status === 'online');
+
 /**
- * Servers that lack `version`, with what their new tasks run instead: a server that cannot serve
- * the selection falls back to its own default (`resolve_runtime_version`).
+ * Online servers that lack `version`, with what their new tasks run instead: a server that cannot
+ * serve the selection falls back to its own default (`resolve_runtime_version`).
  */
-export function lacking({ servers, runtime }: Agent, version: string) {
+export function lacking(agent: Agent, version: string) {
+  const { runtime } = agent;
   if (version === '') return [];
-  return servers.flatMap(({ name, host }) =>
+  return onlineServers(agent).flatMap(({ name, host }) =>
     (host.runtime_versions_available?.[runtime] ?? []).includes(version)
       ? []
       : [{ name, fallback: host.runtime_versions?.[runtime] ?? null }],
@@ -168,8 +175,8 @@ export function releaseNotes({ update, releases }: Agent): string[] {
 
 /** On how many of the online servers new tasks get what is saved. */
 export function reach(agent: Agent): { text: string; whole: boolean } {
-  const { servers, runtime, saved } = agent;
-  const online = servers.filter(({ host }) => host.status === 'online');
+  const { runtime, saved } = agent;
+  const online = onlineServers(agent);
   if (online.length === 0) return { text: 'None online', whole: false };
   if (isRelease(agent) && saved === '') return { text: 'Not in use', whole: true };
   const holding = online.filter(({ host }) =>
@@ -202,5 +209,6 @@ export interface VersionChange {
  */
 export function downloads(agent: Agent, { how, to }: VersionChange): boolean {
   if (how !== 'choose') return how === 'update';
-  return agent.update !== null && lacking(agent, to).length > 0;
+  if (agent.update === null || to === '') return false;
+  return !agent.versions.includes(to) || lacking(agent, to).length > 0;
 }
