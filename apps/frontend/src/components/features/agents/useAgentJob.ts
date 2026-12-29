@@ -184,8 +184,8 @@ export function useAgentJob(
   } | null>(null);
   const generation = useRef(0);
   /**
-   * The newest row read, as the server sent it. The one shown can have higher revisions, which a
-   * push put there without the rest of its row.
+   * The row on screen as the server sent it. The one drawn can have higher revisions, which a push
+   * put there without the rest of its row.
    */
   const rowRead = useRef<RowRead | null>(null);
   // The conversation's log as of its last complete read: reading again reads only what was added
@@ -333,6 +333,7 @@ export function useAgentJob(
         prompts.current.set(job.id, job.task_prompt);
         // Keep a live same-turn row until the complete snapshot below can end it with all of its
         // final events.
+        if (shownApi.current?.id !== jobId) rowRead.current = job;
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(job)),
         );
@@ -391,7 +392,9 @@ export function useAgentJob(
             latest = applyAgentLifecycleEvent(latest, event);
           }
         }
-        // Meanwhile the turn may have been read by itself, and further on.
+        // Meanwhile the turn may have been read by itself, and further on. Then only this row is
+        // left out: nothing else writes the conversation, the log was read after this row, and the
+        // row shown has had the stream's events.
         const older = isOlderRow(job, rowRead.current);
         if (!older) rowRead.current = job;
         setApi((current) =>
@@ -470,7 +473,10 @@ export function useAgentJob(
         return;
       }
       if (isOlderRow(latest, rowRead.current)) return;
-      if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) return reload();
+      if (endsStreamingTurn(shownApi.current, latest)) {
+        if (!streaming.current) reload();
+        return;
+      }
       rowRead.current = latest;
       setApi((current) =>
         endsStreamingTurn(current, latest)
@@ -578,6 +584,7 @@ export function useAgentJob(
   useEffect(() => {
     if (!active || !awaitingTitle || pushLive) return undefined;
     return pollRow(jobId, { intervalMs: 2_000, limit: 65, generation }, (latest) => {
+      if (isOlderRow(latest, rowRead.current)) return;
       setApi((current) => {
         if (current?.id !== latest.id) return current;
         return preserveResolvedTaskTitle(current, {
