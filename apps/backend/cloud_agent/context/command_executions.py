@@ -83,8 +83,9 @@ _TASK_ENDS: dict[str, CommandStatus] = {
     "stopped": "stopped",
     "killed": "stopped",
 }
-#: Where a CLI writes the exit code of a failed command, when it names it only in the result's
-#: text: Claude Code on the first line, pi on the last, whose text is stored in a JSON list.
+#: Where a CLI writes the exit code of a failed command, when no field gives it: Claude Code on
+#: the first line, pi on the last. pi's text is stored in a JSON list, and only a short result
+#: has its last line, so the host records the code of a long one.
 _CLAUDE_EXIT_LINE = re.compile(r"Exit code (\d{1,9})(?:\n|$)")
 _PI_EXIT_LINE = re.compile(r'Command exited with code (\d{1,9})(?:"\}\])?$')
 #: Input keys a recorded command may sit under, in the order tried.
@@ -568,6 +569,23 @@ def _index_calls(
         index.records.append(execution)
 
 
+def _time_to_end(
+    execution: _Execution, call: Mapping[str, Any], row: Mapping[str, Any], poll: str | None
+) -> None:
+    """The duration of an execution that ``row`` settled, the result of its call or of ``poll``."""
+    if poll and poll not in _STOP_TOOLS and execution.end is not None:
+        # The task ended some time before the read that says so.
+        execution.duration_ms = execution.duration_basis = None
+        return
+    if poll is None and execution.duration_basis == "recorded":
+        return
+    # A continued execution runs from its call to its final result.
+    derived = _event_duration(call, row)
+    if derived is not None:
+        execution.duration_ms = derived
+        execution.duration_basis = "events"
+
+
 def _index_results(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
     """Fold results and session polls into the calls just indexed."""
     for row in rows:
@@ -599,13 +617,9 @@ def _index_results(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
         settled = _apply_poll(execution, poll[1], row) if poll else _apply_result(execution, row)
         if execution.session_id:
             index.sessions.setdefault((attempt_id, execution.session_id), execution)
-        # A continued execution runs from its call to its final result.
         call_row = index.call_rows.get((attempt_id, execution.id.split(":", 1)[1]))
-        if call_row is not None and settled and (poll or execution.duration_basis != "recorded"):
-            derived = _event_duration(call_row, row)
-            if derived is not None:
-                execution.duration_ms = derived
-                execution.duration_basis = "events"
+        if settled and call_row is not None:
+            _time_to_end(execution, call_row, row, poll[1] if poll else None)
 
 
 def _index_ends(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:

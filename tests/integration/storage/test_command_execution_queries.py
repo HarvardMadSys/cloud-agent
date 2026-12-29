@@ -694,7 +694,8 @@ async def test_claude_codes_background_commands_end_as_it_recorded(ledger_db, le
         (
             "pi",
             "bash",
-            json.dumps([{"type": "text", "text": "x" * 5_000 + "\n\nCommand exited with code 3"}]),
+            # A longer one is stored without its end, and with the code beside it.
+            json.dumps([{"type": "text", "text": "x" * 3_000 + "\n\nCommand exited with code 3"}]),
         ),
     ],
     ids=["claude-code", "pi"],

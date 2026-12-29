@@ -1294,7 +1294,7 @@ the last line of its output that has a letter or a digit, and a file call's row
 shows its result only when the call failed. A message or a to-do shows its
 inline code in the code font, without the backticks (`inlineCode.tsx`). The
 inspector shows a write or an edit as a diff of up to 200 lines, and a
-command's exit code when the runtime recorded one: Codex's `exit_code`, or the
+command's exit code when the host recorded one, as for Codex and pi, or the
 `Exit code N` line that starts a failed Claude Code result. A command's output
 shows its last 12 lines in the inspector's summary, whose **Result** tab has
 the rest. For a failed command whose result recorded its stderr apart, the

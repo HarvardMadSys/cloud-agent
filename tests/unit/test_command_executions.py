@@ -763,7 +763,8 @@ def test_a_stop_or_a_read_of_the_task_ends_the_command(tool, answer, status):
     asked = {**poll(3, call_id="p1", session="b1"), "tool_name": tool}
     execution, _ = _launched(asked, result(4, call_id="p1", second=5, **answer))
     assert execution.status == status
-    assert execution.duration_ms == (None if status == "unknown" else 5_000)
+    # A read says that the task has ended, not when.
+    assert execution.duration_ms == (5_000 if status == "stopped" else None)
     if tool != "TaskOutput":
         assert execution.output_preview == "Running", "a stop's answer is not the command's"
 
