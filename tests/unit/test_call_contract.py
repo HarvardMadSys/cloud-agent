@@ -6,28 +6,39 @@ differs from what the call says.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import pkgutil
 import subprocess
 import sys
+import traceback
+import warnings
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import httpx
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI, Query
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from tests.support.manager_snapshots import CAPTURE, DELETIONS, SnapshotController, snapshot_manager
 from tests.support.manager_wire import ManagerWire, client_over
 
 from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCapture
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.routing import bind, served_call, serves
+from cloud_agent_host.manager_api.routing import Refused, bind, served_call, serves
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_shared import contract
-from cloud_agent_shared.contract.call import CONFLICT, NOT_FOUND, UNAVAILABLE, Call, NoFields
+from cloud_agent_shared.contract.call import (
+    CONFLICT,
+    NOT_FOUND,
+    REFUSAL_HEADER,
+    UNAVAILABLE,
+    Call,
+    NoFields,
+    Refusal,
+)
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
     DELETE_SNAPSHOTS,
@@ -62,6 +73,9 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
     SNAPSHOT_IMAGES: lambda client: client.environment_snapshot_images(),
     DELETE_SNAPSHOTS: lambda client: client.delete_environment_snapshots(DELETIONS),
 }
+
+#: A value for each name that a path of the contract has.
+PATH_VALUES: dict[str, str] = {}
 
 every_call = pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
 
@@ -150,20 +164,50 @@ def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
 
 
 @every_call
-def test_the_runner_reads_an_answer_of_its_own_host_whole(call):
-    """``SandboxManagerClient`` keeps no limit, so a call that states one needs it to first."""
-    assert call.largest_answer_bytes is None
+def test_a_value_of_another_type_is_quoted_nowhere(call, wire, capfd, caplog):
+    """Neither side checks what it sends, and the receiver names the field and not the value."""
+    secret = "a-value-to-keep"
+    # Of another type than any field, or with items of another type than its own.
+    asked = call.request.model_construct(**{name: [[secret]] for name in call.request.model_fields})
+    built = call.answer.model_construct(**{name: [[secret]] for name in call.answer.model_fields})
+    raised: list[SandboxManagerError] = []
+
+    def send(client: SandboxManagerClient) -> None:
+        try:
+            client._send(call, asked, **PATH_VALUES)
+        except SandboxManagerError as exc:
+            raised.append(exc)
+
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        if call.request.model_fields:
+            send(wire.client)
+        send(ManagerWire(_app_that_answers(call, built)).client)
+
+    said = [*(str(entry.message) for entry in warned), caplog.text, *capfd.readouterr()]
+    said += ["".join(traceback.format_exception(exc)) for exc in raised]
+    assert secret not in "\n".join(said)
+    refused = [422, 502] if call.request.model_fields else [502]
+    assert [exc.status_code for exc in raised] == refused
+
+
+@every_call
+def test_the_codes_of_a_call_tell_its_refusals_apart(call):
+    codes = [refusal.code for refusal in call.refusals]
+    assert len(codes) == len(set(codes))
 
 
 def test_a_refusal_reaches_the_caller_as_one_its_call_declares(wire, controller):
-    def refusal_of(call: Call[Any, Any], **changed: Any) -> Any:
+    def refusal_of(call: Call[Any, Any], **changed: Any) -> Refusal | None:
         with pytest.raises(SandboxManagerError) as raised:
             if changed:
                 wire.client.capture_environment_snapshot(**{**CAPTURE, **changed})
             else:
                 SENT[call](wire.client)
-        assert raised.value.refusal is None or raised.value.refusal in call.refusals
-        return raised.value.refusal
+        refusal = raised.value.refusal
+        named = wire.last().answered_as.get("x-refusal")
+        assert named == (None if refusal is None else refusal.code)
+        return refusal
 
     assert refusal_of(CAPTURE_SNAPSHOT, container_id="another") == NOT_FOUND
     assert refusal_of(CAPTURE_SNAPSHOT, owner="not a digest") is None
@@ -172,6 +216,43 @@ def test_a_refusal_reaches_the_caller_as_one_its_call_declares(wire, controller)
     assert refusal_of(SNAPSHOT_IMAGES) == UNAVAILABLE
     controller.failure = RuntimeError("unexpected")
     assert refusal_of(CAPTURE_SNAPSHOT) is None
+    # The status of a refusal that the call declares, from a manager that stops.
+    asyncio.run(wire.app.state.context.endpoint_calls.seal_and_wait())
+    assert refusal_of(SNAPSHOT_IMAGES) is None
+    assert wire.last().status == UNAVAILABLE.status
+
+
+def test_a_status_without_its_code_is_no_refusal_of_the_call():
+    def refusal_of(status: int, headers: dict[str, str]) -> Refusal | None:
+        with pytest.raises(SandboxManagerError) as raised:
+            SENT[CAPTURE_SNAPSHOT](client_over(lambda _: httpx.Response(status, headers=headers)))
+        return raised.value.refusal
+
+    assert refusal_of(404, {REFUSAL_HEADER: "not_found"}) == NOT_FOUND
+    # What a manager that lacks the route answers.
+    assert refusal_of(404, {}) is None
+    assert refusal_of(404, {REFUSAL_HEADER: "conflict"}) is None
+    assert refusal_of(503, {REFUSAL_HEADER: "unavailable"}) is None
+
+
+@pytest.mark.parametrize(("refusal", "named"), [(UNAVAILABLE, "unavailable"), (CONFLICT, None)])
+def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
+    class Routes:
+        @serves(SNAPSHOT_IMAGES)
+        async def images(self) -> EnvironmentSnapshotImages:
+            raise Refused(refusal, "not now", {"X-Fact": "1"})
+
+    app = FastAPI()
+    bind(app.router, Routes())
+    wire = ManagerWire(app)
+
+    with pytest.raises(SandboxManagerError) as raised:
+        SENT[SNAPSHOT_IMAGES](wire.client)
+
+    assert (raised.value.status_code, raised.value.message) == (refusal.status, "not now")
+    assert raised.value.refusal == (None if named is None else refusal)
+    assert wire.last().answered_as.get("x-refusal") == named
+    assert wire.last().answered_as["x-fact"] == "1"
 
 
 def test_a_request_that_got_no_answer_was_not_refused():
@@ -184,6 +265,40 @@ def test_a_request_that_got_no_answer_was_not_refused():
     # The client's own 503, which the call also declares for an answer.
     assert (raised.value.status_code, raised.value.timed_out) == (503, True)
     assert raised.value.refusal is None
+
+
+@pytest.mark.parametrize(
+    ("given", "waited"),
+    [
+        (None, {"connect": 150, "read": 150, "write": 150, "pool": 150}),
+        (4.0, {"connect": 4.0, "read": 4.0, "write": 4.0, "pool": 4.0}),
+        (httpx.Timeout(9.0, connect=2.0), {"connect": 2.0, "read": 9.0, "write": 9.0, "pool": 9.0}),
+    ],
+)
+def test_a_caller_with_less_time_waits_that_long(given, waited):
+    sent: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"snapshot_ids": []})
+
+    client_over(answer)._send(SNAPSHOT_IMAGES, NoFields(), timeout=given)
+
+    assert sent[0].extensions["timeout"] == waited
+
+
+def _app_that_answers(call: Call[Any, Any], built: BaseModel) -> FastAPI:
+    """An app whose route of ``call`` takes any body and answers with ``built``."""
+
+    class Routes:
+        @serves(call)
+        async def answer(self) -> Any:
+            return built
+
+    app = FastAPI()
+    routes = Routes()
+    app.add_api_route(call.path, routes.answer, methods=[call.method], response_model=None)
+    return app
 
 
 class _Other(BaseModel):
@@ -214,20 +329,85 @@ def test_a_route_of_another_type_than_its_call_stops_the_manager(routes):
         bind(APIRouter(), routes())
 
 
-def test_a_value_in_a_path_cannot_leave_its_place():
-    call = Call(
-        "POST",
-        "/shared-sandboxes/{thread_id}/settle",
-        request=NoFields,
-        answer=NoFields,
-        timeout_s=1,
-        repeatable=True,
-    )
+_IN_A_PATH = Call(
+    "POST",
+    "/shared-sandboxes/{thread_id}/settle",
+    request=NoFields,
+    answer=NoFields,
+    timeout_s=1,
+    repeatable=True,
+)
 
-    assert call.url_path(thread_id="athr_1") == "/shared-sandboxes/athr_1/settle"
-    assert call.url_path(thread_id="a/../b?c") == "/shared-sandboxes/a%2F..%2Fb%3Fc/settle"
+
+@pytest.mark.parametrize(
+    ("value", "place"),
+    [
+        ("athr_1", "athr_1"),
+        ("a/../b?c#d", "a%2F..%2Fb%3Fc%23d"),
+        ("../..", "..%2F.."),
+        ("%2e%2e", "%252e%252e"),
+        ("...", "..."),
+    ],
+)
+def test_a_value_in_a_path_stays_in_its_place(value, place):
+    sent: list[bytes] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.raw_path)
+        return httpx.Response(200, json={})
+
+    client_over(answer)._send(_IN_A_PATH, NoFields(), thread_id=value)
+
+    assert sent == [f"/shared-sandboxes/{place}/settle".encode()]
+
+
+@pytest.mark.parametrize("value", [".", ".."])
+def test_a_value_that_is_a_step_in_the_path_is_not_sent(value):
+    def answer(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"sent to {request.url.path}")
+
+    with pytest.raises(ValueError, match="thread_id in /shared-sandboxes/"):
+        client_over(answer)._send(_IN_A_PATH, NoFields(), thread_id=value)
+
+
+def test_a_path_without_its_value_is_not_built():
     with pytest.raises(KeyError):
-        call.url_path()
+        _IN_A_PATH.url_path()
+
+
+class _Rows(BaseModel):
+    of: str | None = Field(None, min_length=2)
+    most: int = 5
+
+
+class _Row(BaseModel):
+    of: str | None
+    most: int
+
+
+_LIST_ROWS = Call("GET", "/rows", request=_Rows, answer=_Row, timeout_s=1, repeatable=True)
+
+
+class _RowRoutes:
+    @serves(_LIST_ROWS)
+    async def rows(self, query: Annotated[_Rows, Query()]) -> _Row:
+        return _Row.model_construct(of=query.of, most=query.most)
+
+
+def test_a_get_carries_its_request_in_the_query_and_no_body():
+    app = FastAPI()
+    bind(app.router, _RowRoutes())
+    wire = ManagerWire(app)
+
+    assert wire.client._send(_LIST_ROWS, _Rows.model_construct(of="a&b")) == _Row(of="a&b", most=5)
+    assert wire.last().path == "/rows?of=a%26b&most=5"
+    assert (wire.last().body, wire.last().sent_as) == (b"", None)
+    # A field that is None is left out, so it stays None there.
+    assert wire.client._send(_LIST_ROWS, _Rows.model_construct(of=None)) == _Row(of=None, most=5)
+    assert wire.last().path == "/rows?most=5"
+    with pytest.raises(SandboxManagerError) as raised:
+        wire.client._send(_LIST_ROWS, _Rows.model_construct(of="a"))
+    assert raised.value.status_code == 422
 
 
 def test_the_receipt_names_every_field_the_archive_service_builds(monkeypatch):

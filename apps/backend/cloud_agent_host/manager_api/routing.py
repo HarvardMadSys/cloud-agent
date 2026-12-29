@@ -9,14 +9,12 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, NoFields, Refusal
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from fastapi import APIRouter
-
-    from cloud_agent_shared.contract.call import Call, Refusal
 
 _Endpoint = TypeVar("_Endpoint", bound="Callable[..., Any]")
 
@@ -36,13 +34,24 @@ def route(method: str, path: str) -> Callable[[_Endpoint], _Endpoint]:
     return declare
 
 
+class Refused(HTTPException):
+    """A route's answer that declines its call, with a sentence that says why."""
+
+    def __init__(
+        self, refusal: Refusal, detail: str, headers: Mapping[str, str] | None = None
+    ) -> None:
+        super().__init__(refusal.status, detail, dict(headers or {}))
+        self.refusal = refusal
+
+
 def serves[**Params, Answer: BaseModel](
     call: Call[Any, Answer],
 ) -> Callable[[Callable[Params, Awaitable[Answer]]], Callable[Params, Awaitable[Response]]]:
-    """Declare that the decorated method answers ``call``, whose request it takes as ``body``.
+    """Declare that the decorated method answers ``call``.
 
-    The answer goes out as the method built it, without the fields it left unset: its caller
-    validates it.
+    It takes the request as ``body``, or as ``query`` for a GET. The answer goes out as the method
+    built it, without the fields it left unset: its caller validates it. A :class:`Refused` that it
+    raises is named to the caller if ``call`` declares that refusal.
     """
 
     def declare(
@@ -50,7 +59,12 @@ def serves[**Params, Answer: BaseModel](
     ) -> Callable[Params, Awaitable[Response]]:
         @functools.wraps(endpoint)
         async def answer(*args: Params.args, **kwargs: Params.kwargs) -> Response:
-            built = await endpoint(*args, **kwargs)
+            try:
+                built = await endpoint(*args, **kwargs)
+            except Refused as exc:
+                if exc.refusal in call.refusals:
+                    exc.headers = {**(exc.headers or {}), REFUSAL_HEADER: exc.refusal.code}
+                raise
             # A warning would quote a value of the answer.
             content = built.model_dump_json(exclude_unset=True, warnings=False)
             return Response(content, media_type="application/json")
@@ -67,15 +81,11 @@ def served_call(endpoint: object) -> Call[Any, Any] | None:
     return call
 
 
-def refused(refusal: Refusal, detail: str) -> HTTPException:
-    """The answer that carries ``refusal``, with a sentence that says why."""
-    return HTTPException(status_code=refusal.status, detail=detail)
-
-
 def _require_types(call: Call[Any, Any], endpoint: Callable[..., Any]) -> None:
     """Refuse a method that takes or answers another type than its ``call`` says."""
     hints = get_type_hints(endpoint)
-    if hints.get("body", NoFields) is not call.request or hints.get("return") is not call.answer:
+    taken = hints.get("query" if call.method == "GET" else "body", NoFields)
+    if taken is not call.request or hints.get("return") is not call.answer:
         raise TypeError(
             f"{getattr(endpoint, '__qualname__', endpoint)} takes or answers another type than "
             f"{call.method} {call.path} declares"

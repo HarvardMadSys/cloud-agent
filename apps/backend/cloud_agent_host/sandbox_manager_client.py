@@ -41,7 +41,7 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
-from cloud_agent_shared.contract.call import NoFields
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
     DELETE_SNAPSHOTS,
@@ -121,7 +121,7 @@ class SandboxManagerError(RuntimeError):
     checkpoint_valid: bool | None = None
     #: On a resident start its owner has to sign in for: the sign-ins finished before it.
     sign_ins: int | None = None
-    #: Which of its call's own refusals this is; ``None`` for any other failure.
+    #: Which of its call's own refusals the answer named; ``None`` for any other failure.
     refusal: Refusal | None = None
 
     def __str__(self) -> str:
@@ -214,9 +214,10 @@ def _sign_ins(response: httpx.Response) -> int | None:
 def _body(model: BaseModel) -> dict[str, Any]:
     """The JSON body ``model``, built with ``model_construct``, describes.
 
-    The sandbox manager validates it against this same model.
+    The sandbox manager validates it against this same model. A warning about a field of another
+    type would quote its value.
     """
-    return model.model_dump(mode="json")
+    return model.model_dump(mode="json", warnings=False)
 
 
 def _group_identity(
@@ -352,6 +353,7 @@ class SandboxManagerClient:
         *,
         refused: str,
         payload: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
         timeout: float | httpx.Timeout | None = None,
         service: str = "sandbox manager",
         call: Call[Any, Any] | None = None,
@@ -365,6 +367,7 @@ class SandboxManagerClient:
             response = self._client.request(
                 method,
                 f"{self._base_url}{path}",
+                params=params,
                 json=payload,
                 timeout=self._client.timeout if timeout is None else timeout,
             )
@@ -386,7 +389,9 @@ class SandboxManagerClient:
                     response.headers.get(CHECKPOINT_VALID_HEADER, "")
                 ),
                 sign_ins=_sign_ins(response),
-                refusal=None if call is None else call.refusal(response.status_code),
+                refusal=None
+                if call is None
+                else call.refusal(response.status_code, response.headers.get(REFUSAL_HEADER)),
             )
         try:
             body = response.json()
@@ -397,15 +402,24 @@ class SandboxManagerClient:
         return body
 
     def _send[Request: BaseModel, Answer: BaseModel](
-        self, call: Call[Request, Answer], request: Request, **path_values: str
+        self,
+        call: Call[Request, Answer],
+        request: Request,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+        **path_values: str,
     ) -> Answer:
-        """Send ``request`` as ``call`` says, and read the answer as its type."""
+        """Send ``request`` as ``call`` says, and read the answer as its type.
+
+        ``timeout`` is the caller's own, for one that has less time than the call allows.
+        """
         path = call.url_path(**path_values)
         body = self._request_object(
             call.method,
             path,
+            params=call.query(request),
             payload=call.body(request),
-            timeout=call.timeout_s,
+            timeout=call.timeout_s if timeout is None else timeout,
             refused=f"sandbox manager refused {path}",
             call=call,
         )
@@ -565,8 +579,16 @@ class SandboxManagerClient:
     def delete_environment_snapshots(
         self, snapshots: builtins.list[dict[str, Any]]
     ) -> builtins.list[str]:
-        """Drop retired snapshots here; return those whose stored object was deleted."""
-        named = [EnvironmentSnapshotDeletion.model_construct(**item) for item in snapshots]
+        """Drop retired snapshots here; return those whose stored object was deleted.
+
+        ``snapshots`` are rows of the control plane's answer, whose release can be a newer one: a
+        field this one does not know is left out. The sandbox manager refuses a row that lacks one
+        it needs or is no object.
+        """
+        named = [
+            EnvironmentSnapshotDeletion.model_construct(**row) if isinstance(row, dict) else row
+            for row in snapshots
+        ]
         return self._send(
             DELETE_SNAPSHOTS, EnvironmentSnapshotDeleteRequest.model_construct(snapshots=named)
         ).deleted

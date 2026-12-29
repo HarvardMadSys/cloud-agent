@@ -106,6 +106,15 @@ def test_a_deletion_of_retired_snapshots(wire, controller):
     assert controller.dropped == [SAVED, KEPT, LOCAL]
 
 
+def test_a_retired_snapshot_that_is_no_object_is_refused_there(wire, controller):
+    refusal = _refused(lambda: wire.client.delete_environment_snapshots([DELETIONS[0], "a-row"]))
+
+    assert wire.last().body == DELETIONS_SENT.split(b",{")[0] + b',"a-row"]}'
+    assert refusal.status_code == wire.last().status == 422
+    assert "snapshots.1: Input should be a valid dictionary" in refusal.message
+    assert controller.dropped == []
+
+
 def test_a_manager_that_stores_nothing(wire_without_archives):
     wire = wire_without_archives
 

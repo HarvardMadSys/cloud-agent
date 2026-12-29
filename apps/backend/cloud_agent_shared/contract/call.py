@@ -12,17 +12,20 @@ from urllib.parse import quote
 
 from pydantic import BaseModel
 
+#: On an answer that declines a call: the code of the :class:`Refusal` it is.
+REFUSAL_HEADER: Final = "X-Refusal"
+
 
 class NoFields(BaseModel):
-    """The request of a call whose path says everything: an empty object."""
+    """The request of a call whose path says everything."""
 
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
-    """One way a receiver declines a call: a code for the caller, and the status that carries it.
+    """One way a receiver declines a call: a code for the caller, and the status it comes with.
 
-    A sentence for a person may go with it. Neither repeats a value of the request, which can be a
-    credential or a prompt.
+    The code is in :data:`REFUSAL_HEADER`, and a sentence for a person in the answer's ``detail``.
+    Neither repeats a value of the request, which can be a credential or a prompt.
     """
 
     code: str
@@ -49,25 +52,41 @@ class Call[Request: BaseModel, Answer: BaseModel]:
     request: type[Request]
     answer: type[Answer]
     #: The refusals of its own. Any receiver also answers 401 to a caller without its credential,
-    #: 422 to a request that breaks its type, 500 when it fails and 503 while it stops.
+    #: 422 to a request that breaks its type, 500 when it fails and 503 while it stops, and none of
+    #: those has a code.
     refusals: tuple[Refusal, ...] = ()
-    #: How long the caller waits for the answer.
+    #: How long the caller waits for the answer, unless it has less time.
     timeout_s: float
-    #: The most of an answer the caller reads, or ``None`` where it reads it whole.
-    largest_answer_bytes: int | None = None
     #: Whether the same request may be sent again when nobody knows what became of the first one.
     repeatable: bool
-    #: Whether the call can start a stopped container, which its caller then has to count first.
-    may_start_container: bool = False
 
     def url_path(self, **values: str) -> str:
-        """The path with each value quoted into its place."""
+        """The path with each value quoted into its place.
+
+        Raises:
+            ValueError: A value is ``.`` or ``..``, which an HTTP client takes for a step in the
+                path and would send as another address.
+        """
+        for name, value in values.items():
+            if value in {".", ".."}:
+                raise ValueError(f"{name} in {self.path} cannot be a step in a path")
         return self.path.format(**{name: quote(value, safe="") for name, value in values.items()})
 
-    def body(self, request: Request) -> dict[str, Any]:
-        """The JSON object that carries ``request``."""
-        return request.model_dump(mode="json")
+    def query(self, request: Request) -> dict[str, Any] | None:
+        """The query that carries the ``request`` of a GET: its fields that are not ``None``."""
+        if self.method != "GET":
+            return None
+        return request.model_dump(mode="json", exclude_none=True, warnings=False) or None
 
-    def refusal(self, status: int) -> Refusal | None:
-        """The refusal of this call that ``status`` carries; ``None`` for any other failure."""
-        return next((refusal for refusal in self.refusals if refusal.status == status), None)
+    def body(self, request: Request) -> dict[str, Any] | None:
+        """The JSON object that carries ``request``, or ``None`` for a GET, which has no body."""
+        if self.method == "GET":
+            return None
+        # A warning would quote a value of another type than its field's.
+        return request.model_dump(mode="json", warnings=False)
+
+    def refusal(self, status: int, code: str | None) -> Refusal | None:
+        """The refusal of this call that an answer names; ``None`` for any other failure."""
+        return next(
+            (known for known in self.refusals if (known.status, known.code) == (status, code)), None
+        )

@@ -9,7 +9,7 @@ from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_tests import as_created, environment_run_spec
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.routing import refused, serves
+from cloud_agent_host.manager_api.routing import Refused, serves
 from cloud_agent_shared.contract.call import CONFLICT, NOT_FOUND, UNAVAILABLE
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -46,7 +46,7 @@ class SnapshotRoutes:
         archive_controller = self._context.archive_controller
         retained_manager = self._context.retained_manager
         if archive_controller is None or retained_manager is None:
-            raise refused(CONFLICT, "snapshots are not configured here")
+            raise Refused(CONFLICT, "snapshots are not configured here")
         spec = environment_run_spec(body.run_id, body.lease_generation, body.sandbox_image_digest)
         try:
             inspection = await self._context.endpoint_calls.run_on(
@@ -57,7 +57,7 @@ class SnapshotRoutes:
                 or inspection.container_id != body.container_id
                 or inspection.labels.get(ENVIRONMENT_TEST_LABEL) != body.run_id
             ):
-                raise refused(NOT_FOUND, "environment run container not found")
+                raise Refused(NOT_FOUND, "environment run container not found")
             receipt = await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 archive_controller.capture_environment_snapshot,
@@ -67,7 +67,7 @@ class SnapshotRoutes:
                 snapshot_id=body.snapshot_id,
             )
         except (SandboxError, ValueError) as exc:
-            raise refused(CONFLICT, str(exc)[:300]) from exc
+            raise Refused(CONFLICT, str(exc)[:300]) from exc
         return EnvironmentSnapshotReceipt.model_construct(**receipt)
 
     @serves(SNAPSHOT_IMAGES)
@@ -81,7 +81,7 @@ class SnapshotRoutes:
                 self._context.container_pool, archive_controller.environment_snapshot_images
             )
         except SandboxError as exc:
-            raise refused(UNAVAILABLE, str(exc)[:300]) from exc
+            raise Refused(UNAVAILABLE, str(exc)[:300]) from exc
         return EnvironmentSnapshotImages.model_construct(snapshot_ids=found)
 
     @serves(DELETE_SNAPSHOTS)
