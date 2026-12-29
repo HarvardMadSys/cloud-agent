@@ -1,0 +1,286 @@
+// Every screen of the signed-in app and what opens over it, written to a folder as HTML and as a
+// picture, for `npm run look`. `scripts/look-compare.mjs` says what differs between two folders.
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { NOW } from './lookClock';
+import { ADMIN_DETAILS, ADMIN_TABS, routeAdmin } from './adminTabFixtures';
+import { EVENTS, routeContext } from './contextFixture';
+import { configure, event, noUnknownCalls } from './fixture';
+import { requestsOf, html, openers, RUNNING_AGE, settled } from './lookPage';
+import { expect, test } from './network-change';
+import { routeSettings, SETTINGS_TABS } from './settingsFixtures';
+import { routeOwnerUsage } from './usageFixtures';
+
+const OUT = process.env.LOOK_OUT ?? '';
+
+const LOOKS = [
+  { name: 'light', theme: 'light', viewport: { width: 1280, height: 1800 } },
+  { name: 'dark', theme: 'dark', viewport: { width: 1280, height: 1800 } },
+  { name: 'phone', theme: 'light', viewport: { width: 390, height: 1800 } },
+];
+
+interface Screen {
+  name: string;
+  path: string;
+  /** The button that leads to it from `path`. */
+  button?: string;
+  /** Words that only the screen's answers can put on it, the last to come. */
+  answered: string;
+  serve?: (page: Page, request: APIRequestContext) => Promise<unknown>;
+  /**
+   * The forms, panes and dialogs that no menu button leads to by itself: for each, the button to
+   * press, then the lines of its menu or the tabs of its pane.
+   */
+  press?: Path[];
+  /** Also looked at in a phone's width, with what to press there. */
+  phone?: Path[];
+}
+
+type Path = (string | RegExp)[];
+
+const COMMAND = 'npm test';
+const working = [
+  event(1, 'lifecycle', { phase: 'started' }, 60),
+  event(2, 'lifecycle', { phase: 'workspace_ready' }, 58),
+  event(3, 'lifecycle', { phase: 'turn_started' }, 57),
+  event(4, 'message', { text: 'I will run the tests and read their output.' }, 40),
+  event(5, 'tool_use', { id: 'call_1', name: 'commandExecution', input: COMMAND }, 12),
+];
+
+const FILES = {
+  source: 'workspace',
+  path: '',
+  kind: 'directory',
+  entries: [{ name: 'app.ts', path: 'app.ts', kind: 'file', size: 5 }],
+};
+
+/** The task `source` with these fields, and with `events` as its record. */
+const task = (fields: object, events: unknown[]) => (_page: Page, request: APIRequestContext) =>
+  configure(request, {
+    jobs: { source: { current_attempt_id: 1, ...fields } },
+    threadEvents: { source: events },
+    changes: { source: [{ code: 'M', path: 'src/app.ts' }] },
+    files: { '': FILES },
+  });
+
+const answeredTask = async (page: Page, request: APIRequestContext) => {
+  await task({}, EVENTS)(page, request);
+  await routeContext(page);
+};
+
+const PRESSED: Record<string, Path[]> = {
+  Account: [['Change email'], ['Change password'], ['Delete account']],
+  Environments: [
+    ['New environment'],
+    ['Edit Fixture environment'],
+    ['More actions for Fixture environment', 'Remove'],
+  ],
+  Integrations: [['Manage GitHub', 'Disconnect GitHub']],
+  Memory: [['Project memory'], ['Clear'], ['Edit'], ['Delete']],
+  Models: [
+    ['Add connection'],
+    ['Edit'],
+    ['Details for fixture-chat'],
+    ['More actions for Fixture connection', 'Delete'],
+  ],
+  'Plugins & MCPs': [
+    ['Add server'],
+    ['Server details: Fixture tools'],
+    ['Import skill'],
+    ['Create skill'],
+  ],
+  'SSH connections': [
+    ['Add server'],
+    ['Manage fixture-server', 'Edit'],
+    ['Manage fixture-server', 'Delete'],
+  ],
+  Teams: [['New team'], ['Delete team']],
+};
+
+const SCREENS: Screen[] = [
+  {
+    name: 'new-task',
+    path: '/',
+    answered: 'Codex · fixture-model · Auto',
+    press: [
+      ['Search and filter tasks'],
+      ['More actions for Source conversation', 'Permanently delete…'],
+      ['Account menu: Browser', 'Appearance'],
+      ['Account menu: Browser', 'Language'],
+      ['Account menu: Browser', 'About'],
+      ['Add to message', /^Skills/],
+      ['Add to message', /^MCP servers/],
+      ['Add to message', /^SSH servers/],
+      ['Add to message', /^Goal/],
+    ],
+    phone: [['Expand task list'], ['Add to message', /^Skills/]],
+  },
+  {
+    name: 'task',
+    path: '/source',
+    answered: 'The checkout tests pass.',
+    serve: answeredTask,
+    press: [
+      ['Task actions', 'Rename'],
+      ['Task actions', 'Configure environment'],
+      ['Task actions', 'Fork'],
+      ['Show to-dos'],
+      ['View execution'],
+      [/^Changes/],
+      ['Open workspace', 'Files'],
+      ['Open workspace', 'Terminal'],
+      ['Open workspace', 'Environment'],
+    ],
+    phone: [['Open workspace']],
+  },
+  {
+    name: 'task-running',
+    path: '/source',
+    // The count of a running turn's calls waits for a pause in its events.
+    answered: '1 tool call',
+    serve: task({ state: 'running', conversation_state: 'running' }, working),
+    phone: [],
+  },
+  {
+    name: 'task-failed',
+    path: '/source',
+    answered: 'The model provider refused it.',
+    serve: task(
+      {
+        state: 'failed',
+        conversation_state: 'failed',
+        detail: 'The model provider refused it.',
+      },
+      working,
+    ),
+    phone: [],
+  },
+  {
+    name: 'task-trajectory',
+    path: '/source',
+    button: 'trajectory',
+    answered: 'Execution overview',
+    serve: answeredTask,
+  },
+  {
+    name: 'task-context',
+    path: '/source?view=context',
+    answered: 'What the agent sees now',
+    serve: answeredTask,
+  },
+  {
+    name: 'usage',
+    path: '/usage',
+    answered: 'Activity by day',
+    serve: (page) => routeOwnerUsage(page),
+    phone: [],
+  },
+  ...SETTINGS_TABS.map((tab) => ({
+    name: `settings-${path.basename(tab.path)}`,
+    path: tab.path,
+    answered: tab.answered,
+    serve: (page: Page) => routeSettings(page),
+    press: PRESSED[tab.name],
+    phone: tab.name === 'Models' ? [] : undefined,
+  })),
+  ...[...ADMIN_TABS, ...ADMIN_DETAILS].map((tab) => ({
+    name: `admin-${tab.name.toLowerCase().replaceAll(' ', '-')}`,
+    path: tab.path,
+    answered: tab.answered,
+    serve: (page: Page) => routeAdmin(page),
+    phone: tab.name === 'Overview' ? [] : undefined,
+  })),
+];
+
+/** `Actions for Fixture tools` as part of a file's name. */
+const slug = (name: string | RegExp) =>
+  (typeof name === 'string' ? name : name.source)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+
+/** A press moves the focus, whatever else it does. */
+const unfocused = (page: string) => page.replace(' focused=""', '');
+
+for (const look of LOOKS) {
+  test.describe(look.name, () => {
+    test.use({ viewport: look.viewport });
+    test.afterEach(noUnknownCalls);
+
+    for (const screen of SCREENS.filter(({ phone }) => phone || look.name !== 'phone')) {
+      test(screen.name, async ({ page, request }) => {
+        await page.clock.setFixedTime(NOW);
+        // Each load is a first one, but for Nimbo, which has met the reader (`nimboSeen.ts`): what
+        // the last look left, such as a draft, would be in the next.
+        await page.addInitScript((theme) => {
+          if (location.protocol === 'about:') return;
+          sessionStorage.clear();
+          for (const key of Object.keys(localStorage))
+            if (!key.startsWith('agents.nimbo.')) localStorage.removeItem(key);
+          localStorage.setItem('agents.theme', theme);
+          localStorage.setItem('agents.locale', 'en');
+        }, look.theme);
+        const requests = requestsOf(page);
+        const taken = new Set<string>();
+        let before = '';
+        /** Writes the page as it is, once it is still. */
+        const take = async (...opened: Path) => {
+          const now = await settled(page, requests);
+          const name = [screen.name, ...opened.map(slug)].join('.');
+          let file = name;
+          for (let copy = 2; taken.has(file); copy += 1) file = `${name}-${copy}`;
+          taken.add(file);
+          writeFileSync(path.join(OUT, `${file}.${look.name}.html`), now);
+          await page.screenshot({
+            path: path.join(OUT, `${file}.${look.name}.png`),
+            animations: 'disabled',
+            mask: [page.getByText(RUNNING_AGE)],
+          });
+          expect(unfocused(now) !== before, `"${opened.join(', ')}" opens something`).toBe(true);
+          if (opened.length === 0) before = unfocused(now);
+        };
+        /** Loads the screen anew: a menu that has closed leaves traces of itself. */
+        const open = async () => {
+          // Playwright never reports the end of a request that a new page cuts off.
+          await page.goto('about:blank');
+          requests.clear();
+          await page.goto(screen.path);
+          if (screen.button)
+            await page.getByRole('button', { name: screen.button, exact: true }).click();
+          await expect
+            .poll(async () => (await html(page)).includes(screen.answered), {
+              message: `${screen.path} shows "${screen.answered}"`,
+            })
+            .toBe(true);
+          await settled(page, requests);
+        };
+
+        await screen.serve?.(page, request);
+        await open();
+        await take();
+        // The task list and the account menu are on every screen: New task's stand for all.
+        const within = page.locator(screen.path === '/' ? 'body' : '#agents-workspace');
+        for (const { name, control } of await openers(within)) {
+          await open();
+          await control.click();
+          await take(name);
+        }
+        for (const names of (look.name === 'phone' ? screen.phone : screen.press) ?? []) {
+          await open();
+          let shown = before;
+          for (const [step, name] of names.entries()) {
+            const named = { name, exact: true };
+            const control = page.getByRole(step ? 'menuitem' : 'button', named);
+            await control.or(page.getByRole('tab', named)).first().click();
+            const now = unfocused(await settled(page, requests));
+            expect(now !== shown, `"${name}" of "${names.join(', ')}" does something`).toBe(true);
+            shown = now;
+          }
+          await take(...names);
+        }
+      });
+    }
+  });
+}

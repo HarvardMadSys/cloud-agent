@@ -16,10 +16,9 @@ import {
   motionAllowed,
   staggerOf,
   UI_DURATION_FAST_MS,
-  UI_DURATION_SMOOTH_MS,
   UI_SHIFT_SM_PX,
-  UI_SPRING_SMOOTH,
 } from '@/lib/motion';
+import { playSlide } from '@/lib/slide';
 
 /**
  * Movement for what a change displaces. Something opens, closes, arrives or
@@ -97,17 +96,12 @@ function settle(element: Element, animation: Animation) {
 
 /** Slides `element` to its place from `from` px below it (negative: above). */
 export function slideFrom(element: HTMLElement, from: number, delay = 0) {
-  glide(element, [`translateY(${from}px)`, 'translateY(0)'], delay);
+  glide(element, { y: from }, delay);
 }
 
-function glide(element: HTMLElement, [from, to]: [string, string], delay = 0) {
+function glide(element: HTMLElement, from: { y: number } | { scaleY: number }, delay = 0) {
   running.get(element)?.cancel();
-  const animation = element.animate([{ transform: from }, { transform: to }], {
-    duration: UI_DURATION_SMOOTH_MS,
-    easing: UI_SPRING_SMOOTH,
-    delay,
-    fill: 'backwards',
-  });
+  const animation = playSlide(element, from, { delay });
   if (running.size === 0) {
     window.addEventListener('wheel', finishGlides, { capture: true, passive: true });
     window.addEventListener('touchmove', finishGlides, { capture: true, passive: true });
@@ -518,7 +512,7 @@ export function glideGround(ground: HTMLElement | null | undefined): void {
     grounds.delete(ground);
     const to = ground.offsetHeight;
     if (to > 0 && Math.abs(height - to) >= 1) {
-      glide(ground, [`scaleY(${height / to})`, 'scaleY(1)']);
+      glide(ground, { scaleY: height / to });
     }
   });
 }

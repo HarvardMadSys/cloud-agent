@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { type Page } from '@playwright/test';
 import { expect } from './network-change';
 
 // What the build that the specs run against puts in which file.
@@ -54,4 +55,19 @@ export function part(name: string, importer = ''): string[] {
     .filter((file) => file.endsWith('.js') && !shared.includes(file));
   expect(files.length).toBeGreaterThan(0);
   return [...new Set(files)];
+}
+
+/** Keeps the scripts of `names` from arriving until `release`. `refuse` fails those asked for. */
+export async function holdParts(page: Page, names: string[]) {
+  const files = names.flatMap((name) => part(name));
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let refused = false;
+  await page.route('**/_next/static/chunks/**', async (route) => {
+    if (!files.some((file) => route.request().url().endsWith(file))) return route.fallback();
+    if (refused) return route.abort('internetdisconnected');
+    await held;
+    return route.fallback();
+  });
+  return { release, refuse: (next: boolean) => (refused = next) };
 }

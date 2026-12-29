@@ -7,7 +7,15 @@ import colors from 'tailwindcss/colors';
 import config from '../../tailwind.config';
 
 export const SRC = resolve(__dirname, '..');
-export const GLOBALS = join(SRC, 'styles/globals.css');
+
+export const read = (path: string) => readFileSync(join(SRC, path), 'utf8');
+
+/** The styles of every page: `globals.css` with the files it imports in their places. */
+export const GLOBAL_CSS = read('styles/globals.css').replace(
+  /^@import '(?:tailwindcss\/(\w+)|\.\/([\w-]+\.css))';$/gm,
+  (_, part: string | undefined, file: string) =>
+    part ? `@tailwind ${part};` : read(`styles/${file}`),
+);
 
 export type Rgb = [number, number, number];
 export type Theme = 'light' | 'dark';
@@ -59,7 +67,7 @@ export const hex = (value: string): Rgb => {
   return [1, 3, 5].map((at) => Number.parseInt(digits.slice(at, at + 2), 16)) as Rgb;
 };
 
-export const STYLESHEET = postcss.parse(readFileSync(GLOBALS, 'utf8'));
+export const STYLESHEET = postcss.parse(GLOBAL_CSS);
 
 /** The theme's `--ui-<name>` color, or null if it sets none. */
 export function themeColorOrNull(theme: Theme, name: string): Rgb | null {
@@ -75,7 +83,7 @@ export function themeColorOrNull(theme: Theme, name: string): Rgb | null {
 
 export function themeColor(theme: Theme, name: string): Rgb {
   const color = themeColorOrNull(theme, name);
-  if (color === null) throw new Error(`globals.css sets no ${theme} --ui-${name} color`);
+  if (color === null) throw new Error(`tokens.css sets no ${theme} --ui-${name} color`);
   return color;
 }
 
@@ -84,8 +92,6 @@ export function surfaces(theme: Theme): Record<string, Rgb> {
   return Object.fromEntries(names.map((name) => [name, themeColor(theme, name)]));
 }
 
-export const read = (path: string) => readFileSync(join(SRC, path), 'utf8');
-
 export const sources = (pattern = /\.tsx?$/): string[] =>
   (readdirSync(SRC, { recursive: true }) as string[]).filter(
     (path) => pattern.test(path) && !/\.test\.tsx?$/.test(path),
@@ -93,10 +99,9 @@ export const sources = (pattern = /\.tsx?$/): string[] =>
 
 export async function compiled(classes: string): Promise<Root> {
   const content = [{ raw: `<p class="${classes}">`, extension: 'html' }];
-  const result = await postcss([tailwindcss({ ...config, content })]).process(
-    readFileSync(GLOBALS, 'utf8'),
-    { from: GLOBALS },
-  );
+  const result = await postcss([tailwindcss({ ...config, content })]).process(GLOBAL_CSS, {
+    from: join(SRC, 'styles/globals.css'),
+  });
   return result.root;
 }
 

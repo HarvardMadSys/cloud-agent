@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 14:45+0000\n"
+"POT-Creation-Date: 2026-12-29 15:29+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -677,6 +677,101 @@ msgstr ""
 "npm run test:browser` 可以不重新构建就再次运行这些用例；改了应用代码之后要重新构建。`node e2e/server.mjs"
 " --build-only` 只构建并校验根变体，不启动它。它和 `scripts/check-runtime-site-config.mjs` "
 "一样在构建时不带站点身份，所以这套测试也可以在那项检查留下的根产物里运行；fixture 的名称和控制平面 URL 只在应用启动时才传给它。"
+
+#: ../developer/development.md:230
+msgid "Compare the look of two commits"
+msgstr "比较两个提交的界面外观"
+
+#: ../developer/development.md:232
+msgid ""
+"No test sees how a page looks: a class can go missing without one "
+"failing. Before a change that should alter nothing a reader sees, such as"
+" a shared part in place of copies, take a look of the app, and take "
+"another with the change:"
+msgstr ""
+"没有测试会看页面的外观：少了一个 "
+"class，也不会有测试失败。如果一处改动不应让读者看到任何变化（例如用一个共享组件取代几份副本），请在改动之前给应用留一份外观记录，改动之后再留一份："
+
+#: ../developer/development.md:244
+msgid ""
+"`npm run look` builds the app and opens the signed-in screens with the "
+"browser tests' fixtures, in light, in dark and, for the main ones, at a "
+"phone's width. It writes each screen, and each menu, dialog and form it "
+"can open there, as a picture and as HTML with the attributes and classes "
+"in order. The folder must be a new one. The run fails if a screen does "
+"not show its answers, or if a button that `look.screens.ts` names is gone"
+" or does nothing. What follows the folder goes to Playwright, such as "
+"`--grep settings`, and `CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the last "
+"build unless the source is newer."
+msgstr ""
+"`npm run look` "
+"会构建应用，用浏览器测试的夹具打开登录后的各个页面：浅色、深色，主要页面还有手机宽度。每个页面，以及在那里能打开的每个菜单、对话框和表单，都会写成一张图片和一份属性与"
+" class 已排好序的 HTML。文件夹必须是新的。如果某个页面没有显示它应有的数据，或者 `look.screens.ts` "
+"中写明的某个按钮不见了、按下后没有任何变化，命令就会失败。文件夹之后的参数会传给 Playwright，例如 `--grep "
+"settings`；`CLOUD_AGENT_E2E_SKIP_BUILD=1` 会沿用上一次的构建，除非源代码比它更新。"
+
+#: ../developer/development.md:253
+msgid ""
+"`npm run look:compare` prints each difference once, with the number of "
+"places and the first of them, and exits with 1 if there is one that is "
+"not allowed. It refuses a folder whose run did not finish. `--allow` "
+"names what the change may do, in the words that the comparison prints: "
+"`type` allows every change of that attribute, `type: added` any value "
+"where there was none, and `type: added \"button\"` that value alone. "
+"Neither command runs in CI."
+msgstr ""
+"`npm run look:compare` 把每种差异只打印一次，附上出现的次数和第一个位置；只要有一种差异未获允许，就以 1 "
+"退出。如果某个文件夹的那次运行没有完成，它会拒绝比较。`--allow` 用比较结果中的写法说明这次改动可以带来什么差异：`type` "
+"允许该属性的所有变化，`type: added` 允许在原来没有该属性的地方加上任何值，`type: added \"button\"` "
+"只允许加上这个值。这两个命令都不在 CI 中运行。"
+
+#: ../developer/development.md:260
+msgid "The comparison does not see:"
+msgstr "比较看不到以下内容："
+
+#: ../developer/development.md:262
+msgid ""
+"signed-out pages, empty lists, pages that failed to load, and what opens "
+"only from inside a dialog;"
+msgstr "登录前的页面、空列表、加载失败的页面，以及只能从对话框内部打开的内容；"
+
+#: ../developer/development.md:264
+msgid ""
+"a change that is only in a stylesheet, where the pictures do not reach: "
+"below the window, which is 1800 pixels high, or out of view in a pane "
+"that scrolls. The HTML has the elements and classes there, but not their "
+"styles;"
+msgstr ""
+"只改了样式表、而图片又拍不到的变化：在窗口（高 1800 像素）以下，或在可滚动面板的可见范围之外。HTML 包含那里的元素和 "
+"class，但不包含它们的样式；"
+
+#: ../developer/development.md:266
+msgid ""
+"up to 200 pixels of a picture that are off by at most 16 of 255, because "
+"the browser draws a dotted underline in one of two ways;"
+msgstr "一张图片中不超过 200 个、且相差不超过 16（满值 255）的像素，因为浏览器绘制点状下划线时有两种画法；"
+
+#: ../developer/development.md:268
+msgid ""
+"the menus of a list's other rows: only the first control in each place of"
+" a row is pressed;"
+msgstr "列表中其他行的菜单：每行同一位置的控件只按第一个；"
+
+#: ../developer/development.md:270
+msgid ""
+"other browsers, and the rules for a finger or for a pointer over a "
+"control."
+msgstr "其他浏览器，以及针对手指操作或指针悬停在控件上的样式规则。"
+
+#: ../developer/development.md:272
+msgid ""
+"Menu buttons are found on the page and not named anywhere, so one that is"
+" gone does not fail the run: the comparison lists its menu as missing. "
+"Add a new page, or a form that no menu button opens, to "
+"`apps/frontend/e2e/look.screens.ts`."
+msgstr ""
+"菜单按钮是在页面上找到的，没有在任何地方写明，因此少了一个并不会让运行失败：比较会把它的菜单列为缺失。新增页面，或新增没有菜单按钮能打开的表单时，请把它加到"
+" `apps/frontend/e2e/look.screens.ts`。"
 
 #: ../developer/development.md:230
 msgid "Run CI locally"

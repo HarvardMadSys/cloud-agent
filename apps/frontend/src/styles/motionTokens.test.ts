@@ -18,10 +18,10 @@ import {
   UI_SHIFT_SM_PX,
   UI_STAGGER_MS,
 } from '@/lib/motion';
-import { read, sources } from './colorTestSupport';
+import { read, sources, STYLESHEET } from './colorTestSupport';
 
 /**
- * Fails on a duration or an easing that is not a motion token (globals.css): in a stylesheet's
+ * Fails on a duration or an easing that is not a motion token (tokens.css): in a stylesheet's
  * `transition`, `animation`, custom property or `@apply`, in a Tailwind class, in a style set from
  * script, and in a Web Animation.
  *
@@ -588,7 +588,7 @@ function stylesheetMotion(file: string): string[] {
     if (pacedRule(file, selectorsOf(decl.parent))) return;
     const at = `${file}:${decl.source?.start?.line}`;
     if (decl.prop.startsWith('--')) {
-      if (file === 'styles/globals.css' && decl.prop in TOKENS) return;
+      if (file === 'styles/tokens.css' && decl.prop in TOKENS) return;
       const raw = rawTimings(decl.value);
       if (raw.length) found.push(`${at}: ${decl.prop} holds ${raw.join(', ')}`);
       return;
@@ -619,7 +619,7 @@ const HOW =
 
 function tokenDefinitions(): Record<string, string> {
   const defined: Record<string, string> = {};
-  postcss.parse(read('styles/globals.css')).walkDecls((decl) => {
+  STYLESHEET.walkDecls((decl) => {
     // A long `linear()` is wrapped over several lines by the formatter.
     if (decl.prop in TOKENS)
       defined[decl.prop] = decl.value
@@ -631,7 +631,7 @@ function tokenDefinitions(): Record<string, string> {
 }
 
 describe('motion tokens', () => {
-  it('defines each token in globals.css as lib/motion.ts repeats it', () => {
+  it('defines each token in tokens.css as lib/motion.ts repeats it', () => {
     expect(tokenDefinitions()).toEqual(TOKENS);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeGreaterThanOrEqual(0.65);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeLessThanOrEqual(0.75);
