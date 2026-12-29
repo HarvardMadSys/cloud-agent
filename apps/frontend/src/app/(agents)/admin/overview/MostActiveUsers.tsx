@@ -43,41 +43,40 @@ export function MostActiveUsers({ read }: { read: PartRead<UsageRead> }) {
       read={read}
       loading={<Outline />}
     >
-      {({ usage: { summary, by_user: users } }) => (
-        <div className={reserved ? 'min-h-[12.8125rem]' : undefined}>
-          {summary.run_count === 0 ? (
-            <EmptyState className="py-2.5 text-sm leading-5">
-              No turns in the last {USAGE_DAYS} days
-            </EmptyState>
-          ) : (
-            <ul>
-              {users.groups.slice(0, ROWS).map(({ key, usage }) => {
-                const tokens = reportedTokens(usage);
-                return (
-                  <li key={key ?? 'unknown'} className={LIST_ROW}>
-                    <span className="flex min-w-0 flex-1 font-medium text-foreground">
-                      {key === null ? (
-                        <span className={`font-normal ${EMPTY_VALUE}`}>Unknown user</span>
-                      ) : (
-                        <AccountName id={key} />
-                      )}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-muted">
-                      {number(usage.run_count)} {usage.run_count === 1 ? 'turn' : 'turns'}
-                    </span>
-                    <span
-                      className="w-14 shrink-0 text-right tabular-nums text-foreground"
-                      title={tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`}
-                    >
-                      {compactCount(tokens)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
+      {({ usage: { summary, by_user: users } }) =>
+        // No room is held without a turn, as Turns per day holds none.
+        summary.run_count === 0 ? (
+          <EmptyState className="py-2.5 text-sm leading-5">
+            No turns in the last {USAGE_DAYS} days
+          </EmptyState>
+        ) : (
+          <ul className={reserved ? 'min-h-[12.8125rem]' : undefined}>
+            {users.groups.slice(0, ROWS).map(({ key, usage }) => {
+              const tokens = reportedTokens(usage);
+              return (
+                <li key={key ?? 'unknown'} className={LIST_ROW}>
+                  <span className="flex min-w-0 flex-1 font-medium text-foreground">
+                    {key === null ? (
+                      <span className={`font-normal ${EMPTY_VALUE}`}>Unknown user</span>
+                    ) : (
+                      <AccountName id={key} />
+                    )}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted">
+                    {number(usage.run_count)} {usage.run_count === 1 ? 'turn' : 'turns'}
+                  </span>
+                  <span
+                    className="w-14 shrink-0 text-right tabular-nums text-foreground"
+                    title={tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`}
+                  >
+                    {compactCount(tokens)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      }
     </OverviewPart>
   );
 }
