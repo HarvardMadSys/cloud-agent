@@ -792,6 +792,31 @@ CHANGING_NODE_SQL = """EXISTS (
 
 
 _SERVER_ENDED = "observed_state IN ('terminated','absent')"
+
+
+# A Host that is silent by plan: its provider ended the server that is being released, a move
+# stopped the Host to start it on another server, or its server belongs to the auto-scaling pool
+# and reached the end of its lease. A release that still waits is no such plan: until then the
+# server runs, and may hold the only copy of a workspace. ``{host}`` names the Host column.
+SILENT_BY_PLAN_SQL = f"""(EXISTS (
+    SELECT 1 FROM agent_host_admission_holds ending
+    LEFT JOIN agent_compute_allocations released ON released.id = ending.allocation_id
+    LEFT JOIN agent_compute_operations move ON move.id = ending.source_id
+    WHERE ending.host = {{host}} AND (
+        (ending.purpose = 'retirement' AND released.{_SERVER_ENDED})
+        OR (ending.purpose = 'rotation'
+            AND 'true' IN (move.result->>'source_stopping', move.result->>'source_stopped'))
+    )
+) OR EXISTS (
+    SELECT 1 FROM agent_runner_hosts pooled
+    JOIN agent_compute_nodes pooled_node ON pooled_node.id = pooled.compute_node_id
+    JOIN agent_cloudlab_autoscaling_members member
+        ON member.allocation_id = pooled_node.allocation_id
+    JOIN agent_compute_allocations server ON server.id = member.allocation_id
+    WHERE pooled.host = {{host}} AND server.expires_at <= NOW()
+))"""
+
+
 #: Marks the acquisition of a replacement that its Host moved to: what it has is no copy any more.
 #: Kept there because the move's own record goes with the old server's.
 HOST_MOVED_IN = "host_moved_in"
