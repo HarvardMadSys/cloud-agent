@@ -111,6 +111,9 @@ Complexity and size limits only ratchet down (#771):
   `apps/backend/architecture.toml` lists. Delete an exception with its import
   and lower `max_exceptions`; add none. A new top-level package or module needs
   a layer in that file.
+- `tests/unit/test_outbound_connections.py` refuses an HTTP client or a socket
+  outside `cloud_agent/outbound/`, except in the modules that the same file
+  lists. Take a client from `outbound_client`, which asks who names the address.
 - `tests/unit/test_distribution_neutrality.py` keeps mentions of one
   particular deployment of this code from growing, per file, against
   `tests/unit/distribution_neutrality_allowlist.json`. After removing mentions,

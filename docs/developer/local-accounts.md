@@ -718,7 +718,7 @@ repeating a password or token.
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
-| `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
+| `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
 | `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
@@ -883,7 +883,24 @@ ready-made message (maintenance, new feature) or a subject and a Markdown body
 recipients as it is written. They send a test to themselves, then send now or
 at a chosen time: the page previews the message once more and asks them to
 confirm the count. A message that has not gone out yet can be cancelled on its
-own page, which also lists what became of it at each address.
+own page, which also shows its text, how many the mail server accepted, and what
+became of it at each address, those not confirmed first.
+
+An accepted email may still be returned or filtered later. One that is not confirmed was
+refused, or the connection broke before the answer, so it may have arrived. A recipient
+whose address is no longer in use by the time the message goes out is skipped. One whose
+account is erased before the message is finished is counted as erased, and its outcome is
+not kept. The counts are stored when a message is finished, so a later erasure does not
+change them.
+
+A create can carry a `request_key`, which its caller chooses for one message and
+repeats when it tries again. A create whose key is known answers with the message
+that exists, as it stands now, and mails nobody again; with another subject, text,
+audience or time it is refused with `request_key_reused`. With `repeat_only` a create whose
+key is not known is refused with `not_created` and makes nothing. The page sends one key for each
+draft, so a send whose answer was lost can be repeated. When the chosen time has passed
+since, it asks with `repeat_only`. A create without a key makes a
+message each time.
 
 The recipients are fixed when the message is created, and only verified
 addresses receive it. A message the transport would refuse is refused at

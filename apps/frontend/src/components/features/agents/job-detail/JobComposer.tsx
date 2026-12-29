@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { useTouchScreen } from '@/lib/touchScreen';
+import { usePhone } from '@/lib/phoneScreen';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
@@ -17,18 +18,12 @@ import {
 } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerFrame } from '../composer/composerFrame';
-import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
-import {
-  ComposerMessageActions,
-  ComposerTextarea,
-  type InheritedModel,
-} from '../composer/ConversationComposer';
+import { ComposerTextarea, type InheritedModel } from '../composer/ConversationComposer';
 import { AUTO_GROW_CLASS, useAutoGrow } from '../composer/useAutoGrow';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
-import type { RunState } from '../runState';
+import { isLiveRunState, type RunState } from '../runState';
 import { NativeQuestionPrompt } from '../conversation/NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
-import { Picker } from '../composer/Picker';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useFileDrop } from '../attachments/useFileDrop';
@@ -69,25 +64,13 @@ import type { useJobComposerSettings } from './useJobComposerSettings';
 import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '@/components/features/agents/models/effort';
 import { sameSkills } from '../composer/messageChoices';
-import { EffortPicker } from '../composer/EffortPicker';
 import { DeferredPromptRewrite } from '../composer/DeferredPromptRewrite';
+import { MessageEnd, MessageStart } from './MessageControls';
 import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 type Translate = ReturnType<typeof useT>;
-
-// What the sends say of themselves. On a touch screen Enter breaks the line, so no key is named.
-
-function sendTitle(isActive: boolean, touch: boolean, t: Translate): string {
-  if (isActive) return t('composer.queueHint');
-  return t(touch ? 'composer.send' : 'composer.sendHint');
-}
-
-function steerTitle(touch: boolean, apple: boolean, t: Translate): string {
-  const title = t('composer.steerHint');
-  return touch ? title : `${title} — ${chordLabel('Enter', apple)}`;
-}
 
 function steerNote(byKeys: boolean, apple: boolean, t: Translate): string {
   return byKeys ? ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}` : '';
@@ -214,6 +197,7 @@ export function JobComposer({
   const t = useT();
   const apple = useApplePlatform();
   const touch = useTouchScreen();
+  const phone = usePhone();
   const threadId = job.threadId;
   const isArchived = Boolean(job.archivedAt);
   const isActive = isActiveJobState(job.state);
@@ -221,18 +205,7 @@ export function JobComposer({
   // No message box: an archived task offers Unarchive, a lost one a new task.
   const closed = isArchived || contextLost;
   const submitting = submission !== null;
-  const {
-    config,
-    inherited,
-    choice,
-    inheritedLabel,
-    inheritedUnavailable,
-    effort,
-    effortDropped,
-    setChosenEffort,
-    modelPicker,
-    effortOffer,
-  } = settings;
+  const { config, inherited, inheritedLabel, inheritedUnavailable, modelPicker } = settings;
   const { restoring, unarchive } = runActions;
   const ownRun = ownRunNote(inherited, settings, selectedSkills, t);
   // A rewrite in flight, or its questions or result waiting, keeps the prompt options open.
@@ -311,7 +284,9 @@ export function JobComposer({
         <ComposerStatusLine todo={todo} run={run} attached={!closed} />
         <div
           ref={composerFrame}
-          className={closed ? undefined : `ui-composer rounded-2xl ${drop.className}`}
+          className={
+            closed ? undefined : `ui-composer rounded-2xl phone:rounded-[26px] ${drop.className}`
+          }
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
         >
@@ -364,7 +339,12 @@ export function JobComposer({
               <ContinueInNewTask job={job} />
             ) : (
               <form
-                onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
+                className="ui-message-form"
+                onSubmit={(event) => {
+                  // A phone's keyboard goes, and leaves its room to what the agent does.
+                  if (phone && touch) followUpBox.current?.blur();
+                  submitFollowUp(event, goalCommand.submit);
+                }}
                 {...drop.handlers}
               >
                 <ComposerCommandMenu
@@ -405,13 +385,16 @@ export function JobComposer({
                   aria-autocomplete="list"
                   aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
                   aria-activedescendant={goalCommand.activeId}
-                  placeholder={t('composer.followUpPlaceholder')}
+                  placeholder={t(
+                    phone ? 'composer.phonePlaceholder' : 'composer.followUpPlaceholder',
+                  )}
                   aria-label={t('composer.followUp')}
                   aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
-                  className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${AUTO_GROW_CLASS} ${box.className}`}
+                  className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 phone:max-h-[calc((100dvh-var(--ui-view-top)-var(--ui-view-bottom))*0.4)] phone:px-1 phone:py-2.5 ${AUTO_GROW_CLASS} ${box.className}`}
                 />
                 <FollowUpContextBar
                   draft={followUp}
+                  settings={settings}
                   skills={selectedSkills}
                   sentSkills={job.skills}
                   onOpenSkills={() => setSkillsOpen(true)}
@@ -428,7 +411,11 @@ export function JobComposer({
                   hidden={rest.resting}
                   className={`ui-composer-controls ${box.controls} flex-wrap items-end gap-1 px-2.5 pb-2 pt-1 sm:flex-nowrap sm:items-center`}
                 >
-                  <ComposerPlusMenu
+                  <MessageStart
+                    phone={phone}
+                    settings={settings}
+                    modelRef={modelCommand.triggerRef}
+                    onOpenOptions={options.toggle}
                     onFiles={attachments.add}
                     onOpenSkills={() => setSkillsOpen(true)}
                     skillSummary={String(selectedSkills.length)}
@@ -444,7 +431,9 @@ export function JobComposer({
                     onMcpPermissions={permissions.open}
                     disabled={submitting}
                   />
-                  <ComposerOptionsButton options={options} />
+                  <span className="contents phone:hidden">
+                    <ComposerOptionsButton options={options} />
+                  </span>
                   <ComposerOptionsPanel options={options}>
                     <DeferredPromptRewrite
                       open={options.open}
@@ -466,54 +455,29 @@ export function JobComposer({
                       {steerNote(canSteer && !touch, apple, t)}
                     </p>
                   </ComposerOptionsPanel>
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
-                    {modelPicker ? (
-                      <>
-                        {/* A model change restarts this member's CLI and native-resumes it in
-                            the same workspace. */}
-                        <span className="flex min-w-0">
-                          <Picker
-                            compact
-                            label={t('composer.modelForTurn')}
-                            {...modelPicker}
-                            triggerRef={modelCommand.triggerRef}
-                          />
-                        </span>
-                        <span className="flex shrink-0">
-                          <EffortPicker
-                            label={t('composer.reasoningForTurn')}
-                            value={effort}
-                            offer={effortOffer}
-                            connectionId={choice.connectionId}
-                            dropped={effortDropped}
-                            onChange={setChosenEffort}
-                          />
-                        </span>
-                      </>
-                    ) : null}
-                    <ComposerMessageActions
-                      label={t(isActive ? 'composer.queue' : 'composer.send')}
-                      title={sendTitle(isActive, touch, t)}
-                      steerLabel={t('composer.steer')}
-                      labelled={isActive}
-                      steerTitle={steerTitle(touch, apple, t)}
-                      onSteer={
-                        canSteer && attachments.entries.length === 0
-                          ? () => void steerNow(goalCommand.submit)
-                          : undefined
-                      }
-                      disabled={
-                        inheritedUnavailable ||
-                        !followUp.trim() ||
-                        submitting ||
-                        attachments.uploading ||
-                        mcp.saving ||
-                        Boolean(ssh?.saving) ||
-                        goalCommand.busy
-                      }
-                      busy={submitting || goalCommand.busy}
-                    />
-                  </div>
+                  <MessageEnd
+                    phone={phone}
+                    touch={touch}
+                    active={isActive}
+                    drafted={followUp.trim() !== ''}
+                    blocked={
+                      inheritedUnavailable ||
+                      submitting ||
+                      attachments.uploading ||
+                      mcp.saving ||
+                      Boolean(ssh?.saving) ||
+                      goalCommand.busy
+                    }
+                    busy={submitting || goalCommand.busy}
+                    settings={settings}
+                    modelRef={modelCommand.triggerRef}
+                    stop={{ live: isLiveRunState(run), ...runActions }}
+                    onSteer={
+                      canSteer && attachments.entries.length === 0
+                        ? () => void steerNow(goalCommand.submit)
+                        : undefined
+                    }
+                  />
                 </div>
                 <p
                   id={`${noteId}-queued`}

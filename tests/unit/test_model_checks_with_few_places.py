@@ -161,7 +161,8 @@ def verify(monkeypatch) -> Callable[..., _Saved]:
     def run(provider: _Provider, count: int) -> _Saved:
         monkeypatch.setattr(checks, "_system_resolve", resolve)
         monkeypatch.setattr(
-            checks, "pinned_transport", lambda **_: httpx.MockTransport(provider.answer)
+            "cloud_agent.outbound.clients.pinned_transport",
+            lambda **_: httpx.MockTransport(provider.answer),
         )
         states: list[dict[str, str]] = []
         usable: list[float] = []
@@ -367,7 +368,8 @@ def plain(monkeypatch) -> Callable[..., tuple[list[dict[str, Any]], float]]:
         monkeypatch.setattr(checks, "_system_resolve", resolve)
         monkeypatch.setattr(saving, "read_effort_facts", efforts)
         monkeypatch.setattr(
-            checks, "pinned_transport", lambda **_: httpx.MockTransport(provider.answer)
+            "cloud_agent.outbound.clients.pinned_transport",
+            lambda **_: httpx.MockTransport(provider.answer),
         )
         asked: dict[str, Any] = {
             "base_url": _BASE,

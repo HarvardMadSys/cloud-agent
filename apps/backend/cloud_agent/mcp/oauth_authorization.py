@@ -15,8 +15,6 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import github_oauth, oauth
 from cloud_agent.mcp.models import AuthKind
-from cloud_agent.mcp.net_policy import EndpointRejected
-from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.registry import connection_from_row, oauth_cipher
 from cloud_agent.mcp.transports import (
     TransportError,
@@ -25,11 +23,13 @@ from cloud_agent.mcp.transports import (
     guard_target,
     named_resource_metadata,
 )
+from cloud_agent.outbound.addresses import EndpointRejected
+from cloud_agent.outbound.network_failure import network_failure
 from cloud_agent.settings import application_name
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.models import McpConnection
-    from cloud_agent.mcp.net_policy import EgressPolicy
+    from cloud_agent.outbound.addresses import EgressPolicy
     from cloud_agent.ports import McpConnectionRepository
 
 logger = get_logger(__name__)

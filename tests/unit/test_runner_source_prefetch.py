@@ -32,6 +32,8 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_host.turn.startup_stages import StartupStages
+
 _BASE = "c" * 40
 _ARCHIVE = b"normalized source tar"
 
@@ -83,6 +85,7 @@ def _run_turn(
     job_changes: dict[str, Any] | None = None,
     reservation: dict[str, Any] | None = None,
     configure: Callable[[Mock, Mock], None] | None = None,
+    startup: StartupStages | None = None,
 ) -> SimpleNamespace:
     """Drive one shared turn with the clone scripted and everything else mocked."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", source.prepare_worktree)
@@ -172,6 +175,7 @@ def _run_turn(
         host="host-a",
         finish_attempt=finish,
         host_settings={"source_import_max_mib": 64},
+        startup=startup,
     )
     return SimpleNamespace(
         result=result,

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from cloud_agent.mcp.http_body import iter_response_bytes
+from cloud_agent.outbound.http_body import iter_response_bytes
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
