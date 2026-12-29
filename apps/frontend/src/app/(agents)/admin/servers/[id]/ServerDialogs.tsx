@@ -58,6 +58,7 @@ export function ServerDialogs({
         turns={own.reduce((total, host) => total + host.slots_used, 0)}
         onOperation={onOperation}
         onHistory={onHistory}
+        onDenied={pool.deny}
         onClose={close}
       />
     );

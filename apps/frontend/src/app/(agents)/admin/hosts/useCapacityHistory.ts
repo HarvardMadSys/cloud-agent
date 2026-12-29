@@ -1,28 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type { AgentHostCapacityHistory, AgentRunnerHost, CapacityRange } from '@/lib/api/admin';
-import { getAgentRunnerHostCapacityHistory } from '@/lib/api/admin';
-import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
-import { getErrorMessage } from '@/lib/utils/errors';
+import type { AgentRunnerHost, CapacityRange } from '@/lib/api/admin';
+import { STALLED_READ_MS, usePoll } from '@/lib/usePoll';
 
-import { accessDenied } from '../shared';
+import { useAdminView } from '../adminKept';
+import { capacityHistory } from '../reads/servers';
+import { useAdminRead } from '../useAdminRead';
 import type { HostGroupCapacity } from './capacity';
 import { curveSource, curveSourceHosts, type serverInventory } from './format';
 import { POOL_REFRESH_MS } from './useRunnerPool';
-
-interface HistoryTarget {
-  host: string;
-  epoch: string | null;
-  range: CapacityRange;
-}
-
-function sameTarget(a: HistoryTarget | null, b: HistoryTarget | null): boolean {
-  return (
-    a !== null && b !== null && a.host === b.host && a.epoch === b.epoch && a.range === b.range
-  );
-}
 
 /** Which host's curve is shown, and the enrollment it had when it was chosen. */
 interface Choice {
@@ -91,68 +79,33 @@ export function useCapacityHistory({
 }) {
   const { host, epoch, offered, restarted, choose } = useCurveSource(server, facts);
   const [range, setRange] = useState<CapacityRange>('1h');
-  const [history, setHistory] = useState<{
-    key: HistoryTarget;
-    data: AgentHostCapacityHistory;
-  } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const request = useRef<AbortController | null>(null);
-  const target = useRef<HistoryTarget | null>(null);
-  /** What the curves on the page are of. */
-  const drawn = useRef<HistoryTarget | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
-  const wanted: HistoryTarget | null = host === null ? null : { host, epoch, range };
-
-  const load = useCallback(
-    async (background = false) => {
-      const requested = target.current;
-      if (requested === null) return;
-      request.current?.abort();
-      const controller = startRead();
-      request.current = controller;
-      if (!background) setLoading(true);
-      setError(null);
-      try {
-        const data = await getAgentRunnerHostCapacityHistory(
-          requested.host,
-          requested.range,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        // A late response that no longer matches what is open (another server, another range or a
-        // new enrollment) is discarded rather than drawn under a new title.
-        if (
-          !sameTarget(target.current, requested) ||
-          data.host !== requested.host ||
-          data.capacity_epoch !== requested.epoch
-        )
-          return;
-        drawn.current = requested;
-        setHistory({ key: requested, data });
-      } catch (e) {
-        if (controller.signal.aborted) return;
-        if (accessDenied(e)) onDenied();
-        else setError(getErrorMessage(e));
-      } finally {
-        // One that a later read replaced leaves the loading state to it.
-        if (request.current === controller) {
-          request.current = null;
-          setLoading(false);
-        }
-      }
-    },
-    [onDenied],
+  const view = useAdminView(capacityHistory, host ?? '', range, epoch);
+  const [asked, setAsked] = useState({ times: 0, byHand: false });
+  const ask = (byHand: boolean) => setAsked(({ times }) => ({ times: times + 1, byHand }));
+  const { data, error, loading } = useAdminRead(
+    view,
+    asked.times,
+    onDenied,
+    host !== null && shown,
   );
 
-  useEffect(() => {
-    target.current = host === null ? null : { host, epoch, range };
-    if (host === null) request.current?.abort();
-    else if (shown) void load(sameTarget(drawn.current, target.current));
-  }, [host, epoch, range, shown, load]);
+  // An answer of another enrollment is not drawn under this one: the pool tells of that one next.
+  const answer = data?.host === host && data?.capacity_epoch === epoch ? data : null;
+  const [drawn, setDrawn] = useState({ view, history: answer });
+  if (drawn.view !== view || (answer !== null && drawn.history !== answer))
+    setDrawn({ view, history: answer });
+  const history = drawn.view === view ? drawn.history : null;
 
+  /** When the read under way was sent. */
+  const sentAt = useRef<number | null>(null);
+  useEffect(() => {
+    sentAt.current = loading ? performance.now() : null;
+  }, [loading, view, asked.times]);
   usePoll(
-    () => (awaitsRead(request.current) ? undefined : load(true)),
+    () => {
+      const waits = sentAt.current !== null && performance.now() - sentAt.current < STALLED_READ_MS;
+      if (!waits) ask(false);
+    },
     host === null || !shown ? null : POOL_REFRESH_MS,
     { everyReturn: true },
   );
@@ -163,10 +116,11 @@ export function useCapacityHistory({
     onSourceChange: choose,
     range,
     onRangeChange: setRange,
-    history: sameTarget(history?.key ?? null, wanted) ? (history?.data ?? null) : null,
-    loading,
+    history,
+    /** A poll behind the curves is not told of. */
+    loading: loading && (history === null || asked.byHand),
     error,
-    onRetry: () => void load(),
+    onRetry: () => ask(true),
     restarted,
   };
 }

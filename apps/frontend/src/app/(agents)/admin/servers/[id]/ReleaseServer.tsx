@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import {
-  getRetirementImpact,
   retireComputeAllocation,
   type ComputeAllocation,
   type ComputeOperation,
@@ -13,7 +10,10 @@ import {
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 
+import { useAdminView } from '../../adminKept';
 import { useComputeIntent } from '../../hosts/useComputeIntent';
+import { retirementImpact } from '../../reads/servers';
+import { useAdminRead } from '../../useAdminRead';
 import { NameDialog } from './NameDialog';
 import { moveHoldsRelease } from './ServerHead';
 import { onIt, ServerFacts } from './ServerFacts';
@@ -27,6 +27,8 @@ interface ReleaseProps {
   turns: number;
   onOperation: (operation: ComputeOperation) => void;
   onHistory: () => void;
+  /** Memoize it. */
+  onDenied: () => void;
   onClose: () => void;
 }
 
@@ -68,19 +70,15 @@ function Release({
   turns,
   onOperation,
   onHistory,
+  onDenied,
   onClose,
 }: ReleaseProps) {
   const { id, name } = allocation;
-  const [impact, setImpact] = useState<RetirementImpact | null>(null);
-  const reading = useAction();
+  const reading = useAdminRead(useAdminView(retirementImpact, id), 0, onDenied);
+  // Nothing is agreed to on an answer from before.
+  const impact = reading.loading || reading.error ? null : reading.data;
   const release = useAction();
   const { intend, forgetIntent } = useComputeIntent(onOperation);
-  const { run: runRead } = reading;
-  const read = useCallback(
-    () => runRead(async () => setImpact(await getRetirementImpact(id))),
-    [id, runRead],
-  );
-  useEffect(() => void read(), [read]);
 
   const refused = impact !== null && !impact.allowed_actions.includes('retire');
   const error = reading.error ?? release.error;
@@ -104,7 +102,7 @@ function Release({
           } catch (cause) {
             if (cause instanceof APIError && cause.code === 'revision_conflict') {
               forgetIntent('retire');
-              void read();
+              reading.retry();
             }
             throw cause;
           }
@@ -122,7 +120,7 @@ function Release({
           {error && (
             <Callout role="alert" className="space-y-2 text-sm leading-6">
               <p>{error}</p>
-              {reading.error && <Button onClick={() => void read()}>Retry</Button>}
+              {reading.error && <Button onClick={reading.retry}>Retry</Button>}
             </Callout>
           )}
         </>
@@ -130,7 +128,7 @@ function Release({
     >
       <WhatFollows
         {...{ allocation, source, impact, sandboxes, turns }}
-        reading={impact === null && !reading.error}
+        reading={reading.loading}
       />
     </NameDialog>
   );

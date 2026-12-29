@@ -8,7 +8,6 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import {
   drainAgentRunnerHost,
   forgetAgentRunnerHost,
-  getAgentRunnerHosts,
   setActiveAgentRunnerHost,
   setAgentRunnerHostSettings,
   setAgentRunnerHostSlots,
@@ -67,18 +66,24 @@ export function useHostActions({ pool, servers, run, load }: RunnerPool) {
   };
 
   /** The same for each of the hosts, in turn. */
-  const forEach = (hosts: AgentRunnerHost[], act: (host: string) => Promise<AgentRunnerHostPool>) =>
+  const forEach = (
+    [first, ...rest]: AgentRunnerHost[],
+    act: (host: string) => Promise<AgentRunnerHostPool>,
+  ) => {
+    if (!first) return void load(true);
     run(async () => {
       let answer: AgentRunnerHostPool | null = null;
       try {
-        for (const { host } of hosts) answer = await act(host);
+        answer = await act(first.host);
+        for (const { host } of rest) answer = await act(host);
+        return answer;
       } catch (e) {
         // What was done before the refusal shows as well.
         if (answer) void load(true);
         throw e;
       }
-      return answer ?? getAgentRunnerHosts();
     }, null);
+  };
 
   const forget = async (host: string) => {
     const agreed = await confirm({

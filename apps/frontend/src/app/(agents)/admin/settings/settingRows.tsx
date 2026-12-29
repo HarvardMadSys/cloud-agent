@@ -4,12 +4,15 @@ import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField'
 
 export const SETTINGS_COLUMNS =
   'flex flex-col gap-y-5 border-t border-border pt-5 lg:flex-row lg:items-start lg:gap-x-12';
-export const SETTINGS_CONTENT = 'min-w-0 flex-1 lg:max-w-[720px]';
+export const SETTINGS_CONTENT = 'min-w-0 flex-1 lg:max-w-[736px]';
 
 export const SETTING_GROUP = 'mt-9 first:mt-0';
 
 export const GROUP_HEAD =
   'flex min-h-11 items-center justify-between gap-4 border-b border-border pb-1';
+
+/** The heading of a group whose settings are always open for editing. */
+export const SETTING_GROUP_HEAD = 'border-b border-border pb-2';
 
 /** A small heading where nothing stands close above it, or with an (i) beside it. */
 export const SUBGROUP_LABEL = 'text-xs font-semibold text-secondary';
