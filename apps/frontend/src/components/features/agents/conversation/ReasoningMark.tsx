@@ -20,7 +20,7 @@ function TurningLeaf() {
  * The mark of reasoning: an open book, as on Harvard's arms.
  *
  * While the agent thinks, three leaves fan over a faint book, which then fills (`ui-reasoning-*` in
- * globals.css). At rest, and under reduced motion, it is drawn filled.
+ * progress.css). At rest, and under reduced motion, it is drawn filled.
  */
 export function ReasoningMark({
   thinking = false,
