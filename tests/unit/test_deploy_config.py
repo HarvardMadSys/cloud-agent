@@ -1340,6 +1340,8 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
     # Credential-bearing config follows the runtime's activation-only path.
     assert env[config_var].startswith(str(tmp_path / "activation" / prefix))
     assert config["mcp"] == {}
+    # Otherwise the turn ends when the owner skips a question.
+    assert config["experimental"] == {"continue_loop_on_deny": True}
 
 
 @pytest.mark.parametrize(
