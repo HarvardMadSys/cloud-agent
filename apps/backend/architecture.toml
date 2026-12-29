@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 21
+max_exceptions = 20
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -125,11 +125,12 @@ layers = [
     ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
         "cli_connection", "drivers", "environment_preparation", "environment_process", "kept_logins",
-        "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
-        "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
-        "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
-        "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access",
-        "subscription_sign_in", "upload_import", "workspace_download", "workspace_git", "workspace_history",
+        "launch", "launch_record", "loopback_service", "member_setup", "model_passthrough",
+        "model_request_log", "native_memories", "native_process_input", "platform_instructions",
+        "protocol_translator", "resident_launch_config", "resident_probe", "resident_transport",
+        "retained_workspace", "runtimes", "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup",
+        "ssh_access", "subscription_sign_in", "upload_import", "workspace_download", "workspace_git",
+        "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
@@ -176,7 +177,6 @@ sessions = [
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
     # Helpers that two modules share move to one of their own.
-    "model_passthrough -> protocol_translator",
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.

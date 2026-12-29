@@ -86,8 +86,8 @@ HOST  cloud_agent_host/
                 terminal_session  turn
   supervisor    archive  member_manifest  supervisor
   sessions      cli_connection  drivers  environment_preparation  environment_process
-                kept_logins  launch  launch_record  member_setup  model_passthrough
-                model_request_log  native_memories  native_process_input
+                kept_logins  launch  launch_record  loopback_service  member_setup
+                model_passthrough  model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
