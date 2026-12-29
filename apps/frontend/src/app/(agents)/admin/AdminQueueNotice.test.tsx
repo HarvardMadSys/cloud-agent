@@ -42,10 +42,10 @@ describe('admin queue outage notice', () => {
   });
 
   it.each([
-    [{ control_signing_key_missing: 1 }, 'the host and worker signing key is empty', false],
+    [{ control_signing_key_missing: 1 }, 'the server signing key is empty', false],
     [
       { control_signing_key_missing: 1, control_signing_key_in_environment: 1 },
-      'the host and worker signing key is empty',
+      'the server signing key is empty',
       true,
     ],
   ])('names the empty signing key (%o)', (queue, text, inEnvironment) => {

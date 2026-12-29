@@ -119,7 +119,7 @@ class AdminQueueStatus(BaseModel):
             "hosts short of storage or memory could take), `update_outstanding` (turns that wait for a "
             "server that takes none until it is updated), `restore_failing` (sandboxes "
             "with a waiting turn that several restores have failed), `running`, and when the "
-            "host and worker signing key is empty `control_signing_key_missing` and "
+            "server signing key is empty `control_signing_key_missing` and "
             "`control_signing_key_in_environment`."
         )
     )

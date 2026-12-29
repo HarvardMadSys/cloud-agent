@@ -110,7 +110,7 @@ class DatabaseTools(BaseModel):
     available: bool
     url: str | None = None
     setup_required: bool = False
-    #: The Private pgAdmin URL to save again: setup was done, and its setting cleared since.
+    #: The private pgAdmin address to save again: setup was done, and its setting cleared since.
     restore_url: str | None = None
 
 
@@ -156,7 +156,7 @@ def _service(url: httpx.URL) -> tuple[str, str, int | None]:
 def deployment_pgadmin_services() -> set[tuple[str, str, int | None]]:
     """Return the pgAdmin services the deployment itself names.
 
-    The Private pgAdmin URL is an admin-editable setting; unbounded, the proxy would forward
+    The private pgAdmin address is an admin-editable setting; unbounded, the proxy would forward
     from the control plane's network to any private service it can reach. The environment is
     read directly, never through saved settings, because only the operator sets it.
     """
@@ -226,7 +226,7 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
         raise HTTPException(
             status_code=503,
             detail=(
-                f"Set Private pgAdmin URL to {BUNDLED_PGADMIN_URL}, or to a pgAdmin address "
+                f'Set "pgAdmin, private address" to {BUNDLED_PGADMIN_URL}, or to a pgAdmin address '
                 "set in AGENT_PGADMIN_URL or AGENT_PGADMIN_BOOTSTRAP_URL for this deployment."
             ),
         )

@@ -178,6 +178,17 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
             assert setting.kind == "string" and not setting.choices and not setting.secret
 
 
+def test_a_name_says_no_unit_and_an_old_one_finds_its_setting() -> None:
+    placed = [
+        setting for page in SETTINGS_PAGES for group in page.groups for setting in group.settings
+    ]
+    names = {setting.label.lower() for setting in placed}
+    for setting in placed:
+        assert not setting.label.endswith(")"), f"{setting.key}: give it a unit instead"
+        # A search for the old name must open this setting, not one that is called so now.
+        assert setting.former_label.lower() not in names, setting.key
+
+
 def test_a_text_takes_anything_only_after_a_review() -> None:
     free = {
         setting.key

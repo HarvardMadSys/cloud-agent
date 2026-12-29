@@ -18,7 +18,7 @@ import {
 const TIMEOUT: HostSettingDefinition = {
   key: 'agent_timeout_s',
   env: 'AGENT_TIMEOUT_S',
-  label: 'Turn time limit',
+  label: 'Longest turn',
   description: '',
   unit: 'seconds',
   default: 3600,
@@ -129,13 +129,13 @@ describe('describeAuditEntry', () => {
         [TIMEOUT],
       );
     expect(change('agent.host_settings.set', null, 7200)).toBe(
-      'Set Turn time limit to 2 h for all servers (was the deployment default)',
+      'Set Longest turn to 2 h for all servers (was the deployment default)',
     );
     expect(change('agent.runner_host.set_settings', 1800, null)).toBe(
-      'Reset Turn time limit on runner-a to the Settings value (was 30 min)',
+      'Reset Longest turn on runner-a to the Settings value (was 30 min)',
     );
     expect(change('agent.runner_host.set_settings', 1800, 7200)).toBe(
-      'Set Turn time limit to 2 h on runner-a (was 30 min)',
+      'Set Longest turn to 2 h on runner-a (was 30 min)',
     );
   });
 
@@ -145,7 +145,7 @@ describe('describeAuditEntry', () => {
       old_values: { agent_timeout_s: null },
     });
     expect(describeAuditEntry(global, [TIMEOUT])).toBe(
-      'Set Turn time limit to 2 h for all servers (was the deployment default)',
+      'Set Longest turn to 2 h for all servers (was the deployment default)',
     );
     const cleared = entry('agent.runner_host.set_settings', {
       host: 'rtx6000b',
@@ -153,14 +153,14 @@ describe('describeAuditEntry', () => {
       old_values: { agent_timeout_s: 1800 },
     });
     expect(describeAuditEntry(cleared, [TIMEOUT])).toBe(
-      'Reset Turn time limit on rtx6000b to the Settings value (was 30 min)',
+      'Reset Longest turn on rtx6000b to the Settings value (was 30 min)',
     );
     const reset = entry('agent.host_settings.set', {
       changes: { agent_timeout_s: null },
       old_values: { agent_timeout_s: 7200 },
     });
     expect(describeAuditEntry(reset, [TIMEOUT])).toBe(
-      'Reset Turn time limit for all servers to the deployment default (was 2 h)',
+      'Reset Longest turn for all servers to the deployment default (was 2 h)',
     );
   });
 

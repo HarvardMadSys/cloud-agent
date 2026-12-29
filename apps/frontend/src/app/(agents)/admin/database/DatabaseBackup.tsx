@@ -91,8 +91,8 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
         </p>
       ) : (
         <p role="status" className="text-sm text-secondary">
-          Backup download is turned off. Turn on <strong>Allow database backup download</strong>{' '}
-          under Database tools in{' '}
+          Backup download is turned off. Turn on <strong>Backup download</strong> under Database
+          tools in{' '}
           <Link href="/admin/settings" className="text-accent underline">
             Settings
           </Link>

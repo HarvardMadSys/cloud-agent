@@ -80,7 +80,7 @@ export function globalRollout(
 }
 
 /** A value in its setting's unit, in the largest whole unit that fits. */
-export function formatSettingValue(definition: HostSettingDefinition, value: number): string {
+export function formatSettingValue(definition: { unit?: string }, value: number): string {
   if (definition.unit === 'seconds') {
     if (Number.isInteger(value) && value > 0) {
       if (value % 86_400 === 0) return `${value / 86_400} d`;
@@ -96,7 +96,9 @@ export function formatSettingValue(definition: HostSettingDefinition, value: num
   }
   if (definition.unit === 'KiB') return `${value} KiB`;
   if (definition.unit === 'millicores') return `${value / 1000} vCPU`;
-  return String(value);
+  return definition.unit && definition.unit !== 'count'
+    ? `${value} ${definition.unit}`
+    : String(value);
 }
 
 /** A unit a value can be typed in; the API takes the definition's own unit. */

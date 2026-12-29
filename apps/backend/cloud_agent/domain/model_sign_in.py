@@ -86,21 +86,23 @@ MODEL_SIGN_IN_GROUP = SettingGroup(
         ),
         Setting(
             KEY_AUTHORIZE_URL,
-            "Authorization page URL",
+            "Authorization page",
+            former_label="Authorization page URL",
             default="",
             url=True,
             https_only=True,
             check=_no_fragment,
             hint="An https:// address without a query or fragment.",
             description=(
-                "The provider's page where owners sign in and approve a key. Register <web app URL>"
+                "The provider's page where owners sign in and approve a key. Register <web address>"
                 f"{CALLBACK_PATH} as its callback."
             ),
             guide="operations.md#signing-in-at-a-provider-for-a-key",
         ),
         Setting(
             KEY_KEY_URL,
-            "Key exchange URL",
+            "Key exchange address",
+            former_label="Key exchange URL",
             default="",
             url=True,
             https_only=True,
@@ -114,7 +116,8 @@ MODEL_SIGN_IN_GROUP = SettingGroup(
         ),
         Setting(
             KEY_ACCOUNT_URL,
-            "Account creation URL",
+            "Account creation address",
+            former_label="Account creation URL",
             default="",
             url=True,
             https_only=True,
@@ -128,7 +131,8 @@ MODEL_SIGN_IN_GROUP = SettingGroup(
         ),
         Setting(
             KEY_BASE_URL,
-            "Inference Base URL",
+            "Base URL",
+            former_label="Inference Base URL",
             default="",
             applies_to="New connections",
             description=(

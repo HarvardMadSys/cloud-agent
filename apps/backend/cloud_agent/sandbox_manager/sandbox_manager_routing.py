@@ -146,7 +146,7 @@ def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | No
     except SandboxManagerUrlRefused:
         return (
             "The owning host's sandbox manager URL is invalid or refused by the host allowlist. "
-            "Check its advertised URL and the Sandbox manager host allowlist in Admin Settings."
+            "Check its advertised URL and Allowed sandbox manager addresses in Admin Settings."
         )
     if not url:
         return (
@@ -155,7 +155,7 @@ def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | No
         )
     if not signing_key_configured():
         return (
-            "The control plane has no host and worker signing key, which the owning host's "
+            "The control plane has no server signing key, which the owning host's "
             "sandbox manager credential comes from. Restore it in Admin Settings."
         )
     return None

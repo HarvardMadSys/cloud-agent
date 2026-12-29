@@ -458,7 +458,7 @@ def test_a_saved_github_api_url_this_release_refuses_is_kept_and_refused_by_the_
 
 def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
     monkeypatch.setenv("AGENT_GITHUB_API", "http://github.example.org/api/v3")
-    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API URL"):
+    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API address"):
         settings.initial_settings()
 
 

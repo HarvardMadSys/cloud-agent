@@ -72,6 +72,8 @@ class Setting:
     key: str
     label: str
     _: KW_ONLY
+    #: The name the admin pages showed before, which their search still finds.
+    former_label: str = ""
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None
@@ -224,8 +226,12 @@ class Setting:
             "default": self.default,
             "secret": self.secret,
         }
+        if self.former_label:
+            result["former_label"] = self.former_label
         if self.guide:
             result["guide"] = self.guide
+        if self.unit:
+            result["unit"] = self.unit
         if self.minimum is not None:
             result["minimum"] = self.minimum
         if self.maximum is not None:

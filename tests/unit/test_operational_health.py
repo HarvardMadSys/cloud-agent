@@ -183,8 +183,8 @@ async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypa
     (record,) = caplog.records
     assert record.levelname == "ERROR"
     assert record.getMessage() == (
-        "execution_unconfigured: no agent turn can start: the host and worker signing key is "
-        "empty; save it in Admin > Settings (Host and worker signing key)"
+        "execution_unconfigured: no agent turn can start: the server signing key is "
+        "empty; save it in Admin > Settings (Server signing key)"
     )
     assert record.control_signing_key_missing == 1
 
