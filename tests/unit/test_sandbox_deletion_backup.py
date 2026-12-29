@@ -22,13 +22,8 @@ from tests.support.archive_policy import hooked_supervisor
 from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.action_receipts import ActionReceipts
-from cloud_agent_host.archive import sandbox_deletion_backup as deletion_backup
 from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
 from cloud_agent_host.archive.sandbox_archives import SCRATCH_DISK_RESERVE_BYTES, ArchiveNoSpace
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
@@ -38,8 +33,12 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
-from cloud_agent_host.supervisor import group_lifecycle
+from cloud_agent_host.supervisor import group_lifecycle, sandbox_deletion_backup as deletion_backup
 from cloud_agent_host.supervisor.group_lifecycle import Blocker
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
 from cloud_agent_shared.sandbox_archive_settings import GIB
 
 
@@ -350,7 +349,7 @@ def test_discard_completes_stale_membership_after_proving_container_absent(
     discard = replace(identity, request_id="discard-absent", archive_key="")
     forgotten: list[str] = []
     monkeypatch.setattr(
-        "cloud_agent_host.archive.sandbox_deletion_backup.forget_deleted_container_uploads",
+        "cloud_agent_host.supervisor.sandbox_deletion_backup.forget_deleted_container_uploads",
         forgotten.append,
     )
 
@@ -392,7 +391,7 @@ def test_absent_discard_retries_when_upload_receipt_cleanup_fails(archive_setup,
             raise OSError("cleanup failed")
 
     monkeypatch.setattr(
-        "cloud_agent_host.archive.sandbox_deletion_backup.forget_deleted_container_uploads",
+        "cloud_agent_host.supervisor.sandbox_deletion_backup.forget_deleted_container_uploads",
         fail_once,
     )
 

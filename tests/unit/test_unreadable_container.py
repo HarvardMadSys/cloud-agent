@@ -20,10 +20,6 @@ from tests.support.docker_listing import damaged, failing_inspects
 from tests.support.process_backend import ProcessBackend
 from tests.unit.test_chat_group_network import _NAMESPACE, _group_bridge, _spec, _world
 
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
 from cloud_agent_host.container import chat_sandbox_listing as listing
 from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL, RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
@@ -33,6 +29,10 @@ from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import HostObservation
 from cloud_agent_host.service import host_service
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable

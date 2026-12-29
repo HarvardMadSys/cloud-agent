@@ -14,6 +14,7 @@ import hashlib
 import re
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.archive.archive_failure_diagnostics import _container, _render, _safe_id
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.logging_utils import get_logger
@@ -22,7 +23,7 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost, St
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cloud_agent_host.archive.sandbox_deletion_backup import ArchiveIdentity
+    from cloud_agent_host.supervisor.sandbox_deletion_backup import ArchiveIdentity
     from cloud_agent_host.supervisor.shared_session_state import _Group
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -85,9 +86,6 @@ RECEIPTS = (
     "discarded",
 )
 
-_ID = re.compile(r"[A-Za-z0-9_.-]{1,128}")
-_HEX = re.compile(r"[0-9a-f]{12,128}")
-
 
 def refusal_reason(exc: BaseException) -> str:
     """The fixed sentence ``exc`` was raised with, or ``unrecognized``."""
@@ -131,17 +129,8 @@ def _error(exc: BaseException) -> str:
     return "other"
 
 
-def _safe_id(value: object) -> str:
-    return value if isinstance(value, str) and _ID.fullmatch(value) else "invalid"
-
-
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()[:16]
-
-
-def _container(value: object) -> str:
-    """A Docker id's short form, as ``docker ps`` prints it."""
-    return value[:12] if isinstance(value, str) and _HEX.fullmatch(value) else "invalid"
 
 
 def _group_state(
@@ -182,18 +171,6 @@ def _state(supervisor: SharedChatSessionSupervisor, identity: ArchiveIdentity) -
         if group is None:
             return {"member_known": False}
         return {"member_known": True, **_group_state(supervisor, group, identity)}
-
-
-def _render(value: object) -> str:
-    """One value for the text format; a sentence is quoted."""
-    if isinstance(value, list):
-        return ",".join(map(str, value)) or "none"
-    if value is None:
-        return "unknown"
-    if isinstance(value, bool):
-        return str(value).lower()
-    text = str(value)
-    return f'"{text}"' if " " in text else text
 
 
 def log_discard_refusal(

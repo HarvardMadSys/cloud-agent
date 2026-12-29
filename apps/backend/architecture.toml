@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 42
+max_exceptions = 39
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -171,12 +171,6 @@ programs = [
     "runtime_downloads -> service.local_settings",
     "runtime_qualification -> service.host_runtime",
     "service.host_service -> environment_tests",
-]
-supervisor = [
-    # The group's state, declared beside the supervisor that uses it, moves down.
-    "archive.sandbox_deletion_backup -> supervisor.shared_session_supervisor (types)",
-    "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_state (types)",
-    "archive.sandbox_deletion_diagnostics -> supervisor.shared_session_supervisor (types)",
 ]
 sessions = [
     # What these use of the programs and the supervisor, such as the path of a credential, moves down.

@@ -18,18 +18,18 @@ from tests.support.process_backend import ProcessBackend
 from tests.unit.test_sandbox_deletion_backup import _Manager as _ArchivingDocker
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
-from cloud_agent_host.archive import sandbox_deletion_diagnostics
-from cloud_agent_host.archive.sandbox_deletion_backup import (
-    ArchiveIdentity,
-    SandboxDeletionBackupService,
-)
-from cloud_agent_host.archive.sandbox_deletion_diagnostics import KNOWN_REASONS
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.logging_utils import TextLogFormatter
 from cloud_agent_host.member_manifest import SharedMemberManifest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
+from cloud_agent_host.supervisor import sandbox_deletion_diagnostics
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
+    ArchiveIdentity,
+    SandboxDeletionBackupService,
+)
+from cloud_agent_host.supervisor.sandbox_deletion_diagnostics import KNOWN_REASONS
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.logging_utils import JsonLogFormatter
 

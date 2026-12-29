@@ -25,12 +25,12 @@ from cloud_agent.sandbox_archive.sandbox_archive import (
     deletion_archive_key,
 )
 from cloud_agent.storage._sql.local_erasure import erase_owner_rows
-from cloud_agent_host.archive.sandbox_deletion_backup import (
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.member_manifest import SharedMemberManifest
+from cloud_agent_host.supervisor.sandbox_deletion_backup import (
     ArchiveIdentity,
     SandboxDeletionBackupService,
 )
-from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.member_manifest import SharedMemberManifest
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
