@@ -287,12 +287,33 @@ describe('the page of a sandbox', () => {
       { latest_checkpoint: { ...CHECKPOINT, captured_at: '2026-10-10T06:30:00Z' } },
     );
     await open();
-    expect(screen.getByText('Server offline')).toBeInTheDocument();
+    // The state is the last one known, which the server has not confirmed since 5:18 in New York.
+    const states = screen.getByText('Idle').parentElement!;
+    expect(states).toHaveTextContent(/^IdleServer silent since \D*\d* ?\w*, 05:18$/);
     expect(
       screen.getByText(
         'host-one has not answered for 42 minutes. The last checkpoint is 3 hours old.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('says the silence beside a sandbox that has stopped too, and beside its checkpoint alone', async () => {
+    serve({ state: 'stopped', host_last_heartbeat_at: null });
+    await open();
+    expect(screen.getByText('Server has never answered').parentElement).toHaveTextContent(
+      'StoppedServer has never answered',
+    );
+    expect(screen.getByText(/^host-one has never answered\./)).toBeInTheDocument();
+    cleanup();
+    // No server holds this one, so there is nothing to warn of.
+    serve({ state: 'cold', host_last_heartbeat_at: null });
+    await open();
+    expect(screen.getByText('Checkpoint only').parentElement).toHaveTextContent('Server has never');
+    expect(screen.queryByText(/^host-one has never answered\./)).not.toBeInTheDocument();
+    cleanup();
+    serve({ state: 'stopped' });
+    await open();
+    expect(screen.queryByText(/^Server (silent|has)/)).not.toBeInTheDocument();
   });
 
   it('is read again every 30 seconds, for its state and readings', async () => {
@@ -398,6 +419,17 @@ describe('its history', () => {
     const section = screen.getByRole('region', { name: 'History' });
     expect(document.getElementById('sandbox-history-heading')).toHaveTextContent('History');
     expect(document.getElementById('sandbox-trajectory-heading')).toBe(section);
+    expect(within(section).getByRole('link', { name: 'Audit log' })).toHaveAttribute(
+      'href',
+      '/admin/audit?target_type=sandbox&target_id=sandbox%2Fone',
+    );
+  });
+
+  it('leaves the way to the audit log when it could not be read', async () => {
+    vi.mocked(getAdminSandboxHistory).mockRejectedValue(new Error('Out of reach'));
+    await open();
+    const section = screen.getByRole('region', { name: 'History' });
+    expect(section).toHaveTextContent('It could not be read.');
     expect(within(section).getByRole('link', { name: 'Audit log' })).toHaveAttribute(
       'href',
       '/admin/audit?target_type=sandbox&target_id=sandbox%2Fone',

@@ -65,6 +65,9 @@ function SilentServerNote({
   return line ? <Warning>{line}</Warning> : null;
 }
 
+/** The states in which a sandbox has nothing on its server that only that one can bring back. */
+const NO_SERVER_NEEDED: ReadonlySet<string> = new Set(['cold', 'lost']);
+
 /** What the sandbox's state means where the word alone does not say what comes next. */
 export function SandboxNotes({
   observation,
@@ -82,7 +85,9 @@ export function SandboxNotes({
   if (sandbox.deletion_state === 'deleted') return null;
   return (
     <>
-      <SilentServerNote observation={observation} name={server} checkpoint={checkpoint} />
+      {NO_SERVER_NEEDED.has(state) ? null : (
+        <SilentServerNote observation={observation} name={server} checkpoint={checkpoint} />
+      )}
       {state === 'stopping' ? (
         <Notice warning>
           {sandbox.stop_requested_at ? 'Stop requested.' : 'The container is stopping.'} Waiting for

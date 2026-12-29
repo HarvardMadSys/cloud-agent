@@ -889,7 +889,7 @@ repositories, owners, hosts and their server names, agent versions and container
 identifiers, and combines with the filters, which the page's address keeps. The
 list is read again every 30 seconds from `GET /admin/agent/sandboxes` (default
 `state=running`; `state=all` for every state). The figures above it always count
-the running sandboxes.
+the running sandboxes, without those that were removed from the list.
 
 A row opens the page of its sandbox: readings, lifecycle, container identity,
 member tasks, deletion attempts and history, but no native session identifiers,
@@ -1038,7 +1038,9 @@ those that will be left alone, with the reason; nothing is applied yet. The butt
 names the action, the number of eligible sandboxes and their owner, such as
 _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for the two
 deletions. **Delete without archive** also asks you to type `delete N sandboxes`
-first. One confirmation then applies the action to the eligible entries, with the
+first. **Archive and delete** leaves out a sandbox whose earlier deletion without
+an archive ran out of retries, because the server would go on without one. One
+confirmation then applies the action to the eligible entries, with the
 same checks as for one sandbox, up to four at a time. A stop or deletion result
 means the request was accepted (a cold sandbox's deletion is done at once).
 Skipped and failed entries say why and stay ticked, and expired reviews and

@@ -195,6 +195,20 @@ describe('the list of sandboxes', () => {
     expect(row('Task fresh')).toHaveTextContent('Silent');
   });
 
+  it('says so of a sandbox that has stopped or is lost too, but not of a deleted one', async () => {
+    window.history.replaceState(null, '', '/admin/sandboxes?state=all');
+    const silent = { host_last_heartbeat_at: '2026-10-10T09:18:00Z' };
+    await open([
+      adminSandbox('stopped', { state: 'stopped', ...silent }),
+      adminSandbox('lost', { state: 'lost', ...silent }),
+      adminSandbox('cold', { state: 'cold', ...silent }),
+      adminSandbox('deleted', { state: 'lost', deletion_state: 'deleted', ...silent }),
+    ]);
+    for (const name of ['Task stopped', 'Task lost', 'Task cold'])
+      expect(row(name)).toHaveTextContent('Silent 42m');
+    expect(row('Task deleted')).not.toHaveTextContent('Silent');
+  });
+
   it('lets the ages tick without drawing the rows again', async () => {
     fakePollTimers();
     vi.setSystemTime(new Date(observedAt));
@@ -360,6 +374,94 @@ describe('the figures over the list', () => {
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(figure('CPU in use')).toBe('CPU in use—0 of 1 measured');
     expect(row('Task one')).toHaveTextContent('Read 1m ago');
+  });
+});
+
+describe('what is read beside the list', () => {
+  const counted = () =>
+    vi
+      .mocked(getAdminSandboxes)
+      .mock.calls.flatMap(([filters]) => (filters?.limit === 1 ? [filters] : []));
+  const boom = () => Promise.reject(new APIError('SERVER_ERROR', 'boom', 500));
+
+  it('asks only what has changed among the running ones, and counts two lists at most', async () => {
+    fakePollTimers();
+    list.mockImplementation(async (filters) => ({ ...answer(filters), change_cursor: 'latest' }));
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped' })]);
+    const other = async (name: RegExp) => {
+      list.mockClear();
+      vi.mocked(getAdminSandboxes).mockClear();
+      fireEvent.click(view(name));
+      await act(async () => {});
+      const running = list.mock.calls.flatMap(([filters]) => (filters?.state ? [] : [filters]));
+      // It goes on from the running list that was on screen.
+      expect(running).toEqual([{ limit: 200, sync: true, cursor: 'latest' }]);
+      vi.mocked(getAdminSandboxes).mockClear();
+      list.mockClear();
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(list).toHaveBeenCalledTimes(2);
+      for (const [filters] of list.mock.calls) expect(filters?.cursor).toBe('latest');
+      return counted();
+    };
+    expect(await other(/^Stopped/)).toEqual([
+      { limit: 1, state: 'all' },
+      { limit: 1, state: 'all', include_archived: true },
+    ]);
+    fireEvent.click(view(/^Running/));
+    await act(async () => {});
+    // This list has them all.
+    expect(await other(/^Removed/)).toEqual([]);
+    expect(view(/^Stopped/)).toHaveTextContent('Stopped 1');
+  });
+
+  it('takes the count of the view that is on from its list', async () => {
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped' })]);
+    fireEvent.click(view(/^Stopped/));
+    await waitFor(() => expect(titles()).toEqual(['Task two']));
+    // A list that is read again shows its own rows, whatever was counted before.
+    list.mockImplementation(async (filters) => {
+      if (filters?.state !== 'stopped') return answer(filters);
+      return page([
+        adminSandbox('two', { state: 'stopped' }),
+        adminSandbox('new', { state: 'stopped' }),
+      ]);
+    });
+    refresh();
+    await waitFor(() => expect(titles()).toHaveLength(2));
+    expect(view(/^Stopped/)).toHaveTextContent('Stopped 2');
+  });
+
+  it('says from when the figures and the counts are once they cannot be read', async () => {
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped' })]);
+    fireEvent.click(view(/^Stopped/));
+    await waitFor(() => expect(titles()).toEqual(['Task two']));
+    expect(screen.queryByText(/Could not/)).not.toBeInTheDocument();
+
+    vi.mocked(getAdminSandboxes).mockImplementation(async (filters, signal) => {
+      if (filters?.limit === 1 || filters?.state !== 'stopped') return boom();
+      return list(filters, signal);
+    });
+    refresh();
+    const told = await screen.findByText(
+      /^Could not refresh the figures and counts\. Showing .*\d\d:\d\d\.$/,
+    );
+    expect(told.closest('[role=status]')).toHaveTextContent('Server error');
+    // What they show stays.
+    expect(figure('Running')).toBe('Running11 idle');
+    expect(view(/^Removed/)).toHaveTextContent('Removed 0');
+
+    vi.mocked(getAdminSandboxes).mockImplementation(async (filters) => answer(filters));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(/Could not/)).not.toBeInTheDocument());
+  });
+
+  it('says that the counts could not be read, where there are none from before', async () => {
+    vi.mocked(getAdminSandboxes).mockImplementation(async (filters, signal) =>
+      filters?.limit === 1 ? boom() : list(filters, signal),
+    );
+    await open();
+    expect(await screen.findByText('Could not read the counts.')).toBeInTheDocument();
+    expect(titles()).toEqual(['Task one']);
   });
 });
 
@@ -585,6 +687,86 @@ describe('changing sandboxes from the list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('checkbox', { name: 'Select Task one' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Task two' })).toBeChecked();
+  });
+
+  const bar = () => screen.queryByRole('group', { name: /selected$/ });
+
+  it('forgets the ticks with another view, also when that cannot be read', async () => {
+    await open([adminSandbox('one'), adminSandbox('two', { state: 'stopped' })]);
+    tick('Select Task one');
+    expect(bar()).toBeInTheDocument();
+    list.mockImplementation(async (filters) => {
+      if (filters?.state === 'stopped') throw new APIError('SERVER_ERROR', 'boom', 500);
+      return answer(filters);
+    });
+    fireEvent.click(view(/^Stopped/));
+    expect(bar()).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(bar()).not.toBeInTheDocument();
+    fireEvent.click(view(/^Running/));
+    await waitFor(() => expect(titles()).toEqual(['Task one']));
+    expect(screen.getByRole('checkbox', { name: 'Select Task one' })).not.toBeChecked();
+  });
+
+  /** Two are deleted, of which one is refused, and the list that opens after that is held. */
+  async function halfDone() {
+    await open([adminSandbox('one'), adminSandbox('two')]);
+    vi.mocked(deleteAdminSandbox).mockImplementation(async (id) => {
+      if (id === 'two') throw new APIError('CONFLICT', 'Changed meanwhile', 409);
+      return adminSandboxDetail(id, { deletion_state: 'pending' });
+    });
+    const all = deferred<Answer>();
+    list.mockImplementation((filters) =>
+      filters?.state === 'all' ? all.promise : Promise.resolve(answer(filters)),
+    );
+    tick('Select Task one');
+    tick('Select Task two');
+    fireEvent.click(screen.getByRole('button', { name: 'Archive and delete' }));
+    await waitFor(() => expect(yes()).not.toBeNull());
+    fireEvent.click(yes()!);
+    await screen.findByText('1 of 2 sandboxes accepted.');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    return all;
+  }
+
+  it('waits with the ticked rows while others are read in their place', async () => {
+    const all = await halfDone();
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
+    const stop = within(bar()!).getByRole('button', { name: 'Stop' });
+    expect(stop).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(stop);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => all.resolve(answer({ state: 'all' })));
+    expect(screen.getByRole('checkbox', { name: 'Select Task two' })).toBeChecked();
+    fireEvent.click(within(bar()!).getByRole('button', { name: 'Stop' }));
+    expect(screen.getByRole('dialog', { name: 'Stop this sandbox?' })).toBeInTheDocument();
+  });
+
+  it('forgets the ticked rows once a notice stands in their place', async () => {
+    const all = await halfDone();
+    await act(async () => all.reject(new APIError('SERVER_ERROR', 'boom', 500)));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(bar()).not.toBeInTheDocument();
+  });
+
+  it('gives the focus back to what asked, or to the box for all rows once the bar has gone', async () => {
+    await open([adminSandbox('one'), adminSandbox('two')]);
+    tick('Select Task one');
+    const ask = within(bar()!).getByRole('button', { name: 'Stop' });
+    ask.focus();
+    fireEvent.click(ask);
+    await waitFor(() => expect(yes()).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(ask).toHaveFocus();
+    fireEvent.click(ask);
+    await waitFor(() => expect(yes()).not.toBeNull());
+    fireEvent.click(yes()!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(bar()).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('table')).not.toHaveAttribute('aria-busy'));
+    expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveFocus();
   });
 
   it('ends a read that began before the change, whose late answer is not shown', async () => {

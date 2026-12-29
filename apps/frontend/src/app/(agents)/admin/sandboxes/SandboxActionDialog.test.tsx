@@ -527,6 +527,91 @@ describe('several sandboxes at once', () => {
     expect(vi.mocked(restoreAdminSandbox).mock.calls.map(([id]) => id)).toEqual(['removed']);
   });
 
+  const STOPPED_DISCARD = {
+    state: 'stopped',
+    deletion_state: 'pending',
+    deletion_discard: true,
+    deletion_retry_exhausted_at: LONG_AGO,
+  } as const;
+  const NO_ARCHIVE =
+    'Its deletion without an archive was requested before, and the retries stopped. Use Resume deletion.';
+
+  it('promises an archive for none whose stopped deletion would go on without one', async () => {
+    answer((id) => {
+      if (id === 'discarded') return STOPPED_DISCARD;
+      return id === 'archiving' ? { ...STOPPED_DISCARD, deletion_discard: false } : {};
+    });
+    await open(asking('delete', ['one', 'archiving', 'discarded']));
+    expect(
+      screen.getByRole('dialog', { name: 'Archive and delete 2 of 3 selected sandboxes?' }),
+    ).toHaveTextContent('are uploaded to S3 and verified first');
+    expect(lines('Sandboxes')).toHaveTextContent(`Left alone: ${NO_ARCHIVE}`);
+    fireEvent.click(yes()!);
+    await screen.findByText('2 of 3 sandboxes accepted.');
+    expect(vi.mocked(deleteAdminSandbox).mock.calls.map(([id]) => id)).toEqual([
+      'one',
+      'archiving',
+    ]);
+    cleanup();
+
+    // Ticked alone it is asked about by itself, with the same promise in the title.
+    await open(asking('delete', ['discarded']));
+    expect(screen.getByText(NO_ARCHIVE)).toBeInTheDocument();
+    expect(yes()).toBeNull();
+    cleanup();
+    // Its own way on says that it keeps the first choice.
+    await open(asking('delete', ['discarded'], true));
+    expect(screen.getByRole('dialog', { name: 'Resume the deletion?' })).toHaveTextContent(
+      'It keeps its first choice to archive or not',
+    );
+    vi.mocked(deleteAdminSandbox).mockClear();
+    fireEvent.click(yes()!);
+    await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
+  });
+
+  it('does not delete without archive what is archived already, nor restore what is not lost', async () => {
+    const stored = { ...STOPPED_DISCARD, deletion_state: 'archived', deletion_discard: false };
+    answer((id) => (id === 'stored' ? (stored as Partial<AdminSandbox>) : {}));
+    await open(asking('discard', ['one', 'stored']));
+    expect(lines('Sandboxes')).toHaveTextContent(
+      'Left alone: Its deletion has already been requested. Use Resume deletion.',
+    );
+    type('delete 1 sandbox');
+    fireEvent.click(yes()!);
+    await screen.findByText('1 of 2 sandboxes accepted.');
+    expect(vi.mocked(deleteAdminSandbox).mock.calls.map(([id]) => id)).toEqual(['one']);
+    cleanup();
+
+    const lost = { state: 'lost', container_id: null, restorable: true } as const;
+    answer((id) => {
+      if (id === 'lost') return lost;
+      return id === 'nothing-kept' ? { ...lost, restorable: false } : {};
+    });
+    await open(asking('recover', ['lost', 'running', 'nothing-kept']));
+    const refused = 'Only a lost sandbox that still has a checkpoint can be restored here.';
+    expect(lines('Sandboxes').textContent?.split(refused)).toHaveLength(3);
+    fireEvent.click(yes()!);
+    await screen.findByText('1 of 3 sandboxes accepted.');
+    expect(vi.mocked(restoreAdminSandboxCheckpoint).mock.calls.map(([id]) => id)).toEqual(['lost']);
+  });
+
+  it('leaves alone one that grew too old behind requests that were slow', async () => {
+    const slow = Array.from({ length: 4 }, () => deferred<AdminSandboxDetail>());
+    vi.mocked(deleteAdminSandbox).mockImplementation((id) => slow[Number(id)].promise);
+    await open(asking('delete', ['0', '1', '2', '3', '4']));
+    fireEvent.click(yes()!);
+    await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledTimes(4));
+    vi.mocked(performance.now).mockReturnValue(100_000);
+    await act(async () =>
+      slow.forEach((entry, index) =>
+        entry.resolve(detail(String(index), { deletion_state: 'pending' })),
+      ),
+    );
+    expect(await screen.findByText('4 of 5 sandboxes accepted.')).toBeInTheDocument();
+    expect(lines('Results')).toHaveTextContent(`Task 4 4Left alone: ${AGED}`);
+    expect(deleteAdminSandbox).toHaveBeenCalledTimes(4);
+  });
+
   it('names one owner by name, and several by their number', async () => {
     const account = (id: string, email: string) =>
       ({

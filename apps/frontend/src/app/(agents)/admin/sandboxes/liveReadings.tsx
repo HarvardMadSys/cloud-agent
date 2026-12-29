@@ -22,12 +22,10 @@ export function serverNow(observation: SandboxObservation, nowMs: number): numbe
 /** `42m`, `3h`, `12d`: an age in one unit, for a narrow column. */
 const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
 
-const hasContainer = (state: string) => !['stopped', 'cold', 'lost'].includes(state);
-
-/** How long the server of a sandbox that should run has said nothing; null while it answers. */
+/** How long the server of a sandbox has said nothing; null while it answers. */
 export function silentFor(observation: SandboxObservation, nowMs: number): number | null {
   const { sandbox } = observation;
-  if (!hasContainer(sandbox.state) || sandbox.deletion_state === 'deleted') return null;
+  if (sandbox.deletion_state === 'deleted') return null;
   const silent = serverNow(observation, nowMs) - Date.parse(sandbox.host_last_heartbeat_at ?? '');
   if (Number.isNaN(silent)) return sandbox.host_last_heartbeat_at ? null : Infinity;
   return silent > STALE_HEARTBEAT_MS ? silent : null;

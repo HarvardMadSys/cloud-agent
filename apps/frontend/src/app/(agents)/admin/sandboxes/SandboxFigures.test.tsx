@@ -62,6 +62,15 @@ it('does nothing while the page is hidden, and catches up on return', async () =
   expect(cpu()).toHaveTextContent('—');
 });
 
+it('shortens a large total, whole on hover, and keeps its unit beside it', () => {
+  const many = Array.from({ length: 600 }, (_, index) => read(String(index), 5));
+  const view = render(<SandboxFigures running={many} />);
+  expect(cpu()).toHaveTextContent(/^150 cores$/);
+  view.rerender(<SandboxFigures running={many.slice(0, 51)} />);
+  expect(cpu()).toHaveTextContent(/^12\.8 cores$/);
+  expect(screen.getByTitle('12.75 cores')).toHaveTextContent('12.8');
+});
+
 it('holds the place of each note until the sandboxes are read', () => {
   const view = render(<SandboxFigures running={null} />);
   const notes = () => view.container.querySelectorAll('dd').length;

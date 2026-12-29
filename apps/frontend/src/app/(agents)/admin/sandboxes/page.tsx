@@ -1,24 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 
-import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
+import { ListArea, ListHead } from '@/components/features/admin/list/ListHead';
 import { ListTable } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { GearIcon } from '@/components/features/settings/icons';
-import { usePoll } from '@/lib/usePoll';
 
 import { useShownNames } from '../accountNames';
-import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { FINE_PRINT } from '../console';
-import { sandboxCounts, sandboxInventory } from '../reads/sandboxes';
 import { useServerNames } from '../serverNames';
 import { AdminRequired, countOf, Time } from '../shared';
-import { useAdminRead } from '../useAdminRead';
 import { useQueryFilters } from '../useQueryFilters';
 import {
   DEFAULT_SANDBOX_FILTERS,
@@ -31,6 +27,7 @@ import {
 } from './filters';
 import { defaultSortDirection, selectSandboxes, type SandboxSortKey } from './inventory';
 import type { SandboxInventorySnapshot } from './inventorySync';
+import { OldReads, type OldRead } from './OldReads';
 import type { SandboxObservation } from './present';
 import { SandboxActionDialog, type SandboxAsk } from './SandboxActionDialog';
 import type { SandboxAction } from './sandboxActions';
@@ -38,8 +35,11 @@ import { sandboxColumns, sandboxName } from './sandboxColumns';
 import { SandboxFigures } from './SandboxFigures';
 import { hostOptions, sandboxListFilters } from './sandboxListFilters';
 import { wasAccepted, type SandboxResult } from './sandboxReview';
-import { REFRESH_MS, useSandboxInventory } from './useSandboxInventory';
+import { useFleet } from './useFleet';
+import { useSandboxInventory } from './useSandboxInventory';
+import { keyOf, useTicks } from './useTicks';
 
+const LABEL = 'Sandboxes';
 const ADMINS_ONLY = 'Sandboxes across users are visible to admins only.';
 const SETTINGS = '/admin/settings?tab=sandbox';
 const EMPTY = {
@@ -72,7 +72,7 @@ function SandboxesView() {
             href={SETTINGS}
             prefetch={false}
             aria-label="Sandbox settings"
-            className={`${buttonClass('secondary')} max-sm:!px-3`}
+            className={`${buttonClass('secondary')} max-sm:!px-3 [@media(pointer:coarse)]:min-w-11`}
           >
             <GearIcon />
             <span className="max-sm:hidden">Settings</span>
@@ -82,24 +82,6 @@ function SandboxesView() {
       <Sandboxes onDenied={onDenied} />
     </AdminPage>
   );
-}
-
-const keyOf = ({ sandbox }: SandboxObservation) => sandbox.id;
-
-/** The running sandboxes, which the figures count, and how many the other views have. */
-function useFleet(filters: SandboxFilters, listed: SandboxInventorySnapshot | null, again: number) {
-  const inList = viewOf(filters) === 'running';
-  const ignoreDenied = useCallback(() => {}, []);
-  const [polled, setPolled] = useState(0);
-  usePoll(() => setPolled((value) => value + 1), REFRESH_MS);
-  const counts = useAdminRead(useAdminView(sandboxCounts), again + polled, ignoreDenied);
-  const running = useAdminRead(
-    useAdminView(sandboxInventory, 'running', false),
-    again + polled,
-    ignoreDenied,
-    !inList,
-  );
-  return { running: inList ? listed : running.data, counts: counts.data };
 }
 
 const ACTIONS: { kind: SandboxAction; label: string; danger?: boolean }[] = [
@@ -113,10 +95,13 @@ const ACTIONS: { kind: SandboxAction; label: string; danger?: boolean }[] = [
 /** What can be done with the rows that are ticked. Each opens a dialog that asks first. */
 function SelectionActions({
   rows,
+  waiting,
   onAsk,
 }: {
   rows: SandboxObservation[];
-  onAsk: (ask: SandboxAsk) => void;
+  /** Other rows are on their way, in the place of these. */
+  waiting: boolean;
+  onAsk: (ask: SandboxAsk, opener: HTMLElement) => void;
 }) {
   const removed = rows.filter(({ sandbox }) => sandbox.archived_at).length;
   const offered = ACTIONS.filter(
@@ -129,14 +114,18 @@ function SelectionActions({
         <Button
           key={kind}
           size="sm"
-          onClick={() =>
-            onAsk({
-              kind,
-              targets: rows.map(({ sandbox }) => ({
-                id: sandbox.id,
-                title: sandbox.title ?? null,
-              })),
-            })
+          held={waiting}
+          onClick={(event) =>
+            onAsk(
+              {
+                kind,
+                targets: rows.map(({ sandbox }) => ({
+                  id: sandbox.id,
+                  title: sandbox.title ?? null,
+                })),
+              },
+              event.currentTarget,
+            )
           }
           className={`shrink-0 ${danger ? '!text-status-error' : ''}`}
         >
@@ -165,28 +154,24 @@ function ListCount({ snapshot, shown }: { snapshot: SandboxInventorySnapshot; sh
 }
 
 /**
- * The rows that are ticked and on screen: one that a filter hides is never acted on. While another
- * list is read (null), those are the rows of the one before, as in the table.
+ * What is asked, and where the focus goes once that is over: back to what asked, or to the box that
+ * ticks every row when the bar over ticked rows has gone with the last of them.
  */
-function useTicks(read: SandboxObservation[] | null) {
-  const [rows, setRows] = useState(read ?? NO_ROWS);
-  if (read && read !== rows) setRows(read);
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const ticked = useMemo(() => rows.filter((row) => chosen.has(keyOf(row))), [rows, chosen]);
-  const keys = useMemo(() => new Set(ticked.map(keyOf)), [ticked]);
-  // One that has left the rows does not come back ticked.
-  if (keys.size !== chosen.size) setChosen(keys);
-  const tick = useCallback((ids: string[], on: boolean) => {
-    setChosen((current) => {
-      const next = new Set(current);
-      for (const id of ids) {
-        if (on) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
+function useAsk() {
+  const [ask, setAsk] = useState<SandboxAsk | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const open = useCallback((next: SandboxAsk, from: HTMLElement | null = null) => {
+    opener.current = from;
+    setAsk(next);
   }, []);
-  return { ticked, keys, tick, clear: useCallback(() => setChosen(new Set()), []) };
+  const close = useCallback(() => setAsk(null), []);
+  const [returnFocus] = useState<RefObject<HTMLElement>>(() => ({
+    get current() {
+      if (!opener.current || opener.current.isConnected) return opener.current;
+      return document.querySelector<HTMLElement>(`table[aria-label="${LABEL}"] thead input`);
+    },
+  }));
+  return { ask, open, close, returnFocus };
 }
 
 /** The list without the sandboxes that are not of it, sorted, by the names the table shows. */
@@ -212,6 +197,9 @@ function useRows(
   return { all, rows };
 }
 
+/** Which list the filters turn to. Search, server and activity only narrow it. */
+const listName = ({ state, removed }: SandboxFilters) => `${state}:${removed}`;
+
 function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const [filters, setFilters] = useQueryFilters(sandboxFiltersFromQuery, queryFromSandboxFilters);
   const change = useCallback(
@@ -224,29 +212,34 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
     removed !== 'hidden',
     onDenied,
   );
-  const [again, setAgain] = useState(0);
   const servers = useServerNames();
   const { all, rows } = useRows(snapshot, filters, servers);
-  const { running, counts } = useFleet(filters, snapshot, again);
-  const { ticked, keys, tick, clear: clearTicks } = useTicks(snapshot && rows);
-  const [ask, setAsk] = useState<SandboxAsk | null>(null);
+  const fleet = useFleet(filters, { snapshot, error }, onDenied);
+  const ticks = useTicks(snapshot && rows, loading, listName(filters));
+  const { ask, open, close, returnFocus } = useAsk();
   const columns = useMemo(
-    () => sandboxColumns({ servers, sort: sort.key, removed: removed === 'too', onAsk: setAsk }),
-    [servers, sort.key, removed],
+    () => sandboxColumns({ servers, sort: sort.key, removed: removed === 'too', onAsk: open }),
+    [servers, sort.key, removed, open],
   );
+  const old: OldRead[] = [...fleet.old];
+  if (snapshot && error !== null)
+    old.unshift({ what: 'list', readAt: Date.parse(snapshot.observedAt), reason: error });
 
   function reload() {
     refresh();
-    setAgain((value) => value + 1);
+    fleet.refresh();
   }
 
   function done(results: SandboxResult[]) {
-    tick(
+    // What waits for a server stays in sight while it does: it leaves the view it was in.
+    const waits = results.some(({ status }) => status === 'requested');
+    const next: SandboxFilters = waits ? { ...filters, state: 'all' } : filters;
+    ticks.tick(
       results.filter(wasAccepted).map(({ id }) => id),
       false,
+      listName(next),
     );
-    // What waits for a server stays in sight while it does: it leaves the view it was in.
-    if (results.some(({ status }) => status === 'requested')) change({ state: 'all' });
+    if (waits) change({ state: next.state });
     reload();
   }
 
@@ -263,15 +256,8 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
   const hosts = useMemo(() => [...new Set(all.map(({ sandbox }) => sandbox.host))], [all]);
   return (
     <>
-      <SandboxFigures running={running?.sandboxes ?? null} />
-      {snapshot && error !== null ? (
-        <ListStale
-          readAt={Date.parse(snapshot.observedAt)}
-          reason={error}
-          busy={loading}
-          onRetry={reload}
-        />
-      ) : null}
+      <SandboxFigures running={fleet.running} />
+      <OldReads reads={old} busy={loading} onRetry={reload} />
       <ListArea>
         <ListToolbar
           search={{
@@ -282,9 +268,9 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
           }}
           views={{
             items: [
-              { value: 'running', label: 'Running', count: running?.sandboxes.length ?? null },
-              { value: 'stopped', label: 'Stopped', count: counts?.stopped ?? null },
-              { value: 'removed', label: 'Removed', count: counts?.removed ?? null },
+              { value: 'running', label: 'Running', count: fleet.counts.running },
+              { value: 'stopped', label: 'Stopped', count: fleet.counts.stopped },
+              { value: 'removed', label: 'Removed', count: fleet.counts.removed },
             ],
             current: viewOf(filters),
             onChange: (view) => change(inView(view)),
@@ -294,14 +280,14 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
           onRefresh={reload}
           refreshing={loading}
           selection={{
-            count: ticked.length,
-            actions: <SelectionActions rows={ticked} onAsk={setAsk} />,
-            onClear: clearTicks,
+            count: ticks.ticked.length,
+            actions: <SelectionActions rows={ticks.ticked} waiting={ticks.waiting} onAsk={open} />,
+            onClear: ticks.clear,
           }}
         />
         <ListTable
           name="admin:sandboxes"
-          label="Sandboxes"
+          label={LABEL}
           what="sandboxes"
           columns={columns}
           rows={snapshot && rows}
@@ -310,7 +296,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
           error={error}
           onRetry={reload}
           sort={{ ...sort, onSort: sortBy }}
-          ticks={{ ticked: keys, onTick: tick, name: sandboxName }}
+          ticks={{ ticked: ticks.ids, onTick: ticks.tick, name: sandboxName }}
           filtered={all.length > 0 || isNarrowed(filters)}
           onClearFilters={clear}
           empty={EMPTY[viewOf(filters) ?? 'running']}
@@ -326,7 +312,8 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
           ask={ask}
           onDenied={onDenied}
           onDone={done}
-          onClose={() => setAsk(null)}
+          onClose={close}
+          returnFocus={returnFocus}
         />
       ) : null}
     </>

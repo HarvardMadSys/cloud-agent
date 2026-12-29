@@ -159,6 +159,45 @@ function EventDrawer({ event, onClose }: { event: AdminSandboxHistoryEvent; onCl
   );
 }
 
+/** The section, whose way to the audit log does not wait for the history. */
+export function HistoryFrame({
+  sandboxId,
+  observedAt,
+  children,
+}: {
+  sandboxId: string;
+  /** When what it shows was read. */
+  observedAt?: string;
+  children: ReactNode;
+}) {
+  const audit = new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId });
+  return (
+    <Section
+      id="sandbox-history-heading"
+      // The heading's former id, for links that were saved with it.
+      frameId="sandbox-trajectory-heading"
+      title="History"
+      actions={
+        <>
+          {observedAt ? (
+            <span className="text-xs text-muted">
+              Read <Time value={observedAt} />
+            </span>
+          ) : null}
+          <Link
+            href={`/admin/audit?${audit.toString()}`}
+            className={`${DETAIL_LINK} inline-flex items-center text-sm [@media(pointer:coarse)]:min-h-11`}
+          >
+            Audit log
+          </Link>
+        </>
+      }
+    >
+      {children}
+    </Section>
+  );
+}
+
 /** What has happened to the sandbox, newest first. A row opens everything recorded with it. */
 export function HistorySection({
   sandboxId,
@@ -176,24 +215,8 @@ export function HistorySection({
   const rows = useMemo(() => [...events].reverse(), [events]);
   const columns = useMemo(() => eventColumns((event) => setOpened({ event })), [setOpened]);
   const shown = rows.find((event) => eventKey(event) === opened.event);
-  const audit = new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId });
   return (
-    <Section
-      id="sandbox-history-heading"
-      // The heading's former id, for links that were saved with it.
-      frameId="sandbox-trajectory-heading"
-      title="History"
-      actions={
-        <>
-          <span className="text-xs text-muted">
-            Read <Time value={observedAt} />
-          </span>
-          <Link href={`/admin/audit?${audit.toString()}`} className={`${DETAIL_LINK} text-sm`}>
-            Audit log
-          </Link>
-        </>
-      }
-    >
+    <HistoryFrame sandboxId={sandboxId} observedAt={observedAt}>
       <ListArea>
         <ListTable
           name="admin:sandbox:history"
@@ -210,6 +233,6 @@ export function HistorySection({
         />
       </ListArea>
       {shown ? <EventDrawer event={shown} onClose={() => setOpened({ event: null })} /> : null}
-    </Section>
+    </HistoryFrame>
   );
 }

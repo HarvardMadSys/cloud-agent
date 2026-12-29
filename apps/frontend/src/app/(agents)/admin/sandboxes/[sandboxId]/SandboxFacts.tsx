@@ -21,6 +21,10 @@ const ISOLATION: Record<string, string> = {
   'trusted-v1': 'Container',
 };
 
+/** The owner's initial is 44px in both directions under a finger: up, down and to the left. */
+const INITIAL_REACH =
+  '[@media(pointer:coarse)]:[&>button:first-child]:-my-3 [@media(pointer:coarse)]:[&>button:first-child]:-ml-[18px] [@media(pointer:coarse)]:[&>button:first-child]:py-3 [@media(pointer:coarse)]:[&>button:first-child]:pl-[18px]';
+
 /** What the sandbox is: its owner, where it runs, what it runs and when it was last used. */
 export function SandboxFacts({
   observation,
@@ -39,7 +43,7 @@ export function SandboxFacts({
     <Section title="Facts">
       <Facts label="Sandbox facts" look="columns">
         <Fact label="Owner">
-          <AccountName id={sandbox.user_id} />
+          <AccountName id={sandbox.user_id} className={INITIAL_REACH} />
         </Fact>
         <Fact label="Server">
           <HostName

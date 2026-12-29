@@ -2,7 +2,7 @@
 // the question, and what follows from a yes. The list behind the question may be read again
 // meanwhile, or lose the row: neither changes what was reviewed, which is what is sent.
 
-import type { AdminSandboxDetail } from '@/lib/api/adminSandboxes';
+import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 
 import { countOf } from '../shared';
 import {
@@ -48,11 +48,29 @@ export const wasAccepted = ({ status }: SandboxResult) =>
 export const stateWhenRead = ({ detail, observedAtMs }: ReviewedSandbox) =>
   sandboxActionState(detail, observedAtMs, observedAtMs);
 
-/** Why `kind` cannot be applied to a sandbox as it was read, or null when it can. */
+/** Why a sandbox whose deletion ran out of retries has to go on with that one instead. */
+function stoppedDeletionReason(
+  kind: SandboxAction,
+  sandbox: AdminSandbox,
+  resume: boolean,
+): string | null {
+  if (kind === 'discard' && !givesUpArchive(sandbox))
+    return 'Its deletion has already been requested. Use Resume deletion.';
+  // The server goes on with it as it was first asked for, and would archive nothing.
+  if (kind === 'delete' && !resume && sandbox.deletion_discard)
+    return 'Its deletion without an archive was requested before, and the retries stopped. Use Resume deletion.';
+  return null;
+}
+
+/**
+ * Why `kind` cannot be applied to a sandbox as it was read, or null when it can. With `resume`,
+ * `delete` goes on with a deletion whose retries have stopped, whatever that keeps of the files.
+ */
 export function blockedReason(
   item: ReviewedSandbox,
   kind: SandboxAction,
   nowMs: number,
+  resume = false,
 ): string | null {
   if (!item.detail) return item.error ?? 'The sandbox has not been read yet.';
   const { sandbox } = item.detail;
@@ -65,9 +83,7 @@ export function blockedReason(
   if (blocked) return blocked;
   if (kind === 'recover' && !isRecoverable(sandbox))
     return 'Only a lost sandbox that still has a checkpoint can be restored here.';
-  if (kind === 'discard' && state.deletionRetryExhausted && !givesUpArchive(sandbox))
-    return 'Its deletion has already been requested. Use Resume deletion.';
-  return null;
+  return state.deletionRetryExhausted ? stoppedDeletionReason(kind, sandbox, resume) : null;
 }
 
 const NEW_ENTRY = 'It returns when its server reports it running or new work resumes.';

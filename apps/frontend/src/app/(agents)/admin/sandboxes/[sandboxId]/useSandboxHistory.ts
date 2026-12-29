@@ -155,6 +155,8 @@ export function useSandboxHistory(sandboxId: string) {
     moreLoading,
     moreError,
     loadError,
+    /** Whether it could not be read, with nothing from before to show. */
+    unread: loadError !== null && history === null,
     /** Whether the events on screen are from before the read that failed. */
     stale: loadError !== null && outdated && history !== null,
     retry,

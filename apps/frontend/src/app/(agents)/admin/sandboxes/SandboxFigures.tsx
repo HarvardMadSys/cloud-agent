@@ -57,17 +57,25 @@ function useSummary(running: SandboxObservation[]) {
 
 const NONE: SandboxObservation[] = [];
 
+/** With three digits at least, so that a large total keeps its unit beside it on a narrow page. */
+function shortened(value: string): string {
+  const amount = Number(value);
+  if (!(amount >= 10)) return value;
+  return String(Number(amount.toFixed(amount >= 100 ? 0 : 1)));
+}
+
 /**
- * The running sandboxes in five figures, whatever the list under them shows. Until they are read
- * each figure is a dash, with its note's line kept.
+ * The running sandboxes in five figures, whatever the list under them shows. Those removed from the
+ * list are left out. Until they are read each figure is a dash, with its note's line kept.
  */
 export function SandboxFigures({ running }: { running: SandboxObservation[] | null }) {
   const summary = useSummary(running ?? NONE);
   const count = summary.sandboxCount;
-  /** `3.4 cores`, the unit apart. */
+  /** `3.4 cores`, the unit apart, and the whole amount on hover where the figure is shortened. */
   const amount = (text: string, covered: number) => {
-    const [value, unit] = covered > 0 ? text.split(' ') : ['—'];
-    return { value: covered > 0 ? value : <span className={EMPTY_VALUE}>—</span>, unit };
+    if (covered === 0) return { value: <span className={EMPTY_VALUE}>—</span> };
+    const [value, unit] = text.split(' ');
+    return { value: <span title={text}>{shortened(value)}</span>, unit };
   };
   const measured = (covered: number) => `${covered} of ${count} measured`;
   const figures = [
@@ -94,15 +102,18 @@ export function SandboxFigures({ running }: { running: SandboxObservation[] | nu
     },
   ];
   return (
-    <StatStrip label="Running sandboxes">
-      {figures.map(({ label, note, ...figure }) => (
-        <Stat
-          key={label}
-          label={label}
-          {...(running ? figure : { value: <span className={EMPTY_VALUE}>—</span> })}
-          note={note && (running ? note : <span>&nbsp;</span>)}
-        />
-      ))}
-    </StatStrip>
+    // A number and its unit stay on one line.
+    <div className="[&_dt+dd]:whitespace-nowrap">
+      <StatStrip label="Running sandboxes">
+        {figures.map(({ label, note, ...figure }) => (
+          <Stat
+            key={label}
+            label={label}
+            {...(running ? figure : { value: <span className={EMPTY_VALUE}>—</span> })}
+            note={note && (running ? note : <span>&nbsp;</span>)}
+          />
+        ))}
+      </StatStrip>
+    </div>
   );
 }

@@ -1294,18 +1294,17 @@ msgstr ""
 msgid "Sandbox archive storage"
 msgstr "沙箱归档存储"
 
-#: ../developer/operations.md:398
+#: ../developer/operations.md:437
 msgid ""
-"**Archive and delete** writes to the bucket and region of the "
-"**Sandbox archives** policy ([Sandbox archives](#sandbox-archives)), so "
-"it is available only while that policy is enabled. While it is disabled, "
-"an administrator can only discard a sandbox, and a deleted chat's sandbox"
-" is retired without an archive. Each request writes one object, "
+"**Archive and delete** writes to the bucket and region of the **Sandbox "
+"archives** policy ([Sandbox archives](#sandbox-archives)), so it is "
+"available only while that policy is enabled. While it is disabled, an "
+"administrator can only discard a sandbox, and a deleted chat's sandbox is"
+" retired without an archive. Each request writes one object, "
 "`s3://<bucket>/cloud-"
 "agent/sandbox/deletion/<sandbox>/<request>/archive.tar`."
 msgstr ""
-"**Archive and delete** 写入 **Sandbox archives** 策略的存储桶和区域（[沙箱归档"
-"](#sandbox-"
+"**Archive and delete** 写入 **Sandbox archives** 策略的存储桶和区域（[沙箱归档](#sandbox-"
 "archives)），因此只有在该策略启用时才可用。策略关闭时，管理员只能丢弃沙箱，已删除对话的沙箱会不经归档直接退役。每个请求写入一个对象：`s3://<bucket"
 ">/cloud-agent/sandbox/deletion/<sandbox>/<request>/archive.tar`。"
 
@@ -2106,7 +2105,7 @@ msgstr ""
 msgid "Sandbox inventory, resource usage, and controls"
 msgstr "沙箱清单、资源用量与操作"
 
-#: ../developer/operations.md:841
+#: ../developer/operations.md:884
 msgid ""
 "The admin **Sandboxes** page lists every group recorded as running, "
 "including containers retained between turns; Fork members share one row. "
@@ -2117,15 +2116,16 @@ msgid ""
 "filters, which the page's address keeps. The list is read again every 30 "
 "seconds from `GET /admin/agent/sandboxes` (default `state=running`; "
 "`state=all` for every state). The figures above it always count the "
-"running sandboxes."
+"running sandboxes, without those that were removed from the list."
 msgstr ""
 "管理后台的 **Sandboxes** 页面列出所有记录为运行中的组，包括在轮次之间保留的容器；Fork "
 "的成员共用一行。**Running**、**Stopped** 和 **Removed** 选择显示哪个列表，**Sort and "
 "filter** 里有其他状态、服务器、活动和排序。搜索涵盖标题、仓库、所有者、主机及其服务器名称、agent "
 "版本和容器标识，并与过滤条件同时生效；过滤条件保存在页面地址中。列表每 30 秒从 `GET /admin/agent/sandboxes` "
-"重新读取一次（默认 `state=running`；`state=all` 表示所有状态）。上方的数字始终统计运行中的沙箱。"
+"重新读取一次（默认 `state=running`；`state=all` "
+"表示所有状态）。上方的数字始终统计运行中的沙箱，不包括已从列表中移除的沙箱。"
 
-#: ../developer/operations.md:851
+#: ../developer/operations.md:894
 msgid ""
 "A row opens the page of its sandbox: readings, lifecycle, container "
 "identity, member tasks, deletion attempts and history, but no native "
@@ -2141,7 +2141,7 @@ msgstr "点一行会打开该沙箱的页面：读数、生命周期、容器标
 msgid "Stopping an idle sandbox"
 msgstr "停止空闲沙箱"
 
-#: ../developer/operations.md:861
+#: ../developer/operations.md:904
 msgid ""
 "**Stop** stops the shared container for every member of the group and "
 "keeps its workspace and native sessions for a later turn. The API checks "
@@ -2166,7 +2166,7 @@ msgstr ""
 msgid "Deleting a sandbox"
 msgstr "删除沙箱"
 
-#: ../developer/operations.md:875
+#: ../developer/operations.md:918
 msgid ""
 "**Archive and delete** removes a stopped or dead, idle container after "
 "its whole retained filesystem (`manifest.json` and `container-"
@@ -2191,7 +2191,7 @@ msgstr ""
 "的归档会被拒绝，主机磁盘空间放不下的归档也会被拒绝；沙箱页会说明是哪一种。被拒绝或上传失败时，容器保留。只有在对象的校验和与长度一致、回执已提交之后，主机才会删除容器；如果主机先报告容器缺失或已变化，请求会失败，等待运维人员处理。归档校验通过后，删除确认若不确定，准入会保持阻塞，并重试同一请求；Sandbox"
 " Manager 把删除回执保存在自己的持久卷上，重启后仍在。"
 
-#: ../developer/operations.md:890
+#: ../developer/operations.md:933
 msgid ""
 "**Delete without archive** removes the same container without uploading "
 "anything, and needs no bucket. The host still refuses a running, busy or "
@@ -2225,7 +2225,7 @@ msgstr ""
 "也可以接管归档请求：正在排队、等待下一次尝试，或者重试已经停止的请求都可以。主机先删除已打包的内容，控制平面会中止相应的上传。有尝试正在进行时，这个操作会被拒绝，请稍后再试。归档通过校验之后，由归档请求删除容器，归档保留在"
 " S3 中。"
 
-#: ../developer/operations.md:908
+#: ../developer/operations.md:951
 msgid ""
 "A `cold` sandbox lives only in its [checkpoint](#restoring-a-removed-"
 "hosts-sandboxes), so **Archive and delete** refuses it. **Delete without "
@@ -2296,7 +2296,7 @@ msgstr ""
 "策略启用时，删除前会先归档。从未有过容器的沙箱会在最后一次变化 15 "
 "分钟后删除；如果主机拒绝，等待时间每次加倍，最长一天。仍被其他对话使用的沙箱永远不会被动。"
 
-#: ../developer/operations.md:949
+#: ../developer/operations.md:992
 msgid ""
 "Both deletions also accept a sandbox still recorded as running, but only "
 "when the owning sandbox manager confirms that the container is stopped or"
@@ -2315,7 +2315,7 @@ msgstr ""
 " 路由](#the-way-back-the-control-plane-reaching-this-hosts-sandbox-"
 "manager)。"
 
-#: ../developer/operations.md:957
+#: ../developer/operations.md:1000
 msgid ""
 "Deletion keeps chat history, memberships, execution records and audit "
 "receipts, but deleted native sessions cannot resume. Each row shows a "
@@ -2325,7 +2325,7 @@ msgstr ""
 "删除会保留对话历史、成员关系、执行记录和审计回执，但已删除的原生会话无法续接。每一行把删除显示为待处理、失败或已删除，完成的删除会离开列表（**Removed**"
 " 会列出它）。"
 
-#: ../developer/operations.md:961
+#: ../developer/operations.md:1004
 msgid ""
 "**How requests run.** The control plane works on two requests at a time: "
 "one that has its sandbox packed and sent to S3, and one of all others. "
@@ -2356,11 +2356,11 @@ msgstr ""
 "如果主机没有响应最后一次尝试，或者控制平面在那次尝试期间被强制终止，主机会保留已打包的内容。在你选择 **Resume deletion** 或 "
 "**Delete without archive** 之前，这个归档会一直占用磁盘空间，并占用主机上四个待处理归档位置中的一个。"
 
-#: ../developer/operations.md:978
+#: ../developer/operations.md:1021
 msgid "Removing a sandbox from the list"
 msgstr "把沙箱从列表中移除"
 
-#: ../developer/operations.md:980
+#: ../developer/operations.md:1023
 msgid ""
 "**Remove from the list** hides a stopped sandbox, or one whose owning "
 "host has not reported for more than 90 seconds, without contacting the "
@@ -2382,7 +2382,7 @@ msgstr ""
 msgid "Batch operations"
 msgstr "批量操作"
 
-#: ../developer/operations.md:992
+#: ../developer/operations.md:1035
 msgid ""
 "Tick rows, or the box in the heading (only what the current filters "
 "show), then press an action in the bar above them. Pressing it reads each"
@@ -2391,23 +2391,26 @@ msgid ""
 "eligible sandboxes and their owner, such as _Archive and delete 2 "
 "sandboxes owned by ada@example.edu_, and is red for the two deletions. "
 "**Delete without archive** also asks you to type `delete N sandboxes` "
-"first. One confirmation then applies the action to the eligible entries, "
-"with the same checks as for one sandbox, up to four at a time. A stop or "
-"deletion result means the request was accepted (a cold sandbox's deletion"
-" is done at once). Skipped and failed entries say why and stay ticked, "
-"and expired reviews and changed containers are refused."
+"first. **Archive and delete** leaves out a sandbox whose earlier deletion"
+" without an archive ran out of retries, because the server would go on "
+"without one. One confirmation then applies the action to the eligible "
+"entries, with the same checks as for one sandbox, up to four at a time. A"
+" stop or deletion result means the request was accepted (a cold sandbox's"
+" deletion is done at once). Skipped and failed entries say why and stay "
+"ticked, and expired reviews and changed containers are refused."
 msgstr ""
 "勾选若干行，或勾选表头的方框（只包括当前过滤条件下可见的行），然后点上方栏里的一个操作。点下后会读取每个沙箱，并列出不会被处理的沙箱及其原因，此时还不会执行任何操作。按钮写明操作、符合条件的沙箱数量及其所有者，例如"
 " _Archive and delete 2 sandboxes owned by "
 "ada@example.edu_；两种删除操作的按钮为红色。**Delete without archive** 还要求先输入 `delete N"
-" sandboxes`。确认一次后，操作会应用到符合条件的条目上，检查与单个沙箱相同，最多同时执行四个。停止或删除的结果表示请求已被接受（cold"
+" sandboxes`。如果某个沙箱先前的无归档删除已用完重试次数，**Archive and delete** "
+"会跳过它，因为服务器会继续按不归档的方式删除。确认一次后，操作会应用到符合条件的条目上，检查与单个沙箱相同，最多同时执行四个。停止或删除的结果表示请求已被接受（cold"
 " 沙箱的删除会立即完成）。被跳过和失败的条目会说明原因并保持勾选，过期的审查和已变化的容器会被拒绝。"
 
 #: ../developer/operations.md:984
 msgid "Resource measurements"
 msgstr "资源测量"
 
-#: ../developer/operations.md:1006
+#: ../developer/operations.md:1051
 msgid ""
 "CPU is occupied cores between Docker samples, memory excludes inactive "
 "file cache, and network and block I/O show cumulative counters and rates,"
@@ -6515,14 +6518,14 @@ msgstr ""
 msgid "Sandbox archives"
 msgstr "沙箱归档"
 
-#: ../developer/operations.md:2743
+#: ../developer/operations.md:2870
 msgid ""
 "The **Sandbox archives** card under **Admin → Settings → Sandbox** stores"
 " the deployment-wide archive policy. When enabled, it captures an initial"
 " and a final lifecycle archive of each sandbox under `s3://<bucket"
-">/cloud-agent/sandbox`, and **Archive and delete** uses the same "
-"bucket ([Sandbox archive storage](#sandbox-archive-storage)). The prefix "
-"is fixed; the bucket defaults to `freeinference`."
+">/cloud-agent/sandbox`, and **Archive and delete** uses the same bucket "
+"([Sandbox archive storage](#sandbox-archive-storage)). The prefix is "
+"fixed; the bucket defaults to `freeinference`."
 msgstr ""
 "**Admin → Settings → Sandbox** 下的 **Sandbox archives** "
 "卡片保存整个部署的归档策略。启用后，它会在 `s3://<bucket>/cloud-agent/sandbox` "
@@ -7209,7 +7212,7 @@ msgstr ""
 "下，并随每次心跳重复上报；控制平面把它记入 `agent_sandbox_checkpoints`，先记为 "
 "`reported`，某次恢复启动了它之后记为 `verified`。管理端的沙箱页面显示最新的一个。"
 
-#: ../developer/operations.md:3135
+#: ../developer/operations.md:3085
 msgid ""
 "A receipt covers its group only while the group's start fence "
 "(`start_seq`) is still the one its stop ended. Every path that can start "

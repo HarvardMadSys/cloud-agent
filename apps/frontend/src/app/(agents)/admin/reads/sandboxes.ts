@@ -27,19 +27,15 @@ export function inventoryFilters(state: AdminSandboxState | 'all', archived: boo
   };
 }
 
-/** How many sandboxes there are in the views that the list on screen does not count. */
-export const sandboxCounts = adminKept('sandbox-counts', async (signal) => {
-  const count = async (state: AdminSandboxState | 'all', archived = false) => {
+/** How many sandboxes a list has, without reading them. */
+export const sandboxCount = adminKept(
+  'sandbox-count',
+  async (signal, state: AdminSandboxState | 'all', archived: boolean) => {
     const filters = { ...inventoryFilters(state, archived), limit: 1 };
-    return (await getAdminSandboxes(filters, signal)).total_count ?? 0;
-  };
-  const [stopped, listed, all] = await Promise.all([
-    count('stopped'),
-    count('all'),
-    count('all', true),
-  ]);
-  return { stopped, removed: Math.max(0, all - listed) };
-});
+    const { total_count, observed_at } = await getAdminSandboxes(filters, signal);
+    return { count: total_count ?? 0, observedAt: observed_at };
+  },
+);
 
 /** A sandbox as it is now, with its deletion's attempts. `observedAtMs` is the page's clock. */
 export const sandboxDetail = adminKept('sandbox-detail', async (signal, id: string) => {

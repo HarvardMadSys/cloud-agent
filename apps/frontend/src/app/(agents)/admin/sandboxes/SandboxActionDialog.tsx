@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type RefObject } from 'react';
 import toast from 'react-hot-toast';
 
 import { Button } from '@/components/ui/Button';
@@ -94,12 +94,12 @@ function useOwners(items: ReviewedSandbox[]): string[] {
 
 /** The words over the buttons, while the question stands. */
 function Question({
-  kind,
+  ask: { kind, resume },
   review,
   eligible,
   nowMs,
 }: {
-  kind: SandboxAction;
+  ask: SandboxAsk;
   review: ReviewedSandbox[];
   eligible: ReviewedSandbox[];
   nowMs: number;
@@ -112,7 +112,7 @@ function Question({
         <SandboxLines
           label="Sandboxes"
           items={review.map((item) => {
-            const blocked = blockedReason(item, kind, nowMs);
+            const blocked = blockedReason(item, kind, nowMs, resume);
             const tasks = item.detail?.sandbox.member_count ?? 0;
             const text = blocked
               ? `${STATUS_WORDS.skipped}: ${blocked}`
@@ -129,7 +129,7 @@ function Question({
       {eligible.length ? (
         <p>{reviewText(kind, eligible, review.length - eligible.length)}</p>
       ) : several ? null : (
-        <p role="status">{blockedReason(review[0], kind, nowMs)}</p>
+        <p role="status">{blockedReason(review[0], kind, nowMs, resume)}</p>
       )}
     </>
   );
@@ -246,7 +246,7 @@ function Answers({
 
 /** What the dialog says, over its buttons. */
 function Body({
-  kind,
+  ask,
   several,
   sent: { review, results, applying },
   eligible,
@@ -254,7 +254,7 @@ function Body({
   typed,
   onType,
 }: {
-  kind: SandboxAction;
+  ask: SandboxAsk;
   several: boolean;
   sent: ReturnType<typeof useSandboxReview>;
   eligible: ReviewedSandbox[];
@@ -267,8 +267,8 @@ function Body({
   const typing = applying ? !several : !results && eligible.length > 0;
   return (
     <>
-      {results && several ? null : <Question {...{ kind, review, eligible, nowMs }} />}
-      {kind === 'discard' && typing ? (
+      {results && several ? null : <Question {...{ ask, review, eligible, nowMs }} />}
+      {ask.kind === 'discard' && typing ? (
         <Phrase
           phrase={discardPhrase(eligible.length)}
           typed={typed}
@@ -291,23 +291,26 @@ export function SandboxActionDialog({
   onDenied,
   onDone,
   onClose,
+  returnFocus,
 }: {
   ask: SandboxAsk;
   onDenied: () => void;
   /** Told once what came of it, when at least one request was accepted. */
   onDone: (results: SandboxResult[]) => void;
   onClose: () => void;
+  /** Where the focus goes then, when that is not what asked. */
+  returnFocus?: RefObject<HTMLElement>;
 }) {
   const { kind, targets, resume } = ask;
   const several = targets.length > 1;
-  const sent = useSandboxReview(kind, targets, onDenied);
+  const sent = useSandboxReview(kind, targets, onDenied, resume);
   const { review, results, applying } = sent;
   const [typed, setTyped] = useState('');
   const nowMs = useLiveClock();
   /** Those a yes was given for. They stay the ones named, however old their reading grows. */
   const [confirmed, setConfirmed] = useState<ReviewedSandbox[] | null>(null);
   const eligible =
-    confirmed ?? (review ?? []).filter((item) => blockedReason(item, kind, nowMs) === null);
+    confirmed ?? (review ?? []).filter((item) => blockedReason(item, kind, nowMs, resume) === null);
   const owners = useOwners(eligible);
   const ready = isReady(kind, eligible.length, typed);
 
@@ -316,7 +319,7 @@ export function SandboxActionDialog({
     if (!ready || applying || results) return;
     // One may have grown too old since this was drawn. The next draw then says so.
     const now = performance.now();
-    if (eligible.some((item) => blockedReason(item, kind, now) !== null)) return;
+    if (eligible.some((item) => blockedReason(item, kind, now, resume) !== null)) return;
     setConfirmed(eligible);
     const outcome = await sent.apply(eligible);
     if (!outcome?.some(wasAccepted)) return;
@@ -346,6 +349,7 @@ export function SandboxActionDialog({
       busy={applying}
       onClose={onClose}
       initialFocus="button[data-cancel]"
+      returnFocus={returnFocus}
       lang="en"
       bodyDescribes
       noValidate
@@ -364,7 +368,7 @@ export function SandboxActionDialog({
       }
     >
       <div className="space-y-3 text-sm leading-6 text-secondary">
-        <Body {...{ kind, several, sent, eligible, nowMs, typed }} onType={setTyped} />
+        <Body {...{ ask, several, sent, eligible, nowMs, typed }} onType={setTyped} />
       </div>
     </DialogFrame>
   );

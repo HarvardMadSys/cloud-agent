@@ -3,9 +3,11 @@
 import { useParams } from 'next/navigation';
 import { Suspense, useCallback, useMemo, useState } from 'react';
 
+import { clockTime } from '@/components/features/admin/list/listTime';
 import { useAuth } from '@/components/providers';
 import { BackLink } from '@/components/ui/BackLink';
 import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -21,7 +23,7 @@ import { DETAIL_COLUMN, DetailLines } from '../../console';
 import { ReadNotice } from '../../ReadNotice';
 import { sandboxDetail } from '../../reads/sandboxes';
 import { useServerNames } from '../../serverNames';
-import { AdminRequired } from '../../shared';
+import { AdminRequired, Time } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
 import { silentFor } from '../liveReadings';
 import type { SandboxObservation } from '../present';
@@ -32,7 +34,7 @@ import { canStop, sandboxMenu } from '../sandboxMenu';
 import { sandboxState } from '../SandboxState';
 import { REFRESH_MS } from '../useSandboxInventory';
 import { orderedEvents } from './historyEvents';
-import { HistorySection } from './HistorySection';
+import { HistoryFrame, HistorySection } from './HistorySection';
 import { SandboxFacts } from './SandboxFacts';
 import { SandboxNotes } from './SandboxNotes';
 import { SandboxNow } from './SandboxNow';
@@ -88,11 +90,28 @@ function newest(history: AdminSandboxHistory | null, detail: Detail): SandboxObs
 const settled = ({ data, error }: ReturnType<typeof useSandboxNow>, sandbox: AdminSandbox) =>
   sandbox.deletion_state === 'none' || data !== null || error !== null;
 
+/** The last state that is known, and beside it since when the server has said nothing new. */
 function HeadState({ observation }: { observation: SandboxObservation }) {
-  const offline = useLiveClock((nowMs) => silentFor(observation, nowMs) !== null);
-  const { label, tone } = sandboxState(observation.sandbox);
-  if (offline) return <StatusText tone="error">Server offline</StatusText>;
-  return <StatusText tone={tone}>{label}</StatusText>;
+  const { sandbox } = observation;
+  const silent = useLiveClock((nowMs) => silentFor(observation, nowMs) !== null);
+  const { label, tone } = sandboxState(sandbox);
+  const answered = sandbox.host_last_heartbeat_at;
+  return (
+    <>
+      <StatusText tone={tone}>{label}</StatusText>
+      {silent ? (
+        <StatusText tone="warning">
+          {answered ? (
+            <span>
+              Server silent since <Time value={answered}>{clockTime(answered)}</Time>
+            </span>
+          ) : (
+            'Server has never answered'
+          )}
+        </StatusText>
+      ) : null}
+    </>
+  );
 }
 
 function HeadActions({
@@ -206,6 +225,16 @@ function Sections({
   );
 }
 
+/** In the place of a history that could not be read: what the audit log has is still in reach. */
+function UnreadHistory({ sandboxId, unread }: { sandboxId: string; unread: boolean }) {
+  if (!unread) return null;
+  return (
+    <HistoryFrame sandboxId={sandboxId}>
+      <EmptyState>It could not be read.</EmptyState>
+    </HistoryFrame>
+  );
+}
+
 function SandboxView({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxHistory(sandboxId);
   const { history, loading, loadError, stale, retry, denied, setDenied, setRevision } = page;
@@ -267,6 +296,7 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
       {shown && observation ? (
         <Sections {...{ observation, servers }} history={shown} detail={now.data} list={page} />
       ) : null}
+      <UnreadHistory sandboxId={sandboxId} unread={page.unread} />
       {ask ? (
         <SandboxActionDialog
           ask={ask}

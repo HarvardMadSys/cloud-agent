@@ -203,6 +203,84 @@ test.describe('at the width an administrator reads it', () => {
   });
 });
 
+test('a yes from the bar over ticked rows gives the focus to the box for all of them', async ({
+  page,
+}) => {
+  const fleet = three();
+  const deleted = await serve(page, fleet);
+  await page.goto('/admin/sandboxes?state=all');
+  await page.getByRole('checkbox', { name: 'Select Task a' }).click();
+  await page.getByRole('checkbox', { name: 'Select Task b' }).click();
+  await page.getByRole('button', { name: 'Archive and delete' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Archive and delete 2 sandboxes?' });
+  await dialog.locator('button[data-confirm]').click();
+  await expect(dialog.getByText('2 of 2 sandboxes accepted.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: 'Select all' })).toBeFocused();
+  expect(deleted.map(({ id }) => id).sort()).toEqual(['a', 'b']);
+});
+
+for (const width of [1440, 1024, 390])
+  test(`a large total has its unit beside it at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const resource_usage = {
+      age_seconds: 5,
+      stale: false,
+      cpu_cores: 64.25,
+      memory_bytes: 210.4 * 1024 ** 3,
+      memory_limit_bytes: 256 * 1024 ** 3,
+    };
+    await serve(page, { rows: ['a', 'b'].map((id) => row(id, { resource_usage })) });
+    await page.goto('/admin/sandboxes');
+    const figure = (label: string) =>
+      page
+        .getByRole('main')
+        .locator('dt', { hasText: new RegExp(`^${label}$`) })
+        .locator('xpath=following-sibling::dd[1]');
+    await expect(figure('CPU in use')).toHaveText('129 cores');
+    const { height } = (await figure('Running').boundingBox())!;
+    for (const label of ['CPU in use', 'Memory in use']) {
+      expect((await figure(label).boundingBox())!.height).toBe(height);
+      const room = await figure(label).evaluate((dd) => dd.scrollWidth <= dd.clientWidth);
+      expect(room).toBe(true);
+    }
+  });
+
+test.describe('under a finger', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('what is pressed is 44px in both directions', async ({ page }) => {
+    await serve(page, three());
+    const small = (selectors: string[]) =>
+      page.evaluate(
+        (all) =>
+          all.flatMap((selector) => {
+            const found = [...document.querySelectorAll(selector)];
+            if (found.length === 0) return [`${selector}: none`];
+            return found.flatMap((element) => {
+              const { width, height } = element.getBoundingClientRect();
+              return width < 44 || height < 44 ? [`${selector}: ${width} by ${height}`] : [];
+            });
+          }),
+        selectors,
+      );
+    await page.goto('/admin/sandboxes');
+    await expect(page.getByRole('link', { name: 'Task a' })).toBeVisible();
+    expect(
+      await small(['a[aria-label="Sandbox settings"]', 'table[aria-label="Sandboxes"] label']),
+    ).toEqual([]);
+    await page.goto('/admin/sandboxes/a');
+    await expect(page.getByRole('table', { name: 'History' })).toBeVisible();
+    await expect(page.locator('dl button[aria-label^="About "]')).toBeVisible();
+    expect(
+      await small(['button[aria-label="Copy sandbox ID"]', 'dl button[aria-label^="About "]']),
+    ).toEqual([]);
+    const audit = await page.getByRole('link', { name: 'Audit log' }).last().boundingBox();
+    expect(audit!.height).toBeGreaterThanOrEqual(44);
+  });
+});
+
 for (const [name, width, columns] of [
   ['wide', 1440, ['Task', 'Owner', 'Server', 'State', 'CPU', 'Memory']],
   ['narrow', 1024, ['Task', 'Owner', 'Server', 'State', 'Memory']],

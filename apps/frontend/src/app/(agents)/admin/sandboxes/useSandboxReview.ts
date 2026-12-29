@@ -49,6 +49,7 @@ export function useSandboxReview(
   kind: SandboxAction,
   targets: SandboxTarget[],
   onDenied: () => void,
+  resume = false,
 ) {
   const [review, setReview] = useState<ReviewedSandbox[] | null>(null);
   const [results, setResults] = useState<SandboxResult[] | null>(null);
@@ -92,7 +93,7 @@ export function useSandboxReview(
     let latest = review.map(({ id, title, ...item }): SandboxResult => {
       const chosen = eligible.some((one) => one.id === id);
       if (chosen) return { id, title, status: 'queued', message: 'Waiting to be sent.' };
-      const message = blockedReason({ id, title, ...item }, kind, now) ?? 'Left alone.';
+      const message = blockedReason({ id, title, ...item }, kind, now, resume) ?? 'Left alone.';
       return { id, title, status: 'skipped', message };
     });
     const report = (id: string, result: Pick<SandboxResult, 'status' | 'message'>) => {
@@ -105,7 +106,7 @@ export function useSandboxReview(
       await runBounded(eligible, signal, async (item) => {
         // The requests before it may have taken long. A newer identity is never fetched and sent
         // in the place of the one that was confirmed.
-        const blocked = blockedReason(item, kind, performance.now());
+        const blocked = blockedReason(item, kind, performance.now(), resume);
         if (blocked || !item.detail) {
           report(item.id, { status: 'skipped', message: blocked ?? 'It was not read.' });
           return;

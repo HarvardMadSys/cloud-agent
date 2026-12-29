@@ -26,31 +26,43 @@ interface Inventory {
  * Reads the list when it opens and every 30 seconds while the page is shown. It starts from the
  * list kept from the last visit, if there is one, and asks only for what has changed since. After
  * a failed read the rows from before stay, with the reason.
+ *
+ * While it is `off` it reads nothing. Turned on, it goes on from `from`, the same list as another
+ * read last brought it.
  */
 export function useSandboxInventory(
   state: AdminSandboxState | 'all',
   archived: boolean,
   onDenied: () => void,
+  { off = false, from = null }: { off?: boolean; from?: SandboxInventorySnapshot | null } = {},
 ) {
   const account = useSignedInAccount();
-  const scope = `${state}:${archived}`;
+  const scope = off ? 'off' : `${state}:${archived}`;
   const opening = (): Inventory => ({
     scope,
-    snapshot: sandboxInventory.last(account, state, archived),
+    snapshot: from ?? sandboxInventory.last(account, state, archived),
     error: null,
-    loading: true,
+    loading: !off,
   });
   const [held, setHeld] = useState(opening);
   // From the render that brings another list, so that no row stands under the wrong view.
   if (held.scope !== scope) setHeld(opening());
   const known = useRef<{ scope: string; snapshot: SandboxInventorySnapshot | null } | null>(null);
+  const start = useRef(from);
+  useEffect(() => {
+    start.current = from;
+  });
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   useAgainAfterChange(refresh);
 
   useEffect(() => {
     if (known.current?.scope !== scope)
-      known.current = { scope, snapshot: sandboxInventory.last(account, state, archived) };
+      known.current = {
+        scope,
+        snapshot: start.current ?? sandboxInventory.last(account, state, archived),
+      };
+    if (off) return undefined;
     const update = (next: Partial<Inventory>) =>
       setHeld((current) => (current.scope === scope ? { ...current, ...next } : current));
     let left = false;
@@ -89,7 +101,7 @@ export function useSandboxInventory(
       left = true;
       stop();
     };
-  }, [account, revision, scope, state, archived, onDenied]);
+  }, [account, revision, scope, state, archived, off, onDenied]);
 
   const { snapshot, error, loading } = held;
   return { snapshot, error, loading, refresh };
