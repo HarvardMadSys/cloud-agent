@@ -113,6 +113,8 @@ function watch(box: HTMLTextAreaElement, minLines: number): () => void {
     box.removeEventListener('scroll', onScroll);
     observer?.disconnect();
     placeholder?.disconnect();
+    // The copy stays in the page, and what was typed must not, as after a sign-out.
+    if (copy) copy.value = '';
   };
 }
 
