@@ -89,9 +89,12 @@ def _an_unused_stop_notice() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _a_process_that_serves_no_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start each test without the log ids that a turn's process gives itself for good."""
-    monkeypatch.setattr(log_context, "_process", {})
+def _a_process_that_serves_no_turn() -> None:
+    """Start each test without the log ids that a turn's process gives itself for good.
+
+    Without ``monkeypatch``, which :func:`_ci_environment` has to be the first to ask for.
+    """
+    log_context._process = {}
 
 
 @pytest.fixture
