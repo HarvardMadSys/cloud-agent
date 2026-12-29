@@ -63,6 +63,7 @@ from cloud_agent.mcp.protocol import (
     request_headers,
     request_meta,
 )
+from cloud_agent.mcp.server_words import credentials_of, redirect_target, refusal_reason
 from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent, SseTooLarge
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting
@@ -595,7 +596,7 @@ class StreamableHttpTransport:
         limit = MAX_RESPONSE_BYTES if method == TOOLS_CALL else MAX_MESSAGE_BYTES
         response = await post(body, call)
         try:
-            call.running = response.status_code < 400 or response.status_code in _GATEWAY_GAVE_UP
+            call.running = response.is_success or response.status_code in _GATEWAY_GAVE_UP
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             call.session_id = response.headers.get(SESSION_ID_HEADER) or call.session_id
@@ -761,20 +762,39 @@ class StreamableHttpTransport:
         session_id = None if self.stateless else response.request.headers.get(SESSION_ID_HEADER)
         if response.status_code == 404 and session_id:
             # The specification has a server answer 404 to every request in a session it has ended.
-            if request_id and await _may_answer(response, request_id):
-                raise TransportError(f"the server answered 404 to {method!r}", status=404)
+            payload = await _possible_answer(response, request_id) if request_id else None
+            if payload is not None:
+                raise TransportError(self._refusal(response, method, payload), status=404)
             raise SessionEnded(session_id, method)
         if response.status_code == 404:
             raise TransportError(
                 f"the server has no MCP endpoint at that address ({method})", status=404
             )
-        if response.status_code >= 400:
+        if response.is_redirect:
+            target = redirect_target(response, self._credentials(response.request))
             raise TransportError(
-                f"the server answered {response.status_code} to {method!r}",
+                f"the server redirects to {target}, and a connection follows no redirect; if that "
+                "is the address of its MCP endpoint, save it in this connection",
                 kind="protocol_incompatible",
                 status=response.status_code,
-                payload=await read_bounded(response),
             )
+        if response.status_code >= 400:
+            payload = await read_bounded(response)
+            raise TransportError(
+                self._refusal(response, method, payload),
+                kind="protocol_incompatible",
+                status=response.status_code,
+                payload=payload,
+            )
+
+    def _credentials(self, request: httpx.Request) -> set[str]:
+        return credentials_of(request, _auth_headers(self._config).keys(), self._config.secret)
+
+    def _refusal(self, response: httpx.Response, method: str, payload: bytes) -> str:
+        """Name the status, with the reason the server gives, so that an agent can correct it."""
+        answered = f"the server answered {response.status_code} to {method!r}"
+        reason = refusal_reason(payload, self._credentials(response.request))
+        return f'{answered} and said: "{reason}"' if reason else answered
 
     async def terminate(self) -> None:
         """End the session, when the server issued one, checking the dial in this task.
@@ -828,14 +848,16 @@ def _answer(message: Incoming) -> bytes:
     )
 
 
-async def _may_answer(response: httpx.Response, request_id: str) -> bool:
-    """Whether an HTTP error may be the reply to one request, which the server then may have run.
+async def _possible_answer(response: httpx.Response, request_id: str) -> bytes | None:
+    """The body of an HTTP error that may be the reply to one request, or None.
 
+    The server may have run such a request.
     The refusal of an ended session opens no stream, and its body names no request.
     """
     if response.headers.get("content-type", "").lower().startswith("text/event-stream"):
-        return True
-    return json.dumps(request_id).encode() in await read_bounded(response)
+        return b""
+    payload = await read_bounded(response)
+    return payload if json.dumps(request_id).encode() in payload else None
 
 
 async def guard_target(
