@@ -18,16 +18,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
 )
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend
@@ -630,7 +627,7 @@ def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(sandbox: 
     """
     assert sandbox.command() == 0
     assert sandbox.has_room()
-    terminal = sandbox.manager.spawn_terminal(sandbox.spec, workdir="/", rows=24, cols=80)
+    terminal = sandbox.manager.terminals.spawn(sandbox.spec, workdir="/", rows=24, cols=80)
     terminal.suspend()
     terminal.resume()
     sandbox.fill()

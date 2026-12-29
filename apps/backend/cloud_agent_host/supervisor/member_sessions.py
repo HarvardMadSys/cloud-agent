@@ -15,11 +15,11 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxSpec,
     RetainedChatLost,
     SandboxActionFacts,
 )
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.driver_errors import session_gone
 from cloud_agent_host.drivers import (
