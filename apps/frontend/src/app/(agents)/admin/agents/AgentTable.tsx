@@ -24,7 +24,8 @@ const WIDE_COLUMN = 'hidden [@container(min-width:640px)]:table-column';
 const WIDE_CELL = 'hidden [@container(min-width:640px)]:table-cell';
 const NARROW = '[@container(min-width:640px)]:hidden';
 /** A phone's columns keep their words whole with less between them. */
-const CELL = `${DATA_TD} [@container(max-width:639.98px)]:px-2`;
+const TIGHT = '[@container(max-width:639.98px)]:px-2';
+const CELL = `${DATA_TD} ${TIGHT}`;
 const ACTION =
   'ui-button whitespace-nowrap px-2.5 text-[13px] [@media(pointer:fine)]:min-h-7 disabled:cursor-not-allowed';
 
@@ -34,10 +35,10 @@ function Columns() {
   return (
     <colgroup>
       <col />
-      <col className="w-[46%] [@container(min-width:640px)]:w-[27%] [@container(min-width:900px)]:w-[29%]" />
+      <col className="w-[49%] [@container(min-width:640px)]:w-[27%] [@container(min-width:900px)]:w-[29%]" />
       <col className={`${WIDE_COLUMN} w-[21%]`} />
       <col className={`${WIDE_COLUMN} w-[18%] [@container(min-width:900px)]:w-[14%]`} />
-      <col className="w-[24%] [@container(min-width:640px)]:w-[15%] [@container(min-width:900px)]:w-[17%]" />
+      <col className="w-[23%] [@container(min-width:640px)]:w-[15%] [@container(min-width:900px)]:w-[17%]" />
     </colgroup>
   );
 }
@@ -49,7 +50,7 @@ function Head() {
         <th scope="col" className={`${DATA_TH} pl-0`}>
           Agent
         </th>
-        <th scope="col" className={DATA_TH}>
+        <th scope="col" className={`${DATA_TH} ${TIGHT}`}>
           Version for new tasks
         </th>
         <th scope="col" className={`${DATA_TH} ${WIDE_CELL}`}>
@@ -66,12 +67,10 @@ function Head() {
   );
 }
 
-const TABLE = `${DATA_TABLE} table-fixed`;
-
 export function AgentTableOutline() {
   return (
     <TableScroll label="Agents table" container>
-      <table className={TABLE}>
+      <table className={`${DATA_TABLE} table-fixed`}>
         <Columns />
         <Head />
         <tbody>
@@ -80,7 +79,7 @@ export function AgentTableOutline() {
               <td className={`${DATA_TD} pl-0`}>
                 <Bone className="h-2.5 w-24" />
               </td>
-              <td className={DATA_TD}>
+              <td className={CELL}>
                 <Bone className="h-8 w-full max-w-40" />
               </td>
               <td className={`${DATA_TD} ${WIDE_CELL}`}>
@@ -328,7 +327,7 @@ export function AgentTable({
 }) {
   return (
     <TableScroll label="Agents table" container>
-      <table className={TABLE}>
+      <table className={`${DATA_TABLE} table-fixed`}>
         <caption className="sr-only">Agents and their versions</caption>
         <Columns />
         <Head />
