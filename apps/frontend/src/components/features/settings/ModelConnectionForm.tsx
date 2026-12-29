@@ -21,7 +21,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ModelIdsField } from './ModelIdsField';
-import { SettingsGroup } from './layout';
+import { SettingsGroup } from '@/components/ui/SettingsRows';
 import type { Operate } from './connectionOps';
 import { useModelSuggestions } from './useModelSuggestions';
 import {

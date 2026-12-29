@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { addConnectionModel, type KeptModelOffer } from '@/lib/api/modelConnections';
-import { NEW_MODELS_HREF } from '@/components/features/settings/navigation';
+import { NEW_MODELS_HREF } from '@/lib/navigation';
 import { nearby, OfferedModels } from '@/components/features/settings/OfferedModels';
 import { announceModelConnectionsChanged } from './modelConnectionEvents';
 import { NEW_MODELS_SECTION } from './useNewModels';

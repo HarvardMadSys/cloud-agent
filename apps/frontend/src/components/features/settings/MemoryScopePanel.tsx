@@ -26,8 +26,8 @@ import {
 } from '@/lib/api/agentMemory';
 import { useRefocus } from '@/lib/useRefocus';
 import { APIError } from '@/lib/utils/errors';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { memoryScope } from './settingsReads';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { memoryScope } from '@/components/features/agents/settingsReads';
 import { AddMemoryForm, ClearConfirm, MemoryRow, ScopeUnread } from './MemoryScopeParts';
 
 const PROBLEMS = {

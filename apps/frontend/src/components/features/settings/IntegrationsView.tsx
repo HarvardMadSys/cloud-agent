@@ -11,9 +11,9 @@ import {
   MENU_ROW_DESTRUCTIVE,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { integrations } from '@/components/features/settings/settingsReads';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { integrations } from '@/components/features/agents/settingsReads';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
 import { disconnectAgentIntegration, disconnectGitHubAccount } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';

@@ -1,6 +1,6 @@
 'use client';
 
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';

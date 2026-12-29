@@ -5,7 +5,7 @@
 
 import { Bone } from '@/components/ui/Bone';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { cachedShare, formatShare } from '@/components/features/usage/usagePresent';
+import { cachedShare, formatShare } from '@/lib/api/usagePresent';
 import type {
   AdminUsageAggregate,
   AdminUsageFilters,
