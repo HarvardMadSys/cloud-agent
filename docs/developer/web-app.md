@@ -135,7 +135,7 @@ still lands on it (`formerId` in
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
 answers are kept in the browser's memory under the account they were read for
-([`settingsReads.ts`](../../apps/frontend/src/components/features/agents/settingsReads.ts)),
+([`accountReads.ts`](../../apps/frontend/src/components/features/agents/accountReads.ts)),
 and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too
@@ -2399,7 +2399,7 @@ enabled ones is `relayed`, which every answer about a connection carries, so a
 save that makes one eligible counts at once. The next visit shows the last
 connections and offers at once and reads them again behind. Both are kept for
 the signed-in account, in this tab's memory, until a connection changes in any
-tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
+tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/agents/models/lastModelAnswers.ts)).
 The sign-ins kept for the owner's tasks are drawn once the connections above
 them have their length, or after three seconds, so an answer does not push them
 down.
@@ -2418,7 +2418,7 @@ alone, keeps models added or removed on either side, and closes when its
 connection is gone. A key typed for a Base URL that has changed since is
 cleared, and the form asks for it again. After a change whose end is not known,
 the connections are not kept for the next visit
-([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
+([`useConnectionList.ts`](../../apps/frontend/src/components/features/agents/models/useConnectionList.ts)).
 
 The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
@@ -2435,13 +2435,13 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
 [`ModelConnectionCard.tsx`](../../apps/frontend/src/components/features/settings/ModelConnectionCard.tsx),
 [`RowMenu.tsx`](../../apps/frontend/src/components/ui/RowMenu.tsx),
-[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
+[`providedModels.ts`](../../apps/frontend/src/components/features/agents/models/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
 [`modelMenu.ts`](../../apps/frontend/src/components/features/agents/composer/modelMenu.ts),
 [`planSignIn.ts`](../../apps/frontend/src/components/features/agents/composer/planSignIn.ts),
 [`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
-[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx),
-[`newModels.ts`](../../apps/frontend/src/components/features/settings/newModels.ts),
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/agents/models/OfferedModels.tsx),
+[`newModels.ts`](../../apps/frontend/src/components/features/agents/models/newModels.ts),
 [`useNewModels.ts`](../../apps/frontend/src/components/features/agents/composer/useNewModels.ts)
 and [`NewModelsSection.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsSection.tsx).
 

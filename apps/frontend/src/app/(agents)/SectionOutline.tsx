@@ -4,7 +4,7 @@ import { useLayoutEffect } from 'react';
 import { useT } from '@/components/providers';
 import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
-import { SETTINGS_PATHS, USAGE_PATH } from '@/lib/navigation';
+import { SETTINGS_PATHS, USAGE_PATH } from '@/lib/appPaths';
 import { SettingsPage } from '@/components/ui/SettingsPage';
 import { Button } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';

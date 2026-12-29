@@ -17,7 +17,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/ui/SettingsPage';
-import { environments as environmentsRead } from '@/components/features/agents/settingsReads';
+import { environments as environmentsRead } from '@/components/features/agents/accountReads';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { RowMenu } from '@/components/ui/RowMenu';

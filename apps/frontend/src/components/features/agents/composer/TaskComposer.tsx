@@ -5,7 +5,7 @@ import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import { isFirstVisit, useFirstRun } from './firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { forgetComposerDraft, peekComposerDraft } from '../githubReturn';
-import { useOfferedEffort } from './effort';
+import { useOfferedEffort } from '@/components/features/agents/models/effort';
 import { useAuth, useT } from '@/components/providers';
 import { useComposerDraftStore } from './useComposerDraft';
 import { Picker } from './Picker';

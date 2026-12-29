@@ -10,7 +10,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { setModelSetup } from './modelSetup';
 import { ModelSignInButton } from './ModelSignInButton';
 
-vi.mock('../agents/githubAccess', () => ({ leaveFor: vi.fn() }));
+vi.mock('@/components/features/agents/githubAccess', () => ({ leaveFor: vi.fn() }));
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');

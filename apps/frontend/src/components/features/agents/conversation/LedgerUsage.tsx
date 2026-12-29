@@ -12,7 +12,7 @@ import type { AgentJob } from '../types';
 import { useJobUsageReads } from '../AgentReadProvider';
 import { isActiveJobState } from '../conversationJob';
 import { restLeft } from '../taskOpening';
-import { usageSourceKey } from '../composer/providedModels';
+import { usageSourceKey } from '@/components/features/agents/models/providedModels';
 import { counted, reportedInput } from './reportedInput';
 import {
   isOlderUsage,
