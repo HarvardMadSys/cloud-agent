@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
@@ -11,6 +11,7 @@ import { useSearchText } from '@/lib/useSearchText';
 import { AppliedFilters, FilterButton } from './FilterPanel';
 import type { ListFilter } from './listFilters';
 import { useSearchKey } from './listKeyboard';
+import { focusListStart, focusLost } from './listFocus';
 import { useListWords } from './listWords';
 
 export interface ListSearch {
@@ -156,8 +157,17 @@ export function ListToolbar<T extends string>({
 }) {
   const words = useListWords();
   const selected = selection && (selection.count > 0 || selection.note) ? selection : null;
+  const toolbar = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  // Clear goes with the bar it is in, and would take the focus with it.
+  const cleared = useRef(false);
+  useEffect(() => {
+    if (!cleared.current || selected) return;
+    cleared.current = false;
+    if (focusLost()) focusListStart(toolbar.current);
+  }, [selected]);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div ref={toolbar} className="flex min-w-0 flex-col gap-2">
       <div className="relative">
         {/* Under the bar for ticked rows it keeps its height, so the table stands still. Views on a
             line of their own stay in view. */}
@@ -170,7 +180,9 @@ export function ListToolbar<T extends string>({
             className={`ml-auto flex shrink-0 items-center gap-1 ${end ? 'list-phone:w-full list-phone:[&>:first-child]:mr-auto' : ''}`}
           >
             {end}
-            {filters.some((filter) => filter.field) ? <FilterButton filters={filters} /> : null}
+            {filters.some((filter) => filter.field) ? (
+              <FilterButton filters={filters} buttonRef={filterButton} />
+            ) : null}
             {onRefresh ? (
               <RefreshButton label={words.refresh} busy={refreshing} onClick={onRefresh} />
             ) : null}
@@ -191,7 +203,14 @@ export function ListToolbar<T extends string>({
               ) : null}
             </p>
             {selected.count > 0 ? selected.actions : null}
-            <Button look="ghost" onClick={selected.onClear} className="ml-auto shrink-0">
+            <Button
+              look="ghost"
+              onClick={() => {
+                cleared.current = true;
+                selected.onClear();
+              }}
+              className="ml-auto shrink-0"
+            >
               {words.clearSelection}
             </Button>
           </div>
@@ -201,6 +220,11 @@ export function ListToolbar<T extends string>({
         filters={filters}
         searching={Boolean(search?.value)}
         onClear={onClearFilters}
+        onEmptied={() =>
+          (
+            filterButton.current ?? toolbar.current?.querySelector<HTMLElement>('input, button')
+          )?.focus()
+        }
       />
     </div>
   );

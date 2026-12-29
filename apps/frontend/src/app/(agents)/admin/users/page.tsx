@@ -87,7 +87,7 @@ function useDecisions(view: string, waiting: boolean, list: CursorPages<PeoplePa
   const [asked, setAsked] = useState<{ decision: Decision; accounts: AccountEntry[] } | null>(null);
   /** The rows on screen when it was decided. */
   const decided = useRef<{ page: PeoplePage | null } | null>(null);
-  const { title, focusList } = useFocusList(page, error !== null);
+  const { title, focusListAfter } = useFocusList(page, error !== null);
   const ask = (decision: Decision) => {
     decided.current = null;
     setAsked({ decision, accounts: [...accounts.values()] });
@@ -113,17 +113,14 @@ function useDecisions(view: string, waiting: boolean, list: CursorPages<PeoplePa
           </Button>
         </>
       ),
-      onClear: () => {
-        clear();
-        focusList();
-      },
+      onClear: clear,
     },
     question: asked && (
       <DecideMany
         {...asked}
         onClose={() => {
           setAsked(null);
-          if (decided.current) focusList(decided.current.page);
+          if (decided.current) focusListAfter(decided.current.page);
         }}
         onDecided={({ refused }) => {
           clear();

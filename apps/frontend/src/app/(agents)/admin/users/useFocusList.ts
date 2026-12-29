@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import { focusListStart, focusLost } from '@/components/features/admin/list/listFocus';
 
 /**
- * Where the focus goes once the control that had it is gone with the bar for ticked rows: to the
- * list's first tick box, or where it has none to the page's title. Not where the reader has the
- * focus somewhere already.
+ * Gives the focus back to the list once a dialog about ticked rows has closed: the bar that it was
+ * opened from is gone with the ticks. Not where the reader has the focus somewhere already.
  */
 export function useFocusList<Page>(page: Page | null, failed: boolean) {
   const title = useRef<HTMLHeadingElement>(null);
-  /** With `after`, once other rows than those are read, which may be none. */
-  const [asked, setAsked] = useState<{ after?: Page | null } | null>(null);
+  /** The rows that the question was about: the focus waits for others, which may be none. */
+  const [after, setAfter] = useState<{ page: Page | null } | null>(null);
   useEffect(() => {
-    if (!asked || (asked.after !== undefined && asked.after === page && !failed)) return;
-    setAsked(null);
-    if (document.activeElement !== null && document.activeElement !== document.body) return;
-    const boxes = title.current
-      ?.closest('section')
-      ?.querySelector<HTMLElement>('table input[type="checkbox"]:enabled');
-    (boxes ?? title.current)?.focus();
-  }, [asked, page, failed]);
-  return { title, focusList: (after?: Page | null) => setAsked({ after }) };
+    if (!after || (after.page === page && !failed)) return;
+    setAfter(null);
+    if (focusLost()) focusListStart(title.current);
+  }, [after, page, failed]);
+  return { title, focusListAfter: (rows: Page | null) => setAfter({ page: rows }) };
 }

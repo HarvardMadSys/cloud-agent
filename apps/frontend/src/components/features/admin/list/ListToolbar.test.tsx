@@ -243,7 +243,81 @@ describe('the filters', () => {
   });
 });
 
+describe('the focus, once a button that ends filters is gone with them', () => {
+  const remove = (label: string) => {
+    const button = screen.getByRole('button', { name: `Remove the filter ${label}` });
+    button.focus();
+    fireEvent.click(button);
+  };
+  const removal = (label: string) =>
+    screen.getByRole('button', { name: `Remove the filter ${label}` });
+
+  it('goes to the next filter, else to the one before, else to the Filter button', () => {
+    render(<List start={{ team: 'Blue', state: 'running', owner: 'ada' }} />);
+    remove('Team');
+    expect(removal('State')).toHaveFocus();
+    cleanup();
+    render(<List start={{ team: 'Blue', state: 'running', owner: 'ada' }} />);
+    remove('State');
+    expect(removal('Owner')).toHaveFocus();
+    remove('Owner');
+    expect(removal('Team')).toHaveFocus();
+    remove('Team');
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveFocus();
+  });
+
+  it('goes to the Filter button from Clear filters', () => {
+    render(<List start={{ team: 'Blue', state: 'running' }} />);
+    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveFocus();
+  });
+
+  it('stays where the reader has it when a filter ends some other way', async () => {
+    render(<List start={{ state: 'running' }} />);
+    const { panel } = await openFilters('Filter 1');
+    const select = within(panel).getByRole('combobox', { name: 'State' });
+    fireEvent.click(within(openSelect(select)).getByRole('option', { name: 'Any state' }));
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
 describe('ticked rows', () => {
+  it.each([
+    ['the box that ticks them all', 'Select all'],
+    ['the search where there is no row to tick', null],
+  ])('give the focus from Clear to %s', (_, box) => {
+    function Rows() {
+      const [count, setCount] = useState(2);
+      return (
+        <section>
+          <div>
+            <List selection={{ count, actions: null, onClear: () => setCount(0) }} />
+            {box && (
+              <table>
+                <thead>
+                  <tr>
+                    <th>
+                      <input type="checkbox" aria-label={box} />
+                    </th>
+                  </tr>
+                </thead>
+              </table>
+            )}
+          </div>
+        </section>
+      );
+    }
+    render(<Rows />);
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(screen.queryByRole('group', { name: /selected$/ })).toBeNull();
+    expect(box ? screen.getByRole('checkbox', { name: box }) : field()).toHaveFocus();
+  });
+
   it('put what can be done with them in the place of the bar', () => {
     const onClear = vi.fn();
     const { rerender } = render(
