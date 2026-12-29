@@ -397,10 +397,11 @@ def _init_repository(workdir: str, stop: threading.Event | None, *, timeout_s: f
 
 
 def _wait_to_retry(seconds: float, stop: threading.Event | None) -> None:
-    if stop is None:
-        time.sleep(seconds)
-        return
-    stop.wait(seconds)
+    """Wait, ending with ``stop``, which may be an event that only ``is_set`` answers for."""
+    until = time.monotonic() + seconds
+    while (left := until - time.monotonic()) > 0:
+        check_source_stop(stop)
+        time.sleep(min(left, _CANCEL_POLL_S))
     check_source_stop(stop)
 
 

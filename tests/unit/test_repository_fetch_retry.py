@@ -16,6 +16,7 @@ import pytest
 
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.run_failure import owner_text
+from cloud_agent_host.turn.shared_live_attempt import _TurnOver
 from cloud_agent_host.turn.source_preparation import (
     CheckoutTooLarge,
     RepositoryNotFetched,
@@ -203,13 +204,16 @@ def test_no_try_begins_with_too_little_time_left(server, tmp_path, monkeypatch):
     assert len(server.asked) == 1
 
 
-def test_a_stop_ends_the_wait_for_the_next_try(server, tmp_path, monkeypatch):
+@pytest.mark.parametrize("asked", ["event", "turn"])
+def test_a_stop_ends_the_wait_for_the_next_try(server, tmp_path, monkeypatch, asked):
+    """Asked of the event itself, or found by an event that looks whether the turn is over."""
     monkeypatch.setattr(source_preparation, "_FETCH_RETRY_WAITS_S", (60.0, 60.0))
-    stop = threading.Event()
+    stopped = threading.Event()
+    stop = stopped if asked == "event" else _TurnOver(stopped.is_set)
 
     def trouble(handler: _Handler) -> bool:
         # After git has ended, so that the Stop comes during the wait.
-        threading.Timer(1.0, stop.set).start()
+        threading.Timer(1.0, stopped.set).start()
         return _unavailable(handler)
 
     server.trouble = trouble
