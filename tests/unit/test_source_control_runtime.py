@@ -14,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
+from tests.support.background_loops import loop_names
 from tests.support.owners import use_session_secret
 
 from cloud_agent.settings import number_setting
@@ -619,7 +620,6 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     import asyncpg
 
     from cloud_agent.app import lifespan
-    from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS
 
     key = tmp_path / "github-app.pem"
     key.write_text(private_pem)
@@ -643,24 +643,25 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     async def idle(*args: Any, **kwargs: Any) -> None:
         await asyncio.Event().wait()
 
-    monkeypatch.setattr("cloud_agent.bootstrap.lifespan.reap_expired_attempts", recording("reaper"))
+    monkeypatch.setattr("cloud_agent.bootstrap.loops.reap_expired_attempts", recording("reaper"))
     monkeypatch.setattr(
-        "cloud_agent.bootstrap.lifespan.run_pending_message_maintenance", recording("queue")
+        "cloud_agent.bootstrap.loops.run_pending_message_maintenance", recording("queue")
     )
     monkeypatch.setattr(
-        "cloud_agent.bootstrap.lifespan.coordinate_sandbox_deletions", recording("sandbox_deletion")
+        "cloud_agent.workers.sandbox_deletion.coordinate_sandbox_deletions",
+        recording("sandbox_deletion"),
     )
     monkeypatch.setattr(
-        "cloud_agent.bootstrap.lifespan.maintain_agent_memories", recording("memory")
+        "cloud_agent.workers.agent_memory.maintain_agent_memories", recording("memory")
     )
     for loop_path in (
         "cloud_agent.settings.synchronize_settings",
         # This wiring test uses a fake pool; its notification listener must
         # also stay idle instead of resolving the test-only database hostname.
-        "cloud_agent.bootstrap.lifespan.listen",
+        "cloud_agent.bootstrap.loops.listen",
         "cloud_agent.workers.capacity_history.prune_host_capacity_history",
-        "cloud_agent.deployment.operational_health.monitor_queue",
-        "cloud_agent.mcp.runtime.maintain_host_sessions",
+        "cloud_agent.bootstrap.loops.monitor_queue",
+        "cloud_agent.bootstrap.loops.maintain_host_sessions",
         "cloud_agent.mcp.catalog.McpCatalog.run",
         "cloud_agent.workers.profiling_control.ProfilingPolicyWorker.run",
     ):
@@ -682,6 +683,7 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     app = FastAPI()
     async with lifespan(app, background=True):
         runtime = app.state.source_control
+        loops = app.state.background_loops
         await asyncio.sleep(0)
         assert isinstance(runtime, SourceControlRuntime)
         assert app.state.compute_commands is compute_commands
@@ -691,11 +693,11 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
             http=app.state.http,
         )
         assert "compute" in started
-        assert not app.state.compute_resource_task.done()
+        assert not loops.task("compute_resource_task").done()
         assert "sandbox_deletion" in started
-        assert not app.state.sandbox_deletion_task.done()
+        assert not loops.task("sandbox_deletion_task").done()
         assert "memory" in started
-        assert not app.state.agent_memory_task.done()
+        assert not loops.task("agent_memory_task").done()
         assert not hasattr(app.state, "app_credentials")
         # Waiting messages are settled outside the reaper now, and the App
         # went with them to the task that asks for it.
@@ -707,9 +709,9 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
 
     assert client.is_closed, "the App's client outlived the application that owned it"
     assert compute_stopped.is_set()
-    assert app.state.compute_resource_task.cancelled()
-    assert app.state.sandbox_deletion_task.cancelled()
-    assert app.state.agent_memory_task.cancelled()
+    assert loops.task("compute_resource_task").cancelled()
+    assert loops.task("sandbox_deletion_task").cancelled()
+    assert loops.task("agent_memory_task").cancelled()
 
     # The MCP listener shares the database but must not start another scheduler.
     compute_builder.reset_mock()
@@ -725,12 +727,11 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     async with lifespan(relay, background=False):
         await asyncio.sleep(0)
         assert not started, f"the relay listener started {sorted(started)}"
-        # Its own two: settings, and the MCP sessions this process holds. Every
-        # other task is None.
-        running = {
-            name for name in _SHUTDOWN_TASK_ATTRS if getattr(relay.state, name, None) is not None
+        # Its own two: settings, and the MCP sessions this process holds.
+        assert set(loop_names(relay.state.background_loops)) == {
+            "settings_task",
+            "mcp_maintenance_task",
         }
-        assert running == {"settings_task", "mcp_maintenance_task"}
         assert relay.state.source_control is None
         assert relay.state.compute_commands is None
         compute_builder.assert_not_called()

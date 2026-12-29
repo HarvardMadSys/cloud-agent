@@ -4,7 +4,7 @@ import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
@@ -12,6 +12,7 @@ import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
 import { undeclaredEfforts } from '@/test/connectionConfig';
+import { loadPopupParts } from '@/test/popupParts';
 
 answerQueue('ajob_1', 'succeeded');
 
@@ -61,6 +62,8 @@ function chooseModel(name: string) {
   fireEvent.click(screen.getByLabelText('Model for this run'));
   fireEvent.click(screen.getByRole('option', { name }));
 }
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   vi.mocked(getAgentConfig).mockReset().mockResolvedValue(CONFIG);
