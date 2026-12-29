@@ -24,10 +24,18 @@ choose.
 
 Under **Waiting**, applications can be ticked and approved or declined together.
 The question names each account ticked with the reason it gave, the accounts with
-the same name, and those left out because their email is not verified. Each
+the same name, and those left out, each with the reason: a suspended or closed
+account, or an email that is not verified. Each
 account is decided as it was when it was ticked: the service refuses one that has
 changed since, and the dialog says which and why. Another view, search or filter
-starts with none ticked.
+starts with none ticked, and an account that has left the list is no longer
+ticked, which the bar says.
+
+The accounts are decided one after another. The rest are not tried once one goes
+30 seconds without an answer, administrator access is refused or the session
+ends; the dialog lists what was done, what was not and why. Leaving the page
+stops after the request that is out, and a message says how many were done,
+failed and not tried. Closing the tab asks first.
 
 **Withdrawn** lists the active
 accounts whose access was withdrawn; suspending and closing an account

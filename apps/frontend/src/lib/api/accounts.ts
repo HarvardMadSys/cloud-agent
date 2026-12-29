@@ -168,9 +168,10 @@ export async function updateAccount(
   account: AccountEntry,
   action: AccountAction,
   reason: string,
+  signal?: AbortSignal,
 ): Promise<AccountEntry> {
   return requestJson(
     `/v1/admin/accounts/${encodeURIComponent(account.id)}`,
-    jsonRequest('PATCH', { action, reason, expected_version: account.waitlist.version }),
+    jsonRequest('PATCH', { action, reason, expected_version: account.waitlist.version }, signal),
   );
 }

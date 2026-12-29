@@ -3,7 +3,7 @@
 // everything about one account is decided; the applications waiting can also be ticked and decided
 // together. The search, the view, the filters and the order are in the address.
 import Link from 'next/link';
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable, type TickedRows } from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
@@ -20,13 +20,15 @@ import { people, type PeoplePage } from '../reads/users';
 import { AdminRequired } from '../shared';
 import { useCursorPages, type CursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
-import { DecideMany, type Decision } from './DecideMany';
+import { DecideMany } from './DecideMany';
+import type { Decision } from './decideEach';
 import { useDensity } from './density';
 import { filtersFromQuery, queryFromFilters } from './filters';
 import { useMoreWords, useUsersListWords } from './listWords';
 import { accountLabel } from './naming';
 import { peopleColumns } from './peopleColumns';
 import { usePeopleBar } from './usePeopleBar';
+import { useFocusList } from './useFocusList';
 import { usePicked } from './usePicked';
 import { useUsersTabs } from './UsersTabs';
 
@@ -77,21 +79,30 @@ function End({ list, page }: { list: CursorPages<PeoplePage>; page: PeoplePage }
 }
 
 /** The accounts ticked, and the question about them while it is open. */
-function useDecisions(view: string, waiting: boolean, listed: AccountEntry[], again: () => void) {
+function useDecisions(view: string, waiting: boolean, list: CursorPages<PeoplePage>) {
   const t = useT();
   const { state, refreshUser } = useAuth();
-  const { accounts, pick, clear } = usePicked(view, listed);
+  const { page, error, retry, reload } = list;
+  const { accounts, gone, pick, clear } = usePicked(view, page?.accounts ?? null, list.hasMore);
   const [asked, setAsked] = useState<{ decision: Decision; accounts: AccountEntry[] } | null>(null);
-  const ask = (decision: Decision) => setAsked({ decision, accounts: [...accounts.values()] });
+  /** The rows on screen when it was decided. */
+  const decided = useRef<{ page: PeoplePage | null } | null>(null);
+  const { title, focusList } = useFocusList(page, error !== null);
+  const ask = (decision: Decision) => {
+    decided.current = null;
+    setAsked({ decision, accounts: [...accounts.values()] });
+  };
   const ticks: TickedRows<AccountEntry> = {
     ticked: new Set(accounts.keys()),
     onTick: pick,
     name: (account) => accountLabel(account, t),
   };
   return {
+    title,
     ticks: waiting ? ticks : undefined,
     selection: {
       count: accounts.size,
+      note: gone > 0 ? t('adminAccounts.many.gone', { count: gone }) : undefined,
       actions: (
         <>
           <Button look="primary" size="sm" onClick={() => ask('approve')}>
@@ -102,16 +113,24 @@ function useDecisions(view: string, waiting: boolean, listed: AccountEntry[], ag
           </Button>
         </>
       ),
-      onClear: clear,
+      onClear: () => {
+        clear();
+        focusList();
+      },
     },
     question: asked && (
       <DecideMany
         {...asked}
-        onClose={() => setAsked(null)}
-        onDecided={() => {
+        onClose={() => {
+          setAsked(null);
+          if (decided.current) focusList(decided.current.page);
+        }}
+        onDecided={({ refused }) => {
           clear();
-          again();
-          if (asked.accounts.some(({ id }) => id === state.user?.id)) void refreshUser();
+          decided.current = { page };
+          (retry ?? reload)();
+          if (!refused && asked.accounts.some(({ id }) => id === state.user?.id))
+            void refreshUser();
         }}
       />
     ),
@@ -146,21 +165,27 @@ function People() {
     density,
     onDensity: setDensity,
   });
-  const { ticks, selection, question } = useDecisions(
+  const { title, ticks, selection, question } = useDecisions(
     view,
     filters.status === 'pending',
-    accounts,
-    retry ?? reload,
+    list,
   );
   const columns = useMemo(
     () => peopleColumns(t, filters.sort, density, view),
     [t, filters.sort, density, view],
   );
-  if (denied) return <AdminRequired />;
+  // Access may be refused in the middle of a decision, whose dialog says what was done before.
+  if (denied && !question) return <AdminRequired />;
   return (
     <AdminPage section="users" translated>
       <ListWordsProvider value={words}>
-        <ListHead title={t('adminAccounts.section')} beside actions={<SignUpRules />} tabs={tabs} />
+        <ListHead
+          title={t('adminAccounts.section')}
+          titleRef={title}
+          beside
+          actions={<SignUpRules />}
+          tabs={tabs}
+        />
         <ListArea>
           <ListToolbar
             search={{

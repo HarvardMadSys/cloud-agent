@@ -4,10 +4,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
+import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import { APIError } from '@/lib/utils/errors';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
+import toast from 'react-hot-toast';
 import { deferred } from '@/test/deferred';
+import { openAbout } from '../aboutTestFixtures';
+import { ANSWER_MS } from './decideEach';
 import { COUNT_VIEWS, FILTERS, STATES } from './options';
 import PeoplePage from './page';
 import { defaultRunningTurns } from '@/test/accounts';
@@ -129,10 +133,10 @@ describe('the list', () => {
     const lab = screen.getByRole('link', { name: 'Lab (owner)' });
     expect(lab).toHaveAttribute('href', '/admin/users/teams/team-lab');
     expect(screen.getByText('+2 more')).toHaveAttribute('title', 'Side project (admin), Third');
-    expect(screen.getByRole('columnheader', { name: 'Last active' })).toHaveAttribute(
-      'title',
-      expect.stringMatching(/^When this account last signed in/),
-    );
+    // What it counts is behind an (i), which is no part of the column's name.
+    const column = screen.getByRole('columnheader', { name: /^Last active$/ });
+    expect(within(column).getByRole('button', { name: 'About Last active' })).toBeInTheDocument();
+    expect(openAbout('Last active')).toHaveTextContent(/^When this account last signed in/);
     expect(screen.getByText('2 accounts')).toBeInTheDocument();
   });
 
@@ -436,6 +440,8 @@ describe('deciding several applications', () => {
     render(<PeoplePage />);
     await screen.findByRole('link', { name: 'Ada' });
   }
+  /** Whom each request was about, and what it asked for. */
+  const sent = () => vi.mocked(api.updateAccount).mock.calls.map((call) => call.slice(0, 3));
   const choose = async (decision: 'Approve' | 'Decline') =>
     fireEvent.click(within(await bar()).getByRole('button', { name: decision }));
 
@@ -461,7 +467,7 @@ describe('deciding several applications', () => {
     lists([bo]);
     fireEvent.click(question().getByRole('button', { name: 'Approve access for 2 people' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(api.updateAccount).mock.calls).toEqual([
+    expect(sent()).toEqual([
       [ada, 'approve', ''],
       [cy, 'approve', ''],
     ]);
@@ -469,16 +475,27 @@ describe('deciding several applications', () => {
     expect(screen.queryByRole('group', { name: /selected$/ })).toBeNull();
   });
 
+  // Refresh is under the bar for ticked rows, but a read can still come, as after a failed one.
+  const refresh = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+
   it('acts on what was ticked, not on what a later read put in its place', async () => {
     await open();
     tick('ada');
     tick('bo');
-    // Somebody decided Bo meanwhile, and Ada applied again with other words.
-    const again = { ...ada, waitlist: { ...ada.waitlist, version: 9, purpose: 'Something else' } };
-    lists([again, cy, person('dee')]);
-    // Refresh is under the bar for ticked rows, but a read can still come, as after a failed one.
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+    // Both applied again meanwhile, with other words.
+    const later = (account: AccountEntry) => ({
+      ...account,
+      waitlist: { ...account.waitlist, version: 9, purpose: 'Something else' },
+    });
+    lists([later(ada), later(bo), cy, person('dee')]);
+    refresh();
     await screen.findByRole('link', { name: 'Dee' });
+    expect(await bar()).toHaveTextContent('2 selected');
+    // Ticking all of them again takes the others alone.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    tick('cy');
+    tick('dee');
     expect(await bar()).toHaveTextContent('2 selected');
     await choose('Approve');
     expect(named()).toEqual(['Ada ada@example.test', 'Bo bo@example.test']);
@@ -542,7 +559,7 @@ describe('deciding several applications', () => {
     expect(out).toHaveTextContent('Eve eve@example.testEmail unverified');
     fireEvent.click(question().getByRole('button', { name: 'Approve access for 1 person' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(api.updateAccount).mock.calls).toEqual([[ada, 'approve', '']]);
+    expect(sent()).toEqual([[ada, 'approve', '']]);
   });
 
   it('says whose name an applicant took', async () => {
@@ -571,7 +588,7 @@ describe('deciding several applications', () => {
     expect(yes).toHaveClass('ui-button-danger');
     fireEvent.click(yes);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(api.updateAccount).mock.calls).toEqual([
+    expect(sent()).toEqual([
       [ada, 'reject', 'Not this term'],
       [bo, 'reject', 'Not this term'],
     ]);
@@ -603,22 +620,244 @@ describe('deciding several applications', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('takes a tick away again, and decides nothing for that one', async () => {
+    vi.mocked(api.updateAccount).mockResolvedValue(ada);
+    await open();
+    tick('ada');
+    tick('bo');
+    tick('bo');
+    expect(screen.getByRole('checkbox', { name: 'Select bo@example.test' })).not.toBeChecked();
+    expect(await bar()).toHaveTextContent('1 selected');
+    await choose('Approve');
+    expect(named()).toEqual(['Ada ada@example.test']);
+    fireEvent.click(question().getByRole('button', { name: 'Approve access for 1 person' }));
+    await waitFor(() => expect(sent()).toEqual([[ada, 'approve', '']]));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(screen.queryByRole('group', { name: /selected$/ })).toBeNull();
+  });
+
+  it('unticks those who have left the list, and says how many', async () => {
+    await open([ada, bo, cy]);
+    for (const name of ['ada', 'bo', 'cy']) tick(name);
+    lists([ada, cy, person('dee')]);
+    refresh();
+    await screen.findByRole('link', { name: 'Dee' });
+    const selected = await bar();
+    expect(within(selected).getByRole('status')).toHaveTextContent('2 selected1 no longer waiting');
+    await choose('Approve');
+    expect(named()).toEqual(['Ada ada@example.test', 'Cy cy@example.test']);
+    fireEvent.click(question().getByRole('button', { name: 'Cancel' }));
+    // Until the next change of what is ticked.
+    tick('dee');
+    expect(await bar()).toHaveTextContent(/^3 selected(?!.*no longer)/);
+    // Of all of them, it is still said, with nothing left to do but Clear.
+    lists([person('eli')]);
+    refresh();
+    await screen.findByRole('link', { name: 'Eli' });
+    const none = await bar();
+    expect(none).toHaveTextContent('0 selected3 no longer waiting');
+    expect(within(none).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(none).getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('group', { name: /selected$/ })).toBeNull();
+  });
+
+  it('keeps a tick on somebody whom newer ones pushed to the next page', async () => {
+    at('?status=pending');
+    vi.mocked(api.listAccounts)
+      .mockResolvedValueOnce({ accounts: [ada, bo], total: 3 })
+      .mockResolvedValue({ accounts: [person('new'), ada], total: 4 });
+    render(<PeoplePage />);
+    await screen.findByRole('link', { name: 'Bo' });
+    tick('bo');
+    refresh();
+    await screen.findByRole('link', { name: 'New' });
+    expect(within(await bar()).getByRole('status')).toHaveTextContent(/^1 selected$/);
+    await choose('Approve');
+    expect(named()).toEqual(['Bo bo@example.test']);
+  });
+
+  it('says why each is left out: a suspended account before an address not verified', async () => {
+    const unverified = { ...person('x').identity!, identity_verified: false };
+    const eve = person('eve', {
+      status: 'suspended',
+      identity: { ...unverified, user_name: 'Eve' },
+    });
+    await open([ada, eve]);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await choose('Decline');
+    const out = question().getByRole('region', { name: 'Not included' });
+    expect(out).toHaveTextContent(/Suspended$/);
+    expect(out).not.toHaveTextContent('unverified');
+  });
+
+  it('puts the focus on the list once the bar is gone, and on the title without a list', async () => {
+    vi.mocked(api.updateAccount).mockResolvedValue(ada);
+    await open();
+    tick('ada');
+    const clear = within(await bar()).getByRole('button', { name: 'Clear' });
+    clear.focus();
+    fireEvent.click(clear);
+    const all = () => screen.getByRole('checkbox', { name: 'Select all' });
+    await waitFor(() => expect(all()).toHaveFocus());
+    const approve = async (names: string[], left: AccountEntry[]) => {
+      names.forEach(tick);
+      const button = within(await bar()).getByRole('button', { name: 'Approve' });
+      button.focus();
+      fireEvent.click(button);
+      lists(left);
+      fireEvent.click(question().getByRole('button', { name: /^Approve access for/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await approve(['ada'], [bo, cy]);
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Ada' })).toBeNull());
+    await waitFor(() => expect(all()).toHaveFocus());
+    await approve(['bo', 'cy'], []);
+    await waitFor(() => expect(screen.queryByRole('table')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
+  it.each([1, 3])('names the one that failed of %i', async (count) => {
+    vi.mocked(api.updateAccount)
+      .mockRejectedValueOnce(new APIError('down', 'The service is down.', 503))
+      .mockResolvedValue(bo);
+    await open();
+    ['ada', 'bo', 'cy'].slice(0, count).forEach(tick);
+    await choose('Approve');
+    fireEvent.click(question().getByRole('button', { name: /^Approve access for/ }));
+    await waitFor(() => expect(api.updateAccount).toHaveBeenCalledTimes(count));
+    const failed = await screen.findByRole('region', { name: 'Not done' });
+    expect(within(failed).getAllByRole('listitem')).toHaveLength(1);
+    expect(failed).toHaveTextContent('Ada ada@example.testThe service is down.');
+    const done = question().queryByRole('region', { name: 'Approved' });
+    if (count === 1) expect(done).toBeNull();
+    else expect(within(done!).getAllByRole('listitem')).toHaveLength(2);
+  });
+
   it('goes on past one that fails, and stops once access is refused', async () => {
     vi.mocked(api.updateAccount)
       .mockRejectedValueOnce(new APIError('down', 'The service is down.', 503))
       .mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Could not connect.'))
-      .mockRejectedValueOnce(new APIError('forbidden', 'Not an administrator.', 403));
-    await open([ada, bo, cy, person('dee')]);
+      .mockResolvedValueOnce(cy)
+      .mockImplementationOnce(async () => {
+        // The list may not be read any more either.
+        vi.mocked(api.listAccounts).mockRejectedValue(refused);
+        throw refused;
+      });
+    const refused = new APIError('forbidden', 'Not an administrator.', 403);
+    await open([ada, bo, cy, person('dee'), person('eli')]);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
     await choose('Approve');
-    fireEvent.click(question().getByRole('button', { name: 'Approve access for 4 people' }));
-    await screen.findByRole('dialog', { name: 'Approved 0 people' });
-    expect(api.updateAccount).toHaveBeenCalledTimes(3);
-    const [first, lost, second, third] = question().getAllByRole('listitem');
-    expect(first).toHaveTextContent('The service is down.');
+    fireEvent.click(question().getByRole('button', { name: 'Approve access for 5 people' }));
+    await waitFor(() => expect(api.listAccounts).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    await screen.findByRole('dialog', { name: 'Approved 1 person' });
+    expect(api.updateAccount).toHaveBeenCalledTimes(4);
+    const items = within(question().getByRole('region', { name: 'Not done' })).getAllByRole(
+      'listitem',
+    );
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent('The service is down.');
     // It may have been done all the same.
-    expect(lost).toHaveTextContent('No answer. The list shows whether it was done.');
-    expect(second).toHaveTextContent('Not an administrator.');
-    expect(third).toHaveTextContent('Not tried.');
+    expect(items[1]).toHaveTextContent('No answer. The list shows whether it was done.');
+    expect(items[2]).toHaveTextContent('Not an administrator.');
+    expect(items[3]).toHaveTextContent('Not tried.');
+    expect(question().getByRole('region', { name: 'Approved' })).toHaveTextContent(
+      'Cy cy@example.test',
+    );
+    expect(question().getByRole('alert')).toHaveTextContent('Administrator access was refused.');
+    // Only then the page says it too.
+    expect(screen.queryByText('Admin access required')).toBeNull();
+    fireEvent.click(question().getAllByRole('button', { name: 'Close' }).at(-1)!);
+    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
+  });
+
+  it('holds the end of the session until its result is read', async () => {
+    const ended = new APIError('unauthorized', 'Sign in first.', 401);
+    const expire = async () => {
+      window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+      throw ended;
+    };
+    const signOut = vi.fn();
+    window.addEventListener(AUTH_EXPIRED_EVENT, signOut);
+    vi.mocked(api.updateAccount).mockResolvedValueOnce(ada).mockImplementation(expire);
+    await open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await choose('Approve');
+    vi.mocked(api.listAccounts).mockImplementation(expire);
+    fireEvent.click(question().getByRole('button', { name: 'Approve access for 3 people' }));
+    await screen.findByRole('dialog', { name: 'Approved 1 person' });
+    await act(async () => {});
+    expect(question().getByRole('alert')).toHaveTextContent('Your session ended.');
+    expect(question().getByRole('region', { name: 'Approved' })).toHaveTextContent('Ada');
+    expect(question().getByRole('region', { name: 'Not done' })).toHaveTextContent(/Not tried\.$/);
+    expect(signOut).not.toHaveBeenCalled();
+    fireEvent.click(question().getByRole('button', { name: 'Sign in' }));
+    expect(signOut).toHaveBeenCalledOnce();
+    window.removeEventListener(AUTH_EXPIRED_EVENT, signOut);
+  });
+
+  it('waits half a minute for an answer, and then can be closed', async () => {
+    vi.mocked(api.updateAccount).mockImplementation(
+      (_account, _action, _reason, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('The request was aborted.', 'AbortError')),
+          );
+        }),
+    );
+    await open();
+    tick('ada');
+    tick('bo');
+    await choose('Approve');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(question().getByRole('button', { name: 'Approve access for 2 people' }));
+    await act(() => vi.advanceTimersByTimeAsync(ANSWER_MS - 1));
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true');
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    vi.useRealTimers();
+    const failed = await screen.findByRole('region', { name: 'Not done' });
+    const [first, second] = within(failed).getAllByRole('listitem');
+    expect(first).toHaveTextContent('No answer. The list shows whether it was done.');
+    // The next would wait as long.
+    expect(second).toHaveTextContent('Not tried.');
+    expect(api.updateAccount).toHaveBeenCalledTimes(1);
+    fireEvent.click(question().getAllByRole('button', { name: 'Close' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('stops after the request that is out once the page is left, and says how far it got', async () => {
+    const said = vi.spyOn(toast, 'error').mockReturnValue('');
+    const answer = deferred<AccountEntry>();
+    vi.mocked(api.updateAccount)
+      .mockResolvedValueOnce(ada)
+      .mockRejectedValueOnce(new APIError('down', 'The service is down.', 503))
+      .mockReturnValueOnce(answer.promise);
+    const taken = {
+      total: 5,
+      accounts: [{ id: 'lead', label: 'lead@example.test', is_admin: true }],
+    };
+    await open([{ ...ada, same_name: taken }, bo, cy, person('dee'), person('eli')]);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await choose('Approve');
+    const closing = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(question().getAllByRole('link')).toHaveLength(2);
+    expect(closing()).toBe(false);
+    fireEvent.click(question().getByRole('button', { name: 'Approve access for 5 people' }));
+    await waitFor(() => expect(api.updateAccount).toHaveBeenCalledTimes(3));
+    // Nothing in the question leads away while it runs, and closing the tab asks first.
+    expect(question().queryByRole('link')).toBeNull();
+    expect(question().getByText('lead@example.test')).toBeInTheDocument();
+    expect(closing()).toBe(true);
+    cleanup();
+    await act(async () => answer.resolve(cy));
+    expect(api.updateAccount).toHaveBeenCalledTimes(3);
+    expect(said).toHaveBeenCalledExactlyOnceWith('Approved 2 people · 1 failed · 2 not tried');
+    expect(closing()).toBe(false);
+    said.mockRestore();
   });
 });

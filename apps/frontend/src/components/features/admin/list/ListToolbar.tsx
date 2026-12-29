@@ -42,6 +42,9 @@ export interface ListViews<T extends string = string> {
 /** What can be done with the rows that are ticked. It stands in the bar's place. */
 export interface ListSelection {
   count: number;
+  /** What became of rows that are no longer ticked. It keeps the bar, also where none are left. */
+  note?: string;
+  /** Not shown where none are left. */
   actions: ReactNode;
   onClear: () => void;
 }
@@ -152,7 +155,7 @@ export function ListToolbar<T extends string>({
   selection?: ListSelection | null;
 }) {
   const words = useListWords();
-  const selected = selection && selection.count > 0 ? selection : null;
+  const selected = selection && (selection.count > 0 || selection.note) ? selection : null;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="relative">
@@ -181,8 +184,13 @@ export function ListToolbar<T extends string>({
           >
             <p role="status" className="shrink-0 text-sm font-medium tabular-nums">
               {words.selected(selected.count)}
+              {selected.note ? (
+                <span className="ml-2 font-normal text-status-warning list-phone:ml-0 list-phone:block list-phone:text-xs">
+                  {selected.note}
+                </span>
+              ) : null}
             </p>
-            {selected.actions}
+            {selected.count > 0 ? selected.actions : null}
             <Button look="ghost" onClick={selected.onClear} className="ml-auto shrink-0">
               {words.clearSelection}
             </Button>

@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 const lead = {
@@ -281,6 +281,224 @@ test('applications ticked are named before they are approved, and only they are'
   await expect(bar).toHaveCount(0);
 });
 
+/** `count` people waiting, fifty to a page. `left` says who has gone from the list since. */
+async function manyWaiting(page: Page, count: number, left: (id: string) => boolean = () => false) {
+  const all = Array.from({ length: count }, (_, at) => {
+    const id = `u${String(at + 1).padStart(3, '0')}`;
+    return {
+      ...applicant,
+      id,
+      email: `${id}@example.test`,
+      identity: { ...applicant.identity, label: `${id}@example.test`, user_name: `Person ${id}` },
+    };
+  });
+  await page.route('**/api/v1/admin/accounts?*', (route) => {
+    const from = Number(new URL(route.request().url()).searchParams.get('offset') ?? 0);
+    const now = all.filter(({ id }) => !left(id));
+    return route.fulfill({
+      json: {
+        accounts: now.slice(from, from + 50),
+        total: now.length,
+        next_offset: from + 50 < now.length ? from + 50 : null,
+        counts: { 'admission:pending': now.length },
+      },
+    });
+  });
+  return all;
+}
+
+test('Back from an account is at its row again, in a list of several pages', async ({ page }) => {
+  await asAdministrator(page, []);
+  const all = await manyWaiting(page, 130);
+  await page.route('**/api/v1/admin/accounts/u120', (route) => route.fulfill({ json: all[119] }));
+  await page.route('**/api/v1/admin/accounts/u120/credentials', (route) =>
+    route.fulfill({ json: { credentials: [] } }),
+  );
+  const names = page.getByRole('table', { name: 'People' }).getByRole('rowheader');
+  await page.goto('/admin/users?status=pending');
+  for (const count of [100, 130]) {
+    await page.getByRole('button', { name: 'Show more' }).click();
+    await expect(names).toHaveCount(count);
+  }
+  const opened = page.getByRole('link', { name: 'Person u120', exact: true });
+  await opened.scrollIntoViewIfNeeded();
+  const before = (await opened.boundingBox())!.y;
+  await opened.click();
+  await expect(page).toHaveURL(/\/admin\/users\/u120/);
+  await expect(page.getByRole('link', { name: 'Back to users' })).toBeVisible();
+
+  const again = page.waitForResponse((answer) => answer.url().includes('offset=100'));
+  await page.goBack();
+  await expect(opened).toBeFocused();
+  await again;
+  await expect(names).toHaveCount(130);
+  await expect(opened).toBeFocused();
+  expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
+});
+
+test('leaving while applications are decided stops after the one that is out', async ({ page }) => {
+  await asAdministrator(page, []);
+  const all = await manyWaiting(page, 4);
+  const sent: string[] = [];
+  let answer = () => {};
+  for (const person of all)
+    await page.route(`**/api/v1/admin/accounts/${person.id}`, async (route) => {
+      sent.push(person.id);
+      if (person.id === 'u002')
+        return route.fulfill({ status: 503, json: { detail: 'The service is down.' } });
+      if (person.id === 'u003') await new Promise<void>((resolve) => (answer = resolve));
+      return route.fulfill({ json: person });
+    });
+  await page.goto('/admin/users');
+  await page
+    .getByRole('group', { name: 'Show' })
+    .getByRole('button', { name: /^Waiting/ })
+    .click();
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link').first().click();
+  await expect(page).not.toHaveURL(/\/admin\/users/);
+  await page.goBack();
+  await page.getByRole('checkbox', { name: 'Select all' }).check();
+  await page
+    .getByRole('group', { name: '4 selected' })
+    .getByRole('button', { name: 'Approve' })
+    .click();
+  await page.getByRole('button', { name: 'Approve access for 4 people' }).click();
+  await expect.poll(() => sent).toEqual(['u001', 'u002', 'u003']);
+  await page.goForward();
+  await expect(page).not.toHaveURL(/\/admin\/users/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  answer();
+  await expect(page.getByText('Approved 2 people · 1 failed · 1 not tried')).toBeVisible();
+  expect(sent).toEqual(['u001', 'u002', 'u003']);
+});
+
+test('closing the tab asks while applications are decided, and not after', async ({ page }) => {
+  await asAdministrator(page, []);
+  const [person] = await manyWaiting(page, 1);
+  let answer = () => {};
+  await page.route(`**/api/v1/admin/accounts/${person.id}`, async (route) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return route.fulfill({ json: person });
+  });
+  await page.goto('/admin/users?status=pending');
+  await page.getByRole('checkbox', { name: 'Select all' }).check();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    return dialog.dismiss();
+  });
+  await page.getByRole('button', { name: 'Approve access for 1 person' }).click();
+  await expect(page.getByRole('dialog')).toHaveAttribute('aria-busy', 'true');
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(['beforeunload']);
+  answer();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('at 1,024px', () => {
+  test.use({ viewport: { width: 1024, height: 760 } });
+  const lines = (target: Locator) =>
+    target.evaluate((element) => {
+      const { height } = element.getBoundingClientRect();
+      return Math.round(height / parseFloat(getComputedStyle(element).lineHeight));
+    });
+  const listed = async (page: Page, identity: object) => {
+    await asAdministrator(page, []);
+    const accounts = [{ ...applicant, identity: { ...applicant.identity, ...identity } }];
+    await page.route('**/api/v1/admin/accounts?*', (route) =>
+      route.fulfill({ json: { accounts, total: 1, counts: { all: 1 } } }),
+    );
+  };
+
+  test('an address that stands for a name is on one line, also beside a tick box', async ({
+    page,
+  }) => {
+    await listed(page, { label: 'u001@example.test', user_name: null });
+    for (const path of ['/admin/users', '/admin/users?status=pending']) {
+      await page.goto(path);
+      const address = page.getByRole('rowheader').getByText('u001@example.test').first();
+      await expect(address).toBeVisible();
+      expect(await lines(address), path).toBe(1);
+    }
+  });
+
+  test('every state is a whole word, and the headings are level', async ({ page }) => {
+    await listed(page, { user_name: 'Person u001' });
+    await page.route('**/api/v1/admin/accounts?*', (route) => {
+      const accounts = [
+        {
+          ...applicant,
+          status: 'suspended',
+          waitlist: { ...applicant.waitlist, status: 'revoked' },
+        },
+        { ...lead, teams: [{ id: 'team-1', name: 'Compilers', role: 'member' }] },
+      ];
+      return route.fulfill({ json: { accounts, total: 2, counts: { all: 2 } } });
+    });
+    // The second is the narrowest with a column for each.
+    for (const width of [1024, 932]) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.goto('/admin/users');
+      for (const word of ['Withdrawn', 'Suspended', 'Compilers']) {
+        const cell = page.getByRole('cell').getByText(word, { exact: true }).last();
+        await expect(cell).toBeVisible();
+        expect(await lines(cell), `${word} at ${width}px`).toBe(1);
+      }
+      const over = await page
+        .getByRole('table', { name: 'People' })
+        .evaluate((table) => table.scrollWidth - table.parentElement!.clientWidth);
+      expect(over).toBeLessThanOrEqual(0);
+    }
+    const tops = await page
+      .getByRole('columnheader')
+      .evaluateAll((cells) =>
+        cells
+          .filter((cell) => cell.getClientRects().length > 0)
+          .map((cell) => Math.round(cell.querySelector('span')!.getBoundingClientRect().top)),
+      );
+    expect(new Set(tops).size).toBe(1);
+  });
+
+  test('a long name is cut after two lines, and is whole on hover', async ({ page }) => {
+    const name =
+      'Wolfeschlegelsteinhausenbergerdorff the Younger of the Compiler Laboratory, Group 4';
+    await listed(page, { user_name: name });
+    await page.goto('/admin/users');
+    const long = page.getByRole('rowheader').getByText(name);
+    await expect(long).toBeVisible();
+    expect(await lines(long)).toBe(2);
+    await expect(long).toHaveAttribute('title', name);
+  });
+});
+
+test('what Last active counts is behind an icon that the keyboard reaches', async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users');
+  const icon = page
+    .getByRole('columnheader', { name: 'Last active', exact: true })
+    .getByRole('button', { name: 'About Last active' });
+  await page.getByRole('button', { name: 'Refresh' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(icon).toBeFocused();
+  await page.keyboard.press('Enter');
+  const about = page.getByRole('dialog', { name: 'About Last active' });
+  await expect(about).toContainText('When this account last signed in');
+  // Nothing of the table cuts it off.
+  const box = (await about.boundingBox())!;
+  const seen = await about.evaluate((element, { x, y, width, height }) => {
+    const corners = [
+      [x + 4, y + 4],
+      [x + width - 4, y + height - 4],
+    ];
+    return corners.every(([left, top]) => element.contains(document.elementFromPoint(left, top)));
+  }, box);
+  expect(seen).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(about).toHaveCount(0);
+  await expect(icon).toBeFocused();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -306,6 +524,12 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/users?status=pending');
     await expect(page.getByRole('table')).toBeVisible();
+    // The label around a tick box is what a finger hits.
+    for (const name of ['Select all', 'Select applicant@example.test']) {
+      const box = (await page.locator('label', { has: page.getByLabel(name) }).boundingBox())!;
+      expect(box.width, name).toBeGreaterThanOrEqual(44);
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+    }
     await page.getByRole('checkbox', { name: 'Select applicant@example.test' }).check();
     const bar = page.getByRole('group', { name: '1 selected' });
     const inBar = await bar.getByRole('button').all();
@@ -325,6 +549,23 @@ test.describe('on a phone', () => {
     expect(targets.length).toBeGreaterThan(5);
     for (const target of targets) {
       expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test('who left the list is said within the bar for ticked rows', async ({ page }) => {
+    await asAdministrator(page, []);
+    let gone = false;
+    await manyWaiting(page, 3, (id) => gone && id === 'u002');
+    await page.goto('/admin/users?status=pending');
+    await page.getByRole('checkbox', { name: 'Select all' }).check();
+    gone = true;
+    // Under the bar, as a read that comes by itself.
+    await page.getByRole('button', { name: 'Refresh', includeHidden: true }).dispatchEvent('click');
+    const bar = page.getByRole('group', { name: '2 selected' });
+    await expect(bar.getByText('1 no longer waiting')).toBeVisible();
+    for (const target of await bar.getByRole('button').all()) {
+      const box = (await target.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
   });
 

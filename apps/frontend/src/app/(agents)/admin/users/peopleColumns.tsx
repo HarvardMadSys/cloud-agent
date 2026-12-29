@@ -19,6 +19,9 @@ import type { UserFilters } from './filters';
 import { ListedDay, ListedTime } from './ListedTime';
 import { accountName, signInLabel } from './naming';
 
+/** A long word or name takes two lines at most, and is there in full on hover. */
+const CUT = 'line-clamp-2 [overflow-wrap:anywhere]';
+
 /** The account by its name and how it signs in. Without a name, a compact row has both. */
 function User({
   account,
@@ -41,7 +44,7 @@ function User({
           account={account}
           href={accountPage(account, from)}
           name={
-            <span className="[overflow-wrap:anywhere]">
+            <span className={CUT} title={name ?? label}>
               {name ?? unnamed}
               {!name && compact && <span className={`font-normal ${mono}`}>{` · ${label}`}</span>}
             </span>
@@ -54,7 +57,11 @@ function User({
         {(!compact || !isVerified(account)) && (
           <RowLine className="pl-[1.625rem]">
             <span className="flex flex-wrap gap-x-2">
-              {!compact && <span className={`text-secondary ${mono}`}>{label}</span>}
+              {!compact && (
+                <span title={label} className={`${CUT} text-secondary ${mono}`}>
+                  {label}
+                </span>
+              )}
               {!isVerified(account) && (
                 <span className="whitespace-nowrap text-status-warning">
                   {t('adminAccounts.emailUnverified')}
@@ -78,7 +85,7 @@ function TeamsCell({ account: { teams } }: { account: AccountEntry }) {
   const [first, ...others] = teams;
   return (
     <>
-      <TeamLink team={first} />
+      <TeamLink team={first} className={CUT} />
       {others.length > 0 && (
         <RowLine>
           <span title={others.map((team) => teamWithRole(team, t)).join(', ')}>
@@ -100,11 +107,18 @@ function When({ value, never }: { value: string | null | undefined; never: Trans
   );
 }
 
+// Their shares of the list, for `ListColumn.width`. In a narrow one each is still as wide as its
+// longest word: a state, a time, or a team's name of some ten letters.
+const ACCESS = 'w-[19%] list-narrow:w-[max(17cqw,100px)]';
+const ACCOUNT = 'w-[15%] list-narrow:w-[max(16cqw,116px)]';
+const TEAMS = 'w-[12%] list-narrow:w-[max(14cqw,92px)]';
+const TIME = 'w-[14%] list-narrow:w-[max(16cqw,114px)]';
+
 const lastSignIn = (t: Translator): ListColumn<AccountEntry> => ({
   key: 'signIn',
   label: t('adminAccounts.column.lastSignIn'),
   folds: 'phone',
-  width: 'w-[14%] list-narrow:w-[17%]',
+  width: TIME,
   cell: (account) => <When value={account.last_login_at} never="adminAccounts.never" />,
 });
 
@@ -135,7 +149,7 @@ export function peopleColumns(
     label: t('adminAccounts.column.lastActive'),
     hint: t('adminAccounts.lastActiveHint'),
     folds: bySignIn ? 'narrow' : 'phone',
-    width: 'w-[14%] list-narrow:w-[17%]',
+    width: TIME,
     cell: (account) => <When value={account.last_active_at} never="adminAccounts.neverActive" />,
   };
   return [
@@ -149,21 +163,21 @@ export function peopleColumns(
       key: 'access',
       label: t('adminAccounts.column.access'),
       folds: 'phone',
-      width: 'w-[19%] list-narrow:w-[22%]',
+      width: ACCESS,
       cell: (account) => <AccessState account={account} />,
     },
     {
       key: 'account',
       label: t('adminAccounts.column.account'),
       folds: 'phone',
-      width: 'w-[15%] list-narrow:w-[18%]',
+      width: ACCOUNT,
       cell: (account) => <AccountState account={account} />,
     },
     {
       key: 'teams',
       label: t('adminAccounts.column.teams'),
       folds: 'phone',
-      width: 'w-[12%] list-narrow:w-[14%]',
+      width: TEAMS,
       cell: (account) => <TeamsCell account={account} />,
     },
     ...(bySignIn ? [active, lastSignIn(t)] : [active, joined(t)]),
