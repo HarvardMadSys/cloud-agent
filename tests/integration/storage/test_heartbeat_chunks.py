@@ -39,6 +39,8 @@ from tests.support.host_heartbeats import (
 )
 
 from cloud_agent.storage._sql.sandbox_observations import (
+    IDLE_DEADLINE_DRIFT_S,
+    IDLE_DEADLINE_EXACT_S,
     observation_changes_nothing,
     observed_groups,
 )
@@ -55,6 +57,10 @@ GROUPS = 48
 CHUNK = 5
 #: How far apart the two copies' timestamps may be: the two beats run seconds apart.
 CLOCK_SLACK = timedelta(seconds=5)
+#: A copy's beat is stored some time after its idle times were counted, and the two copies'
+#: not equally long after. A far deadline is kept or written by a difference of
+#: ``IDLE_DEADLINE_DRIFT_S``, so both this and the idle times are widened by so much.
+WIDENED = 30
 
 _GROUP_COLUMNS = (
     "state",
@@ -406,7 +412,9 @@ def _listing(
                 remaining = entry.idle
             else:
                 deadline = base + timedelta(seconds=spec.deadline_in)
-                remaining = max(0.0, (deadline - now).total_seconds() + entry.idle)
+                far = spec.deadline_in > IDLE_DEADLINE_EXACT_S
+                offset = entry.idle * (WIDENED if far else 1)
+                remaining = max(0.0, (deadline - now).total_seconds() + offset)
         members = [
             {
                 "thread_id": thread,
@@ -449,6 +457,18 @@ def _listing(
             observation["resource_usage"] = sample
         observations.append(observation)
     return observations
+
+
+@pytest.fixture
+def _widened_drift(monkeypatch):
+    """The statement that keeps or writes a running group's deadline, with a wider drift."""
+    statement = observation_chunks.RECORD_RUNNING_CONTAINERS_SQL
+    narrow = f"make_interval(secs => {IDLE_DEADLINE_DRIFT_S})"
+    assert narrow in statement
+    wide = f"make_interval(secs => {IDLE_DEADLINE_DRIFT_S * WIDENED})"
+    monkeypatch.setattr(
+        observation_chunks, "RECORD_RUNNING_CONTAINERS_SQL", statement.replace(narrow, wide)
+    )
 
 
 async def _one_at_a_time(
@@ -549,6 +569,7 @@ def _first_running(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return firsts
 
 
+@pytest.mark.usefixtures("_widened_drift")
 async def test_chunks_store_what_one_group_at_a_time_stores(ledger_db, ledger_store, monkeypatch):
     groups, listing = _population(random.Random(SEED))
     base = datetime.now(UTC)
@@ -573,6 +594,7 @@ async def test_chunks_store_what_one_group_at_a_time_stores(ledger_db, ledger_st
     assert sum(entry.running for entry in listing) > 2 * CHUNK
 
 
+@pytest.mark.usefixtures("_widened_drift")
 async def test_a_chunk_refuses_and_writes_exactly_what_each_fenced_reconcile_does(
     ledger_db, ledger_store
 ):

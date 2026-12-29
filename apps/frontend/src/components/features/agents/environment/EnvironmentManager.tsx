@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { environments as environmentsRead } from '@/components/features/settings/settingsReads';
+import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { getAgentConfig } from '@/lib/api/agents';
@@ -177,7 +178,9 @@ export function EnvironmentManager() {
   const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
-  const { busy, error, run } = useAction((cause) => say(t, failure(cause, 'common.failed')));
+  const { busy, error, run } = useAction<'copy'>((cause) =>
+    say(t, failure(cause, 'common.failed')),
+  );
   const [unread, setUnread] = useState<{ cause: unknown } | null>(null);
   const [copying, setCopying] = useState<ListedEnvironment | null>(null);
   const [copyName, setCopyName] = useState('');
@@ -250,11 +253,11 @@ export function EnvironmentManager() {
       active = false;
     };
   }, [load]);
-  const perform = (action: () => Promise<unknown>) =>
+  const perform = (action: () => Promise<unknown>, key?: 'copy') =>
     run(async () => {
       await action();
       await load().catch((cause) => setUnread({ cause }));
-    });
+    }, key);
   const readAgain = () =>
     load().then(
       // Once the notice has gone, and Retry with it.
@@ -345,7 +348,7 @@ export function EnvironmentManager() {
                             title={t('environment.snapshot.deleteConfirm', { name: item.name })}
                             confirmLabel={t('environment.snapshot.delete')}
                             cancelLabel={t('environment.cancel')}
-                            busy={busy}
+                            busy={busy !== false}
                             onCancel={() => {
                               setDiscarding(null);
                               rowMenu(item.id)?.focus();
@@ -364,7 +367,7 @@ export function EnvironmentManager() {
                             title={t('environment.removeConfirm', { name: item.name })}
                             confirmLabel={t('environment.remove')}
                             cancelLabel={t('environment.cancel')}
-                            busy={busy}
+                            busy={busy !== false}
                             onCancel={() => {
                               setRemoving(null);
                               rowMenu(item.id)?.focus();
@@ -428,11 +431,11 @@ export function EnvironmentManager() {
                               >
                                 {t('environment.cancel')}
                               </button>
-                              <button
-                                type="button"
-                                className="ui-button ui-button-primary ui-button-held"
+                              <Button
+                                look="primary"
                                 disabled={!copyName.trim()}
-                                aria-disabled={busy}
+                                busy={busy === 'copy'}
+                                held={busy !== false}
                                 onClick={() =>
                                   void perform(async () => {
                                     // One key per distinct request, so a retry after a lost
@@ -460,11 +463,11 @@ export function EnvironmentManager() {
                                     copied.current = { from: copying.id, to: copy.id };
                                     setCopying(null);
                                     setEditing(copy);
-                                  })
+                                  }, 'copy')
                                 }
                               >
                                 {t('environment.copy')}
-                              </button>
+                              </Button>
                             </div>
                           </div>
                         ) : null

@@ -144,9 +144,10 @@ A read sent before a change never replaces what the change left, and one
 that finishes while a profile is being edited leaves the edits alone. A kept
 Integrations answer older than eight minutes hides its links until it is read
 again, since the authorization they start is refused after ten. A new settings
-page keeps its read with
-[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
-reads ahead
+page declares its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), shows it with
+`useRead` ([Shared components](#shared-components)) and adds it to the reads
+ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
 
 Usage keeps its answers in the same way
@@ -1649,6 +1650,12 @@ another run or restore came after it, **Retry** compares the files and sends the
 same request again, which the server does not do twice. One that changed nothing
 has no line.
 
+A task whose agent session is lost can still restore its files. The host first
+ends everything that the task's agent left running, commands in the background
+of its earlier runs included, such as a development server. A sign-in that is
+open in the Terminal stays. Until the lost run has ended on the server, the
+restore is refused (`files_in_use`) and can be tried again.
+
 After a restore, the page reads its count of changes, Changes and Files again.
 
 Sources: [`useFileRestores.ts`](../../apps/frontend/src/components/features/agents/restore/useFileRestores.ts),
@@ -1911,6 +1918,7 @@ and through later turns, until it exits or one of these ends it:
   ends the commands it left, which the end of its process alone does not. After a
   crash of the sandbox manager they can go on, also in an archived task, until
   the chat's next message or until the sandbox stops.
+- The session is lost and the task's [files are restored](#restoring-files).
 
 A process that a command detached (`&`, `nohup` or `setsid` in a call that has
 returned) ends with the turn, and so does a `Monitor`. When a command ends
@@ -2694,8 +2702,11 @@ drawing one by hand:
 | A section that a row or a button opens | [`Disclosing`, `DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx), [`TableDetailRow`](../../apps/frontend/src/components/ui/TableDetailRow.tsx) | What is below slides to its new place. `DisclosedChange` does the same for a section that reads its content once it is open |
 | A list whose rows come and go | [`MovingRows`](../../apps/frontend/src/components/ui/MovingRows.tsx) | `SettingsGroup` takes the same `rows` |
 | A labelled field | [`FormField`](../../apps/frontend/src/components/ui/FormField.tsx) | Ties the label, hint and error to the control |
+| A number with its unit | [`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx) | Its value stays in the stored unit. The reader picks the unit it is shown in, and the arrow keys change it by one |
+| A list of short entries | [`ListField`](../../apps/frontend/src/components/ui/ListField.tsx) | Enter or a comma adds an entry, and pasted text adds each of its parts. `ordered` lets an entry be moved |
 | A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) | [`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) sends what is typed: after a pause, without the spaces around it, and at once when the box is emptied |
 | A dialog | [`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx) | A press outside closes it until something is typed; `closeOnScrim={false}` never lets it |
+| One entry of a list, over its page | [`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx) | A dialog at the window's right edge, which covers a phone |
 | A question before an action | [`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), [`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx) | The first asks in a dialog, the second in the row it is about. Focus starts on Cancel |
 | What Escape closes | [`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts) | One press closes one layer. Popups are asked first, then panes, then the page, which stops the run. `DialogFrame` and the menus are layers already |
 | The top of a page | [`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx) | The title, what the page is for, `BackLink` and the actions |
@@ -2712,6 +2723,7 @@ drawing one by hand:
 | A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts), [`SortMark`](../../apps/frontend/src/components/ui/SortMark.tsx) | The box scrolls sideways and keeps the first column in view |
 | The menu of a section, such as Settings and Admin | [`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx) | The bar beside the current row slides to the next one |
 | A button that is only an icon | [`IconButton`](../../apps/frontend/src/components/ui/IconButton.tsx), [`RefreshButton`](../../apps/frontend/src/components/ui/RefreshButton.tsx), [`RowMenu`](../../apps/frontend/src/components/ui/RowMenu.tsx) | 32px, or 44px under a finger. `RowMenu` holds a row's less frequent actions |
+| A button with words that opens a menu | [`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx) | For the ways to do one thing, such as Export. `note` is a line that holds for all of them |
 | Copying | [`CopyButton`](../../apps/frontend/src/components/ui/CopyButton.tsx) | `useCopy` in `CopyFeedback.tsx` for a button of its own |
 | A script, an output or a record | [`CodeBox`](../../apps/frontend/src/components/ui/CodeBox.tsx) | Scrolls once it is too long, and Tab then stops at it |
 | The head of a side pane | [`PaneHeader`](../../apps/frontend/src/components/ui/PaneHeader.tsx) |  |
@@ -2726,11 +2738,46 @@ An admin page is an [`AdminPage`](../../apps/frontend/src/app/(agents)/admin/Adm
 a `ReadNotice`, which says so when the page still shows the answer from before.
 A list read page by page is a `CursorList`, or has an `OffsetPager` where the
 page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
+Where a row opens in a drawer, its third argument names the open row, and Back
+then closes the drawer.
+
+A list that is a page of its own is put together from
+[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list).
+`ListHead` is the title with its actions and tabs. Under it a `ListArea` holds
+the `ListToolbar` and the `ListTable`:
+
+- The toolbar is one line: the search, the views, and at the far end Filter and
+  Refresh. Whatever else narrows or orders the list is a `ListFilter`, made by
+  `choiceFilter`, `textFilter` or `linkFilter`. It stands in the panel behind
+  Filter, applies at once, and is named under the bar while it applies.
+- The table has the outline, the failure and the empty list too. While other
+  rows are read, the ones on screen stay, dimmed. A row opens where its
+  `RowName` leads, wherever it is pressed: a page, or a `Drawer` whose entry is
+  in the address.
+- A column with `folds` goes in a narrower list. The Tailwind variants
+  `list-narrow` and `list-phone` follow the width of the `ListArea`, not of the
+  window, because the sidebar can be open, closed or dragged.
+- `ListStale` stands over rows from an earlier read once a later one failed.
+- `ListWordsProvider` gives the parts their words on a page in the
+  administrator's language.
+
+Values that an administrator changes use the parts in
+[`features/admin/values`](../../apps/frontend/src/components/features/admin/values).
+[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)
+holds the unsaved changes of one editor. It knows a setting by its document and
+key, and saves through one function of the type `Save`
+([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),
+so it does not know where a value is stored. `SettingRow` is one setting, whose
+control can always be edited. `ValueEditing` adds the bar of unsaved changes,
+the review before a save, Undo after it, and the question before the page is
+left. What a setting needs beside its value, such as a unit, the names of its
+choices or what follows from a change, is a field of `SettingField`.
 
 What parts and pages do is shared too:
 
 | For | Use | Note |
 | --- | --- | --- |
+| What a page reads from the server | [`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), [`useRead`](../../apps/frontend/src/components/providers/useRead.ts) | The first declares a read once. The second shows it: the last answer at once, a new one behind it, and both the old answer and the error where that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) lists the modules that still read in their own way. Do not add to it |
 | A button that sends a request | [`useAction`](../../apps/frontend/src/lib/useAction.ts) | One request at a time, whether it is out, and why it failed. In a list, `busy === row.id` marks the row. `leaving()` keeps the button busy while the browser goes to another page |
 | A button whose request is out | [`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`, and with `held` while another is out | In a list, `busy={busy === row.id} held={busy !== false}`. `SegmentedControl` takes `held` for the same. A button that still writes its classes out has `ui-button-held` with `aria-disabled`, and its handler checks `busy` first |
 | Focus after a row or a button has gone | [`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts) | It takes the `data-focus` of the controls to try, in order |

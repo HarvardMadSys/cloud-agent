@@ -13,6 +13,7 @@ export function Switch({
   onChange: (next: boolean) => void;
   disabled?: boolean;
   busy?: boolean;
+  id?: string;
   /** For a name the row beside it may cut short. */
   title?: string;
   'aria-label'?: string;
