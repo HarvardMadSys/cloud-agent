@@ -12,7 +12,6 @@ import {
   UI_DURATION_SMOOTH_MS,
   UI_DURATION_SNAPPY_MS,
   UI_EASE,
-  UI_SPRING_GENTLE,
   UI_SPRING_SMOOTH,
   UI_SPRING_SNAPPY,
   UI_SHIFT_LG_PX,
@@ -46,19 +45,14 @@ const TOKENS: Record<string, string> = {
   '--ui-duration-gentle': `${UI_DURATION_GENTLE_MS}ms`,
   '--ui-spring-snappy': UI_SPRING_SNAPPY,
   '--ui-spring-smooth': UI_SPRING_SMOOTH,
-  '--ui-spring-gentle': UI_SPRING_GENTLE,
+  '--ui-spring-gentle': UI_SPRING_SMOOTH,
   '--ui-shift-sm': `${UI_SHIFT_SM_PX}px`,
   '--ui-shift-lg': `${UI_SHIFT_LG_PX}px`,
   '--ui-stagger': `${UI_STAGGER_MS}ms`,
 };
 
 /** The easings a script may name: the one curve and the springs. */
-const EASING_NAMES = new Set([
-  'UI_EASE',
-  'UI_SPRING_SNAPPY',
-  'UI_SPRING_SMOOTH',
-  'UI_SPRING_GENTLE',
-]);
+const EASING_NAMES = new Set(['UI_EASE', 'UI_SPRING_SNAPPY', 'UI_SPRING_SMOOTH']);
 
 const TOKEN_USE =
   /var\(\s*--ui-(?:duration-(?:fast|enter|exit|snappy|smooth|gentle)|ease|stagger|spring-(?:snappy|smooth|gentle))\s*\)/g;
@@ -663,7 +657,6 @@ describe('motion tokens', () => {
     expect(Math.max(...stops(UI_SPRING_SNAPPY))).toBeGreaterThan(1);
     expect(Math.max(...stops(UI_SPRING_SNAPPY))).toBeLessThan(1.06);
     expect(Math.max(...stops(UI_SPRING_SMOOTH))).toBe(1);
-    expect(UI_SPRING_GENTLE).toBe(UI_SPRING_SMOOTH);
   });
 
   it('finds no duration or easing but the tokens in a stylesheet', () => {
