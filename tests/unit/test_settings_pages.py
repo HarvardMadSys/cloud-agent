@@ -1,0 +1,299 @@
+"""Each setting is declared once, on the page that shows it, and nothing keeps facts about it apart."""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections import Counter
+from functools import cache
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cloud_agent import settings
+from cloud_agent.app import create_app
+from cloud_agent.setting_definition import Setting, SettingGroup
+from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent_shared.host_settings import HOST_SETTINGS
+
+REPO = Path(__file__).resolve().parents[2]
+BACKEND = REPO / "apps/backend"
+WEB = REPO / "apps/frontend/src"
+
+GROUPS: list[SettingGroup] = [group for page in SETTINGS_PAGES for group in page.groups]
+PLACED = [setting for group in GROUPS for setting in group.settings]
+
+#: The declarations themselves, which do not count as readers.
+DECLARED_IN = {
+    BACKEND / "cloud_agent_shared/host_settings.py",
+    *(BACKEND / "cloud_agent/settings_pages").glob("*.py"),
+}
+#: Modules of ``domain/`` that declare a group by constants such as ``KEY_NAME``, which they and
+#: the flow of the same name in ``application/`` read.
+GROUPS_BY_CONSTANTS = ("model_sign_in", "sign_in_provider")
+#: What keys begin with that their reader completes: ``f"accounts.tencent_ses_template_{kind}"``.
+COMPLETED_KEYS = ("accounts.tencent_ses_template_", "subscription.")
+
+#: Texts that take anything, looked through by hand: no reader compares one with fixed words, so a
+#: mistyped value is wrong but never silently another choice. A text with fixed words has ``choices``.
+FREE_TEXTS = {
+    "accounts.smtp_from",
+    "accounts.smtp_host",
+    "accounts.smtp_username",
+    "accounts.tencent_ses_from_email",
+    "accounts.tencent_ses_from_name",
+    "accounts.tencent_sms_app_id",
+    "accounts.tencent_sms_region",
+    "accounts.tencent_sms_sign_name",
+    "accounts.tencent_sms_template_id",
+    "accounts.terms_text",
+    "accounts.turnstile_site_key",
+    "github_app_client_id",
+    "github_app_id",
+    "github_coauthor",
+    "gitlab_client_id",
+    "mcp_github_client_id",
+    "repo_allowlist",
+    "sandbox_manager_url_allowed_hosts",
+    "site.app_name",
+    "site.org_name",
+}
+
+#: Web modules that name a setting by its key. What a page shows of a setting is declared with it, so
+#: this list only shrinks.
+WEB_MODULES_NAMING_SETTINGS = {
+    "app/(agents)/admin/hosts/HostSettings.tsx",
+    "app/(agents)/admin/hosts/settings.ts",
+    "app/(agents)/admin/overview/security.ts",
+    "app/(agents)/admin/settings/applicationFields.ts",
+    "app/(agents)/admin/settings/IssuerChangeImpact.tsx",
+    "app/(agents)/admin/settings/github-app/page.tsx",
+    "app/(agents)/admin/settings/settingValues.ts",
+    "app/(agents)/admin/settings/settingsOrganization.ts",
+    "app/(agents)/admin/settings/settingsSearchIndex.ts",
+    "app/(agents)/admin/settings/settingsVisibility.ts",
+    "app/(agents)/admin/settings/webAppUrl.ts",
+    "components/AboutDialog.tsx",
+    "components/ProjectCredit.tsx",
+    "components/features/auth/SiteAddressStep.tsx",
+    "config/site.ts",
+}
+
+
+@cache
+def _backend_sources() -> dict[Path, ast.Module]:
+    return {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in BACKEND.rglob("*.py")
+        if "migrations" not in path.relative_to(BACKEND).parts
+    }
+
+
+def test_every_setting_has_one_place() -> None:
+    placed = Counter((setting.document, setting.key) for setting in PLACED)
+    assert [name for name, times in placed.items() if times > 1] == []
+    # The settings of every server are declared apart, so one may be left without a place.
+    assert {key for document, key in placed if document == "servers"} == {
+        setting.key for setting in HOST_SETTINGS
+    }
+    assert [setting for setting in PLACED if isinstance(setting, Setting)] == list(
+        settings.SETTINGS
+    )
+    environment = Counter(setting.env for setting in PLACED if setting.env)
+    assert [name for name, times in environment.items() if times > 1] == []
+
+
+def test_the_pages_are_named_once_and_follow_their_sections() -> None:
+    assert [page.key for page in SETTINGS_PAGES] == [
+        "general",
+        "sign-in",
+        "messages",
+        "tasks",
+        "models",
+        "integrations",
+        "sandboxes",
+        "servers",
+        "auto-scaling",
+        "security",
+        "alerts",
+    ]
+    sections = list(dict.fromkeys(page.section for page in SETTINGS_PAGES))
+    assert sections == ["Service", "Work", "Infrastructure", "Administration"]
+    assert [page.section for page in SETTINGS_PAGES] == sorted(
+        (page.section for page in SETTINGS_PAGES), key=sections.index
+    )
+
+
+def test_groups_of_one_title_follow_each_other_and_only_their_conditions_differ() -> None:
+    for page in SETTINGS_PAGES:
+        titles = [group.title for group in page.groups]
+        together = [title for at, title in enumerate(titles) if titles[at - 1 : at] != [title]]
+        assert len(together) == len(set(together)), page.key
+        for group, following in zip(page.groups, page.groups[1:], strict=False):
+            if group.title == following.title:
+                assert group.advanced == following.advanced, group.title
+                assert group.when != following.when, group.title
+
+
+def test_a_condition_names_a_setting_and_a_value_it_can_have() -> None:
+    for group in GROUPS:
+        for alternative in group.when:
+            assert alternative, group.title
+            for key, value in alternative.items():
+                governor = settings.SETTINGS_BY_KEY[key]
+                assert governor.validate(value) == value
+                # A text with any value would need this very one typed.
+                assert governor.kind == "boolean" or governor.choices, key
+
+
+def test_every_default_obeys_its_own_rules_and_every_pair() -> None:
+    for setting in settings.SETTINGS:
+        assert setting.validate(setting.default) == setting.default
+    for setting in HOST_SETTINGS:
+        assert setting.accepts(setting.default)
+    settings._validate_relations({setting.key: setting.default for setting in settings.SETTINGS})
+    for page in SETTINGS_PAGES:
+        on_page = {setting.key for group in page.groups for setting in group.settings}
+        for pair in page.ordered:
+            assert {pair.smaller, pair.larger} <= on_page
+
+
+def test_the_words_of_a_setting_fit_its_kind() -> None:
+    for setting in PLACED:
+        number = not isinstance(setting, Setting) or setting.kind in {"integer", "number"}
+        if setting.unit or setting.zero:
+            assert number, setting.key
+        if setting.zero:
+            assert setting.minimum == 0, setting.key
+        consequence = setting.consequence
+        if consequence:
+            assert (consequence.to is None) != (consequence.when is None), setting.key
+            assert bool(consequence.text) != bool(consequence.count), setting.key
+            assert consequence.when != "lowered" or number, setting.key
+            if consequence.to is not None:
+                assert setting.validate(consequence.to) == consequence.to
+        if isinstance(setting, Setting) and (setting.comma_separated or setting.multiline):
+            assert setting.kind == "string" and not setting.choices and not setting.secret
+
+
+def test_a_text_takes_anything_only_after_a_review() -> None:
+    free = {
+        setting.key
+        for setting in settings.SETTINGS
+        if setting.kind == "string"
+        and not (setting.choices or setting.url or setting.check or setting.secret)
+    }
+    assert free == FREE_TEXTS
+
+
+def test_every_setting_is_read_outside_its_declaration() -> None:
+    texts, begun = set(), set()
+    for path, module in _backend_sources().items():
+        if path in DECLARED_IN:
+            continue
+        for node in ast.walk(module):
+            if isinstance(node, ast.JoinedStr) and isinstance(node.values[0], ast.Constant):
+                begun.add(node.values[0].value)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                texts.add(node.value)
+    assert set(COMPLETED_KEYS) <= begun
+    unread = [
+        setting.key
+        for setting in PLACED
+        if setting.key not in texts
+        and setting.env not in texts
+        and not setting.key.startswith(COMPLETED_KEYS)
+    ]
+    for name in GROUPS_BY_CONSTANTS:
+        paths = [
+            BACKEND / "cloud_agent" / layer / f"{name}.py" for layer in ("domain", "application")
+        ]
+        used = Counter(re.findall(r"\bKEY_\w+", "".join(path.read_text("utf-8") for path in paths)))
+        # Its value and its declaration are two uses.
+        unread += [f"{name}.{key}" for key, times in used.items() if times <= 2]
+    assert unread == []
+
+
+_SQL_ON_SETTINGS = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+agent_settings\b")
+#: The directory scan compares the saved registry address inside its own transaction.
+_SETTINGS_SQL = {
+    "cloud_agent/storage/repositories/settings.py",
+    "cloud_agent/storage/repositories/mcp_catalog.py",
+}
+
+
+def test_only_the_settings_repository_knows_the_saved_row() -> None:
+    """A reader of the row itself misses defaults, decryption and what a later release renames."""
+    found = {
+        path.relative_to(BACKEND).as_posix()
+        for path in _backend_sources()
+        if _SQL_ON_SETTINGS.search(path.read_text(encoding="utf-8"))
+    }
+    assert found == _SETTINGS_SQL
+
+
+def test_the_web_app_names_no_setting_outside_the_list() -> None:
+    keys = {setting.key for setting in PLACED}
+    naming = {
+        path.relative_to(WEB).as_posix()
+        for path in WEB.rglob("*.ts*")
+        if not re.search(r"\.test\.|TestFixtures\.|/generated\.ts$", path.as_posix())
+        and keys & set(re.findall(r"""['"`]([a-z0-9_.]+)['"`]""", path.read_text("utf-8")))
+    }
+    assert sorted(naming - WEB_MODULES_NAMING_SETTINGS) == [], "declare it with the setting instead"
+    assert sorted(WEB_MODULES_NAMING_SETTINGS - naming) == [], "remove these from the list"
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("ADMIN_TOKEN", "settings-pages-admin-token")
+    return TestClient(create_app())
+
+
+def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> None:
+    answer = client.get(
+        "/admin/agent/configuration",
+        headers={"Authorization": "Bearer settings-pages-admin-token"},
+    )
+    assert answer.status_code == 200
+    assert answer.headers["cache-control"] == "no-store"
+    pages = answer.json()["pages"]
+    assert [
+        (page["key"], group["title"], setting["document"], setting["key"])
+        for page in pages
+        for group in page["groups"]
+        for setting in group["settings"]
+    ] == [
+        (page.key, group.title, setting.document, setting.key)
+        for page in SETTINGS_PAGES
+        for group in page.groups
+        for setting in group.settings
+    ]
+    published = {
+        setting["key"]: setting
+        for page in pages
+        for group in page["groups"]
+        for setting in group["settings"]
+    }
+    # Everything today's answer says of a setting, but for the tab it is on.
+    for setting in settings.SETTINGS:
+        today = setting.definition()
+        entry = published[setting.key]
+        assert [choice["value"] for choice in entry.get("choices", [])] == today.pop("choices", [])
+        assert entry.get("description", "") == today.pop("description")
+        assert today.items() <= entry.items(), setting.key
+    assert published["turns.max_running_per_user"]["zero"] == "No limit"
+    assert published["accounts.email_provider"]["choices"][1] == {
+        "value": "tencent_ses",
+        "label": "Tencent SES",
+    }
+    assert published["sandbox_memory_mib"]["consequence"] == {
+        "text": "Turns that need more memory are stopped.",
+        "when": "lowered",
+    }
+    assert "unit" not in published["shared_resident_capacity"]
+
+
+def test_only_an_administrator_reads_the_pages(client: TestClient) -> None:
+    assert client.get("/admin/agent/configuration").status_code == 401

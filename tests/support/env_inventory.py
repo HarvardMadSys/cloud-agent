@@ -241,8 +241,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Accounts: sign-up and approval, sign-in limits, terms, mail, SMS and captcha "
-        "(cloud_agent.accounts.settings_registry).",
+        "Accounts: sign-up and approval, sign-in limits, terms, mail, SMS and captcha.",
         names=(
             "AGENT_LOCAL_ADMIN_EMAILS",
             "AGENT_LOCAL_EMAIL_PROVIDER",

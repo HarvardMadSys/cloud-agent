@@ -23,14 +23,13 @@ import httpx
 import jwt
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-from cloud_agent.domain.source_control import is_ref_name
+from cloud_agent.domain.source_control import github_api_url_is_usable, is_ref_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
 from cloud_agent.source_control.repository_listings import RepositoryListings
 from cloud_agent.source_control.source_control import (
     SourceControlCipher,
-    github_api_url_is_usable,
 )
 
 if TYPE_CHECKING:

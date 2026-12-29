@@ -15494,6 +15494,23 @@
         "title": "ComputeSignInKey",
         "type": "object"
       },
+      "ConfigurationResponse": {
+        "description": "What administrators can configure, in the order the admin pages show it.",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsPageView"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "ConfigurationResponse",
+        "type": "object"
+      },
       "ConnectOutcomeRequest": {
         "description": "The state of an authorization whose connect answer did not arrive.",
         "properties": {
@@ -30698,6 +30715,397 @@
         "title": "SetTeamMemberRoleRequest",
         "type": "object"
       },
+      "SettingChoice": {
+        "description": "One text a setting takes, and its name on the admin pages.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SettingChoice",
+        "type": "object"
+      },
+      "SettingConsequence": {
+        "description": "What follows from a change, said before it is saved. It has one trigger: to or when.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "const": "provider_links",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the page counts to say how much a change affects.",
+            "title": "Count"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent where the page writes it from count.",
+            "title": "Text"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new value it follows from.",
+            "title": "To"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lowered",
+                  "changed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "changed is a value that was set becoming another one.",
+            "title": "When"
+          }
+        },
+        "title": "SettingConsequence",
+        "type": "object"
+      },
+      "SettingDefinition": {
+        "description": "One setting: its rules, and the words the admin pages show for it. Never a saved value.",
+        "properties": {
+          "applies_to": {
+            "anyOf": [
+              {
+                "enum": [
+                  "New sign-ins",
+                  "New sign-ups",
+                  "New tasks",
+                  "New turns",
+                  "New sandboxes",
+                  "New uploads",
+                  "New servers",
+                  "New connections"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a change applies to, where it does not apply at once.",
+            "title": "Applies To"
+          },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SettingChoice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only texts it takes.",
+            "title": "Choices"
+          },
+          "comma_separated": {
+            "default": false,
+            "description": "A text of entries separated by commas.",
+            "title": "Comma Separated",
+            "type": "boolean"
+          },
+          "consequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingConsequence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Default"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "document": {
+            "description": "The settings that are stored and saved together with it.",
+            "enum": [
+              "application",
+              "servers"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "guide": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The guide section that explains the setting, as page.md#section.",
+            "title": "Guide"
+          },
+          "key": {
+            "description": "Unique in its document.",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "string",
+              "boolean",
+              "integer",
+              "number"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "maximum_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a text, in characters.",
+            "title": "Maximum Length"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "minimum_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, once it is set.",
+            "title": "Minimum Bytes"
+          },
+          "multiline": {
+            "default": false,
+            "description": "A text of several lines.",
+            "title": "Multiline",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "description": "Write-only: its value is never read back.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sent_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared.",
+            "title": "Sent To"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "seconds",
+                  "hours",
+                  "days",
+                  "bytes",
+                  "KiB",
+                  "MiB",
+                  "millicores",
+                  "per 15 minutes",
+                  "per hour",
+                  "per day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unit an amount is stored in; a plain count has none.",
+            "title": "Unit"
+          },
+          "zero": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What 0 means where it is not an amount, such as \"No limit\".",
+            "title": "Zero"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "label",
+          "kind",
+          "default"
+        ],
+        "title": "SettingDefinition",
+        "type": "object"
+      },
+      "SettingGroupView": {
+        "description": "Settings shown together. Consecutive groups of one title are shown under it once.",
+        "properties": {
+          "advanced": {
+            "description": "Tuning most deployments leave alone, shown folded.",
+            "title": "Advanced",
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingDefinition"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "description": "Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none.",
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "When",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "advanced",
+          "when",
+          "settings"
+        ],
+        "title": "SettingGroupView",
+        "type": "object"
+      },
       "SettingSecurityCheck": {
         "description": "Whether a setting the deployment should have is set.",
         "properties": {
@@ -30735,6 +31143,45 @@
           "configured"
         ],
         "title": "SettingSecurityCheck",
+        "type": "object"
+      },
+      "SettingsPageView": {
+        "description": "One page of Admin → Settings.",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "key": {
+            "description": "Its address, /admin/settings/<key>.",
+            "title": "Key",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "Service",
+              "Work",
+              "Infrastructure",
+              "Administration"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "section",
+          "groups"
+        ],
+        "title": "SettingsPageView",
         "type": "object"
       },
       "SetupAdminRequest": {
@@ -39765,6 +40212,53 @@
           }
         },
         "summary": "Set Sign In Key"
+      }
+    },
+    "/admin/agent/configuration": {
+      "get": {
+        "description": "Return the Settings pages with their groups and settings, without any saved value.",
+        "operationId": "read_configuration_admin_agent_configuration_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Configuration"
       }
     },
     "/admin/agent/conversations": {

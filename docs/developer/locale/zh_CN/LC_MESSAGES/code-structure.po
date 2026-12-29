@@ -656,6 +656,16 @@ msgid "The client for hosts' Sandbox Managers, its routing and its pools"
 msgstr "访问各主机 Sandbox Manager 的客户端，以及它的路由和连接池"
 
 #: ../developer/code-structure.md
+msgid "`settings_pages/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Every administrator setting, declared on the Settings page that shows it,"
+" one module for each page"
+msgstr "每一项管理员设置，在显示它的设置页面中声明，每个页面一个模块"
+
+#: ../developer/code-structure.md
 msgid "`skills/`"
 msgstr ""
 
@@ -683,13 +693,12 @@ msgstr "agent 上报的模型调用用量及其汇总"
 
 #: ../developer/code-structure.md:116
 msgid ""
-"The modules at the top level are `app.py`, `settings.py` and "
-"`setting_definition.py` (the saved admin settings and their rules), "
-"`tokens.py` (the capability tokens this control plane signs), "
-"`task_titles.py` and `logging_utils.py`."
+"The modules at the top level are `app.py`, `settings.py` (the saved "
+"values of the administrator settings), `setting_definition.py` (what "
+"declares one), `tokens.py` (the capability tokens this control plane "
+"signs), `task_titles.py` and `logging_utils.py`."
 msgstr ""
-"顶层模块有 `app.py`、`settings.py` 和 "
-"`setting_definition.py`（保存的管理设置及其规则）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
+"顶层模块有 `app.py`、`settings.py`（管理员设置的已保存取值）、`setting_definition.py`（用来声明一项设置）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
 " 和 `logging_utils.py`。"
 
 #: ../developer/code-structure.md:92
@@ -868,6 +877,14 @@ msgstr "`weather`"
 #: ../developer/code-structure.md
 msgid "The weather the mascot shows"
 msgstr "吉祥物显示的天气"
+
+#: ../developer/code-structure.md
+msgid "`configuration`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The admin Settings pages: every setting's place, rules and words"
+msgstr "管理员设置页面：每项设置的位置、规则和文字"
 
 #: ../developer/code-structure.md
 msgid "`archive_settings`, `archive_requests`, `audit`, `config`"
