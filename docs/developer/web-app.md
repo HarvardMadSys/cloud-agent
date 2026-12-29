@@ -144,9 +144,10 @@ A read sent before a change never replaces what the change left, and one
 that finishes while a profile is being edited leaves the edits alone. A kept
 Integrations answer older than eight minutes hides its links until it is read
 again, since the authorization they start is refused after ten. A new settings
-page keeps its read with
-[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
-reads ahead
+page declares its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), shows it with
+`useRead` ([Shared components](#shared-components)) and adds it to the reads
+ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
 
 Usage keeps its answers in the same way
@@ -2731,6 +2732,7 @@ What parts and pages do is shared too:
 
 | For | Use | Note |
 | --- | --- | --- |
+| What a page reads from the server | [`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), [`useRead`](../../apps/frontend/src/components/providers/useRead.ts) | The first declares a read once. The second shows it: the last answer at once, a new one behind it, and both the old answer and the error where that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) lists the modules that still read in their own way. Do not add to it |
 | A button that sends a request | [`useAction`](../../apps/frontend/src/lib/useAction.ts) | One request at a time, whether it is out, and why it failed. In a list, `busy === row.id` marks the row. `leaving()` keeps the button busy while the browser goes to another page |
 | A button whose request is out | [`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`, and with `held` while another is out | In a list, `busy={busy === row.id} held={busy !== false}`. `SegmentedControl` takes `held` for the same. A button that still writes its classes out has `ui-button-held` with `aria-disabled`, and its handler checks `busy` first |
 | Focus after a row or a button has gone | [`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts) | It takes the `data-focus` of the controls to try, in order |
