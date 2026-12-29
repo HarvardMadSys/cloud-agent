@@ -2020,6 +2020,14 @@ export interface ApiSchemas {
     site_key_set: boolean;
     status: 'passed' | 'warning' | 'failed';
   };
+  /** A part of a text that a request can carry. */
+  CarriedContent: {
+    next_offset?: number | null;
+    offset: number;
+    text: string;
+    total_chars: number;
+    truncated: boolean;
+  };
   /**
    * One page of the public MCP Registry directory.
    *
@@ -2033,6 +2041,7 @@ export interface ApiSchemas {
     synced_at: string | null;
     total: number;
   };
+  Category: 'user' | 'inject' | 'skill' | 'summary' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results';
   /** Non-secret defaults for new Chameleon servers and auto-scaling policies. */
   ChameleonDefaults: {
     duration?: number;
@@ -2223,18 +2232,20 @@ export interface ApiSchemas {
   CompositionCategory: {
     chars: number;
     entries: number;
-    key: string;
+    key: ApiSchemas['Category'];
     tokens: number;
     truncated_entries: number;
   };
-  /** One piece of stored content this request is reconstructed to carry. */
+  /** One text that the request carried. */
   CompositionEntry: {
-    category: string;
+    category: ApiSchemas['Category'];
     chars: number;
-    event_id?: number | null;
     job_id: string;
-    label: string;
+    name?: string | null;
+    position: number;
     preview: string;
+    side?: ApiSchemas['Side'] | null;
+    span_id?: string | null;
     tokens: number;
     truncated?: boolean;
     turn_no: number;
@@ -2582,53 +2593,31 @@ export interface ApiSchemas {
     prompt_tokens?: number;
     turns: number;
   };
-  /** A compaction the CLI reported, with the requests observed around it. */
-  ContextCompaction: {
-    at?: string | null;
-    attempt_id: number;
-    completed?: boolean | null;
-    event_id?: number | null;
-    job_id: string;
-    observed_after?: number | null;
-    observed_before?: number | null;
-    post_tokens?: number | null;
-    pre_tokens?: number | null;
-    seq: number;
-    source: string;
-    trigger?: string | null;
-    turn_no: number;
-  };
-  /** One or more conversations' recorded content. */
+  /** What one or more conversations recorded. */
   ContextComposition: {
     recorded: ApiSchemas['RecordedComposition'];
-  };
-  /** How much of the conversation was observed. */
-  ContextCoverage: {
-    attempts_observed?: number;
-    main_requests?: number;
-    subagent_requests?: number;
   };
   /** One event, with the sizes its record carries and no others. */
   ContextEvent: {
     after_tokens?: number | null;
     at?: string | null;
-    attempt_id?: number | null;
     before_tokens?: number | null;
     chars?: number | null;
     copied?: boolean;
-    event_id?: number | null;
     from_value?: string | null;
     items?: number | null;
     job_id: string;
     kind: 'injection' | 'compaction' | 'prune' | 'model_switch' | 'mode';
     label?: string | null;
     names?: string[];
-    seq?: number | null;
+    next_request?: number | null;
+    observed_after?: number | null;
+    observed_before?: number | null;
     source: string;
+    span_id?: string | null;
     superseded?: boolean;
     to_value?: string | null;
     tokens?: number | null;
-    tokens_basis?: 'cli' | 'estimate' | null;
     turn_no: number;
   };
   /** A page of the owner's conversations, ranked by one context measure. */
@@ -2639,7 +2628,6 @@ export interface ApiSchemas {
     generated_at: string;
     next_cursor?: string | null;
     period: ApiSchemas['UsageRange'];
-    profiling: ApiSchemas['ContextProfiling'];
     projects?: ApiSchemas['ContextProject'][] | null;
     summary: ApiSchemas['ContextInsightsSummary'];
   };
@@ -2658,29 +2646,20 @@ export interface ApiSchemas {
   ContextPoint: {
     after_compaction?: boolean;
     at?: string | null;
-    attempt_id: number;
     cache_read_tokens?: number | null;
     cache_write_tokens?: number | null;
-    categories?: number[] | null;
+    categories: number[];
     context_window?: number | null;
     delta_tokens?: number | null;
-    event_id?: number | null;
     index: number;
     job_id: string;
     model?: string | null;
     output_tokens?: number | null;
     prompt_tokens?: number | null;
-    seq: number;
+    span_id: string;
     step_ms?: number | null;
     turn_no: number;
     uncached_input_tokens?: number | null;
-    usage_id?: string | null;
-  };
-  /** How complete the profiles behind this page are. */
-  ContextProfiling: {
-    complete: boolean;
-    pending_attempts: number;
-    pending_capped?: boolean;
   };
   /**
    * One project of the matching runs: a repository, a named project, or temporary workspaces.
@@ -2702,14 +2681,13 @@ export interface ApiSchemas {
   ContextTurn: {
     job_id: string;
     requests?: number;
-    state?: string | null;
+    state: string;
     turn_no: number;
   };
-  /** One conversation's context profile over its runs in the range. */
+  /** What one conversation's requests carried in its runs in the range. */
   ConversationContext: {
     archived?: boolean;
     attempts: number;
-    attempts_profiled: number;
     compactions: number;
     composition?: ApiSchemas['ContextComposition'] | null;
     context_window?: number | null;
@@ -2902,17 +2880,17 @@ export interface ApiSchemas {
   DiscoveredModels: {
     models: string[];
   };
-  /** DNA bands for a window of requests; recorded estimates throughout. */
+  /** DNA bands for a window of requests, estimated. */
   DnaBands: {
-    events_capped?: boolean;
     requests: ApiSchemas['DnaRequest'][];
+    texts_capped?: boolean;
   };
-  /** One request's items, in transcript order: ``[key, category, tokens]``. */
+  /** One request's texts, in the order of the conversation. */
   DnaRequest: {
-    event_id: number;
     folded_tokens?: number;
     index: number;
-    items: [string, string, number][];
+    items: [string, ApiSchemas['Category'], number][];
+    span_id: string;
   };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
@@ -3150,17 +3128,6 @@ export interface ApiSchemas {
     reason?: string | null;
     runtime: string;
     support: 'reported' | 'partly_reported' | 'not_reported';
-  };
-  /** A window of one stored content event's text. */
-  EventContent: {
-    event_id: number;
-    event_type: string;
-    next_offset?: number | null;
-    offset: number;
-    phase?: string | null;
-    text: string;
-    total_chars: number;
-    truncated: boolean;
   };
   /** Where a server runs, decided by what was added: a URL, or a program for the task's sandbox. */
   ExecutionLocation: 'remote' | 'sandbox';
@@ -3800,7 +3767,7 @@ export interface ApiSchemas {
     kept: ApiSchemas['KeptSignIn'][];
   };
   Kind: 'attempt' | 'stage' | 'answer' | 'thinking' | 'text' | 'tool' | 'message' | 'request' | 'process' | 'event';
-  /** The latest observed request, and what is known about it. */
+  /** The latest request with a known size, or the latest if none has one. */
   LatestContext: {
     compacted_after: boolean;
     point: ApiSchemas['ContextPoint'];
@@ -4780,32 +4747,34 @@ export interface ApiSchemas {
   RecheckModelRequest: {
     model: string;
   };
-  /** Stored content selected for this request, in transcript order. */
+  /** The recorded texts that the request carried. */
   ReconstructedComposition: {
     boundary?: ApiSchemas['CompositionBoundary'] | null;
+    capped?: boolean;
     categories: ApiSchemas['CompositionCategory'][];
     copied_turns: number;
     entries: ApiSchemas['CompositionEntry'][];
     entries_omitted: number;
-    events_capped?: boolean;
     excluded: Record<string, number>;
   };
   /**
-   * What the turns' kept attempts recorded, each stored item once, by category.
+   * What the last attempts of the turns recorded, each text once, by category.
    *
    * An estimate from characters. CLI system prompts and tool definitions were never stored.
    */
   RecordedComposition: {
-    categories: ApiSchemas['RecordedShare'][];
+    categories: ApiSchemas['cloud_agent__domain__context_insights__RecordedShare'][];
     total_tokens: number;
     turns: number;
-    turns_profiled: number;
     turns_truncated: number;
   };
-  /** One category's recorded content, estimated in tokens. */
-  RecordedShare: {
-    key: 'turn_prompts' | 'platform_context' | 'user_messages' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results' | 'compaction_summary' | 'injected' | 'skills';
-    tokens: number;
+  /** The conversation's recorded content, each stored item once, in its turns' kept attempts. */
+  RecordedContent: {
+    not_recorded: string[];
+    shares: ApiSchemas['cloud_agent__context__context_view__RecordedShare'][];
+    total_tokens: number;
+    truncated?: boolean;
+    turns: number;
   };
   /**
    * A connection as a refresh of its reasoning levels left it.
@@ -5210,27 +5179,12 @@ export interface ApiSchemas {
     /** `normal`; `busy` (most of the servers' places for tasks are taken, so a new task may start slower); or `full` (none is free, so a new task waits for one). `normal` too when the load could not be measured, and when no server takes new tasks at all, which `GET /v1/agent/queue-status` reports. It changes at most every half minute and falls back only after the load has stayed lower. */
     level: 'normal' | 'busy' | 'full';
   };
-  /** One category of recorded content, estimated. */
-  SessionCategoryShare: {
-    items: number;
-    key: string;
-    tokens: number;
-  };
   /** Where the time of a turn's attempts went, as far as it was recorded. */
   SessionStatistics: {
     first_output_seconds?: number | null;
     model_seconds?: number | null;
     output_tokens_per_second?: number | null;
     tool_seconds?: number | null;
-  };
-  /** The conversation's recorded content, each stored item once, in its turns' kept attempts. */
-  SessionTokens: {
-    not_recorded?: string[];
-    recorded: ApiSchemas['SessionCategoryShare'][];
-    recorded_total: number;
-    truncated?: boolean;
-    turns: number;
-    turns_read: number;
   };
   /** Who the session says the caller is; a field with no value is left out of the body. */
   SessionUserResponse: {
@@ -5308,6 +5262,7 @@ export interface ApiSchemas {
     port?: number;
     username: string;
   };
+  Side: 'input' | 'output';
   /** The one saved SSH key every server and Server setup's machine sign in with. */
   SignInKey: {
     ssh_connection_id: string;
@@ -5493,6 +5448,8 @@ export interface ApiSchemas {
     io_write_bytes?: number;
     mem_peak_bytes?: number;
     model?: string;
+    output_chars?: number;
+    output_estimate?: number;
     output_tokens?: number;
     output_truncated?: boolean;
     pid?: number;
@@ -5518,6 +5475,7 @@ export interface ApiSchemas {
     stop_reason?: string;
     summary?: boolean;
     uid?: number;
+    written_ms?: number;
   };
   /** One thing that happened in an attempt, without its texts. */
   SpanView: {
@@ -5761,19 +5719,19 @@ export interface ApiSchemas {
   };
   /** The Context view of one conversation. */
   ThreadContextView: {
-    category_keys?: string[];
-    compactions: ApiSchemas['ContextCompaction'][];
-    coverage: ApiSchemas['ContextCoverage'];
-    event_capabilities?: ApiSchemas['EventCapability'][];
-    event_counts?: Record<string, number>;
-    events?: ApiSchemas['ContextEvent'][];
-    events_omitted?: number;
+    category_keys?: ApiSchemas['Category'][];
+    event_capabilities: ApiSchemas['EventCapability'][];
+    event_counts: Record<string, number>;
+    events: ApiSchemas['ContextEvent'][];
+    events_omitted: number;
     generated_at: string;
     latest?: ApiSchemas['LatestContext'] | null;
+    main_requests: number;
     peak?: ApiSchemas['ContextPoint'] | null;
+    recorded: ApiSchemas['RecordedContent'];
     requests: ApiSchemas['ContextPoint'][];
+    subagent_requests: number;
     thread_id: string;
-    tokens?: ApiSchemas['SessionTokens'] | null;
     turns: ApiSchemas['ContextTurn'][];
   };
   /** One frozen repository snapshot on a conversation. */
@@ -5799,13 +5757,13 @@ export interface ApiSchemas {
   /** Where the executions' time went. */
   ThreadTiming: {
     active_ms: number;
-    blocks?: Record<string, number>;
+    blocks: Record<string, number>;
     executions: number;
     segments: ApiSchemas['TimingSegment'][];
     segments_merged?: boolean;
     tool_calls: number;
-    tool_calls_unpaired: number;
     totals: Partial<Record<'reasoning' | 'text' | 'toolarg' | 'tools' | 'unsplit', number>>;
+    untimed_tool_calls: number;
   };
   /** One stretch of an execution with a single label. */
   TimingSegment: {
@@ -6557,5 +6515,17 @@ export interface ApiSchemas {
     update_script: string;
     variables: ApiSchemas['BoundVariableView'][];
     verify_script: string;
+  };
+  WrittenKind: 'reasoning' | 'text' | 'toolarg';
+  /** The recorded content of one category, estimated. */
+  cloud_agent__context__context_view__RecordedShare: {
+    items: number;
+    key: string;
+    tokens: number;
+  };
+  /** The recorded texts of one category, estimated in tokens. */
+  cloud_agent__domain__context_insights__RecordedShare: {
+    key: 'turn_prompts' | 'platform_context' | 'user_messages' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results' | 'compaction_summary' | 'injected' | 'skills';
+    tokens: number;
   };
 }

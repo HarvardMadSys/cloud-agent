@@ -12288,6 +12288,49 @@
         "title": "CaptchaSecurityCheck",
         "type": "object"
       },
+      "CarriedContent": {
+        "additionalProperties": false,
+        "description": "A part of a text that a request can carry.",
+        "properties": {
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "total_chars": {
+            "minimum": 0.0,
+            "title": "Total Chars",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offset",
+          "text",
+          "total_chars",
+          "truncated"
+        ],
+        "title": "CarriedContent",
+        "type": "object"
+      },
       "CatalogResponse": {
         "description": "One page of the public MCP Registry directory.\n\nEach entry is the object the last directory sync stored, as it was stored: rows an earlier\nrelease saved are served unchanged, so their shape is not pinned here.",
         "properties": {
@@ -12339,6 +12382,19 @@
         ],
         "title": "CatalogResponse",
         "type": "object"
+      },
+      "Category": {
+        "enum": [
+          "user",
+          "inject",
+          "skill",
+          "summary",
+          "assistant",
+          "reasoning",
+          "tool_calls",
+          "tool_results"
+        ],
+        "type": "string"
       },
       "ChameleonDefaults": {
         "additionalProperties": false,
@@ -13332,8 +13388,7 @@
             "type": "integer"
           },
           "key": {
-            "title": "Key",
-            "type": "string"
+            "$ref": "#/components/schemas/Category"
           },
           "tokens": {
             "minimum": 0.0,
@@ -13358,39 +13413,60 @@
       },
       "CompositionEntry": {
         "additionalProperties": false,
-        "description": "One piece of stored content this request is reconstructed to carry.",
+        "description": "One text that the request carried.",
         "properties": {
           "category": {
-            "title": "Category",
-            "type": "string"
+            "$ref": "#/components/schemas/Category"
           },
           "chars": {
             "minimum": 0.0,
             "title": "Chars",
             "type": "integer"
           },
-          "event_id": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "name": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Event Id"
+            "title": "Name"
           },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
           },
           "preview": {
             "title": "Preview",
             "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
           },
           "tokens": {
             "minimum": 0.0,
@@ -13409,9 +13485,9 @@
         },
         "required": [
           "category",
-          "label",
           "job_id",
           "turn_no",
+          "position",
           "chars",
           "tokens",
           "preview"
@@ -15429,133 +15505,9 @@
         "title": "ContextActivityDay",
         "type": "object"
       },
-      "ContextCompaction": {
-        "additionalProperties": false,
-        "description": "A compaction the CLI reported, with the requests observed around it.",
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "At"
-          },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
-          "completed": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completed"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
-          },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "observed_after": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed After"
-          },
-          "observed_before": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed Before"
-          },
-          "post_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Post Tokens"
-          },
-          "pre_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pre Tokens"
-          },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          },
-          "trigger": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trigger"
-          },
-          "turn_no": {
-            "title": "Turn No",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "job_id",
-          "turn_no",
-          "attempt_id",
-          "seq",
-          "source"
-        ],
-        "title": "ContextCompaction",
-        "type": "object"
-      },
       "ContextComposition": {
         "additionalProperties": false,
-        "description": "One or more conversations' recorded content.",
+        "description": "What one or more conversations recorded.",
         "properties": {
           "recorded": {
             "$ref": "#/components/schemas/RecordedComposition"
@@ -15565,32 +15517,6 @@
           "recorded"
         ],
         "title": "ContextComposition",
-        "type": "object"
-      },
-      "ContextCoverage": {
-        "additionalProperties": false,
-        "description": "How much of the conversation was observed.",
-        "properties": {
-          "attempts_observed": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Attempts Observed",
-            "type": "integer"
-          },
-          "main_requests": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Main Requests",
-            "type": "integer"
-          },
-          "subagent_requests": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Subagent Requests",
-            "type": "integer"
-          }
-        },
-        "title": "ContextCoverage",
         "type": "object"
       },
       "ContextEvent": {
@@ -15620,17 +15546,6 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          },
           "before_tokens": {
             "anyOf": [
               {
@@ -15657,17 +15572,6 @@
             "default": false,
             "title": "Copied",
             "type": "boolean"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           },
           "from_value": {
             "anyOf": [
@@ -15724,7 +15628,7 @@
             "title": "Names",
             "type": "array"
           },
-          "seq": {
+          "next_request": {
             "anyOf": [
               {
                 "type": "integer"
@@ -15733,11 +15637,44 @@
                 "type": "null"
               }
             ],
-            "title": "Seq"
+            "title": "Next Request"
+          },
+          "observed_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed After"
+          },
+          "observed_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Before"
           },
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
           },
           "superseded": {
             "default": false,
@@ -15765,21 +15702,6 @@
               }
             ],
             "title": "Tokens"
-          },
-          "tokens_basis": {
-            "anyOf": [
-              {
-                "enum": [
-                  "cli",
-                  "estimate"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tokens Basis"
           },
           "turn_no": {
             "title": "Turn No",
@@ -15849,9 +15771,6 @@
           "period": {
             "$ref": "#/components/schemas/UsageRange"
           },
-          "profiling": {
-            "$ref": "#/components/schemas/ContextProfiling"
-          },
           "projects": {
             "anyOf": [
               {
@@ -15874,7 +15793,6 @@
           "period",
           "generated_at",
           "summary",
-          "profiling",
           "conversations"
         ],
         "title": "ContextInsightsPage",
@@ -15964,10 +15882,6 @@
             ],
             "title": "At"
           },
-          "attempt_id": {
-            "title": "Attempt Id",
-            "type": "integer"
-          },
           "cache_read_tokens": {
             "anyOf": [
               {
@@ -15991,18 +15905,11 @@
             "title": "Cache Write Tokens"
           },
           "categories": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Categories"
+            "items": {
+              "type": "integer"
+            },
+            "title": "Categories",
+            "type": "array"
           },
           "context_window": {
             "anyOf": [
@@ -16025,17 +15932,6 @@
               }
             ],
             "title": "Delta Tokens"
-          },
-          "event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Id"
           },
           "index": {
             "minimum": 0.0,
@@ -16080,9 +15976,9 @@
             ],
             "title": "Prompt Tokens"
           },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
           },
           "step_ms": {
             "anyOf": [
@@ -16109,53 +16005,16 @@
               }
             ],
             "title": "Uncached Input Tokens"
-          },
-          "usage_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Usage Id"
           }
         },
         "required": [
           "index",
           "job_id",
           "turn_no",
-          "attempt_id",
-          "seq"
+          "span_id",
+          "categories"
         ],
         "title": "ContextPoint",
-        "type": "object"
-      },
-      "ContextProfiling": {
-        "additionalProperties": false,
-        "description": "How complete the profiles behind this page are.",
-        "properties": {
-          "complete": {
-            "title": "Complete",
-            "type": "boolean"
-          },
-          "pending_attempts": {
-            "minimum": 0.0,
-            "title": "Pending Attempts",
-            "type": "integer"
-          },
-          "pending_capped": {
-            "default": false,
-            "title": "Pending Capped",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "pending_attempts",
-          "complete"
-        ],
-        "title": "ContextProfiling",
         "type": "object"
       },
       "ContextProject": {
@@ -16257,15 +16116,8 @@
             "type": "integer"
           },
           "state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "State"
+            "title": "State",
+            "type": "string"
           },
           "turn_no": {
             "title": "Turn No",
@@ -16274,14 +16126,15 @@
         },
         "required": [
           "job_id",
-          "turn_no"
+          "turn_no",
+          "state"
         ],
         "title": "ContextTurn",
         "type": "object"
       },
       "ConversationContext": {
         "additionalProperties": false,
-        "description": "One conversation's context profile over its runs in the range.",
+        "description": "What one conversation's requests carried in its runs in the range.",
         "properties": {
           "archived": {
             "default": false,
@@ -16291,11 +16144,6 @@
           "attempts": {
             "minimum": 0.0,
             "title": "Attempts",
-            "type": "integer"
-          },
-          "attempts_profiled": {
-            "minimum": 0.0,
-            "title": "Attempts Profiled",
             "type": "integer"
           },
           "compactions": {
@@ -16429,7 +16277,6 @@
           "runtimes",
           "models",
           "attempts",
-          "attempts_profiled",
           "main_requests",
           "subagent_requests",
           "compactions"
@@ -17405,19 +17252,19 @@
       },
       "DnaBands": {
         "additionalProperties": false,
-        "description": "DNA bands for a window of requests; recorded estimates throughout.",
+        "description": "DNA bands for a window of requests, estimated.",
         "properties": {
-          "events_capped": {
-            "default": false,
-            "title": "Events Capped",
-            "type": "boolean"
-          },
           "requests": {
             "items": {
               "$ref": "#/components/schemas/DnaRequest"
             },
             "title": "Requests",
             "type": "array"
+          },
+          "texts_capped": {
+            "default": false,
+            "title": "Texts Capped",
+            "type": "boolean"
           }
         },
         "required": [
@@ -17428,12 +17275,8 @@
       },
       "DnaRequest": {
         "additionalProperties": false,
-        "description": "One request's items, in transcript order: ``[key, category, tokens]``.",
+        "description": "One request's texts, in the order of the conversation.",
         "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          },
           "folded_tokens": {
             "default": 0,
             "minimum": 0.0,
@@ -17454,7 +17297,7 @@
                   "type": "string"
                 },
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/Category"
                 },
                 {
                   "type": "integer"
@@ -17464,11 +17307,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
           }
         },
         "required": [
           "index",
-          "event_id",
+          "span_id",
           "items"
         ],
         "title": "DnaRequest",
@@ -18810,70 +18657,6 @@
           "support"
         ],
         "title": "EventCapability",
-        "type": "object"
-      },
-      "EventContent": {
-        "additionalProperties": false,
-        "description": "A window of one stored content event's text.",
-        "properties": {
-          "event_id": {
-            "title": "Event Id",
-            "type": "integer"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "next_offset": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Offset"
-          },
-          "offset": {
-            "minimum": 0.0,
-            "title": "Offset",
-            "type": "integer"
-          },
-          "phase": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          },
-          "total_chars": {
-            "minimum": 0.0,
-            "title": "Total Chars",
-            "type": "integer"
-          },
-          "truncated": {
-            "title": "Truncated",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "event_id",
-          "event_type",
-          "offset",
-          "text",
-          "total_chars",
-          "truncated"
-        ],
-        "title": "EventContent",
         "type": "object"
       },
       "ExecutionLocation": {
@@ -22291,7 +22074,7 @@
       },
       "LatestContext": {
         "additionalProperties": false,
-        "description": "The latest observed request, and what is known about it.",
+        "description": "The latest request with a known size, or the latest if none has one.",
         "properties": {
           "compacted_after": {
             "title": "Compacted After",
@@ -27478,7 +27261,7 @@
       },
       "ReconstructedComposition": {
         "additionalProperties": false,
-        "description": "Stored content selected for this request, in transcript order.",
+        "description": "The recorded texts that the request carried.",
         "properties": {
           "boundary": {
             "anyOf": [
@@ -27489,6 +27272,11 @@
                 "type": "null"
               }
             ]
+          },
+          "capped": {
+            "default": false,
+            "title": "Capped",
+            "type": "boolean"
           },
           "categories": {
             "items": {
@@ -27514,11 +27302,6 @@
             "title": "Entries Omitted",
             "type": "integer"
           },
-          "events_capped": {
-            "default": false,
-            "title": "Events Capped",
-            "type": "boolean"
-          },
           "excluded": {
             "additionalProperties": {
               "type": "integer"
@@ -27539,11 +27322,11 @@
       },
       "RecordedComposition": {
         "additionalProperties": false,
-        "description": "What the turns' kept attempts recorded, each stored item once, by category.\n\nAn estimate from characters. CLI system prompts and tool definitions were never stored.",
+        "description": "What the last attempts of the turns recorded, each text once, by category.\n\nAn estimate from characters. CLI system prompts and tool definitions were never stored.",
         "properties": {
           "categories": {
             "items": {
-              "$ref": "#/components/schemas/RecordedShare"
+              "$ref": "#/components/schemas/cloud_agent__domain__context_insights__RecordedShare"
             },
             "title": "Categories",
             "type": "array"
@@ -27558,11 +27341,6 @@
             "title": "Turns",
             "type": "integer"
           },
-          "turns_profiled": {
-            "minimum": 0.0,
-            "title": "Turns Profiled",
-            "type": "integer"
-          },
           "turns_truncated": {
             "minimum": 0.0,
             "title": "Turns Truncated",
@@ -27573,43 +27351,52 @@
           "categories",
           "total_tokens",
           "turns",
-          "turns_profiled",
           "turns_truncated"
         ],
         "title": "RecordedComposition",
         "type": "object"
       },
-      "RecordedShare": {
+      "RecordedContent": {
         "additionalProperties": false,
-        "description": "One category's recorded content, estimated in tokens.",
+        "description": "The conversation's recorded content, each stored item once, in its turns' kept attempts.",
         "properties": {
-          "key": {
-            "enum": [
-              "turn_prompts",
-              "platform_context",
-              "user_messages",
-              "assistant",
-              "reasoning",
-              "tool_calls",
-              "tool_results",
-              "compaction_summary",
-              "injected",
-              "skills"
-            ],
-            "title": "Key",
-            "type": "string"
+          "not_recorded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Recorded",
+            "type": "array"
           },
-          "tokens": {
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/cloud_agent__context__context_view__RecordedShare"
+            },
+            "title": "Shares",
+            "type": "array"
+          },
+          "total_tokens": {
             "minimum": 0.0,
-            "title": "Tokens",
+            "title": "Total Tokens",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "turns": {
+            "minimum": 0.0,
+            "title": "Turns",
             "type": "integer"
           }
         },
         "required": [
-          "key",
-          "tokens"
+          "shares",
+          "total_tokens",
+          "not_recorded",
+          "turns"
         ],
-        "title": "RecordedShare",
+        "title": "RecordedContent",
         "type": "object"
       },
       "RefreshedConnectionView": {
@@ -29883,33 +29670,6 @@
         "title": "ServiceLoadResponse",
         "type": "object"
       },
-      "SessionCategoryShare": {
-        "additionalProperties": false,
-        "description": "One category of recorded content, estimated.",
-        "properties": {
-          "items": {
-            "minimum": 0.0,
-            "title": "Items",
-            "type": "integer"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "tokens": {
-            "minimum": 0.0,
-            "title": "Tokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "key",
-          "tokens",
-          "items"
-        ],
-        "title": "SessionCategoryShare",
-        "type": "object"
-      },
       "SessionStatistics": {
         "description": "Where the time of a turn's attempts went, as far as it was recorded.",
         "properties": {
@@ -29963,54 +29723,6 @@
           }
         },
         "title": "SessionStatistics",
-        "type": "object"
-      },
-      "SessionTokens": {
-        "additionalProperties": false,
-        "description": "The conversation's recorded content, each stored item once, in its turns' kept attempts.",
-        "properties": {
-          "not_recorded": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Not Recorded",
-            "type": "array"
-          },
-          "recorded": {
-            "items": {
-              "$ref": "#/components/schemas/SessionCategoryShare"
-            },
-            "title": "Recorded",
-            "type": "array"
-          },
-          "recorded_total": {
-            "minimum": 0.0,
-            "title": "Recorded Total",
-            "type": "integer"
-          },
-          "truncated": {
-            "default": false,
-            "title": "Truncated",
-            "type": "boolean"
-          },
-          "turns": {
-            "minimum": 0.0,
-            "title": "Turns",
-            "type": "integer"
-          },
-          "turns_read": {
-            "minimum": 0.0,
-            "title": "Turns Read",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "recorded",
-          "recorded_total",
-          "turns_read",
-          "turns"
-        ],
-        "title": "SessionTokens",
         "type": "object"
       },
       "SessionUserResponse": {
@@ -30419,6 +30131,13 @@
         ],
         "title": "SetupMachine",
         "type": "object"
+      },
+      "Side": {
+        "enum": [
+          "input",
+          "output"
+        ],
+        "type": "string"
       },
       "SignInKey": {
         "additionalProperties": false,
@@ -31350,6 +31069,14 @@
             "title": "Model",
             "type": "string"
           },
+          "output_chars": {
+            "title": "Output Chars",
+            "type": "integer"
+          },
+          "output_estimate": {
+            "title": "Output Estimate",
+            "type": "integer"
+          },
           "output_tokens": {
             "title": "Output Tokens",
             "type": "integer"
@@ -31448,6 +31175,10 @@
           },
           "uid": {
             "title": "Uid",
+            "type": "integer"
+          },
+          "written_ms": {
+            "title": "Written Ms",
             "type": "integer"
           }
         },
@@ -32745,20 +32476,10 @@
         "properties": {
           "category_keys": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Category"
             },
             "title": "Category Keys",
             "type": "array"
-          },
-          "compactions": {
-            "items": {
-              "$ref": "#/components/schemas/ContextCompaction"
-            },
-            "title": "Compactions",
-            "type": "array"
-          },
-          "coverage": {
-            "$ref": "#/components/schemas/ContextCoverage"
           },
           "event_capabilities": {
             "items": {
@@ -32782,7 +32503,6 @@
             "type": "array"
           },
           "events_omitted": {
-            "default": 0,
             "minimum": 0.0,
             "title": "Events Omitted",
             "type": "integer"
@@ -32802,6 +32522,11 @@
               }
             ]
           },
+          "main_requests": {
+            "minimum": 0.0,
+            "title": "Main Requests",
+            "type": "integer"
+          },
           "peak": {
             "anyOf": [
               {
@@ -32812,6 +32537,9 @@
               }
             ]
           },
+          "recorded": {
+            "$ref": "#/components/schemas/RecordedContent"
+          },
           "requests": {
             "items": {
               "$ref": "#/components/schemas/ContextPoint"
@@ -32819,19 +32547,14 @@
             "title": "Requests",
             "type": "array"
           },
+          "subagent_requests": {
+            "minimum": 0.0,
+            "title": "Subagent Requests",
+            "type": "integer"
+          },
           "thread_id": {
             "title": "Thread Id",
             "type": "string"
-          },
-          "tokens": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SessionTokens"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "turns": {
             "items": {
@@ -32846,8 +32569,13 @@
           "generated_at",
           "turns",
           "requests",
-          "compactions",
-          "coverage"
+          "main_requests",
+          "subagent_requests",
+          "recorded",
+          "events",
+          "event_counts",
+          "events_omitted",
+          "event_capabilities"
         ],
         "title": "ThreadContextView",
         "type": "object"
@@ -33024,6 +32752,9 @@
             "additionalProperties": {
               "type": "integer"
             },
+            "propertyNames": {
+              "$ref": "#/components/schemas/WrittenKind"
+            },
             "title": "Blocks",
             "type": "object"
           },
@@ -33049,11 +32780,6 @@
             "title": "Tool Calls",
             "type": "integer"
           },
-          "tool_calls_unpaired": {
-            "minimum": 0.0,
-            "title": "Tool Calls Unpaired",
-            "type": "integer"
-          },
           "totals": {
             "additionalProperties": {
               "type": "integer"
@@ -33069,6 +32795,11 @@
             },
             "title": "Totals",
             "type": "object"
+          },
+          "untimed_tool_calls": {
+            "minimum": 0.0,
+            "title": "Untimed Tool Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -33076,7 +32807,8 @@
           "totals",
           "executions",
           "tool_calls",
-          "tool_calls_unpaired",
+          "untimed_tool_calls",
+          "blocks",
           "segments"
         ],
         "title": "ThreadTiming",
@@ -37468,6 +37200,74 @@
           "steps"
         ],
         "title": "WorkspaceEnvironmentView",
+        "type": "object"
+      },
+      "WrittenKind": {
+        "enum": [
+          "reasoning",
+          "text",
+          "toolarg"
+        ],
+        "type": "string"
+      },
+      "cloud_agent__context__context_view__RecordedShare": {
+        "additionalProperties": false,
+        "description": "The recorded content of one category, estimated.",
+        "properties": {
+          "items": {
+            "minimum": 0.0,
+            "title": "Items",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "tokens",
+          "items"
+        ],
+        "title": "RecordedShare",
+        "type": "object"
+      },
+      "cloud_agent__domain__context_insights__RecordedShare": {
+        "additionalProperties": false,
+        "description": "The recorded texts of one category, estimated in tokens.",
+        "properties": {
+          "key": {
+            "enum": [
+              "turn_prompts",
+              "platform_context",
+              "user_messages",
+              "assistant",
+              "reasoning",
+              "tool_calls",
+              "tool_results",
+              "compaction_summary",
+              "injected",
+              "skills"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "tokens"
+        ],
+        "title": "RecordedShare",
         "type": "object"
       }
     }
@@ -51407,10 +51207,10 @@
         ]
       }
     },
-    "/v1/agent/jobs/{job_id}/thread/context/content/{event_id}": {
+    "/v1/agent/jobs/{job_id}/thread/context/content/{span_id}/{side}": {
       "get": {
-        "description": "A window of one stored content event of the caller's conversation, already masked.",
-        "operationId": "get_event_content_v1_agent_jobs__job_id__thread_context_content__event_id__get",
+        "description": "A part of what went into a span of the caller's conversation, or came out of it.",
+        "operationId": "get_carried_content_v1_agent_jobs__job_id__thread_context_content__span_id___side__get",
         "parameters": [
           {
             "in": "path",
@@ -51423,12 +51223,24 @@
           },
           {
             "in": "path",
-            "name": "event_id",
+            "name": "span_id",
             "required": true,
             "schema": {
-              "minimum": 1,
-              "title": "Event Id",
-              "type": "integer"
+              "title": "Span Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "side",
+            "required": true,
+            "schema": {
+              "enum": [
+                "input",
+                "output"
+              ],
+              "title": "Side",
+              "type": "string"
             }
           },
           {
@@ -51465,7 +51277,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EventContent"
+                  "$ref": "#/components/schemas/CarriedContent"
                 }
               }
             },
@@ -51482,7 +51294,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Event Content",
+        "summary": "Get Carried Content",
         "tags": [
           "context"
         ]
@@ -51490,7 +51302,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/context/dna": {
       "get": {
-        "description": "The items each request in ``from``..``to`` carried (recorded estimates).",
+        "description": "The texts that each request from ``from`` to ``to`` carried.",
         "operationId": "get_thread_context_dna_v1_agent_jobs__job_id__thread_context_dna_get",
         "parameters": [
           {
@@ -51569,10 +51381,10 @@
         ]
       }
     },
-    "/v1/agent/jobs/{job_id}/thread/context/requests/{event_id}": {
+    "/v1/agent/jobs/{job_id}/thread/context/requests/{span_id}": {
       "get": {
-        "description": "What one request of the caller's conversation carried, labelled by kind.",
-        "operationId": "get_request_composition_v1_agent_jobs__job_id__thread_context_requests__event_id__get",
+        "description": "What the request carried that the span ``span_id`` answered, labelled by kind.",
+        "operationId": "get_request_composition_v1_agent_jobs__job_id__thread_context_requests__span_id__get",
         "parameters": [
           {
             "in": "path",
@@ -51585,12 +51397,11 @@
           },
           {
             "in": "path",
-            "name": "event_id",
+            "name": "span_id",
             "required": true,
             "schema": {
-              "minimum": 1,
-              "title": "Event Id",
-              "type": "integer"
+              "title": "Span Id",
+              "type": "string"
             }
           },
           {
