@@ -71,19 +71,6 @@ class ExecutionQueries(Protocol):
         """Read lightweight attempt summaries without tool or process rows."""
         ...
 
-    async def trajectory_timings(
-        self, *, job_ids: list[str], user_id: str, max_attempts: int
-    ) -> dict[str, Any]:
-        """Read a bounded owner-fenced set of compact attempt timing rows, in one statement.
-
-        The metadata row survives an empty attempt set, an authorization
-        mismatch and an oversized result. Callers can therefore distinguish
-        all three without another ownership/count query. Tool and process
-        detail stays on :meth:`job_turn_telemetry`; only exactness of the tool
-        timing aggregate is reduced here.
-        """
-        ...
-
     async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:
         """Return one attempt of one job, by its exact id.
 
@@ -100,21 +87,6 @@ class ExecutionQueries(Protocol):
         mapping -- the ingest needs the sandbox and host that served *this*
         attempt -- and text fails at ``.get()`` with an ``AttributeError`` that
         only a real database produces.
-        """
-        ...
-
-    async def job_turn_telemetry(
-        self, *, job_id: str, attempt_id: int | None = None
-    ) -> dict[str, Any] | None:
-        """Read one job-scoped attempt, defaulting to the newest attempt.
-
-        Newest attempt rather than the current one: a retried turn's earlier
-        attempts each have their own window, and the one a reader wants is the
-        one that produced the result in front of them. One repeatable-read
-        snapshot keeps the aggregate, per-call rows, and process rows from
-        different rollup retries out of the same response. The child rows stay
-        separate statements so counters arrive as numbers rather than as JSON
-        this pool would hand back as text.
         """
         ...
 

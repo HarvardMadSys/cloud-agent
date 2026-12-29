@@ -5,16 +5,14 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from cloud_agent.api._job_views import (
-    _attempt_resources,
-    _attempt_summary_response,
     _goal_view,
     _iso,
     _job_response,
 )
-from cloud_agent.api._owner_auth import _owned_job, _require_owned_job, require_agent_owner
+from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._project_filter import (
     ProjectIdFilter,
@@ -54,14 +52,6 @@ from cloud_agent.schemas.jobs import (
     AgentJobCreate,
     AgentJobListResponse,
     AgentJobResponse,
-)
-from cloud_agent.schemas.resources import (
-    MAX_TRAJECTORY_TIMING_ATTEMPTS,
-    AgentAttemptTelemetry,
-    AgentTrajectoryAttemptTiming,
-    AgentTrajectoryJobTiming,
-    AgentTrajectoryTimingRequest,
-    AgentTrajectoryTimingResponse,
 )
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
@@ -165,47 +155,9 @@ async def list_agent_jobs(
     return AgentJobListResponse(jobs=[_job_response(job) for job in jobs])
 
 
-@router.post("/jobs/trajectory-telemetry", response_model=AgentTrajectoryTimingResponse)
-async def get_agent_trajectory_telemetry(
-    body: AgentTrajectoryTimingRequest,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
-) -> AgentTrajectoryTimingResponse:
-    """Read compact timing for a bounded set of the caller's turns."""
-    job_store = require_store(store)
-    result = await job_store.execution_queries.trajectory_timings(
-        job_ids=body.job_ids,
-        user_id=user["user_id"],
-        max_attempts=MAX_TRAJECTORY_TIMING_ATTEMPTS,
-    )
-    if result["owned_count"] != len(body.job_ids):
-        raise HTTPException(status_code=404, detail="Job not found")
-    if result["attempt_count"] > MAX_TRAJECTORY_TIMING_ATTEMPTS:
-        raise HTTPException(status_code=413, detail="Too many attempts in trajectory batch")
-    attempts_by_job: dict[str, list[AgentTrajectoryAttemptTiming]] = {
-        job_id: [] for job_id in body.job_ids
-    }
-    for timing in result["attempts"]:
-        attempts_by_job[timing["job_id"]].append(
-            AgentTrajectoryAttemptTiming(
-                **_attempt_summary_response(timing).model_dump(),
-                tool_time_ms=timing.get("tool_time_ms"),
-                tool_calls_truncated=bool(timing.get("tool_calls_truncated")),
-                tool_timing_exact=bool(timing.get("tool_timing_exact")),
-            )
-        )
-    return AgentTrajectoryTimingResponse(
-        jobs=[
-            AgentTrajectoryJobTiming(job_id=job_id, attempts=attempts_by_job[job_id])
-            for job_id in body.job_ids
-        ]
-    )
-
-
 @router.get("/jobs/{job_id}", response_model=AgentJobResponse)
 async def get_agent_job(
     job_id: str,
-    include_resources: bool = Query(True),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentJobResponse:
@@ -218,35 +170,10 @@ async def get_agent_job(
         job = {**job, "goal": await job_store.goals.get_goal(thread_id=str(job["thread_id"]))}
     attempt_telemetry = await job_store.execution_queries.job_attempts_telemetry(job_id=job_id)
     telemetry = attempt_telemetry[-1] if attempt_telemetry else None
-    if telemetry and include_resources:
-        telemetry = await job_store.execution_queries.job_turn_telemetry(
-            job_id=job_id, attempt_id=attempt_telemetry[-1]["attempt_id"]
-        )
     return _job_response(
         job,
         telemetry,
         attempt_telemetry,
-    )
-
-
-@router.get("/jobs/{job_id}/attempts/{attempt_id}/telemetry", response_model=AgentAttemptTelemetry)
-async def get_agent_attempt_telemetry(
-    job_id: str,
-    attempt_id: int = Path(..., ge=1),
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
-) -> AgentAttemptTelemetry:
-    """Read measurements for one attempt belonging to the caller's job."""
-    job_store = require_store(store)
-    await _require_owned_job(job_store.conversation_queries, job_id, user)
-    telemetry = await job_store.execution_queries.job_turn_telemetry(
-        job_id=job_id, attempt_id=attempt_id
-    )
-    if telemetry is None:
-        raise HTTPException(status_code=404, detail="Attempt not found")
-    return AgentAttemptTelemetry(
-        **_attempt_summary_response(telemetry).model_dump(),
-        resources=_attempt_resources(telemetry),
     )
 
 

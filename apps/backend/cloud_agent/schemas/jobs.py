@@ -34,7 +34,6 @@ from cloud_agent.schemas.projects import (  # noqa: TC001 — Pydantic resolves 
 )
 from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     AgentAttemptSummary,
-    AttemptResources,
 )
 from cloud_agent.skills.models import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -323,7 +322,7 @@ class AgentJobResponse(BaseModel):
     pinned_at: str | None = None
     archived_at: str | None = None
     # The telemetry fields below are populated only by ``GET /jobs/{id}``: null elsewhere
-    # means "not fetched", which is not ``resources.coverage == 0``.
+    # means "not fetched".
     telemetry_attempt_id: int | None = None
     continuity_mode: Literal["hot", "warm_native"] | None = None
     context_status: Literal["new", "live", "restored", "lost"] | None = None
@@ -354,7 +353,6 @@ class AgentJobResponse(BaseModel):
     started_at: str | None = None
     finished_at: str | None = None
     duration_ms: int | None = None
-    resources: AttemptResources | None = None
     # Summaries only; an attempt's details have their own endpoint.
     attempt_telemetry: list[AgentAttemptSummary] = Field(default_factory=list)
     # The composer is gated on these.

@@ -1060,6 +1060,118 @@
         "title": "AdminAttempt",
         "type": "object"
       },
+      "AdminAttemptTrajectory": {
+        "description": "An attempt's tool calls and processes, and what the sandbox measured of them together.",
+        "properties": {
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "context_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "live",
+                  "restored",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Status"
+          },
+          "continuity_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuity Mode"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "member_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnResourceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/SpanView"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "spans_cut": {
+            "default": false,
+            "title": "Spans Cut",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "tool_time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Time Ms"
+          },
+          "tool_timing_exact": {
+            "default": false,
+            "title": "Tool Timing Exact",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "attempt_no",
+          "spans"
+        ],
+        "title": "AdminAttemptTrajectory",
+        "type": "object"
+      },
       "AdminAuditLogEntry": {
         "description": "One recorded action, as the Audit log page shows it.",
         "properties": {
@@ -4844,8 +4956,8 @@
         "title": "AgentAttemptSummary",
         "type": "object"
       },
-      "AgentAttemptTelemetry": {
-        "description": "Measurements fetched for one selected execution attempt.",
+      "AgentAttemptTrajectory": {
+        "description": "An attempt and those of its spans that were asked for, in the order they were opened.",
         "properties": {
           "attempt_id": {
             "title": "Attempt Id",
@@ -4898,15 +5010,17 @@
             ],
             "title": "Duration Ms"
           },
-          "resources": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AttemptResources"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/SpanView"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "spans_cut": {
+            "default": false,
+            "title": "Spans Cut",
+            "type": "boolean"
           },
           "started_at": {
             "anyOf": [
@@ -4918,13 +5032,30 @@
               }
             ],
             "title": "Started At"
+          },
+          "tool_time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Time Ms"
+          },
+          "tool_timing_exact": {
+            "default": false,
+            "title": "Tool Timing Exact",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
-          "attempt_no"
+          "attempt_no",
+          "spans"
         ],
-        "title": "AgentAttemptTelemetry",
+        "title": "AgentAttemptTrajectory",
         "type": "object"
       },
       "AgentConfigResponse": {
@@ -5775,16 +5906,6 @@
               }
             ],
             "title": "Resident State"
-          },
-          "resources": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AttemptResources"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "revision": {
             "title": "Revision",
@@ -7732,16 +7853,6 @@
               }
             ],
             "title": "Resident State"
-          },
-          "resources": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AttemptResources"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "revision": {
             "title": "Revision",
@@ -10822,7 +10933,7 @@
         "type": "object"
       },
       "AgentTrajectoryAttemptTiming": {
-        "description": "Compact timing needed by the trajectory, without process/resource detail.",
+        "description": "When an attempt ran, and how long at least one of its tool calls did.",
         "properties": {
           "attempt_id": {
             "title": "Attempt Id",
@@ -10886,11 +10997,6 @@
             ],
             "title": "Started At"
           },
-          "tool_calls_truncated": {
-            "default": false,
-            "title": "Tool Calls Truncated",
-            "type": "boolean"
-          },
           "tool_time_ms": {
             "anyOf": [
               {
@@ -10916,7 +11022,7 @@
         "type": "object"
       },
       "AgentTrajectoryJobTiming": {
-        "description": "Attempt timing for one requested turn, including an empty queued turn.",
+        "description": "The attempts of one requested turn; a queued one has none yet.",
         "properties": {
           "attempts": {
             "items": {
@@ -10937,7 +11043,7 @@
         "type": "object"
       },
       "AgentTrajectoryTimingRequest": {
-        "description": "One bounded owner-scoped set of turns whose timing the trajectory needs.",
+        "description": "The caller's turns whose times are asked for.",
         "properties": {
           "job_ids": {
             "items": {
@@ -10959,7 +11065,7 @@
         "type": "object"
       },
       "AgentTrajectoryTimingResponse": {
-        "description": "Timing rows in the request's job order and each job's attempt order.",
+        "description": "The turns in the order of the request, each with its attempts oldest first.",
         "properties": {
           "jobs": {
             "items": {
@@ -11463,177 +11569,6 @@
           "content_type"
         ],
         "title": "AttachmentView",
-        "type": "object"
-      },
-      "AttemptResources": {
-        "description": "One attempt's telemetry.\n\n``coverage = 0`` with null counters means \"turn totals unavailable\", not zero use.\n``turn_summary`` is reported and populated independently of the rest.",
-        "properties": {
-          "coverage": {
-            "default": 0.0,
-            "title": "Coverage",
-            "type": "number"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_avg_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Avg Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "net_rx_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Rx Bytes"
-          },
-          "net_tx_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Tx Bytes"
-          },
-          "process_events_lost": {
-            "default": 0,
-            "title": "Process Events Lost",
-            "type": "integer"
-          },
-          "process_observation_complete": {
-            "default": false,
-            "title": "Process Observation Complete",
-            "type": "boolean"
-          },
-          "process_observer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Observer"
-          },
-          "processes": {
-            "items": {
-              "$ref": "#/components/schemas/ProcessObservation"
-            },
-            "title": "Processes",
-            "type": "array"
-          },
-          "processes_truncated": {
-            "default": false,
-            "title": "Processes Truncated",
-            "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
-          "sampler_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sampler Version"
-          },
-          "tool_calls": {
-            "items": {
-              "$ref": "#/components/schemas/ToolCallResources"
-            },
-            "title": "Tool Calls",
-            "type": "array"
-          },
-          "tool_calls_truncated": {
-            "default": false,
-            "title": "Tool Calls Truncated",
-            "type": "boolean"
-          },
-          "tool_time_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tool Time Ms"
-          },
-          "turn_summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TurnResourceSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "AttemptResources",
         "type": "object"
       },
       "AuditActorToken": {
@@ -22651,6 +22586,20 @@
         "title": "KeptSignInList",
         "type": "object"
       },
+      "Kind": {
+        "enum": [
+          "attempt",
+          "answer",
+          "thinking",
+          "text",
+          "tool",
+          "message",
+          "request",
+          "process",
+          "event"
+        ],
+        "type": "string"
+      },
       "LatestContext": {
         "additionalProperties": false,
         "description": "The latest observed request, and what is known about it.",
@@ -26487,189 +26436,6 @@
           "expires_in"
         ],
         "title": "PresignedArchiveRequest",
-        "type": "object"
-      },
-      "ProcessObservation": {
-        "description": "One process created during a turn, observed by the Kata guest kernel.",
-        "properties": {
-          "comm": {
-            "title": "Comm",
-            "type": "string"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "executable": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Executable"
-          },
-          "exit_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exit Code"
-          },
-          "io_rchar_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Rchar Bytes"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_wchar_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Wchar Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "observed_exec": {
-            "default": false,
-            "title": "Observed Exec",
-            "type": "boolean"
-          },
-          "observed_exit": {
-            "default": false,
-            "title": "Observed Exit",
-            "type": "boolean"
-          },
-          "observed_fork": {
-            "default": false,
-            "title": "Observed Fork",
-            "type": "boolean"
-          },
-          "pid": {
-            "title": "Pid",
-            "type": "integer"
-          },
-          "ppid": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ppid"
-          },
-          "process_seq": {
-            "title": "Process Seq",
-            "type": "integer"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "started_offset_ms": {
-            "title": "Started Offset Ms",
-            "type": "integer"
-          },
-          "tgid": {
-            "title": "Tgid",
-            "type": "integer"
-          },
-          "tool_call_seqs": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Tool Call Seqs",
-            "type": "array"
-          },
-          "uid": {
-            "title": "Uid",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "process_seq",
-          "uid",
-          "pid",
-          "tgid",
-          "comm",
-          "started_offset_ms"
-        ],
-        "title": "ProcessObservation",
         "type": "object"
       },
       "ProfileResponse": {
@@ -31664,6 +31430,275 @@
         "title": "SourceControlRepository",
         "type": "object"
       },
+      "SpanFacts": {
+        "description": "What a span holds beside its times, as ``cloud_agent_shared.trajectory.facts`` says it.\n\nA fact that is not known is absent. ``member_window`` is left out: only the admin pages show\nit, in a form of its own.",
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "cache_read_tokens": {
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "calls": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "context_window": {
+            "title": "Context Window",
+            "type": "integer"
+          },
+          "counted_through": {
+            "title": "Counted Through",
+            "type": "integer"
+          },
+          "cpu_usec": {
+            "title": "Cpu Usec",
+            "type": "integer"
+          },
+          "executable": {
+            "title": "Executable",
+            "type": "string"
+          },
+          "exit_code": {
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "first_byte_ms": {
+            "title": "First Byte Ms",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "input_truncated": {
+            "title": "Input Truncated",
+            "type": "boolean"
+          },
+          "io_read_bytes": {
+            "title": "Io Read Bytes",
+            "type": "integer"
+          },
+          "io_write_bytes": {
+            "title": "Io Write Bytes",
+            "type": "integer"
+          },
+          "mem_peak_bytes": {
+            "title": "Mem Peak Bytes",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "output_truncated": {
+            "title": "Output Truncated",
+            "type": "boolean"
+          },
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "ppid": {
+            "title": "Ppid",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "process_events_lost": {
+            "title": "Process Events Lost",
+            "type": "integer"
+          },
+          "process_observation_complete": {
+            "title": "Process Observation Complete",
+            "type": "boolean"
+          },
+          "process_observer": {
+            "title": "Process Observer",
+            "type": "string"
+          },
+          "process_resources_partial": {
+            "title": "Process Resources Partial",
+            "type": "boolean"
+          },
+          "processes_truncated": {
+            "title": "Processes Truncated",
+            "type": "boolean"
+          },
+          "protocol": {
+            "title": "Protocol",
+            "type": "string"
+          },
+          "provider_request_id": {
+            "title": "Provider Request Id",
+            "type": "string"
+          },
+          "read_ms": {
+            "title": "Read Ms",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "request_bytes": {
+            "title": "Request Bytes",
+            "type": "integer"
+          },
+          "response_bytes": {
+            "title": "Response Bytes",
+            "type": "integer"
+          },
+          "response_id": {
+            "title": "Response Id",
+            "type": "string"
+          },
+          "returned_ms": {
+            "title": "Returned Ms",
+            "type": "integer"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "stop_reason": {
+            "title": "Stop Reason",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "boolean"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "integer"
+          }
+        },
+        "title": "SpanFacts",
+        "type": "object"
+      },
+      "SpanView": {
+        "description": "One thing that happened in an attempt, without its texts.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "clock": {
+            "enum": [
+              "exact",
+              "read",
+              "stored"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SpanFacts"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "parent": {
+            "default": 0,
+            "title": "Parent",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "done",
+              "failed",
+              "stopped",
+              "left",
+              "lost"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "no",
+          "kind",
+          "state",
+          "clock",
+          "facts"
+        ],
+        "title": "SpanView",
+        "type": "object"
+      },
       "SshAccess": {
         "additionalProperties": false,
         "description": "A sandbox group's whole SSH state at one revision.",
@@ -33141,177 +33176,6 @@
         "title": "TokenRequest",
         "type": "object"
       },
-      "ToolCallResources": {
-        "description": "Timing and attributable process resources for one tool call.\n\nA call that ran alongside others has its numbers in the ``shared`` fields, with\n``overlap_n`` above one: upper bounds, to be presented as such.",
-        "properties": {
-          "call_seq": {
-            "title": "Call Seq",
-            "type": "integer"
-          },
-          "cpu_usec_exclusive": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Exclusive"
-          },
-          "cpu_usec_shared": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Shared"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "measured_span_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured Span Ms"
-          },
-          "mem_peak_exclusive_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Exclusive Bytes"
-          },
-          "mem_peak_shared_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Shared Bytes"
-          },
-          "overlap_n": {
-            "default": 1,
-            "title": "Overlap N",
-            "type": "integer"
-          },
-          "process_count": {
-            "default": 0,
-            "title": "Process Count",
-            "type": "integer"
-          },
-          "process_cpu_usec": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Cpu Usec"
-          },
-          "process_io_read_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Io Read Bytes"
-          },
-          "process_io_write_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Io Write Bytes"
-          },
-          "process_mem_peak_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Mem Peak Bytes"
-          },
-          "process_resources_partial": {
-            "default": false,
-            "title": "Process Resources Partial",
-            "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "timing_source": {
-            "default": "message",
-            "title": "Timing Source",
-            "type": "string"
-          },
-          "tool_name": {
-            "title": "Tool Name",
-            "type": "string"
-          },
-          "tool_use_id": {
-            "title": "Tool Use Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "call_seq",
-          "tool_use_id",
-          "tool_name"
-        ],
-        "title": "ToolCallResources",
-        "type": "object"
-      },
       "ToolPolicy": {
         "description": "What happens when an agent calls one tool on one connection.",
         "enum": [
@@ -33547,18 +33411,6 @@
           },
           "memory": {
             "$ref": "#/components/schemas/TurnMemoryResources"
-          },
-          "received_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Received At"
           },
           "source": {
             "title": "Source",
@@ -42835,10 +42687,10 @@
         "summary": "Get Admin Run"
       }
     },
-    "/admin/agent/runs/{job_id}/attempts/{attempt_id}/resources": {
+    "/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory": {
       "get": {
-        "description": "Read measured resources for this execution identity, retaining gaps and scope.",
-        "operationId": "get_admin_resources_admin_agent_runs__job_id__attempts__attempt_id__resources_get",
+        "description": "An attempt's tool calls and processes with what the sandbox measured, and no text.",
+        "operationId": "get_admin_attempt_trajectory_admin_agent_runs__job_id__attempts__attempt_id__trajectory_get",
         "parameters": [
           {
             "in": "path",
@@ -42883,7 +42735,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentAttemptTelemetry"
+                  "$ref": "#/components/schemas/AdminAttemptTrajectory"
                 }
               }
             },
@@ -42900,7 +42752,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Admin Resources"
+        "summary": "Get Admin Attempt Trajectory"
       }
     },
     "/admin/agent/runtime-upgrades": {
@@ -49151,8 +49003,8 @@
     },
     "/v1/agent/jobs/trajectory-telemetry": {
       "post": {
-        "description": "Read compact timing for a bounded set of the caller's turns.",
-        "operationId": "get_agent_trajectory_telemetry_v1_agent_jobs_trajectory_telemetry_post",
+        "description": "When each attempt of some of the caller's turns ran, and how long its tools did.",
+        "operationId": "read_attempt_times_v1_agent_jobs_trajectory_telemetry_post",
         "parameters": [
           {
             "in": "header",
@@ -49203,7 +49055,10 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Agent Trajectory Telemetry"
+        "summary": "Read Attempt Times",
+        "tags": [
+          "trajectory"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}": {
@@ -49218,16 +49073,6 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "include_resources",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Include Resources",
-              "type": "boolean"
             }
           },
           {
@@ -49449,10 +49294,10 @@
         "summary": "List Agent Job Artifact Images"
       }
     },
-    "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/telemetry": {
+    "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/trajectory": {
       "get": {
-        "description": "Read measurements for one attempt belonging to the caller's job.",
-        "operationId": "get_agent_attempt_telemetry_v1_agent_jobs__job_id__attempts__attempt_id__telemetry_get",
+        "description": "One attempt of the caller's turn with its spans, which hold no text.",
+        "operationId": "read_attempt_trajectory_v1_agent_jobs__job_id__attempts__attempt_id__trajectory_get",
         "parameters": [
           {
             "in": "path",
@@ -49468,9 +49313,24 @@
             "name": "attempt_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "minimum": 1,
               "title": "Attempt Id",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The kinds of span to read.",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "The kinds of span to read.",
+              "items": {
+                "$ref": "#/components/schemas/Kind"
+              },
+              "title": "Kind",
+              "type": "array"
             }
           },
           {
@@ -49495,7 +49355,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentAttemptTelemetry"
+                  "$ref": "#/components/schemas/AgentAttemptTrajectory"
                 }
               }
             },
@@ -49512,7 +49372,10 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Agent Attempt Telemetry"
+        "summary": "Read Attempt Trajectory",
+        "tags": [
+          "trajectory"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}/cancel": {

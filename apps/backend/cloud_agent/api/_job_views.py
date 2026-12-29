@@ -18,12 +18,7 @@ from cloud_agent.schemas.jobs import (
 from cloud_agent.schemas.mcp import McpBindingSummary
 from cloud_agent.schemas.messages import AgentPendingMessageAttachment, AgentPendingMessageResponse
 from cloud_agent.schemas.projects import ThreadRepositoryView
-from cloud_agent.schemas.resources import (
-    AgentAttemptSummary,
-    AttemptResources,
-    ProcessObservation,
-    ToolCallResources,
-)
+from cloud_agent.schemas.resources import AgentAttemptSummary
 from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.git.branches import branch_name_for
 from cloud_agent_shared.runtime_catalog import runtime_forks
@@ -57,32 +52,6 @@ def _attempt_duration_ms(telemetry: dict[str, Any] | None) -> int | None:
     if started is None or finished is None:
         return None
     return max(0, int((finished - started).total_seconds() * 1000))
-
-
-def _attempt_resources(telemetry: dict[str, Any] | None) -> AttemptResources | None:
-    """Shape the resource rollup, or None when no accounting record was reported."""
-    if not telemetry or telemetry.get("sampler_version") is None:
-        return None
-    return AttemptResources(
-        cpu_usec=telemetry.get("cpu_usec"),
-        mem_peak_bytes=telemetry.get("mem_peak_bytes"),
-        mem_avg_bytes=telemetry.get("mem_avg_bytes"),
-        io_read_bytes=telemetry.get("io_read_bytes"),
-        io_write_bytes=telemetry.get("io_write_bytes"),
-        net_rx_bytes=telemetry.get("net_rx_bytes"),
-        net_tx_bytes=telemetry.get("net_tx_bytes"),
-        sample_count=telemetry.get("sample_count") or 0,
-        coverage=float(telemetry.get("coverage") or 0.0),
-        sampler_version=telemetry.get("sampler_version"),
-        tool_time_ms=telemetry.get("tool_time_ms"),
-        tool_calls=[ToolCallResources(**call) for call in telemetry.get("tool_calls") or []],
-        tool_calls_truncated=bool(telemetry.get("tool_calls_truncated")),
-        process_observer=telemetry.get("process_observer"),
-        process_observation_complete=bool(telemetry.get("process_observation_complete")),
-        process_events_lost=int(telemetry.get("process_events_lost") or 0),
-        processes_truncated=bool(telemetry.get("processes_truncated")),
-        processes=[ProcessObservation(**process) for process in telemetry.get("processes") or []],
-    )
 
 
 def _attempt_summary_response(telemetry: dict[str, Any]) -> AgentAttemptSummary:
@@ -261,7 +230,6 @@ def _job_response(
         started_at=_iso((telemetry or {}).get("started_at")),
         finished_at=_iso((telemetry or {}).get("finished_at")),
         duration_ms=_attempt_duration_ms(telemetry),
-        resources=_attempt_resources(telemetry),
         attempt_telemetry=[
             _attempt_summary_response(attempt) for attempt in (attempt_telemetry or [])
         ],

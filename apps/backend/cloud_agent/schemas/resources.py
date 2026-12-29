@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,78 +11,6 @@ from cloud_agent.schemas._host_reports import (  # noqa: TC001 — Pydantic reso
     ReportedTime,
 )
 from cloud_agent_shared.storable_fields import DbBigint, DbInteger, StorableName
-
-MAX_TRAJECTORY_TIMING_JOBS: Final = 100
-MAX_TRAJECTORY_TIMING_ATTEMPTS: Final = 2_000
-
-
-class ToolCallResources(BaseModel):
-    """Timing and attributable process resources for one tool call.
-
-    A call that ran alongside others has its numbers in the ``shared`` fields, with
-    ``overlap_n`` above one: upper bounds, to be presented as such.
-    """
-
-    call_seq: int
-    tool_use_id: str
-    tool_name: str
-    #: ``exact`` from the sandbox's own hooks; ``message`` brackets the call from its events.
-    timing_source: str = "message"
-    #: Null for a call recorded before start times were.
-    started_at: datetime | None = None
-    #: Null for a call that never returned.
-    duration_ms: int | None = None
-    sample_count: int = 0
-    #: Calls whose windows shared these readings, including this one.
-    overlap_n: int = 1
-    #: How much of the call the readings span.
-    measured_span_ms: int | None = None
-    cpu_usec_exclusive: int | None = None
-    cpu_usec_shared: int | None = None
-    mem_peak_exclusive_bytes: int | None = None
-    mem_peak_shared_bytes: int | None = None
-    #: Zero proves none only when the attempt's process observation is complete.
-    process_count: int = 0
-    #: From the guest kernel's exit-time accounting of the processes this call alone
-    #: started: CPU and I/O are sums, the peak is the largest single process.
-    process_cpu_usec: int | None = None
-    process_mem_peak_bytes: int | None = None
-    process_io_read_bytes: int | None = None
-    process_io_write_bytes: int | None = None
-    #: True when a process was left out (shared, or still running), so the numbers are floors.
-    process_resources_partial: bool = False
-
-
-class ProcessObservation(BaseModel):
-    """One process created during a turn, observed by the Kata guest kernel."""
-
-    process_seq: int
-    uid: int
-    pid: int
-    tgid: int
-    ppid: int | None = None
-    comm: str
-    executable: str | None = None
-    #: Null for a process recorded before start times were.
-    started_at: datetime | None = None
-    #: Relative to the turn's observer cursor, not wall clock.
-    started_offset_ms: int
-    duration_ms: int | None = None
-    exit_code: int | None = None
-    observed_fork: bool = False
-    observed_exec: bool = False
-    observed_exit: bool = False
-    #: Every plausible call when tool windows overlap; empty is unassigned.
-    tool_call_seqs: list[int] = Field(default_factory=list)
-    #: Exit-time accounting for the thread group; null, never zero, where unmeasured.
-    cpu_usec: int | None = None
-    mem_peak_bytes: int | None = None
-    io_read_bytes: int | None = None
-    io_write_bytes: int | None = None
-    #: Through read/write, which count pipes and caches too.
-    io_rchar_bytes: int | None = None
-    io_wchar_bytes: int | None = None
-
 
 #: ``available`` is complete within its declared method and scope; ``partial`` is a
 #: measured lower bound; ``unavailable`` carries no number.
@@ -245,44 +172,10 @@ class TurnResourceSummary(BaseModel):
     measurement_id: str
     state: Literal["collecting", "final", "interrupted"]
     source: str
-    received_at: datetime | None = None
     window: TurnResourceWindow
     cpu: TurnCpuResources
     memory: TurnMemoryResources
     storage_io: TurnStorageIoResources
-
-
-class AttemptResources(BaseModel):
-    """One attempt's telemetry.
-
-    ``coverage = 0`` with null counters means "turn totals unavailable", not zero use.
-    ``turn_summary`` is reported and populated independently of the rest.
-    """
-
-    cpu_usec: int | None = None
-    mem_peak_bytes: int | None = None
-    mem_avg_bytes: int | None = None
-    io_read_bytes: int | None = None
-    io_write_bytes: int | None = None
-    net_rx_bytes: int | None = None
-    net_tx_bytes: int | None = None
-    sample_count: int = 0
-    #: Fraction of the attempt window actually sampled, 0..1.
-    coverage: float = 0.0
-    sampler_version: str | None = None
-    #: The union of the tool calls' windows, not their sum; null where not measured.
-    tool_time_ms: int | None = None
-    tool_calls: list[ToolCallResources] = Field(default_factory=list)
-    tool_calls_truncated: bool = False
-    #: Null where the sandbox was not a Kata guest or its helper was unavailable.
-    process_observer: str | None = None
-    #: Only true when the observer spanned the turn with no lost/truncated events.
-    process_observation_complete: bool = False
-    process_events_lost: int = 0
-    processes_truncated: bool = False
-    processes: list[ProcessObservation] = Field(default_factory=list)
-    #: ``None`` is "not measured here", never zero.
-    turn_summary: TurnResourceSummary | None = None
 
 
 class ResourceMetricBrief(BaseModel):
@@ -317,48 +210,6 @@ class AgentAttemptSummary(BaseModel):
     # When a host claimed the turn, before its container was started.
     started_at: str | None = None
     duration_ms: int | None = None
-
-
-class AgentAttemptTelemetry(AgentAttemptSummary):
-    """Measurements fetched for one selected execution attempt."""
-
-    resources: AttemptResources | None = None
-
-
-class AgentTrajectoryTimingRequest(BaseModel):
-    """One bounded owner-scoped set of turns whose timing the trajectory needs."""
-
-    job_ids: list[Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[^\x00]+$")]] = (
-        Field(min_length=1, max_length=MAX_TRAJECTORY_TIMING_JOBS)
-    )
-
-    @model_validator(mode="after")
-    def unique_jobs(self) -> AgentTrajectoryTimingRequest:
-        """Refuse repeated ids."""
-        if len(set(self.job_ids)) != len(self.job_ids):
-            raise ValueError("job_ids must be unique")
-        return self
-
-
-class AgentTrajectoryAttemptTiming(AgentAttemptSummary):
-    """Compact timing needed by the trajectory, without process/resource detail."""
-
-    tool_time_ms: int | None = None
-    tool_calls_truncated: bool = False
-    tool_timing_exact: bool = False
-
-
-class AgentTrajectoryJobTiming(BaseModel):
-    """Attempt timing for one requested turn, including an empty queued turn."""
-
-    job_id: str
-    attempts: list[AgentTrajectoryAttemptTiming] = Field(default_factory=list)
-
-
-class AgentTrajectoryTimingResponse(BaseModel):
-    """Timing rows in the request's job order and each job's attempt order."""
-
-    jobs: list[AgentTrajectoryJobTiming]
 
 
 class WorkerToolCallResources(BaseModel):

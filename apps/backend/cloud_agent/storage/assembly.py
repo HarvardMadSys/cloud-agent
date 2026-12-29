@@ -60,6 +60,7 @@ from cloud_agent.storage.repositories import (
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresTrajectoryConversion,
+    PostgresTrajectoryRepository,
     PostgresUserProfileRepository,
     PostgresWebSearchRepository,
     PostgresWorkInsightsRepository,
@@ -129,6 +130,7 @@ if TYPE_CHECKING:
         SubscriptionModelRepository,
         TeamAdminQueries,
         TeamRepository,
+        Trajectories,
         TrajectoryConversion,
         UserProfileRepository,
         WebSearchRepository,
@@ -166,14 +168,11 @@ class Storage:
         self.environment_snapshots: EnvironmentSnapshotRepository = (
             PostgresEnvironmentSnapshotRepository(pool, wakes)
         )
-        self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
-        self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
-        self.trajectory_conversion: TrajectoryConversion = PostgresTrajectoryConversion(pool)
+        self._attempts(pool, wakes)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
         self.credential_queries: CredentialQueries = PostgresCredentialQueries(pool)
-        self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
         self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
         self.github_relay: GitHubRelayRepository = PostgresGitHubRelayRepository(pool)
@@ -215,6 +214,14 @@ class Storage:
         self.web_search: WebSearchRepository = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
+
+    def _attempts(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
+        """The runs of a turn: what drives them, and what is recorded and derived of them."""
+        self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
+        self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
+        self.trajectories: Trajectories = PostgresTrajectoryRepository(pool)
+        self.trajectory_conversion: TrajectoryConversion = PostgresTrajectoryConversion(pool)
+        self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
