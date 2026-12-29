@@ -135,7 +135,7 @@ still lands on it (`formerId` in
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
 answers are kept in the browser's memory under the account they were read for
-([`settingsReads.ts`](../../apps/frontend/src/components/features/agents/settingsReads.ts)),
+([`accountReads.ts`](../../apps/frontend/src/components/features/agents/accountReads.ts)),
 and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too
@@ -755,7 +755,8 @@ icon all read one state, derived from the turn's row and its records (`runState.
 is **Finishing** from the agent CLI's closing `result` record until the job
 ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send
-button, and it stays until the run has ended.
+button, and it stays until the run has ended. On a phone it is in the message
+box instead, and in the header only while no message box shows.
 
 Left of the pill, the context meter shows the input size of the main agent's
 latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
@@ -861,8 +862,8 @@ model and reasoning pickers, and **Steer now** or Send. The row is a size
 container (`composer-controls` in `composer.css`). From 640px, in a composer
 narrower than 36rem, as beside the workspace or the inspector, it hides the
 words that repeat a control's name, such as **Reasoning** and **Auto only**,
-and cuts the model's name short, so the row does not wrap. A phone keeps two
-rows.
+and cuts the model's name short, so the row does not wrap. On a phone the box is
+one row ([On a phone](#on-a-phone)).
 
 The message box starts at one line, grows to eight and then scrolls. Its
 popovers (the **+** menu, **Prompt options**, the model and the reasoning
@@ -2399,7 +2400,7 @@ enabled ones is `relayed`, which every answer about a connection carries, so a
 save that makes one eligible counts at once. The next visit shows the last
 connections and offers at once and reads them again behind. Both are kept for
 the signed-in account, in this tab's memory, until a connection changes in any
-tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
+tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/agents/models/lastModelAnswers.ts)).
 The sign-ins kept for the owner's tasks are drawn once the connections above
 them have their length, or after three seconds, so an answer does not push them
 down.
@@ -2418,7 +2419,7 @@ alone, keeps models added or removed on either side, and closes when its
 connection is gone. A key typed for a Base URL that has changed since is
 cleared, and the form asks for it again. After a change whose end is not known,
 the connections are not kept for the next visit
-([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
+([`useConnectionList.ts`](../../apps/frontend/src/components/features/agents/models/useConnectionList.ts)).
 
 The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
@@ -2435,13 +2436,13 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
 [`ModelConnectionCard.tsx`](../../apps/frontend/src/components/features/settings/ModelConnectionCard.tsx),
 [`RowMenu.tsx`](../../apps/frontend/src/components/ui/RowMenu.tsx),
-[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
+[`providedModels.ts`](../../apps/frontend/src/components/features/agents/models/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
 [`modelMenu.ts`](../../apps/frontend/src/components/features/agents/composer/modelMenu.ts),
 [`planSignIn.ts`](../../apps/frontend/src/components/features/agents/composer/planSignIn.ts),
 [`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
-[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx),
-[`newModels.ts`](../../apps/frontend/src/components/features/settings/newModels.ts),
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/agents/models/OfferedModels.tsx),
+[`newModels.ts`](../../apps/frontend/src/components/features/agents/models/newModels.ts),
 [`useNewModels.ts`](../../apps/frontend/src/components/features/agents/composer/useNewModels.ts)
 and [`NewModelsSection.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsSection.tsx).
 
@@ -2698,6 +2699,34 @@ Return on a touch screen breaks the line in a message box, and **Send** or
 **Run** sends it: a message starts a run and cannot be taken back. Command or
 Control with Return still sends from a keyboard attached to it (`enterSends` in
 `composerKeys.ts`).
+
+A phone is a window up to 639px wide, or one as low as a phone held on its side
+([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it
+as the `phone:` variant, a stylesheet as `@media theme('phone')`, and a component
+that draws something else there reads `usePhone()`.
+
+A task's message box is one row there: the **+** button, the text, and one round
+button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the
+agent runs, **Send** once there is text, and both when a draft waits for the run
+to end; a box at rest has none. A waiting message's **Send now** steers. The
+**+** button opens a sheet (`PlusSheet.tsx`) with the model, the reasoning level,
+files, skills, MCP servers, SSH servers, the goal and **Prompt options**. The
+sheet's lists open inside it, at the height of its first page. A row that opens
+something else closes the sheet first, since nothing behind it can take the
+focus. A model or level other than the last turn's stands as a chip over the
+text, and its cross goes back.
+
+A question of the agent's is a card over the box in place of a dialog, at most
+half as high as the page, with its options scrolling and its two buttons in view.
+It takes no focus, since that would open the keyboard, and its title folds it.
+One message that waits is one line that starts with **Next**; more fold into a
+line with their number.
+
+A dialog with `sheet` rises from the foot of a window narrower than 900px and
+goes back there (`.ui-sheet-panel` in `motion.css`, `exitGhost.tsx`). Its lists
+are the cards and rows of
+[`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx), on the
+`cards` ground of `DialogFrame`.
 
 ## Buttons
 

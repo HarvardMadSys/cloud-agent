@@ -3,7 +3,7 @@
 import { Switch } from '@/components/ui/Switch';
 import Link from 'next/link';
 import { useT } from '@/components/providers';
-import { SETTINGS_PATHS } from '@/lib/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import {
   MENU_DIVIDER,
   MENU_EMPTY,

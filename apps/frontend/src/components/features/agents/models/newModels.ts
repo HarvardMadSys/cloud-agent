@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import type { KeptModelOffer } from '@/lib/api/modelConnections';
-import { NEW_MODELS_ANCHOR } from '@/lib/navigation';
+import { NEW_MODELS_ANCHOR } from '@/lib/appPaths';
 
 /** Where this browser remembers the offered models its owner has seen in the composer. */
 export const DISMISSED_KEPT_MODELS = 'agents.kept-models.dismissed';

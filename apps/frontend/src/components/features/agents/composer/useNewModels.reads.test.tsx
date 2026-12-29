@@ -5,7 +5,7 @@ import { clearAccountResources } from '@/components/features/profile/accountReso
 import { listKeptModels, type KeptModelOffer } from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
 import { held } from '@/test/heldRequest';
-import { announceModelConnectionsChanged } from './modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { useNewModels } from './useNewModels';
 
 const session = vi.hoisted(() => ({ account: 'alice' }));
