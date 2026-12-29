@@ -1081,6 +1081,17 @@ that server or for all. Host Compose now also passes
 other values there, it counts until the server's first report. A first report of
 1024 is taken for the old default and not saved.
 
+### Attempts name why they went back to the queue
+
+`0193_release_reason` adds `agent_attempts.release_reason`, by which a claim now
+counts how often a turn went back to the queue because its sandbox manager was
+away. It is empty for every row the database already holds, and for an attempt that
+the control plane being replaced still releases. The reason of those is read from
+their events, so turns that wait during the upgrade, or after a rollback, are tried
+again as before. The revision changes only the catalog and waits at most five
+seconds for the table's lock. The control plane being replaced serves on it. The
+downgrade drops the column, and the events keep the reasons.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
