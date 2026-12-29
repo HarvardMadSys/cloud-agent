@@ -6,9 +6,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import asyncpg
-    from fastapi import FastAPI
-
-    from cloud_agent.storage.assembly import Storage
 
 
 async def bind_identity_source(pool: asyncpg.Pool) -> None:
@@ -51,10 +48,3 @@ def _check_model_connection_key() -> None:
             "only into a database without saved settings: if this one is new, delete the row in "
             "agent_settings and start again"
         ) from None
-
-
-def attach_owner_directory(app: FastAPI, storage: Storage) -> None:
-    """Answer identity and admission from this database."""
-    from cloud_agent.accounts.directory import LocalOwnerDirectory
-
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
