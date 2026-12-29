@@ -23,7 +23,8 @@
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/settings/ProfileSettings.tsx"
+        "src/components/features/settings/ProfileSettings.tsx",
+        "src/components/features/teams/JoinTeamView.tsx"
       ],
       "rules": { "complexity": ["error", 18] }
     },
@@ -33,7 +34,6 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
-        "src/components/features/teams/JoinTeamView.tsx",
         "src/lib/api/client.ts",
         "src/lib/workspaceLink.ts"
       ],
