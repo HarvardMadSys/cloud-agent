@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.domain.audit import ACTIONS
 from cloud_agent.domain.audited_changes import recorded_changes
 from cloud_agent.domain.configuration import RecordedSave
-from cloud_agent.storage._sql.admin_audit import AUDIT_ROW_SQL
+from cloud_agent.storage._sql.admin_audit import newest_audit_rows
 from cloud_agent.storage._sql.documents import DOCUMENTS
 from cloud_agent.storage._sql.rows import load_json
 
@@ -67,8 +67,23 @@ def _names(document: DocumentName, key: str, bind: Callable[[Any], str]) -> str:
     return f"(l.details -> 'changes' ?| {bind(names)}::text[] OR NOT l.details ? 'changes')"
 
 
-def _saved(row: Any, key: str | None) -> RecordedSave:
+def records_of_setting(
+    place: tuple[DocumentName, str | None], key: str, bind: Callable[[Any], str]
+) -> list[str]:
+    """The conditions on a row ``l`` to be a record of a setting.
+
+    Among them are records of earlier releases that changed another one: :func:`changes_of` tells.
+    """
+    document, host = place
+    return ["l.success", _filed(document, host, key, bind), _names(document, key, bind)]
+
+
+def _saved(row: Any, key: str | None) -> RecordedSave | None:
+    """The save a row records, or ``None`` when it changed nothing that is asked for."""
     document, details = DOCUMENT_OF[row["action"]], load_json(row["details"]) or {}
+    changes = [change for change in changes_of(row["action"], details) if key in (None, change.key)]
+    if not changes:
+        return None
     return RecordedSave(
         id=row["id"],
         document=document,
@@ -77,9 +92,7 @@ def _saved(row: Any, key: str | None) -> RecordedSave:
         actor=row,
         at=row["created_at"],
         note=row["reason"],
-        changes=[
-            change for change in changes_of(row["action"], details) if key in (None, change.key)
-        ],
+        changes=changes,
     )
 
 
@@ -103,27 +116,14 @@ async def read_history(
         args.append(value)
         return f"${len(args)}"
 
-    conditions = ["l.success"]
     if place is None:
-        conditions.append(_is(*DOCUMENT_OF))
+        conditions = ["l.success", _is(*DOCUMENT_OF)]
+    elif key is None:
+        conditions = ["l.success", _filed(*place, None, bind)]
     else:
-        document, host = place
-        conditions.append(_filed(document, host, key, bind))
-        if key is not None:
-            conditions.append(_names(document, key, bind))
+        conditions = records_of_setting(place, key, bind)
     if actor_types:
         conditions.append(f"l.actor_type = ANY({bind(list(actor_types))}::text[])")
-    statement = f"{AUDIT_ROW_SQL} WHERE {' AND '.join(conditions)}"
-    count = bind(limit)
-    found: list[RecordedSave] = []
-    while len(found) < limit:
-        older, page = "", list(args)
-        if before_id is not None:
-            page.append(before_id)
-            older = f"AND l.id < ${len(page)}"
-        rows = await conn.fetch(f"{statement} {older} ORDER BY l.id DESC LIMIT {count}", *page)
-        found += [save for row in rows if (save := _saved(row, key)).changes]
-        if len(rows) < limit:
-            break
-        before_id = rows[-1]["id"]
-    return found[:limit]
+    return await newest_audit_rows(
+        conn, conditions, args, lambda row: _saved(row, key), before_id=before_id, limit=limit
+    )

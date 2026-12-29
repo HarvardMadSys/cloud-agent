@@ -1393,7 +1393,9 @@ its target (`target_type`, `target_id`) and the user it affected
   *Outcome no longer recorded*.
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
-  operation. `action=` keeps one exact action; `actor=` matches text in the
+  operation. `document=` with `setting=<key>`, and `host=` for a server's own
+  value, keeps the saves that changed one setting: the records of its history,
+  under any name the setting had. `action=` keeps one exact action; `actor=` matches text in the
   actor's id or name or a named admin token's name, `target=` in the
   target's type, id or name or
   the affected account's id or name, and `q=` in any of them, the action, the

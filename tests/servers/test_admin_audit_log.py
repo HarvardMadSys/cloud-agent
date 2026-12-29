@@ -170,6 +170,36 @@ async def test_a_user_or_a_target_narrows_the_read(audit_api) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_setting_is_named_with_its_document_and_its_server(audit_api) -> None:
+    client, trail, _ = audit_api
+
+    async def status(query: str) -> int:
+        response = await client.get(f"/admin/agent/audit-log?{query}", headers=ADMIN)
+        return response.status_code
+
+    assert await status("document=application&setting=turns.max_running_per_user") == 200
+    assert await status("document=server&host=cedar&setting=slots") == 200
+    # A setting that a later release no longer has still has its records.
+    assert await status("document=servers&setting=gone") == 200
+    assert [call["setting"] for call in trail.calls] == [
+        ("application", None, "turns.max_running_per_user"),
+        ("server", "cedar", "slots"),
+        ("servers", None, "gone"),
+    ]
+    for incomplete in (
+        "setting=slots",
+        "document=application",
+        "host=cedar",
+        "document=server&setting=slots",
+        "document=servers&host=cedar&setting=slots",
+        "document=other&setting=slots",
+        "document=application&setting=",
+    ):
+        assert await status(incomplete) == 422, incomplete
+    assert len(trail.calls) == 3
+
+
+@pytest.mark.asyncio
 async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
     """The question the page exists for: which administrator did what to which user."""
     client, trail, _ = audit_api

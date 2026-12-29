@@ -41484,6 +41484,71 @@
             }
           },
           {
+            "description": "The document of the configuration that has ``setting``.",
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application",
+                    "servers",
+                    "server",
+                    "sandbox-archive"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The document of the configuration that has ``setting``.",
+              "title": "Document"
+            }
+          },
+          {
+            "description": "Only the saves that changed this setting, by its key: the records of ``/admin/agent/configuration/history``. With ``actors=all`` they are all there.",
+            "in": "query",
+            "name": "setting",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the saves that changed this setting, by its key: the records of ``/admin/agent/configuration/history``. With ``actors=all`` they are all there.",
+              "title": "Setting"
+            }
+          },
+          {
+            "description": "The server whose own ``setting`` it is, with the document ``server``.",
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 253,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The server whose own ``setting`` it is, with the document ``server``.",
+              "title": "Host"
+            }
+          },
+          {
             "description": "Only this exact action, e.g. ``agent.runner_host.drain``.",
             "in": "query",
             "name": "action",

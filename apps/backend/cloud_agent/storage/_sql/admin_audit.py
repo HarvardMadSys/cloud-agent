@@ -20,7 +20,7 @@ from cloud_agent.domain.audit import actor_account_id, actor_token_id, attribute
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent.domain.audit import FinalOutcome
 
@@ -98,6 +98,38 @@ LEFT JOIN agent_local_accounts actor ON actor.id = CASE
      END
 LEFT JOIN agent_local_accounts subject ON subject.id = l.target_user_id
 """
+
+
+async def newest_audit_rows[T](
+    conn: Any,
+    conditions: Sequence[str],
+    args: Sequence[Any],
+    read: Callable[[Any], T | None],
+    *,
+    before_id: int | None,
+    limit: int,
+) -> list[T]:
+    """The rows ``l`` that meet every condition, newest first, each as ``read`` returns it.
+
+    Up to ``limit``, below ``before_id``. A row for which ``read`` returns ``None`` does not count:
+    older ones are read in its place.
+    """
+    statement = f"{AUDIT_ROW_SQL} WHERE {' AND '.join(conditions) or 'TRUE'}"
+    found: list[T] = []
+    while len(found) < limit:
+        older, page = "", [*args, limit]
+        if before_id is not None:
+            page.append(before_id)
+            older = f"AND l.id < ${len(page)}"
+        rows = await conn.fetch(
+            f"{statement} {older} ORDER BY l.id DESC LIMIT ${len(args) + 1}", *page
+        )
+        found += [one for row in rows if (one := read(row)) is not None]
+        if len(rows) < limit:
+            break
+        before_id = rows[-1]["id"]
+    return found[:limit]
+
 
 _KEEP_OPERATION_RESULTS_SQL = f"""
 INSERT INTO agent_admin_audit_outcomes (event_id, outcome, reported_by, details, created_at)

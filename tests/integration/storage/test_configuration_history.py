@@ -14,7 +14,7 @@ from tests.support.host_pool import enrol
 from tests.support.services import use_services
 
 from cloud_agent import settings
-from cloud_agent.api import admin_configuration
+from cloud_agent.api import admin_audit, admin_configuration
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.application.configuration import checked_edits
@@ -40,6 +40,7 @@ async def _trail(host_pool_db, host_pool_store, hosts, monkeypatch):
     await store.settings.seed_settings(settings.initial_settings())
     app = FastAPI()
     app.include_router(admin_configuration.router)
+    app.include_router(admin_audit.router)
     install_domain_errors(app)
     use_services(app, storage=store)
     app.dependency_overrides[verify_admin_access] = lambda: "admin:ada"
@@ -54,10 +55,23 @@ async def _trail(host_pool_db, host_pool_store, hosts, monkeypatch):
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
     ) as client:
 
-        async def ask(**query: Any) -> dict[str, Any]:
-            answer = await client.get(_URL, params=query)
+        async def in_audit_log(**query: Any) -> dict[str, Any]:
+            answer = await client.get("/admin/agent/audit-log", params=query)
             assert answer.status_code == 200, answer.text
             return answer.json()
+
+        async def ask(**query: Any) -> dict[str, Any]:
+            """The answer. The Audit log has the same records when it is asked for one setting."""
+            answer = await client.get(_URL, params=query)
+            assert answer.status_code == 200, answer.text
+            history = answer.json()
+            if "key" in query:
+                asked = {name: value for name, value in query.items() if name != "key"}
+                records = await in_audit_log(**asked, setting=query["key"], actors="all")
+                told = [one["id"] for one in history["changes"] if one["id"]]
+                assert [entry["id"] for entry in records["entries"]] == told
+                assert records["next_before"] == history["next_before"]
+            return history
 
         async def values(document: str, key: str, host: str | None = None) -> list[tuple[Any, ...]]:
             """Each value with who gave it, and whether it is in use."""
@@ -74,6 +88,7 @@ async def _trail(host_pool_db, host_pool_store, hosts, monkeypatch):
             save=save,
             ask=ask,
             values=values,
+            in_audit_log=in_audit_log,
             client=client,
             db=host_pool_db,
             store=store,
@@ -386,6 +401,9 @@ async def test_what_the_control_plane_did_by_itself_is_among_the_latest_changes_
     assert await slots(actors="all") == everyone
     # The history of one setting has no value that comes from nowhere.
     assert await slots(document="server", host="cedar", key="slots") == everyone
+    # The Audit log leaves automation out as it does without a setting.
+    people = await trail.in_audit_log(document="server", host="cedar", setting="slots")
+    assert [entry["actor_type"] for entry in people["entries"]] == ["admin"]
 
 
 async def _live_record(trail, action: str, details: dict, target=("setting", "x")) -> None:
@@ -464,3 +482,5 @@ async def test_a_failed_action_changed_nothing(trail):
     await trail.save("application", {_LIMIT: 7})
     await trail.db.execute("UPDATE agent_admin_audit_log SET success = FALSE, outcome = 'failed'")
     assert (await trail.ask())["changes"] == []
+    [kept] = (await trail.ask(document="application", key=_LIMIT))["changes"]
+    assert (kept["value"], kept["origin"]) == (7, "earlier")

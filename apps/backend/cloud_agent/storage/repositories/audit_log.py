@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.storage._sql.admin_audit import AUDIT_ROW_SQL
-from cloud_agent.storage._sql.configuration_history import changes_of
+from cloud_agent.storage._sql.admin_audit import AUDIT_ROW_SQL, newest_audit_rows
+from cloud_agent.storage._sql.configuration_history import changes_of, records_of_setting
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
+
+    from cloud_agent.domain.configuration import DocumentName
 
 #: Where each text filter looks. The page shows an account by the name it has now, which is
 #: not always the recorded one. A named admin token is also found by its name.
@@ -61,6 +63,7 @@ class PostgresAuditLogRepository:
         actor_types: Sequence[str] = (),
         subject_user_id: str | None = None,
         target: tuple[str, str] | None = None,
+        setting: tuple[DocumentName, str | None, str] | None = None,
         action: str | None = None,
         actor: str | None = None,
         target_text: str | None = None,
@@ -74,8 +77,8 @@ class PostgresAuditLogRepository:
 
         Newest first by ``id``, which only grows, so ``before_id`` pages
         through rows written while the page was open without repeating or
-        skipping one. Every filter is a condition on the row itself, so the
-        same filters with the next ``before_id`` continue the same list.
+        skipping one. Every filter looks at the row alone, so the same
+        filters with the next ``before_id`` continue the same list.
 
         The text filters match case-insensitively anywhere in the columns they
         name, joined by spaces, with ``%`` and ``_`` taken literally.
@@ -87,6 +90,8 @@ class PostgresAuditLogRepository:
             subject_user_id: Keep only rows about this user: the account
                 itself, or something it owns.
             target: Keep only rows that acted on this ``(type, id)``.
+            setting: Keep only the rows that the history of this setting has:
+                its document, the server for the document of one, and its key.
             action: Keep only this exact action.
             actor: Keep only rows whose actor id or name contains this.
             target_text: Keep only rows whose target type, id or name, or the
@@ -129,6 +134,9 @@ class PostgresAuditLogRepository:
             conditions.append(
                 f"l.target_type = {bind(target[0])} AND l.target_id = {bind(target[1])}"
             )
+        if setting is not None:
+            document, host, key = setting
+            conditions += records_of_setting((document, host), key, bind)
         if action is not None:
             conditions.append(f"l.action = {bind(action)}")
         for column, value in ((_ACTOR_TEXT, actor), (_TARGET_TEXT, target_text), (_ANY_TEXT, text)):
@@ -137,15 +145,18 @@ class PostgresAuditLogRepository:
         for comparison, moment in ((">=", since), ("<", until)):
             if moment is not None:
                 conditions.append(f"l.created_at {comparison} {bind(moment)}")
-        if before_id is not None:
-            conditions.append(f"l.id < {bind(before_id)}")
+
+        def read(row: Any) -> dict[str, Any] | None:
+            entry = _with_details(row)
+            if setting is None or any(change.key == setting[2] for change in entry["changes"]):
+                return entry
+            return None
+
         # Every value travels as a bound parameter.
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"{AUDIT_ROW_SQL} {where} ORDER BY l.id DESC LIMIT {bind(limit)}", *args
+            return await newest_audit_rows(
+                conn, conditions, args, read, before_id=before_id, limit=limit
             )
-        return [_with_details(row) for row in rows]
 
     async def first_actions(
         self, *, action: str, target_type: str, target_ids: Sequence[str]
