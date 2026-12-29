@@ -1,5 +1,6 @@
-// Every screen of the signed-in app and what opens over it, written to a folder as HTML and as a
-// picture, for `npm run look`. `scripts/look-compare.mjs` says what differs between two folders.
+// Every screen of the app, before and after sign-in, and what opens over it, written to a folder as
+// HTML and as a picture, for `npm run look`. `scripts/look-compare.mjs` says what
+// differs between two folders.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
@@ -10,6 +11,7 @@ import { configure, event, noUnknownCalls } from './fixture';
 import { requestsOf, html, openers, RUNNING_AGE, settled } from './lookPage';
 import { expect, test } from './network-change';
 import { routeSettings, SETTINGS_TABS } from './settingsFixtures';
+import { routeSignedOut } from './signedOutFixtures';
 import { routeOwnerUsage } from './usageFixtures';
 
 const OUT = process.env.LOOK_OUT ?? '';
@@ -48,6 +50,12 @@ const working = [
   event(5, 'tool_use', { id: 'call_1', name: 'commandExecution', input: COMMAND }, 12),
 ];
 
+/** The accounts that the browser holds: one signed in, one not. */
+const ACCOUNTS = [
+  { id: 'one', label: 'one@example.test', active: false, signed_in: true, agent_access: true },
+  { id: 'two', label: 'two@example.test', active: false, signed_in: false, agent_access: false },
+];
+
 const FILES = {
   source: 'workspace',
   path: '',
@@ -68,6 +76,19 @@ const answeredTask = async (page: Page, request: APIRequestContext) => {
   await task({}, EVENTS)(page, request);
   await routeContext(page);
 };
+
+/** For a browser without a session, at a deployment that also takes phone numbers. */
+async function routePublic(page: Page, options: object = {}) {
+  await page.context().clearCookies();
+  await routeSignedOut(page, {
+    phone_signup_enabled: true,
+    phone: { enabled: true, default_country_code: '1' },
+    ...options,
+  });
+  await page.route('**/api/v1/auth/accounts', (route) =>
+    route.fulfill({ json: { accounts: ACCOUNTS, max_accounts: 5 } }),
+  );
+}
 
 const PRESSED: Record<string, Path[]> = {
   Account: [['Change email'], ['Change password'], ['Delete account']],
@@ -176,6 +197,67 @@ const SCREENS: Screen[] = [
     serve: (page) => routeOwnerUsage(page),
     phone: [],
   },
+  {
+    name: 'landing',
+    path: '/',
+    answered: 'An admin reviews access after sign-up.',
+    serve: (page) => routePublic(page),
+    phone: [],
+  },
+  {
+    name: 'login',
+    path: '/login',
+    answered: 'Accounts on this browser',
+    serve: (page) => routePublic(page),
+    press: [['Phone code']],
+    phone: [],
+  },
+  {
+    name: 'signup',
+    path: '/signup',
+    answered: 'Be kind.',
+    serve: (page) => routePublic(page),
+    press: [['Agree'], ['Agree', 'Phone number'], ['Disagree']],
+    phone: [['Agree']],
+  },
+  {
+    name: 'terms',
+    path: '/terms',
+    answered: 'Be kind.',
+    serve: (page) => routePublic(page),
+    phone: [],
+  },
+  {
+    name: 'first-run',
+    path: '/setup/administrator',
+    answered: 'Setup code',
+    serve: (page) => routePublic(page, { setup_required: true }),
+    phone: [],
+  },
+  {
+    name: 'forgot-password',
+    path: '/forgot-password',
+    answered: 'Send email',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'reset-password',
+    path: '/reset-password#token=fixture',
+    answered: 'Confirm password',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'verify-email',
+    path: '/verify-email#token=fixture',
+    answered: 'Verify email',
+    serve: (page) => routePublic(page),
+  },
+  {
+    name: 'accounts',
+    path: '/accounts',
+    answered: 'one@example.test',
+    serve: (page) => routePublic(page),
+  },
   ...SETTINGS_TABS.map((tab) => ({
     name: `settings-${path.basename(tab.path)}`,
     path: tab.path,
@@ -254,14 +336,18 @@ for (const look of LOOKS) {
               message: `${screen.path} shows "${screen.answered}"`,
             })
             .toBe(true);
+          // The browser may report a pointer at rest, which Nimbo then looks at: always report it.
+          await page.mouse.move(1, 1);
           await settled(page, requests);
         };
 
         await screen.serve?.(page, request);
         await open();
         await take();
-        // The task list and the account menu are on every screen: New task's stand for all.
-        const within = page.locator(screen.path === '/' ? 'body' : '#agents-workspace');
+        // Every signed-in screen has the task list and the account menu: New task's stand for all.
+        const workspace = page.locator('#agents-workspace');
+        const within =
+          screen.path !== '/' && (await workspace.count()) ? workspace : page.locator('body');
         for (const { name, control } of await openers(within)) {
           await open();
           await control.click();
