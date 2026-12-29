@@ -6588,7 +6588,7 @@ export interface ApiSchemas {
   WorkerReleaseRequest: {
     /** Why the turn never started. An admitted turn's release is refused. */
     reason: string;
-    /** How long no host claims the turn again; null leaves it to the control plane. */
+    /** How long no host claims the turn again, from a host of the release before; null leaves it to the control plane. */
     retry_after_seconds?: number | null;
   };
   /**
@@ -6720,6 +6720,16 @@ export interface ApiSchemas {
   WorkerSettledOutcome: {
     detail?: string | null;
     state: 'succeeded' | 'failed' | 'cancelled';
+  };
+  /** A claimed turn that its host could not start. */
+  WorkerStartFailedRequest: {
+    /** Why the turn never started, as its release would say. */
+    reason: string;
+  };
+  /** What the host does with a turn that it could not start. */
+  WorkerStartFailedResponse: {
+    /** Whether it releases the turn to the queue. Otherwise it finishes it as failed. */
+    goes_back: boolean;
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {

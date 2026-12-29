@@ -40,6 +40,14 @@ PLATFORM_MCP_SERVER_PREFIX = ":platform:"
 DISK_FULL_RELEASE_REASON = "sandbox_disk_full"
 #: Why a host hands a turn back whose sandbox manager was not there to serve it.
 SANDBOX_MANAGER_UNAVAILABLE = "sandbox_manager_unavailable"
+#: Why it hands back one whose request the control plane never answered.
+CONTROL_PLANE_UNAVAILABLE = "control_plane_unavailable"
+#: One whose installation snapshot was asked for and never answered.
+SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
+#: One whose sandbox had no process left. The hand-back makes room.
+SANDBOX_OUT_OF_PROCESSES = "sandbox_out_of_processes"
+#: One whose sandbox did not start, or ended before the prompt was sent.
+SANDBOX_STOPPED = "sandbox_stopped"
 #: An MCP credential of a chat's resident process, which the relay resolves to
 #: whichever of the chat's turns is running. The relay opens for no other.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."

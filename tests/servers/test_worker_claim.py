@@ -25,6 +25,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.application import conversation_access, turn_claim
+from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 
 pytestmark = pytest.mark.asyncio
 
@@ -97,11 +98,12 @@ class _ClaimStore(EmptyAttachments, AllCapabilities):
         attempt_id: int,
         lease_generation: int | None = None,
         reason: str = "credential_unavailable",
-        retry_after_seconds: float = 0,
+        retry_after_seconds: float | None = None,
     ) -> bool:
         self.released.append((job_id, attempt_id))
         self.release_reasons.append(reason)
-        self.retry_delays.append(retry_after_seconds)
+        assert retry_after_seconds is None, "the rules say how long the turn waits"
+        self.retry_delays.append(wait_before_retry(reason, Tries(attempt_no=1)))
         return True
 
     async def transition(self, *, job_id: str, to_state: str, **kwargs: Any) -> bool:
