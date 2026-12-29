@@ -3,6 +3,7 @@ import { answerQueue, did } from '@/test/jobDetailPage';
 import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { answer, call, text } from '@/test/trajectories';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

@@ -8,6 +8,7 @@ import {
   type ComputeOperation,
 } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
@@ -16,6 +17,7 @@ import { Notice } from '../console';
 import { Time } from '../shared';
 import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
+import type { ServerInventory } from './useServerInventory';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
 function stoppedSetup(
@@ -37,7 +39,7 @@ interface SetupProps {
 
 // A server whose setup stopped says why, with the retry, on its Overview: that
 // is where an administrator looks when a new server does not come up. The
-// operation's own panel, under Activity, keeps the same retry.
+// operation's own dialog, under History, keeps the same retry.
 export function SetupNeedsAttention({
   operations,
   ...props
@@ -59,7 +61,7 @@ function StoppedSetup({
   const retry = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
 
   return (
-    <Section level={3} title="Setup" label="Setup needs attention">
+    <Section title="Setup" label="Setup needs attention">
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
         <p className={`${WARNING_TEXT} font-medium`}>
           Setup stopped. Fix the server, then retry setup.
@@ -99,9 +101,8 @@ function StoppedSetup({
   );
 }
 
-// The server's Activity tab: each of its operations, opened for details.
 /** When an operation last changed, so an entry says whether it is today's. */
-export function OperationTime({ operation }: { operation: ComputeOperation }) {
+function OperationTime({ operation }: { operation: ComputeOperation }) {
   const at = operation.updated_at || operation.created_at;
   return <Time value={at} fallback="Not observed" className="mt-0.5 block text-xs text-muted" />;
 }
@@ -136,7 +137,7 @@ function OperationEntry({
   );
 }
 
-/** The Activity panel: the operations still going, or the recent ones. */
+/** The operations still going, or the recent ones. */
 export function OperationList({
   operations,
   active,
@@ -176,17 +177,23 @@ export function OperationList({
   );
 }
 
+/** One server's operations, each opened for details. */
 export function ServerActivity({
   allocationId,
   operations,
+  read,
   onOpen,
 }: {
   allocationId: string;
   operations: ComputeOperation[];
+  read: ServerInventory['operationsRead'];
   onOpen: (id: string) => void;
 }) {
   const own = operations.filter((operation) => operation.allocation_id === allocationId);
   if (!own.length) {
+    if (read === 'waiting') return <LoadingLine>Loading operations…</LoadingLine>;
+    if (read === 'failed')
+      return <EmptyState className="py-6 text-sm">The operations could not be read.</EmptyState>;
     return <EmptyState className="py-6 text-sm">No operations for this server.</EmptyState>;
   }
   return own.map((operation) => (

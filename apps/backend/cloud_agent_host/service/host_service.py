@@ -33,6 +33,7 @@ from cloud_agent_host.host_capacity import (
     capacity_enabled,
 )
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
 from cloud_agent_host.memory_room import (
     MemoryProbe,
@@ -53,7 +54,12 @@ from cloud_agent_host.sandbox_manager_client import (
     sandbox_manager_from_env,
 )
 from cloud_agent_host.service import incident_relay
-from cloud_agent_host.service.enrollment import BeatReport, HostHeartbeat, ensure_enrolled
+from cloud_agent_host.service.enrollment import (
+    DRAINING_STATUS,
+    BeatReport,
+    HostHeartbeat,
+    ensure_enrolled,
+)
 from cloud_agent_host.service.host_capabilities import (
     _environment_host_capabilities,
     _shared_live_deployment_ready,
@@ -86,12 +92,14 @@ from cloud_agent_host.service.runner_stop import (
     stay_down as _stay_down,
 )
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
-from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
+from cloud_agent_host.service.turn_launch import CLAIM_KEY, TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.host_loops import RUNNER_LOOPS, HostLoopReport
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.trajectory.stages import CLAIM, StageLog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -172,6 +180,8 @@ class _HostBeatSandboxManager:
         self._client: SandboxManagerClient | None = None
         self._calls = 0
         self._closed = False
+        #: What it said of its loops at the last beat; empty when it gave no answer.
+        self.loops: HostLoopReport = {}
 
     @contextlib.contextmanager
     def client(self) -> Iterator[SandboxManagerClient]:
@@ -214,10 +224,11 @@ def _retained_sandbox_heartbeat_rows(
 
     ``None`` must never be confused with an authoritative empty list.
     """
+    sandbox_manager.loops = {}
     try:
         with sandbox_manager.client() as client:
             incident_relay.confirm(client)
-            rows = client.list()
+            rows, sandbox_manager.loops = client.observe()
         observations: list[dict[str, Any]] = []
         now = time.monotonic()
         for row in rows:
@@ -486,6 +497,17 @@ class _HostStatus:
         return "the file system of the sandbox storage does not answer, so this host claims no turn"
 
 
+def _launch_error(status: _HostStatus, turns: TurnPool) -> str:
+    """Why this host claims nothing although it has room, or ``""``."""
+    return (
+        status.qualification_error
+        or status.image_error()
+        or status.sandbox_manager_error
+        or turns.launch_error
+        or status.storage_hang()
+    )
+
+
 def _turn_pool(
     config: _HostConfig,
     qualification: HostQualification | None,
@@ -639,6 +661,7 @@ def _host_heartbeat(
     downloads: RuntimeDownloads | None,
     retained_stop_worker: RetainedSandboxStopWorker,
     beat_sandbox_manager: _HostBeatSandboxManager,
+    loops: HostLoops,
 ) -> HostHeartbeat:
     """The heartbeat: what each beat reports, and what its answer changes here."""
     backend = config.backend
@@ -649,11 +672,7 @@ def _host_heartbeat(
         stamp, current = status.stamp, backend.version_stamp(inspect=False)
         return {
             "slots_total": status.limit,
-            "launch_error": status.qualification_error
-            or status.image_error()
-            or status.sandbox_manager_error
-            or turns.launch_error
-            or status.storage_hang(),
+            "launch_error": _launch_error(status, turns),
             # The claim loop's last reading: a file system that hangs must not stop the beats.
             "new_sandbox_error": status.new_sandbox_error,
             "sandbox_manager_url": _sandbox_manager_url_from_env(),
@@ -672,6 +691,8 @@ def _host_heartbeat(
             "sandbox_archive_settings_applied_revision": archive_settings.report(),
             "runtime_downloads": None if downloads is None else downloads.report(),
             "config_reports": None if downloads is None else downloads.registry_report(),
+            # After the sandboxes, whose reading brings the sandbox manager's.
+            "host_loops": {**loops.report(RUNNER_LOOPS), **beat_sandbox_manager.loops},
         }
 
     def apply_archive_settings(settings: dict[str, Any]) -> None:
@@ -731,6 +752,7 @@ def _start_services(
 
     beat_sandbox_manager = _HostBeatSandboxManager()
     services.callback(beat_sandbox_manager.close)
+    loops = HostLoops()
     pool = _host_heartbeat(
         config,
         identity,
@@ -742,6 +764,7 @@ def _start_services(
         downloads=downloads,
         retained_stop_worker=retained_stop_worker,
         beat_sandbox_manager=beat_sandbox_manager,
+        loops=loops,
     )
     services.callback(pool.stop)
     if environment_tests is not None:
@@ -790,6 +813,7 @@ def _start_services(
         runtime_settings=runtime_settings,
         archive_settings=archive_settings,
         client=keepalive_client(),
+        loops=loops,
     )
 
 
@@ -808,6 +832,7 @@ class _ClaimLoop:
     runtime_settings: RuntimeSettings
     archive_settings: SandboxArchiveRuntimeSettings
     client: httpx.Client
+    loops: HostLoops
     work: _WorkWaiter = field(init=False)
     refusals: ClaimRefusals = field(init=False)
     #: Whether the loop ended because the control plane rejected this host.
@@ -850,8 +875,22 @@ class _ClaimLoop:
                     },
                 )
 
+    def _passed(self, held_back: str = "") -> None:
+        """Count one pass of this loop. ``held_back`` says why this host could not take a turn.
+
+        Its turns end in processes of their own, and an error of the loop itself ends the service.
+        A draining host takes no turn on purpose, and measures nothing that would end an old error.
+        """
+        draining = self.identity.status == DRAINING_STATUS
+        if not held_back and not draining and _launch_error(self.status, self.turns):
+            held_back = "launch_error"
+        with self.loops.run("claims") as this_pass:
+            if held_back:
+                this_pass.failed(held_back)
+
     def _must_stop(self) -> bool:
         if _STOPPING.is_set():
+            self.loops.stopping()
             logger.info(
                 "stopping; turns already running finish first",
                 extra={"event": "agent_runner_stopping", "running": self.turns.running()},
@@ -890,21 +929,37 @@ class _ClaimLoop:
         """Whether something held this pass back; if so, the wait for it is over."""
         tick_s, limit = self.config.tick_s, self.status.limit
         if not self.pool.claimable:
+            # In any other state the control plane has yet to take this host in, or takes none.
+            if self.identity.status == DRAINING_STATUS:
+                self._passed()
             time.sleep(tick_s)
             return True
         test_slots = int(self.environment_tests is not None and self.environment_tests.busy)
         if not self.turns.may_claim(max(0, limit - test_slots)):
+            # Full, or in the pause after failed launches, during which a launch_error stands.
+            self._passed()
             # A freed slot ends this wait at once; the tick is the fallback.
             self.turns.wait_for_slot(min(tick_s, 1.0) if self.turns.running() >= limit else tick_s)
             return True
-        if not (
-            self._refresh_qualification()
-            and self._claims_allowed()
-            and self._sandbox_manager_ready()
-        ):
-            time.sleep(tick_s)
-            return True
-        return False
+        if not self._refresh_qualification():
+            self._passed("runtime_unqualified")
+        # After refreshing the attestation: a cached invalid image must not
+        # prevent qualification of a repair.
+        elif not _shared_live_deployment_ready(self.config.backend, self.status.stamp):
+            self._passed("deployment_not_ready")
+        # Before the archive settings, which a sandbox manager that is away cannot confirm.
+        elif not self._sandbox_manager_ready():
+            self._passed("sandbox_manager_away")
+        elif not self.archive_settings.ready:
+            # A stop-safety boundary: the sandbox manager must have confirmed the
+            # complete revision, an explicit disabled policy included. It comes with a
+            # heartbeat answer, after that answer's settings. Each answer withdraws it
+            # for a moment, so this is no failed pass; the heartbeat logs a refusal.
+            pass
+        else:
+            return False
+        time.sleep(tick_s)
+        return True
 
     def _refresh_qualification(self) -> bool:
         """Renew the proof of this host's runtime; ``False`` when it cannot be had now."""
@@ -926,17 +981,6 @@ class _ClaimLoop:
         if reported != ("", self.status.image_error()):
             self.pool.wake()
         return True
-
-    def _claims_allowed(self) -> bool:
-        """Whether the deployment and both sets of admin settings are in place."""
-        # After refreshing the attestation: a cached invalid image must not
-        # prevent qualification of a repair.
-        if not _shared_live_deployment_ready(self.config.backend, self.status.stamp):
-            return False
-        # A stop-safety boundary: the sandbox manager must have confirmed the
-        # complete revision, an explicit disabled policy included. It comes with a
-        # heartbeat answer, after that answer's settings.
-        return self.archive_settings.ready
 
     def _sandbox_manager_ready(self) -> bool:
         """Whether a turn claimed now would find its sandbox manager; reported when it changes."""
@@ -966,7 +1010,10 @@ class _ClaimLoop:
             host=self.config.host,
             worker_id=turn_worker_id,
         )
-        answer = self._claim(turn_worker_id, measurement)
+        # The claim is the first stage of a startup, which has no process of its own yet.
+        log = StageLog()
+        with log.stage(CLAIM):
+            answer = self._claim(turn_worker_id, measurement)
         if answer is None:
             return
         attestation, payload = answer
@@ -975,6 +1022,7 @@ class _ClaimLoop:
         if recovered is not None:
             logger.info("%s", recovered, extra={"event": "agent_claims_accepted_again"})
         if payload is None:
+            self._passed()
             operation_profiling.discard(measurement)
             if self.environment_tests is not None:
                 self.environment_tests.poll(
@@ -991,7 +1039,7 @@ class _ClaimLoop:
             attempt_id=payload.get("attempt_id"),
             thread_id=payload.get("thread_id"),
         ):
-            _hand_over_turn(
+            accepted = _hand_over_turn(
                 payload,
                 turns=self.turns,
                 base_url=self.config.base_url,
@@ -999,7 +1047,9 @@ class _ClaimLoop:
                 measurement=_bound_measurement(measurement, payload),
                 host_settings=self.runtime_settings.turn_settings(),
                 client=self.client,
+                claimed=log.told()[0],
             )
+            self._passed("" if accepted else "turn_not_accepted")
 
     def _claim(
         self, turn_worker_id: str, measurement: operation_profiling.Measurement | None
@@ -1024,6 +1074,7 @@ class _ClaimLoop:
                     client=self.client,
                 )
         except ClaimUnreachable as exc:
+            self._passed("control_plane_unreachable")
             operation_profiling.discard(measurement)
             logger.warning(
                 "control plane unreachable, retrying: %s",
@@ -1033,6 +1084,7 @@ class _ClaimLoop:
             time.sleep(tick_s)
             return None
         except httpx.HTTPStatusError as exc:
+            self._passed("claim_refused")
             # Refused: wait longer each time, and say why only when that changes.
             operation_profiling.discard(measurement)
             delay, report = self.refusals.refused(exc.response)
@@ -1049,6 +1101,7 @@ class _ClaimLoop:
             time.sleep(delay)
             return None
         except Exception as exc:
+            self._passed("claim_failed")
             operation_profiling.discard(measurement)
             logger.warning(
                 "claim failed unexpectedly: %s",
@@ -1177,8 +1230,11 @@ def _hand_over_turn(
     measurement: operation_profiling.Measurement | None,
     host_settings: Mapping[str, float],
     client: httpx.Client,
-) -> None:
+    claimed: Mapping[str, Any] | None = None,
+) -> bool:
     """Give one claimed turn to a child, and requeue it only if it never began.
+
+    Returns whether the child accepted it.
 
     A turn the child took is the child's: if it dies, the lease expires and the
     control plane decides under the retained-session rules.
@@ -1215,6 +1271,7 @@ def _hand_over_turn(
         **({"_profiling": context} if context else {}),
         # Fixed for the turn: a change on the admin page never lands mid-turn.
         **({"_host_settings": dict(host_settings)} if host_settings else {}),
+        **({CLAIM_KEY: dict(claimed)} if claimed else {}),
     }
     try:
         result = turns.launch(payload)
@@ -1232,7 +1289,7 @@ def _hand_over_turn(
         if measurement is not None:
             measurement.finished = True
             measurement.reserved = False
-        return
+        return True
     if result.outcome == LAUNCH_UNCERTAIN:
         deliver("handover_uncertain")
         logger.warning(
@@ -1243,7 +1300,7 @@ def _hand_over_turn(
                 "detail": result.detail,
             },
         )
-        return
+        return False
     deliver("not_started")
     worker_token = str(payload.get("worker_token") or "")
     released = bool(worker_token) and release_turn(
@@ -1262,3 +1319,4 @@ def _hand_over_turn(
             "requeued": released,
         },
     )
+    return False

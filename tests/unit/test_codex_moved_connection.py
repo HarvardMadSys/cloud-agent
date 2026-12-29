@@ -24,7 +24,7 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
 )
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.launch import inference
 from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.member_setup.member_preparation import (

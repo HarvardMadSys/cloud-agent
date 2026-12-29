@@ -1,28 +1,8 @@
 'use client';
 
-// The small pieces a host's fact rows are made of: the status in words, a
-// measured reading with its bar, and the toggle that opens the host's details.
-
-import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { StatusText, type StatusTone } from '@/components/ui/StatusText';
-import type { AgentRunnerHost } from '@/lib/api/admin';
+// A measured reading of a host, with its bar.
 
 import type { CapacityCell } from './capacity';
-import { hostStatusLabel } from './format';
-
-const STATUS_TONES: Record<string, StatusTone> = {
-  online: 'success',
-  draining: 'warning',
-  enrolling: 'info',
-  disabled: 'neutral',
-};
-
-/** The host's status in words, with a dot that repeats it in colour. */
-export function StatusBadge({ host }: { host: AgentRunnerHost }) {
-  return (
-    <StatusText tone={STATUS_TONES[host.status] ?? 'neutral'}>{hostStatusLabel(host)}</StatusText>
-  );
-}
 
 /**
  * A 0-100 reading as a bar beside its number.
@@ -60,7 +40,7 @@ export function CapabilityCell({
   return (
     <div
       // A stale observation keeps its number and loses its confidence; the
-      // muted value reinforces the explicit warning under Status.
+      // muted value reinforces the explicit warning over the curves.
       className={`${muted ? 'text-muted' : 'text-foreground'} ${className}`}
       title={cell.title ?? undefined}
     >
@@ -72,33 +52,5 @@ export function CapabilityCell({
         <span className="mt-0.5 block text-xs text-secondary">{cell.note}</span>
       )}
     </div>
-  );
-}
-
-export function RowToggle({
-  open,
-  name,
-  panelId,
-  onClick,
-}: {
-  open: boolean;
-  name: string;
-  panelId: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={`${open ? 'Hide details for' : 'Show details for'} ${name}`}
-      aria-controls={panelId}
-      onClick={onClick}
-      className="ui-button ui-button-secondary gap-1.5 px-3 py-1.5 text-xs"
-    >
-      <DisclosureChevron open={open} />
-      {/* The band holds the server's usage history and its runtime settings,
-          so the toggle names neither one. */}
-      <span aria-hidden="true">Details</span>
-    </button>
   );
 }

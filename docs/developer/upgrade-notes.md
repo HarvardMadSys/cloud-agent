@@ -749,13 +749,9 @@ the downgrade changes nothing.
 The revision locks only the rows it deletes, which no request needs. It waits at
 most five seconds for each lock and fails without a change when it cannot get
 one; apply it again. The control plane being replaced serves on it until its
-replacement does, but still makes copies in that time. Once it is stopped, run
-the revision's statement again to delete those too; it can be run any number of
-times:
-
-```sql
-DELETE FROM agent_model_connection_scan_keys;
-```
+replacement does, but still makes copies in that time.
+[`0198_drop_unused_tables`](#two-unused-tables-and-four-unused-columns-are-dropped)
+deletes those with the table.
 
 Database backups made before the upgrade still hold the copies.
 
@@ -1092,6 +1088,35 @@ address**: 50 an hour and 100 a day. The defaults assume a provider that limits 
 gets an account there. If anyone can make one, lower both under
 **Admin → Settings**.
 
+### Two unused tables and four unused columns are dropped
+
+`0198_drop_unused_tables` drops what nothing reads:
+
+- `agent_native_session_edges`, one row for each Fork made by a control plane
+  built before commit `3318658e5`. `agent_session_forks` still says from which
+  native session each Fork came;
+- `agent_model_connection_scan_keys`, which held the
+  [copies of owners' model keys](#copies-of-owners-model-keys-are-deleted);
+- `goal_repair_round`, `goal_report_evidence` and `goal_report_digest` of
+  `agent_jobs`, and `slot_policy` of `agent_cloudlab_autoscaling_policy`.
+
+The rows and values are deleted for good. The downgrade puts the tables and the
+columns back, empty.
+
+A control plane built before commit `3318658e5` still writes to them, so it
+cannot serve on this revision. When replacing one, stop its writers before
+applying the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does. Right after the
+revision, the first read of the autoscaling settings can fail, about once in each
+process, and works when repeated. An autoscaling pass reads them, and so do the
+Admin pages when they show the settings, save them, or list the saved setups.
+
+The revision changes only the catalog and locks one table in use at a time. It
+waits at most five seconds for each lock. When it cannot get one it fails, and
+what it dropped until then stays dropped; the running control plane serves in
+that state too. Apply it again to drop the rest.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
@@ -1139,16 +1164,36 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0198_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0200_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
 invalid index and builds it anew. The control plane being replaced serves on it, and
 the downgrade drops the index.
 
+### Hosts report whether their loops work
+
+`0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
+It rewrites no row and waits at most five seconds for the table's lock. The control
+plane being replaced serves on it. The downgrade drops the column, and the next
+heartbeats fill it again after another upgrade.
+
+Update the control plane and the hosts in either order. An older control plane
+ignores the report, and an older host sends none, so its loops are missing from
+the [metrics](deployment-reliability.md#the-loops-of-a-host) until it is updated.
+
+Copy the two new sample alerts, `CloudAgentHostSilent` and
+`CloudAgentHostLoopFailing`, from `deploy/monitoring/prometheus-alerts.yml`. If a
+host goes back to a release without the report, its stored times stay and grow
+old, and the second alert fires. Clear them on the control plane's database:
+
+```sql
+UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
+```
+
 ### Token counts and times come from the trajectories
 
-`0197_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+`0199_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
 five seconds for the lock of `agent_attempts`, and the control plane being replaced
 serves on it. The downgrade drops the table.
 

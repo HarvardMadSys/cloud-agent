@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { configure, taskHeader } from './fixture';
+import { configure, messageBox, taskHeader } from './fixture';
 import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 import { answer, at, attempt, call, happened, text, type Part } from './turns';
@@ -421,11 +421,12 @@ test('on a phone the header is as tall after a stop as before it', async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   await openRunning(page, request);
   const header = taskHeader(page);
-  const button = stopButton(page);
+  // There it is the message box's round button.
+  const button = messageBox(page).getByRole('button', { name: /^Stop/ });
   await expect(button).toBeVisible();
   const height = (await header.boundingBox())?.height;
   await button.click();
-  await expect(button).toHaveText('Stopping…');
+  await expect(button).toHaveAccessibleName('Stopping…');
   await endStopped(request);
   await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
   await expect.poll(async () => (await header.boundingBox())?.height).toBe(height);

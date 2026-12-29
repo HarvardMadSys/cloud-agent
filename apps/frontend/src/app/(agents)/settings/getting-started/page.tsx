@@ -6,9 +6,9 @@ import {
   GettingStartedProgress,
   GettingStartedSettings,
 } from '@/components/features/settings/GettingStartedSettings';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 
 export default function GettingStartedPage() {
   const t = useT();

@@ -504,6 +504,28 @@ describe('fixing completed side chat reviews', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
 
+  it('holds the button without saying that fixes start while a message of the owner is sent', async () => {
+    restoreReview();
+    let answer!: (result: { pending: null; job: AgentJobApi }) => void;
+    vi.mocked(submitThreadMessage).mockReturnValueOnce(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    render(<SideChat {...props()} tab={reviewTab} />);
+    const button = await screen.findByRole('button', { name: 'Fix issues' });
+    await waitFor(() => expectReady(button));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
+      target: { value: 'Which one matters most?' },
+    });
+    press(screen.getByRole('button', { name: 'Send side chat message' }));
+    expect(button).toHaveTextContent('Fix issues');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    expect(submitThreadMessage).toHaveBeenCalledOnce();
+    page.jobs.push(fixJob);
+    await act(async () => answer({ pending: null, job: fixJob }));
+    await screen.findByRole('button', { name: 'Stop side chat' });
+  });
+
   it('restores a completed review after refresh, then shows a queued fix and prevents another fix submission, including after refresh', async () => {
     restoreReview();
     vi.mocked(submitThreadMessage).mockImplementationOnce(async (threadId, body) => {

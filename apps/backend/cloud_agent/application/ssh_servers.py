@@ -15,7 +15,7 @@ import os
 import socket
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from cryptography.hazmat.primitives import serialization
@@ -48,7 +48,7 @@ from cloud_agent_shared.ssh_access import (
 
 if TYPE_CHECKING:
     from cloud_agent.domain.ssh_servers import CheckError
-    from cloud_agent.ports import HostPoolRepository, SshServerRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -70,13 +70,6 @@ class CheckFailed(Exception):
         """Carry the owner-facing reason; never the remote's own output."""
         super().__init__(error)
         self.error: CheckError = error
-
-
-class SshStorage(Protocol):
-    """What pushing SSH state reaches for."""
-
-    ssh_servers: SshServerRepository
-    host_pool: HostPoolRepository
 
 
 def ssh_key_cipher() -> CredentialCipher:
@@ -424,7 +417,7 @@ def prompt_with_ssh_servers(prompt: str, servers: list[dict[str, Any]]) -> str:
 
 
 async def push_ssh_access(
-    store: SshStorage,
+    store: Storage,
     *,
     thread_ids: list[str] | None = None,
     server_id: str | None = None,
@@ -446,7 +439,7 @@ async def push_ssh_access(
 
 
 async def _push_ssh_batches(
-    store: SshStorage,
+    store: Storage,
     cipher: CredentialCipher,
     *,
     thread_ids: list[str] | None,

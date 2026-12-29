@@ -1,13 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, type ComponentProps, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand, useArrived } from '@/lib/onDemand';
 import { whenIdle } from '@/lib/whenIdle';
 
+/** The id that `describedBy` gives the popup for what the part says while it waits. */
+interface WaitingId {
+  waitingId: string;
+}
+
 /** What a composer's popup holds, left out of the page's first load. */
-function popupPart<P extends object>(importer: () => Promise<ComponentType<P>>) {
-  return onDemand<P>(importer, (_, waiting) => (
+function popupPart<P extends object>(importer: () => Promise<(props: P) => ReactNode>) {
+  return onDemand<P & WaitingId>(importer, ({ waitingId }, waiting) => (
     <div className="px-4 pb-4">
-      <PartWaiting {...waiting} />
+      <PartWaiting {...waiting} textId={waitingId} />
     </div>
   ));
 }
@@ -44,6 +49,11 @@ export function usePopupPart(
   // Opening the popup downloads again, and shows a failure then.
   useEffect(() => whenIdle(() => void part.load().catch(() => undefined)), [part]);
   return useArrived(part);
+}
+
+/** The `aria-describedby` of a popup, from the ids of what describes it now. */
+export function describedBy(...ids: (string | false | undefined)[]): string | undefined {
+  return ids.filter(Boolean).join(' ') || undefined;
 }
 
 /**

@@ -280,8 +280,10 @@ test('a panel opened before its models are downloaded says so, then moves focus 
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel.getByRole('radio', { name: 'Claude Code' })).toBeFocused();
   await expect(panel.getByText('Loading')).toHaveCount(1);
+  await expect(panel).toHaveAccessibleDescription('Loading…');
   parts.release();
   await expect(panel.getByRole('combobox')).toBeFocused();
+  await expect(panel).toHaveAccessibleDescription('');
   await expect(panel.getByRole('option', { name: /model-b/ })).toBeVisible();
   await expect(panel.getByText('Loading')).toHaveCount(0);
   await page.keyboard.press('Escape');

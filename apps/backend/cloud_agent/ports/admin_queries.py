@@ -30,7 +30,12 @@ if TYPE_CHECKING:
         DatabaseQueryResult,
         DatabaseTables,
     )
-    from cloud_agent.schemas.admin_observability import AdminRunList, RunCursor, RunFilters
+    from cloud_agent.schemas.admin_observability import (
+        AdminRunCounts,
+        AdminRunList,
+        RunCursor,
+        RunFilters,
+    )
     from cloud_agent.schemas.admin_sandbox_inventory import (
         AdminSandboxInventoryPage,
         SandboxInventoryCursor,
@@ -106,53 +111,6 @@ class AdminConversationQueries(Protocol):
         limit: int,
     ) -> AdminConversationDetail | None:
         """Keep all turns in context, marking matches instead of hiding siblings."""
-        ...
-
-
-class AdminCredentialQueries(Protocol):
-    """What one account has connected that holds a credential, never the credential."""
-
-    async def account_credentials(self, account_id: str) -> dict[str, list[dict[str, Any]]]:
-        """The account's live rows of each kind, oldest first, without a secret column.
-
-        ``model_connections`` (id, name, base_url, enabled, created_at),
-        ``kept_sign_ins`` (runtime, updated_at), ``github`` (github_user_id,
-        login, connected_at), ``gitlab`` (id, username, web_url, created_at),
-        ``mcp`` (id, label, url, auth_kind, account_label, hint, enabled,
-        status, created_at) and ``ssh_servers`` (id, name, address, port,
-        username, public_key, status, created_at). ``last_turns`` has one row
-        per source the account's turns ran on (``source``, ``at``): the newest
-        turn it started there, a Fork's copied turns left out.
-        """
-        ...
-
-
-class AdminAccountImpactQueries(Protocol):
-    """What an action on an account, or an issuer change, would reach; read before it is taken."""
-
-    async def account_impact(self, account_id: str) -> dict[str, Any]:
-        """The account's counts, and ``termination_open``.
-
-        What ending its access stops: ``running_turns``, ``queued_turns``,
-        ``waiting_messages`` (in queues not paused yet), ``active_goals``,
-        ``live_sandboxes`` (running groups whose every member is its own),
-        ``resident_chats``, ``environment_runs`` (tests and prebuilds queued
-        or running), ``environment_actions`` and ``sessions`` (live sign-ins).
-        What erasure checks and settles: ``sandboxes`` not yet deleted,
-        ``unsettled_environment_runs`` a host has yet to clean up,
-        ``hosts_to_clear``, asked to delete what moved sandboxes left there,
-        ``left_on_removed_hosts`` with what removed hosts may still hold,
-        ``retained_archives`` and ``retained_snapshots`` left in the bucket,
-        ``team_environments`` it made in active teams, and the active teams it owns, ``teams_alone`` and ``teams_shared``.
-        """
-        ...
-
-    async def provider_links(self, issuer: str, actor_account_id: str | None) -> dict[str, Any]:
-        """Accounts linked to the sign-in provider at ``issuer``.
-
-        ``accounts``, ``administrators``, ``provider_only`` (no other way to
-        sign in) and ``includes_you`` (``actor_account_id`` is one of them).
-        """
         ...
 
 
@@ -279,6 +237,15 @@ class AdminRunQueries(Protocol):
 
         A Fork's copies of its source's turns are left out: they never ran.
         :meth:`AdminConversationQueries.detail` returns them.
+        """
+        ...
+
+    async def count_runs(
+        self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
+    ) -> AdminRunCounts:
+        """Count the runs that :meth:`list_runs` lists, by the step they were created in.
+
+        Steps are counted from midnight UTC, so one of 24 hours is a UTC day.
         """
         ...
 

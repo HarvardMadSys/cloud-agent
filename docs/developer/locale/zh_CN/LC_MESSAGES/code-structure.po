@@ -663,6 +663,16 @@ msgid "The client for hosts' Sandbox Managers, its routing and its pools"
 msgstr "访问各主机 Sandbox Manager 的客户端，以及它的路由和连接池"
 
 #: ../developer/code-structure.md
+msgid "`settings_pages/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Every administrator setting, declared on the Settings page that shows it,"
+" one module for each page"
+msgstr "每一项管理员设置，在显示它的设置页面中声明，每个页面一个模块"
+
+#: ../developer/code-structure.md
 msgid "`skills/`"
 msgstr ""
 
@@ -690,13 +700,12 @@ msgstr "agent 上报的模型调用用量及其汇总"
 
 #: ../developer/code-structure.md:116
 msgid ""
-"The modules at the top level are `app.py`, `settings.py` and "
-"`setting_definition.py` (the saved admin settings and their rules), "
-"`tokens.py` (the capability tokens this control plane signs), "
-"`task_titles.py` and `logging_utils.py`."
+"The modules at the top level are `app.py`, `settings.py` (the saved "
+"values of the administrator settings), `setting_definition.py` (what "
+"declares one), `tokens.py` (the capability tokens this control plane "
+"signs), `task_titles.py` and `logging_utils.py`."
 msgstr ""
-"顶层模块有 `app.py`、`settings.py` 和 "
-"`setting_definition.py`（保存的管理设置及其规则）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
+"顶层模块有 `app.py`、`settings.py`（管理员设置的已保存取值）、`setting_definition.py`（用来声明一项设置）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
 " 和 `logging_utils.py`。"
 
 #: ../developer/code-structure.md:92
@@ -777,6 +786,21 @@ msgid ""
 msgstr ""
 "`mcp/runtime.py` 负责 MCP 会话：延迟构建宿主、带栅栏的回收、维护和关闭。中继的处理函数和 bootstrap "
 "都直接调用它。`application/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
+
+#: ../developer/code-structure.md
+msgid ""
+"`application/chat_workspace.py` opens a chat's workspace for one request "
+"of its owner. `ChatWorkspace.open` checks the owner's access to the "
+"repositories, finds the host, registers the chat's group there and hands "
+"out a client that takes the start fence as it sends the first request "
+"that may start the container. The routes for files, Git, downloads and "
+"restores use it; `application/chat_terminals.py` adds what a terminal "
+"needs. A new route about a chat's workspace starts from one of the two."
+msgstr ""
+"`application/chat_workspace.py` 为所有者的一次请求打开对话的工作区。`ChatWorkspace.open` "
+"检查所有者对各代码仓库的访问权限，找到主机，在那里注册对话的沙箱组，并交出一个客户端；这个客户端在发出第一个可能启动容器的请求时，才推进启动栅栏（start "
+"fence）。文件、Git、下载和恢复的路由都使用它；`application/chat_terminals.py` "
+"补上终端所需的部分。新增关于对话工作区的路由时，从这两个模块之一开始。"
 
 #: ../developer/code-structure.md:114
 msgid "API schemas are organized by domain"
@@ -877,6 +901,14 @@ msgstr "`weather`"
 #: ../developer/code-structure.md
 msgid "The weather the mascot shows"
 msgstr "吉祥物显示的天气"
+
+#: ../developer/code-structure.md
+msgid "`configuration`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The admin Settings pages: every setting's place, rules and words"
+msgstr "管理员设置页面：每项设置的位置、规则和文字"
 
 #: ../developer/code-structure.md
 msgid "`archive_settings`, `archive_requests`, `audit`, `config`"
@@ -1253,7 +1285,7 @@ msgid ""
 "place of the same kind before it takes a "
 "connection (`SandboxManagerPoolLease.borrow`). Before such a request it "
 "registers the chat's group with the server, and these registrations have "
-"places of their own (`_registered_sandbox_manager`), a few for each chat "
+"places of their own (`registered_host`), a few for each chat "
 "and for each server. So neither ever holds all of its connections to a "
 "server."
 msgstr ""
@@ -1261,7 +1293,7 @@ msgstr ""
 "`ManagerContext.owner_request`：它们在专用的线程池上运行，同一个对话同时最多八个，其余的在等待时不占用线程。Docker 放弃一个不应答的容器也可能需要半分钟。因此，轮次自身的步骤和对容器的读取在 "
 "`ManagerContext.container_pool` 上运行；页面反复发出的读取经由 "
 "`ManagerContext.joined_reads`：前一次还在等待时，后一次直接取用它的结果。只有从不等待容器的操作才使用事件循环的默认执行器，例如停止和健康检查。"
-"控制平面在占用连接之前也先取得同样的名额（`SandboxManagerPoolLease.borrow`）。在这类请求之前，它先向服务器注册对话的沙箱组；这些注册另有自己的名额（`_registered_sandbox_manager`），每个对话和每台服务器各有几个。因此，这些请求和注册都不会占满它到一台服务器的全部连接。"
+"控制平面在占用连接之前也先取得同样的名额（`SandboxManagerPoolLease.borrow`）。在这类请求之前，它先向服务器注册对话的沙箱组；这些注册另有自己的名额（`registered_host`），每个对话和每台服务器各有几个。因此，这些请求和注册都不会占满它到一台服务器的全部连接。"
 
 #: ../developer/code-structure.md:165
 msgid ""
@@ -1284,6 +1316,12 @@ msgstr "`turn/group_reservation.py` 检查并预留该轮次的沙箱组；"
 #: ../developer/code-structure.md:172
 msgid "`turn/shared_live_attempt.py` runs the attempt as a sequence of stages;"
 msgstr "`turn/shared_live_attempt.py` 把 attempt 作为一系列阶段来运行；"
+
+#: ../developer/code-structure.md:172
+msgid ""
+"`turn/startup_stages.py` tells of the stages of its startup, in every "
+"turn;"
+msgstr "`turn/startup_stages.py` 在每一轮中上报其启动的各个阶段；"
 
 #: ../developer/code-structure.md:173
 msgid ""
@@ -1340,31 +1378,33 @@ msgstr ""
 msgid ""
 "`container/sandbox_files.py` keeps the shared workspace and the members' "
 "home folders, and copies trees in and out. `container/sandbox_markers.py` "
-"reads and writes the manager's private markers in a container's layer. Both "
-"run their commands through `SandboxCommands`."
+"reads and writes the manager's private markers in a container's layer. "
+"`container/sandbox_terminals.py` opens and ends terminals. All three run "
+"their commands through `SandboxCommands`."
 msgstr ""
 "`container/sandbox_files.py` 维护共享工作区和各成员的 home 目录，并把目录树复制进出容器。"
-"`container/sandbox_markers.py` 读写管理器保存在容器层中的私有标记。两者都通过 "
-"`SandboxCommands` 运行命令。"
+"`container/sandbox_markers.py` 读写管理器保存在容器层中的私有标记。"
+"`container/sandbox_terminals.py` 打开和结束终端。三者都通过 `SandboxCommands` 运行命令。"
 
 #: ../developer/code-structure.md:194
 msgid ""
 "`container/chat_sandbox.py` manages retained groups and their members. "
-"Its `ChatSandboxManager` holds these three parts, as `commands`, `files` "
-"and `markers`, and is otherwise assembled from one mixin per concern: "
-"container creation (`chat_sandbox_create.py`), member processes "
+"Its `ChatSandboxManager` holds these four parts, as `commands`, `files`, "
+"`markers` and `terminals`, and is otherwise assembled from one mixin per "
+"concern: container creation (`chat_sandbox_create.py`), member processes "
 "(`chat_sandbox_members.py`) and the guest observer "
 "(`chat_sandbox_observation.py`). `chat_sandbox_listing.py` lists the "
 "host's containers, and names the ones Docker cannot read instead of "
-"leaving them out or failing. Terminals and the retained backend are in "
-"`chat_sandbox_terminal.py` and `retained_backend.py`."
+"leaving them out or failing. The retained backend, in "
+"`retained_backend.py`, runs one chat's commands and terminals through the "
+"manager."
 msgstr ""
 "`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 以 `commands`、"
-"`files` 和 `markers` 持有这三个部分，其余部分由每个关注点一个的 mixin 组装而成：创建容器（"
+"`files`、`markers` 和 `terminals` 持有这四个部分，其余部分由每个关注点一个的 mixin 组装而成：创建容器（"
 "`chat_sandbox_create.py`）、成员的进程（`chat_sandbox_members.py`）以及 guest "
 "观察器（`chat_sandbox_observation.py`）。`chat_sandbox_listing.py` "
-"列出主机上的容器，并指出 Docker 无法读取的容器，而不是漏掉它们或整体失败。终端和保留后端在"
-" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。"
+"列出主机上的容器，并指出 Docker 无法读取的容器，而不是漏掉它们或整体失败。保留后端位于 "
+"`retained_backend.py`，它通过管理器运行一个聊天的命令和终端。"
 
 #: ../developer/code-structure.md:199
 msgid ""
@@ -1626,10 +1666,10 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, the names of a host's loops, how many owners'"
-" requests a host takes at once, and a group's identity as the Sandbox "
-"Manager's callers send it"
-msgstr "主机设置和容量、主机各循环的名称、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, a host's loops and their report, how many "
+"owners' requests a host takes at once, and a group's identity as the "
+"Sandbox Manager's callers send it"
+msgstr "主机设置和容量、主机的各循环及其上报内容、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"
@@ -1704,9 +1744,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The records a turn's log is made of, the spans they add up to, and the "
-"rules between the two"
-msgstr "构成一轮日志的记录、由这些记录汇成的 span，以及两者之间的规则"
+"The records a turn's log is made of, the spans they add up to, the rules "
+"between the two, and the stages of a startup with what times them"
+msgstr "构成一轮日志的记录、由这些记录汇成的 span、两者之间的规则，以及启动的各个阶段和给它们计时的代码"
 
 #: ../developer/code-structure.md
 msgid "`git/`"
@@ -1829,14 +1869,15 @@ msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工�
 msgid "Trajectory view, step inspector, and the steps made of a turn's spans"
 msgstr "轨迹视图、步骤检查器，以及由一轮的 span 生成的步骤"
 
-#: ../developer/code-structure.md:486
+#: ../developer/code-structure.md:511
 msgid ""
 "Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, "
-"`mcp/` and `skills/` follow the same rule. The top level keeps what "
-"several folders share: `types.ts`, the job and conversation records, and "
-"the read and push providers. Tests sit next to the module they test."
+"`mcp/`, `models/` and `skills/` follow the same rule. The top level keeps"
+" what several folders share: `types.ts`, the job and conversation "
+"records, and the read and push providers. Tests sit next to the module "
+"they test."
 msgstr ""
-"`context/`、`environment/`、`fork/`、`goal/`、`mcp/` 和 `skills/` "
+"`context/`、`environment/`、`fork/`、`goal/`、`mcp/`、`models/` 和 `skills/` "
 "这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录，以及读取和推送 provider。测试和被测模块放在一起。"
 
 #: ../developer/code-structure.md:384

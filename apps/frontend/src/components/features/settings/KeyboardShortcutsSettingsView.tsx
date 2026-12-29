@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
-import { SettingsPage } from './SettingsPage';
+import { SettingsPage } from '@/components/ui/SettingsPage';
 
 export function KeyboardShortcutsSettingsView() {
   const t = useT();

@@ -25,7 +25,7 @@ import { opensContext } from '../context/contextPresent';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
 export const WORKSPACE_WIDTH_STORAGE_KEY = 'agents.workspace.width';

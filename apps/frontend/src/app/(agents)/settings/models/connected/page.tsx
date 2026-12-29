@@ -4,16 +4,16 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import {
   callbackAlreadyUsed,
   markCallbackUsed,
   takeReturnPath,
 } from '@/components/features/agents/githubReturn';
-import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
-import { useModelSetup } from '@/components/features/settings/modelSetup';
-import { ModelSetupProgress } from '@/components/features/settings/ModelSetupProgress';
-import { showSetup } from '@/components/features/settings/runModelSetup';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
+import { useModelSetup } from '@/components/features/agents/models/modelSetup';
+import { ModelSetupProgress } from '@/components/features/agents/models/ModelSetupProgress';
+import { showSetup } from '@/components/features/agents/models/runModelSetup';
 import { Button, buttonClass } from '@/components/ui/Button';
 import type { ModelSignInResult } from '@/lib/api/modelConnections';
 import { finishModelSignIn } from '@/lib/api/modelSetup';

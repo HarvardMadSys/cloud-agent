@@ -12,7 +12,7 @@ import contextlib
 import os
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -25,7 +25,6 @@ from cloud_agent.api._body_limits import (
 )
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS, database_unavailable
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
-from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
     bearer_token,
     credentials_unverifiable,
@@ -39,15 +38,16 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
+from cloud_agent.application.chat_workspace import WorkspaceNotReady, chat_workspace_id
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.model_connections import residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
-from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
+from cloud_agent.application.turn_claim import hand_over_claim
 from cloud_agent.attachments.models import AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, QUEUED, RUNNING, TERMINAL_STATES, LeaseLost
+from cloud_agent.domain.execution import FAILED, QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.goals.controller import continue_after_finish
@@ -115,21 +115,10 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import ClaimRow, JobRow
     from cloud_agent.ports import (
-        ConversationCommands,
         ConversationQueries,
-        ExecutionQueries,
-        GoalRepository,
-        GoalWakeupRepository,
-        OperationMeasurements,
-        PendingMessageRepository,
-        ProjectRepository,
-        ResidencyRepository,
-        SandboxRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
     )
-    from cloud_agent.ports.file_restores import FileRestoreRepository
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent.storage.assembly import Storage
 
 
 MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
@@ -188,24 +177,6 @@ router = APIRouter(prefix="/v1/agent", route_class=_BoundedTurnResourcesRoute)
 logger = get_logger("cloud_agent.api.routes")
 
 
-class _WorkerStorage(ClaimStorage, Protocol):
-    """Capabilities reached by runner endpoints and their claim/finish helpers."""
-
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    execution_queries: ExecutionQueries
-    file_restores: FileRestoreRepository
-    goal_wakeups: GoalWakeupRepository
-    goals: GoalRepository
-    operation_measurements: OperationMeasurements
-    pending_messages: PendingMessageRepository
-    projects: ProjectRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
-
-
 def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
     """The lease fence of the worker token a request for ``job_id`` carries.
 
@@ -244,7 +215,7 @@ def _turn_summary_conflict() -> HTTPException:
 
 
 async def _restore_terminal_suspension(
-    job_store: _WorkerStorage,
+    job_store: Storage,
     sandbox_manager: SandboxManagerClient | None,
     *,
     workspace_id: str,
@@ -284,7 +255,7 @@ async def _restore_terminal_suspension(
 
 
 async def _worker_sandbox_manager(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+    job_store: Storage, job: JobRow, *, attempt_id: int
 ) -> SandboxManagerClient | None:
     """The retained owner for worker-side terminal coordination.
 
@@ -303,7 +274,7 @@ async def _worker_sandbox_manager(
 
 
 async def _required_sandbox_manager(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+    job_store: Storage, job: JobRow, *, attempt_id: int
 ) -> SandboxManagerClient:
     """The retained owner of a turn that must have reserved a group."""
     try:
@@ -311,7 +282,7 @@ async def _required_sandbox_manager(
     except SandboxManagerError as exc:
         raise _sandbox_manager_http_error(exc) from exc
     if sandbox_manager is None:
-        raise _workspace_not_ready()
+        raise WorkspaceNotReady
     return sandbox_manager
 
 
@@ -320,7 +291,7 @@ _FINISH_RESUME_TIMEOUT_S = 10.0
 
 
 async def _resume_before_finish(
-    job_store: _WorkerStorage, job: JobRow, *, attempt_id: int
+    job_store: Storage, job: JobRow, *, attempt_id: int
 ) -> tuple[SandboxManagerClient | None, SandboxManagerError | None]:
     """Resume the terminals of a turn that is ending: their manager, and why they are left.
 
@@ -328,7 +299,7 @@ async def _resume_before_finish(
     is done, and the outcome does not depend on the terminals. The replay asks until the manager
     confirms, and a manager that restarts holds no terminal.
     """
-    workspace_id, job_id = _workspace_id(job), str(job["id"])
+    workspace_id, job_id = chat_workspace_id(job), str(job["id"])
     sandbox_manager = None
     try:
         async with asyncio.timeout(_FINISH_RESUME_TIMEOUT_S):
@@ -368,7 +339,7 @@ def _failed_for_its_manager(job: JobRow, state: str, failure: SandboxManagerErro
     return not failure.answered or failure.status_code >= 500
 
 
-async def _return_claim(job_store: _WorkerStorage, claim: ClaimRow, *, deadline: float) -> bool:
+async def _return_claim(job_store: Storage, claim: ClaimRow, *, deadline: float) -> bool:
     """Give an unused claim back to the queue; whether that was done.
 
     The outage that failed the hand-over often fails this as well, and the turn would then show as
@@ -398,7 +369,7 @@ async def _return_claim(job_store: _WorkerStorage, claim: ClaimRow, *, deadline:
 async def worker_claim(
     body: WorkerClaimRequest,
     claiming_host: dict[str, Any] = Depends(authenticate_host),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
     signal: WorkSignal | None = Depends(get_work_signal),
@@ -501,7 +472,7 @@ async def worker_heartbeat(
     job_id: str,
     body: WorkerHeartbeatRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerHeartbeatResponse:
     """Renew the attempt's lease and learn about pending cancellation."""
     job_store = require_store(store)
@@ -540,7 +511,7 @@ async def worker_record_measurement(
     job_id: str,
     body: WorkerMeasurementRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerMeasurementResponse:
     """Store one finished measurement without requiring a still-live lease."""
     job_store = require_store(store)
@@ -613,7 +584,7 @@ async def worker_record_measurement(
 async def worker_list_attachments(
     job_id: str,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAttachmentListResponse:
     """List the conversation's uploads, so a fresh container can restore all of them."""
     job_store = require_store(store)
@@ -635,7 +606,7 @@ async def worker_read_attachment(
     job_id: str,
     attachment_id: int,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAttachmentContentResponse:
     """Read one upload's bytes, from the token's own conversation only."""
     job_store = require_store(store)
@@ -661,7 +632,7 @@ async def worker_report_continuity(
     job_id: str,
     body: WorkerContinuityRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Record which continuity rung this attempt runs on."""
     job_store = require_store(store)
@@ -692,7 +663,7 @@ async def worker_reserve_thread_sandbox(
     job_id: str,
     body: WorkerSandboxReserveRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Reserve immutable one-chat/one-container identity before Docker create."""
     job_store = require_store(store)
@@ -748,7 +719,7 @@ async def worker_report_environment_snapshot(
     job_id: str,
     body: WorkerEnvironmentSnapshotReport,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Record what a new workspace did with its installation snapshot."""
     job_store = require_store(store)
@@ -777,7 +748,7 @@ async def worker_mark_thread_sandbox_running(
     body: WorkerSandboxRunningRequest,
     background: BackgroundTasks,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Confirm the exact retained container reached RUNNING."""
     job_store = require_store(store)
@@ -807,7 +778,7 @@ async def worker_establish_shared_sandbox_residency(
     job_id: str,
     body: WorkerSandboxResidencyRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> HostResidencyEstablishResponse:
     """Bind a member residency to its connection's key before the supervisor opens a CLI."""
     job_store = require_store(store)
@@ -880,7 +851,7 @@ async def worker_record_thread_sandbox_process(
     job_id: str,
     body: WorkerSandboxProcessRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Fence and record a replacement Agent CLI process generation."""
     job_store = require_store(store)
@@ -907,7 +878,7 @@ async def worker_admit_thread_sandbox_turn(
     job_id: str,
     body: WorkerSandboxAdmissionRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Persist at-most-once admission before the prompt reaches the CLI."""
     job_store = require_store(store)
@@ -940,7 +911,7 @@ async def worker_admit_thread_sandbox_turn(
 
 
 async def _record_repository_bases(
-    job_store: _WorkerStorage,
+    job_store: Storage,
     job_id: str,
     claims: dict[str, Any],
     bases: dict[str, str] | None,
@@ -963,7 +934,7 @@ async def worker_settle_thread_sandbox(
     job_id: str,
     body: WorkerSandboxSettleRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Persist the native context boundary before arming idle deactivation."""
     job_store = require_store(store)
@@ -996,7 +967,7 @@ async def worker_abandon_thread_sandbox(
     job_id: str,
     body: WorkerSandboxAbandonRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Release a failed activation; ambiguous admission becomes LOST unless it can go on."""
     job_store = require_store(store)
@@ -1033,7 +1004,7 @@ async def worker_forget_unused_sandbox(
     job_id: str,
     body: WorkerSandboxForgetRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerSandboxForgetResponse:
     """Forget a new chat's sandbox that was never made, so that another host may take the chat."""
     job_store = require_store(store)
@@ -1055,7 +1026,7 @@ async def worker_report_resources(
     job_id: str,
     body: WorkerResourcesRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Record one closed attempt's resource and timing telemetry; idempotent."""
     job_store = require_store(store)
@@ -1074,7 +1045,7 @@ async def worker_report_turn_resources(
     job_id: str,
     body: WorkerTurnResourcesRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Record one cumulative snapshot of the turn's resources, ordered by ``report_seq``.
 
@@ -1101,7 +1072,7 @@ async def worker_suspend_terminals(
     job_id: str,
     body: WorkerTerminalSuspendRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Fence terminal writes, then freeze retained PTYs for a protected phase."""
     job_store = require_store(store)
@@ -1109,7 +1080,7 @@ async def worker_suspend_terminals(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     event_id = await job_store.attempt_commands.append_event(
         **claims,
         event_type="lifecycle",
@@ -1131,7 +1102,7 @@ async def worker_suspend_terminals(
 async def worker_resume_terminals(
     job_id: str,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Resume retained PTYs, then atomically publish workspace readiness."""
     job_store = require_store(store)
@@ -1139,7 +1110,7 @@ async def worker_resume_terminals(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     fenced = await job_store.sandbox.fence_terminal_workspace(
         **claims,
     )
@@ -1181,7 +1152,7 @@ async def worker_release(
     job_id: str,
     body: WorkerReleaseRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Hand a claimed turn back to the queue, without spending an attempt.
 
@@ -1239,7 +1210,7 @@ async def worker_finish(
     job_id: str,
     body: WorkerFinishRequest,
     authorization: str | None = Header(None),
-    store: _WorkerStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     owners: Any = Depends(get_owner_directory),
 ) -> WorkerAckResponse:
@@ -1252,7 +1223,7 @@ async def worker_finish(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     if body.state not in TERMINAL_STATES:
         raise typed_error(400, "invalid_request", f"state must be one of {list(TERMINAL_STATES)}")
     fenced = await job_store.sandbox.fence_terminal_workspace(
@@ -1280,7 +1251,6 @@ async def worker_finish(
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,
             **claims,
-            from_states=(RUNNING,),
             to_state=body.state,
             detail=body.detail,
             base_sha=body.base_sha,

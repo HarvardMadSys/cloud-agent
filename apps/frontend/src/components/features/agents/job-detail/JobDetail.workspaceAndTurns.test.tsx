@@ -4,6 +4,7 @@ import { stepRow, stepToggle } from '@/test/chatSteps';
 import { attemptLog, call, happened, turnLog, type Told } from '@/test/trajectories';
 import { turnRows } from '@/components/features/agents/adapt/turnRows';
 
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

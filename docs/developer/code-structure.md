@@ -70,7 +70,7 @@ CONTROL PLANE  cloud_agent/
                 source_control  usage
   ports         ports
   schemas       schemas
-  domain        domain  task_titles
+  domain        domain  settings_pages  task_titles
   foundation    crypto  logging_utils  setting_definition  settings  tokens
 
 HOST  cloud_agent_host/
@@ -91,9 +91,9 @@ HOST  cloud_agent_host/
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
-                container.chat_sandbox_terminal  container.chat_sandbox_writers
-                container.retained_backend  container.sandbox_commands
-                container.sandbox_files  container.sandbox_markers
+                container.chat_sandbox_writers  container.retained_backend
+                container.sandbox_commands  container.sandbox_files  container.sandbox_markers
+                container.sandbox_terminals
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
                 storage_admission  storage_attestation
@@ -194,14 +194,15 @@ call:
 | `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
 | `sandbox_manager/` | The client for hosts' Sandbox Managers, its routing and its pools |
+| `settings_pages/` | Every administrator setting, declared on the Settings page that shows it, one module for each page |
 | `skills/` | User-owned, versioned instructions for conversations |
 | `source_control/` | GitHub App and user credentials, repository access, and the GitHub relay's policy |
 | `usage/` | What agents reported about their model calls, and its sums |
 
-The modules at the top level are `app.py`, `settings.py` and
-`setting_definition.py` (the saved admin settings and their rules), `tokens.py`
-(the capability tokens this control plane signs), `task_titles.py` and
-`logging_utils.py`.
+The modules at the top level are `app.py`, `settings.py` (the saved values of
+the administrator settings), `setting_definition.py` (what declares one),
+`tokens.py` (the capability tokens this control plane signs), `task_titles.py`
+and `logging_utils.py`.
 
 Storage and errors follow four rules:
 
@@ -239,6 +240,14 @@ maintenance and closing. The relay's handlers and bootstrap both call it
 directly. `application/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
+`application/chat_workspace.py` opens a chat's workspace for one request of its
+owner. `ChatWorkspace.open` checks the owner's access to the repositories, finds
+the host, registers the chat's group there and hands out a client that takes the
+start fence as it sends the first request that may start the container. The
+routes for files, Git, downloads and restores use it;
+`application/chat_terminals.py` adds what a terminal needs. A new route about a
+chat's workspace starts from one of the two.
+
 ## API schemas are organized by domain
 
 Import each model from the module that owns it, such as
@@ -255,6 +264,7 @@ Import each model from the module that owns it, such as
 | `compute`, `operator_models`, `model_connections` | Servers and provider accounts, the models a deployment provides, and what a check found of a connection's model |
 | `prompt_rewrite` | Draft rewriting |
 | `weather` | The weather the mascot shows |
+| `configuration` | The admin Settings pages: every setting's place, rules and words |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
 | `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
@@ -334,7 +344,7 @@ what never waits for a container uses the event loop's default executor, such as
 Stop and the health check. The control plane takes a place of the same kind
 before it takes a connection (`SandboxManagerPoolLease.borrow`). Before such a
 request it registers the chat's group with the server, and these registrations
-have places of their own (`_registered_sandbox_manager`), a few for each chat
+have places of their own (`registered_host`), a few for each chat
 and for each server. So neither ever holds all of its connections to a server.
 
 `runner.py` is the command line. The host service (`service/host_service.py`)
@@ -345,6 +355,7 @@ each claim carries. Each claimed turn runs in a child process,
 
 - `turn/group_reservation.py` checks and reserves the turn's sandbox group;
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
+- `turn/startup_stages.py` tells of the stages of its startup, in every turn;
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
   decides when a turn goes back to the queue;
 - `turn/turn_stream.py` relays the admitted turn;
@@ -368,17 +379,18 @@ stored in neither.
   the manager's one `ExactContainer`.
 - `container/sandbox_files.py` keeps the shared workspace and the members' home
   folders, and copies trees in and out. `container/sandbox_markers.py` reads
-  and writes the manager's private markers in a container's layer. Both run
+  and writes the manager's private markers in a container's layer.
+  `container/sandbox_terminals.py` opens and ends terminals. All three run
   their commands through `SandboxCommands`.
 - `container/chat_sandbox.py` manages retained groups and their members. Its
-  `ChatSandboxManager` holds these three parts, as `commands`, `files` and
-  `markers`, and is otherwise assembled from one mixin per concern: container
-  creation (`chat_sandbox_create.py`), member processes
+  `ChatSandboxManager` holds these four parts, as `commands`, `files`,
+  `markers` and `terminals`, and is otherwise assembled from one mixin per
+  concern: container creation (`chat_sandbox_create.py`), member processes
   (`chat_sandbox_members.py`) and the guest observer
   (`chat_sandbox_observation.py`). `chat_sandbox_listing.py` lists the host's
   containers, and names the ones Docker cannot read instead of leaving them
-  out or failing. Terminals and the retained backend are in
-  `chat_sandbox_terminal.py` and `retained_backend.py`.
+  out or failing. The retained backend, in `retained_backend.py`, runs one
+  chat's commands and terminals through the manager.
 - `network/chat_sandbox_network.py` owns group bridges, relay membership, Kata
   guest routes, and network proof and release, through a narrow container
   protocol. Exact container identity, bounded exec and fail-stop operations
@@ -450,14 +462,14 @@ files that still name a CLI, and why.
 | `shared_protocol`, `runtime_catalog`, `runtime_downloads` | Protocol versions and pins, the runtimes and what each supports, and CLIs downloaded on demand |
 | `contract/` | The calls one program makes to another, each declared once for both sides |
 | `egress`, `ssh_access` | The sandbox network's rules, and the SSH servers a group may reach |
-| `host_settings`, `host_capacity`, `host_loops`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, the names of a host's loops, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
+| `host_settings`, `host_capacity`, `host_loops`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, a host's loops and their report, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
 | `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |
 | `model_connections`, `subscriptions`, `subscription_models`, `kept_logins` | Model connections, and an owner's own subscription: its vendors, models and kept sign-in |
 | `protocol_compat/`, `request_prefix`, `model_request` | Responses and Anthropic Messages clients on a Chat Completions upstream, the size a model request sends ahead of the conversation, and how each request went |
 | `sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, `sandbox_restore` | Archive object keys and policy, bucket names, and moving a stopped group to another host |
 | `sandbox_incidents`, `sandbox_resources`, `turn_resources`, `operation_profiling`, `profiling/` | Incidents, resource readings and operation profiling |
 | `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `json_values`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, counting a JSON text's values, token estimates, a CLI's own notes, and safe workspace paths |
-| `trajectory/` | The records a turn's log is made of, the spans they add up to, and the rules between the two |
+| `trajectory/` | The records a turn's log is made of, the spans they add up to, the rules between the two, and the stages of a startup with what times them |
 | `git/` | Branch names, the source-archive builders, and a temporary workspace's first commit |
 | `errors`, `logging_utils`, `log_context` | The error both sides raise, the one logging setup with its formats, and the ids of the work under way on each log line |
 
@@ -501,10 +513,10 @@ Inside `components/features/agents/`, each concern has its own folder:
 | `workspace/` | Workspace files and tabs, terminals, recorded diffs, temporary workspaces |
 | `trajectory/` | Trajectory view, step inspector, and the steps made of a turn's spans |
 
-Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/` and
-`skills/` follow the same rule. The top level keeps what several folders share:
-`types.ts`, the job and conversation records, and the read and push providers.
-Tests sit next to the module they test.
+Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/`,
+`models/` and `skills/` follow the same rule. The top level keeps what several
+folders share: `types.ts`, the job and conversation records, and the read and
+push providers. Tests sit next to the module they test.
 
 An import goes down this order, or to a folder of the same layer from which no
 import leads back:

@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import type { KeyboardEvent } from 'react';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { stubMedia } from '@/lib/mediaTestSupport';
 import { onPlatform } from '@/lib/platformTestSupport';
-import { isComposerSubmit, isSteerChord } from './composerKeys';
+import { isComposerSubmit, isPlainEnter, isSteerChord } from './composerKeys';
+
+afterEach(() => vi.unstubAllGlobals());
 
 function enter(modifiers: Partial<Record<'metaKey' | 'ctrlKey' | 'shiftKey', boolean>>) {
   return {
@@ -29,3 +32,14 @@ it.each([
     expect(isComposerSubmit(enter(other))).toBe(true);
   },
 );
+
+it('breaks the line with Enter on a touch screen, and still sends with Cmd or Ctrl', () => {
+  expect(isComposerSubmit(enter({}))).toBe(true);
+
+  stubMedia((query) => query === '(pointer: coarse)');
+  expect(isComposerSubmit(enter({}))).toBe(false);
+  expect(isComposerSubmit(enter({ metaKey: true }))).toBe(true);
+  expect(isComposerSubmit(enter({ ctrlKey: true }))).toBe(true);
+  // A menu's marked row is chosen with it as before.
+  expect(isPlainEnter(enter({}))).toBe(true);
+});

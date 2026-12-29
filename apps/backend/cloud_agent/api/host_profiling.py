@@ -25,6 +25,7 @@ from cloud_agent_shared.operation_profiling import MODE_ADMIN, profile_mode
 
 if TYPE_CHECKING:
     from cloud_agent.application.profiling_control import PolicySnapshots
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(
@@ -34,7 +35,7 @@ router = APIRouter(
 
 @router.post("/profiling-policy", dependencies=[Depends(authenticate_host)])
 async def read_host_profiling_policy(
-    request: Request, response: Response, store: Any = Depends(get_storage)
+    request: Request, response: Response, store: Storage | None = Depends(get_storage)
 ) -> dict[str, Any]:
     """Return the profiling policy the calling host must apply."""
     response.headers["Cache-Control"] = "no-store"
@@ -44,7 +45,7 @@ async def read_host_profiling_policy(
 
 
 async def build_policy_for_host(
-    store: Any, snapshots: PolicySnapshots | None = None
+    store: Storage | None, snapshots: PolicySnapshots | None = None
 ) -> dict[str, Any]:
     """Build the configuration answer; ``snapshots`` is a read shared among asking hosts."""
     now = datetime.now(UTC)
@@ -52,7 +53,7 @@ async def build_policy_for_host(
     if store is None:
         return {"mode": mode, "revision": 0, "run": None, "server_time": now}
     service = ProfilingControlService(
-        control=store.profiling_control,
+        store=store,
         deployment=profiling_control_deployment(),
     )
     # Not the Admin card's read, whose cost grows with every row the run has stored.

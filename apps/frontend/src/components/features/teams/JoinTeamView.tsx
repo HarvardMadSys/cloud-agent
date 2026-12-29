@@ -7,7 +7,7 @@
 import { Badge } from '@/components/ui/Badge';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
 import {
@@ -17,7 +17,7 @@ import {
   tokenFromHash,
 } from '@/lib/teamInvitation';
 import { APIError } from '@/lib/utils/errors';
-import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { Button, buttonClass } from '@/components/ui/Button';

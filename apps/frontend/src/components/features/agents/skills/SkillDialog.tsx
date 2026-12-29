@@ -4,9 +4,6 @@ import { useT } from '@/components/providers';
 import { DialogFrame, type DialogFrameProps } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-export const SKILL_BUTTON = 'ui-button ui-button-secondary';
-export const SKILL_PRIMARY = 'ui-button ui-button-primary';
-
 export function SkillIcon({ className }: { className: string }) {
   return (
     <svg

@@ -20,8 +20,7 @@ from cloud_agent.accounts.tokens import (
     admin_token_key_fingerprint,
     new_admin_token,
 )
-from cloud_agent.domain.admin_tokens import token_actor
-from cloud_agent.ports.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken
+from cloud_agent.domain.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken, token_actor
 from cloud_agent.storage._sql import admin_audit
 
 if TYPE_CHECKING:

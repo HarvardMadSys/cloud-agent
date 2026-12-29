@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from cloud_agent.setting_definition import Setting
+from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts
 from cloud_agent_shared.subscriptions import (
     SUBSCRIPTION_VENDORS,
@@ -21,8 +21,6 @@ from cloud_agent_shared.subscriptions import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-CATEGORY = "Bring your own subscription"
 
 
 def _key(runtime: str) -> str:
@@ -69,24 +67,21 @@ _TERMS: dict[str, str] = {
 }
 
 
-def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
-    return (
-        Setting(
-            enabled_key(vendor.runtime),
-            f"{vendor.agent} on owners' own {vendor.account} plans",
-            CATEGORY,
-            False,
-            description=(
-                f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "
-                f"a model connection. {_TERMS.get(vendor.runtime, '')}"
-            ).strip(),
-            guide="operations.md#bring-your-own-subscription",
-        ),
+def _switch(vendor: SubscriptionVendor) -> Setting:
+    return Setting(
+        enabled_key(vendor.runtime),
+        f"{vendor.agent} on owners' own {vendor.account} plans",
+        default=False,
+        description=(
+            f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "
+            f"a model connection. {_TERMS.get(vendor.runtime, '')}"
+        ).strip(),
+        guide="operations.md#bring-your-own-subscription",
     )
 
 
-SUBSCRIPTION_SETTINGS: tuple[Setting, ...] = tuple(
-    setting for vendor in SUBSCRIPTION_VENDORS.values() for setting in _settings(vendor)
+SUBSCRIPTION_GROUP = SettingGroup(
+    "Own subscriptions", tuple(_switch(vendor) for vendor in SUBSCRIPTION_VENDORS.values())
 )
 
 

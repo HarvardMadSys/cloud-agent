@@ -695,8 +695,8 @@ async def _turn_on_a_group(job_pool, job_store: Storage, group: str) -> tuple[di
     assert await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
     )
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
     await _enrol_host(job_store, "runner-c", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
     claim = await _claim_on_host(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
     if group == "restoring, reserved":
@@ -760,7 +760,7 @@ async def test_a_turns_end_gives_its_slot_back_after_writing_the_group(
         if ended_by == "release_claim":
             return commands.release_claim(**fence, reason="sandbox_restore_failed")
         if ended_by == "transition":
-            return commands.transition(**fence, from_states=("running",), to_state="failed")
+            return commands.transition(**fence, to_state="failed")
         return commands.reap_expired()
 
     ending = None

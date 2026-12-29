@@ -2,6 +2,7 @@
 import { answerQueue, did } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import { answer, call, text } from '@/test/trajectories';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

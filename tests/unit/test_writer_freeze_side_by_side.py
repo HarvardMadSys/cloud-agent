@@ -10,12 +10,8 @@ import time
 import pytest
 
 from cloud_agent_host.container import chat_sandbox_writers as writers
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
-from cloud_agent_host.container.chat_sandbox_models import ACTIVATION_TMPFS
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_models import ACTIVATION_TMPFS, MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 
 _SPEC = ChatSandboxSpec(

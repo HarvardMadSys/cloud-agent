@@ -124,7 +124,8 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
     const tabs = await middle(page.getByRole('navigation', { name: 'Run views' }));
     for (const control of [
       page.getByRole('button', { name: /^Activity: Standard/ }),
-      page.getByRole('button', { name: /^Stop/ }),
+      // On a phone it is in the message box.
+      ...(width < 640 ? [] : [page.getByRole('button', { name: /^Stop/ })]),
       page.locator('button[aria-controls="job-workspace-pane"]'),
     ]) {
       expect(Math.abs((await middle(control)) - tabs)).toBeLessThan(2);

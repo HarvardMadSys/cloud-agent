@@ -1,4 +1,4 @@
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
+import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import type { AgentEvent, AgentJob } from '../types';
 import { subagentAtWork, subagentStatus, type OverviewSubagent } from './activityOverview';
 import type { LiveStatus } from './LiveAgentStatus';
