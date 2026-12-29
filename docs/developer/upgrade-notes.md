@@ -1072,6 +1072,14 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Sign-ups through the sign-in provider have their own limits
+
+New accounts made through the sign-in provider no longer count against the limits
+of email and phone sign-up, but against **Sign-ups through the sign-in provider per
+address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
+gets an account there. If anyone can make one, lower both under
+**Admin → Settings**.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
@@ -1111,8 +1119,8 @@ reports it stores as before. A worker fills them for the turns that have ended,
 those from before the update included, newest first: up to about 10,000 events every
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
-cannot be read is logged as `agent_trajectory_conversion_failed` and left without
-rows until the control plane starts again.
+cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
+is until the control plane starts again.
 
 The measurements in a run's details, the time its tools took, and the resources of a
 run in Admin read the new tables. For a turn from before the update they stay empty

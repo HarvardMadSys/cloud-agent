@@ -20,6 +20,12 @@ class NoFields(BaseModel):
     """The request of a call whose path says everything."""
 
 
+class Done(BaseModel):
+    """The answer of a call that has nothing to tell."""
+
+    ok: bool
+
+
 @dataclass(frozen=True, slots=True)
 class Refusal:
     """One way a receiver declines a call: a code for the caller, and the status it comes with.
@@ -34,6 +40,8 @@ class Refusal:
 
 NOT_FOUND: Final = Refusal("not_found", 404)
 CONFLICT: Final = Refusal("conflict", 409)
+#: The receiver takes the request's type and not its value.
+INVALID: Final = Refusal("invalid", 422)
 UNAVAILABLE: Final = Refusal("unavailable", 503)
 
 
@@ -58,6 +66,7 @@ class Call[Request: BaseModel, Answer: BaseModel]:
     #: How long the caller waits for the answer, unless it has less time.
     timeout_s: float
     #: Whether the same request may be sent again when nobody knows what became of the first one.
+    #: ``False`` also where no caller needs that.
     repeatable: bool
 
     def url_path(self, **values: str) -> str:

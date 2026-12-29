@@ -1166,12 +1166,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
           "status",
+          "whole",
           "spans"
         ],
         "title": "AdminAttemptTrajectory",
@@ -1977,9 +1982,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -2012,7 +2024,7 @@
         "type": "object"
       },
       "AdminOverview": {
-        "description": "The admin Overview's counts and its latest sensitive actions.",
+        "description": "The admin Overview's counts.",
         "properties": {
           "failed_turns": {
             "$ref": "#/components/schemas/OverviewFailedTurns"
@@ -2026,18 +2038,26 @@
             "$ref": "#/components/schemas/OverviewPendingApplications"
           },
           "sensitive_events": {
-            "description": "The latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
+            "description": "Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
             "items": {
               "$ref": "#/components/schemas/AdminAuditLogEntry"
             },
             "title": "Sensitive Events",
             "type": "array"
+          },
+          "turns": {
+            "$ref": "#/components/schemas/OverviewTurns"
+          },
+          "unfinished_deletions": {
+            "$ref": "#/components/schemas/OverviewUnfinishedDeletions"
           }
         },
         "required": [
           "generated_at",
           "pending_applications",
+          "turns",
           "failed_turns",
+          "unfinished_deletions",
           "sensitive_events"
         ],
         "title": "AdminOverview",
@@ -2202,9 +2222,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -3192,6 +3219,153 @@
         "title": "AdminSandboxDetail",
         "type": "object"
       },
+      "AdminSandboxHistoryEvent": {
+        "description": "One content-free retained-sandbox lifecycle observation.",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "from_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From State"
+          },
+          "generation": {
+            "minimum": 1.0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "system",
+              "admin",
+              "host"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "to_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To State"
+          }
+        },
+        "required": [
+          "id",
+          "generation",
+          "event_type",
+          "source",
+          "created_at"
+        ],
+        "title": "AdminSandboxHistoryEvent",
+        "type": "object"
+      },
+      "AdminSandboxHistoryPage": {
+        "description": "Current tombstone and bounded membership context beside a stable event page.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSandboxHistoryEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "latest_checkpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSandboxCheckpoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member_history_count": {
+            "minimum": 0.0,
+            "title": "Member History Count",
+            "type": "integer"
+          },
+          "member_history_truncated": {
+            "title": "Member History Truncated",
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSandboxMember"
+            },
+            "maxItems": 128,
+            "title": "Members",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/AdminSandbox"
+          }
+        },
+        "required": [
+          "sandbox",
+          "members",
+          "member_history_count",
+          "member_history_truncated",
+          "events",
+          "observed_at"
+        ],
+        "title": "AdminSandboxHistoryPage",
+        "type": "object"
+      },
       "AdminSandboxHostObservation": {
         "description": "One host heartbeat change, shared by all its sandbox rows.",
         "properties": {
@@ -3651,153 +3825,6 @@
           "last_activity_at"
         ],
         "title": "AdminSandboxStopRequest",
-        "type": "object"
-      },
-      "AdminSandboxTrajectoryEvent": {
-        "description": "One content-free retained-sandbox lifecycle observation.",
-        "properties": {
-          "actor_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actor Id"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "details": {
-            "additionalProperties": true,
-            "title": "Details",
-            "type": "object"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "from_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From State"
-          },
-          "generation": {
-            "minimum": 1.0,
-            "title": "Generation",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "source": {
-            "enum": [
-              "system",
-              "admin",
-              "host"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "to_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To State"
-          }
-        },
-        "required": [
-          "id",
-          "generation",
-          "event_type",
-          "source",
-          "created_at"
-        ],
-        "title": "AdminSandboxTrajectoryEvent",
-        "type": "object"
-      },
-      "AdminSandboxTrajectoryPage": {
-        "description": "Current tombstone and bounded membership context beside a stable event page.",
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/AdminSandboxTrajectoryEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "latest_checkpoint": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AdminSandboxCheckpoint"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "member_history_count": {
-            "minimum": 0.0,
-            "title": "Member History Count",
-            "type": "integer"
-          },
-          "member_history_truncated": {
-            "title": "Member History Truncated",
-            "type": "boolean"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/AdminSandboxMember"
-            },
-            "maxItems": 128,
-            "title": "Members",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
-          },
-          "sandbox": {
-            "$ref": "#/components/schemas/AdminSandbox"
-          }
-        },
-        "required": [
-          "sandbox",
-          "members",
-          "member_history_count",
-          "member_history_truncated",
-          "events",
-          "observed_at"
-        ],
-        "title": "AdminSandboxTrajectoryPage",
         "type": "object"
       },
       "AdminSecurityChecks": {
@@ -4991,12 +5018,17 @@
           "turn_no": {
             "title": "Turn No",
             "type": "integer"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
           "status",
+          "whole",
           "job_id",
           "turn_no",
           "seq",
@@ -5145,12 +5177,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
           "status",
+          "whole",
           "spans"
         ],
         "title": "AgentAttemptTrajectory",
@@ -25157,6 +25194,17 @@
             "title": "Count",
             "type": "integer"
           },
+          "most_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewHostTurns"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host most of them last ran on; null when no host had taken any."
+          },
           "since": {
             "format": "date-time",
             "title": "Since",
@@ -25171,9 +25219,35 @@
         "required": [
           "count",
           "since",
-          "until"
+          "until",
+          "most_on"
         ],
         "title": "OverviewFailedTurns",
+        "type": "object"
+      },
+      "OverviewHostTurns": {
+        "description": "How many of the counted turns one host had.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server name the host reports, else its id.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "name",
+          "count"
+        ],
+        "title": "OverviewHostTurns",
         "type": "object"
       },
       "OverviewPendingApplications": {
@@ -25182,6 +25256,14 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "names": {
+            "description": "Up to three who have waited longest: each account's own name, else its email, login name or phone.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
           },
           "oldest_submitted_at": {
             "anyOf": [
@@ -25198,9 +25280,30 @@
           }
         },
         "required": [
-          "count"
+          "count",
+          "names"
         ],
         "title": "OverviewPendingApplications",
+        "type": "object"
+      },
+      "OverviewSandboxDeletion": {
+        "description": "A sandbox whose deletion has not finished.",
+        "properties": {
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "title": "Sandbox Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "requested_at"
+        ],
+        "title": "OverviewSandboxDeletion",
         "type": "object"
       },
       "OverviewTopUsers": {
@@ -25238,6 +25341,49 @@
           "by_user"
         ],
         "title": "OverviewTopUsers",
+        "type": "object"
+      },
+      "OverviewTurns": {
+        "description": "The turns that have not ended.",
+        "properties": {
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Turns waiting to be started. One that waits for an earlier turn of its own conversation is not counted.",
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "waiting"
+        ],
+        "title": "OverviewTurns",
+        "type": "object"
+      },
+      "OverviewUnfinishedDeletions": {
+        "description": "Sandbox deletions requested over six hours ago that have not finished.\n\nAlso those whose automatic retries stopped, which wait for an administrator.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest": {
+            "description": "Up to three, the longest waiting first.",
+            "items": {
+              "$ref": "#/components/schemas/OverviewSandboxDeletion"
+            },
+            "title": "Oldest",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "oldest"
+        ],
+        "title": "OverviewUnfinishedDeletions",
         "type": "object"
       },
       "OwnJoinRequestListResponse": {
@@ -31422,6 +31568,10 @@
             "title": "Response Id",
             "type": "string"
           },
+          "returned_exact": {
+            "title": "Returned Exact",
+            "type": "boolean"
+          },
           "returned_ms": {
             "title": "Returned Ms",
             "type": "integer"
@@ -34668,8 +34818,17 @@
         "type": "object"
       },
       "WindowView": {
-        "description": "A measured start and length.",
+        "description": "A start and a length known better than the times of the records.",
         "properties": {
+          "clock": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "read"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
           "duration_ms": {
             "title": "Duration Ms",
             "type": "integer"
@@ -37676,6 +37835,29 @@
                 }
               ],
               "title": "Category"
+            }
+          },
+          {
+            "description": "Only actions of this kind: ``change`` leaves out those that only opened someone's data, ``access``, and accounts changing themselves, ``self_service``.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "change",
+                    "access",
+                    "self_service"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only actions of this kind: ``change`` leaves out those that only opened someone's data, ``access``, and accounts changing themselves, ``self_service``.",
+              "title": "Kind"
             }
           },
           {
@@ -41413,7 +41595,7 @@
     },
     "/admin/agent/overview": {
       "get": {
-        "description": "Applications waiting, turns failed in the last 24 hours, and recent sensitive actions.",
+        "description": "Who waits for approval, what runs now, what failed in 24 hours and what stands open.\n\nA named token gets the count of applications without the names: it may not read accounts.",
         "operationId": "get_admin_overview_admin_agent_overview_get",
         "parameters": [
           {
@@ -41507,7 +41689,8 @@
     },
     "/admin/agent/overview/top-users": {
       "get": {
-        "description": "The accounts with the most reported tokens over the last 7 days.",
+        "deprecated": true,
+        "description": "The accounts with the most reported tokens over the last 7 days, as Usage lists them.",
         "operationId": "get_overview_top_users_admin_agent_overview_top_users_get",
         "parameters": [
           {
@@ -43576,6 +43759,91 @@
         "summary": "Delete Admin Sandbox"
       }
     },
+    "/admin/agent/sandboxes/{sandbox_id}/history": {
+      "get": {
+        "description": "Read one sandbox's newest-first lifecycle without private session content.",
+        "operationId": "get_admin_sandbox_history_admin_agent_sandboxes__sandbox_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sandbox_id",
+            "required": true,
+            "schema": {
+              "title": "Sandbox Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxHistoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admin Sandbox History"
+      }
+    },
     "/admin/agent/sandboxes/{sandbox_id}/restore": {
       "post": {
         "description": "Return a removed sandbox to inventory without changing its lifecycle.",
@@ -43772,91 +44040,6 @@
           }
         },
         "summary": "Stop Admin Sandbox"
-      }
-    },
-    "/admin/agent/sandboxes/{sandbox_id}/trajectory": {
-      "get": {
-        "description": "Read one sandbox's newest-first lifecycle without private session content.",
-        "operationId": "get_admin_sandbox_trajectory_admin_agent_sandboxes__sandbox_id__trajectory_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sandbox_id",
-            "required": true,
-            "schema": {
-              "title": "Sandbox Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 2048,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 100,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminSandboxTrajectoryPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Admin Sandbox Trajectory"
       }
     },
     "/admin/agent/servers": {
@@ -52581,7 +52764,7 @@
     },
     "/v1/agent/jobs/{job_id}/trajectory/stream": {
       "get": {
-        "description": "Stream what a turn's log gains as SSE, resumable via ``Last-Event-ID`` or ``after``.\n\n``record`` is one record of the log and has its place as the event's id. ``attempt`` says how\nan attempt stands (``AgentTrajectoryAttemptTiming``), before the first record of a new one and\nwhenever it changes. ``turn`` says how the turn stands once every record so far was sent, and\nthe stream closes after the one that says the turn has ended.\n\nA stream ends after at most ``OWNER_STREAM_MAX_S`` all the same; the client goes on from its\nlast record. 429 when the account holds too many streams.",
+        "description": "Stream what a turn's log gains as SSE, resumable via ``Last-Event-ID`` or ``after``.\n\n``record`` is one record of the log and has its place as the event's id. ``attempt`` says how\nan attempt stands (``AgentTrajectoryAttemptTiming``), before the first record of a new one and\nwhenever its state changes. No record comes of one that is not ``whole``. ``turn`` says how\nthe turn stands once every record so far was sent, and the stream closes after the one that\nsays the turn has ended.\n\nA stream ends after at most ``OWNER_STREAM_MAX_S`` all the same; the client goes on from its\nlast record. 429 when the account holds too many streams.",
         "operationId": "stream_turn_trajectory_v1_agent_jobs__job_id__trajectory_stream_get",
         "parameters": [
           {

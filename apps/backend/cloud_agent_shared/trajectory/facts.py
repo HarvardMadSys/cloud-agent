@@ -73,8 +73,8 @@ READ_MS: Final = "read_ms"
 FACTS: Final[Mapping[str, Check]] = {
     # Tokens as the runtime reported them, on an answer, or on the attempt for a runtime that
     # reports a total. ``prompt_tokens`` is all the input, cached or not, and is there only if the
-    # runtime's counts say it, which a 0 does not. ``input_tokens`` is what the runtime calls input, which leaves out
-    # the cached part for Claude Code and has it for Codex.
+    # runtime's counts say it, which a 0 does not. ``input_tokens`` is what the runtime calls input,
+    # which leaves out the cached part for Claude Code and has it for Codex.
     "prompt_tokens": is_count,
     "input_tokens": is_count,
     "output_tokens": is_count,
@@ -115,8 +115,10 @@ FACTS: Final[Mapping[str, Check]] = {
     # Below 0 where the runtime names the signal that ended it that way.
     "exit_code": is_integer,
     READ_MS: is_count,
-    # It returned to the model after this long, and its work went on.
+    # It returned to the model after this long, and its work went on. ``returned_exact``: the sandbox
+    # measured that time.
     "returned_ms": is_count,
+    "returned_exact": _flag,
     # What its processes used is not all: one ran during other calls too, or did not end.
     "process_resources_partial": _flag,
     # A request to a provider. ``prefix`` is the fingerprint of the system prompt and tools it was

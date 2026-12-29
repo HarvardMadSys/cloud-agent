@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { clearAnnouncementDraft } from '@/lib/announcementDraft';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
 import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
@@ -235,6 +236,7 @@ export function AuthProvider({
       sessionEpoch.current += 1;
       reading.current = false;
       clearSideChatDrafts(state.user?.id);
+      clearAnnouncementDraft(state.user?.id);
       clearAccountResources();
       accountId.current = undefined;
       setState(SIGNED_OUT);

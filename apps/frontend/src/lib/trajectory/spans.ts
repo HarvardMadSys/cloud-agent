@@ -17,6 +17,18 @@ export function callDuration(call: Span): number | null {
   return call.facts.returned_ms ?? call.duration_ms;
 }
 
+/** The clock behind {@link callDuration}. */
+export function callClock({ clock, facts }: Span): Span['clock'] {
+  if (facts.returned_ms == null) return clock;
+  if (facts.returned_exact) return 'exact';
+  return clock === 'exact' ? 'read' : clock;
+}
+
+/** Whether the sandbox measured {@link callDuration}. */
+export function isMeasured(call: Span): boolean {
+  return callClock(call) === 'exact';
+}
+
 /** Whether a process started while the call ran. It has a list of calls when there were several. */
 function startedDuring(process: Span, call: Span): boolean {
   return process.parent === call.no || process.facts.calls?.includes(call.no) === true;
@@ -50,3 +62,5 @@ export function processObservation({ spans, spans_cut }: { spans: Span[]; spans_
     complete: facts.process_observation_complete === true && eventsLost === 0 && !truncated,
   };
 }
+
+export type ProcessObservation = NonNullable<ReturnType<typeof processObservation>>;

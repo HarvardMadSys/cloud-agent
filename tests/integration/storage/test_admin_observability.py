@@ -12,6 +12,7 @@ from tests.support.admin_observability import safe_title as _safe_title
 from tests.support.admin_sandboxes import member as _member, seed as _seed_sandbox
 from tests.support.agent_jobs import claim_job, create_job as _create_job
 from tests.support.attempt_ledger import read_events, seed_attempt as _seed_attempt
+from tests.support.services import use_services
 from tests.support.usage import END, START
 
 from cloud_agent.api import admin_runs
@@ -67,7 +68,6 @@ async def test_list_is_cross_user_content_free_and_filters_do_not_duplicate_turn
     await _event(ledger_db, ledger_store, first, a1, 1, "tool_use", {"input": "PRIVATE-INPUT"})
     await _event(ledger_db, ledger_store, first, a2, 1, "tool_use", {"input": "PRIVATE-INPUT"})
     await _event(ledger_db, ledger_store, second, b1, 1, "message", {"text": "PRIVATE-OUTPUT"})
-    await read_events(ledger_store)
     queries = ledger_store.admin_runs
 
     async def page(**filters):
@@ -79,11 +79,15 @@ async def test_list_is_cross_user_content_free_and_filters_do_not_duplicate_turn
             limit=20,
         )
 
+    # Not yet read into spans, which is not "none".
+    assert [run.tool_calls for run in (await page()).runs] == [None, None]
+    await read_events(ledger_store)
     all_runs = await page()
     assert {run.user_id for run in all_runs.runs} == {"owner-one", "owner-two"}
     assert "PRIVATE" not in all_runs.model_dump_json()
     by_id = {run.id: run for run in all_runs.runs}
     assert by_id[first["id"]].tool_calls == 2
+    assert by_id[second["id"]].tool_calls == 0
     assert "event_count" not in all_runs.model_dump_json()
     assert by_id[first["id"]].hosts == ["runner-one"]
     assert len(by_id[first["id"]].title) == 160
@@ -220,6 +224,7 @@ async def test_a_failed_turn_names_its_reason_and_never_its_message(
     assert (run["failure_reason"], run["failure_exit_code"]) == (reason, exit_code)
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -269,6 +274,7 @@ async def test_admin_metadata_routes_hide_prompt_fallback_titles(
             )
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -305,6 +311,7 @@ async def test_run_status_filters_exact_states_before_pagination(
             )
     monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.dependency_overrides[get_storage] = lambda: ledger_store
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

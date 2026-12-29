@@ -10,7 +10,7 @@ import {
   type CSSProperties,
 } from 'react';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
-import { isFirstVisit, useFirstRun } from '../firstRun';
+import { isFirstVisit, useFirstRun } from './firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { forgetComposerDraft, peekComposerDraft } from '../githubReturn';
 import { useOfferedEffort } from './effort';

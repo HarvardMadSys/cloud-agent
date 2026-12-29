@@ -117,6 +117,29 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     ]
 
 
+async def test_a_queue_that_cannot_be_read_is_logged_with_its_cause_once(monkeypatch, caplog):
+    down = OSError("the database is away")
+    refused = PermissionError("the database refuses the account")
+    healthy = {"queued": 0, "unavailable": 0, "running": 0}
+    samples = [down, down, refused, refused, healthy, refused, asyncio.CancelledError]
+    store = SimpleNamespace(
+        hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(side_effect=samples)
+    )
+    monkeypatch.setattr(health, "deliver_alert", AsyncMock())
+
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+
+    read_failed = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "queue_monitor_read_failed"
+    ]
+    # One for each time that it begins or gets another cause, whatever the number of passes.
+    assert [record.exc_info[1] for record in read_failed] == [down, refused, refused]
+    assert store.queue_health.await_count == len(samples)
+
+
 def test_an_empty_signing_key_comes_before_the_queue(monkeypatch):
     monkeypatch.delenv(ENV_SIGNING_SECRET)
     missing = health.execution_configuration()
@@ -264,6 +287,46 @@ async def test_an_alert_is_posted_to_the_address_that_was_checked(monkeypatch):
         await health.deliver_alert("queued_without_host", {"queued": 2})
     assert lookups == ["alerts.example"]
     assert dialled == [(_PUBLIC, 443)]
+
+
+class _Trickle(httpcore.AsyncNetworkStream):
+    """An answer that sends one byte after another and never ends."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+        self.closed = False
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        await asyncio.sleep(0.005)
+        self.sent += 1
+        return b"HTTP/1.1 200 OK\r\nx: "[self.sent - 1 : self.sent] or b"x"
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        """Take the request."""
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_a_receiver_that_trickles_its_answer_ends_as_a_failed_delivery(monkeypatch):
+    """Every byte comes within the limit of a step, so only the limit of the whole ends it."""
+    monkeypatch.setenv(health.ENV_ALERT_WEBHOOK, "http://alerts.example/hook")
+    monkeypatch.setattr(health, "WEBHOOK_DELIVERY_TIMEOUT_S", 0.5)
+    _resolving(monkeypatch, _PUBLIC)
+    stream = _Trickle()
+
+    async def connect_tcp(_backend: Any, *_args: Any, **_kwargs: Any) -> _Trickle:
+        return stream
+
+    monkeypatch.setattr("httpcore._backends.auto.AutoBackend.connect_tcp", connect_tcp)
+    delivery = asyncio.create_task(health.deliver_event("host_offline", {"host": "h1"}))
+    # Not a timeout around it, which would raise the same error.
+    ended, _ = await asyncio.wait({delivery}, timeout=10)
+    delivery.cancel()
+    assert ended, "the delivery goes on for as long as the receiver sends"
+    assert isinstance(delivery.exception(), TimeoutError)
+    assert stream.sent > 1
+    assert stream.closed
 
 
 async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch, caplog):

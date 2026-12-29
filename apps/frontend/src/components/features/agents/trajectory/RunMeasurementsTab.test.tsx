@@ -295,6 +295,16 @@ it('does not say that no call was made before the turn is read', async () => {
   expect(screen.getByText('No tool calls were recorded.')).toBeInTheDocument();
 });
 
+it('does not say that nothing was measured or called where the records are missing', async () => {
+  const attempts = NO_CALLS.map((attempt) => ({ ...attempt, whole: false }));
+  read.mockResolvedValue({ ...trajectory(7, []), whole: false });
+  await show([7], { attempts });
+
+  expect(await screen.findByText(/records could not all be read/)).toBeInTheDocument();
+  expect(screen.queryByText('CPU and memory were not measured.')).not.toBeInTheDocument();
+  expect(screen.queryByText('No tool calls were recorded.')).not.toBeInTheDocument();
+});
+
 it('does not say that a run has no attempts before the turn is read', async () => {
   await show([], { loading: true });
 

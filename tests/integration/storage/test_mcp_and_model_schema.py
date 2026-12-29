@@ -215,8 +215,11 @@ async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
 
 
 @pytest.mark.asyncio
-async def test_admin_runs_say_how_many_tool_calls_without_reading_events_or_spans(job_pool):
-    """Of an attempt that is over they are in its totals. Its own span has what was measured."""
+async def test_admin_runs_say_how_many_tool_calls_without_reading_all_events_or_spans(job_pool):
+    """Of an attempt that is over they are in its totals. Its own span has what was measured.
+
+    Its newest event says whether its log, and with it the totals, is whole.
+    """
     await _seed(job_pool, threads=_THREADS, events=_EVENTS)
     reading, captured = await _capturing_pool()
     now = datetime.now(UTC)
@@ -231,6 +234,6 @@ async def test_admin_runs_say_how_many_tool_calls_without_reading_events_or_span
 
     (runs,) = [item for item in captured if "ORDER BY j.created_at DESC, j.id DESC" in item.query]
     nodes = await _plan(job_pool, runs)
-    assert _rows_read(nodes, "agent_job_events") == 0
     # The page reads one row more than it returns, to know there is another.
+    assert _rows_read(nodes, "agent_job_events") <= len(page.runs) + 1
     assert _rows_read(nodes, "agent_spans") <= len(page.runs) + 1

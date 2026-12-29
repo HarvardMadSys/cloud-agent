@@ -1,7 +1,7 @@
 import type { AgentJobApi, AgentThreadApi, AgentThreadMessageApi } from '@/lib/api/agents';
 import { promptTitle } from '@/lib/cutText';
 import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
-import { attemptsOf, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
+import { areWhole, attemptsOf, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { liveStatusOf } from '../trajectory/liveStatus';
 import {
@@ -51,7 +51,7 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
     for (const job of historicalJobs) {
       const messages = messagesByJob.get(job.id) ?? [];
       const attempts = attemptsOf(trajectory, job.id);
-      const loading = isLoading?.(job) === true;
+      const loading = isLoading?.(job) === true || !areWhole(attempts);
       const known = turns.get(job.id);
       const same =
         known?.job === job &&
@@ -81,7 +81,7 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
     const { thread, trajectory = NO_TRAJECTORY, isLoading } = options;
     const facts = thread ? factsOf(job, thread) : undefined;
     const attempts = attemptsOf(trajectory, job.id);
-    const loading = isLoading?.(job) === true;
+    const loading = isLoading?.(job) === true || !areWhole(attempts);
     const rows = turnRows(attempts, job);
     const shown = loading ? rowsSoFar(job, rows, facts?.messagesByJob.get(job.id) ?? []) : rows;
     // Most of what a turn records, such as a command's output while it runs, is in no row.

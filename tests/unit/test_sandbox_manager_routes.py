@@ -27,18 +27,32 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/sandbox-incidents/confirm",
         "confirm_incidents",
-        "dict[str, bool]",
-        "Body_confirm_incidents_sandbox_incidents_confirm_post",
+        _answer("manager_host.IncidentsForgotten"),
+        "IncidentsStored",
         (),
     ),
-    ("POST", "/profiling-policy", "profiling_policy", _ANY, "dict", ()),
-    ("POST", "/host-settings", "host_settings", _ANY, "dict", ()),
+    (
+        "POST",
+        "/profiling-policy",
+        "profiling_policy",
+        _answer("manager_host.AppliedProfilingPolicy"),
+        "ProfilingPolicyPush",
+        (),
+    ),
+    (
+        "POST",
+        "/host-settings",
+        "host_settings",
+        _answer("manager_host.AppliedHostSettings"),
+        "HostSettingsPush",
+        (),
+    ),
     (
         "POST",
         "/sandbox-archive-settings",
         "sandbox_archive_settings",
-        "dict[str, object]",
-        "dict",
+        _answer("manager_host.ArchiveStatus"),
+        "ArchiveSettingsPush",
         (),
     ),
     ("GET", "/health", "health", _ANY, None, ()),
@@ -103,7 +117,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/forget-installation",
         "forget_shared_installation",
-        _ANY,
+        _answer("call.Done"),
         "SharedLeaseRequest",
         (),
     ),
@@ -127,7 +141,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/interrupt",
         "interrupt_shared_turn",
-        _ANY,
+        _answer("call.Done"),
         "SharedLeaseRequest",
         (),
     ),
@@ -136,7 +150,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/restore-point",
         "shared_restore_point",
-        _ANY,
+        _answer("manager_members.PointBeforeRun"),
         "SharedRestorePointRequest",
         (),
     ),
@@ -154,7 +168,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/sign-in-wait",
         "shared_sign_in_wait",
-        _ANY,
+        _answer("manager_members.SignInWait"),
         "SharedLeaseRequest",
         (),
     ),
@@ -186,7 +200,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/residency-lost",
         "shared_residency_lost",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedResidencyLostRequest",
         (),
     ),
@@ -194,7 +208,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/settle",
         "settle_shared_chat_sandbox",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedSettleRequest",
         (),
     ),
@@ -202,7 +216,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/kept-login",
         "shared_kept_login",
-        _ANY,
+        _answer("manager_members.ChangedLogin"),
         "SharedKeptLoginRequest",
         (),
     ),
@@ -218,7 +232,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/native-memories",
         "shared_native_memories",
-        _ANY,
+        _answer("manager_members.NativeNotes"),
         "SharedNativeMemoriesRequest",
         (),
     ),
@@ -226,7 +240,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/abandon",
         "abandon_shared_chat_sandbox",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedAbandonRequest",
         (),
     ),
@@ -235,7 +249,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/stop-idle",
         "stop_idle_shared_chat_sandbox",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedIdleStopRequest",
         (),
     ),
@@ -295,7 +309,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedForkRequest",
         (),
     ),
-    ("GET", "/sandboxes", "list_chat_sandboxes", _ANY, None, ("thread_id",)),
+    (
+        "GET",
+        "/sandboxes",
+        "list_chat_sandboxes",
+        _answer("manager_host.Inventory"),
+        None,
+        ("thread_id",),
+    ),
     # ``editing`` was added for files between the preview's bound and a save's.
     ("GET", "/workspaces/{workspace_id}/files", "files", _ANY, None, ("path", "closed", "editing")),
     # Added after this list was frozen: the end of a Fork that failed.
@@ -512,6 +533,15 @@ def _body_model(route: APIRoute) -> str | None:
     return getattr(annotation, "__name__", repr(annotation))
 
 
+def _query_names(route: APIRoute) -> tuple[str, ...]:
+    """The parameters that a query to ``route`` can have, those of a query model by its fields."""
+    return tuple(
+        name
+        for param in route.dependant.query_params
+        for name in getattr(param.field_info.annotation, "model_fields", (param.name,))
+    )
+
+
 def _served(route: APIRoute) -> tuple[str, str, str, str, str | None, tuple[str, ...]]:
     (method,) = route.methods
     return (
@@ -520,7 +550,7 @@ def _served(route: APIRoute) -> tuple[str, str, str, str, str | None, tuple[str,
         route.name,
         str(route.response_model),
         _body_model(route),
-        tuple(param.name for param in route.dependant.query_params),
+        _query_names(route),
     )
 
 
@@ -607,7 +637,7 @@ async def test_once_sealed_the_formerly_sync_routes_refuse_new_work() -> None:
     ) as client:
         for method, url, body in (
             ("GET", "/health", None),
-            ("POST", "/profiling-policy", {}),
+            ("POST", "/profiling-policy", {"mode": "admin", "revision": 1}),
             ("POST", "/host-settings", {}),
             ("POST", "/sandbox-incidents/confirm", {"confirmed": {}}),
             ("GET", "/workspaces/athr_source/files", None),

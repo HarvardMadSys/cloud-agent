@@ -28,6 +28,7 @@ function renderChat() {
         subagentView={{ openSubagent: null, subagentOfCall: null } as unknown as OpenSubagent}
         run="done"
         loading={false}
+        incomplete={false}
         transcript={<p>The transcript</p>}
       />
       <textarea aria-label="Composer" />

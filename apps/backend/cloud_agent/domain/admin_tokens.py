@@ -46,6 +46,8 @@ NEVER: tuple[str, ...] = (
     "/admin/agent/admin-tokens",
     "/admin/agent/pgadmin",
     "/admin/agent/conversations",
+    "/admin/agent/sandboxes/{sandbox_id}/history",
+    # COMPAT(remove-after=2027-01-31): the history's former address is no longer served.
     "/admin/agent/sandboxes/{sandbox_id}/trajectory",
 )
 
@@ -106,6 +108,11 @@ def is_administrator(actor: str | None) -> bool:
     return actor == SHARED_ADMIN_TOKEN_ACTOR or (actor or "").startswith(
         ("admin:", NAMED_TOKEN_ACTOR)
     )
+
+
+def is_named_token(actor: str) -> bool:
+    """Whether a named token asked."""
+    return actor.startswith(NAMED_TOKEN_ACTOR)
 
 
 def token_actor(token_id: str) -> str:

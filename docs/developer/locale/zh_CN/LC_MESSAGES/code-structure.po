@@ -343,7 +343,10 @@ msgid ""
 "than 10,000 keys and list items in all, before FastAPI validates it. "
 "`bootstrap/lifespan.py` builds the resources, and starts and stops the "
 "background loops that `bootstrap/loops.py` lists; route modules own no "
-"startup or shutdown."
+"startup or shutdown. What routes share in memory is a field of their "
+"listener's class in `workers/process_services.py` or `api/services.py`, "
+"and a route reads it with `services_of`. A field that nobody fills stops "
+"the listener from starting."
 msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
 "API 和 MCP 监听器上，`api/_parameters.py` 会在任何路由运行之前，以 422 拒绝 Postgres "
@@ -352,7 +355,9 @@ msgstr ""
 "`1e999`）。这里的发送者是所有者、管理员，或注册、登录等账号路由上的任何人。主机和沙箱的上报则改为替换其中的 NUL 和代理项。同一检查还会在 "
 "FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON "
 "请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止 `bootstrap/loops.py` "
-"列出的后台循环；路由模块不负责启动或关闭。"
+"列出的后台循环；路由模块不负责启动或关闭。各路由在内存中共享的内容，是其监听器在 "
+"`workers/process_services.py` 或 `api/services.py` 中对应类的字段，路由用 "
+"`services_of` 读取。有字段未填写时，监听器无法启动。"
 
 #: ../developer/code-structure.md
 msgid "Directory or module"
@@ -1083,15 +1088,17 @@ msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
 
 #: ../developer/code-structure.md
 msgid ""
-"`sandbox_manager_client`, `sandbox_manager_profiling_policy`, "
-"`operation_call`, `measurement_delivery`"
+"`sandbox_manager_client`, `refused_call`, "
+"`sandbox_manager_profiling_policy`, `operation_call`, "
+"`measurement_delivery`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The runner's client for the Sandbox Manager, the manager's copy of the "
-"profiling policy, and call measurements and their delivery"
-msgstr "runner 访问 Sandbox Manager 的客户端、Sandbox Manager 持有的性能剖析策略副本，以及调用测量数据及其投递"
+"The runner's client for the Sandbox Manager, the manager's answer when it "
+"declines a call, its copy of the profiling policy, and call measurements and "
+"their delivery"
+msgstr "runner 访问 Sandbox Manager 的客户端、Sandbox Manager 拒绝调用时的应答、它持有的性能剖析策略副本，以及调用测量数据及其投递"
 
 #: ../developer/code-structure.md
 msgid ""
@@ -1172,6 +1179,16 @@ msgid "Sandbox incidents, and refusing new sandboxes when storage is short"
 msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
 
 #: ../developer/code-structure.md
+msgid "`loops`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"When each background loop of the Sandbox Manager last succeeded, and what"
+" is logged while one fails"
+msgstr "Sandbox Manager 的每个后台循环上次成功的时间，以及循环失败期间记录哪些日志"
+
+#: ../developer/code-structure.md
 msgid ""
 "`stream_deltas`, `stream_redaction`, `bounded_output`, "
 "`shortened_record`, `error_pages`, `guest_json`, `atomic_file`, "
@@ -1209,13 +1226,15 @@ msgid ""
 "answer types, its refusals, how long the caller waits, and whether the "
 "request may be sent again. The route's handler names that `Call` with "
 "`serves`, and `SandboxManagerClient` sends it, so the two sides cannot "
-"differ in any of them. The routes for installation snapshots are declared"
-" this way. The others still name their path on each side, with `route`."
+"differ in any of them. The routes for installation snapshots, for a "
+"member's steps in a turn, and for the host's settings, policies and "
+"inventory are declared this way. The others still name their path on each "
+"side, with `route`."
 msgstr ""
 "runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
 "`Call`：它的方法和路径、请求和应答的类型、可能的拒绝、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
 "`serves` 指明这个 `Call`，`SandboxManagerClient` "
-"则发送它，因此两侧在这些内容上不会不一致。安装快照的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。"
+"则发送它，因此两侧在这些内容上不会不一致。安装快照的路由、成员在一轮中各步骤的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。"
 
 #: ../developer/code-structure.md:165
 msgid ""
@@ -1388,8 +1407,12 @@ msgstr "Agent CLI 适配器"
 #: ../developer/code-structure.md:272
 msgid ""
 "The adapters live in `cloud_agent_host/runtimes/`, one package per CLI or"
-" shared protocol:"
-msgstr "适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 或共用协议一个包："
+" shared protocol. A package lists its CLIs in its `cli` module, each with"
+" its adapter, live session class and launch steps, and `registry.py` "
+"finds the packages by itself:"
+msgstr ""
+"适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 或共用协议一个包。每个包在自己的 `cli` 模块中列出它的 "
+"CLI，各自写明适配器、常驻会话类和启动步骤；`registry.py` 会自行找到这些包："
 
 #: ../developer/code-structure.md
 msgid "Module"
@@ -1502,18 +1525,16 @@ msgid "`registry.py`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Adapter lookup and construction"
-msgstr "查找和创建适配器"
+msgid "The CLIs that the packages list, and construction of their adapters"
+msgstr "各个包列出的 CLI，以及创建它们的适配器"
 
 #: ../developer/code-structure.md
 msgid "`live.py`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"Each CLI's live session class, the driver that opens it, and its launch "
-"steps"
-msgstr "每种 CLI 的常驻会话类、打开它的驱动，以及它的启动步骤"
+msgid "The driver that opens a CLI's live session, and lookup of its launch steps"
+msgstr "打开 CLI 常驻会话的驱动，以及查找它的启动步骤"
 
 #: ../developer/code-structure.md:238
 msgid ""
@@ -1535,17 +1556,22 @@ msgstr ""
 #: ../developer/code-structure.md:247
 msgid ""
 "Callers import `cloud_agent_host.runtimes`, which exports the public "
-"dialect API; sessions, `live` and the `member` modules build on "
-"`drivers.py`, so import them by module name. Discovery facts (runtime "
-"IDs, MCP support, reasoning efforts) live in "
-"`cloud_agent_shared/runtime_catalog.py`, so the control plane advertises "
-"them without loading host adapters. Version pins are in "
-"`cloud_agent_shared/shared_protocol.py` and the image files."
+"dialect API; sessions, `live` and the `member` and `cli` modules build on"
+" `drivers.py`, so import them by module name. Each CLI has one entry in "
+"`cloud_agent_shared/runtime_catalog.py`, with every fact that the control"
+" plane or the host asks for, such as the API it speaks, its reasoning "
+"efforts, whether it reports on goals and its version in the image, which "
+"the image's build arguments repeat. Other code asks the entry and does "
+"not compare runtime ids. "
+"[`test_agent_cli_names.py`](../../tests/unit/test_agent_cli_names.py) "
+"lists the files that still name a CLI, and why."
 msgstr ""
-"调用方导入 `cloud_agent_host.runtimes`，它导出公开的方言 API；会话、`live` 和 `member` 模块建立在"
-" `drivers.py` 之上，所以要按模块名导入。发现信息（运行时 ID、MCP 支持、推理强度）位于 "
-"`cloud_agent_shared/runtime_catalog.py`，控制平面无需加载主机适配器就能对外声明它们。版本固定值在 "
-"`cloud_agent_shared/shared_protocol.py` 和镜像文件中。"
+"调用方导入 `cloud_agent_host.runtimes`，它导出公开的方言 API；会话、`live`、`member` 和 `cli`"
+" 模块建立在 `drivers.py` 之上，所以要按模块名导入。每个 CLI 在 "
+"`cloud_agent_shared/runtime_catalog.py` 中有一个条目，写明控制平面或主机需要的每一项信息，例如它使用的 "
+"API、推理强度、能否报告目标进度，以及它在镜像中的版本（镜像的构建参数写有同样的版本）。其他代码查询这个条目，不比较运行时 "
+"ID。[`test_agent_cli_names.py`](../../tests/unit/test_agent_cli_names.py) "
+"列出仍然写有 CLI 名称的文件及其原因。"
 
 #: ../developer/code-structure.md:305
 msgid "Shared contracts"
@@ -1582,14 +1608,17 @@ msgid "The sandbox network's rules, and the SSH servers a group may reach"
 msgstr "沙箱网络的规则，以及沙箱组可以访问的 SSH 服务器"
 
 #: ../developer/code-structure.md
-msgid "`host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire`"
+msgid ""
+"`host_settings`, `host_capacity`, `host_loops`, `owner_requests`, "
+"`sandbox_manager_wire`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, how many owners' requests a host takes at "
-"once, and a group's identity as the Sandbox Manager's callers send it"
-msgstr "主机设置和容量、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, the names of a host's loops, how many owners'"
+" requests a host takes at once, and a group's identity as the Sandbox "
+"Manager's callers send it"
+msgstr "主机设置和容量、主机各循环的名称、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"
@@ -1679,12 +1708,14 @@ msgid ""
 msgstr "分支名、源码归档的构建器，以及临时工作区的首次提交"
 
 #: ../developer/code-structure.md
-msgid "`errors`, `logging_utils`"
+msgid "`errors`, `logging_utils`, `log_context`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "The error both sides raise, and the log formats"
-msgstr "两边都会抛出的错误，以及日志格式"
+msgid ""
+"The error both sides raise, the one logging setup with its formats, and "
+"the ids of the work under way on each log line"
+msgstr "两边都会抛出的错误，唯一一份日志设置及其格式，以及每行日志上当前工作的 id"
 
 #: ../developer/code-structure.md:254
 msgid "Shared operation profiling"
@@ -1787,17 +1818,15 @@ msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工�
 msgid "Trajectory view, step inspector, and the steps made of a turn's spans"
 msgstr "轨迹视图、步骤检查器，以及由一轮的 span 生成的步骤"
 
-#: ../developer/code-structure.md:288
+#: ../developer/code-structure.md:486
 msgid ""
 "Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, "
 "`mcp/` and `skills/` follow the same rule. The top level keeps what "
-"several folders share: `types.ts`, the job and conversation records, the "
-"read and push providers, and the job page. Tests sit next to the module "
-"they test."
+"several folders share: `types.ts`, the job and conversation records, and "
+"the read and push providers. Tests sit next to the module they test."
 msgstr ""
 "`context/`、`environment/`、`fork/`、`goal/`、`mcp/` 和 `skills/` "
-"这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录、读取和推送 "
-"provider，以及任务页面。测试和被测模块放在一起。"
+"这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录，以及读取和推送 provider。测试和被测模块放在一起。"
 
 #: ../developer/code-structure.md:384
 msgid ""
@@ -1819,11 +1848,11 @@ msgstr ""
 "会失败，某一行不再需要时也会失败。不要往列表里加：把两边都要用的代码移到更低的一层，或者作为参数传进去。功能文件夹不设 index "
 "文件，这样页面只加载它点名的模块。"
 
-#: ../developer/code-structure.md:293
+#: ../developer/code-structure.md:509
 msgid ""
-"`components/features/agents/JobDetail.tsx` composes the job page from the"
-" modules under `job-detail/`:"
-msgstr "`components/features/agents/JobDetail.tsx` 用 `job-detail/` 下的模块组装任务页面："
+"`JobDetail.tsx` in `job-detail/` composes the job page from the modules "
+"beside it:"
+msgstr "`job-detail/` 里的 `JobDetail.tsx` 用旁边的模块组装任务页面："
 
 #: ../developer/code-structure.md
 msgid "`JobDetailHeader`"

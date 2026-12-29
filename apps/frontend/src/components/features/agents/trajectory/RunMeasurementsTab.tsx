@@ -38,7 +38,8 @@ function MissingFigures({
       />
     );
   }
-  if (data && processObservation(data)) return null;
+  // Of one that is not whole, the list of calls says so.
+  if (data && (processObservation(data) || !data.whole)) return null;
   if (loading) return <Loading />;
   return (
     <EmptyNote>{t(running ? 'runDetails.measuredAtEnd' : 'runDetails.notMeasured')}</EmptyNote>
