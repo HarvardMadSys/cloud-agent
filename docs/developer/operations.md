@@ -5496,6 +5496,10 @@ as `run failed`, with the stage, the job's ID and known Secrets masked. Reasons
 written for the owner keep their text, such as a sign-in the agent needs or a
 repository over the import limit.
 
+A sandbox that did not start, or that ended before the agent had the message,
+fails the message only on the third attempt. Until then the message returns to
+the queue (`sandbox_stopped`), and the next attempt starts the sandbox again.
+
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no
 room for the agent's CLI, the message returns to the queue
