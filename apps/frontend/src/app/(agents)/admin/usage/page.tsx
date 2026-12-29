@@ -66,8 +66,14 @@ interface UsageSelection {
 
 type UsageRead = Awaited<ReturnType<typeof usage.read>>;
 
-function adjoin(before: UsageRead, after: UsageRead): boolean {
-  return Date.parse(before.filters.until ?? '') === Date.parse(after.filters.since ?? '');
+/** A kept answer about the window before can be of an earlier hour, and so of a shorter one. */
+function precedes(before: UsageRead, after: UsageRead): boolean {
+  const wanted = previousWindow(after.filters);
+  return (
+    wanted !== null &&
+    Date.parse(before.filters.since ?? '') === Date.parse(wanted.since ?? '') &&
+    Date.parse(before.filters.until ?? '') === Date.parse(wanted.until ?? '')
+  );
 }
 
 /**
@@ -80,7 +86,7 @@ function useWindowPair(
   before: UsageRead | null,
   reading: boolean,
 ) {
-  const next = { view, data, before: data && before && adjoin(before, data) ? before : null };
+  const next = { view, data, before: data && before && precedes(before, data) ? before : null };
   const [last, setLast] = useState(next);
   const waiting = reading && data !== null && last.view === view && last.before !== null;
   if (!waiting && (last.view !== view || last.data !== next.data || last.before !== next.before)) {
@@ -245,8 +251,8 @@ export default function AdminUsagePage() {
           {view.dates && (
             <PeriodDays
               filters={filters}
-              onChange={(one, other) =>
-                setView((last) => withWindow(last, daysWindow(one, other), 'custom'))
+              onChange={(from, to) =>
+                setView((last) => withWindow(last, daysWindow(from, to), 'custom'))
               }
             />
           )}

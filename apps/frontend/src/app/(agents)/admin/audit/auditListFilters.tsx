@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import {
   choiceFilter,
   linkFilter,
@@ -5,10 +7,10 @@ import {
   type ListFilter,
 } from '@/components/features/admin/list/listFilters';
 import { listDay } from '@/components/features/admin/list/listTime';
+import { FormField } from '@/components/ui/FormField';
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import { shortId } from '@/lib/shortId';
 
-import { DayField } from '../DayField';
 import { accountName, actionWords, since } from './describe';
 import {
   actionInCategory,
@@ -39,7 +41,46 @@ function dates({ from, to }: AuditFilters): string {
   return first === last ? say(first) : `${say(first)} to ${say(last)}`;
 }
 
-const LOCAL = { title: 'A day in your time zone', className: 'flex-1' };
+/** A day before it is one whose year is still being typed. */
+const FIRST_DAY = '2000-01-01';
+
+function DayField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [typed, setTyped] = useState(value);
+  const [last, setLast] = useState(value);
+  if (last !== value) {
+    setLast(value);
+    setTyped(value);
+  }
+  return (
+    <FormField label={label} className="flex-1">
+      {/* No min or max: a range given backwards is read forwards. */}
+      <input
+        type="date"
+        title="A day in your time zone"
+        value={typed}
+        onChange={({ target }) => {
+          setTyped(target.value);
+          // While a year is typed the field holds 0002, 0020 and 0202, and no day at all while a
+          // part of it is empty.
+          if (target.value ? target.value >= FIRST_DAY : !target.validity.badInput)
+            onChange(target.value);
+        }}
+        onBlur={({ target }) => {
+          if (target.value < FIRST_DAY) setTyped(value);
+        }}
+        className="ui-input w-full"
+      />
+    </FormField>
+  );
+}
 
 function periodFilter(filters: AuditFilters, change: Change): ListFilter {
   const { period, from, to } = filters;
@@ -60,8 +101,8 @@ function periodFilter(filters: AuditFilters, change: Change): ListFilter {
       <>
         {field}
         <div className="flex gap-2">
-          <DayField label="From" {...LOCAL} value={from} onChange={(from) => change({ from })} />
-          <DayField label="To" {...LOCAL} value={to} onChange={(to) => change({ to })} />
+          <DayField label="From" value={from} onChange={(value) => change({ from: value })} />
+          <DayField label="To" value={to} onChange={(value) => change({ to: value })} />
         </div>
       </>
     ),

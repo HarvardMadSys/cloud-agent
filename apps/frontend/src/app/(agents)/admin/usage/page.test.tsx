@@ -315,16 +315,65 @@ describe('admin usage page', () => {
         until: '2026-09-25T00:00:00.000Z',
       });
       expect(screen.queryByText(/UTC$/)).toBeNull();
-      // Given backwards, it is read forwards.
-      typeDay('From', '2026-09-26');
-      await waitFor(() => expect(reads()).toHaveLength(3));
-      expect(reads()[2]).toEqual({
-        since: '2026-09-24T00:00:00.000Z',
-        until: '2026-09-27T00:00:00.000Z',
-      });
-      expect(screen.getByLabelText('From')).toHaveValue('2026-09-24');
       chooseOption(screen.getByLabelText('Turn created'), 'Last 7 days');
       expect(screen.queryByLabelText('From')).toBeNull();
+    });
+
+    it.each([
+      ['From', '2026-09-29', 'From is after To.'],
+      ['To', '2026-09-20', 'From is after To.'],
+      ['To', '2026-09-29', 'To is after today, Sep 28 UTC.'],
+      ['From', '2026-06-30', 'Choose at most 90 days.'],
+      ['From', '0202-09-21', 'Type both days in full.'],
+      ['To', '', 'Type both days in full.'],
+    ])('keeps the window while %s is %s, and says why', async (field, value, reason) => {
+      await open();
+      typeDay(field, value);
+      expect(screen.getByText(`${reason} Showing Sep 21 – Sep 28.`)).toBeInTheDocument();
+      expect(screen.getByLabelText(field)).toHaveValue(value);
+      expect(screen.getByLabelText(field)).toHaveAttribute('aria-invalid', 'true');
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+      expect(headline('Input tokens')).toHaveTextContent('40.1K');
+
+      typeDay('From', '2026-09-22');
+      typeDay('To', '2026-09-24');
+      expect(screen.queryByText(/Showing/)).toBeNull();
+      expect(screen.getByLabelText(field)).not.toHaveAttribute('aria-invalid');
+      await waitFor(() =>
+        expect(reads().at(-1)).toEqual({
+          since: '2026-09-22T00:00:00.000Z',
+          until: '2026-09-25T00:00:00.000Z',
+        }),
+      );
+    });
+
+    it('waits for the next key, and not once the field is left', async () => {
+      await open();
+      const to = screen.getByLabelText('To');
+      vi.useFakeTimers({ now: Date.now() });
+      const type = (value: string) => {
+        fireEvent.keyDown(to, { key: value.at(-1) });
+        typeDay('To', value);
+      };
+      // 27 is typed as 02 first, which is before From.
+      type('2026-09-02');
+      act(() => vi.advanceTimersByTime(300));
+      type('2026-09-27');
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByText(/Showing/)).toBeNull();
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(300));
+      expect(reads()[1].until).toBe('2026-09-28T00:00:00.000Z');
+
+      type('2026-09-02');
+      act(() => vi.advanceTimersByTime(600));
+      expect(screen.getByText('From is after To. Showing Sep 21 – Sep 27.')).toBeInTheDocument();
+      expect(to).toHaveValue('2026-09-02');
+
+      type('2026-09-26');
+      fireEvent.blur(to);
+      expect(reads()[2].until).toBe('2026-09-27T00:00:00.000Z');
+      expect(screen.queryByText(/Showing/)).toBeNull();
     });
 
     it('ends today’s part now, and keeps its numbers when a later read fails', async () => {
@@ -364,6 +413,24 @@ describe('admin usage page', () => {
       );
       await act(async () => again.resolve(usage()));
       expect(screen.queryByText(failed)).toBeNull();
+    });
+
+    it('shows no change from a shorter window before than its own', async () => {
+      await open();
+      typeDay('From', '2026-09-26');
+      await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
+      const reading = () => headline('Input tokens').nextElementSibling?.textContent;
+      await waitFor(() => expect(reading()).toContain('0% from the previous window'));
+
+      // Half an hour more to today, and nothing new about the window before.
+      vi.setSystemTime(new Date('2026-09-28T10:00:00.000Z'));
+      vi.mocked(getAdminUsage).mockImplementation(async ({ until }) => {
+        if (until!.startsWith('2026-09-26')) throw new APIError('SERVER_ERROR', 'boom', 500);
+        return usage({ summary: reporting(80_000) });
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(headline('Input tokens')).toHaveTextContent('80K'));
+      expect(reading()).toBe('25% cached');
     });
   });
 
@@ -438,6 +505,20 @@ describe('admin usage page', () => {
     expect(shown()).toMatch(/^40K.*\+100%/);
     await act(async () => asked.get('2026-09-21T10:00:00.000Z')!.reject(new Error('Out of reach')));
     expect(shown()).toBe('80K 25% cached');
+  });
+
+  it('says what of the figures is not final, and nothing once all of them are', async () => {
+    const { status_counts: counts } = aggregate();
+    const open = { run_count: 9, active_runs: 3, status_counts: { ...counts, partial: 2 } };
+    answer(usage({ summary: aggregate(open) }), usage());
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const note = screen.getByText(/^Not final: 3 turns queued or running/);
+    expect(note).toHaveAttribute('title', expect.stringMatching(/\w/));
+    vi.mocked(getAdminUsage).mockResolvedValue(usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByText(/^Not final/)).toBeNull());
+    expect(headline('Turns')).toHaveTextContent('4');
   });
 
   it('keeps a linked window exactly on Refresh, and its numbers when that read fails', async () => {

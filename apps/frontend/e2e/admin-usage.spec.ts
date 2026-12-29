@@ -169,41 +169,157 @@ test.describe('at 1,440px', () => {
   });
 });
 
-for (const width of [1440, 1024, 390]) {
-  test(`nothing moves as the figures arrive at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
+for (const { width, touch } of [
+  { width: 1440, touch: false },
+  { width: 1024, touch: false },
+  { width: 1024, touch: true },
+  { width: 390, touch: true },
+]) {
+  test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+
+    test('nothing moves as the figures arrive', async ({ page }) => {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/api/admin/agent/usage?*', async (route) => {
+        await released;
+        return route.fallback();
+      });
+      const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
+      // Where the rankings are stacked, only the answer says how many users stand over the models.
+      if (width === 1440) words.push('Models');
+      const places = (within: string) =>
+        page.evaluate(
+          ([parts, named]) =>
+            (named as string[]).map((text) => {
+              const found = [...document.querySelectorAll(`${parts} dt, ${parts} h2`)];
+              const { x, y } = found
+                .find((element) => element.textContent === text)!
+                .getBoundingClientRect();
+              return [text, x, y];
+            }),
+          [within, words],
+        );
+      await page.goto('/admin/usage');
+      await expect(page.locator('[data-outline]')).toBeVisible();
+      const before = await places('[data-outline]');
+      release();
+      await expect(users(page)).toBeVisible();
+      await expect(page.locator('[data-outline]')).toHaveCount(0);
+      expect(await places('.admin-canvas')).toEqual(before);
     });
-    await page.route('**/api/admin/agent/usage?*', async (route) => {
-      await released;
-      return route.fallback();
-    });
-    const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
-    // Where the rankings are stacked, only the answer says how many users stand over the models.
-    if (width === 1440) words.push('Models');
-    const places = (within: string) =>
-      page.evaluate(
-        ([parts, named]) =>
-          (named as string[]).map((text) => {
-            const found = [...document.querySelectorAll(`${parts} dt, ${parts} h2`)];
-            const { x, y } = found
-              .find((element) => element.textContent === text)!
-              .getBoundingClientRect();
-            return [text, x, y];
-          }),
-        [within, words],
-      );
-    await page.goto('/admin/usage');
-    await expect(page.locator('[data-outline]')).toBeVisible();
-    const before = await places('[data-outline]');
-    release();
-    await expect(users(page)).toBeVisible();
-    await expect(page.locator('[data-outline]')).toHaveCount(0);
-    expect(await places('.admin-canvas')).toEqual(before);
   });
 }
+
+test.describe('days typed into the fields', () => {
+  const FEBRUARY = 'since=2026-02-10T00:00:00.000Z&until=2026-02-19T00:00:00.000Z';
+  const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+
+  /** The windows asked for, each once and without the ones they are compared with. */
+  async function open(page: Page) {
+    const asked: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.endsWith('/admin/agent/usage')) return;
+      const [since, until] = ['since', 'until'].map((key) => url.searchParams.get(key)!);
+      const days = `${since.slice(0, 10)} ${until.slice(0, 10)}`;
+      if (asked.every((earlier) => !earlier.startsWith(until.slice(0, 10)))) asked.push(days);
+    });
+    await page.goto(`/admin/usage?${FEBRUARY}`);
+    await expect(users(page)).toBeVisible();
+    asked.length = 0;
+    return asked;
+  }
+
+  for (const { name, into, before, keys, delay, from, to, until } of [
+    // The month is 1 before it is 12, a day 2 before it is 28, and a year 2 before it is 2026.
+    {
+      name: 'a whole date into To',
+      into: 'To',
+      before: [],
+      keys: '03282026',
+      delay: 60,
+      from: '2026-02-10',
+      to: '2026-03-28',
+      until: '2026-03-29',
+    },
+    {
+      name: 'only the day into To',
+      into: 'To',
+      before: ['ArrowRight'],
+      keys: '28',
+      delay: 60,
+      from: '2026-02-10',
+      to: '2026-02-28',
+      until: '2026-03-01',
+    },
+    {
+      name: 'a whole date into From',
+      into: 'From',
+      before: [],
+      keys: '12282025',
+      delay: 60,
+      from: '2025-12-28',
+      to: '2026-02-18',
+      until: '2026-02-19',
+    },
+    {
+      name: 'only the day into From, slowly',
+      into: 'From',
+      before: ['ArrowRight'],
+      keys: '14',
+      delay: 900,
+      from: '2026-02-14',
+      to: '2026-02-18',
+      until: '2026-02-19',
+    },
+    {
+      name: 'only the day into To, slowly',
+      into: 'To',
+      before: ['ArrowRight'],
+      keys: '28',
+      delay: 900,
+      from: '2026-02-10',
+      to: '2026-02-28',
+      until: '2026-03-01',
+    },
+  ]) {
+    test(name, async ({ page }) => {
+      const asked = await open(page);
+      await field(page, into).focus();
+      for (const key of before) await page.keyboard.press(key);
+      await page.keyboard.type(keys, { delay });
+      const window = new RegExp(`since=${from}T00%3A00%3A00\\.000Z&until=${until}T00%3A00`);
+      await expect(page).toHaveURL(window);
+      await expect(field(page, 'From')).toHaveValue(from);
+      await expect(field(page, 'To')).toHaveValue(to);
+      await expect(field(page, into)).toBeFocused();
+      await expect(page.getByText(/ Showing /)).toHaveCount(0);
+      if (delay < 600) expect(new Set(asked)).toEqual(new Set([`${from} ${until}`]));
+      await page.keyboard.press('Tab');
+      await expect(page).toHaveURL(window);
+    });
+  }
+
+  test('days that make no window stay in the fields, and the figures say which they are of', async ({
+    page,
+  }) => {
+    const asked = await open(page);
+    await field(page, 'To').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('02');
+    await expect(page.getByText('From is after To. Showing Feb 10 – Feb 18.')).toBeVisible();
+    await expect(field(page, 'To')).toHaveValue('2026-02-02');
+    await page.keyboard.type('2036');
+    await expect(page.getByText(/^To is after today, .* Showing Feb 10 – Feb 18\.$/)).toBeVisible();
+    await expect(field(page, 'To')).toHaveValue('2036-02-02');
+    await expect(field(page, 'From')).toHaveValue('2026-02-10');
+    await expect(page).toHaveURL(/since=2026-02-10.*until=2026-02-19/);
+    expect(asked).toEqual([]);
+  });
+});
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 }, hasTouch: true, isMobile: true });
@@ -234,10 +350,28 @@ test.describe('on a phone', () => {
     await to.fill('2026-01-07');
     await expect(page).toHaveURL(/since=2026-01-05T00%3A00%3A00\.000Z&until=2026-01-08T00%3A00/);
     const [first, last] = [(await from.boundingBox())!, (await to.boundingBox())!];
-    expect(last.y).toBe(first.y);
-    expect(last.x).toBeGreaterThan(first.x + first.width);
-    expect(last.x + last.width).toBeLessThanOrEqual(404 - 16);
+    expect(last.y).toBeGreaterThanOrEqual(first.y + first.height);
+    expect(last.x).toBe(first.x);
+    for (const box of [first, last]) expect(box.x + box.width).toBe(404 - 16);
     await expectNoSpill(page);
+  });
+
+  test('a number of turns too long for its bar is shortened over it, and in full in words', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer) => {
+      for (const day of answer.days) day.usage.run_count = 12_345_678;
+    });
+    await page.goto('/admin/usage');
+    const days = page.getByRole('region', { name: 'Turns per day' });
+    const [first, second] = [0, 1].map((at) => days.getByText('12.3M', { exact: true }).nth(at));
+    const [left, right] = [(await first.boundingBox())!, (await second.boundingBox())!];
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+    await expect(days.getByText(/ · 12,345,678 turns$/)).toBeVisible();
+    await expect(days.getByRole('link').first()).toHaveAttribute('title', /: 12,345,678$/);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(days.getByText('12,345,678', { exact: true }).first()).toBeVisible();
+    await expect(days.getByText('12.3M', { exact: true }).first()).toBeHidden();
   });
 
   test('a status fits beside a long name, and the cost stays in the headline', async ({ page }) => {

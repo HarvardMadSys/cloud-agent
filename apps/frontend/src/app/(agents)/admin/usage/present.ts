@@ -3,6 +3,8 @@
 
 import type { AdminUsageFilters } from '@/lib/api/adminUsage';
 
+import { shortDay } from './dashboard';
+
 /** The longest identity an exact filter accepts; longer keys cannot be linked. */
 export const MAX_FILTER_LENGTH = 256;
 
@@ -43,10 +45,26 @@ export function daysOf({ since, until }: AdminUsageFilters): [first: string, las
   return [utcDay(Date.parse(since ?? '')), utcDay(Date.parse(until ?? '') - 1)];
 }
 
-/** Whole UTC days, whichever is given first. Today's part ends now. */
-export function daysWindow(one: string, other: string, now: Date = new Date()): AdminUsageFilters {
+/** A day before it is one whose year is still being typed, as 0202 is. */
+const FIRST_DAY = '2000-01-01';
+/** What the server answers for at once. */
+const MAX_DAYS = 90;
+
+const isDay = (value: string) => /^\d{4}-\d\d-\d\d$/.test(value) && value >= FIRST_DAY;
+
+/** Why the days that two date fields hold are no window, or null. */
+export function daysProblem(first: string, last: string, now: Date = new Date()): string | null {
   const today = utcDay(now.getTime());
-  const [first, last] = [one, other].map((day) => (day > today ? today : day)).sort();
+  if (!isDay(first) || !isDay(last)) return 'Type both days in full.';
+  if (first > last) return 'From is after To.';
+  if (last > today) return `To is after today, ${shortDay(today)} UTC.`;
+  if ((Date.parse(last) - Date.parse(first)) / DAY_MS >= MAX_DAYS)
+    return `Choose at most ${MAX_DAYS} days.`;
+  return null;
+}
+
+/** Whole UTC days, `daysProblem` having found none. Today's part ends now. */
+export function daysWindow(first: string, last: string, now: Date = new Date()): AdminUsageFilters {
   return {
     since: new Date(first).toISOString(),
     until: new Date(Math.min(Date.parse(last) + DAY_MS, now.getTime())).toISOString(),

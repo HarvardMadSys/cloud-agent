@@ -23,6 +23,28 @@ const CHART_METRICS: { value: UsageMetric; label: string }[] = [
 
 /** So many days have the room to say each one's value over its bar. */
 const FEW_DAYS = 8;
+/** From this width of the chart up, each of them also has the room for a long number in full. */
+const CHART = '[container-type:inline-size]';
+const WIDE_ONLY = 'hidden [@container(min-width:40rem)]:inline';
+const NARROW_ONLY = '[@container(min-width:40rem)]:hidden';
+
+export function MeasureControl({
+  value,
+  onChange,
+}: {
+  value: UsageMetric;
+  onChange: (metric: UsageMetric) => void;
+}) {
+  return (
+    <SegmentedControl
+      kind="pressed"
+      label="Chart"
+      items={CHART_METRICS}
+      value={value}
+      onChange={onChange}
+    />
+  );
+}
 
 export function DailyChart({
   days,
@@ -46,20 +68,12 @@ export function DailyChart({
     <Section
       title="Per day"
       label={`${label} per day`}
-      actions={
-        <SegmentedControl
-          kind="pressed"
-          label="Chart"
-          items={CHART_METRICS}
-          value={metric}
-          onChange={setMetric}
-        />
-      }
+      actions={<MeasureControl value={metric} onChange={setMetric} />}
     >
       <p className="text-right text-xs leading-5 tabular-nums text-secondary">
         {dayReading(days[shown], metric)}
       </p>
-      <div className="relative mt-1 h-44 border-b border-border">
+      <div className={`relative mt-1 h-44 border-b border-border ${CHART}`}>
         {!few && (
           <>
             <div className="absolute inset-x-0 top-0 border-t border-dashed border-border-strong" />
@@ -85,6 +99,7 @@ export function DailyChart({
                 href={href ?? activityHref(filters)}
                 prefetch={false}
                 aria-label={dayReading(day, metric)}
+                title={value === null ? undefined : `${shortDay(day.date)}: ${number(value)}`}
                 onMouseEnter={() => setPointed(index)}
                 onMouseLeave={() => setPointed(null)}
                 onFocus={() => setPointed(index)}
@@ -109,7 +124,7 @@ export function DailyChart({
                     className="absolute inset-x-0 mb-1 text-center text-xs leading-4 tabular-nums text-secondary"
                     style={{ bottom: `${height}%` }}
                   >
-                    {unknown ? '—' : metric === 'turns' ? number(value) : compactCount(value ?? 0)}
+                    <BarValue value={unknown ? null : (value ?? 0)} metric={metric} />
                   </span>
                 )}
               </Link>
@@ -131,6 +146,19 @@ export function DailyChart({
         )}
       </div>
     </Section>
+  );
+}
+
+/** Turns in full, or shortened as tokens are where their bars are too narrow for it. */
+function BarValue({ value, metric }: { value: number | null; metric: UsageMetric }) {
+  const short = compactCount(value);
+  const full = metric === 'turns' && value !== null ? number(value) : short;
+  if (full === short) return short;
+  return (
+    <>
+      <span className={WIDE_ONLY}>{full}</span>
+      <span className={NARROW_ONLY}>{short}</span>
+    </>
   );
 }
 

@@ -144,7 +144,13 @@ function RankingHead({ noun, costHint }: { noun: RankedNoun; costHint: string | 
 /** A ranking while it is read. */
 export function RankingOutline({ title, noun }: { title: string; noun: RankedNoun }) {
   return (
-    <Section title={title} ruled={false} className={RANKING}>
+    <Section
+      title={title}
+      ruled={false}
+      // As tall as the download is under a finger.
+      actions={<span className="[@media(pointer:coarse)]:h-11" />}
+      className={RANKING}
+    >
       <table className={`${DATA_TABLE} table-fixed`}>
         <RankingHead noun={noun} costHint={null} />
         <tbody>
