@@ -113,7 +113,7 @@ the admin pages check values against. After changing the registry, run
 | Variable | Admin group | Admin label | Default | Accepts |
 |---|---|---|---|---|
 | `AGENT_LOCAL_ADMIN_EMAILS` | Accounts | Administrator email addresses | Empty |  |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` |  |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` | `smtp`, `tencent_ses` |
 | `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account from every address (15 min) | 50 | 1 to 10,000 |
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account per address (15 min) | 5 | 1 to 1,000 |
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Accounts | Sign-in attempts per address (hour) | 20 | 1 to 10,000 |
@@ -138,7 +138,7 @@ the admin pages check values against. After changing the registry, run
 | `AGENT_SMTP_HOST` | Accounts | SMTP host | Empty |  |
 | `AGENT_SMTP_PASSWORD` | Accounts | SMTP password | Empty | Secret, encrypted |
 | `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65,535 |
-| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` |  |
+| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` | `starttls`, `tls`, `none` |
 | `AGENT_SMTP_USERNAME` | Accounts | SMTP username | Empty |  |
 | `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | Tencent Cloud SecretId | Empty | Secret, encrypted |
 | `AGENT_TENCENT_CLOUD_SECRET_KEY` | Accounts | Tencent Cloud SecretKey | Empty | Secret, encrypted |

@@ -5,6 +5,8 @@ import { createContext, useContext, type ReactNode } from 'react';
 const LISTS = {
   /** One under another, with a hairline between them. */
   rows: '',
+  /** The same in a `Drawer`, with less room for the labels. */
+  drawer: '',
   /** The same, two abreast on a wide screen. */
   columns: 'grid gap-x-12 lg:grid-cols-2',
   /** Without hairlines, for a dialog or the details of a row. */
@@ -112,15 +114,19 @@ export function Fact({
       </div>
     );
   }
+  const [names, values] =
+    look === 'drawer'
+      ? ['w-32', 'basis-40 [overflow-wrap:anywhere]']
+      : ['w-40', 'basis-48 break-words'];
   return (
     <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap content-start gap-y-0.5`}>
-      <dt title={tip} className={`text-secondary ${figure ? 'min-w-0' : 'w-40 shrink-0'}`}>
+      <dt title={tip} className={`text-secondary ${figure ? 'min-w-0' : `${names} shrink-0`}`}>
         {label}
       </dt>
       <dd
         {...value}
         className={`${INK[tone]} ${
-          figure ? 'shrink-0 text-right tabular-nums' : 'min-w-0 flex-1 basis-48 break-words'
+          figure ? 'shrink-0 text-right tabular-nums' : `min-w-0 flex-1 ${values}`
         }`}
       >
         {children}

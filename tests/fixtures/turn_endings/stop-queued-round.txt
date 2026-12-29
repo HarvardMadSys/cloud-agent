@@ -1,0 +1,33 @@
+The owner stops a queued automatic round, with a message behind it.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_environment_bindings #1: key share
+    agent_notification_changes turn-2 job: no key update
+
+rows
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "pending"
+  attempts: 0
+  now: not_before, created_at, updated_at
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "cancelled"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the automatic round was cancelled before it ran"
+  queue_paused_reason: null -> "stopped"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

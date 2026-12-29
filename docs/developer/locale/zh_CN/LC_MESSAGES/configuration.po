@@ -324,6 +324,10 @@ msgid "`smtp`"
 msgstr ""
 
 #: ../developer/configuration.md:1
+msgid "`smtp`, `tencent_ses`"
+msgstr ""
+
+#: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN`"
 msgstr ""
 
@@ -597,6 +601,10 @@ msgstr "SMTP 安全方式"
 
 #: ../developer/configuration.md:1
 msgid "`starttls`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`starttls`, `tls`, `none`"
 msgstr ""
 
 #: ../developer/configuration.md:1
