@@ -98,11 +98,13 @@ class Host:
         )
         node.sh(f"mkdir -p /host && cat > /host/compose.yml <<'EOF'\n{COMPOSE}EOF")
 
-    def run(self, step: str) -> None:
+    def run(self, step: str) -> str:
+        """Run ``step`` with the script's own functions; what it wrote to stderr."""
         done = _docker(
             "exec", self.node.name, "bash", "-c", f"{self._functions}\n{step}", check=False
         )
         assert done.returncode == 0, done.stderr
+        return done.stderr
 
     def build(self, release: str) -> None:
         self.node.sh(f"printf 'FROM {BASE}\\nRUN echo {release} > /release\\n' > /host/Dockerfile")
@@ -140,7 +142,14 @@ def test_an_update_keeps_the_images_of_the_serving_containers(node: Node) -> Non
     # What an update must not do: the image is gone while its container still runs.
     host.build("two")
     assert host.image("sandbox-manager") == first
-    assert not host.helper_starts(first), f"{DOCKER} keeps the image by itself"
+    if host.helper_starts(first):
+        pytest.fail(
+            f"{DOCKER} no longer loses the image by itself, so this test proves nothing: "
+            "pin a Docker that does, or drop the test and what it guards"
+        )
+    # Too late to keep it, and the update that repairs this must still go through.
+    assert "Docker no longer has" in host.run("keep_serving_images")
+    assert host.kept() == []
     host.replace()
 
     serving = {host.image("runner"), host.image("sandbox-manager")}

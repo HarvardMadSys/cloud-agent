@@ -81,7 +81,7 @@ runners, relays and sandbox manager must still pass their live checks before
 Before a source deployment builds the new host images, `sandbox_host.sh prepare`
 gives each image that a serving runner or sandbox manager runs a second name,
 `<project>-serving:<image id>`, and `activate` removes it once the new containers
-have started. The serving containers start helpers from their own image. Docker's
+pass their readiness check. The serving containers start helpers from their own image. Docker's
 containerd image store can [forget an image whose name a build takes
 over](https://github.com/moby/moby/issues/48907), and the sandbox manager's
 [network check](operations.md#the-sandbox-network) would then fail and stop every

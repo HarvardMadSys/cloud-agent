@@ -647,15 +647,20 @@ pull_published_sandbox_image() {
 # sandbox. Docker's containerd image store can forget an image whose name a build
 # takes over (moby/moby#48907), so a second name holds it until `activate` has
 # replaced the containers.
+#
+# A locally built sandbox image is not held: running turns only enter sandboxes
+# that exist, and a chat pinned to a replaced image is told so.
 keep_serving_images() {
-  local ids_text id image
+  local ids_text id image problem
   ids_text="$(compose ps -q runner sandbox-manager)" \
     || die "could not list the serving containers; refusing to build over their images"
   while read -r id; do
     [[ -n "$id" ]] || continue
     image="$(docker container inspect --format '{{.Image}}' "$id")" \
       || die "could not read the image of serving container ${id}; refusing to build over it"
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
+    if ! problem="$(docker image inspect --format '{{.Id}}' "$image" 2>&1)"; then
+      [[ "$problem" == *"No such image"* ]] \
+        || die "could not look up ${image}, which container ${id} runs; refusing to build over it: ${problem}"
       # An update must still go through: it is what ends this.
       warn "Docker no longer has ${image}, which container ${id} runs: its sandbox network check will fail and stop the running sandboxes"
       continue
@@ -773,7 +778,6 @@ cmd_activate() {
   # of runners would claim from one host.
   AGENT_SANDBOX_IMAGE="$SANDBOX_IMAGE" \
     compose up -d --no-build --remove-orphans
-  release_serving_images
 
   # In a subshell, because `die` exits and the logs below explain a failed
   # probe.
@@ -788,6 +792,8 @@ cmd_activate() {
      the probe output above). Fix the reported tunnel, sandbox manager, retained-storage
      or shared-live attestation error, then re-run 'check'."
   fi
+  # Not before the check: until it passes, someone may put the old images back.
+  release_serving_images
   if [[ "${DEFER_SHARED_READY_MARKER:-0}" != "1" ]]; then
     printf '%s\n' "${AGENT_DEPLOYMENT_SHA}" > .deployed-sha \
       || die "could not record shared-live target ${AGENT_DEPLOYMENT_SHA} in .deployed-sha"

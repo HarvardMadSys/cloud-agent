@@ -21,13 +21,16 @@ if TYPE_CHECKING:
 
 IMAGE = "a" * 64
 KEPT = f"test-retained-serving:{IMAGE}"
+_INSPECT_FAILS = f"  'image inspect '*' sha256:{IMAGE}') echo 'Error response from daemon: {{}}' >&2; exit 1 ;;\n"
 
 
-def _update(tmp_path: Path, command: str, answers: str = "") -> tuple[int, str, list[str]]:
+def _update(
+    tmp_path: Path, command: str, answers: str = "", **settings: str
+) -> tuple[int, str, list[str]]:
     """Run ``command`` with one image behind both services; its status, stderr and Docker calls."""
     env = _host(tmp_path)
     _add_required_host_paths(env, tmp_path)
-    env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
+    env |= {"AGENT_DEPLOYMENT_SHA": "target-sha", **settings}
     log = tmp_path / "docker-calls"
     env["DOCKER_CALL_LOG"] = str(log)
     docker = tmp_path / "bin/docker"
@@ -63,9 +66,7 @@ def test_an_update_names_the_serving_images_before_it_builds_and_lets_go_after(t
 
 
 def test_an_image_docker_has_lost_does_not_stop_the_update(tmp_path) -> None:
-    status, stderr, calls = _update(
-        tmp_path, "up", f"  'image inspect sha256:{IMAGE}') exit 1 ;;\n"
-    )
+    status, stderr, calls = _update(tmp_path, "up", _INSPECT_FAILS.format("No such image: x"))
 
     assert status == 0, stderr
     assert "its sandbox network check will fail" in stderr
@@ -80,6 +81,7 @@ def test_an_image_docker_has_lost_does_not_stop_the_update(tmp_path) -> None:
             "could not list the serving containers",
         ),
         ("  'container inspect '*) exit 1 ;;\n", "could not read the image of serving container"),
+        (_INSPECT_FAILS.format("i/o timeout"), "could not look up sha256:"),
         ("  'tag '*) exit 1 ;;\n", "could not keep sha256:"),
     ],
 )
@@ -92,6 +94,17 @@ def test_an_image_that_cannot_be_kept_stops_the_update_before_it_builds(
     assert reason in stderr
     assert not any("--provenance=false" in call and "compose" in call for call in calls)
     assert not any(call.startswith("stop ") for call in calls)
+
+
+def test_a_failed_readiness_check_leaves_the_old_images_held(tmp_path) -> None:
+    status, stderr, calls = _update(
+        tmp_path, "activate", "  *healthz*) exit 1 ;;\n", SHARED_READY_TIMEOUT="1"
+    )
+
+    assert status != 0
+    assert "the deployment readiness check failed" in stderr
+    assert any(" up -d " in call for call in calls)
+    assert f"image rm {KEPT}" not in calls
 
 
 def test_a_name_that_cannot_be_removed_does_not_fail_the_update(tmp_path) -> None:
