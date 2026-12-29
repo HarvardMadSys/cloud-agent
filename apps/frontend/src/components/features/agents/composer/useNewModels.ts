@@ -9,8 +9,8 @@ import {
   rememberSetAside,
   setAsideModels,
   type AddedModel,
-} from '@/components/features/settings/newModels';
-import { useKeptModels } from '@/components/features/settings/useKeptModels';
+} from '@/components/features/agents/models/newModels';
+import { useKeptModels } from '@/components/features/agents/models/useKeptModels';
 
 /** Marks the new models' section, for the panel to find and go to. */
 export const NEW_MODELS_SECTION = 'data-new-models-section';

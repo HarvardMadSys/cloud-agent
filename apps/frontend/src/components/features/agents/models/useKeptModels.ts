@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useRead } from '@/components/providers/useRead';
 import type { KeptModelOffer } from '@/lib/api/modelConnections';
-import { onModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { keptModels } from './lastModelAnswers';
 
 const NONE: KeptModelOffer[] = [];

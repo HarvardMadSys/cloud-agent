@@ -10,7 +10,7 @@ import { createModelAccount } from '@/lib/api/modelSetup';
 import { APIError } from '@/lib/utils/errors';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // The list a later visit starts from is the one this account last saw. Another device may have

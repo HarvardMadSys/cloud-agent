@@ -69,7 +69,7 @@ def _image_inputs() -> dict[str, set[str]]:
         sources = _copied_paths(REPO_ROOT / cell["dockerfile"]) | {cell["dockerfile"]}
         if cell["name"] == "control":
             sources.update(build_host_bundle.PACKAGE_ROOTS)
-            sources.update(build_host_bundle.HOST_FILES)
+            sources.update(build_host_bundle.host_files(REPO_ROOT))
         for source in sources:
             probe = f"{source}/module.py" if (REPO_ROOT / source).is_dir() else source
             inputs.setdefault(probe, set()).add(cell["name"])
