@@ -126,7 +126,7 @@ Most are one type or one function in the wrong place.
 
 ### The end of a turn
 
-`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for a withdrawn goal round. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
+`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for the queued turns of a group that a claim may still take. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
 
 | Cause | The turn becomes | Its attempt | Its sandbox member | Its goal |
 |---|---|---|---|---|
