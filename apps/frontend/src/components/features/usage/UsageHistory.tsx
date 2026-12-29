@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
-import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useRead } from '@/components/providers/useRead';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -35,56 +35,31 @@ const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
 };
 
 /**
- * Both halves of the range's history; each one fails on its own. A range read before shows its last
- * answers while it is read again. `settled` once both have answered or failed for the first time.
+ * Both halves of the range's history; each one fails on its own. `settled` once both have answered
+ * or failed for the first time.
  */
-function useHistory(range: UsageRangePreset, attempt: number) {
-  const account = useSignedInAccount();
-  const [tokens, setTokens] = useState(() => usageTokens.last(account, range));
-  const [resources, setResources] = useState(() => usageResources.last(account, range));
-  const [tokenError, setTokenError] = useState<TranslationKey | null>(null);
-  const [resourceError, setResourceError] = useState<TranslationKey | null>(null);
-  const [loading, setLoading] = useState(tokens === null || resources === null);
+function useHistory(range: UsageRangePreset) {
+  const tokens = useRead(usageTokens, [range], { keepShown: true });
+  const resources = useRead(usageResources, [range], { keepShown: true });
+  const loading = tokens.loading || resources.loading;
   const [settled, setSettled] = useState(!loading);
-
   useEffect(() => {
-    let current = true;
-    const lastTokens = usageTokens.last(account, range);
-    const lastResources = usageResources.last(account, range);
-    if (lastTokens && lastResources) {
-      setTokens(lastTokens);
-      setResources(lastResources);
-      setLoading(false);
-    } else setLoading(true);
-    setTokenError(null);
-    setResourceError(null);
-    // Model usage can be refused while container history still reads.
-    const failed =
-      (clear: () => void, report: (error: TranslationKey) => void) => (cause: unknown) => {
-        if (!current) return;
-        clear();
-        report(errorKey(cause));
-      };
-    const reads = [
-      usageTokens.read(account, range).then(
-        (answer) => current && setTokens(answer),
-        failed(() => setTokens(null), setTokenError),
-      ),
-      usageResources.read(account, range).then(
-        (answer) => current && setResources(answer),
-        failed(() => setResources(null), setResourceError),
-      ),
-    ];
-    void Promise.all(reads).then(() => {
-      if (!current) return;
-      setLoading(false);
-      setSettled(true);
-    });
-    return () => {
-      current = false;
-    };
-  }, [account, range, attempt]);
-  return { tokens, resources, tokenError, resourceError, loading, settled };
+    if (!loading) setSettled(true);
+  }, [loading]);
+  const retrying = tokens.refreshing || resources.refreshing;
+  return {
+    tokens: tokens.data,
+    resources: resources.data,
+    tokenError: tokens.error === null ? null : errorKey(tokens.error),
+    resourceError: resources.error === null ? null : errorKey(resources.error),
+    reading: loading || retrying,
+    settled,
+    retrying,
+    retry: () => {
+      void tokens.refresh();
+      void resources.refresh();
+    },
+  };
 }
 
 export function UsageHistory({
@@ -98,15 +73,11 @@ export function UsageHistory({
   onRead?: () => void;
 }) {
   const { t } = useLocale();
-  const [attempt, setAttempt] = useState(0);
-  const { tokens, resources, tokenError, resourceError, loading, settled } = useHistory(
-    range,
-    attempt,
-  );
+  const { tokens, resources, tokenError, resourceError, reading, settled, retrying, retry } =
+    useHistory(range);
   useEffect(() => {
     if (settled) onRead?.();
   }, [settled, onRead]);
-  const retry = () => setAttempt((value) => value + 1);
   return (
     <SettingsSection
       id="usage-history"
@@ -116,9 +87,9 @@ export function UsageHistory({
       action={action}
     >
       <SettingsGroup>
-        {tokenError ? <LoadError error={tokenError} onRetry={retry} /> : null}
-        {resourceError ? <LoadError error={resourceError} onRetry={retry} /> : null}
-        <HistoryTiles tokens={tokens} resources={resources} loading={loading} />
+        {tokenError ? <LoadError error={tokenError} busy={retrying} onRetry={retry} /> : null}
+        {resourceError ? <LoadError error={resourceError} busy={retrying} onRetry={retry} /> : null}
+        <HistoryTiles tokens={tokens} resources={resources} loading={reading} />
         {tokens || resources || !settled ? (
           <UsageChart
             days={settled ? chartDays(tokens?.days, resources?.days) : null}

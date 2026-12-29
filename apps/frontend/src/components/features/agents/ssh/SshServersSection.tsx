@@ -1,12 +1,12 @@
 'use client';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useRead } from '@/components/providers/useRead';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { deleteSshServer, rotateSshServerKey, type SshServerApi } from '@/lib/api/sshServers';
-import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { say, type Message, type TranslationKey, type Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { useRefocus } from '@/lib/useRefocus';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
@@ -33,6 +33,16 @@ function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone
   return server.last_check_error
     ? { label: 'ssh.statusFailed', tone: 'error' }
     : { label: 'ssh.statusPending', tone: 'neutral' };
+}
+
+/**
+ * A failed read with neither a known code nor words of its own says the section's sentence, not
+ * getErrorMessage's generic English one.
+ */
+function unreadMessage(t: Translator, cause: unknown): string | null {
+  if (cause === null) return null;
+  const said = getErrorMessage(cause);
+  return !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR ? t('ssh.loadFailed') : said;
 }
 
 function Messages({
@@ -77,23 +87,16 @@ function Messages({
 /** The SSH connections page of Settings. */
 export function SshServersSection() {
   const t = useT();
-  const account = useSignedInAccount();
-  const [kept] = useState(() => sshServers.last(account));
-  const [servers, setServers] = useState<SshServerApi[]>(kept?.servers ?? []);
-  const [configured, setConfigured] = useState(kept?.configured ?? true);
-  const [loading, setLoading] = useState(kept === null);
-  const { busy, error, run, fail, clear } = useAction<string>((cause, key) => {
-    const said = getErrorMessage(cause);
-    // A failed read with neither a known code nor words of its own says the section's sentence,
-    // not getErrorMessage's generic English one.
-    const wordless = !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR;
-    return key === true && wordless ? t('ssh.loadFailed') : said;
-  });
+  const read = useRead(sshServers, []);
+  const servers = read.data?.servers ?? [];
+  const configured = read.data?.configured ?? true;
+  const loading = read.loading || read.refreshing;
+  const { busy, error: refused, run, clear } = useAction<string>();
+  const error = refused ?? unreadMessage(t, read.error);
   const [notice, setNotice] = useState<Message | null>(null);
   const [editing, setEditing] = useState<SshServerApi | 'new' | null>(null);
   const [checking, setChecking] = useState<SshServerApi | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const latest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const section = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -102,56 +105,21 @@ export function SshServersSection() {
   // An error stays on screen while the servers are read again, its Retry holding focus. Once they
   // are read the alert goes and the page's heading takes focus.
   const toHeading = useRefocus(section, heading);
-  const [failedReads, setFailedReads] = useState(0);
 
-  const load = useCallback(
-    async ({ opening = false }: { opening?: boolean } = {}) => {
-      const request = ++latest.current;
-      if (!opening) setLoading(true);
-      try {
-        const found = await (opening ? sshServers.read(account) : sshServers.reread(account));
-        if (request !== latest.current) return undefined;
-        setServers(found.servers);
-        setConfigured(found.configured);
-        clear();
-        return found.servers;
-      } catch (cause) {
-        if (request === latest.current) {
-          fail(cause);
-          setFailedReads((count) => count + 1);
-        }
-        return undefined;
-      } finally {
-        if (request === latest.current) setLoading(false);
-      }
-    },
-    [account, clear, fail],
-  );
+  async function load() {
+    const found = await read.refresh();
+    if (found) clear();
+    return found?.servers;
+  }
 
-  useEffect(() => {
-    void load({ opening: true });
-  }, [load]);
-
-  /** Shows what a change left. A read sent before it may hold the servers from then. */
-  const changed = useCallback(
-    (update: (old: SshServerApi[]) => SshServerApi[]) => {
-      latest.current += 1;
-      setLoading(false);
-      setServers(update);
-      const known = sshServers.last(account);
-      if (known) sshServers.keep(account, { ...known, servers: update(known.servers) });
-    },
-    [account],
-  );
-  const replace = useCallback(
-    (server: SshServerApi) =>
-      changed((old) =>
-        old.some((row) => row.id === server.id)
-          ? old.map((row) => (row.id === server.id ? server : row))
-          : [...old, server],
-      ),
-    [changed],
-  );
+  const changed = (update: (old: SshServerApi[]) => SshServerApi[]) =>
+    read.replace((old) => ({ ...old, servers: update(old.servers) }));
+  const replace = (server: SshServerApi) =>
+    changed((old) =>
+      old.some((row) => row.id === server.id)
+        ? old.map((row) => (row.id === server.id ? server : row))
+        : [...old, server],
+    );
 
   async function retry() {
     if (loading) return;
@@ -205,7 +173,7 @@ export function SshServersSection() {
           <Messages
             notice={notice}
             error={error}
-            errorKey={failedReads}
+            errorKey={read.failures}
             configured={configured}
             loading={loading}
             onRetry={() => void retry()}

@@ -10,6 +10,8 @@ type Account = string | undefined;
 export const JOIN_READ_MS = 10_000;
 
 export interface KeptRead<T, A extends readonly unknown[]> {
+  /** The cache key of one answer. */
+  keyOf: (account: string, ...args: A) => QueryKey;
   /** The last answer, or null. It may be out of date: show it, and `read` again. */
   last: (account: Account, ...args: A) => T | null;
   /** How long ago the last answer came, in milliseconds. */
@@ -127,6 +129,7 @@ export function keptRead<T, A extends readonly unknown[] = []>(
   };
 
   return {
+    keyOf,
     last,
     age: (account, ...args) => {
       const state = account && appQueryClient.getQueryState(keyOf(account, ...args));
