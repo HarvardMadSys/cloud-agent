@@ -45,19 +45,14 @@ export function RestoreVersion({
         <Button look="primary" busy={busy} held={held} onClick={() => onRestore()}>
           {t('environment.confirmRestore')}
         </Button>
-        <button type="button" className="ui-button ui-button-ghost" onClick={() => swap(false)}>
+        <Button look="ghost" onClick={() => swap(false)}>
           {t('environment.cancel')}
-        </button>
+        </Button>
       </div>
     </div>
   ) : (
-    <button
-      ref={restore}
-      type="button"
-      className="ui-button ui-button-secondary"
-      onClick={() => swap(true)}
-    >
+    <Button ref={restore} onClick={() => swap(true)}>
       {t('environment.restore')}
-    </button>
+    </Button>
   );
 }

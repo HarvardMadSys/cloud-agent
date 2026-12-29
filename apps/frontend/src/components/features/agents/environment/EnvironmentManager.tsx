@@ -42,8 +42,6 @@ import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
 
 // A finger gets the full target.
-const ROW_BUTTON = 'ui-button ui-button-secondary';
-const ROW_GHOST = 'ui-button ui-button-ghost';
 const DETAILS = 'border-t border-border/60 pt-3';
 
 type RowAction = 'copy' | 'default' | 'rebuild' | 'discard' | 'remove';
@@ -277,14 +275,9 @@ export function EnvironmentManager() {
       title={t('settings.environments')}
       headingRef={heading}
       action={
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
-          disabled={items === null}
-          onClick={() => setEditing(emptyEnvironment(''))}
-        >
+        <Button disabled={items === null} onClick={() => setEditing(emptyEnvironment(''))}>
           {t('environment.new')}
-        </button>
+        </Button>
       }
     >
       <SettingsSection title={t('environment.everyProject')}>
@@ -294,14 +287,9 @@ export function EnvironmentManager() {
             about={t('environment.globalDescription')}
             description={variableCount(t, globals.variables.length)}
           >
-            <button
-              type="button"
-              className={ROW_BUTTON}
-              disabled={items === null}
-              onClick={() => setEditing(globals)}
-            >
+            <Button disabled={items === null} onClick={() => setEditing(globals)}>
               {t('environment.edit')}
-            </button>
+            </Button>
           </SettingsRow>
         </SettingsGroup>
       </SettingsSection>
@@ -421,16 +409,15 @@ export function EnvironmentManager() {
                               <p className="mr-auto max-w-lg text-pretty text-[13px] leading-5 text-secondary">
                                 {t('environment.copySecrets')}
                               </p>
-                              <button
-                                type="button"
-                                className={ROW_GHOST}
+                              <Button
+                                look="ghost"
                                 onClick={() => {
                                   setCopying(null);
                                   rowMenu(item.id)?.focus();
                                 }}
                               >
                                 {t('environment.cancel')}
-                              </button>
+                              </Button>
                               <Button
                                 look="primary"
                                 disabled={!copyName.trim()}
@@ -474,16 +461,14 @@ export function EnvironmentManager() {
                       }
                     >
                       <StatusText tone={test.tone}>{t(test.key)}</StatusText>
-                      <button
-                        type="button"
-                        className={ROW_BUTTON}
+                      <Button
                         aria-label={t(editable ? 'environment.editItem' : 'environment.viewItem', {
                           name: item.name,
                         })}
                         onClick={() => setEditing(item)}
                       >
                         {t(editable ? 'environment.edit' : 'environment.view')}
-                      </button>
+                      </Button>
                       <RowMenu
                         vertical
                         label={t('environment.manageItem', { name: item.name })}

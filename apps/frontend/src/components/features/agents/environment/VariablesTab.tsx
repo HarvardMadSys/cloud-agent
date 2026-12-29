@@ -135,11 +135,9 @@ export function VariablesTab({
               </ul>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
+              <Button
                 disabled={!dotenv.trim()}
-                aria-disabled={busy !== false}
-                className="ui-button ui-button-secondary ui-button-held"
+                held={busy !== false}
                 onClick={() =>
                   void perform(async () => {
                     const current = global || value.id ? value : await save();
@@ -154,7 +152,7 @@ export function VariablesTab({
                 }
               >
                 {t('environment.previewImport')}
-              </button>
+              </Button>
               {preview ? (
                 <Button
                   look="primary"

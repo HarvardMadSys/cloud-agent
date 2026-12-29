@@ -35,7 +35,7 @@ export function Drawer({
       labelledBy={`${id}-title`}
       describedBy={description ? `${id}-description` : undefined}
       layerClassName="!items-stretch !justify-end"
-      className="ui-drawer-panel border-border bg-surface-raised text-foreground shadow-card sm:max-w-[27.5rem] sm:border-l"
+      className="ui-drawer-panel -mb-safe-b -mr-safe-r -mt-safe-t !max-h-none border-border bg-surface-raised pb-safe-b pr-safe-r pt-safe-t text-foreground shadow-card sm:max-w-[27.5rem] sm:border-l"
     >
       <div className="flex shrink-0 items-start justify-between gap-3 pb-3 pl-6 pr-3 pt-[1.125rem]">
         <div className="min-w-0">

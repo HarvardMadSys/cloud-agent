@@ -103,9 +103,9 @@ The table below lists every saved setting an environment variable imports: its
 group and label in Admin → Settings, its built-in default and the values it
 accepts. The rows in the sections further down say what each one does. The
 table is generated from
-[`cloud_agent/settings.py`](apps/backend/cloud_agent/settings.py), the registry
-the admin pages check values against. After changing the registry, run
-`uv run python scripts/render_environment_settings.py`;
+[`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages), which
+declares each setting with the rules the admin pages check its value against.
+After changing one, run `uv run python scripts/render_environment_settings.py`;
 `tests/unit/test_environment_inventory.py` fails while the table is out of date.
 
 <!-- saved-settings:begin: generated, edit the registry instead -->
@@ -935,10 +935,10 @@ Decide these per deployment; record the answers in the private overlay.
    `tests/unit/test_env_classification.py` fail on a variable the code reads
    without a row here or an entry there.
 
-A saved setting in `cloud_agent/settings.py` with an environment name gets its
-row in the [Saved settings](#saved-settings) table, and a host setting in
+A saved setting in `cloud_agent/settings_pages/` with an environment name gets
+its row in the [Saved settings](#saved-settings) table, and a host setting in
 `cloud_agent_shared/host_settings.py` its row in
 [Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages),
-from the registry: run `uv run python scripts/render_environment_settings.py`
+from its declaration: run `uv run python scripts/render_environment_settings.py`
 instead of writing them. A saved setting still needs its row in its own section,
 saying what it does.

@@ -4,6 +4,7 @@ import '@/lib/i18n/dictionaries/projects';
 
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import {
@@ -45,18 +46,12 @@ export function DeleteProjectDialog({
       busy={busy}
       footer={
         <>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="ui-button ui-button-secondary"
-          >
+          <Button disabled={busy} onClick={onClose}>
             {t('projects.cancel')}
-          </button>
-          <button
-            type="button"
-            aria-disabled={busy}
-            aria-busy={busy}
+          </Button>
+          <Button
+            look="danger"
+            busy={busy}
             onClick={() =>
               void run(async () => {
                 await deleteNamedProject(project.id, action);
@@ -64,10 +59,9 @@ export function DeleteProjectDialog({
                 onClose();
               })
             }
-            className="ui-button ui-button-danger ui-button-held"
           >
             {t(busy ? 'projects.deleting' : 'projects.deleteConfirm')}
-          </button>
+          </Button>
         </>
       }
     >
