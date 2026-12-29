@@ -1591,6 +1591,20 @@ export interface ApiSchemas {
   AgentSessionSelection: {
     thread_ids: string[];
   };
+  /** One side chat of a conversation. No task list has it. */
+  AgentSideChat: {
+    first_message: string | null;
+    fork_anchor_job_id: string | null;
+    job_id: string;
+    last_activity_at: string;
+    sandbox_id: string | null;
+    state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    thread_id: string;
+  };
+  /** A conversation's side chats, the one last active first. */
+  AgentSideChatsResponse: {
+    side_chats: ApiSchemas['AgentSideChat'][];
+  };
   /** Open one interactive PTY after an agent run has settled. */
   AgentTerminalSessionCreateRequest: {
     cols?: number;
@@ -2252,7 +2266,7 @@ export interface ApiSchemas {
     program: string;
     result_event_id?: number | null;
     runtime: string;
-    status: 'running' | 'completed' | 'failed' | 'unknown';
+    status: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown';
     superseded?: boolean;
     tool: string;
     tool_error?: boolean;
