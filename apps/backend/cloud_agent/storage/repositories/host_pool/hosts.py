@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
+from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -46,6 +47,8 @@ from cloud_agent.storage.repositories.host_pool._common import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
+
+    from cloud_agent.domain.host_pool import ForceReason
 
 
 #: A removal that moves groups out still waits on host ``h``: for a group that
@@ -244,6 +247,27 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             )
 
     @staticmethod
+    def _refused(row: Any, *, force: bool, reason: ForceReason | None) -> str | None:
+        """Why the Host is not removed, or its work not ended now, read under its lock.
+
+        It may have reported again, or its removal may have been cancelled, since the
+        administrator looked. A removed Host has no work left, so a repeat is let through.
+        """
+        if not force:
+            return "fenced" if row["drain_fence_active"] else None
+        if row["status"] == HOST_DISABLED:
+            return None
+        pending = row["removal_requested_at"] is not None
+        if reason == "deployment":
+            return None if row["drain_fence_active"] else "not_held"
+        if reason == "now":
+            return None if pending else "not_removing"
+        # Without a reason either will do, for a page or script of before there was one.
+        if row["reporting"] and not (reason is None and pending):
+            return "still_reporting"
+        return None
+
+    @staticmethod
     def _may_drain(row: Any) -> bool:
         """Whether a removal may wait on this Host: in a move also before its first heartbeat."""
         return (
@@ -254,7 +278,12 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
 
     @override
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
     ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             # Before any row: two hosts removed together cannot each count on the other as a
@@ -273,15 +302,17 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
+                "last_heartbeat_at >= NOW() - make_interval(secs => $2) AS reporting, "
                 f"{slots_beside_turns('$1')} AS beside_turns, "
                 f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
                 "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
+                RECLAIMED_QUIET_SECONDS,
             )
             if row is None:
                 return "unknown"
-            if row["drain_fence_active"] and not force:
-                return "fenced"
+            if refused := self._refused(row, force=force, reason=reason):
+                return refused
             if force:
                 await self._remove_now(conn, host, changing_node=row["changing_node"])
                 return "ok"

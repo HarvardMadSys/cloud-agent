@@ -1605,7 +1605,7 @@ async def test_a_busy_removal_is_cancelled_by_putting_it_back_and_forced_at_once
     assert row["removal_requested_at"] is None
 
     assert await hosts.remove_host(host="runner-a") == "draining"
-    assert await hosts.remove_host(host="runner-a", force=True) == "ok"
+    assert await hosts.remove_host(host="runner-a", force=True, reason="now") == "ok"
 
     row = await hosts.get_host(host="runner-a")
     assert row["status"] == HOST_DISABLED
@@ -1641,7 +1641,10 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
     )
     assert residency is not None
 
-    assert await hosts.remove_host(host="runner-a", force=True) == "ok"
+    await host_pool_db.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW() - INTERVAL '11 minutes'"
+    )
+    assert await hosts.remove_host(host="runner-a", force=True, reason="gone") == "ok"
 
     assert await host_pool_store.attempt_commands.heartbeat(**fence, lease_ttl_seconds=600) == {
         "ok": False

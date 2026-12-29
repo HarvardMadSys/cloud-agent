@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from uuid import UUID
 
+    from cloud_agent.domain.host_pool import ForceReason
     from cloud_agent.ports.host_pool import HostPoolRepository
 
 
@@ -23,6 +24,24 @@ class HostCommandError(Exception):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+#: A refused ``force``: its public code, and what is said of the host.
+_FORCE_REFUSALS: dict[str, tuple[str, str]] = {
+    "still_reporting": (
+        ConflictCode.HOST_STILL_REPORTING,
+        "reported in the last 10 minutes, so its machine is not gone. Remove it without force: "
+        "it is removed once its work has ended.",
+    ),
+    "not_removing": (
+        "removal_not_pending",
+        "is not being removed any more. Remove it without force, or keep it.",
+    ),
+    "not_held": (
+        "deployment_drain_ended",
+        "is not held by a deployment any more. Remove it without force.",
+    ),
+}
 
 
 class SandboxPlacement:
@@ -180,14 +199,21 @@ class HostCommands:
             raise HostCommandError(409, f"The deployment drain epoch for {host!r} is invalid.")
         return drain_fence_epoch
 
-    async def remove(self, *, host: str, force: bool = False, allow_unmoved: bool = False) -> bool:
+    async def remove(
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
+    ) -> bool:
         """Revoke Host access without releasing any underlying machine.
 
         Returns whether the removal was deferred, until its sandboxes have moved and
         its running turns and environment runs end.
         """
         outcome = await self.repository.remove_host(
-            host=host, force=force, allow_unmoved=allow_unmoved
+            host=host, force=force, reason=reason, allow_unmoved=allow_unmoved
         )
         if outcome == "unknown":
             raise HostCommandError(404, f"Unknown runner host: {host}")
@@ -213,14 +239,17 @@ class HostCommands:
             raise HostCommandError(
                 409,
                 f"{host!r} is still running attempts and cannot stop taking work. Repeat with "
-                "force=true to expire their leases now under the retained-context fail-closed policy.",
+                "force=true&reason=gone to expire their leases now under the retained-context fail-closed policy.",
             )
         if outcome == "fenced":
             raise HostCommandError(
                 409,
-                f"{host!r} is held by an automated deployment drain; release it first or repeat with force=true.",
+                f"{host!r} is held by an automated deployment drain; release it first or repeat with force=true&reason=deployment.",
                 code=ConflictCode.DEPLOYMENT_DRAIN_ACTIVE,
             )
+        if refusal := _FORCE_REFUSALS.get(outcome):
+            code, message = refusal
+            raise HostCommandError(409, f"{host!r} {message}", code=code)
         deferred = outcome in {"draining", "moving_out"}
         if not deferred:
             retire_sandbox_manager_hosts([host])
