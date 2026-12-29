@@ -126,7 +126,7 @@ export function EnvironmentActions({
             </div>
             <textarea
               aria-label={t('environment.command')}
-              className="ui-input min-h-16 w-full font-mono text-xs"
+              className="ui-input ui-input-code min-h-16 w-full"
               placeholder="npm test"
               value={action.command}
               maxLength={MAX_COMMAND}
@@ -135,7 +135,7 @@ export function EnvironmentActions({
             />
             <FormField layout="inline" label={t('environment.directory')}>
               <input
-                className="ui-input min-w-0 flex-1 font-mono text-xs"
+                className="ui-input ui-input-code min-w-0 flex-1"
                 value={action.cwd}
                 maxLength={MAX_DIRECTORY}
                 spellCheck={false}

@@ -104,6 +104,29 @@ describe('deriveTimeline in time mode', () => {
 });
 
 describe('a model request on the recorded clock', () => {
+  it('is no step, and does not move the start of the answer stored after it', () => {
+    const ended = event({
+      id: 4,
+      event_type: 'model_request',
+      payload: { seq: 1, outcome: 'completed' },
+      created_at: '2026-08-19T10:00:59.000Z',
+    });
+    const [call, result, answer] = TIMED;
+    const drawn = (events: AgentThreadEventApi[]) => {
+      const steps = buildTrajectorySteps(events);
+      const shown = steps.filter((step) => !step.diagnostic);
+      return {
+        numbers: shown.map((step) => step.stepNo),
+        spans: deriveTimeline(steps, 'time').spans.filter((span) =>
+          shown.some((step) => step.key === span.key),
+        ),
+      };
+    };
+    const seqs = [call, result, ended, answer].map((one, index) => ({ ...one, seq: index + 1 }));
+    expect(drawn(seqs).numbers).toEqual([1, 2]);
+    expect(drawn(seqs).spans).toEqual(drawn([call, result, answer]).spans);
+  });
+
   const at = (seconds: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, seconds)).toISOString();
   const base = Date.parse(at(0));
 

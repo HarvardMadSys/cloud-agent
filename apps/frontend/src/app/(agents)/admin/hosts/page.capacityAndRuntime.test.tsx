@@ -612,6 +612,11 @@ describe('capacity panel', () => {
     await vi.waitFor(() =>
       expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything()),
     );
+    // The history is read as often as the list, so the read due with this answer may still name
+    // the removed source. The next one does not.
+    mocked.history.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
     expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
     expect(screen.queryByLabelText('Curve source')).not.toBeInTheDocument();
   });

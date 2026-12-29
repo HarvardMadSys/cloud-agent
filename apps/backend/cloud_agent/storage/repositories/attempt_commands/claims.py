@@ -1005,12 +1005,6 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                     terminal_resume_pending = cancel_requested,
                     detail = CASE WHEN cancel_requested THEN COALESCE(stop_reason, detail)
                                   ELSE detail END,
-                    -- A cancelled turn keeps what it reported; the next attempt of a
-                    -- queued one has to give its own.
-                    goal_report_parse = CASE WHEN cancel_requested
-                                             THEN goal_report_parse END,
-                    goal_report_outcome = CASE WHEN cancel_requested
-                                               THEN goal_report_outcome END,
                     current_attempt_id = NULL,
                     claim_retry_at = CASE WHEN cancel_requested OR $3::double precision = 0 THEN NULL
                                          ELSE clock_timestamp() + make_interval(secs => $3) END,

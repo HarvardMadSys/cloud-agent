@@ -96,6 +96,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_shared.environment import BoundEnvironment
+    from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
     from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
@@ -890,6 +891,7 @@ class ResidentTransportFactory:
         target_launch: ResidentLaunch,
         source_native_turn_no: int,
         numbered: NumberedTurns | None = None,
+        prompt: ForkPrompt | None = None,
     ) -> str:
         """Materialize or recover one prompt-free, journaled native fork."""
         source_id = self._check_fork_request(
@@ -931,6 +933,7 @@ class ResidentTransportFactory:
                 source_id,
                 source_native_turn_no,
                 numbered,
+                prompt,
                 baseline,
             )
         if not child_id or child_id == source_id:
@@ -1036,6 +1039,7 @@ class ResidentTransportFactory:
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
         """Ask the runtime for the fork's child session and return its id."""
@@ -1047,6 +1051,7 @@ class ResidentTransportFactory:
             source_id=source_id,
             source_native_turn_no=source_native_turn_no,
             numbered=numbered,
+            prompt=prompt,
             baseline=baseline,
         )
 

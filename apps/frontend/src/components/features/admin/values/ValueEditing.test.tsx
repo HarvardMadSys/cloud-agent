@@ -1,0 +1,573 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import toast from 'react-hot-toast';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ToastProvider } from '@/components/providers/ToastProvider';
+import { deferred } from '@/test/deferred';
+
+import { openReview, saveBar, saveIn } from './editingTestHelpers';
+import { Editor, field, saver } from './editorTestFixture';
+import type { SaveOutcome } from './types';
+import { useValueEditor, type ValueEditorOptions } from './useValueEditor';
+import type { ConsequenceCount } from './ValueReview';
+
+const FIELDS = [
+  field('turns', 'number', { label: 'Running turns', default: 4, minimum: 1, maximum: 100 }),
+  field('longest', 'number', {
+    label: 'Longest turn',
+    unit: 'seconds',
+    default: 7200,
+    appliesTo: 'New turns',
+    consequence: { when: 'lowered', text: 'Longer turns are stopped at the new limit.' },
+  }),
+  field('host', 'text', { label: 'Mail server', path: ['Email', 'SMTP'] }),
+  field('password', 'secret', { label: 'Mail password', path: ['Email', 'SMTP'] }),
+];
+const INITIAL = { turns: 6, longest: 14_400, host: 'smtp.example.org', password: true };
+
+const editor = (props: Partial<Parameters<typeof Editor>[0]> = {}) => {
+  const server = props.server ?? saver();
+  render(<Editor fields={FIELDS} initial={INITIAL} server={server} {...props} />);
+  return server;
+};
+const type = (name: string, value: string) =>
+  fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
+
+afterEach(() => {
+  act(() => toast.remove());
+  cleanup();
+});
+
+describe('unsaved changes', () => {
+  it('are counted with their sections, and Undo or the old value takes one away', () => {
+    editor();
+    expect(saveBar()).toHaveAttribute('inert');
+    type('Running turns', '8');
+    type('Mail server', 'mail.example.org');
+    expect(saveBar()).not.toHaveAttribute('inert');
+    expect(saveBar()).toHaveTextContent('2 unsaved changesTasks, Email');
+    expect(screen.getByText('Was 6')).toBeVisible();
+
+    type('Running turns', '6');
+    expect(saveBar()).toHaveTextContent('1 unsaved changeEmail');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Mail server' }));
+    expect(screen.getByRole('textbox', { name: 'Mail server' })).toHaveValue('smtp.example.org');
+    expect(screen.getByRole('textbox', { name: 'Mail server' })).toHaveFocus();
+    expect(saveBar()).toHaveAttribute('inert');
+  });
+
+  it('are taken back in one field with Escape', () => {
+    editor();
+    type('Mail server', 'mail.example.org');
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Mail server' }), { key: 'Escape' });
+    expect(screen.getByRole('textbox', { name: 'Mail server' })).toHaveValue('smtp.example.org');
+  });
+
+  it('stay where Escape is for the input method', () => {
+    editor();
+    type('Mail server', 'mail.example.org');
+    const server = screen.getByRole('textbox', { name: 'Mail server' });
+    fireEvent.keyDown(server, { key: 'Escape', isComposing: true });
+    expect(server).toHaveValue('mail.example.org');
+  });
+
+  it('come back after Discard', async () => {
+    editor();
+    type('Running turns', '8');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('6');
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveFocus();
+    await screen.findByText('1 change discarded');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('8');
+  });
+
+  it('are not offered back once their editor is gone', async () => {
+    const { unmount } = render(<Editor fields={FIELDS} initial={INITIAL} server={saver()} />);
+    type('Running turns', '8');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    await screen.findByText('1 change discarded');
+    unmount();
+    render(<ToastProvider />);
+    expect(screen.queryByText('1 change discarded')).not.toBeInTheDocument();
+  });
+
+  it('are not reviewed while a value is not allowed, which the bar leads to', () => {
+    const onShow = vi.fn();
+    editor({ onShow });
+    type('Mail server', 'mail.example.org');
+    type('Running turns', '0');
+    expect(screen.getByRole('alert')).toHaveTextContent('Between 1 and 100.');
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toBeInvalid();
+    const review = within(saveBar()).getByRole('button', { name: 'Review' });
+    expect(review).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(review);
+    expect(onShow).toHaveBeenCalledWith(FIELDS[0]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    type('Running turns', '');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number.');
+  });
+
+  it('leave out a setting that no longer applies, and keep it for when it does', () => {
+    editor({
+      applies: (one, valueOf) => one.key !== 'password' || valueOf({ ...one, key: 'host' }) !== '',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Mail password' }));
+    fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
+    type('Mail server', '');
+    expect(screen.queryByLabelText('Mail password')).not.toBeInTheDocument();
+    expect(saveBar()).toHaveTextContent('1 unsaved change');
+    type('Mail server', 'mail.example.org');
+    expect(screen.getByLabelText('Mail password')).toHaveValue('new');
+    expect(saveBar()).toHaveTextContent('2 unsaved changes');
+  });
+});
+
+it('keeps apart settings of one name in two documents', () => {
+  const archive = field('enabled', 'boolean', { document: 'archive' });
+  const compute = field('enabled', 'boolean', { document: 'compute' });
+  const options: ValueEditorOptions = {
+    fields: [archive, compute],
+    savedOf: (one) => ({ value: one === archive }),
+    save: saver().save,
+    // Each applies while its own value is on.
+    applies: (one, valueOf) => valueOf(one) === true,
+  };
+  const { result } = renderHook(() => useValueEditor(options));
+  expect(result.current.fields).toEqual([archive]);
+  act(() => result.current.edit(compute, true));
+  expect(result.current.fields).toEqual([archive, compute]);
+  expect(result.current.unsaved.map(({ field: one }) => one)).toEqual([compute]);
+});
+
+describe('the review', () => {
+  it('shows each change with where it is, what it is about and what follows', async () => {
+    editor();
+    type('Longest turn', '3');
+    const dialog = await openReview();
+    expect(dialog).toHaveAccessibleName('Review 1 change');
+    expect(within(dialog).getByText('Tasks › Limits')).toBeVisible();
+    expect(within(dialog).getByRole('heading', { name: 'Longest turn' })).toBeVisible();
+    expect(within(dialog).getByText('Applies to new turns')).toBeVisible();
+    expect(within(dialog).getByText('4 hours')).toBeVisible();
+    expect(within(dialog).getByText('3 hours')).toBeVisible();
+    expect(within(dialog).getByText('Longer turns are stopped at the new limit.')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveFocus();
+    expect(within(dialog).queryByLabelText(/Note/)).not.toBeInTheDocument();
+  });
+
+  it('saves them together, with the note, and says so', async () => {
+    const server = editor({ takesNote: true });
+    type('Running turns', '8');
+    type('Mail server', '');
+    const dialog = await openReview();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /^Note/ }), {
+      target: { value: ' For the course. ' },
+    });
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(server.sent).toEqual([
+      {
+        note: 'For the course.',
+        changes: [
+          { document: 'settings', key: 'turns', from: 6, to: 8 },
+          { document: 'settings', key: 'host', from: 'smtp.example.org', to: '' },
+        ],
+      },
+    ]);
+    expect(await screen.findByText('2 settings saved')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('8');
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveFocus();
+    expect(saveBar()).toHaveAttribute('inert');
+  });
+
+  it('says what replacing a key that is in use does, and nothing for a first one', async () => {
+    const key = field('signing', 'secret', {
+      label: 'Server signing key',
+      consequence: {
+        when: 'changed',
+        text: 'Running turns end, and every server must be set up again.',
+      },
+    });
+    const enter = async (button: string) => {
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      fireEvent.change(screen.getByLabelText('Server signing key'), { target: { value: 'new' } });
+      return openReview();
+    };
+    editor({ fields: [key], initial: { signing: true } });
+    expect(await enter('Replace Server signing key')).toHaveTextContent('Running turns end');
+    cleanup();
+    editor({ fields: [key], initial: { signing: false } });
+    expect(await enter('Add Server signing key')).not.toHaveTextContent('Running turns end');
+  });
+
+  it('leaves one out, and closes with the last', async () => {
+    editor();
+    type('Running turns', '8');
+    type('Mail server', 'mail.example.org');
+    const dialog = await openReview();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Leave out Running turns' }));
+    expect(dialog).toHaveAccessibleName('Review 1 change');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Leave out Mail server' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('6');
+  });
+
+  it('opens with Ctrl and S, and not without a change', async () => {
+    editor();
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    type('Running turns', '8');
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: 'Review 1 change' })).toBeVisible();
+  });
+
+  it('says a refusal at the change it names, and lets it be saved again', async () => {
+    const refused: SaveOutcome = {
+      refused: [{ document: 'settings', key: 'host', message: 'No server answers there.' }],
+    };
+    const onShow = vi.fn();
+    const server = editor({ server: saver([refused]), onShow });
+    type('Running turns', '8');
+    type('Mail server', 'nowhere.example.org');
+    let dialog = await openReview();
+    saveIn(dialog);
+    const said = await within(dialog).findByRole('alert');
+    expect(said).toHaveTextContent('No server answers there.');
+    expect(said.closest('li')).toHaveTextContent('Mail server');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('No server answers there.');
+    expect(onShow).toHaveBeenCalledExactlyOnceWith(FIELDS[2]);
+    dialog = await openReview();
+    saveIn(dialog);
+    expect(await screen.findByText('2 settings saved')).toBeVisible();
+    expect(server.sent).toHaveLength(2);
+  });
+
+  it('says a refusal of a setting that is not in it at one that is', async () => {
+    const refused: SaveOutcome = {
+      refused: [{ document: 'settings', key: 'password', message: 'Enter the password again.' }],
+    };
+    editor({ server: saver([refused]) });
+    type('Running turns', '8');
+    type('Mail server', 'mail.example.org');
+    const dialog = await openReview();
+    saveIn(dialog);
+    const said = await within(dialog).findByRole('alert');
+    expect(said).toHaveTextContent('Enter the password again.');
+    expect(said.closest('li')).toHaveTextContent('Mail server');
+  });
+
+  it('keeps the changes when nothing could be saved, and says why', async () => {
+    const server = editor({ server: saver([{ failed: 'The server did not answer.' }]) });
+    type('Running turns', '8');
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The server did not answer.',
+    );
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(server.sent).toHaveLength(2);
+  });
+
+  it('sends one save at a time and stays open meanwhile', async () => {
+    const answer = deferred<SaveOutcome>();
+    const server = saver();
+    server.save.mockImplementationOnce(() => answer.promise);
+    editor({ server });
+    type('Running turns', '8');
+    const dialog = await openReview();
+    saveIn(dialog);
+    const button = await within(dialog).findByRole('button', { name: 'Saving' });
+    fireEvent.click(button);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(dialog).toBeVisible();
+    expect(server.save).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve({ saved: [] }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it('waits for what a change is counted to do, again where somebody else changed it', async () => {
+    let counted = () => {};
+    const Count: ConsequenceCount = ({ change, onCounted }) => {
+      counted = onCounted;
+      return <>Stops 3 turns of {String(change.from)}.</>;
+    };
+    editor({
+      fields: [
+        field('turns', 'number', {
+          label: 'Running turns',
+          consequence: { when: 'changed', count: 'stopped' },
+        }),
+      ],
+      initial: { turns: 6 },
+      counts: { stopped: Count },
+      server: saver([{ conflicts: [{ document: 'settings', key: 'turns', value: 12 }] }]),
+    });
+    type('Running turns', '8');
+    const dialog = await openReview();
+    expect(within(dialog).getByText('Stops 3 turns of 6.')).toBeVisible();
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    act(() => counted());
+    expect(save).toHaveAttribute('aria-disabled', 'false');
+
+    fireEvent.click(save);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep mine' }));
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    expect(within(dialog).getByText('Stops 3 turns of 12.')).toBeVisible();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    act(() => counted());
+    expect(save).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('is opened again without what the last save failed with', async () => {
+    editor({ server: saver([{ failed: 'The connection was lost.' }]) });
+    type('Running turns', '8');
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByText('The connection was lost.')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await openReview()).not.toHaveTextContent('The connection was lost.');
+  });
+});
+
+describe('a change by somebody else', () => {
+  const theirs: SaveOutcome = {
+    conflicts: [
+      {
+        document: 'settings',
+        key: 'turns',
+        value: 12,
+        by: 'Ben Holt',
+        at: new Date(Date.now() - 125_000).toISOString(),
+      },
+    ],
+  };
+
+  it('is asked about in the review, and Keep mine saves over it', async () => {
+    const server = editor({ server: saver([theirs]) });
+    type('Running turns', '8');
+    const dialog = await openReview();
+    saveIn(dialog);
+    const question = await within(dialog).findByRole('group', {
+      name: 'Running turns was changed meanwhile',
+    });
+    expect(question).toHaveTextContent('Ben Holt changed this to 12, 2 minutes ago.');
+    expect(within(question).getByRole('button', { name: 'Keep Ben’s' })).toBeVisible();
+    fireEvent.click(within(question).getByRole('button', { name: 'Keep mine' }));
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(server.sent[1].changes).toEqual([
+      { document: 'settings', key: 'turns', from: 12, to: 8 },
+    ]);
+  });
+
+  it('is asked about at once where it was read already, and Keep theirs drops mine', async () => {
+    const server = editor();
+    type('Running turns', '8');
+    type('Mail server', 'mail.example.org');
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    const dialog = await openReview();
+    expect(within(dialog).getByRole('button', { name: 'Keep mine' })).toHaveFocus();
+    expect(within(dialog).getByText('This was changed to 12 meanwhile.')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep theirs' }));
+    expect(dialog).toHaveAccessibleName('Review 1 change');
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(server.sent[0].changes.map(({ key }) => key)).toEqual(['host']);
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('12');
+  });
+
+  it('is nothing to ask about where it is the value I want', async () => {
+    editor();
+    type('Running turns', '12');
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    expect(saveBar()).toHaveAttribute('inert');
+    // What I enter next, I enter over theirs.
+    type('Running turns', '9');
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent('From12to9');
+    expect(within(dialog).queryByRole('button', { name: 'Keep mine' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Undo after a save', () => {
+  it('saves the values from before, the default as the default', async () => {
+    const server = editor({ initial: { ...INITIAL, turns: 4 } });
+    type('Running turns', '8');
+    type('Longest turn', '3');
+    saveIn(await openReview());
+    await screen.findByText('2 settings saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Changed back')).toBeVisible();
+    expect(server.sent[1].changes).toEqual([
+      { document: 'settings', key: 'turns', from: 8, to: null },
+      { document: 'settings', key: 'longest', from: 10_800, to: 14_400 },
+    ]);
+    expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('4');
+  });
+
+  it('is not offered where a secret was replaced, not even for the rest', async () => {
+    const server = editor();
+    type('Mail server', 'mail.example.org');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Mail password' }));
+    fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
+    const dialog = await openReview();
+    expect(within(dialog).getByText('New value')).toBeVisible();
+    expect(dialog).not.toHaveTextContent('new');
+    saveIn(dialog);
+    expect(await screen.findByText('2 settings saved')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(server.sent).toHaveLength(1);
+  });
+
+  it('removes a secret that was added', async () => {
+    const server = editor({ initial: { ...INITIAL, password: false } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Mail password' }));
+    fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
+    saveIn(await openReview());
+    await screen.findByText('1 setting saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Changed back');
+    expect(server.sent[1].changes).toEqual([
+      { document: 'settings', key: 'password', from: true, to: null },
+    ]);
+  });
+
+  it('is not offered where there is nothing to bring back', async () => {
+    editor();
+    fireEvent.click(screen.getByRole('button', { name: 'About Mail password' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    const dialog = await openReview();
+    expect(within(dialog).getByText('Removed')).toBeVisible();
+    expect(dialog).toHaveTextContent('Features that use it may stop working');
+    saveIn(dialog);
+    expect(await screen.findByText('1 setting saved')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('says that somebody has changed the value again since', async () => {
+    const server = saver();
+    editor({ server });
+    type('Running turns', '8');
+    saveIn(await openReview());
+    await screen.findByText('1 setting saved');
+    server.answers.push({ conflicts: [{ document: 'settings', key: 'turns', value: 12 }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(
+      await screen.findByText('Not changed back. Running turns changed again since.'),
+    ).toBeVisible();
+  });
+
+  it('gives a server back its value for every server', async () => {
+    const own = { fields: [FIELDS[0]], initial: { turns: 6 }, everyServer: { turns: 6 } };
+    const server = editor(own);
+    expect(screen.getByText('Every server: 6')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use here too' }));
+    const dialog = await openReview();
+    saveIn(dialog);
+    await screen.findByText('1 setting saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Changed back');
+    expect(server.sent.map(({ changes }) => changes[0].to)).toEqual([null, 6]);
+  });
+});
+
+describe('leaving with unsaved changes', () => {
+  const leaving = () => {
+    const link = document.createElement('a');
+    link.href = '/admin/users';
+    const followed = vi.fn((event: MouseEvent) => event.preventDefault());
+    link.addEventListener('click', followed);
+    document.body.append(link);
+    return { link, followed, done: () => link.remove() };
+  };
+
+  it('asks first, and Stay keeps them', async () => {
+    editor();
+    const { link, followed, done } = leaving();
+    type('Running turns', '8');
+    fireEvent.click(link);
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    expect(dialog).toHaveTextContent('1 change is not saved: Running turns.');
+    expect(within(dialog).getByRole('button', { name: 'Stay' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(dialog).not.toBeInTheDocument();
+    expect(followed).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+    expect(followed).toHaveBeenCalledTimes(1);
+    done();
+  });
+
+  it('asks nothing without a change, for a new tab, or inside the editor', () => {
+    editor();
+    const { link, followed, done } = leaving();
+    fireEvent.click(link);
+    expect(followed).toHaveBeenCalledTimes(1);
+    type('Running turns', '8');
+    fireEvent.click(link, { ctrlKey: true });
+    link.href = `${window.location.pathname}?tab=accounts`;
+    fireEvent.click(link);
+    expect(followed).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    done();
+  });
+
+  it('asks before Back, but not while the page’s own addresses are gone through', async () => {
+    const pages = Object.assign(new EventTarget(), { currentEntry: { index: 3 } });
+    vi.stubGlobal('navigation', pages);
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+    /** Whether the browser may move `steps` pages to `path`. */
+    const moves = (path: string, steps: number) =>
+      pages.dispatchEvent(
+        Object.assign(new Event('navigate', { cancelable: true }), {
+          navigationType: 'traverse',
+          destination: { url: `${window.location.origin}${path}`, index: 3 + steps },
+        }),
+      );
+    editor();
+    type('Running turns', '8');
+    expect(moves(`${window.location.pathname}?tab=accounts`, -1)).toBe(true);
+    expect(moves('/admin/users', -2)).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+    expect(go).toHaveBeenCalledWith(-2);
+    expect(moves('/admin/users', -2)).toBe(true);
+    // The browser did not leave, so it asks again.
+    await waitFor(() => expect(moves('/admin/users', -2)).toBe(false), { timeout: 3000 });
+    vi.unstubAllGlobals();
+    go.mockRestore();
+  });
+
+  it('asks in the browser’s words before the tab closes', () => {
+    editor();
+    const close = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(close()).toBe(false);
+    type('Running turns', '8');
+    expect(close()).toBe(true);
+  });
+});

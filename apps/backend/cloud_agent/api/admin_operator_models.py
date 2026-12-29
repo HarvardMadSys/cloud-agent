@@ -14,9 +14,10 @@ import hmac
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import Field
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -103,11 +104,10 @@ class _Storage(Protocol):
     residency: ResidencyRepository
 
 
-router = APIRouter(
-    prefix="/admin/agent/operator-model-connections",
+router = admin_router(
+    "/admin/agent/operator-model-connections",
     tags=["operator-model-connections"],
     route_class=_ConnectionRoute,
-    dependencies=[Depends(verify_admin_access)],
 )
 
 

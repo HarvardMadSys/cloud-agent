@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves this at runtime.
 
-from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
@@ -48,15 +49,7 @@ _UNAVAILABLE = "usage_temporarily_unavailable"
 _SUPPORTED_QUERY_KEYS = frozenset({"since", "until", "user_id", "model", "runtime", "repo"})
 
 
-def _no_store(response: Response) -> None:
-    """A cached aggregate would outlive the usage it was read from."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/usage",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/usage")
 
 
 def get_admin_usage_queries(

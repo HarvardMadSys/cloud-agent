@@ -32,6 +32,7 @@ from tests.support.fake_s3 import (
     StoredObject,
     serve_sdk,
 )
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent.domain.sandbox_deletion import (
     DELETION_RETRY_MAX_ATTEMPTS,
@@ -63,7 +64,6 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import _shut_down, create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
