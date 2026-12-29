@@ -17,7 +17,6 @@ from cloud_agent.ports.attempt_summaries import AttemptSummaries
 from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.context_queries import ContextQueries
-from cloud_agent.ports.conversation_commands import ConversationCommands
 from cloud_agent.ports.conversation_queries import ConversationQueries
 from cloud_agent.ports.environments import (
     EnvironmentBindingRepository,
@@ -44,7 +43,6 @@ __all__ = [
     "CommandExecutionQueries",
     "ComputeResourceRepository",
     "ContextQueries",
-    "ConversationCommands",
     "ConversationQueries",
     "EnvironmentBindingRepository",
     "EnvironmentConfigurationRepository",

@@ -92,7 +92,6 @@ if TYPE_CHECKING:
         CommandExecutionQueries,
         ComputeResourceRepository,
         ContextQueries,
-        ConversationCommands,
         ConversationQueries,
         ExecutionQueries,
         FileActivityQueries,
@@ -184,7 +183,7 @@ class Storage:
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
-        self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
+        self.conversation_commands = PostgresConversationCommands(pool)
         self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
         self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
         self.projects = PostgresProjectRepository(pool)
