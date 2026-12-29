@@ -83,6 +83,9 @@ imports inside functions and `TYPE_CHECKING` blocks:
 - In the shared package, only `cloud_agent_shared/git/` (Git subprocesses and
   archives) and the operation-profiling collector may import process, network
   or background-thread modules. The tests list each exemption.
+- Each module imports only from its own layer and the layers below it, and the
+  packages of one layer do not import each other in a circle
+  ([the layers](code-structure.md#the-layers)).
 - HTTP adapters call application flows and the storage capabilities they need.
   Bootstrap, application flows, workers and domain modules never import route
   modules. Application flows and domain rules never import FastAPI or
