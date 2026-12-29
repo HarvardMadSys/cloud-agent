@@ -112,6 +112,69 @@ async def test_a_save_names_the_revision_it_started_from(job_store, job_pool):
     ] == "Development"
 
 
+def _apart_from_time(environment):
+    return {key: value for key, value in environment.items() if key != "updated_at"}
+
+
+async def test_a_save_sent_again_after_its_answer_was_lost_is_answered_as_the_first(
+    job_store, job_pool
+):
+    team = await new_team(job_store)
+    token = {"name": "TOKEN", "value": "private-one"}
+    region = {"name": "REGION", "value": "eu", "secret": False}
+    keep = {"name": "TOKEN", "operation": "keep"}
+    script = EnvironmentScripts(setup_script="npm ci").model_dump()
+    for scope in ({}, {"team_id": team.id}, {"repo": None, "name": "Global"}):
+        document = {"document": script} if scope.get("repo", "org/repo") else {}
+        create = {**scope, "edits": [token]}
+        made = await _publish(job_store, **create)
+        assert _apart_from_time(await _publish(job_store, **create)) == _apart_from_time(made)
+
+        edit = {**scope, **document, "environment_id": made["id"], "revision": 1}
+        edit["edits"] = [keep, region]
+        written = await _written(job_pool)
+        saved = await _publish(job_store, **edit)
+        assert _apart_from_time(await _publish(job_store, **edit)) == _apart_from_time(saved)
+        assert saved["revision"] == 2
+        assert await _written(job_pool) == (written[0], written[1] + 1)
+    # The repeats are not in the team's log either.
+    assert (
+        await job_pool.fetchval(
+            "SELECT COUNT(*) FROM agent_team_audit_events WHERE action LIKE 'environment_%'"
+        )
+        == 2
+    )
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"edits": [{"name": "TOKEN", "value": "private-two"}]},
+        {"edits": [{"name": "TOKEN", "value": "private-one", "phase": "setup"}]},
+        {"edits": []},
+        {"document": EnvironmentScripts(setup_script="npm ci").model_dump()},
+        {"name": "development"},
+    ],
+)
+async def test_a_different_save_at_a_past_revision_is_refused(job_store, job_pool, other):
+    """Another tab's save, a Secret's value included, is never taken for the one stored."""
+    sent = {"edits": [{"name": "TOKEN", "value": "private-one"}]}
+    env = await _publish(job_store, **sent)
+    with pytest.raises(EnvironmentConflict, match="already uses this name"):
+        await _publish(job_store, **{**sent, **other})
+
+    sent = {**sent, "environment_id": env["id"], "revision": 1}
+    await _publish(job_store, **sent)
+    if other != {"edits": []}:  # An edit that names no variable leaves them as they were.
+        with pytest.raises(EnvironmentConflict, match="refresh before saving"):
+            await _publish(job_store, **{**sent, **other})
+    # Nor once a later save replaced it.
+    await _publish(job_store, **{**sent, "revision": 2, "edits": []})
+    with pytest.raises(EnvironmentConflict, match="refresh before saving"):
+        await _publish(job_store, **sent)
+    assert await _written(job_pool) == (1, 3)
+
+
 async def test_two_environments_of_a_repository_never_share_a_name(job_store, job_pool):
     await _save(job_store)
     other = await _save(job_store, name="Other")

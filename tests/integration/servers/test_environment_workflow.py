@@ -129,7 +129,12 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     response = await http.patch(f"/v1/agent/environments/{env['id']}", json=update)
     assert response.status_code == 200, response.text
     assert response.json()["revision"] == 2
-    stale = await http.patch(f"/v1/agent/environments/{env['id']}", json=update)
+    # Sent again after a lost answer, it is answered again; another change is refused.
+    repeated = await http.patch(f"/v1/agent/environments/{env['id']}", json=update)
+    assert (repeated.status_code, repeated.json()["revision"]) == (200, 2)
+    stale = await http.patch(
+        f"/v1/agent/environments/{env['id']}", json={**update, "setup_script": "make deps"}
+    )
     assert stale.status_code == 409
     assert stale.json()["current_revision"] == 2
     bound = (await http.get(path)).json()

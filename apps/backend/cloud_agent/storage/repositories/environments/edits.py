@@ -283,6 +283,72 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             )
         return list(values.values()), changes
 
+    async def _took_effect(
+        self,
+        conn: Any,
+        row: Mapping[str, Any],
+        *,
+        name: str,
+        revision: int,
+        scripts: dict[str, Any],
+        edits: builtins.list[VariableEdit],
+    ) -> bool:
+        """Whether a save made at ``revision`` is what the current version ``row`` already holds.
+
+        A client whose answer was lost sends the save again. Only the very next version counts, so
+        that a save never hides one made in between.
+        """
+        if row["revision"] != revision + 1 or row["name"] != name:
+            return False
+        before = await self._environment_version(conn, row["id"], revision) if revision else None
+        saved = await self._environment_version(conn, row["id"], revision + 1)
+        if saved is None or _json(saved["document"]) != scripts:
+            return False
+        stored = await self._environment_stored_variables(conn, before["id"] if before else None)
+        try:
+            edited, _changes = self._apply_variable_edits(stored, edits)
+        except EnvironmentInputError:
+            return False
+        held = await self._environment_stored_variables(conn, saved["id"])
+        wanted, current = (
+            {v.name: v for v in self._environment_decode(values)} for values in (edited, held)
+        )
+        return wanted == current
+
+    async def _repeated_save(
+        self,
+        conn: Any,
+        user_id: str,
+        *,
+        repo: str | None,
+        name: str,
+        environment_id: str | None,
+        revision: int,
+        team_id: str | None,
+        scripts: dict[str, Any],
+        edits: builtins.list[VariableEdit],
+    ) -> dict[str, Any] | None:
+        """The environment, when this very save was stored before; else None."""
+        if environment_id is None:
+            environment_id = await conn.fetchval(
+                "SELECT id FROM agent_environments WHERE user_id=$1 "
+                "AND repo IS NOT DISTINCT FROM $2 AND team_id IS NOT DISTINCT FROM $3 "
+                "AND project_id IS NULL AND archived_at IS NULL "
+                "AND ($2::text IS NULL OR normalized_name=$4)",
+                user_id,
+                repo,
+                team_id,
+                name.casefold(),
+            )
+            if environment_id is None:
+                return None
+        row = await self._environment_row(conn, user_id, environment_id, edit=True)
+        if row["repo"] != repo or not await self._took_effect(
+            conn, row, name=name, revision=revision, scripts=scripts, edits=edits
+        ):
+            return None
+        return await self._environment_public(conn, row)
+
     @override
     async def save_environment(
         self,
@@ -303,6 +369,19 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 await self._environment_lock(conn, user_id)
                 if expected_global_revision is not None:
                     await self._check_global_revision(conn, user_id, expected_global_revision)
+                repeated = await self._repeated_save(
+                    conn,
+                    user_id,
+                    repo=repo,
+                    name=name,
+                    environment_id=environment_id,
+                    revision=revision,
+                    team_id=team_id,
+                    scripts=scripts,
+                    edits=parsed,
+                )
+                if repeated is not None:
+                    return repeated
                 row, created = await self._row_to_save(
                     conn,
                     user_id,
@@ -510,6 +589,63 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 [{"operation": "restore", "source_revision": source_revision}],
             )
 
+    async def _publish_project_environment(
+        self,
+        conn: Any,
+        user_id: str,
+        project_id: str,
+        existing: Mapping[str, Any] | None,
+        *,
+        name: str,
+        revision: int,
+        scripts: dict[str, Any],
+        edits: builtins.list[VariableEdit],
+    ) -> dict[str, Any]:
+        """Publish the next version of a project's environment, made here when it has none."""
+        current_rev = int(existing["revision"]) if existing is not None else 0
+        if current_rev != revision:
+            raise EnvironmentConflict(
+                "Environment changed; refresh before saving",
+                current_revision=current_rev,
+            )
+        if existing is None:
+            row = dict(
+                await conn.fetchrow(
+                    "INSERT INTO agent_environments"
+                    "(id,user_id,repo,project_id,name,normalized_name) "
+                    "VALUES($1,$2,NULL,$3,$4,$5) RETURNING *",
+                    _id(),
+                    user_id,
+                    project_id,
+                    name,
+                    name.casefold(),
+                )
+            )
+        else:
+            row = dict(existing)
+            await conn.execute(
+                "UPDATE agent_environments SET name=$2,normalized_name=$3 WHERE id=$1",
+                row["id"],
+                name,
+                name.casefold(),
+            )
+        version = (
+            await self._environment_version(conn, row["id"], revision) if revision > 0 else None
+        )
+        old = await self._environment_stored_variables(conn, version["id"] if version else None)
+        values, changes = self._apply_variable_edits(old, edits)
+        await self._environment_check_merged(
+            conn,
+            user_id,
+            None,
+            row["id"],
+            self._environment_decode(values),
+            project_id=project_id,
+        )
+        return await self._environment_publish(
+            conn, {**row, "name": name}, scripts, values, changes
+        )
+
     @override
     async def save_project_environment(
         self,
@@ -541,49 +677,21 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 user_id,
                 project_id,
             )
-            current_rev = int(existing["revision"]) if existing is not None else 0
-            if current_rev != revision:
-                raise EnvironmentConflict(
-                    "Environment changed; refresh before saving",
-                    current_revision=current_rev,
-                )
-            if existing is None:
-                row = dict(
-                    await conn.fetchrow(
-                        "INSERT INTO agent_environments"
-                        "(id,user_id,repo,project_id,name,normalized_name) "
-                        "VALUES($1,$2,NULL,$3,$4,$5) RETURNING *",
-                        _id(),
-                        user_id,
-                        project_id,
-                        env_name,
-                        env_name.casefold(),
-                    )
-                )
+            if existing is not None and await self._took_effect(
+                conn, existing, name=env_name, revision=revision, scripts=scripts, edits=parsed
+            ):
+                published = await self._environment_public(conn, existing)
             else:
-                row = dict(existing)
-                await conn.execute(
-                    "UPDATE agent_environments SET name=$2,normalized_name=$3 WHERE id=$1",
-                    row["id"],
-                    env_name,
-                    env_name.casefold(),
+                published = await self._publish_project_environment(
+                    conn,
+                    user_id,
+                    project_id,
+                    existing,
+                    name=env_name,
+                    revision=revision,
+                    scripts=scripts,
+                    edits=parsed,
                 )
-            version = (
-                await self._environment_version(conn, row["id"], revision) if revision > 0 else None
-            )
-            old = await self._environment_stored_variables(conn, version["id"] if version else None)
-            values, changes = self._apply_variable_edits(old, parsed)
-            await self._environment_check_merged(
-                conn,
-                user_id,
-                None,
-                row["id"],
-                self._environment_decode(values),
-                project_id=project_id,
-            )
-            published = await self._environment_publish(
-                conn, {**row, "name": env_name}, scripts, values, changes
-            )
         return {
             "environment": published,
             "globals": await self.get_global_environment(user_id),
