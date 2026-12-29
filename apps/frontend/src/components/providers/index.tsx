@@ -3,7 +3,9 @@
 // The TanStack Query cache is one module value (`@/lib/query/appQueryClient`), so it needs no
 // provider here.
 
+import { useEffect } from 'react';
 import type { RuntimeSiteConfig } from '@/config/site';
+import { followTouchKeyboard } from '@/lib/windowEdges';
 import { AccountLocaleSync } from './AccountLocaleSync';
 import { AuthProvider } from './AuthProvider';
 import { LocaleProvider } from './LocaleProvider';
@@ -21,6 +23,7 @@ export function Providers({
   children: React.ReactNode;
 }) {
   const { sessionCookie, user, locale, strings } = useRequestFacts(facts);
+  useEffect(followTouchKeyboard, []);
   return (
     <SiteConfigProvider config={siteConfig}>
       <ThemeProvider>

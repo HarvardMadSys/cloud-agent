@@ -26,6 +26,7 @@ from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
     COVERED_GROUP_SQL,
+    HOST_HEARD_AT_SQL,
     HOST_RETAINED_GROUP,
     SILENT_BY_PLAN_SQL,
     cancel_enroll_tokens,
@@ -34,10 +35,12 @@ from cloud_agent.storage._sql.hosts import (
     revoke_host_credentials,
 )
 from cloud_agent.storage._sql.move_out import (
+    CHATS_WAIT_FOR_HOST_SQL,
     MOVABLE_GROUP_SQL,
     UNMOVABLE_GROUP_SQL,
     UNMOVED_GROUP_SQL,
-    move_out_possible,
+    checkpoints_blocker,
+    move_out_blocker,
 )
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
@@ -310,6 +313,28 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             or transition_allowed(row["status"], HOST_DRAINING)
         )
 
+    @staticmethod
+    async def _would_strand(conn: Any, host: str, groups: Any, blocker: str | None) -> str | None:
+        """Why a removal now would leave chats that cannot go on, or ``None``.
+
+        ``blocker`` is why the groups that have yet to stop cannot move out.
+        """
+        to_stop = groups["to_stop"]
+        if to_stop and blocker == "checkpoints_disabled":
+            return "checkpoints_off"
+        if to_stop or groups["covered"] or groups["waiting"]:
+            # They go on from their checkpoints, which only another host restores.
+            missing = await checkpoints_blocker(conn, host)
+            if missing == "no_restore_target":
+                return "no_move_target"
+            # Without archives this host restores the ones that wait no more than any other.
+            if missing and (to_stop or groups["covered"]):
+                return "checkpoints_off"
+        if to_stop and blocker == "archive_settings_not_applied":
+            return "settings_not_applied"
+        # Groups that have yet to stop cannot while their host is silent.
+        return "cannot_move" if groups["unmovable"] or (to_stop and blocker) else None
+
     @override
     async def remove_host(
         self,
@@ -336,8 +361,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
-                # Registering clears the heartbeat. Without a credential no machine has the name.
-                "credential_hash IS NOT NULL AND COALESCE(last_heartbeat_at, last_seen_at) "
+                # Without a credential no machine has the name.
+                "credential_hash IS NOT NULL "
+                f"AND {HOST_HEARD_AT_SQL.format(host='agent_runner_hosts')} "
                 ">= NOW() - make_interval(secs => $2) AS reporting, "
                 f"{slots_beside_turns('$1')} AS beside_turns, "
                 f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
@@ -358,7 +384,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 f"""
                 SELECT count(*) FILTER (WHERE {MOVABLE_GROUP_SQL} AND NOT {COVERED_GROUP_SQL})
                            AS to_stop,
-                       count(*) FILTER (WHERE {UNMOVABLE_GROUP_SQL}) AS unmovable
+                       count(*) FILTER (WHERE {COVERED_GROUP_SQL}) AS covered,
+                       count(*) FILTER (WHERE {UNMOVABLE_GROUP_SQL}) AS unmovable,
+                       {CHATS_WAIT_FOR_HOST_SQL} AS waiting
                 FROM agent_sandboxes g WHERE g.host = $1 AND {UNMOVED_GROUP_SQL}
                 """,
                 host,
@@ -382,14 +410,12 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             # none, but a covered group should not wait for it. So a host that still runs either moves out
             # whenever it can.
             running = row["slots_used"] or row["beside_turns"]
-            moving = bool(groups["to_stop"] or running) and await move_out_possible(
-                conn, [host], need_target=True
-            )
-            if not allow_unmoved:
-                if groups["to_stop"] and not moving:
-                    return "no_move_target"
-                if groups["unmovable"]:
-                    return "cannot_move"
+            blocker = await move_out_blocker(conn, [host], need_target=True)
+            moving = bool(groups["to_stop"] or running) and blocker is None
+            if not allow_unmoved and (
+                refusal := await self._would_strand(conn, host, groups, blocker)
+            ):
+                return refusal
             # Its node is being replaced: the move needs the credential, and the removal
             # finishes after it.
             after_move = row["changing_node"] and row["status"] != HOST_DISABLED
@@ -480,7 +506,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 SET status = '{HOST_OFFLINE}'
                 WHERE credential_hash IS NOT NULL
                   AND status IN ('{HOST_ENROLLING}', '{HOST_ONLINE}')
-                  AND COALESCE(last_heartbeat_at, first_seen_at)
+                  AND {HOST_HEARD_AT_SQL.format(host="agent_runner_hosts")}
                       < NOW() - make_interval(secs => $1)
                 RETURNING host
                 """,

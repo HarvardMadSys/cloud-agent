@@ -81,8 +81,8 @@ function openRow(event: MouseEvent<HTMLElement>) {
 
 /**
  * The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer.
- * `reach` gives it a finger's height, over the quiet line under it; leave it out where a link of its
- * own stands on that line.
+ * `reach` gives it a finger's height, over the quiet line below. Leave it out where that line has a
+ * link of its own.
  */
 export function RowName({
   href,

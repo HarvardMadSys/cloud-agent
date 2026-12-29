@@ -103,9 +103,9 @@ The table below lists every saved setting an environment variable imports: its
 group and label in Admin → Settings, its built-in default and the values it
 accepts. The rows in the sections further down say what each one does. The
 table is generated from
-[`cloud_agent/settings.py`](apps/backend/cloud_agent/settings.py), the registry
-the admin pages check values against. After changing the registry, run
-`uv run python scripts/render_environment_settings.py`;
+[`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages), which
+declares each setting with the rules the admin pages check its value against.
+After changing one, run `uv run python scripts/render_environment_settings.py`;
 `tests/unit/test_environment_inventory.py` fails while the table is out of date.
 
 <!-- saved-settings:begin: generated, edit the registry instead -->
@@ -623,7 +623,7 @@ Compose: they name the stack rather than configure it.
 | `AGENT_SANDBOX_MANAGER_REVERSE_BIND` / `AGENT_SANDBOX_MANAGER_REVERSE_PORT` | Required reverse listener for a standalone host. Bind the control plane's stable Docker bridge gateway address, never loopback or `0.0.0.0`, and give each simultaneously deployed Host its own port. The advertised URL must match. |
 | `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` / `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` | Host-side target of that reverse forward, defaults `sandbox-manager` / `8092`. |
 | `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | *Initial import.* Comma-separated allowlist of the addresses hosts may register as their sandbox manager, which then receive the control plane's calls and that host's credential. A bare hostname admits that host on any scheme and port; a `scheme://host:port` origin admits only that origin, which separates sandbox managers behind one reverse-tunnel address. Unset accepts any hostname; a production deployment should name its machines. URLs must be bare origins, and link-local addresses, where cloud metadata answers, are always refused. Automatic CloudLab setup expects the bridge address as a bare hostname entry. |
-| `AGENT_CONTROL_PLANE_URL` | Runner URL for registration, claims and heartbeats. Standalone Compose derives it from the main-API tunnel alias `AGENT_CONTROL_PLANE_HOSTNAME`, not the MCP alias. Pointing it at the MCP-only listener returns 404 for control requests. |
+| `AGENT_CONTROL_PLANE_URL` | Runner URL for registration, claims and heartbeats. Standalone Compose derives it from the main-API tunnel alias `AGENT_CONTROL_PLANE_HOSTNAME`, not the MCP alias. Pointing it at the MCP-only listener returns 404 for control requests. If you set another address, let no proxy on the way limit the number of requests: a running turn uploads its output several times a second. |
 | `AGENT_WORKER_ID` | Worker-name prefix, default `runner`. The runner appends process identity so concurrent turn children have distinct worker names. Only the complete local stack sets it; the host stack does not pass it on. |
 | `AGENT_REPO_CLONE_BASE_URL` | Base the trusted runner builds source clone URLs from, default `https://github.com`; never job input. Only the complete local stack sets it, to its private `git://local-repo` fixture; the host stack does not pass it on. `http`, `https` and `git` work, but a clone token is sent only over HTTPS. An address with a login in it is refused, because each sandbox keeps the address as its Git `origin`. |
 | `AGENT_SOURCE_IMPORT_MAX_MIB` | Largest repository a new chat's first turn, an environment test or a prebuild may import, in MiB. It counts the working tree **and** the fetched commit's Git objects, which store most content a second time, so 600 MB of files can already exceed the default. Past it the turn fails before the agent starts with `source checkout … exceeds this host's … retained import size limit`, and a follow-up, a test or a prebuild fails the same way: raise the limit or shrink the repository. The clone stops at the limit, so it never fills the disk. Each concurrent import spools the archive to the runner container's disk, not memory, and the `docker cp` timeout grows by two minutes per GiB. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
@@ -935,10 +935,10 @@ Decide these per deployment; record the answers in the private overlay.
    `tests/unit/test_env_classification.py` fail on a variable the code reads
    without a row here or an entry there.
 
-A saved setting in `cloud_agent/settings.py` with an environment name gets its
-row in the [Saved settings](#saved-settings) table, and a host setting in
+A saved setting in `cloud_agent/settings_pages/` with an environment name gets
+its row in the [Saved settings](#saved-settings) table, and a host setting in
 `cloud_agent_shared/host_settings.py` its row in
 [Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages),
-from the registry: run `uv run python scripts/render_environment_settings.py`
+from its declaration: run `uv run python scripts/render_environment_settings.py`
 instead of writing them. A saved setting still needs its row in its own section,
 saying what it does.

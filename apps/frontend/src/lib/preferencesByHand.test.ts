@@ -22,15 +22,15 @@ const STORES = [
   // is told so, and hears no line that would then come at every visit.
   'components/features/agents/composer/nimbo/seen.ts',
   // A signal to the other tabs, never read back.
-  'components/features/agents/composer/modelConnectionEvents.ts',
+  'lib/api/modelConnectionEvents.ts',
   // A task's own level over the account's, removed where the two agree.
   'components/features/agents/conversation/transcriptPresentation.tsx',
   // Clamped to the window it is drawn in, and placed before the first paint.
   'components/features/agents/useResizablePane.ts',
   // Falls back to the tab's session store.
-  'components/features/settings/keyboardShortcutPreferences.ts',
+  'lib/keyboardShortcutPreferences.ts',
   // A list that forgets its oldest entries.
-  'components/features/settings/newModels.ts',
+  'components/features/agents/models/newModels.ts',
   // Read by a script that runs before the page is drawn, or kept beside a cookie for the server.
   'lib/i18n/locales.ts',
   'lib/sidebarPlace.ts',

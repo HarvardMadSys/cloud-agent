@@ -21,6 +21,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,6 +34,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { getThreadQueue, submitThreadMessage } from '@/lib/api/pendingMessages';
+import { resetAgentPush, setAgentPushLive } from '../agentPush';
 import { SideChat } from './SideChat';
 import { loadPopupParts } from '@/test/popupParts';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
@@ -48,6 +50,7 @@ beforeAll(loadPopupParts);
 beforeEach(openPage);
 afterEach(() => {
   cleanup();
+  resetAgentPush();
   vi.restoreAllMocks();
 });
 
@@ -276,6 +279,31 @@ describe('sending in a side chat', () => {
     await act(async () => answered());
     expect(await screen.findByRole('button', { name: 'Stop side chat' })).toBeVisible();
     expect(screen.getByRole('textbox')).toHaveValue(left);
+  });
+
+  it('shows where a message waits that arrives after a return, if a turn still runs', async () => {
+    // The clock would read the queue every few seconds without it.
+    setAgentPushLive(true);
+    let answered!: () => void;
+    const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;
+    vi.mocked(submitThreadMessage).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (answered = resolve));
+      return submit(...args);
+    });
+    page.jobs = [copied, next];
+    const view = render(<SideChat {...props()} />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    await waitFor(() => expect(answered).toBeDefined());
+    view.unmount();
+
+    render(<SideChat {...props()} />);
+    await screen.findByRole('button', { name: 'Stop side chat' });
+    expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument();
+    await act(async () => answered());
+    const queued = await screen.findByRole('region', { name: 'Queued messages' });
+    expect(within(queued).getByText('Why keep the files?')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('');
   });
 
   it('keeps the same words typed again while the first message is on its way', async () => {

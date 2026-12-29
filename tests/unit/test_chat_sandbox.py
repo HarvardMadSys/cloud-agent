@@ -23,14 +23,11 @@ from cloud_agent_host.container import (
     sandbox_markers,
 )
 from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NAMESPACE_LABEL,
     CHAT_SANDBOX_ID_LABEL,
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
     ChatSandboxInspection,
     ChatSandboxManager,
     ChatSandboxSpec,
@@ -40,13 +37,15 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
 from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
     CHAT_DISK_LIMIT_LABEL,
     CHAT_IMAGE_DIGEST_LABEL,
     CHAT_SANDBOX_LABEL,
     CHAT_THREAD_LABEL,
+    MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
     claude_member_config_dir,
 )
-from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
 from cloud_agent_host.container.retained_backend import TURN_NETWORK_PROOF_S, RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     KATA_RUNTIME,
@@ -55,6 +54,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxSpec,
 )
 from cloud_agent_host.container.sandbox_files import ARCHIVE_TIMEOUT_PER_GIB_S
+from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
 from cloud_agent_host.network.chat_sandbox_network import CHAT_OFFLINE_DNS, ChatSandboxNetwork
 from cloud_agent_host.observe import guest_observer
 
@@ -2089,7 +2089,7 @@ def test_retained_terminal_keeps_the_shell_in_the_docker_tty_process_group(
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.Popen", fake_popen)
 
-    terminal = manager.spawn_terminal(spec, rows=31, cols=101)
+    terminal = manager.terminals.spawn(spec, rows=31, cols=101)
     assert terminal.wait() == 0
     assert terminal.shell == "bash"
 
@@ -2126,14 +2126,14 @@ def test_retained_terminal_signal_must_be_confirmed_while_client_is_live():
         def poll(self):
             return None
 
-    class Manager:
+    class Commands:
         def exec_capture(self, _spec, argv, **_kwargs):
             calls.append(list(argv))
             return SimpleNamespace(returncode=3)
 
     terminal = _RetainedTerminalProcess(
         Process(),  # type: ignore[arg-type]
-        manager=Manager(),  # type: ignore[arg-type]
+        commands=Commands(),  # type: ignore[arg-type]
         spec=spec,
         pidfile=f"{ACTIVATION_TMPFS}/terminal-test.pid",
         input_fd=os.open(os.devnull, os.O_WRONLY),

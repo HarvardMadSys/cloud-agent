@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { useTouchScreen } from '@/lib/touchScreen';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
@@ -74,9 +75,22 @@ import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** How a draft can join the running turn. */
-function steerNote(canSteer: boolean, apple: boolean, t: ReturnType<typeof useT>): string {
-  return canSteer ? ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}` : '';
+type Translate = ReturnType<typeof useT>;
+
+// What the sends say of themselves. On a touch screen Enter breaks the line, so no key is named.
+
+function sendTitle(isActive: boolean, touch: boolean, t: Translate): string {
+  if (isActive) return t('composer.queueHint');
+  return t(touch ? 'composer.send' : 'composer.sendHint');
+}
+
+function steerTitle(touch: boolean, apple: boolean, t: Translate): string {
+  const title = t('composer.steerHint');
+  return touch ? title : `${title} — ${chordLabel('Enter', apple)}`;
+}
+
+function steerNote(byKeys: boolean, apple: boolean, t: Translate): string {
+  return byKeys ? ` · ${t('queue.steerHint', { keys: chordLabel('↵', apple) })}` : '';
 }
 
 /**
@@ -116,6 +130,9 @@ function saysStatus(view: ComposerView, oneAgent: boolean): boolean {
   return view === 'context' || (view === 'trajectory' && oneAgent);
 }
 
+/** Whether what the box holds is out, as a message or as a `/goal`. */
+const takesDraft = (out: FollowUpSubmission | null) => out === 'draft' || out === 'goal';
+
 /**
  * Composer controls and dialogs; request handling remains with the page. The draft's text is read
  * here and nowhere above, so typing draws only the composer again.
@@ -139,8 +156,8 @@ export function JobComposer({
   setChosenSkills,
   mcpBlockedReason,
   submitting: submission,
-  actionError,
-  setActionError,
+  error,
+  onError,
   submitFollowUp,
   steerNow,
   onReload,
@@ -159,7 +176,7 @@ export function JobComposer({
   mcp: ReturnType<typeof useThreadComposerMcp>;
   ssh?: ComposerSsh;
   queue: ReturnType<typeof usePendingMessages>;
-  applyGoalObjective: (objective: string) => Promise<void>;
+  applyGoalObjective: (objective: string) => Promise<boolean>;
   composerRef: (element: HTMLElement | null) => void;
   followUpBox: MutableRefObject<HTMLTextAreaElement | null>;
   questionTurn: { id: string; attemptId?: number | null; active: boolean };
@@ -168,10 +185,10 @@ export function JobComposer({
   selectedSkills: SelectedSkillApi[];
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
   mcpBlockedReason?: string;
-  /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
+  /** What is out: the draft, a `/goal`, or a message of the page's own, which leaves the draft. */
   submitting: FollowUpSubmission | null;
-  actionError: string | null;
-  setActionError: (error: string | null) => void;
+  error: string | null;
+  onError: (error: string | null) => void;
   /** Each runs the `/goal` command it is given first: a draft that is one is not sent. */
   submitFollowUp: (
     event: FormEvent<HTMLFormElement>,
@@ -196,6 +213,7 @@ export function JobComposer({
 }) {
   const t = useT();
   const apple = useApplePlatform();
+  const touch = useTouchScreen();
   const threadId = job.threadId;
   const isArchived = Boolean(job.archivedAt);
   const isActive = isActiveJobState(job.state);
@@ -236,7 +254,7 @@ export function JobComposer({
     focusComposer: () => followUpBox.current?.focus(),
     setHint: setGoalHint,
     onApply: applyGoalObjective,
-    onError: setActionError,
+    onError,
     goals,
     onContext: openContext,
     actions,
@@ -248,7 +266,7 @@ export function JobComposer({
   const permissions = useMcpPermissionsDialog(job, followUpBox);
   const drop = useFileDrop({
     disabled: submitting,
-    onDrop: (files) => void attachments.addDropped(files, setActionError),
+    onDrop: (files) => void attachments.addDropped(files, onError),
   });
   const options = useComposerOptions(rewriting);
   const rest = useComposerRest({
@@ -269,7 +287,7 @@ export function JobComposer({
         ref={composerRef}
         data-composer-dock=""
         hidden={view === 'subagent'}
-        className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-6 pt-2"
+        className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-[max(0.5rem,calc(1.5rem-var(--ui-safe-bottom)))] pt-2"
       >
         {backToBottom}
         <LiveAgentStatus job={job} run={run} hidden={!saysStatus(view, oneAgent)} />
@@ -433,7 +451,7 @@ export function JobComposer({
                       {...settings.rewrite}
                       value={followUp}
                       disabled={submitting}
-                      sending={submission === 'draft'}
+                      sending={takesDraft(submission)}
                       onApply={setFollowUp}
                       onActiveChange={setRewriting}
                       focusDraft={() => followUpBox.current?.focus()}
@@ -445,7 +463,7 @@ export function JobComposer({
                       {runtimeNote(job, t)}
                       {modelPicker ? '' : ` · ${inheritedLabel}`}
                       {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
-                      {steerNote(canSteer, apple, t)}
+                      {steerNote(canSteer && !touch, apple, t)}
                     </p>
                   </ComposerOptionsPanel>
                   <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
@@ -475,10 +493,10 @@ export function JobComposer({
                     ) : null}
                     <ComposerMessageActions
                       label={t(isActive ? 'composer.queue' : 'composer.send')}
-                      title={t(isActive ? 'composer.queueHint' : 'composer.sendHint')}
+                      title={sendTitle(isActive, touch, t)}
                       steerLabel={t('composer.steer')}
                       labelled={isActive}
-                      steerTitle={t('composer.steerHint', { keys: chordLabel('Enter', apple) })}
+                      steerTitle={steerTitle(touch, apple, t)}
                       onSteer={
                         canSteer && attachments.entries.length === 0
                           ? () => void steerNow(goalCommand.submit)
@@ -545,9 +563,9 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        {actionError ? (
+        {error ? (
           <ErrorText className="mt-2 text-center text-xs" role="alert">
-            {ownerFailureMessage(actionError)}
+            {ownerFailureMessage(error)}
           </ErrorText>
         ) : null}
       </div>

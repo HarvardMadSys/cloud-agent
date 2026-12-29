@@ -3,6 +3,7 @@
 import { FormField } from '@/components/ui/FormField';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
@@ -146,9 +147,7 @@ export function EnvironmentActions({
         ))}
       </MovingRows>
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
+        <Button
           disabled={full}
           onClick={() =>
             onChange([...actions, { id: crypto.randomUUID(), name: '', command: '', cwd: '.' }])
@@ -156,7 +155,7 @@ export function EnvironmentActions({
         >
           <span aria-hidden="true">+</span>
           {t('environment.addAction')}
-        </button>
+        </Button>
         {full ? (
           <p className="text-xs text-secondary">
             {t('environment.actionLimit', { number: MAX_ACTIONS })}

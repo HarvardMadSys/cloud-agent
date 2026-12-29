@@ -173,7 +173,8 @@ export function useComposerMode(
     subscriptions,
     /** The id of the subscription mode's text, which describes the task box too. */
     hintId,
-    describedBy: (base: string) => (mode === 'subscription' ? `${base} ${hintId}` : base),
+    describedBy: (base?: string) =>
+      mode === 'subscription' ? (base ? `${base} ${hintId}` : hintId) : base,
     /** What a draft keeps: the mode the owner switched to, if they did. */
     draftFields: chosen ? { mode: chosen } : {},
   };

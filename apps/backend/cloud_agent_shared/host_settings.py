@@ -7,16 +7,17 @@ its bootstrap value until the first answer; the first complete heartbeat imports
 non-default ones once as that server's values.
 
 ``label`` and ``description`` are what the admin pages show, and ``guide`` the
-section they link to, as ``page.md#section`` under ``docs/developer``. The
-control plane and the host both check values against the bounds here, which are
-typo guards, not statements about what a machine can carry.
+section they link to, as ``page.md#section`` under ``docs/developer``. Where a
+setting is shown says ``cloud_agent.settings_pages``, which every new one must
+join. The control plane and the host both check values against the bounds here,
+which are typo guards, not statements about what a machine can carry.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -25,11 +26,38 @@ if TYPE_CHECKING:
 #: its values.
 SettingScope = Literal["runner", "sandbox_manager", "both"]
 SettingUnit = Literal["seconds", "MiB", "KiB", "count", "millicores"]
+#: What a changed value applies to, as the admin pages say it: "Applies to new turns".
+AppliesTo = Literal[
+    "New sign-ins",
+    "New sign-ups",
+    "New tasks",
+    "New turns",
+    "New sandboxes",
+    "New uploads",
+    "New servers",
+    "New connections",
+]
+
+
+@dataclass(frozen=True)
+class Consequence:
+    """What follows from a change, said before it is saved. It has one trigger: ``to`` or ``when``."""
+
+    text: str = ""
+    #: The new value it follows from.
+    to: str | int | float | bool | None = None
+    #: ``changed`` is a value that was set becoming another one.
+    when: Literal["lowered", "changed"] | None = None
+    #: What the admin pages count to write the text themselves.
+    count: Literal["provider_links"] | None = None
 
 
 @dataclass(frozen=True)
 class HostSetting:
     """One runtime setting: where it lives on a host, and what an admin may set."""
+
+    #: The settings that are stored, given a revision and saved together with this one.
+    document: ClassVar[Literal["servers"]] = "servers"
 
     key: str
     env: str
@@ -44,6 +72,11 @@ class HostSetting:
     former_defaults: tuple[int, ...] = ()
     #: The guide section that explains the setting.
     guide: str = "operations.md#sandbox-settings"
+    #: What 0 means where it is not an amount, such as "No limit".
+    zero: str = ""
+    #: What a change applies to, where it does not apply at once.
+    applies_to: AppliesTo | None = None
+    consequence: Consequence | None = None
 
     def accepts(self, value: object) -> bool:
         """Whether ``value`` is a whole number an admin may set for this setting."""
@@ -83,6 +116,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=2000,
         minimum=100,
         maximum=256000,
+        applies_to="New sandboxes",
         scope="runner",
     ),
     HostSetting(
@@ -97,6 +131,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=4096,
         minimum=128,
         maximum=1048576,
+        applies_to="New sandboxes",
+        consequence=Consequence("Turns that need more memory are stopped.", when="lowered"),
         scope="runner",
     ),
     HostSetting(
@@ -111,6 +147,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=DEFAULT_SANDBOX_DISK_MIB,
         minimum=0,
         maximum=MAX_SANDBOX_DISK_MIB,
+        zero="No limit",
+        applies_to="New sandboxes",
         scope="runner",
     ),
     HostSetting(
@@ -126,6 +164,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=7200,
         minimum=60,
         maximum=86400,
+        applies_to="New turns",
+        consequence=Consequence("Longer turns are stopped at the new limit.", when="lowered"),
         scope="runner",
     ),
     HostSetting(
@@ -141,6 +181,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=1024,
         minimum=1,
         maximum=65536,
+        applies_to="New tasks",
         scope="runner",
     ),
     HostSetting(
@@ -156,6 +197,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=1800,
         minimum=60,
         maximum=604800,
+        consequence=Consequence("Idle sandboxes stop sooner.", when="lowered"),
         scope="both",
     ),
     HostSetting(
@@ -190,6 +232,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=DEFAULT_RESIDENT_SLOTS,
         minimum=MIN_RESIDENT_SLOTS,
         maximum=MAX_RESIDENT_SLOTS,
+        applies_to="New sandboxes",
         scope="runner",
     ),
     HostSetting(
@@ -205,6 +248,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=0,
         minimum=0,
         maximum=100,
+        zero="Off",
         scope="runner",
     ),
     HostSetting(
@@ -223,6 +267,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         minimum=41,
         # The control plane caps a requested lease at 900 seconds.
         maximum=900,
+        applies_to="New turns",
         scope="runner",
     ),
     HostSetting(
@@ -419,6 +464,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=0,
         minimum=0,
         maximum=600,
+        zero="Off",
         scope="sandbox_manager",
     ),
 )

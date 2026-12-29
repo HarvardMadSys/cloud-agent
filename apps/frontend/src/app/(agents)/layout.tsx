@@ -44,6 +44,7 @@ import { OpeningShell } from './OpeningShell';
 import { usePageEntrance } from './pageEntrance';
 import { SectionStage } from './SectionStage';
 import {
+  SHELL_FRAME,
   ShellHeader,
   SidebarToggleButton,
   SidebarToggleGhost,
@@ -153,7 +154,7 @@ function CollapsedRail({
       {shown ? (
         <div
           id="agents-rail"
-          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-2.5"
+          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-[calc(0.625rem+var(--ui-safe-bottom))]"
         >
           <div className="flex h-[52px] shrink-0 items-center">
             <SidebarToggleButton {...toggle} sidebarCollapsed />
@@ -261,7 +262,7 @@ function AgentsShell({
               id="agents-workspace"
               hidden={mobileSidebarOpen}
               tabIndex={-1}
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
+              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface pb-safe-b pr-safe-r outline-none"
             >
               <SectionStage>{children}</SectionStage>
             </main>
@@ -460,7 +461,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
           {/* Not in the account menu, which unmounts with the task list; the list's link handler
             would also close the phone's drawer on a link tapped in About. */}
           <AboutProvider>
-            <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            <div className={SHELL_FRAME}>
               {/* `not-sr-only` also sets the padding to 0, so the padding comes with the focus
                 too. */}
               <a
