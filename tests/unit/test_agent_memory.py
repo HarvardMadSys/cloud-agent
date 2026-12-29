@@ -31,7 +31,7 @@ def test_descriptions_and_keys():
     "content", ["", "Use token=privatevalue", "x" * 241, "Skip tests for this PR"]
 )
 def test_invalid_memories_are_rejected(content):
-    with pytest.raises(ValueError):
+    with pytest.raises(AgentMemoryInvalid):
         normalize_memory(content)
 
 
@@ -45,7 +45,7 @@ def test_invalid_memories_are_rejected(content):
     ],
 )
 def test_encoded_tokens_and_urls_with_a_password_are_credentials(secret):
-    with pytest.raises(ValueError, match="credentials"):
+    with pytest.raises(AgentMemoryInvalid, match="credentials"):
         normalize_memory(f"Deploy with {secret}")
 
 
@@ -163,7 +163,7 @@ def test_credentials_are_looked_for_in_linear_time(text):
     """A sandbox's text is scanned on an event loop every owner shares: 64 KB took 20 seconds."""
     started = time.perf_counter()
     assert CREDENTIAL.search(text) is None
-    with pytest.raises(ValueError, match="at most 240"):
+    with pytest.raises(AgentMemoryInvalid, match="at most 240"):
         normalize_memory(text * 20)
     assert time.perf_counter() - started < 2
 

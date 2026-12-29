@@ -66,6 +66,34 @@ async def test_sandbox_events_reject_every_destructive_table_mutation(job_pool, 
         )
 
 
+async def test_forgetting_a_sandbox_deletes_only_what_triggers_wrote_of_it(job_pool, job_store):
+    """An administrator's or a host's entry stays, and so does another sandbox's history."""
+    _, _, sandbox = await _reserve_shared_chat(job_store)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source) "
+            "VALUES ($1, 1, 'reported', 'host')",
+            sandbox["sandbox_id"],
+        )
+
+        async def delete(named: str, source: str) -> str:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('agent.forgetting_sandbox', $1, true)", named)
+                return await conn.execute(
+                    "DELETE FROM agent_sandbox_events WHERE source = $1", source
+                )
+
+        for named, source in (
+            ("another", "system"),
+            ("", "system"),
+            (sandbox["sandbox_id"], "host"),
+        ):
+            with pytest.raises(asyncpg.RaiseError, match="agent_sandbox_events is append-only"):
+                await delete(named, source)
+        assert await delete(sandbox["sandbox_id"], "system") != "DELETE 0"
+        assert await conn.fetchval("SELECT count(*) FROM agent_sandbox_events") == 1
+
+
 async def test_only_the_erasure_of_its_owner_deletes_a_sandboxes_events(job_pool, job_store):
     """The exception covers one account's deletes and ends with the transaction."""
     job, _, _ = await _reserve_shared_chat(job_store)
