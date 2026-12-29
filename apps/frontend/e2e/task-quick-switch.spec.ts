@@ -258,3 +258,40 @@ test('a long conversation shows its end at once, and its earlier turns join with
   await expect(reply(page, 'Question 1')).toBeInViewport();
   holding.release();
 });
+
+test('after an answer that there were too many requests, nothing is read ahead', async ({
+  page,
+  request,
+}) => {
+  await write(request);
+  let refused = 0;
+  await page.route('**/api/v1/agent/jobs/*/thread?*', async (route) => {
+    // The first read of a task that is not on the page.
+    if (refused || route.request().url().includes('/jobs/source/')) return route.fallback();
+    refused += 1;
+    await route.fulfill({ status: 429, headers: { 'Retry-After': '60' } });
+  });
+  const api = recordApi(page);
+  const ahead = () =>
+    tasksOf(
+      api.filter((line) => line.includes('/thread?')),
+      (task) => `/jobs/${task}/`,
+    );
+  await page.goto('/source');
+  await expect(reply(page, 'Said in the first task.')).toBeVisible();
+  await expect.poll(() => refused).toBe(1);
+  await page.waitForTimeout(3_000);
+  // The two read at once, one of them refused.
+  expect(ahead().length).toBeLessThan(4);
+
+  // Neither is anything after a reload, and a task that is pointed at is read all the same.
+  api.length = 0;
+  await page.reload();
+  await expect(reply(page, 'Said in the first task.')).toBeVisible();
+  await page.waitForTimeout(3_000);
+  expect(ahead()).toEqual([]);
+  await row(page, titled('foxtrot')).hover();
+  await expect.poll(ahead).toEqual(['foxtrot']);
+  await row(page, titled('foxtrot')).click();
+  await expect(reply(page, saying('foxtrot'))).toBeVisible();
+});

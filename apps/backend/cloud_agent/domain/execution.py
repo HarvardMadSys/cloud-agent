@@ -5,10 +5,23 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
+from cloud_agent.domain.errors import Refused
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from cloud_agent.domain.goals import GoalReportOutcome, GoalReportParse
+
+
+class LeaseLost(Refused):
+    """An attempt that no longer holds its job's lease, so a host may do nothing more for it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "lease_lost",
+            "This attempt no longer holds the job lease; stop all work immediately.",
+        )
 
 
 class ReportedEvent(NamedTuple):

@@ -54,7 +54,7 @@ class OperatorModelConnectionView(BaseModel):
     enabled: bool = False
     #: A model absent here was listed without prices, and is recorded by tokens alone.
     prices: dict[str, OperatorModelPrices] = Field(default_factory=dict)
-    #: Each model's verification, as ``api.model_connections.ModelStatusView``.
+    #: Each model's verification, as ``schemas.model_connections.ModelStatusView``.
     model_status: list[dict[str, Any]] = Field(default_factory=list)
     model_notes: dict[str, ProvidedModelNote] = Field(default_factory=dict)
     #: Since when the provider has refused the stored key; ``None`` is healthy.

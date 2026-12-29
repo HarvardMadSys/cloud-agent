@@ -14,9 +14,11 @@ import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
 import { readThrough } from '@/lib/api/agents/trajectoryPlaces';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { APIError } from '@/lib/utils/errors';
 import { isActiveJobState } from '@/components/features/agents/conversationJob';
 import { createThreadHistoryReader } from '@/components/features/agents/conversation/threadHistory';
 import { isForbidden, isMissing } from '@/components/features/agents/readFailures';
+import { createReadsPace, READS_PER_TASK } from './readsPace';
 import type { SidebarConversation } from './useConversationList';
 
 /** How many of the conversations with the newest activity are read ahead. */
@@ -43,6 +45,7 @@ function newestRow(job: AgentJobApi, thread: AgentThreadApi): AgentJobApi {
 async function readTask(
   jobId: string,
   kept: ShownTask | undefined,
+  room: () => Promise<void>,
   signal: AbortSignal,
 ): Promise<ShownTask | null> {
   const row = getAgentJob(jobId);
@@ -62,6 +65,7 @@ async function readTask(
     after: readThrough(before),
     signal,
     pages: STEP_PAGES_MAX,
+    room,
   });
   if (!added) return null;
   const same = held?.job.id === job.id && held.job.state === job.state;
@@ -113,6 +117,7 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
   const { shownTasks } = reads;
   const controller = new AbortController();
   const { signal } = controller;
+  const pace = createReadsPace();
   let waiting: SidebarConversation[] = [];
   let working = 0;
   /** What each row showed when it was last read, so that one that cannot be kept is read once. */
@@ -137,12 +142,17 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     return { kept, behind };
   }
 
+  async function roomForOne(): Promise<void> {
+    for (let rest = pace.rest(1); rest; rest = pace.rest(1)) await pause(rest);
+  }
+
   async function readOne(row: SidebarConversation, kept: ShownTask | undefined): Promise<void> {
     const { key: threadId, job } = row;
     readAt.set(threadId, shownOf(row));
     unchanged.add(threadId);
-    const task = await readTask(job.id, kept, signal).catch((cause: unknown) => {
+    const task = await readTask(job.id, kept, roomForOne, signal).catch((cause: unknown) => {
       signal.throwIfAborted();
+      if (cause instanceof APIError && cause.statusCode === 429) pace.refused();
       if (!isMissing(cause) && !isForbidden(cause)) {
         readAt.delete(threadId);
         failedUntil.set(threadId, Date.now() + AHEAD_RETRY_MS);
@@ -161,16 +171,33 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     waiting.push(row);
   }
 
+  async function pause(ms: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    signal.throwIfAborted();
+  }
+
   async function work(): Promise<void> {
     working += 1;
     try {
-      for (let row = waiting.shift(); row; row = waiting.shift()) {
+      while (waiting.length) {
         if (document.visibilityState === 'hidden') return;
+        const [row] = waiting;
         const { kept, behind } = look(row);
+        const rest = behind ? pace.rest(READS_PER_TASK) : 0;
+        if (rest) {
+          await pause(rest);
+          // The list may have changed meanwhile, or the reader opened the task.
+          continue;
+        }
+        waiting.shift();
         if (!behind) continue;
-        await readOne(row, kept);
-        await new Promise((resolve) => setTimeout(resolve, AHEAD_PAUSE_MS));
-        signal.throwIfAborted();
+        const done = pace.begin();
+        try {
+          await readOne(row, kept);
+          await pause(AHEAD_PAUSE_MS);
+        } finally {
+          done();
+        }
       }
     } catch {
       // Stopped, or the server is out of reach or busy. The list asks again when it changes next.
@@ -189,6 +216,7 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     stop: () => {
       waiting = [];
       unsubscribe();
+      pace.stop();
       controller.abort();
     },
   };

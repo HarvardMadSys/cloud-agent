@@ -202,6 +202,7 @@ function pool(
   runtimeVersions: Record<string, string> = {},
 ): AgentRunnerHostPool {
   return {
+    host_settings_revision: 0,
     hosts: hosts as AgentRunnerHostPool['hosts'],
     active_host: active,
     runtime_versions: runtimeVersions,

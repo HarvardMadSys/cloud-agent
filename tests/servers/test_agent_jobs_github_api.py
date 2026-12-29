@@ -126,7 +126,10 @@ class _FakeGitHubApp:
     def cached_user_repositories(self, user_id, installation_ids):
         return None
 
-    def remember_user_repositories(self, user_id, installation_ids, repositories):
+    def cached_user_listing(self, user_id, installation_ids):
+        return None
+
+    def remember_user_repositories(self, user_id, installation_ids, repositories, withheld=()):
         pass
 
     def cached_user_installation_repositories(self, user_id, installation_id):
@@ -150,6 +153,9 @@ class _FakeGitHubApp:
     def remember_user_repository_permission(self, user_id, installation_id, repo, allowed):
         pass
 
+    def retry_listing(self, user_id):
+        self.listings.retry(user_id)
+
     def forget_user(self, user_id):
         self.forgotten.append(user_id)
 
@@ -163,6 +169,11 @@ class _FakeGitHubApp:
 
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
         return self.installations
+
+    async def reached_installations(self, user_token: str) -> Any:
+        from cloud_agent.source_control.github_app import ReachedInstallations
+
+        return ReachedInstallations({}, None)
 
     async def token_for(self, repo: str, **kwargs: Any) -> str:
         return "ghs_x"
@@ -1494,6 +1505,47 @@ async def test_a_list_that_github_did_not_complete_says_so(
     assert [repo["name"] for repo in row["repositories"]] == listed
     assert row["error_code"] == ("unreachable" if unreachable else None)
     assert bool(row["error"]) is bool(unreachable)
+
+
+async def test_a_list_that_an_organization_cuts_names_it_and_is_no_outage(
+    store: FakeStorage, monkeypatch
+):
+    """The pages said that GitHub could not be reached, or that there was no repository."""
+    from cloud_agent.source_control.github_app import AccessWithheld
+    from cloud_agent.source_control.github_refusals import Withheld
+
+    class SignOnRequired(_FakeGitHubApp):
+        serves_github_com = True
+
+        async def writable_repositories_for_user(self, user_token: str, installation_id: int):
+            raise AccessWithheld(Withheld("single_sign_on"), repositories=("acme/open",))
+
+    monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
+    monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
+    app_creds = SignOnRequired(
+        installations=[{"installation_id": 77, "account_login": "acme"}],
+        repos_by_installation={77: ["acme/service"]},
+    )
+    app = _connectable_app(_store_with_grants(store), app_creds)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await client.post(
+            "/v1/agent/integrations/github/connect",
+            json={"code": "abc123", "state": "test-state-value-123456"},
+        )
+        config = (await client.get("/v1/agent/config")).json()
+        integrations = (await client.get("/v1/agent/integrations")).json()
+
+    assert config["repos"] == ["acme/open"]
+    assert (config["repos_incomplete"], config["repos_withheld"]) == (True, True)
+    row = integrations["providers"][0]
+    assert (row["error"], row["error_code"]) == (None, None)
+    assert row["withheld"] == [
+        {
+            "organization": "acme",
+            "reason": "single_sign_on",
+            "sign_on_url": "https://github.com/orgs/acme/sso",
+        }
+    ]
 
 
 async def test_a_list_that_github_takes_too_long_over_is_answered_without_the_rest(

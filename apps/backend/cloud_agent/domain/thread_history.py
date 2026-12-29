@@ -12,6 +12,8 @@ THREAD_PAGE_MAX = 100
 THREAD_PAGE_BYTES = 512 * 1024
 THREAD_PREVIEW_CHARS = 4096
 THREAD_DETAIL_CHARS = 16384
+#: As much of a side chat's first message as its list shows.
+SIDE_CHAT_MESSAGE_CHARS = 200
 
 
 def history_cursor(thread_id: str, key: tuple[int, int, int]) -> str:

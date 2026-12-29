@@ -123,6 +123,11 @@ async def test_mcp_client_registration_names_the_configured_application(monkeypa
         registration_endpoint="https://auth.example/register",
     )
     await oauth_authorization._register_client(
-        metadata, policy=None, base_url="https://agent.example.edu", connection_id=7
+        metadata,
+        policy=None,
+        base_url="https://agent.example.edu",
+        connection_id=7,
+        scopes=("read",),
+        granted=(),
     )
     assert sent[0]["client_name"] == "Free Agent"

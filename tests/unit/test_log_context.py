@@ -14,16 +14,23 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from cloud_agent_shared import log_context
-from cloud_agent_shared.log_context import RequestLogContext, add, bind, bind_process, carry
+from cloud_agent_shared.log_context import (
+    LOG_CONTEXT_HEADER,
+    RequestLogContext,
+    add,
+    bind,
+    bind_process,
+    carry,
+    read_header,
+    request_headers,
+)
 from cloud_agent_shared.logging_utils import JsonLogFormatter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-
-@pytest.fixture(autouse=True)
-def no_process_ids(monkeypatch) -> None:
-    monkeypatch.setattr(log_context, "_process", {})
+#: The largest id the database gives an attempt.
+_LARGEST = 2**63 - 1
 
 
 @contextmanager
@@ -332,6 +339,54 @@ def test_a_processes_ids_reach_every_thread_and_can_be_added_to() -> None:
         thread.start()
         thread.join()
     assert ids() == [{"job_id": "ajob_1", "attempt_id": 3, "sandbox_id": "asbx_1"}]
+
+
+def test_the_header_gives_another_process_the_ids_held_now() -> None:
+    assert request_headers() == {}
+    bind_process(job_id="ajob_1", attempt_id=_LARGEST, thread_id="athr_1")
+    with bind(sandbox_id="asbx_1"):
+        [(name, value)] = request_headers().items()
+        assert name == LOG_CONTEXT_HEADER
+        assert read_header([value]) == {
+            "job_id": "ajob_1",
+            "attempt_id": _LARGEST,
+            "thread_id": "athr_1",
+            "sandbox_id": "asbx_1",
+        }
+    with bind(thread_id="athr_2"):
+        assert request_headers() == {LOG_CONTEXT_HEADER: "thread_id=athr_2"}
+
+
+def test_the_longest_ids_fit_in_the_header() -> None:
+    longest = "a" * 128
+    with bind(job_id=longest, attempt_id=_LARGEST, thread_id=longest, sandbox_id=longest):
+        [value] = request_headers().values()
+    assert len(read_header([value])) == 4
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [],
+        [""],
+        ["job_id=ajob_1", "job_id=ajob_1"],
+        ["job_id=ajob_1;job_id=ajob_1"],
+        ["job_id=ajob_1;"],
+        ["job_id=ajob_1; attempt_id=3"],
+        ["job_id=ajob_1;user_id=user_1"],
+        ["job_id=ajob_1;attempt_id"],
+        ["job_id=ajob_1;thread_id="],
+        ["job_id=ajob_1;thread_id=a b"],
+        ["job_id=ajob_1;thread_id=" + "a" * 129],
+        *(
+            [f"job_id=ajob_1;attempt_id={wrong}"]
+            for wrong in ("0", "-3", "+3", "03", "3.0", "1_0", "\u0663", "three", str(_LARGEST + 1))
+        ),
+        ["job_id=ajob_1;thread_id=" + "a" * 500],
+    ],
+)
+def test_a_header_with_anything_wrong_in_it_gives_no_id(values: list[str]) -> None:
+    assert read_header(values) == {}
 
 
 def test_asyncios_own_lines_get_no_ids() -> None:

@@ -10,11 +10,11 @@ import functools
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, NamedTuple, TypedDict, Unpack
+from typing import TYPE_CHECKING, Final, NamedTuple, TypedDict, Unpack, cast
 
 if TYPE_CHECKING:
     import logging
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -32,6 +32,10 @@ _NAMES = tuple(LogIds.__annotations__)
 #: The largest id the database gives an attempt.
 _LARGEST_ATTEMPT = 2**63 - 1
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+#: The header that names the work of a request to the sandbox manager.
+LOG_CONTEXT_HEADER: Final = "X-Agent-Log-Context"
+_LONGEST_HEADER = 512
+_NUMBER = re.compile(r"[1-9][0-9]{0,18}")
 
 
 def well_formed(name: str, value: object) -> bool:
@@ -128,10 +132,45 @@ def carry[**P, T](function: Callable[P, T]) -> Callable[P, T]:
 def bind_process(**ids: Unpack[LogIds]) -> None:
     """Give every line of this process these ids, for a process that serves one turn.
 
-    They reach every thread. May be called again for an id that is known only later.
+    They reach every thread. May be called again for an id that is known only later. Only the
+    turn's own thread calls it, so nothing is locked: a line reads the ids once, and gets those
+    from before a call or those from after it.
     """
     global _process
     _process = _joined(_process, _allowed(ids))
+
+
+def _of_this_work() -> Mapping[str, object]:
+    """The process's ids with the context's."""
+    return _joined(_process, _held.get().ids)
+
+
+def request_headers() -> dict[str, str]:
+    """The header that gives the sandbox manager the ids held here now; empty without any.
+
+    Made for each request: a client serves many pieces of work, and an id can become known late.
+    """
+    ids = ";".join(f"{name}={value}" for name, value in _of_this_work().items())
+    return {LOG_CONTEXT_HEADER: ids} if ids else {}
+
+
+def read_header(values: Sequence[str]) -> LogIds:
+    """The ids in every :data:`LOG_CONTEXT_HEADER` of one request.
+
+    None at all if there are two headers, or if anything in the one is not as
+    :func:`request_headers` writes it. Only for a listener that has checked that its caller is
+    one of the service's own processes, since anyone else could name somebody's work.
+    """
+    if len(values) != 1 or len(values[0]) > _LONGEST_HEADER:
+        return {}
+    ids: dict[str, object] = {}
+    for part in values[0].split(";"):
+        name, _, text = part.partition("=")
+        value = int(text) if name == "attempt_id" and _NUMBER.fullmatch(text) else text
+        if name in ids or not well_formed(name, value):
+            return {}
+        ids[name] = value
+    return cast("LogIds", ids)
 
 
 def add_to_line(record: logging.LogRecord) -> bool:
@@ -143,7 +182,7 @@ def add_to_line(record: logging.LogRecord) -> bool:
     if record.name != "asyncio":
         fields = record.__dict__
         own = {name: fields[name] for name in _NAMES if fields.get(name) is not None}
-        fields.update(_joined(_joined(_process, _held.get().ids), own))
+        fields.update(_joined(_of_this_work(), own))
     return True
 
 

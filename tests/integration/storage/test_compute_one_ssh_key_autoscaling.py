@@ -95,5 +95,5 @@ async def test_an_unverified_key_is_not_named_while_autoscaling_is_on(
 
     # Paused, the pool queues nothing, so any saved key may be named.
     await _update(repo, 1, enabled=False)
-    assert await repo.set_sign_in_key("fresh-key", **BY_ADMIN) == "fresh-key"
+    await repo.set_sign_in_key("fresh-key", **BY_ADMIN)
     assert await repo.sign_in_key() == "fresh-key"

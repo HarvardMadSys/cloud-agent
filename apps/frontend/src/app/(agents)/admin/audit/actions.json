@@ -155,6 +155,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.settings.test_alert",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
     "action": "agent.host_settings.set",
     "category": "settings",
     "kind": "change"
@@ -181,6 +186,11 @@
   },
   {
     "action": "agent.compute.ssh_key.set",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
+    "action": "agent.compute.server_setup.set",
     "category": "settings",
     "kind": "change"
   },

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ComponentProps, ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 import { Callout } from '@/components/ui/Callout';
 import type { ChoiceItem } from '@/components/ui/choiceItems';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -25,9 +25,11 @@ export function ListHead<T extends string>({
         onChange: (value: T) => void;
       };
 }) {
+  // It takes the focus where a drawer closes over a list without rows (`rowOpener`).
+  const title = useRef<HTMLHeadingElement>(null);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <PageHeader {...header} />
+      <PageHeader titleRef={title} {...header} />
       {tabs?.onChange ? <TabStrip kind="pressed" {...tabs} /> : null}
       {tabs && !tabs.onChange ? <TabStrip kind="link" {...tabs} /> : null}
     </div>

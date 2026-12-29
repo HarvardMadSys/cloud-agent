@@ -319,6 +319,27 @@ test.describe('at the width an administrator reads it', () => {
     );
     await expect(page.getByRole('button', { name: 'Remove the filter By' })).toBeVisible();
     await expect(page).toHaveURL(/\?category=settings&actor=lead$/);
+    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeFocused();
+  });
+
+  test('Clear filters ends the hold on one account too, and Back returns to it', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/usage');
+    await page.goto('/admin/audit?user=01KIT&actors=all');
+    const scope = page.getByRole('button', { name: 'Remove the filter Only about' });
+    const automation = page.getByRole('button', { name: 'Remove the filter Automation' });
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).toHaveURL(/\/admin\/audit$/);
+    await expect(scope).toBeHidden();
+    await expect(automation).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/\?user=01KIT&actors=all$/);
+    await expect(scope).toBeVisible();
+    await expect(automation).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/admin\/usage/);
   });
 
   test('nothing moves as the rows arrive, or as others take their place', async ({ page }) => {

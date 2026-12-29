@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: Who the audit trail names for the turns at once that autoscaling sets.
+_AUTOSCALING_ACTOR = "service:cloudlab-autoscaling"
+
 #: The operation states the admin view names differently.
 _PUBLIC_OPERATION_STATES = {"pending": "queued", "waiting": "retry_wait"}
 
@@ -176,6 +179,34 @@ def _slot_host_refusal(
     if (database_now - sampled_at).total_seconds() > FRESH_AFTER_SECONDS:
         return "autoscaling_capacity_stale"
     return None
+
+
+async def _set_slots(conn: Any, host_row: Any, slots: int) -> None:
+    """Ask the Host for this many turns at once, as an administrator's change would.
+
+    Someone may hold a review from before autoscaling had the Host, and save it once it is released.
+    """
+    changes = audited_changes({"slots": host_row["slots_desired"]}, {"slots": slots})
+    if not changes:
+        return
+    revision = await conn.fetchval(
+        "UPDATE agent_runner_hosts SET slots_desired=$2, settings_revision=settings_revision+1 "
+        "WHERE host=$1 RETURNING settings_revision",
+        host_row["host"],
+        slots,
+    )
+    await insert_audit_row(
+        conn,
+        action="agent.runner_host.set_slots",
+        actor_id=_AUTOSCALING_ACTOR,
+        admin_ip="internal",
+        details={
+            "host": host_row["host"],
+            "revision": revision,
+            "changes": changes,
+            "reported": host_row["slots_total"],
+        },
+    )
 
 
 def _slot_result(
@@ -1055,11 +1086,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if refusal is not None:
                 return _slot_result(host_row, "refused", refusal)
 
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET slots_desired=$2 WHERE host=$1",
-                host,
-                target_slots,
-            )
+            await _set_slots(conn, host_row, target_slots)
             if host_row["slots_total"] != target_slots:
                 return _slot_result(
                     host_row,

@@ -721,6 +721,8 @@ export function createFixture() {
       );
     else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
+    else if (/^\/v1\/agent\/threads\/[^/]+\/side-chats$/.test(api) && req.method === 'GET')
+      json(res, { side_chats: [] });
     else if (/\/stream$/.test(api)) stream(req, res);
     else if (READ_AHEAD.has(api) && req.method === 'GET')
       json(res, { detail: 'Not part of this fixture' }, 404);

@@ -28,6 +28,7 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
     repos: [],
     repos_incomplete: false,
     repos_reading: false,
+    repos_withheld: false,
     runtimes: [],
     mcp_runtimes: RUNTIMES,
     goal_runtimes: RUNTIMES,
