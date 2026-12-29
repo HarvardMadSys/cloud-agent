@@ -207,6 +207,7 @@ export interface ApiSchemas {
     status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
+    whole: boolean;
   };
   /** One recorded action, as the Audit log page shows it. */
   AdminAuditLogEntry: {
@@ -348,7 +349,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -392,7 +394,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -841,6 +844,7 @@ export interface ApiSchemas {
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
     turn_no: number;
+    whole: boolean;
   };
   /** A page of an attempt's log, oldest first. */
   AgentAttemptRecords: {
@@ -860,6 +864,7 @@ export interface ApiSchemas {
     status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
+    whole: boolean;
   };
   /** What this deployment will actually accept, for the task composer. */
   AgentConfigResponse: {
@@ -5512,6 +5517,7 @@ export interface ApiSchemas {
     request_bytes?: number;
     response_bytes?: number;
     response_id?: string;
+    returned_exact?: boolean;
     returned_ms?: number;
     server?: string;
     status?: string;

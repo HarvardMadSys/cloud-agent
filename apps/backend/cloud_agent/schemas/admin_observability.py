@@ -49,7 +49,9 @@ class AdminRun(BaseModel):
         default_factory=list,
         description="Distinct physical host labels, falling back to runner IDs when unreported.",
     )
-    tool_calls: int = 0
+    tool_calls: int | None = Field(
+        default=None, description="Null while an attempt is not converted from its events."
+    )
     resource_summary: RunResourceSummary | None = Field(
         default=None, description="Compact resources of this run; null when no attempt has them."
     )

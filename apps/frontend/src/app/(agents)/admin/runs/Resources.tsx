@@ -7,6 +7,7 @@ import type { AdminAttemptTrajectory, TurnResourceSummaryApi } from '@/lib/api/a
 import type { Span } from '@/lib/api/agents/spans';
 import {
   callDuration,
+  isMeasured,
   callPlaces,
   processObservation,
   sawExit,
@@ -189,7 +190,7 @@ function ToolCalls({ calls }: { calls: Span[] }) {
                 <Figure value={formatDuration(callDuration(call))} />
               </td>
               <td className={`${DATA_TD} whitespace-nowrap`}>
-                {call.clock === 'exact' ? 'Exact · hooks' : 'Approximate · messages'}
+                {isMeasured(call) ? 'Exact · hooks' : 'Approximate · messages'}
               </td>
               <td className={figure}>
                 <Figure value={formatCpu(call.facts.cpu_usec)} />

@@ -46,6 +46,7 @@ export function attemptHead(attemptId: number): AttemptHead {
     attempt_id: attemptId,
     attempt_no: 1,
     status: 'finished',
+    whole: true,
     continuity_mode: null,
     context_status: null,
     started_at: null,

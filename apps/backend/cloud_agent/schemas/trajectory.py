@@ -55,6 +55,7 @@ class SpanFacts(TypedDict, total=False):
     exit_code: int
     read_ms: int
     returned_ms: int
+    returned_exact: bool
     process_resources_partial: bool
     protocol: str
     status_code: int
@@ -107,6 +108,9 @@ class AgentTrajectoryAttemptTiming(BaseModel):
     duration_ms: int | None = None
     #: ``running``, ``finished``, or how it was cut off.
     status: str
+    #: Whether what was recorded of it can be read. If not, it has no spans here and its turn's
+    #: stream sends no record of it: a later read of the conversation has them, once it is over.
+    whole: bool
     #: Null for an attempt that has no spans, or a call without a length.
     tool_time_ms: int | None = None
     #: Whether the sandbox measured each of the calls.

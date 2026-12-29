@@ -15,6 +15,7 @@ import { apply } from './apply';
 
 export const NO_TRAJECTORY: Trajectory = new Map();
 const NO_ATTEMPTS: readonly AttemptLog[] = [];
+const NOTHING_TOLD: Pick<AttemptLog, 'seq' | 'spans'> = { seq: 0, spans: [] };
 
 export function attemptsOf(trajectory: Trajectory, jobId: string): readonly AttemptLog[] {
   return trajectory.get(jobId) ?? NO_ATTEMPTS;
@@ -22,6 +23,11 @@ export function attemptsOf(trajectory: Trajectory, jobId: string): readonly Atte
 
 export function isOver({ status }: Pick<AttemptHead, 'status'>): boolean {
   return status !== 'running';
+}
+
+/** Whether what was done in the attempts can be read. Some of an earlier release's cannot yet. */
+export function areWhole(attempts: readonly Pick<AttemptHead, 'whole'>[]): boolean {
+  return attempts.every(({ whole }) => whole);
 }
 
 /**
@@ -34,14 +40,20 @@ export function withRead(held: Trajectory, read: Iterable<AttemptLog>): Trajecto
   return next;
 }
 
-/** `held` with how an attempt of the turn stands, which is all there is of a new one. */
+/**
+ * `held` with how an attempt of the turn stands, which is all there is of a new one. A log that is
+ * not whole is made anew, with other places, so only a read brings it back.
+ */
 export function withHead(
   held: Trajectory,
   turn: { job_id: string; turn_no: number },
   head: AttemptHead,
 ): Trajectory {
   return withAttempt(held, { ...head, ...turn }, (known) => {
-    const next = { ...(known ?? { seq: 0, spans: [] }), ...head, ...turn };
+    const { seq, spans, whole } = known ?? { ...NOTHING_TOLD, whole: true };
+    const isWhole = whole && head.whole;
+    const log = isWhole ? { seq, spans } : NOTHING_TOLD;
+    const next = { ...head, ...turn, ...log, whole: isWhole };
     return known && sameValue(known, next) ? known : next;
   });
 }
@@ -54,8 +66,8 @@ export function withRecords(
 ): Trajectory {
   let changed = false;
   const attempts = attemptsOf(held, jobId).map((attempt) => {
-    const { attempt_id: id, seq } = attempt;
-    const news = records.filter((record) => record.attempt_id === id && record.seq > seq);
+    const { attempt_id: id, seq, whole } = attempt;
+    const news = records.filter((one) => whole && one.attempt_id === id && one.seq > seq);
     changed ||= news.length > 0;
     return news.length > 0 ? extended(attempt, news) : attempt;
   });
@@ -84,8 +96,16 @@ function withAttempt(
   );
 }
 
+/** Of two that differ in whether the log is whole, the later: it is made once the attempt is over. */
+function laterLog(held: AttemptLog, read: AttemptLog): AttemptLog {
+  const whole = held.whole ? held : read;
+  if (isOver(whole)) return whole;
+  return held.whole ? read : held;
+}
+
 function joined(held: AttemptLog | undefined, read: AttemptLog): AttemptLog {
   if (!held) return read;
+  if (held.whole !== read.whole) return laterLog(held, read);
   const ahead =
     read.seq > held.seq || (read.seq === held.seq && read.spans.length > held.spans.length);
   const { spans: _read, seq: _through, ...head } = isOver(held) && !isOver(read) ? held : read;

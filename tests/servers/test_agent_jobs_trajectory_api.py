@@ -110,6 +110,7 @@ async def test_an_attempts_spans_have_what_was_measured_and_leave_out_what_was_n
         "context_status": "new",
         "started_at": NOON.isoformat(),
         "duration_ms": 1_000,
+        "whole": True,
         "tool_time_ms": 9_523,
         "tool_timing_exact": True,
         "spans": [

@@ -5,7 +5,8 @@ import type { AttemptLog, Trajectory } from './spans';
 /**
  * The attempt after which the next read of the conversation begins. All up to it are over and are
  * here whole. The newest with records is read again even so: a stream can have broken off within
- * them, and what a sandbox measured can come after the attempt's end.
+ * them, and what a sandbox measured can come after the attempt's end. One whose log is not whole
+ * is read again until it is.
  */
 export function readThrough(trajectory: Trajectory): number {
   const attempts = [...trajectory.values()].flat().sort((a, b) => a.attempt_id - b.attempt_id);
@@ -13,7 +14,7 @@ export function readThrough(trajectory: Trajectory): number {
   let before = 0;
   for (const attempt of attempts) {
     if (attempt.seq > 0) whole = before;
-    if (attempt.status === 'running') break;
+    if (attempt.status === 'running' || !attempt.whole) break;
     before = attempt.attempt_id;
   }
   return whole;

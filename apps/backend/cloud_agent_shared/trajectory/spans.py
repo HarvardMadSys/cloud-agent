@@ -109,16 +109,16 @@ def _opened(record: Open, position: int) -> Span:
 
 
 def _noted(span: Span, record: Note) -> Span:
-    facts = {**span.facts, **record.facts}
-    if record.window is None or span.state == "open":
+    facts, window = {**span.facts, **record.facts}, record.window
+    if window is None or span.state == "open" or (span.clock == "exact" != window.clock):
         return replace(span, facts=facts)
-    if span.clock != "exact" and span.duration_ms is not None:
+    if window.clock == "exact" != span.clock and span.duration_ms is not None:
         facts[READ_MS] = span.duration_ms
     return replace(
         span,
-        started_at=record.window.started_at,
-        duration_ms=record.window.duration_ms,
-        clock="exact",
+        started_at=window.started_at,
+        duration_ms=window.duration_ms,
+        clock=window.clock,
         facts=facts,
     )
 
@@ -170,11 +170,11 @@ def contents(records: Iterable[tuple[int, Record]]) -> dict[int, Content]:
             held[no] = replace(content, output=record.output, data=data)
     for no, texts in pieces.items():
         if held[no].output is None:
-            held[no] = replace(held[no], output=grown(texts))
+            held[no] = replace(held[no], output=_grown(texts))
     return held
 
 
-def grown(pieces: Iterable[tuple[str, bool]]) -> str:
+def _grown(pieces: Iterable[tuple[str, bool]]) -> str:
     """The text that a span's pieces add up to, each with whether it replaces those before it."""
     kept: list[str] = []
     for text, reset in pieces:

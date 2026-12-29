@@ -590,6 +590,16 @@ describe('the stored messages of a turn', () => {
     expect(kinds(shown(SETTLED, { attempts, ...loading }, []))).toEqual(kinds(read));
   });
 
+  it('stand for a turn of which an attempt has no whole log', () => {
+    const attempts = [
+      attemptLog([], { whole: false, status: 'superseded' }),
+      attemptLog([text('Only the second attempt')], { attempt_id: 2 }),
+    ];
+    const read = shown(SETTLED, { attempts });
+    expect(read.threadMessages).toHaveLength(2);
+    expect(read.events).toEqual([]);
+  });
+
   it('show in a running turn only while it is read and there is more than its prompt', () => {
     const count = (...given: Parameters<typeof shown>) => shown(...given).threadMessages?.length;
     expect(count(JOB, loading)).toBe(2);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { attemptLog, call, text } from '@/test/trajectories';
-import type { AttemptHead, TrajectoryRecord } from '@/lib/api/agents/spans';
+import { attemptLog, call, headOf, text } from '@/test/trajectories';
+import type { AttemptHead, AttemptLog, TrajectoryRecord } from '@/lib/api/agents/spans';
 import { attemptsOf, NO_TRAJECTORY, ofTurns, withHead, withRead, withRecords } from './trajectory';
 
 const running = (attempt_id: number): AttemptHead => {
@@ -95,6 +95,30 @@ describe('what the page holds of a conversation', () => {
       'superseded',
       'running',
     ]);
+  });
+
+  describe('a log that is not whole', () => {
+    const status = 'running';
+    const part = attemptLog([text('Hel', { state: 'open' })], { seq: 2, status });
+    const lost = attemptLog([], { status, whole: false });
+    const made = attemptLog([text('Hello'), text('and more')], { seq: 9 });
+    const heldAs = (...read: AttemptLog[]) => withRead(NO_TRAJECTORY, read);
+
+    it('is let go of when the stream says so, and none of its records comes back', () => {
+      const held = withHead(heldAs(part), turn, headOf(lost));
+      expect(attemptsOf(held, 'ajob_1')).toEqual([lost]);
+
+      // It was made anew while another attempt of the turn ran: the stream goes on in the middle.
+      const later = withRecords(withHead(held, turn, headOf(made)), 'ajob_1', [grow(3, 'lo')]);
+      expect(attemptsOf(later, 'ajob_1')).toEqual([{ ...lost, status: 'finished' }]);
+    });
+
+    it('is read once it was made, and a read from before that changes nothing', () => {
+      expect(attemptsOf(withRead(heldAs(lost), [made]), 'ajob_1')).toEqual([made]);
+      expect(attemptsOf(withRead(heldAs(made), [lost]), 'ajob_1')).toEqual([made]);
+      expect(attemptsOf(withRead(heldAs(part), [lost]), 'ajob_1')).toEqual([lost]);
+      expect(attemptsOf(withRead(heldAs(lost), [part]), 'ajob_1')).toEqual([lost]);
+    });
   });
 
   it('keeps only the turns the conversation still has', () => {

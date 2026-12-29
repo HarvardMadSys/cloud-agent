@@ -39,7 +39,7 @@ import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Trajectory } from '@/lib/api/agents/spans';
-import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
+import { areWhole, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { turnActivityOverview } from '@/components/features/agents/conversation/activityOverview';
 import { hasLostContext } from '@/components/features/agents/conversationJob';
@@ -302,6 +302,7 @@ export function JobDetail({
                 lineage={lineage}
                 run={run}
                 loading={loading}
+                incomplete={failed || ![...trajectory.values()].every(areWhole)}
                 recordedOutputs={recordedOutputs}
                 singleKeys={singleKeys}
                 transcript={

@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { Span } from '@/lib/api/agents/spans';
 import { observed, span } from '@/test/trajectories';
 import {
+  callClock,
   callDuration,
   callPlaces,
+  isMeasured,
   processCount,
   processObservation,
   sawExit,
@@ -39,6 +41,19 @@ describe('how long a call took', () => {
     expect(callDuration(span(1, 'tool', { duration_ms: 900 }))).toBe(900);
     expect(callDuration(span(1, 'tool', { duration_ms: 900, facts: { returned_ms: 0 } }))).toBe(0);
     expect(callDuration(span(1, 'tool', { state: 'open' }))).toBeNull();
+  });
+});
+
+describe('the clock of the time a call took', () => {
+  it.each<[string, Partial<Span>, Span['clock']]>([
+    ['its own', { clock: 'exact' }, 'exact'],
+    ['its own, where the host read it', { clock: 'read' }, 'read'],
+    ['the sandbox’s', { facts: { returned_ms: 9, returned_exact: true } }, 'exact'],
+    ['the host’s', { clock: 'exact', facts: { returned_ms: 9 } }, 'read'],
+    ['the database’s', { clock: 'stored', facts: { returned_ms: 9 } }, 'stored'],
+  ])('is %s', (_, fields, clock) => {
+    const call = span(1, 'tool', fields);
+    expect([callClock(call), isMeasured(call)]).toEqual([clock, clock === 'exact']);
   });
 });
 

@@ -1,7 +1,7 @@
 // The steps of one turn, made of its spans.
 
 import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
-import { callDuration, endOf } from '@/lib/trajectory/spans';
+import { callClock, callDuration, endOf } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
 import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';
@@ -203,7 +203,7 @@ function timingOfCall(span: ToldSpan, running: boolean): StepTiming {
   // A call told of only once it was over has one moment, its end.
   const isEnd = durationMs === null && span.state !== 'open';
   return {
-    clock: durationMs === null ? null : span.clock,
+    clock: durationMs === null ? null : callClock(span),
     startedAt: isEnd ? null : span.started_at,
     finishedAt: isEnd ? span.started_at : endOf({ ...span, duration_ms: durationMs }),
     durationMs,

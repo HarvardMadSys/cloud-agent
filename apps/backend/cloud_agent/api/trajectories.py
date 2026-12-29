@@ -105,9 +105,12 @@ async def read_attempt_records(
     """The log of one attempt of the caller's turn, as it is stored."""
     trajectory_store = require_store(store)
     await _require_owned_job(trajectory_store.conversation_queries, job_id, user)
-    records, more = await trajectory_store.trajectories.records(
+    page = await trajectory_store.trajectories.records(
         job_id=job_id, attempt_id=attempt_id, spans=span, after=after, limit=limit
     )
+    if page is None:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    records, more = page
     items = ",".join(record_json(record, stored_at=True) for record in records)
     content = f'{{"records":[{items}],"has_more":{"true" if more else "false"}}}'
     return Response(content, media_type="application/json")
