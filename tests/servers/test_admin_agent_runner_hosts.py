@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -62,6 +61,9 @@ class FakeHostStore(AllCapabilities):
         #: When set, a bucket change is refused with this message.
         self.archive_bucket_refusal: str | None = None
         self.audit = _AuditTrail()
+        #: Each change this store was asked to save and record: the change and its author. The
+        #: records themselves are checked in ``tests/integration/storage/test_configuration_audit.py``.
+        self.recorded: list[tuple[str, str, str]] = []
 
     def seed(self, host: str, *, active: bool = False, seen_minutes_ago: float = 0.0) -> None:
         seen = datetime.now(UTC) - timedelta(minutes=seen_minutes_ago)
@@ -89,10 +91,13 @@ class FakeHostStore(AllCapabilities):
         )
         return rows, self.active_host, dict(self.runtime_versions), datetime.now(UTC)
 
-    async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
+    async def set_runtime_version(
+        self, *, runtime: str, version: str | None, actor_id: str, admin_ip: str
+    ) -> bool:
         # Mirrors the store: a version no host offers is refused, never stored.
         if version is None:
             self.runtime_versions.pop(runtime, None)
+            self.recorded.append(("runtime version", actor_id, admin_ip))
             return True
         offered = any(
             version in ((row.get("runtime_versions_available") or {}).get(runtime) or [])
@@ -101,13 +106,17 @@ class FakeHostStore(AllCapabilities):
         if not offered:
             return False
         self.runtime_versions[runtime] = version
+        self.recorded.append(("runtime version", actor_id, admin_ip))
         return True
 
-    async def set_active_runner_host(self, *, host: str | None) -> bool:
+    async def set_active_runner_host(
+        self, *, host: str | None, actor_id: str, admin_ip: str
+    ) -> bool:
         # Mirrors the store: an unknown host changes nothing at all.
         if host is not None and host not in self.rows:
             return False
         self.active_host = host
+        self.recorded.append(("active host", actor_id, admin_ip))
         return True
 
     async def forget_runner_host(self, *, host: str) -> str:
@@ -120,7 +129,9 @@ class FakeHostStore(AllCapabilities):
         row = self.rows.get(host)
         return None if row is None else dict(row)
 
-    async def set_host_slots_desired(self, *, host: str, slots: int | None) -> str:
+    async def set_host_slots_desired(
+        self, *, host: str, slots: int | None, actor_id: str, admin_ip: str
+    ) -> str:
         # Mirrors the store: the row decides, and any size the schema let
         # through is stored — the host grows into it.
         row = self.rows.get(host)
@@ -129,37 +140,38 @@ class FakeHostStore(AllCapabilities):
         if host in self.autoscaling_managed:
             return "autoscaling_managed"
         row["slots_desired"] = slots
+        self.recorded.append(("slots", actor_id, admin_ip))
         return "ok"
 
     async def host_settings(self) -> dict[str, Any]:
         return dict(self.global_settings)
 
-    async def set_host_settings(self, *, changes: dict[str, int | None]) -> dict[str, Any]:
-        previous = dict(self.global_settings)
-        self.global_settings = _changed(previous, changes)
-        return previous
+    async def set_host_settings(
+        self, *, changes: dict[str, int | None], actor_id: str, admin_ip: str
+    ) -> None:
+        self.global_settings = _changed(self.global_settings, changes)
+        self.recorded.append(("host settings", actor_id, admin_ip))
 
-    def _archive_payload(self, **extra: Any) -> dict[str, Any]:
+    def _archive_payload(self) -> dict[str, Any]:
         """As the store's ``archive_settings_payload`` resolves both flags."""
         settings = self.archive_settings
         return {
             "checkpoints_enabled": False,
             **settings,
             "aws_secret_access_key_configured": bool(settings.get("aws_secret_access_key")),
-            **extra,
         }
 
     async def sandbox_archive_settings(self) -> dict[str, Any]:
         return self._archive_payload()
 
     async def set_sandbox_archive_settings(
-        self, *, expected_revision: int, settings: dict[str, Any]
+        self, *, expected_revision: int, settings: dict[str, Any], actor_id: str, admin_ip: str
     ) -> dict[str, Any] | None:
         if expected_revision > self.archive_settings["revision"]:
             return None
         same = all(self.archive_settings.get(key) == value for key, value in settings.items())
         if same:
-            return self._archive_payload(_changed=False)
+            return self._archive_payload()
         if expected_revision != self.archive_settings["revision"]:
             return None
         # The store's set-once refusal, whatever holds the bucket.
@@ -173,18 +185,19 @@ class FakeHostStore(AllCapabilities):
             "revision": expected_revision + 1,
             "updated_at": datetime.now(UTC),
         }
-        return self._archive_payload(_changed=True)
+        self.recorded.append(("archive settings", actor_id, admin_ip))
+        return self._archive_payload()
 
     async def set_runner_host_settings(
-        self, *, host: str, changes: dict[str, int | None]
-    ) -> dict[str, Any] | None:
+        self, *, host: str, changes: dict[str, int | None], actor_id: str, admin_ip: str
+    ) -> bool:
         # Mirrors the store: an unknown host changes nothing and says so.
         row = self.rows.get(host)
         if row is None:
-            return None
-        previous = dict(row.get("settings_desired") or {})
-        row["settings_desired"] = _changed(previous, changes)
-        return previous
+            return False
+        row["settings_desired"] = _changed(row.get("settings_desired") or {}, changes)
+        self.recorded.append(("one host's settings", actor_id, admin_ip))
+        return True
 
 
 def _changed(stored: dict[str, Any], changes: dict[str, int | None]) -> dict[str, Any]:
@@ -421,16 +434,9 @@ async def test_sizing_a_host_returns_the_pool_with_the_requested_count(admin_cli
     # shows the two side by side while the host grows into the request.
     assert row["slots_total"] == 4
     assert store.rows["runner-a"]["slots_desired"] == 8
-    # The trail answers 'who resized this host, from what' without a diff.
-    entry = store.audit[-1]
-    assert entry["action"] == "agent.runner_host.set_slots"
-    assert isinstance(entry["actor_id"], str) and entry["actor_id"]
-    assert entry["details"] == {
-        "host": "runner-a",
-        "old_slots": 3,
-        "new_slots": 8,
-        "reported": 4,
-    }
+    assert store.recorded == [("slots", "admin-token", "127.0.0.1")]
+    # The store wrote the record with the change; a second one here would show it twice.
+    assert len(store.audit) == 0
 
 
 @pytest.mark.asyncio
@@ -476,7 +482,7 @@ async def test_sizing_an_autoscaling_managed_host_is_refused(admin_client):
     assert response.status_code == 409
     assert "managed by autoscaling" in response.json()["detail"]
     assert store.rows["runner-a"]["slots_desired"] == 6
-    assert len(store.audit) == 0
+    assert store.recorded == []
 
 
 @pytest.mark.asyncio
@@ -533,7 +539,7 @@ def _archive_policy(*, revision: int = 0, **changes: Any) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_archive_policy_is_read_saved_and_audited_atomically(admin_client):
+async def test_archive_policy_is_read_and_saved_in_the_administrators_name(admin_client):
     client, store = admin_client
 
     before = await client.get("/admin/agent/sandbox-archive-settings", headers=ADMIN)
@@ -557,33 +563,6 @@ async def test_archive_policy_is_read_saved_and_audited_atomically(admin_client)
         "checkpoints_enabled": True,
     }
     assert "aws_secret_access_key" not in response.json()
-    assert store.audit[-1]["action"] == "agent.sandbox_archive_settings.set"
-    assert store.audit[-1]["details"] == {
-        "old_revision": 0,
-        "new_revision": 1,
-        "old_settings": {
-            "enabled": False,
-            "s3_uri": "s3://freeinference/cloud-agent/sandbox",
-            "region": "",
-            "kms_key_arn": "",
-            "expected_bucket_owner": "",
-            "aws_access_key_id": "",
-            "aws_secret_access_key_configured": False,
-            "max_archive_bytes": 2 * 1024**3,
-            "multipart_threshold_bytes": 8 * 1024**2,
-            "multipart_part_bytes": 8 * 1024**2,
-            "checkpoints_enabled": False,
-        },
-        "new_settings": {
-            key: value for key, value in _archive_policy().items() if key != "revision"
-        }
-        | {
-            "s3_uri": "s3://freeinference/cloud-agent/sandbox",
-            "aws_access_key_id": "",
-            "aws_secret_access_key_configured": False,
-            "checkpoints_enabled": True,
-        },
-    }
 
     no_op = await client.put(
         "/admin/agent/sandbox-archive-settings",
@@ -603,7 +582,8 @@ async def test_archive_policy_is_read_saved_and_audited_atomically(admin_client)
     assert no_op.status_code == retry.status_code == 200
     assert no_op.json()["revision"] == retry.json()["revision"] == 1
     assert future.status_code == 409
-    assert len(store.audit) == 1
+    assert store.recorded == [("archive settings", "admin-token", "127.0.0.1")]
+    assert len(store.audit) == 0
 
 
 @pytest.mark.asyncio
@@ -618,10 +598,6 @@ async def test_archive_policy_saves_another_bucket_and_keeps_it_when_omitted(adm
     )
     assert saved.status_code == 200
     assert saved.json()["s3_uri"] == uri
-    assert store.audit[-1]["details"]["old_settings"]["s3_uri"] == (
-        "s3://freeinference/cloud-agent/sandbox"
-    )
-    assert store.audit[-1]["details"]["new_settings"]["s3_uri"] == uri
 
     # An editor that does not send the destination keeps it, rather than
     # moving archives back to the default bucket.
@@ -672,7 +648,7 @@ async def test_a_refused_bucket_change_is_a_typed_conflict_and_changes_nothing(a
     }
     assert store.archive_settings["s3_uri"] == bucket
     assert store.archive_settings["revision"] == 1
-    assert len(store.audit) == 1
+    assert len(store.recorded) == 1
 
     # The rest of the policy still saves in the bucket it has.
     kept = await client.put(
@@ -734,7 +710,7 @@ async def test_archive_policy_rejects_stale_or_unsafe_writes(admin_client):
         headers=ADMIN,
     )
     assert bool_enabled.status_code == 422
-    assert len(store.audit) == 1
+    assert len(store.recorded) == 1
 
 
 @pytest.mark.asyncio
@@ -761,7 +737,6 @@ async def test_archive_policy_stores_an_access_key_without_returning_the_secret(
     assert body["kms_key_arn"] == ""
     assert body["expected_bucket_owner"] == ""
     assert store.archive_settings["aws_secret_access_key"] == secret
-    assert secret not in json.dumps(store.audit[-1])
 
     kept = await client.put(
         "/admin/agent/sandbox-archive-settings",
@@ -822,7 +797,7 @@ async def test_a_setting_outside_its_bounds_is_refused_and_nothing_is_stored(
 
     assert store.global_settings == {}
     assert not store.rows["runner-a"].get("settings_desired")
-    assert len(store.audit) == 0
+    assert store.recorded == []
 
 
 @pytest.mark.asyncio
@@ -878,7 +853,7 @@ async def test_a_value_no_host_could_apply_is_not_shown_as_set(admin_client):
 
 
 @pytest.mark.asyncio
-async def test_setting_changes_are_audited_with_the_old_and_new_values(admin_client):
+async def test_setting_changes_are_saved_in_the_administrators_name(admin_client):
     client, store = admin_client
     store.seed("runner-a")
     store.global_settings = {"agent_timeout_s": 7200}
@@ -895,18 +870,13 @@ async def test_setting_changes_are_audited_with_the_old_and_new_values(admin_cli
         headers=ADMIN,
     )
 
-    global_entry, server_entry = store.audit[-2], store.audit[-1]
-    assert global_entry["action"] == "agent.host_settings.set"
-    assert global_entry["details"] == {
-        "changes": {"agent_timeout_s": 900, "chat_idle_timeout_s": 600},
-        "old_values": {"agent_timeout_s": 7200, "chat_idle_timeout_s": None},
-    }
-    assert server_entry["action"] == "agent.runner_host.set_settings"
-    assert server_entry["details"] == {
-        "host": "runner-a",
-        "changes": {"terminal_max_sessions": None},
-        "old_values": {"terminal_max_sessions": 8},
-    }
+    assert store.global_settings == {"agent_timeout_s": 900, "chat_idle_timeout_s": 600}
+    assert store.rows["runner-a"]["settings_desired"] == {}
+    assert store.recorded == [
+        ("host settings", "admin-token", "127.0.0.1"),
+        ("one host's settings", "admin-token", "127.0.0.1"),
+    ]
+    assert len(store.audit) == 0
 
 
 @pytest.mark.asyncio
@@ -934,7 +904,7 @@ async def test_global_placement_reports_known_compute_admission_refusal(admin_cl
     client, store = admin_client
     store.seed("held-host")
 
-    async def refuse(*, host):
+    async def refuse(*, host, **_author):
         assert host == "held-host"
         return False
 
@@ -949,7 +919,7 @@ async def test_global_placement_reports_known_compute_admission_refusal(admin_cl
 
 @pytest.mark.asyncio
 async def test_checkpoints_follow_archives_unless_an_admin_opts_out(admin_client):
-    client, store = admin_client
+    client, _ = admin_client
 
     default = await client.put(
         "/admin/agent/sandbox-archive-settings", json=_archive_policy(), headers=ADMIN
@@ -963,8 +933,6 @@ async def test_checkpoints_follow_archives_unless_an_admin_opts_out(admin_client
     assert default.status_code == opted_out.status_code == 200
     assert default.json()["checkpoints_enabled"] is True
     assert opted_out.json()["checkpoints_enabled"] is False
-    assert store.audit[-1]["details"]["old_settings"]["checkpoints_enabled"] is True
-    assert store.audit[-1]["details"]["new_settings"]["checkpoints_enabled"] is False
     read_back = await client.get("/admin/agent/sandbox-archive-settings", headers=ADMIN)
     assert read_back.json()["checkpoints_enabled"] is False
 

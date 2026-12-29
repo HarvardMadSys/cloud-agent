@@ -10,12 +10,13 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import Depends
 
 from cloud_agent.accounts.captcha import captcha_checked, site_key
 from cloud_agent.accounts.config import signup_flag_enabled
 from cloud_agent.accounts.policy import approval_policy
-from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_storage, require_store, verify_admin_access
+from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_storage, require_store
 from cloud_agent.application.sign_in_provider import approves_new_accounts, offered_provider
 from cloud_agent.schemas.admin_security_checks import (
     AdminSecurityChecks,
@@ -60,15 +61,7 @@ def _checklist_storage(store: _ChecklistStorage | None = Depends(get_storage)) -
     return require_store(store)
 
 
-def _no_store(response: Response) -> None:
-    """Settings and the trail change at any time; never cache what they say."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/overview/security-checks",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/overview/security-checks")
 
 
 def _signup(signup_open: bool, signup_domains: int) -> SignupSecurityCheck:

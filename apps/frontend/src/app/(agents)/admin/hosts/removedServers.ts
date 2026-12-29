@@ -11,6 +11,10 @@ export type RemovedServer = { name: string; source: string } & (
   | { host: string; allocation?: never }
 );
 
+/** What its page's address names it by. */
+export const removedServerId = (server: RemovedServer): string =>
+  server.allocation ? server.allocation.id : server.host;
+
 /** The servers that ended, and the hosts that were removed from the others. */
 export function removedServers(
   allocations: ComputeAllocation[],
@@ -45,7 +49,8 @@ export function endOf(
   removals: AdminAuditLogEntry[],
 ): { why: string; at: string | null; by: AdminAuditLogEntry | null } {
   const { allocation } = server;
-  const [type, id] = allocation ? ['compute_server', allocation.id] : ['host', server.host];
+  const type = allocation ? 'compute_server' : 'host';
+  const id = removedServerId(server);
   const by =
     removals.find(
       (entry) =>

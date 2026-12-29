@@ -120,16 +120,12 @@ it('counts how long a server has been starting while the polls fail', async () =
 
 it('counts how long an open operation has run while the polls fail', async () => {
   await showThenFail();
-  fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
-  fireEvent.click(
-    within(screen.getByRole('dialog', { name: 'Server activity' })).getByRole('button', {
-      name: /provision|starting/i,
-    }),
-  );
-  const details = within(screen.getByRole('dialog', { name: 'Resource operation' }));
-  expect(details.getByText(/^Started 6 min ago/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Operations/ }));
+  const details = within(screen.getByRole('dialog', { name: 'Operations' }));
+  const started = details.getByText(/^Started/, { selector: 'time' });
+  expect(started).toHaveTextContent('Started 6 min ago');
   await pass(2 * MINUTE);
-  expect(details.getByText(/^Started 8 min ago/)).toBeVisible();
+  expect(started).toHaveTextContent('Started 8 min ago');
 });
 
 it('counts how long ago an SSH key was added', async () => {

@@ -11,10 +11,14 @@ const QUIET_SECONDS = 600;
 /** Three missed reports: a host that takes no turns keeps its status when it goes silent. */
 const MISSED_SECONDS = 90;
 
-/** Whether nothing was heard of the host for so long that its machine may be gone. */
+/**
+ * Whether nothing was heard of the host for so long that its machine may be gone. One that
+ * registered again was heard of then, before its first report.
+ */
 function quiet(host: AgentRunnerHost): boolean {
   if (host.status === 'online') return false;
-  return host.last_heartbeat_at === null || host.seconds_since_seen > QUIET_SECONDS;
+  const neverCame = !host.enrolled && host.last_heartbeat_at === null;
+  return neverCame || host.seconds_since_seen > QUIET_SECONDS;
 }
 
 /** A host that has missed reports, and may be back in a moment. */
@@ -106,7 +110,9 @@ function releaseRefused(operations: ComputeOperation[]): boolean {
   if (!last) return false;
   if (STOPPED.has(last.state)) return true;
   const hours = (Date.now() - Date.parse(last.created_at)) / 3_600_000;
-  return last.state === 'waiting' && last.blocked_reasons.length > 0 && hours > RELEASE_HOURS;
+  // Refused for a reason, or accepted and never confirmed.
+  const held = last.blocked_reasons.length > 0 || last.step === 'confirming_release';
+  return last.state === 'waiting' && held && hours > RELEASE_HOURS;
 }
 
 /**

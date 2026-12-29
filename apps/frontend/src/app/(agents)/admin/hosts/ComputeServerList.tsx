@@ -333,7 +333,9 @@ export default function ComputeServerList({
         <EmptyState className="border-y border-border/60 py-10 text-center text-sm">
           {search || providerFilter
             ? 'No matching servers.'
-            : 'Add your first server to run sandboxes.'}
+            : removed
+              ? 'No servers in use.'
+              : 'Add your first server to run sandboxes.'}
         </EmptyState>
       ) : (
         <TableScroll label="Servers table">

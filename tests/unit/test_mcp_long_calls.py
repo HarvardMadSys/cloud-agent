@@ -186,13 +186,20 @@ async def test_the_rounds_of_a_call_that_asks_for_input_share_its_time(monkeypat
 
     async def stream(body: dict[str, Any]) -> AsyncIterator[bytes]:
         for _ in range(5):
-            await asyncio.sleep(_SILENCE_S / 8)
+            await asyncio.sleep(0.4)
             yield _event(_progress(body))
         yield _event({**_answer(body), "result": asks})
 
     server.stream = stream
     built, session = await _open(monkeypatch, server)
-    monkeypatch.setattr(transports, "MAX_TOOL_CALL_S", _SILENCE_S)
+    # A round takes 2 s of the 3 s, so the second one is cut; neither is ever silent for 2.5 s.
+    monkeypatch.setattr(transports, "MAX_TOOL_CALL_S", 3.0)
+    number_setting = transports.number_setting
+    monkeypatch.setattr(
+        transports,
+        "number_setting",
+        lambda name: 2.5 if name == "mcp_request_timeout_s" else number_setting(name),
+    )
     with pytest.raises(HostError, match="still running this tool"):
         await built.call_tool(session, name="t")
     assert len(server.ran) == 2, "each round may last under the limit, and all of them may not"

@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, HTTPException, Query, Request
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -71,13 +72,7 @@ class _AdminHostsStorage(Protocol):
     host_pool: HostPoolRepository
 
 
-def _no_store(response: Response) -> None:
-    """Keep an operator's live view of the pool out of every cache on the way."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-# The guard is on the router, so a route added here cannot ship without one.
-router = APIRouter(prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)])
+router = admin_router("/admin")
 
 _Result = TypeVar("_Result")
 
@@ -93,7 +88,7 @@ async def _apply(command: Awaitable[_Result]) -> _Result:
 
 
 class _PoolChange:
-    """One administrator's change to the pool: its store, and the row it leaves in the trail."""
+    """One administrator's change to the pool: its store, and who the audit trail names."""
 
     def __init__(
         self,
@@ -114,10 +109,12 @@ class _PoolChange:
     def commands(self) -> HostCommands:
         return HostCommands(self.pool)
 
+    @property
+    def admin_ip(self) -> str:
+        return get_client_ip(self._request)
+
     async def record_change(self, action: str, details: dict[str, Any]) -> None:
-        await log_admin_action(
-            self._store, get_client_ip(self._request), action, details, actor_id=self.actor
-        )
+        await log_admin_action(self._store, self.admin_ip, action, details, actor_id=self.actor)
 
 
 @router.get("/agent/runner-hosts", response_model=ListAgentRunnerHostsResponse)
@@ -136,9 +133,10 @@ async def set_active_agent_runner_host(
 
     Running jobs finish where they are, and existing chats stay on their owning host.
     """
-    previous = await _apply(SandboxPlacement(change.pool).set_active(payload.host))
-    await change.record_change(
-        "agent.runner_host.set_active", {"old_host": previous, "new_host": payload.host}
+    await _apply(
+        SandboxPlacement(change.pool).set_active(
+            payload.host, actor_id=change.actor, admin_ip=change.admin_ip
+        )
     )
     return await pool_snapshot(change.pool)
 
@@ -151,16 +149,13 @@ async def set_agent_runtime_version(
 
     A version no host offers is refused: the claim would silently run the default.
     """
-    previous = await _apply(
-        change.commands.runtime_version(runtime=payload.runtime, version=payload.version)
-    )
-    await change.record_change(
-        "agent.runtime_version.set",
-        {
-            "runtime": payload.runtime,
-            "old_version": previous.get(payload.runtime),
-            "new_version": payload.version,
-        },
+    await _apply(
+        change.commands.runtime_version(
+            runtime=payload.runtime,
+            version=payload.version,
+            actor_id=change.actor,
+            admin_ip=change.admin_ip,
+        )
     )
     return await pool_snapshot(change.pool)
 
@@ -170,13 +165,8 @@ async def set_agent_host_settings(
     payload: SetHostSettingsRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
     """Set or clear runtime settings for every server; each applies them from its next heartbeat."""
-    previous = await _apply(change.commands.global_settings(payload.settings))
-    await change.record_change(
-        "agent.host_settings.set",
-        {
-            "changes": payload.settings,
-            "old_values": {key: previous.get(key) for key in payload.settings},
-        },
+    await change.pool.set_host_settings(
+        changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
     )
     return await pool_snapshot(change.pool)
 
@@ -188,26 +178,6 @@ async def get_sandbox_archive_settings(
     """Read the one database-backed archive policy shared by every host."""
     values = await require_store(store).host_pool.sandbox_archive_settings()
     return SandboxArchiveSettingsResponse.model_validate(values)
-
-
-def _archive_audit_snapshot(values: dict[str, Any]) -> dict[str, bool | int | str]:
-    """Keep a complete, non-secret policy snapshot in the admin audit row."""
-    snapshot: dict[str, bool | int | str] = {
-        key: values[key]
-        for key in (
-            "enabled",
-            "s3_uri",
-            "region",
-            "kms_key_arn",
-            "expected_bucket_owner",
-            "max_archive_bytes",
-            "multipart_threshold_bytes",
-            "multipart_part_bytes",
-            "checkpoints_enabled",
-            "aws_secret_access_key_configured",
-        )
-    }
-    return {**snapshot, "aws_access_key_id": values.get("aws_access_key_id") or ""}
 
 
 @router.put("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
@@ -239,7 +209,10 @@ async def set_sandbox_archive_settings(
         # Store the resolved switch, never "on" beside disabled archives.
         settings["checkpoints_enabled"] = checked.checkpoints_enabled
         updated = await change.pool.set_sandbox_archive_settings(
-            expected_revision=payload.revision, settings=settings
+            expected_revision=payload.revision,
+            settings=settings,
+            actor_id=change.actor,
+            admin_ip=change.admin_ip,
         )
     except SandboxArchivePolicyError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -247,16 +220,6 @@ async def set_sandbox_archive_settings(
         raise HTTPException(
             status_code=409,
             detail="Sandbox archive settings changed since this page loaded; reload and retry.",
-        )
-    if updated.pop("_changed"):
-        await change.record_change(
-            "agent.sandbox_archive_settings.set",
-            {
-                "old_revision": previous["revision"],
-                "new_revision": updated["revision"],
-                "old_settings": _archive_audit_snapshot(previous),
-                "new_settings": _archive_audit_snapshot(updated),
-            },
         )
     updated.pop("aws_secret_access_key", None)
     return SandboxArchiveSettingsResponse.model_validate(updated)
@@ -267,14 +230,10 @@ async def set_agent_runner_host_settings(
     host: str, payload: SetHostSettingsRequest, change: _PoolChange = Depends()
 ) -> ListAgentRunnerHostsResponse:
     """Set or clear runtime settings for one server, over the global values."""
-    previous = await _apply(change.commands.settings(host=host, changes=payload.settings))
-    await change.record_change(
-        "agent.runner_host.set_settings",
-        {
-            "host": host,
-            "changes": payload.settings,
-            "old_values": {key: previous.get(key) for key in payload.settings},
-        },
+    await _apply(
+        change.commands.settings(
+            host=host, changes=payload.settings, actor_id=change.actor, admin_ip=change.admin_ip
+        )
     )
     return await pool_snapshot(change.pool)
 
@@ -373,9 +332,10 @@ async def remove_agent_runner_host(
     reason: ForceReason | None = Query(
         None,
         description=(
-            "Why `force` ends them: `gone` for a host that has not reported for 10 minutes, `now` "
-            "while its removal is under way, `deployment` while a deployment holds it. 409 "
-            "refuses it when that does not hold. Without a reason, one of the first two must."
+            "Why `force` ends them: `gone` for a host that has neither registered nor reported "
+            "for 10 minutes, `now` while its removal is under way, `deployment` while a "
+            "deployment holds it. 409 refuses it when that does not hold. Without a reason, one "
+            "of the first two must."
         ),
     ),
     allow_unmoved: bool = Query(
@@ -418,15 +378,10 @@ async def set_agent_runner_host_slots(
     The claim admits against the lower of the requested and reported numbers, so lowering
     works at once and raising when the host confirms. Running turns are untouched.
     """
-    before = await _apply(change.commands.slots(host=host, slots=payload.slots))
-    await change.record_change(
-        "agent.runner_host.set_slots",
-        {
-            "host": host,
-            "old_slots": before.get("slots_desired"),
-            "new_slots": payload.slots,
-            "reported": before.get("slots_total"),
-        },
+    await _apply(
+        change.commands.slots(
+            host=host, slots=payload.slots, actor_id=change.actor, admin_ip=change.admin_ip
+        )
     )
     return await pool_snapshot(change.pool)
 

@@ -10,14 +10,10 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host import runtime_qualification as qualification
-from cloud_agent_host.container.sandbox import (
-    KATA_RUNTIME,
-    ContainerBackend,
-    ProcessBackend,
-    SandboxError,
-)
+from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S, VERIFICATION_KEY
 
 

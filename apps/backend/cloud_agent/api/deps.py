@@ -58,7 +58,7 @@ def app_storage(request: Request) -> Storage | None:
 
 
 async def get_storage(request: Request) -> Storage | None:
-    """The assembled storage layer, if configured; a handler annotates the ports it uses."""
+    """The assembled storage layer, if configured; a handler annotates it as ``Storage``."""
     return app_storage(request)
 
 

@@ -1,0 +1,41 @@
+A host hands back a turn that was stopped because its owner's access ended.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_admin_sandbox_changes asbx_restore sandbox: no key update
+    agent_sandboxes asbx_restore: no key update
+    agent_thread_sandbox_memberships chat-1: no key update
+  - agent_runner_hosts runner-a: no key update
+
+rows
+agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempts turn-2-attempt-1: updated
+  status: "running" -> "aborted"
+  finished_at: null -> now
+agent_job_events new: inserted
+  job_id: "turn-2"
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  event_type: "attempt_aborted"
+  payload: {"reason": "sandbox_busy"}
+  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
+  now: created_at, occurred_at
+agent_jobs turn-2: updated
+  state: "running" -> "cancelled"
+  terminal_resume_pending: false -> true
+  current_attempt_id: turn-2-attempt-1 -> null
+  detail: null -> "This response was stopped because Agent access ended for this account."
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_runner_hosts runner-a: updated
+  slots_used: 1 -> 0
+agent_thread_sandbox_memberships chat-1: updated
+  resident_state: "live" -> "restarting"
+  active_attempt_id: turn-2-attempt-1 -> null
+  renewed updated_at
+agent_threads chat-1: renewed last_activity_at

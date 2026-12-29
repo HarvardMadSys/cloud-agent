@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.db import heartbeat_one
 from tests.support.host_pool import (
     age_heartbeat as _age_heartbeat,
@@ -272,9 +273,12 @@ async def test_an_admin_write_to_an_unknown_host_says_so_and_writes_nothing(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     assert await hosts.set_host_status(host="nope", status=HOST_DRAINING) == "unknown"
-    assert await hosts.set_host_slots_desired(host="nope", slots=2) == "unknown"
+    assert await hosts.set_host_slots_desired(host="nope", slots=2, **BY_ADMIN) == "unknown"
     assert (
-        await hosts.set_runner_host_settings(host="nope", changes={"agent_timeout_s": 900}) is None
+        await hosts.set_runner_host_settings(
+            host="nope", changes={"agent_timeout_s": 900}, **BY_ADMIN
+        )
+        is False
     )
     assert await hosts.get_host(host="nope") is None
 
@@ -1016,7 +1020,7 @@ async def test_a_requested_size_below_the_reported_count_caps_claims_until_clear
 ):
     """The claim honours the lower of what the host reports and what was asked for."""
     await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
-    assert await hosts.set_host_slots_desired(host="runner-a", slots=2) == "ok"
+    assert await hosts.set_host_slots_desired(host="runner-a", slots=2, **BY_ADMIN) == "ok"
     for _ in range(3):
         await _create_job(host_pool_store)
 
@@ -1032,7 +1036,7 @@ async def test_a_requested_size_below_the_reported_count_caps_claims_until_clear
     assert (host["slots_total"], host["slots_desired"]) == (3, 2)
 
     # Clearing the request hands back the reported capacity.
-    assert await hosts.set_host_slots_desired(host="runner-a", slots=None) == "ok"
+    assert await hosts.set_host_slots_desired(host="runner-a", slots=None, **BY_ADMIN) == "ok"
     assert (
         await _claim(host_pool_store, worker_id="w3", lease_ttl_seconds=60, host="runner-a")
         is not None
@@ -1044,7 +1048,7 @@ async def test_an_unmetered_host_is_bounded_by_the_request_alone(
 ):
     """No report means nothing to compare; the request is then the only bound."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    assert await hosts.set_host_slots_desired(host="runner-a", slots=2) == "ok"
+    assert await hosts.set_host_slots_desired(host="runner-a", slots=2, **BY_ADMIN) == "ok"
     for _ in range(3):
         await _create_job(host_pool_store)
 
@@ -1061,7 +1065,7 @@ async def test_the_request_survives_heartbeats_and_re_enrollment(
 ):
     """It is a decision about the named machine, not a field the host reports."""
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
-    await hosts.set_host_slots_desired(host="runner-a", slots=2)
+    await hosts.set_host_slots_desired(host="runner-a", slots=2, **BY_ADMIN)
 
     await hosts.record_host_heartbeat(host="runner-a", slots_total=4)
     assert (await hosts.get_host(host="runner-a"))["slots_desired"] == 2
@@ -1076,14 +1080,14 @@ async def test_global_host_settings_change_one_key_at_a_time(
     """Setting one value leaves the others; None clears only the one named."""
     assert await hosts.host_settings() == {}
 
-    assert await hosts.set_host_settings(changes={"agent_timeout_s": 7200}) == {}
-    previous = await hosts.set_host_settings(
-        changes={"terminal_max_sessions": 32, "agent_timeout_s": 900}
+    await hosts.set_host_settings(changes={"agent_timeout_s": 7200}, **BY_ADMIN)
+    assert await hosts.host_settings() == {"agent_timeout_s": 7200}
+    await hosts.set_host_settings(
+        changes={"terminal_max_sessions": 32, "agent_timeout_s": 900}, **BY_ADMIN
     )
-    assert previous == {"agent_timeout_s": 7200}
     assert await hosts.host_settings() == {"agent_timeout_s": 900, "terminal_max_sessions": 32}
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": None})
+    await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
     assert await hosts.host_settings() == {"terminal_max_sessions": 32}
 
 
@@ -1094,7 +1098,7 @@ async def test_global_host_settings_survive_a_missing_policy_row(
     async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_policy")
 
-    await hosts.set_host_settings(changes={"chat_idle_timeout_s": 600})
+    await hosts.set_host_settings(changes={"chat_idle_timeout_s": 600}, **BY_ADMIN)
 
     assert await hosts.host_settings() == {"chat_idle_timeout_s": 600}
 
@@ -1107,51 +1111,47 @@ async def test_archive_policy_cas_is_noop_and_lost_response_idempotent(
     assert initial["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
 
     changed = await hosts.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings=_archive_settings(),
+        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
     )
-    assert changed is not None and changed["revision"] == 1 and changed["_changed"] is True
+    assert changed is not None and changed["revision"] == 1
 
     no_op = await hosts.set_sandbox_archive_settings(
-        expected_revision=1,
-        settings=_archive_settings(),
+        expected_revision=1, settings=_archive_settings(), **BY_ADMIN
     )
     retry = await hosts.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings=_archive_settings(),
+        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
     )
     assert no_op is not None and retry is not None
     assert no_op["revision"] == retry["revision"] == 1
     assert no_op["updated_at"] == retry["updated_at"] == changed["updated_at"]
-    assert no_op["_changed"] is retry["_changed"] is False
 
     conflict = await hosts.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings=_archive_settings(max_archive_bytes=1024**3),
+        expected_revision=0, settings=_archive_settings(max_archive_bytes=1024**3), **BY_ADMIN
     )
     assert conflict is None
     future = await hosts.set_sandbox_archive_settings(
-        expected_revision=2,
-        settings=_archive_settings(),
+        expected_revision=2, settings=_archive_settings(), **BY_ADMIN
     )
     assert future is None
 
 
 async def test_concurrent_identical_archive_policy_writes_increment_once(
+    host_pool_db,
     hosts: PostgresHostPoolRepository,
 ):
     results = await asyncio.gather(
         *(
             hosts.set_sandbox_archive_settings(
-                expected_revision=0,
-                settings=_archive_settings(),
+                expected_revision=0, settings=_archive_settings(), **BY_ADMIN
             )
             for _ in range(8)
         )
     )
 
     assert all(result is not None and result["revision"] == 1 for result in results)
-    assert sum(result["_changed"] is True for result in results if result is not None) == 1
+    async with host_pool_db.acquire() as conn:
+        records = await conn.fetch("SELECT action FROM agent_admin_audit_log")
+    assert [row["action"] for row in records] == ["agent.sandbox_archive_settings.set"]
 
 
 async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
@@ -1166,8 +1166,7 @@ async def test_archive_policy_missing_singleton_reads_and_recreates_cleanly(
     assert missing["updated_at"] is None
 
     restored = await hosts.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings=_archive_settings(),
+        expected_revision=0, settings=_archive_settings(), **BY_ADMIN
     )
     assert restored is not None and restored["revision"] == 1
     assert restored["updated_at"] is not None
@@ -1262,11 +1261,8 @@ async def test_server_settings_are_kept_apart_from_what_the_host_reports(
         None,
     )
 
-    assert (
-        await hosts.set_runner_host_settings(
-            host="runner-a", changes={"source_import_max_mib": 4096}
-        )
-        == {}
+    assert await hosts.set_runner_host_settings(
+        host="runner-a", changes={"source_import_max_mib": 4096}, **BY_ADMIN
     )
     await hosts.record_host_heartbeat(
         host="runner-a",
@@ -1291,7 +1287,9 @@ async def test_server_settings_survive_re_enrollment_and_the_report_does_not(
 ):
     """The admin's values are about the name; the report is about the runner behind it."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await hosts.set_runner_host_settings(host="runner-a", changes={"agent_timeout_s": 900})
+    await hosts.set_runner_host_settings(
+        host="runner-a", changes={"agent_timeout_s": 900}, **BY_ADMIN
+    )
     await hosts.record_host_heartbeat(
         host="runner-a",
         settings_applied={"agent_timeout_s": 900},
@@ -1634,10 +1632,7 @@ async def test_a_forced_removal_ends_the_work_the_host_was_holding(
     job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
     fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
     residency = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        **fence,
-        host="runner-a",
-        ttl_seconds=600,
+        thread_id=job["thread_id"], **fence, host="runner-a", ttl_seconds=600
     )
     assert residency is not None
 
@@ -1725,7 +1720,7 @@ async def test_the_pin_and_the_pool_both_have_to_agree(
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
     await _enrol(host_pool_store, "runner-b", slots_total=2, hosts=hosts)
     await _create_job(host_pool_store)
-    await hosts.set_active_runner_host(host="runner-a")
+    await hosts.set_active_runner_host(host="runner-a", **BY_ADMIN)
 
     assert (
         await _claim(host_pool_store, worker_id="w2", lease_ttl_seconds=60, host="runner-b") is None
@@ -2157,7 +2152,7 @@ async def test_a_selection_reaches_the_attempt_the_claim_stamps(
 ):
     """The feature, end to end in SQL: admin picks, the next attempt records it."""
     await _menu_host(host_pool_store, "runner-a", hosts=hosts)
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
     await _create_job(host_pool_store)  # runtime claude-code
 
     claim = await _menu_claim(host_pool_store, "w1")
@@ -2166,7 +2161,7 @@ async def test_a_selection_reaches_the_attempt_the_claim_stamps(
     assert claim["runtime_version"] == "2.1.235"
 
     # Clearing the selection returns the next attempt to the host default.
-    assert await hosts.set_runtime_version(runtime="claude-code", version=None)
+    assert await hosts.set_runtime_version(runtime="claude-code", version=None, **BY_ADMIN)
     await _create_job(host_pool_store)
     claim = await _menu_claim(host_pool_store, "w2")
 
@@ -2180,7 +2175,7 @@ async def test_a_version_no_host_offers_is_refused(
     """Refused rather than stored: the claim would fall back and say nothing."""
     await _menu_host(host_pool_store, "runner-a", menu=[_CLAUDE_PIN], hosts=hosts)
 
-    assert not await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert not await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
 
     _, _, selected, _ = await hosts.runner_pool()
     assert selected == {}
@@ -2191,7 +2186,7 @@ async def test_a_selection_the_image_lost_falls_back_instead_of_parking(
 ):
     """The drift the fallback exists for, reachable in exactly this order."""
     await _menu_host(host_pool_store, "runner-a", hosts=hosts)
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
 
     # The rebuild: same host, same name, an image that no longer holds 2.1.235.
     # The claiming replica says so itself, which is the evidence that counts —
@@ -2217,7 +2212,7 @@ async def test_physical_server_grouping_preserves_deployment_identity_and_labels
             labels={"zone": "test"},
         )
         await hosts.record_host_heartbeat(host=name, physical_host="gpu-box")
-    await hosts.set_active_runner_host(host="gpu-box-kata")
+    await hosts.set_active_runner_host(host="gpu-box-kata", **BY_ADMIN)
     await hosts.set_host_status(host="gpu-box-kata", status=HOST_DRAINING)
     # Old replicas omitting the new field must not erase it.
     await hosts.record_host_heartbeat(host="gpu-box-kata")
@@ -2330,7 +2325,7 @@ async def test_a_retry_changes_only_the_nonce(
 ):
     """Same cutoff, same rollback, same switch: only the request to try again is new."""
     await _menu_host(host_pool_store, "runner-a", hosts=hosts)  # offers MENU, 2.1.235 among it
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
 
     first = await hosts.request_runtime_upgrade(
         runtime="claude-code", version="2.1.300", requested_by="admin@test"
@@ -2367,7 +2362,7 @@ async def test_until_an_update_switches_hosts_also_hold_the_version_in_use(
 ):
     """A host joining mid-update, or after it failed, must run what the others run."""
     await _menu_host(host_pool_store, "runner-a", menu=["2.1.220", "2.1.235"], hosts=hosts)
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
     await _age_record(host_pool_db, "claude-code", "2026-01-01T00:00:00Z")
     in_use = (await hosts.runtime_download_targets())[0]
     assert (in_use["version"], in_use["before"]) == ("2.1.235", "2026-01-01T00:00:00Z")
@@ -2408,7 +2403,7 @@ async def test_after_the_switch_every_host_keeps_what_roll_back_returns_to(
     version it chose.
     """
     await _menu_host(host_pool_store, "runner-a", menu=["2.1.220", "2.1.235"], hosts=hosts)
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
     await _age_record(host_pool_db, "claude-code", "2026-01-01T00:00:00Z")
     update = await hosts.request_runtime_upgrade(
         runtime="claude-code", version="2.1.300", requested_by="admin@test"
@@ -2433,7 +2428,7 @@ async def test_after_the_switch_every_host_keeps_what_roll_back_returns_to(
     # Roll back, which sends the version the update replaced: the version
     # rolled back from is no longer held.
     await _offering(hosts, "runner-a", ["2.1.220", "2.1.235", "2.1.300"])
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
     (target,) = await hosts.runtime_download_targets()
     # A host joining after the rollback downloads it too, with the cutoff it was
     # first downloaded with, so it installs the tree every other host holds.
@@ -2454,7 +2449,7 @@ async def test_a_hand_picked_version_replaces_the_update_and_the_default_clears_
         runtime="claude-code", version="2.1.300", requested_by="admin@test"
     )
 
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
+    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235", **BY_ADMIN)
     assert [t["version"] for t in await hosts.runtime_download_targets()] == ["2.1.235"]
     await _offering(hosts, "runner-a", ["2.1.220", "2.1.235", "2.1.300"])
     assert await hosts.activate_ready_runtime_upgrades() == []
@@ -2462,7 +2457,7 @@ async def test_a_hand_picked_version_replaces_the_update_and_the_default_clears_
     assert selected == {"claude-code": "2.1.235"}
 
     # The image default is on every host: nothing left to hand out.
-    assert await hosts.set_runtime_version(runtime="claude-code", version=None)
+    assert await hosts.set_runtime_version(runtime="claude-code", version=None, **BY_ADMIN)
     assert await hosts.runtime_download_targets() == []
     upgrades, selection, _ = await hosts.runtime_upgrade_snapshot()
     assert (upgrades, selection) == ({}, {})

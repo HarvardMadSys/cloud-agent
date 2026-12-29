@@ -170,7 +170,11 @@ export function ListToolbar<T extends string>({
           </div>
         ) : null}
       </div>
-      <AppliedFilters filters={filters} onClear={onClearFilters} />
+      <AppliedFilters
+        filters={filters}
+        searching={Boolean(search?.value)}
+        onClear={onClearFilters}
+      />
     </div>
   );
 }

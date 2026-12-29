@@ -54,7 +54,7 @@ describe("the inventory's actions", () => {
   it('make Add server the primary action while a server can be added', () => {
     const { onAdd, group, add } = actions(null);
     expect(within(group).getByRole('link', { name: 'Setup' })).toHaveClass('ui-button-secondary');
-    expect(within(group).getByRole('button', { name: /^Activity/ })).toHaveTextContent('2 active');
+    expect(within(group).getByRole('button', { name: /^Operations/ })).toHaveTextContent('2 open');
     expect(add).toHaveClass('ui-button-primary');
     fireEvent.click(add);
     expect(onAdd).toHaveBeenCalledTimes(1);

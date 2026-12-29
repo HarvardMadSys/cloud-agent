@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -26,7 +27,7 @@ async def _connections(repo) -> None:
             status="verified",
         )
     # The one SSH key every server signs in with.
-    await repo.set_sign_in_key("deploy-key")
+    await repo.set_sign_in_key("deploy-key", **BY_ADMIN)
 
 
 def _policy(**changes) -> dict:
@@ -57,12 +58,14 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
         policy=_policy(),
         # A path the profile carries was chosen for another machine.
         profile_snapshots={"route-a": {"id": "route-a", "sandbox_storage_path": "/mydata"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     assert saved["policy"]["provider_id"] == "chameleon"
     # A saved policy keeps its own values: defaults changed later are not the pool's.
     await repo.set_provider_defaults(
-        "chameleon", {"duration": 1, "ssh_username": "later", "node_types": ["changed_later"]}
+        "chameleon",
+        {"duration": 1, "ssh_username": "later", "node_types": ["changed_later"]},
+        **BY_ADMIN,
     )
 
     queued = await repo.create_autoscale_allocation_operation(
@@ -105,7 +108,7 @@ async def test_a_chameleon_pool_creates_chameleon_servers(host_pool_db, host_poo
             expected_revision=saved["policy"]["revision"],
             policy=_policy(provider_id="cloudlab", connection_id="lab-account", enabled=False),
             profile_snapshots={"route-a": {"id": "route-a"}},
-            requested_by="admin",
+            **BY_ADMIN,
         )
     assert refused.value.code is ConflictCode.AUTOSCALING_PROVIDER_IN_USE
     assert (await repo.get_cloudlab_autoscaling())["policy"]["provider_id"] == "chameleon"
@@ -119,7 +122,7 @@ async def test_the_account_must_belong_to_the_pools_provider(host_pool_db, host_
             expected_revision=0,
             policy=_policy(connection_id="lab-account"),
             profile_snapshots={"route-a": {"id": "route-a"}},
-            requested_by="admin",
+            **BY_ADMIN,
         )
     assert refused.value.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
 
@@ -131,13 +134,13 @@ async def test_an_empty_pool_switches_provider(host_pool_db, host_pool_store):
         expected_revision=0,
         policy=_policy(provider_id="cloudlab", connection_id="lab-account", enabled=False),
         profile_snapshots={"route-a": {"id": "route-a"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     assert first["policy"]["provider_id"] == "cloudlab"
     second = await repo.update_cloudlab_autoscaling(
         expected_revision=first["policy"]["revision"],
         policy=_policy(enabled=False),
         profile_snapshots={"route-a": {"id": "route-a"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     assert second["policy"]["provider_id"] == "chameleon"

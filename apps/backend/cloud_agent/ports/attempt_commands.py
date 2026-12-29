@@ -147,10 +147,10 @@ class AttemptCommands(Protocol):
         ran. A caller whose turn has been admitted gets ``False`` and the lease
         decides, exactly as it would have.
 
-        The attempt row stays, marked ``aborted``, with a control event saying
-        why: history is append-only, and "this one never started" is exactly
-        the kind of thing an operator later needs to see. It simply does not
-        count — see the retry budget in :meth:`reap_expired`.
+        The attempt row stays, marked ``aborted`` with the reason, and a control
+        event gives it too: history is append-only, and "this one never started"
+        is exactly the kind of thing an operator later needs to see. It simply
+        does not count — see the retry budget in :meth:`reap_expired`.
 
         ``retry_after_seconds`` delays eligibility after transient failures,
         allowing later queued jobs to run while this job's dependency recovers.

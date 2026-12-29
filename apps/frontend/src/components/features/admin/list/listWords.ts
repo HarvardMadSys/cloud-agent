@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { ListTimeWords } from './listTime';
 
 /**
  * What a list says by itself. The console is in English, so these are, and a page in the
@@ -21,6 +22,8 @@ export interface ListWords {
   noMatch: (what: string) => string;
   /** The rows are from an earlier read, at `time`. */
   stale: (time: string) => string;
+  /** For the times that a list says; English unless given. */
+  time?: ListTimeWords;
 }
 
 export const ENGLISH_LIST_WORDS: ListWords = {

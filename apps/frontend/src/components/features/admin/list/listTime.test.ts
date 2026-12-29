@@ -26,6 +26,18 @@ describe('the time of a row, in New York', () => {
     expect(clockTime('2026-12-27T14:12:00Z', now)).toBe('Yesterday, 09:12');
   });
 
+  it.each([
+    ['2026-12-28T14:12:00Z', '今天 09:12', '09:12'],
+    ['2026-12-28T04:59:00Z', '昨天 23:59', '昨天 23:59'],
+    ['2026-12-27T04:59:00Z', '12月26日 23:59', '12月26日 23:59'],
+    ['2025-12-28T14:12:00Z', '2025年12月28日 09:12', '2025年12月28日 09:12'],
+    ['not a time', '不可用', '不可用'],
+  ])('%s in Chinese is %s, and %s inside a sentence', (value, words, inside) => {
+    const chinese = { locale: 'zh-CN', unavailable: '不可用' } as const;
+    expect(listTime(value, now, chinese)).toBe(words);
+    expect(clockTime(value, now, chinese)).toBe(inside);
+  });
+
   it('gives a day its year when that is another one', () => {
     expect(listDay(new Date(2026, 10, 1), now)).toBe('1 Nov');
     expect(listDay(new Date(2025, 10, 1), now)).toBe('1 Nov 2025');

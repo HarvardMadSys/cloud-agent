@@ -22,7 +22,7 @@ import { serverRemovals } from '../reads/removals';
 import { serverHref } from '../serverName';
 import { ADMIN_CONFIRM, ago, Time } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { endOf, type RemovedServer } from './removedServers';
+import { endOf, removedServerId, type RemovedServer } from './removedServers';
 
 const ignoreDenied = () => undefined;
 
@@ -49,10 +49,7 @@ export function RemovedServersDrawer({
       ) : (
         <ul>
           {servers.map((server) => (
-            <Row
-              key={server.allocation?.id ?? `host ${server.host}`}
-              {...{ server, removals, onPool, onForgotten }}
-            />
+            <Row key={removedServerId(server)} {...{ server, removals, onPool, onForgotten }} />
           ))}
         </ul>
       )}
@@ -102,7 +99,7 @@ function Row({
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0 text-sm leading-5 [overflow-wrap:anywhere]">
           <Link
-            href={serverHref(server.allocation?.id ?? server.host)}
+            href={serverHref(removedServerId(server))}
             className="ui-focus-ring rounded-sm font-medium underline-offset-2 hover:text-accent hover:underline"
           >
             {name}

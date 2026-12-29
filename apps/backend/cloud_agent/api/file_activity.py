@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.file_activity.models import (
@@ -31,12 +32,7 @@ class _FileActivityStorage(Protocol):
     file_activity_queries: FileActivityQueries
 
 
-def _no_store(response: Response) -> None:
-    """An owner's activity must not outlive the read."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/v1/agent", tags=["file-activity"], dependencies=[Depends(_no_store)])
+router = APIRouter(prefix="/v1/agent", tags=["file-activity"], dependencies=[Depends(never_cached)])
 
 
 def _not_found(job_id: str) -> HTTPException:

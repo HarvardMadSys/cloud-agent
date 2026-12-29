@@ -4,11 +4,7 @@ import { type ReactNode, type SyntheticEvent } from 'react';
 import type { StatusTone } from '@/components/ui/StatusText';
 
 import { FormField } from '@/components/ui/FormField';
-import type {
-  BlockedReason,
-  ComputeAllocation,
-  ComputeField,
-} from '@/lib/api/compute';
+import type { BlockedReason, ComputeAllocation, ComputeField } from '@/lib/api/compute';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { BackLink } from '@/components/ui/BackLink';

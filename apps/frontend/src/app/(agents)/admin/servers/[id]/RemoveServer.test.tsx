@@ -245,7 +245,10 @@ describe('a server of several hosts', () => {
 describe('a server that does not answer', () => {
   it.each([
     ['offline', { ...SILENT, status: 'offline' }],
-    ['never reported', { status: 'enrolling', last_heartbeat_at: null }],
+    [
+      'was prepared and never came',
+      { status: 'enrolling', enrolled: false, last_heartbeat_at: null },
+    ],
     ['went silent while paused', { status: 'draining', seconds_since_seen: 601 }],
   ])('is not waited for: %s', async (_, over) => {
     answerPool(pool([host({ ...over, slots_used: 1 })]));
@@ -540,6 +543,16 @@ it('waits for one that has only missed reports, and says when it last reported',
   await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', false));
 });
 
+it('waits for one that registered again and has not reported since', async () => {
+  const again = { status: 'enrolling', last_heartbeat_at: null, slots_used: 1 };
+  answerPool(pool([host({ ...again, seconds_since_seen: 120 })]));
+  openServer();
+  const dialog = await open('runner-a');
+  expect(dialog.getByText(/It registered 2m ago/)).toBeInTheDocument();
+  expect(dialog.getByText('1, waited for')).toBeInTheDocument();
+  expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+});
+
 describe('the machine of a managed server', () => {
   const REMOVED = pool([host({ ...SILENT, status: 'disabled' })]);
 
@@ -575,6 +588,45 @@ describe('the machine of a managed server', () => {
       [notFound('retire', { state: 'waiting', created_at: hoursAgo(3) })],
       {},
       true,
+    ],
+    [
+      'its release is not confirmed yet',
+      [
+        notFound('retire', {
+          state: 'waiting',
+          step: 'confirming_release',
+          blocked_reasons: [],
+          created_at: hoursAgo(0.5),
+        }),
+      ],
+      {},
+      false,
+    ],
+    [
+      'its release was accepted and never confirmed',
+      [
+        notFound('retire', {
+          state: 'waiting',
+          step: 'confirming_release',
+          blocked_reasons: [],
+          created_at: hoursAgo(3),
+        }),
+      ],
+      {},
+      true,
+    ],
+    [
+      'its release has waited for hours for its turns',
+      [
+        notFound('retire', {
+          state: 'waiting',
+          step: 'waiting_for_idle',
+          blocked_reasons: [],
+          created_at: hoursAgo(3),
+        }),
+      ],
+      {},
+      false,
     ],
     [
       'its provider is not set up here any more',

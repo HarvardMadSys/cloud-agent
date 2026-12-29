@@ -42,6 +42,13 @@ vi.mock('@/lib/api/compute', () => ({
   confirmComputeOperationAbsent: vi.fn(),
 }));
 
+vi.mock('@/components/providers', () => ({
+  useAuth: () => ({ state: { user: { id: 'admin' } } }),
+}));
+vi.mock('@/lib/api/admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/admin')>()),
+  listAdminAuditLog: async () => ({ entries: [], next_before: null }),
+}));
 vi.mock('./CloudLabAutoscaling', () => ({
   default: () => <p>CloudLab auto-scaling controls</p>,
 }));
@@ -110,18 +117,14 @@ describe('resource dashboard', () => {
     });
 
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activity' }));
-    expect(screen.getByText('No active operations.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show recent operations' }));
-    expect(
-      screen.getAllByRole('button', { name: /inspect · CloudLab experiment · blocked/ }),
-    ).toHaveLength(1);
-    expect(
-      screen.getByRole('button', { name: /acquire · CloudLab experiment · succeeded/ }),
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Operations' }));
+    expect(screen.getByText('Nothing is under way.')).toBeInTheDocument();
+    expect(screen.getAllByText('Check the server, CloudLab experiment')).toHaveLength(1);
+    expect(screen.getByText('Create CloudLab experiment')).toBeInTheDocument();
+    expect(screen.getByText('Done')).toBeInTheDocument();
   });
 
-  it('keeps failed operations with recovery actions in the default Activity view', async () => {
+  it('keeps failed operations with recovery actions among those under way', async () => {
     vi.mocked(api.getComputeOperations).mockResolvedValue({
       operations: [
         operation({
@@ -133,14 +136,16 @@ describe('resource dashboard', () => {
     });
 
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Activity.*1 active/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Operations.*1 open/ }));
 
-    expect(
-      screen.getByRole('button', { name: /acquire · CloudLab experiment · failed/ }),
-    ).toBeInTheDocument();
+    const open = within(screen.getByRole('region', { name: 'Under way' }));
+    expect(open.getByText('CloudLab had no matching capacity')).toBeInTheDocument();
+    expect(open.getByRole('button', { name: 'Try again' })).toHaveAccessibleDescription(
+      'Create CloudLab experiment',
+    );
   });
 
-  it('keeps settled non-actionable operations in recent Activity only', async () => {
+  it('keeps settled operations with nothing to do among the finished', async () => {
     vi.mocked(api.getComputeOperations).mockResolvedValue({
       operations: [
         operation({
@@ -155,20 +160,13 @@ describe('resource dashboard', () => {
     expect(within(oldServer).getByRole('cell', { name: '3' })).toBeInTheDocument();
     // A drain nobody owns on this page reads as paused, never as `draining`.
     expect(within(oldServer).getByText('Paused')).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Activity' }));
-    expect(screen.getByText('No active operations.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show recent operations' }));
-    fireEvent.click(
-      await screen.findByRole('button', { name: /acquire · CloudLab experiment · unknown/ }),
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Resource operation' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Operations' }));
+    expect(screen.getByText('Nothing is under way.')).toBeInTheDocument();
+    const dialog = await screen.findByRole('region', { name: 'Finished' });
+    expect(within(dialog).getByText('Unknown')).toBeInTheDocument();
     expect(within(dialog).getByText('External result is being reconciled')).toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole('button', { name: 'Retry operation' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole('button', { name: 'Cancel operation' }),
-    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
   it('offers explicit reconciliation for an unknown acquisition without creating a resource', async () => {
@@ -179,14 +177,14 @@ describe('resource dashboard', () => {
       operation: operation({ state: 'pending' }),
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Activity.*1 active/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Operations.*1 open/ }));
     fireEvent.click(
-      await screen.findByRole('button', { name: /acquire · CloudLab experiment · unknown/ }),
+      await screen.findByText('Use this experiment', { selector: 'summary, summary *' }),
     );
-    fireEvent.change(await screen.findByLabelText('Existing experiment UUID'), {
+    fireEvent.change(await screen.findByLabelText('Experiment UUID'), {
       target: { value: 'confirmed-experiment-id' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Adopt this experiment and continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use this experiment' }));
     await waitFor(() =>
       expect(api.resolveComputeOperation).toHaveBeenCalledWith('op-a', 'confirmed-experiment-id'),
     );
@@ -210,13 +208,11 @@ describe('resource dashboard', () => {
       return { operation: closed };
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Activity.*1 active/ }));
-    fireEvent.click(
-      await screen.findByRole('button', { name: /acquire · CloudLab experiment · unknown/ }),
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Resource operation' });
-    expect(within(dialog).getByText(/It is never retried/)).toBeInTheDocument();
-    const close = within(dialog).getByRole('button', { name: 'Nothing was created' });
+    fireEvent.click(await screen.findByRole('button', { name: /Operations.*1 open/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Operations' });
+    fireEvent.click(within(dialog).getByText('Nothing was created'));
+    expect(within(dialog).getByText(/It is never tried again/)).toBeInTheDocument();
+    const close = within(dialog).getByRole('button', { name: 'Close the request' });
     expect(close).toBeDisabled();
     fireEvent.click(close);
     expect(api.confirmComputeOperationAbsent).not.toHaveBeenCalled();
@@ -226,9 +222,9 @@ describe('resource dashboard', () => {
     );
     fireEvent.click(close);
     await waitFor(() => expect(api.confirmComputeOperationAbsent).toHaveBeenCalledWith('op-a'));
-    expect(await within(dialog).findByText('acquire: cancelled')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Cancelled')).toBeInTheDocument();
     expect(
-      within(dialog).queryByRole('button', { name: 'Nothing was created' }),
+      within(dialog).queryByRole('button', { name: 'Close the request' }),
     ).not.toBeInTheDocument();
     expect(api.resolveComputeOperation).not.toHaveBeenCalled();
     expect(api.actOnComputeOperation).not.toHaveBeenCalled();
@@ -244,10 +240,9 @@ describe('resource dashboard', () => {
       observed_at: '2026-10-04T08:00:00Z',
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Show released/ }));
-    const row = screen.getByRole('row', { name: 'Lost request' });
-    expect(within(row).getByText('Not created')).toBeInTheDocument();
-    expect(within(row).queryByText('Disconnected')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /^Removed/ }));
+    const row = screen.getByRole('listitem');
+    expect(row).toHaveTextContent('Lost request CloudLabNever started');
   });
 
   it('keeps one resource row and its retained count when the global target changes', async () => {
@@ -325,24 +320,14 @@ describe('resource dashboard', () => {
     expect(screen.queryByRole('row', { name: 'Released CloudLab' })).not.toBeInTheDocument();
     expect(screen.queryByRole('row', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
 
-    const showReleased = screen.getByRole('button', { name: 'Show released (2)' });
-    expect(showReleased).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(showReleased);
-
-    const released = screen.getByRole('row', { name: 'Released CloudLab' });
-    const absent = screen.getByRole('row', { name: 'Absent CloudLab' });
-    expect(within(released).getByText('Released')).toBeInTheDocument();
-    expect(within(absent).getByText('Disconnected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Removed 2' }));
+    const [released, absent] = within(
+      screen.getByRole('dialog', { name: 'Removed servers' }),
+    ).getAllByRole('listitem');
+    expect(released).toHaveTextContent('Released CloudLab CloudLabLease ended');
+    expect(absent).toHaveTextContent('Absent CloudLab CloudLabDisconnected');
     expect(screen.queryByText(staleObservation.message)).not.toBeInTheDocument();
     expect(screen.queryByText('Deadline passed')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hide released' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Hide released' }));
-    expect(screen.queryByRole('row', { name: 'Released CloudLab' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('row', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
   });
 
   it('describes an empty active inventory and lists released servers on request', async () => {
@@ -355,13 +340,10 @@ describe('resource dashboard', () => {
       observed_at: '2026-10-04T08:00:00Z',
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    expect(
-      await screen.findByText('No active servers. Released servers are hidden.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No servers in use.')).toBeInTheDocument();
     expect(screen.queryByText('Add your first server to run sandboxes.')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show released (1)' }));
-    const row = screen.getByRole('row', { name: 'Released server' });
-    expect(within(row).getByRole('link', { name: 'Released server' })).toHaveAttribute(
+    fireEvent.click(screen.getByRole('button', { name: 'Removed 1' }));
+    expect(screen.getByRole('link', { name: 'Released server' })).toHaveAttribute(
       'href',
       '/admin/servers/resource-a',
     );

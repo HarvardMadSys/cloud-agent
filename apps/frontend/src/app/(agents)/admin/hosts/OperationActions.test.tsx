@@ -37,7 +37,12 @@ function move(over: Partial<ComputeOperation> = {}): ComputeOperation {
 const onOperation = vi.fn();
 const onRefused = vi.fn();
 const actions = (operation: ComputeOperation) => (
-  <OperationActions titleId="title" operation={operation} onOperation={onOperation} onRefused={onRefused} />
+  <OperationActions
+    titleId="title"
+    operation={operation}
+    onOperation={onOperation}
+    onRefused={onRefused}
+  />
 );
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const question = () => screen.queryByRole('dialog', { name: /delete the copy/ });

@@ -18,10 +18,27 @@ function scripts(page: string): string[] {
   return [...new Set(files)].filter((file) => file.endsWith('.js'));
 }
 
+/** The script on every page that lists the files which load later. */
+const isFileList = (file: string) => /\/webpack-[^/]*\.js$/.test(file);
+
 /** In bytes, as they are sent. */
-export function firstLoad(page: string): number {
-  const sent = scripts(page).map((file) => gzipSync(readFileSync(join(BUILD, file))).length);
+function sizeOf(files: string[]): number {
+  const sent = files.map((file) => gzipSync(readFileSync(join(BUILD, file))).length);
   return sent.reduce((total, bytes) => total + bytes, 0);
+}
+
+/**
+ * What a page downloads first, in bytes, without the list of files. The list alone is shorter in a
+ * build without VS Code (`next.config.js`), so a page is as large there as on `dev`.
+ */
+export function firstLoad(page: string): number {
+  return sizeOf(scripts(page).filter((file) => !isFileList(file)));
+}
+
+export function fileList(): number {
+  const files = scripts('/(agents)/page').filter(isFileList);
+  expect(files).toHaveLength(1);
+  return sizeOf(files);
 }
 
 /**

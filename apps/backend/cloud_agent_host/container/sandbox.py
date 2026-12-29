@@ -2,9 +2,8 @@
 
 In production a turn runs inside its chat group's retained container
 (:class:`~cloud_agent_host.container.retained_backend.RetainedChatBackend`), and
-:class:`ContainerBackend` configures and attests those containers; :class:`ProcessBackend` is a test
-seam that cannot claim a job. A backend takes an argv and hands back a line stream; it does not know
-what an agent is.
+:class:`ContainerBackend` configures and attests those containers. A backend takes an argv and hands
+back a line stream; it does not know what an agent is.
 """
 
 from __future__ import annotations
@@ -331,7 +330,7 @@ class SandboxBackend(ABC):
         return {}
 
 
-# ── process: no isolation ──────────────────────────────────────────────
+# ── a plain child process ──────────────────────────────────────────────
 
 
 class _PopenProcess(SandboxProcess):
@@ -399,50 +398,6 @@ class _PopenProcess(SandboxProcess):
         if self._stderr_thread is not None and self._process.poll() is not None:
             self._stderr_thread.join(timeout=5)
         return self._stderr_tail.text()
-
-
-class ProcessBackend(SandboxBackend):
-    """Unisolated subprocess backend, a unit-test seam that cannot claim a runnable job."""
-
-    name = "process"
-
-    def __init__(self, *, acknowledged_unsafe: bool = False) -> None:
-        self._acknowledged = acknowledged_unsafe
-
-    def preflight(self) -> None:
-        """Refuse to run unisolated unless explicitly acknowledged."""
-        if not self._acknowledged:
-            raise SandboxError(
-                "the 'process' sandbox backend provides no isolation: the agent "
-                "runs as the runner's own user, which means it can read the "
-                "host and clone credentials out of /proc and act as the trusted "
-                "runner. Set AGENT_SANDBOX_ALLOW_UNISOLATED=1 to accept that "
-                "(only valid single-tenant, where an ephemeral VM is the real "
-                "boundary), or use AGENT_SANDBOX_BACKEND=container."
-            )
-
-    def base_env(self) -> dict[str, str]:
-        """The host's essentials: the agent runs on this host."""
-        return {
-            key: os.environ[key]
-            for key in ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR")
-            if key in os.environ
-        }
-
-    def spawn(self, spec: SandboxSpec) -> SandboxProcess:
-        """Start the agent directly on this host."""
-        with ReadyThread("sandbox-stderr") as stderr_thread:
-            process = subprocess.Popen(
-                spec.argv,
-                cwd=spec.workdir,
-                env=spec.env,
-                stdin=subprocess.PIPE if spec.live_input else subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
-            )
-            return _PopenProcess(process, stderr_thread=stderr_thread)
 
 
 # ── container: docker / kata ───────────────────────────────────────────
@@ -899,20 +854,15 @@ def build_backend_from_env(
     *,
     with_network: bool = True,
     keep_network_helper: bool = False,
-) -> SandboxBackend:
+) -> ContainerBackend:
     """Construct the backend the ``AGENT_SANDBOX_*`` settings describe (ENVIRONMENT.md).
 
-    ``AGENT_SANDBOX_BACKEND`` is ``kata`` by default, ``container`` for a shared kernel, or
-    ``process``, a non-claimable test seam. Only the candidate check, which runs no group, passes
-    ``with_network=False``.
+    ``AGENT_SANDBOX_BACKEND`` is ``kata`` by default, or ``container`` for a shared kernel. Only the
+    candidate check, which runs no group, passes ``with_network=False``.
     """
     source = env if env is not None else dict(os.environ)
     choice = (source.get("AGENT_SANDBOX_BACKEND") or "kata").strip().lower()
 
-    if choice == "process":
-        return ProcessBackend(
-            acknowledged_unsafe=source.get("AGENT_SANDBOX_ALLOW_UNISOLATED", "") not in ("", "0")
-        )
     if choice in ("container", "docker", "kata"):
         image = (source.get("AGENT_SANDBOX_IMAGE") or "").strip()
         if not image:
@@ -932,6 +882,4 @@ def build_backend_from_env(
             sandbox_namespace=namespace,
             keep_network_helper=keep_network_helper,
         )
-    raise SandboxError(
-        f"unknown AGENT_SANDBOX_BACKEND {choice!r}; expected process, container or kata"
-    )
+    raise SandboxError(f"unknown AGENT_SANDBOX_BACKEND {choice!r}; expected container or kata")
