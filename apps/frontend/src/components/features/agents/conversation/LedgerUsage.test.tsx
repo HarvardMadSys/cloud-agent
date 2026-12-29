@@ -44,7 +44,7 @@ const job = { id: 'ajob_1', state: 'done', runtime: 'claude-code' } as AgentJob;
 function usage(input = 1200, output = 80): AgentJobUsageApi {
   return jobUsage({
     input_tokens: 200,
-    normalized_input_tokens: input,
+    prompt_tokens: input,
     output_tokens: output,
     cache_read_tokens: 1000,
     cache_write_tokens: 0,
@@ -105,7 +105,7 @@ describe('LedgerUsage', () => {
 
   it('keeps measured zeros and hides unknown values without inventing any', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(
-      jobUsage({ input_tokens: 0, normalized_input_tokens: 0, output_tokens: 0 }),
+      jobUsage({ input_tokens: 0, prompt_tokens: 0, output_tokens: 0 }),
     );
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent(

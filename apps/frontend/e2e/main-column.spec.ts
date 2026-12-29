@@ -77,14 +77,7 @@ function timing() {
 }
 
 const STATS = {
-  thread_id: 'thread-source',
   turns: 1,
-  tool_calls: 46,
-  failed_tool_calls: 0,
-  wall_seconds: 168,
-  model_seconds: 90,
-  tool_seconds: 61,
-  first_output_seconds: 4.2,
   input_tokens: 1_402_000,
   output_tokens: 23_400,
   cache_read_tokens: 1_210_000,
@@ -92,8 +85,6 @@ const STATS = {
   uncached_input_tokens: 192_000,
   cache_hit_ratio: 0.86,
   output_tokens_per_second: 61.2,
-  tokens_source: 'runtime',
-  timing_source: 'events',
 };
 
 async function routeContext(page: Page) {

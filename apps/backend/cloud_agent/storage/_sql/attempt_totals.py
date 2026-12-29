@@ -27,7 +27,7 @@ _SUMS: Final = {
     "tools_ms": """(SELECT COALESCE(SUM(UPPER(busy) - LOWER(busy)), 0)::bigint
                     FROM UNNEST(RANGE_AGG(s.ran) FILTER (WHERE s.is_tool)) AS busy)""",
     "tools_exact": "COALESCE(BOOL_AND(s.clock = 'exact') FILTER (WHERE s.is_tool), FALSE)",
-    # A process can run on after everything else.
+    # Without processes, which can outlive everything else, and the attempt's own start-up.
     "recorded_ms": """COALESCE(MAX(s.started + COALESCE(s.duration_ms, 0)) - MIN(s.started), 0)""",
     "first_output_at": f"""MIN(CASE
         WHEN s.is_tool THEN s.started_at
@@ -48,7 +48,7 @@ _SUMS["output_tokens"] = f"""CASE
     WHEN {_SUMS["output_tokens"]} > 0 OR NOT BOOL_OR(s.kind = 'text')
         THEN {_SUMS["output_tokens"]} END"""
 
-#: The sums of the attempt that ``{attempt}`` names, or no row if it has no spans. The tokens are
+#: The sums of the attempt whose spans ``{spans}`` selects, or no row if it has none. The tokens are
 #: those of the attempt's own span and of the answers past the ones it covers.
 _SUMS_SQL: Final = f"""
     SELECT {", ".join(f"{_SUMS[name]} AS {name}" for name in TOTALS)}
@@ -57,15 +57,14 @@ _SUMS_SQL: Final = f"""
                CASE WHEN span.started + span.returned_ms IS NOT NULL
                     THEN INT8RANGE(span.started, span.started + span.returned_ms) END AS ran,
                CASE WHEN span.facts ?| ARRAY[{", ".join(f"'{name}'" for name in TOKEN_COUNTS)}]
-                     AND (span.no = 0 OR span.kind = 'answer' AND span.no > span.covered)
+                     AND (span.no = 0 OR span.kind = 'answer' AND span.no > COALESCE(span.covered, 0))
                     THEN span.facts END AS counts
         FROM (
             SELECT no, kind, state, clock, facts, started_at, duration_ms,
                    COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
-                   CASE WHEN kind <> 'process'
+                   CASE WHEN kind NOT IN ('process', 'stage')
                         THEN FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint END AS started,
-                   COALESCE((SELECT (facts->'counted_through')::bigint FROM agent_spans
-                             WHERE attempt_id = {{attempt}} AND no = 0), 0) AS covered
+                   MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER () AS covered
             FROM agent_spans WHERE {{spans}}
         ) AS span
     ) AS s
@@ -82,7 +81,7 @@ JOIN_TOTALS_SQL: Final = f"""
         WHERE stored.attempt_id IS NOT NULL
         UNION ALL
         SELECT * FROM ({
-    _SUMS_SQL.format(attempt="a.id", spans="attempt_id = a.id AND stored.attempt_id IS NULL")
+    _SUMS_SQL.format(spans="attempt_id = a.id AND stored.attempt_id IS NULL")
 }) AS summed
     ) AS totals ON TRUE
 """
@@ -90,7 +89,7 @@ TOTALS_COLUMNS_SQL: Final = ", ".join(f"totals.{name}" for name in TOTALS)
 
 _KEEP_SQL: Final = f"""
     INSERT INTO agent_attempt_totals (attempt_id, {_COLUMNS})
-    SELECT $1, summed.* FROM ({_SUMS_SQL.format(attempt="$1", spans="attempt_id = $1")}) AS summed
+    SELECT $1, summed.* FROM ({_SUMS_SQL.format(spans="attempt_id = $1")}) AS summed
     ON CONFLICT (attempt_id) DO UPDATE
     SET {", ".join(f"{name} = EXCLUDED.{name}" for name in TOTALS)}
 """

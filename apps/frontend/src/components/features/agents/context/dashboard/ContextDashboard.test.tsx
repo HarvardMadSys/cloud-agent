@@ -21,6 +21,7 @@ import {
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { jobRow } from '@/test/agentJobs';
+import { threadStats } from '@/test/responses';
 import { APIError } from '@/lib/utils/errors';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
 import { ContextDashboard } from './ContextDashboard';
@@ -98,15 +99,9 @@ function view(): ThreadContextApi {
 }
 
 /** The conversation's reported totals, as `useThreadStats` reads them. */
-const STATS: AgentThreadStatsApi = {
-  thread_id: 't',
+const STATS = threadStats({
   turns: 2,
-  tool_calls: 3,
-  failed_tool_calls: 0,
-  wall_seconds: 10,
-  model_seconds: 6,
-  tool_seconds: 4,
-  first_output_seconds: null,
+  prompt_tokens: 10_000,
   input_tokens: 10_000,
   output_tokens: 40,
   cache_read_tokens: 6_000,
@@ -114,8 +109,7 @@ const STATS: AgentThreadStatsApi = {
   uncached_input_tokens: 3_000,
   cache_hit_ratio: 0.6,
   output_tokens_per_second: 20,
-  tokens_source: 'runtime',
-};
+});
 
 const TIMING: ThreadTimingApi = {
   active_ms: 10_000,

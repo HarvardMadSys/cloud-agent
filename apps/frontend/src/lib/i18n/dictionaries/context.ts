@@ -20,7 +20,6 @@ export const contextEn = english({
   'usage.chart.byWeek': '{metric} by week',
   'usage.chart.byMonth': '{metric} by month',
   'usage.chart.soFar': 'so far',
-  'usage.error.tooLarge': 'This usage is too large to sum. Choose a shorter range.',
   'usage.error.unavailable': 'Usage could not be read right now. Try again.',
   'usage.error.responseTooLarge': 'This usage is too large to send. Choose a shorter range.',
 

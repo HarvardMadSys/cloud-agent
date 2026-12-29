@@ -301,14 +301,7 @@ export function stats() {
   const write = sum((one) => one.cache_write_tokens);
   const uncached = sum((one) => one.uncached_input_tokens);
   return {
-    thread_id: 'thread-source',
     turns: RUNS.length,
-    tool_calls: 57,
-    failed_tool_calls: 3,
-    wall_seconds: 1_380,
-    model_seconds: 720,
-    tool_seconds: 480,
-    first_output_seconds: 3.4,
     input_tokens: uncached,
     output_tokens: sum((one) => one.output_tokens),
     cache_read_tokens: read,
@@ -316,7 +309,6 @@ export function stats() {
     uncached_input_tokens: uncached,
     cache_hit_ratio: read / (read + write + uncached),
     output_tokens_per_second: 71.6,
-    tokens_source: 'runtime',
   };
 }
 
