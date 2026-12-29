@@ -378,6 +378,18 @@ msgstr ""
 msgid "The security checklist"
 msgstr "安全检查清单"
 
+#: ../developer/operations.md
+msgid ""
+"**Admin → Security** shows these checks, and under them every "
+"administrator and the [named admin tokens](local-accounts.md#named-"
+"tokens). An administrator whose proven email is in "
+"`accounts.admin_emails` is marked **Always an administrator**; any other "
+"shows when it was made one, from the Audit log."
+msgstr ""
+"**Admin → Security** 显示这些检查，其下列出每位管理员和[具名管理令牌](local-"
+"accounts.md#named-tokens)。邮箱已验证且列在 `accounts.admin_emails` "
+"中的管理员标为 **Always an administrator**；其他管理员则显示其成为管理员的日期，该日期取自 Audit log。"
+
 #: ../developer/operations.md:93
 msgid ""
 "`GET /admin/agent/overview/security-checks` returns each check's id, "

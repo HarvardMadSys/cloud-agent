@@ -90,6 +90,11 @@ error and **Retry** while the others still show their numbers.
 
 ### The security checklist
 
+**Admin → Security** shows these checks, and under them every administrator and
+the [named admin tokens](local-accounts.md#named-tokens). An administrator whose
+proven email is in `accounts.admin_emails` is marked **Always an administrator**;
+any other shows when it was made one, from the Audit log.
+
 `GET /admin/agent/overview/security-checks` returns each check's id, status and
 the facts it is worded from. The checks and when each fails are listed once, in
 `cloud_agent/api/admin_security_checks.py`:
