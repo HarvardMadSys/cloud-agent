@@ -96,7 +96,6 @@ export const accountParityEn = english({
   'security.changePassword': 'Change password',
   'security.setPassword': 'Set a password',
   'security.emailBeforePassword': 'Add an email first.',
-  'security.phoneBeforePassword': 'Add a phone number first.',
   'security.savePassword': 'Save password',
   'security.passwordChanged': 'Password saved. Other devices have been signed out.',
   'security.emailUnavailable': 'Email changes are unavailable: this deployment cannot send mail.',

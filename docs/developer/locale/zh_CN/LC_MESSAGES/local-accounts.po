@@ -999,13 +999,10 @@ msgid ""
 "signed in within the last ten minutes. Otherwise its owner signs out, "
 "continues with the provider again, and retries. Until it has an email or "
 "phone, the account is known by its id, in Admin and where deleting it "
-"asks for its identifier. The Account page offers it a first password only"
-" once it has an email, login name or phone. A password is asked for at "
-"every change from then on, and only an email can reset a forgotten one."
+"asks for its identifier."
 msgstr ""
 "**只能通过提供方登录的账号**，以最近十分钟内的登录来确认自己的修改（设置第一个密码、绑定邮箱、绑定手机号、删除账号）。否则所有者需要退出，再次通过提供方继续，然后重试。在添加邮箱或手机号之前，这个账号以其"
 " ID 标识：在 Admin 中如此，删除账号时要求输入的标识也是它。"
-"账号有了邮箱、登录名或手机号之后，“账号”页面才提供设置第一个密码。此后每次修改都会要求输入该密码，而忘记的密码只能通过邮箱重置。"
 
 #: ../developer/local-accounts.md:410
 msgid ""
@@ -2030,10 +2027,13 @@ msgstr "密码"
 
 #: ../developer/local-accounts.md
 msgid ""
-"Change it, or set a phone or provider account's first one. Other sessions"
-" end, open reset and email-change links stop working, and a verified "
-"email is told"
-msgstr "修改密码，或为手机号账号或提供方账号设置第一个密码。其他会话结束，未使用的重置链接和更换邮箱链接失效，并通知已验证的邮箱"
+"Change it, or set a phone or provider account's first one. The Account "
+"page offers a first password only once the account has an email or login "
+"name to sign in with: from then on every change asks for the password, "
+"never for a phone code, and only an email can reset a forgotten one. "
+"Other sessions end, open reset and email-change links stop working, and a"
+" verified email is told"
+msgstr "修改密码，或为手机号账号或提供方账号设置第一个密码。只有在账号有了可用于登录的邮箱或登录名之后，“账号”页面才提供设置第一个密码：此后每次修改都会要求输入该密码，而不再使用手机验证码，并且忘记的密码只能通过邮箱重置。其他会话会结束，尚未使用的重置链接和更换邮箱链接会失效，并会通知已验证的邮箱"
 
 #: ../developer/local-accounts.md
 msgid "Email"

@@ -230,23 +230,19 @@ function EmailRow({ account, options }: Omit<RowProps, 'onChanged'>) {
   );
 }
 
-/** What to add before a first password, of what this deployment can add; an email can reset it. */
-function passwordNeeds(t: ReturnType<typeof useT>, options: AuthOptions | null) {
-  if (options?.email_delivery !== false) return t('security.emailBeforePassword');
-  return options.phone.enabled ? t('security.phoneBeforePassword') : undefined;
-}
-
 function PasswordRow({ account, options, onChanged }: RowProps) {
   const t = useT();
   if (!account.has_password && !account.phone && !account.provider_linked) return null;
-  // With nothing to sign in by, a password would only be asked for at every change, and there is
-  // no address to reset a forgotten one with.
-  if (!account.has_password && !account.email && !account.login_name && !account.phone)
+  // A password signs in with an email or a username. Without either it would only be asked for at
+  // every change, before a phone code, and a forgotten one could not be reset.
+  if (!account.has_password && !account.email && !account.login_name)
     return (
       <AccountRow
         label={t('security.passwordLabel')}
         value={t('security.passwordUnset')}
-        description={passwordNeeds(t, options)}
+        description={
+          options?.email_delivery === false ? undefined : t('security.emailBeforePassword')
+        }
       />
     );
   return (

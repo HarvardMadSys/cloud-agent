@@ -462,7 +462,6 @@ describe('an account that signs in only with its provider', () => {
     label: 'Example Inference account',
   };
   const WITH_EMAIL = { ...PROVIDER_ONLY, email: 'me@example.edu', email_verified: true };
-  const PHONE_ON = { enabled: true, default_country_code: '86' };
   const open = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
   const fill = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -472,12 +471,25 @@ describe('an account that signs in only with its provider', () => {
   });
 
   it.each([
-    [{}, 'Add an email first.'],
-    [{ email_delivery: false, phone: PHONE_ON }, 'Add a phone number first.'],
-  ])('sets no password before it has something to sign in by (%j)', async (offers, first) => {
-    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...WITH_PROVIDER, ...offers });
+    ['the provider', {}],
+    ['the provider and a phone number', { phone: '+8613800138000' }],
+    ['a phone number', { phone: '+8613800138000', provider_linked: false }],
+  ])('asks for an email before a password when signing in with %s', async (_how, ways) => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue({ ...PROVIDER_ONLY, ...ways });
     render(<AccountSecurity />);
-    expect(await screen.findByText(first)).toBeVisible();
+    expect(await screen.findByText('Add an email first.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Set a password' })).toBeNull();
+  });
+
+  it('asks for no email where the deployment cannot send mail', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      ...WITH_PROVIDER,
+      email_delivery: false,
+      phone: { enabled: true, default_country_code: '86' },
+    });
+    render(<AccountSecurity />);
+    expect(await screen.findByRole('button', { name: 'Add phone number' })).toBeVisible();
+    expect(screen.queryByText('Add an email first.')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Set a password' })).toBeNull();
   });
 
