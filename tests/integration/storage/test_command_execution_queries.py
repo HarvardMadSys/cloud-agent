@@ -631,3 +631,90 @@ async def test_a_poll_only_cap_is_reported_partial(ledger_db, ledger_store, monk
     )
     assert result["summary"]["total"] == 1
     assert result["coverage"]["results_partial"] is True
+
+
+async def test_claude_codes_background_commands_end_as_it_recorded(ledger_db, ledger_store):
+    """The records are those of Claude Code 2.1.337."""
+    first, second = await _conversation(ledger_db, ledger_store, "athr_tasks", turns=2)
+
+    def launched(call_id: str, task_id: str, **answer) -> list[tuple[str, dict]]:
+        structured = {"stdout": "", "interrupted": False, "backgroundTaskId": task_id}
+        return [
+            _bash(call_id, f"sleep 1; echo {call_id}", **answer),
+            _done(call_id, f"Running with ID: {task_id}", structured_output=structured),
+        ]
+
+    def ended(call_id: str, task_id: str, status: str) -> tuple[str, dict]:
+        names = {"tool_use_id": call_id, "task_id": task_id, "status": status}
+        return "lifecycle", {"phase": "background_task_ended", **names}
+
+    await _events(
+        ledger_db,
+        first["job_id"],
+        first["attempt_id"],
+        [
+            *launched("c1", "b1", run_in_background=True),
+            ended("c1", "b1", "completed"),
+            # Its time ran out, so Claude Code let it go on in the background.
+            *launched("c2", "b2"),
+            *launched("c3", "b3", run_in_background=True),
+            ("tool_use", {"name": "TaskStop", "id": "s3", "input": {"task_id": "b3"}}),
+            _done("s3", "Successfully stopped task: b3"),
+            *launched("c4", "b4", run_in_background=True),
+            ("tool_use", {"name": "TaskOutput", "id": "r4", "input": {"task_id": "b4"}}),
+            _done("r4", "out", structured_output={"task": {"task_id": "b4", "status": "failed"}}),
+            *launched("c5", "b5", run_in_background=True),
+        ],
+    )
+    # The next turn ran no command.
+    await _events(
+        ledger_db, second["job_id"], second["attempt_id"], [ended("c2", "b2", "completed")]
+    )
+
+    read = await ledger_store.command_executions.command_executions(
+        job_id=second["job_id"], user_id=OWNER
+    )
+    rows = {row["id"].split(":")[1]: row for row in read["executions"]}
+    assert {call_id: row["status"] for call_id, row in rows.items()} == {
+        "c1": "completed",
+        "c2": "completed",
+        "c3": "stopped",
+        "c4": "failed",
+        "c5": "unknown",
+    }
+    assert all(row["background"] for row in rows.values())
+    assert rows["c1"]["duration_ms"] is not None
+    assert rows["c2"]["duration_ms"] is None
+
+
+@pytest.mark.parametrize(
+    ("runtime", "tool", "content"),
+    [
+        ("claude-code", "Bash", "Exit code 3\n" + "x" * 5_000),
+        (
+            "pi",
+            "bash",
+            json.dumps([{"type": "text", "text": "x" * 5_000 + "\n\nCommand exited with code 3"}]),
+        ),
+    ],
+    ids=["claude-code", "pi"],
+)
+async def test_a_failed_commands_stated_exit_code_is_read(
+    ledger_db, ledger_store, runtime, tool, content
+):
+    [turn] = await _conversation(ledger_db, ledger_store, "athr_exit", runtime=runtime)
+    await _events(
+        ledger_db,
+        turn["job_id"],
+        turn["attempt_id"],
+        [
+            ("tool_use", {"name": tool, "id": "c1", "input": {"command": "exit 3"}}),
+            ("tool_result", {"tool_use_id": "c1", "is_error": True, "content": content}),
+        ],
+    )
+
+    read = await ledger_store.command_executions.command_executions(
+        job_id=turn["job_id"], user_id=OWNER
+    )
+    [row] = read["executions"]
+    assert (row["status"], row["exit_code"]) == ("failed", 3)

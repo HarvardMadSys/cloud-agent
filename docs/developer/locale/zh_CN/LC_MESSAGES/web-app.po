@@ -4212,6 +4212,15 @@ msgstr ""
 
 #: ../developer/web-app.md:1962
 msgid ""
+"The command list of the Context view reads the same records. There an end"
+" that is recorded in a later turn counts for the command that started the"
+" task."
+msgstr ""
+"Context 视图的命令列表读取同样的记录。在那里，记录在后面一轮中的结束"
+"也算作启动该任务的命令的结束。"
+
+#: ../developer/web-app.md:1962
+msgid ""
 "The output file is under `/tmp/claude-<uid>/`, which Claude Code makes "
 "readable by its member only. The Terminal runs as another user, so the "
 "note says that only the agent can read the file."

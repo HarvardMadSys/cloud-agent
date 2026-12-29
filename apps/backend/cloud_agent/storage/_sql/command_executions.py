@@ -47,13 +47,15 @@ CWD_SQL = """
         e.payload->>'cwd')
 """
 
-#: The command session a call or poll continues. Claude names it ``bash_id``
-#: on a poll and ``shellId`` on the result that opened it.
+#: The command session a call or poll continues. Claude names it ``task_id``, or
+#: ``bash_id`` and ``shell_id`` in earlier versions, on a poll or a stop.
 SESSION_SQL = """
     COALESCE(
         CASE WHEN jsonb_typeof(e.payload->'input') = 'object'
              THEN COALESCE(e.payload->'input'->>'session_id',
-                           e.payload->'input'->>'bash_id') END,
+                           e.payload->'input'->>'task_id',
+                           e.payload->'input'->>'bash_id',
+                           e.payload->'input'->>'shell_id') END,
         e.payload->>'session_id',
         e.payload->>'bash_id',
         e.payload->>'shell_id',
@@ -115,11 +117,15 @@ CALLS_SQL = f"""
 #: Claude Code records a native tool's structured outcome outside the content
 #: block. Only these small scalars are projected, never the whole object, whose
 #: stdout/stderr can be megabytes and would be invalid JSON once cut.
-STRUCTURED_SQL = "jsonb_strip_nulls(jsonb_build_object({}))".format(
+#: ``task_status`` is how a background task was when a call read it.
+STRUCTURED_SQL = "jsonb_strip_nulls(jsonb_build_object('task_status', {}, {}))".format(
+    "left(COALESCE(e.payload->'structured_output'->'task'->>'status',"
+    " e.payload->'structured_output'->>'status'), 32)",
     ", ".join(
         f"'{key}', CASE WHEN jsonb_typeof(e.payload->'structured_output'->'{key}') = '{kind}' "
         f"THEN e.payload->'structured_output'->'{key}' END"
         for key, kind in (
+            ("backgroundTaskId", "string"),
             ("shellId", "string"),
             ("bash_id", "string"),
             ("exitCode", "number"),
@@ -128,7 +134,7 @@ STRUCTURED_SQL = "jsonb_strip_nulls(jsonb_build_object({}))".format(
             ("timedOut", "boolean"),
             ("background", "boolean"),
         )
-    )
+    ),
 )
 
 #: The results that answer the covered calls, matched by the call or poll id, or
@@ -145,6 +151,9 @@ RESULTS_SQL = f"""
                 THEN (e.payload->>'exit_code')::integer END AS exit_code,
            left(COALESCE(e.payload->>'content', ''), {MAX_OUTPUT_PREVIEW}) AS content,
            length(COALESCE(e.payload->>'content', '')) AS content_chars,
+           -- pi's exit code is at the end.
+           CASE WHEN e.payload->>'is_error' = 'true'
+                THEN right(e.payload->>'content', 80) END AS content_tail,
            e.payload->>'status' AS status,
            {SESSION_SQL.strip()} AS session_id,
            {BACKGROUND_SQL.strip()} AS background,
@@ -197,6 +206,27 @@ POLLS_SQL = f"""
       AND LOWER(COALESCE(e.payload->>'name', '')) = ANY($4::text[])
     ORDER BY e.id
     LIMIT $5
+"""
+
+#: The recorded ends of the background tasks that the calls ``$3`` of job ``$1``'s conversation
+#: started, from attempt ``$5`` on. An end between two turns is in the next one, which may hold
+#: no command.
+ENDS_SQL = f"""
+    /* command_executions_ends */
+    {_OWNED}
+    SELECT e.id AS event_id, e.job_id, e.attempt_id, e.event_type, e.seq, e.created_at AS at,
+           e.payload->>'tool_use_id' AS tool_use_id,
+           e.payload->>'task_id' AS session_id,
+           e.payload->>'status' AS status
+    FROM owned
+    JOIN agent_jobs j ON j.thread_id = owned.thread_id AND j.user_id = $2
+    JOIN agent_attempts a ON a.job_id = j.id
+    JOIN agent_job_events e ON e.attempt_id = a.id AND e.event_type = 'lifecycle'
+    WHERE j.fork_source_job_id IS NULL AND a.id >= $5
+      AND e.payload->>'phase' = 'background_task_ended'
+      AND e.payload->>'tool_use_id' = ANY($3::text[])
+    ORDER BY e.id
+    LIMIT $4
 """
 
 #: Command calls the conversation records in total, for honest coverage.

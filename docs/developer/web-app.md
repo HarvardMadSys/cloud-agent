@@ -1967,6 +1967,9 @@ but the note does not list it, because its result names no task. Codex,
 OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
 background from a call whose result was lost, and show none.
 
+The command list of the Context view reads the same records. There an end that
+is recorded in a later turn counts for the command that started the task.
+
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the
 note says that only the agent can read the file.

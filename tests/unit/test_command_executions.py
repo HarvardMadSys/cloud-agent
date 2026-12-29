@@ -676,3 +676,125 @@ def test_cumulative_duration_is_absent_when_nothing_was_measured():
     assert page.summary.cumulative_ms == 0
     # The count says nothing was measured; the client renders it as unknown.
     assert page.summary.durations_missing == 1
+
+
+def _launched(*rows: dict[str, Any], state: str = "succeeded", **fields: Any):
+    """A command that goes on in the background as task ``b1``, then ``rows``."""
+    launch = [
+        call(1, command="sleep 9", background=True, duration_ms=40, **fields),
+        result(2, content="Running", structured_output={"backgroundTaskId": "b1"}, **fields),
+    ]
+    page = command_executions_page(build([*launch, *rows], [job(state=state), job("j2", 2)]))
+    [execution] = page.executions
+    return execution, page.summary
+
+
+def _task_end(event_id: int, status: str, *, second: int = 9, **fields: Any) -> dict[str, Any]:
+    return {
+        "event_id": event_id,
+        "attempt_id": 1,
+        "job_id": "j1",
+        "event_type": "lifecycle",
+        "seq": event_id,
+        "at": T0 + timedelta(seconds=second),
+        "tool_use_id": "c1",
+        "session_id": "b1",
+        "status": status,
+        **fields,
+    }
+
+
+@pytest.mark.parametrize(
+    ("recorded", "status", "settled"),
+    [
+        ("completed", "completed", 1),
+        ("failed", "failed", 1),
+        ("stopped", "stopped", 0),
+        ("killed", "stopped", 0),
+    ],
+)
+def test_a_background_command_ends_as_its_task_does(recorded, status, settled):
+    for event_id in (3, 0):  # The end can be recorded before the call's result.
+        execution, summary = _launched(_task_end(event_id, recorded))
+        assert (execution.status, execution.background) == (status, True)
+        assert (execution.duration_ms, execution.duration_basis) == (9_000, "events")
+        assert (summary.settled, summary.unknown, summary.running) == (settled, 0, 0)
+
+
+def test_a_background_commands_duration_is_never_that_of_its_launch():
+    for state, status in (("running", "running"), ("succeeded", "unknown")):
+        execution, summary = _launched(state=state)
+        assert (execution.status, execution.duration_ms) == (status, None)
+        assert summary.durations_missing == 1
+
+
+def test_an_end_recorded_in_the_next_turn_does_not_say_when_the_command_ended():
+    execution, _ = _launched(_task_end(9, "completed", attempt_id=2, job_id="j2", second=900))
+    assert (execution.status, execution.duration_ms) == ("completed", None)
+    # Another task, whose call has the same id.
+    other = _task_end(9, "completed", attempt_id=2, job_id="j2", session_id="b2")
+    assert _launched(other)[0].status == "unknown"
+
+
+def test_the_end_of_a_command_the_agent_waited_for_changes_nothing():
+    rows = [
+        call(1, duration_ms=40),
+        result(2, is_error=True, content="Exit code 3\nout"),
+        _task_end(3, "completed"),
+    ]
+    [execution] = command_executions_page(build(rows)).executions
+    assert (execution.status, execution.exit_code, execution.duration_ms) == ("failed", 3, 40)
+
+
+@pytest.mark.parametrize(
+    ("tool", "answer", "status"),
+    [
+        ("TaskStop", {}, "stopped"),
+        ("KillShell", {}, "stopped"),
+        # The stop or the read failed, not the command.
+        ("TaskStop", {"is_error": True}, "unknown"),
+        ("TaskOutput", {"is_error": True}, "unknown"),
+        ("TaskOutput", {"structured_output": {"task_status": "completed"}}, "completed"),
+        ("TaskOutput", {"structured_output": {"task_status": "failed"}}, "failed"),
+        ("TaskOutput", {"structured_output": {"task_status": "running"}}, "unknown"),
+    ],
+)
+def test_a_stop_or_a_read_of_the_task_ends_the_command(tool, answer, status):
+    asked = {**poll(3, call_id="p1", session="b1"), "tool_name": tool}
+    execution, _ = _launched(asked, result(4, call_id="p1", second=5, **answer))
+    assert execution.status == status
+    assert execution.duration_ms == (None if status == "unknown" else 5_000)
+    if tool != "TaskOutput":
+        assert execution.output_preview == "Running", "a stop's answer is not the command's"
+
+
+def test_a_failed_poll_of_another_runtimes_session_is_the_commands_failure():
+    rows = [
+        call(1, session="s1", tool="exec_command"),
+        {**poll(2, call_id="p1", session="s1"), "tool_name": "write_stdin"},
+        result(3, call_id="p1", is_error=True, exit_code=2),
+    ]
+    [execution] = command_executions_page(build(rows, [job(runtime="codex")])).executions
+    assert (execution.status, execution.exit_code) == ("failed", 2)
+
+
+@pytest.mark.parametrize(
+    ("runtime", "content", "tail", "is_error", "code"),
+    [
+        ("claude-code", "Exit code 3\nout", None, True, 3),
+        ("claude-code", "Exit code 127", None, True, 127),
+        ("claude-code", "Exit code 3\nout", None, False, None),
+        ("claude-code", "said: Exit code 3", None, True, None),
+        ("pi", "", 'out\\n\\nCommand exited with code 3"}]', True, 3),
+        ("pi", "", "out\n\nCommand exited with code 3", True, 3),
+        ("pi", "", "Command exited with code 3, it said", True, None),
+        ("opencode", "Exit code 3\nout", "Command exited with code 3", True, None),
+    ],
+)
+def test_the_exit_code_a_failed_result_states_is_read(runtime, content, tail, is_error, code):
+    answer = {**result(2, content=content, is_error=is_error), "content_tail": tail}
+    [execution] = command_executions_page(
+        build([call(1), answer], [job(runtime=runtime)])
+    ).executions
+    assert execution.exit_code == code
+    assert execution.status == ("failed" if is_error else "completed")
