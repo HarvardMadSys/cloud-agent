@@ -23,7 +23,7 @@ from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
-from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_S3_URI
+from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_BUCKET
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -68,13 +68,9 @@ _CHANGES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any]]] = {
         {
             "revision": 2,
             "changes": {
-                "checkpoints_enabled": {"previous": True, "value": False},
+                "bucket": {"previous": SANDBOX_ARCHIVE_BUCKET, "value": "example-archives"},
                 "enabled": {"previous": True, "value": False},
                 "max_archive_bytes": {"previous": 2 * 1024**3, "value": 4 * 1024**3},
-                "s3_uri": {
-                    "previous": SANDBOX_ARCHIVE_S3_URI,
-                    "value": "s3://example-archives/cloud-agent/sandbox",
-                },
             },
         },
     ),
@@ -164,6 +160,7 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_runner_hosts SET settings_desired='{"agent_timeout_s": 1800}',
+                   settings_revision=0,
                    runtime_versions_available='{"claude-code": ["2.1.220", "2.1.300"]}'"""
         )
         await conn.execute(
@@ -483,3 +480,25 @@ async def test_an_autoscaling_change_names_the_fields_and_never_a_template_param
         },
     ]
     assert "canary" not in json.dumps(records)
+
+
+async def test_the_single_routes_refuse_what_somebody_changed_and_what_does_not_fit(admin) -> None:
+    settings_route, archive_route = "/admin/agent/settings", "/admin/agent/sandbox-archive-settings"
+    theirs = {"settings": {"site.org_name": "Theirs"}, "expected_revision": 1}
+    assert (await admin.client.put(settings_route, json=theirs)).status_code == 200
+    same = {"settings": {"site.org_name": "Mine"}, "expected_revision": 1}
+    assert (await admin.client.put(settings_route, json=same)).status_code == 409
+    other = {"settings": {"max_attempts": 7}, "expected_revision": 1}
+    assert (await admin.client.put(settings_route, json=other)).status_code == 200
+    crossed = {"goals.arm_after_seconds": 3600.0, "goals.stalled_after_seconds": 60.0}
+    refused = await admin.client.put(settings_route, json={"settings": crossed})
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["error"]["setting"] in crossed
+
+    body = {**_archive(max_archive_bytes=1024**3), "revision": 1}
+    assert (await admin.client.put(archive_route, json=body)).status_code == 200
+    stale = {**_archive(max_archive_bytes=3 * 1024**3), "revision": 1}
+    assert (await admin.client.put(archive_route, json=stale)).status_code == 409
+    unfit = {**_archive(region="us-west-2"), "revision": 2}
+    assert (await admin.client.put(archive_route, json=unfit)).status_code == 422
+    assert len(await _records(admin)) == 3

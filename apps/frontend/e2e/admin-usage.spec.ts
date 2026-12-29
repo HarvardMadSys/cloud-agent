@@ -11,9 +11,12 @@ test.afterEach(noUnknownCalls);
 
 const users = (page: Page) => page.getByRole('region', { name: 'Users' });
 
+// By role: the outline of the figures has the same terms, hidden from roles, and stands in the
+// document for a moment beside them.
 const under = (page: Page, label: string) =>
   page
-    .locator('dt', { hasText: new RegExp(`^${label}$`) })
+    .getByRole('term')
+    .filter({ hasText: new RegExp(`^${label}$`) })
     .locator('xpath=following-sibling::dd[2]');
 
 const ranked = (ranking: Locator) => ranking.locator('tbody tr');

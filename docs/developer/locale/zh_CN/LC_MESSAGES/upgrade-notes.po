@@ -2053,6 +2053,31 @@ msgid ""
 "up to about 11 MiB."
 msgstr "API 对一份服务器设置最多接受 16 MiB，因此发布包最大约为 11 MiB。"
 
+msgid "An announcement is not sent twice"
+msgstr "公告不会重复发送"
+
+msgid ""
+"`0199_announcement_request_key` adds "
+"`agent_local_broadcasts.request_key`, with a unique index. It is empty "
+"for the messages the database already holds. The table has one row for "
+"each announcement, so the index is built at once, and the revision waits "
+"at most five seconds for the table's lock. The downgrade drops the "
+"column, and with it the protection of a send that is repeated."
+msgstr ""
+"`0199_announcement_request_key` 新增 `agent_local_broadcasts.request_key` "
+"及其唯一索引。数据库中已有的邮件在这一列上为空。该表每份公告只有一行，因此索引会立即建好；该修订等待这张表的锁最多五秒。降级会删除这一列，重试发送时的防重复保护也随之失去。"
+
+msgid ""
+"The same revision adds `sent_count`, `failed_count` and `skipped_count`, "
+"and counts the recipients of every finished announcement once (about 3 s "
+"for 20 announcements to 100,000 accounts each). The control plane being "
+"replaced serves on the new schema. Counts it does not store are counted "
+"when they are read."
+msgstr ""
+"同一修订还新增 `sent_count`、`failed_count` 和 "
+"`skipped_count`，并对每份已发送完成的公告统计一次收件人（20 份公告、每份 100,000 个账号时约需 3 "
+"秒）。被替换的控制平面可以在新的结构上继续提供服务。它没有存储的数字会在读取时统计。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Turns record when their steps began"
 msgstr "轮次会记录各步骤的开始时间"
@@ -2185,6 +2210,48 @@ msgid ""
 "control plane serves in that state too. Apply it again to drop the rest."
 msgstr "此修订版只修改系统目录，每次只锁定一张正在使用的表，获取每个锁最多等待五秒。拿不到锁时它会失败，此前已删除的内容不会恢复；正在运行的控制平面在这种状态下也能继续服务。重新应用即可删除剩下的部分。"
 
+#: ../developer/upgrade-notes.md:1128
+msgid "One save for several parts of the configuration"
+msgstr ""
+"一次保存配置的多个部分"
+
+#: ../developer/upgrade-notes.md:1143
+msgid ""
+"`0201_settings_revision_start` starts the `settings_revision` of every "
+"server at a number of its own, a million apart, so that a server added "
+"again under an earlier name never repeats that server's revisions. It "
+"writes each row of `agent_runner_hosts` once and waits at most five "
+"seconds for the table's lock. The downgrade restores the default 0 and "
+"keeps the revisions, and a later upgrade starts above every number in the"
+" rows and the audit records."
+msgstr ""
+"`0201_settings_revision_start` 让每台服务器的 `settings_revision` 从各自的"
+"编号开始，彼此相隔一百万，因此以旧名称重新添加的服务器不会重复原服务器的修"
+"订号。它对 `agent_runner_hosts` 的每一行写入一次，对表锁最多等待五秒。降级"
+"会恢复默认值 0，并保留已有的修订号；之后再次升级时，会从各行和审计记录中所"
+"有编号之上开始。"
+
+#: ../developer/upgrade-notes.md:1137
+msgid ""
+"A setting returned to its default is no longer stored, so it follows the "
+"default of a later release, also when the stored value already was the "
+"default. After a rollback, an earlier release cannot refresh the MCP "
+"directory while the **MCP registry URL** is not stored: save an address "
+"there."
+msgstr ""
+"恢复默认值的设置不再保存，因此会跟随以后版本的默认值，即使保存的值原本就等"
+"于默认值也是如此。回滚之后，如果没有保存 **MCP registry URL**，旧版本无法刷"
+"新 MCP 目录：请在那里保存一个地址。"
+
+#: ../developer/upgrade-notes.md:1142
+msgid ""
+"A save of the application settings is refused with 409 only when one of "
+"the same settings was changed since the review. Before, any save in "
+"between refused it."
+msgstr ""
+"只有当同一项设置在审阅之后被改过时，应用设置的保存才会以 409 被拒绝。以前，"
+"期间的任何一次保存都会使它被拒绝。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
@@ -2310,6 +2377,22 @@ msgstr ""
 "`0200_settled_outcome` 新增 `agent_jobs.settled_outcome`。如果主机在结算和 `finish` "
 "之间失联，这一轮会按这一列保存的主机决定结束；以前它会失败。数据库中已有的行，这一列都为空。主机和控制平面可以按任意顺序更新。上一个版本的主机不发送结果，上一个版本的控制平面不读取结果，所以只要其中一方是旧版本，这样的轮次仍会像以前一样失败。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列。"
 
+#: ../developer/upgrade-notes.md
+msgid "Token counts and times come from the trajectories"
+msgstr "token 计数和时间来自轨迹"
+
+#: ../developer/upgrade-notes.md
+msgid "`0202_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops the table."
+msgstr "`0202_attempt_totals` 新增空表 `agent_attempt_totals`。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这张表。"
+
+#: ../developer/upgrade-notes.md
+msgid "The token counts on the Usage pages, in Context and in Admin, and a run's times in Admin are now read from the tables of the entry above. The counts of a turn from before the update are missing until the worker has come to it, so the Usage pages show less at first. Some figures of earlier turns change a little: times are those the host read, not those at which the control plane stored an event, and an output of 0 tokens beside a text shows as unknown everywhere."
+msgstr "用量页面、Context 和 Admin 中的 token 计数，以及 Admin 中一次运行的时间，现在都读取上一条所述的表。更新之前的轮次在后台任务处理到它之前没有计数，因此用量页面起初显示的数字较小。较早轮次的一些数字会略有变化：时间取主机读到事件的时间，而不是控制平面存储事件的时间；有文本却报告输出为 0 个 token 的，各处都显示为未知。"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the cache hit ratio and the output rate."
+msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
@@ -2376,28 +2459,3 @@ msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应�
 #: ../developer/upgrade-notes.md:1079
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
-
-msgid "An announcement is not sent twice"
-msgstr "公告不会重复发送"
-
-msgid ""
-"`0199_announcement_request_key` adds "
-"`agent_local_broadcasts.request_key`, with a unique index. It is empty "
-"for the messages the database already holds. The table has one row for "
-"each announcement, so the index is built at once, and the revision waits "
-"at most five seconds for the table's lock. The downgrade drops the "
-"column, and with it the protection of a send that is repeated."
-msgstr ""
-"`0199_announcement_request_key` 新增 `agent_local_broadcasts.request_key` "
-"及其唯一索引。数据库中已有的邮件在这一列上为空。该表每份公告只有一行，因此索引会立即建好；该修订等待这张表的锁最多五秒。降级会删除这一列，重试发送时的防重复保护也随之失去。"
-
-msgid ""
-"The same revision adds `sent_count`, `failed_count` and `skipped_count`, "
-"and counts the recipients of every finished announcement once (about 3 s "
-"for 20 announcements to 100,000 accounts each). The control plane being "
-"replaced serves on the new schema. Counts it does not store are counted "
-"when they are read."
-msgstr ""
-"同一修订还新增 `sent_count`、`failed_count` 和 "
-"`skipped_count`，并对每份已发送完成的公告统计一次收件人（20 份公告、每份 100,000 个账号时约需 3 "
-"秒）。被替换的控制平面可以在新的结构上继续提供服务。它没有存储的数字会在读取时统计。"

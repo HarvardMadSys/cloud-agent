@@ -10,7 +10,7 @@ import {
   reportJobStreamEvent,
   reportJobStreamOpened,
 } from '@/lib/api/agents/streamActivity';
-import { formatDuration, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 
 import {
   STATS_FALLBACK_POLL_MS,
@@ -21,32 +21,14 @@ import {
 } from './useThreadStats';
 import type { AgentJob } from '../types';
 import { displayJob } from '@/test/displayJob';
+import { threadStats } from '@/test/responses';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentThreadStats: vi.fn(),
 }));
 
 function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
-  return {
-    thread_id: 'athr_1',
-    turns: 3,
-    tool_calls: 56,
-    failed_tool_calls: 0,
-    wall_seconds: 798,
-    model_seconds: 778,
-    tool_seconds: 19.7,
-    // 85 s of sandbox and CLI startup plus a whole first block: never TTFT.
-    first_output_seconds: 96,
-    input_tokens: 5_800_000,
-    output_tokens: 89_700,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    uncached_input_tokens: 5_800_000,
-    cache_hit_ratio: 0,
-    output_tokens_per_second: 135,
-    tokens_source: 'runtime',
-    ...overrides,
-  };
+  return threadStats({ turns: 3, input_tokens: 5_800_000, output_tokens: 56, ...overrides });
 }
 
 function counted(count: number, noun: string): string {
@@ -57,27 +39,19 @@ function counted(count: number, noun: string): string {
 function Totals({ job }: { job: Pick<AgentJob, 'id' | 'state' | 'conversationState'> }) {
   const { stats } = useThreadStats(job);
   if (!stats) return null;
-  const model = formatDuration(stats.model_seconds * 1000);
-  const tools = formatDuration(stats.tool_seconds * 1000);
-  const input = formatTokens(stats.input_tokens);
-  const read = formatTokens(stats.cache_read_tokens);
+  const { turns, input_tokens: input, output_tokens: output } = stats;
   return (
     <div aria-label="Conversation totals">
-      <p>{`${counted(stats.turns, 'turn')} · ${counted(stats.tool_calls, 'tool call')}`}</p>
-      <p>{`Model ${model} · Tools ${tools}`}</p>
-      <p>
-        {stats.tokens_source === 'unavailable'
-          ? 'Tokens —'
-          : `Input ${input} (${read} cache read) · Output ${formatTokens(stats.output_tokens)}`}
-      </p>
+      <p>{`${counted(turns, 'turn')} · ${output === null ? 'no counts' : `${output} written`}`}</p>
+      <p>{input === null ? 'Input —' : `Input ${formatTokens(input)}`}</p>
     </div>
   );
 }
 
-/** Whether the totals are read, and how many tool calls they hold. */
+/** Whether the totals are read, and how many output tokens they hold. */
 function Status({ job }: { job: Pick<AgentJob, 'id' | 'state' | 'conversationState'> }) {
   const { stats, status } = useThreadStats(job);
-  return <p>{`${status}: ${stats ? counted(stats.tool_calls, 'tool call') : 'no totals'}`}</p>;
+  return <p>{`${status}: ${stats ? `${stats.output_tokens} written` : 'no totals'}`}</p>;
 }
 
 describe('nextReadDelay', () => {
@@ -219,8 +193,8 @@ describe('useThreadStats live totals', () => {
 
   it('reads the final totals the moment the turn ends, without waiting for the window', async () => {
     vi.mocked(getAgentThreadStats)
-      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
-      .mockResolvedValue(makeStats({ tool_calls: 16 }));
+      .mockResolvedValueOnce(makeStats({ output_tokens: 15 }))
+      .mockResolvedValue(makeStats({ output_tokens: 16 }));
     openStream();
     const { rerender } = render(<Totals job={running} />);
     await tick();
@@ -234,7 +208,7 @@ describe('useThreadStats live totals', () => {
     await tick();
 
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('3 turns · 16 written')).toBeInTheDocument();
     await tick(10 * 60_000);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
   });
@@ -301,8 +275,8 @@ describe('useThreadStats live totals', () => {
 
   it('defers a hidden tab’s read of the final totals until it is shown', async () => {
     vi.mocked(getAgentThreadStats)
-      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
-      .mockResolvedValue(makeStats({ tool_calls: 16 }));
+      .mockResolvedValueOnce(makeStats({ output_tokens: 15 }))
+      .mockResolvedValue(makeStats({ output_tokens: 16 }));
     openStream();
     const { rerender } = render(<Totals job={running} />);
     await tick();
@@ -315,7 +289,7 @@ describe('useThreadStats live totals', () => {
 
     await setHidden(false);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('3 turns · 16 written')).toBeInTheDocument();
   });
 
   it('loads a conversation’s first totals even in a hidden tab', async () => {
@@ -325,48 +299,24 @@ describe('useThreadStats live totals', () => {
     await tick();
 
     expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('3 turns · 56 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('3 turns · 56 written')).toBeInTheDocument();
   });
 
-  it('updates calls, both timings and both token counts from the turn’s events, without a job state change', async () => {
+  it('updates the counts from the turn’s events, without a job state change', async () => {
     openStream();
     vi.mocked(getAgentThreadStats)
-      .mockResolvedValueOnce(
-        makeStats({
-          turns: 1,
-          tool_calls: 0,
-          model_seconds: 0,
-          tool_seconds: 0,
-          input_tokens: null,
-          output_tokens: null,
-          cache_read_tokens: null,
-          uncached_input_tokens: null,
-          cache_hit_ratio: null,
-          tokens_source: 'unavailable',
-        }),
-      )
-      .mockResolvedValueOnce(
-        makeStats({
-          turns: 1,
-          tool_calls: 15,
-          model_seconds: 30,
-          tool_seconds: 5,
-          input_tokens: 384_800,
-          uncached_input_tokens: 384_800,
-          output_tokens: 1500,
-        }),
-      );
+      .mockResolvedValueOnce(threadStats())
+      .mockResolvedValueOnce(threadStats({ input_tokens: 384_800, output_tokens: 15 }));
     render(<Totals job={running} />);
     await tick();
-    expect(screen.getByText('1 turn · 0 tool calls')).toBeInTheDocument();
-    expect(screen.getByText('Tokens —')).toBeInTheDocument();
+    expect(screen.getByText('1 turn · no counts')).toBeInTheDocument();
+    expect(screen.getByText('Input —')).toBeInTheDocument();
 
     await deliver();
     await tick(STATS_REFRESH_WINDOW_MS);
 
-    expect(screen.getByText('1 turn · 15 tool calls')).toBeInTheDocument();
-    expect(screen.getByText('Model 30s · Tools 5s')).toBeInTheDocument();
-    expect(screen.getByText('Input 384.8K (0 cache read) · Output 1.5K')).toBeInTheDocument();
+    expect(screen.getByText('1 turn · 15 written')).toBeInTheDocument();
+    expect(screen.getByText('Input 384.8K')).toBeInTheDocument();
   });
 
   it('refreshes while the job is queued', async () => {
@@ -393,14 +343,14 @@ describe('useThreadStats live totals', () => {
     'loads final totals immediately on %s, then stops polling',
     async (state) => {
       vi.mocked(getAgentThreadStats)
-        .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
-        .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
+        .mockResolvedValueOnce(makeStats({ output_tokens: 15 }))
+        .mockResolvedValueOnce(makeStats({ output_tokens: 16 }));
       const { rerender } = render(<Totals job={running} />);
       await tick();
 
       rerender(<Totals job={{ ...running, state }} />);
       await tick();
-      expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+      expect(screen.getByText('3 turns · 16 written')).toBeInTheDocument();
       await tick(10 * STATS_FALLBACK_POLL_MS);
       expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
     },
@@ -420,29 +370,29 @@ describe('useThreadStats live totals', () => {
     expect(getAgentThreadStats).toHaveBeenCalledTimes(1);
 
     await act(async () => resolve(makeStats()));
-    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats({ tool_calls: 57 }));
+    vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats({ output_tokens: 57 }));
     await tick(STATS_SETTLE_MS);
-    expect(screen.getByText('3 turns · 57 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('3 turns · 57 written')).toBeInTheDocument();
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
   });
 
   it('retains totals on a transient failure and recovers at the next refresh', async () => {
     vi.mocked(getAgentThreadStats)
-      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
+      .mockResolvedValueOnce(makeStats({ output_tokens: 15 }))
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
+      .mockResolvedValueOnce(makeStats({ output_tokens: 16 }));
     openStream();
     render(<Totals job={running} />);
     await tick();
     await deliver();
     await tick(STATS_REFRESH_WINDOW_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('3 turns · 15 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('3 turns · 15 written')).toBeInTheDocument();
 
     // Nothing new arrives, but the failed read still owes the totals.
     await tick(STATS_REFRESH_WINDOW_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(3);
-    expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('3 turns · 16 written')).toBeInTheDocument();
   });
 
   it('says it is loading until the first read answers, and that it failed until a read succeeds', async () => {
@@ -458,7 +408,7 @@ describe('useThreadStats live totals', () => {
     // A settled conversation is read again too, a window after the failure.
     await tick(STATS_REFRESH_WINDOW_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('ready: 56 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('ready: 56 written')).toBeInTheDocument();
 
     // Read, the settled totals wait for nothing more.
     await tick(10 * STATS_REFRESH_WINDOW_MS);
@@ -468,7 +418,7 @@ describe('useThreadStats live totals', () => {
 
   it('keeps the totals it read, ready, through a failed read', async () => {
     vi.mocked(getAgentThreadStats)
-      .mockResolvedValueOnce(makeStats({ tool_calls: 15 }))
+      .mockResolvedValueOnce(makeStats({ output_tokens: 15 }))
       .mockRejectedValueOnce(new Error('offline'));
     openStream();
     render(<Status job={running} />);
@@ -477,7 +427,7 @@ describe('useThreadStats live totals', () => {
     await tick(STATS_REFRESH_WINDOW_MS);
 
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('ready: 15 tool calls')).toBeInTheDocument();
+    expect(screen.getByText('ready: 15 written')).toBeInTheDocument();
   });
 
   it('hides the previous conversation totals when the next conversation cannot load', async () => {
@@ -502,15 +452,15 @@ describe('useThreadStats live totals', () => {
           resolve = done;
         }),
       )
-      .mockResolvedValueOnce(makeStats({ tool_calls: 16 }));
+      .mockResolvedValueOnce(makeStats({ output_tokens: 16 }));
     const { rerender } = render(<Totals job={running} />);
     const signal = vi.mocked(getAgentThreadStats).mock.calls[0][1];
 
     rerender(<Totals job={displayJob()} />);
     await tick();
     expect(signal?.aborted).toBe(true);
-    await act(async () => resolve(makeStats({ tool_calls: 1 })));
-    expect(screen.getByText('3 turns · 16 tool calls')).toBeInTheDocument();
+    await act(async () => resolve(makeStats({ output_tokens: 1 })));
+    expect(screen.getByText('3 turns · 16 written')).toBeInTheDocument();
   });
 
   it('aborts pending requests and removes polling, stream and visibility listeners on unmount', async () => {
@@ -545,7 +495,7 @@ describe('useThreadStats', () => {
 
     render(<Totals job={displayJob()} />);
 
-    expect(await screen.findByText('3 turns · 56 tool calls')).toBeInTheDocument();
+    expect(await screen.findByText('3 turns · 56 written')).toBeInTheDocument();
     expect(screen.getByLabelText('Conversation totals')).toBeInTheDocument();
   });
 

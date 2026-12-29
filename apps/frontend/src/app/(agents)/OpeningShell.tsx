@@ -5,6 +5,7 @@ import { useContext, useLayoutEffect } from 'react';
 import { NewTaskOpening } from '@/components/features/agents/composer/NewTaskOpening';
 import { OpeningContext } from '@/components/features/agents/opening';
 import { PaneSeam } from '@/components/features/agents/PaneResizer';
+import { BarOutline } from '@/components/features/agents/phoneBar';
 import { AccountMenuOutline } from '@/components/features/agents/sidebar/AccountMenu';
 import { AddWorkspaceIcon } from '@/components/features/agents/sidebar/AddWorkspace';
 import { SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
@@ -14,6 +15,7 @@ import {
   ProjectsHeading,
 } from '@/components/features/agents/sidebar/sidebarParts';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
+import { isChatPath } from '@/lib/appPaths';
 import { OPENING_SIDEBAR_WIDTH } from '@/lib/sidebarPlace';
 import { PencilIcon, SearchIcon } from '@/components/ui/icons';
 import { SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
@@ -27,9 +29,9 @@ import { SHELL_FRAME, ShellHeader, SidebarToggleGhost } from './shellChrome';
 // list's width and fold to what the boot script put on `<html>` (`lib/sidebarPlace.ts`).
 
 /** Shown while the reader keeps the task list open. */
-const LIST_OPEN = 'max-md:hidden [[data-sidebar=collapsed]_&]:hidden';
+const LIST_OPEN = 'compact:hidden [[data-sidebar=collapsed]_&]:hidden';
 /** Shown while it is folded to the rail. */
-const LIST_FOLDED = 'hidden md:[[data-sidebar=collapsed]_&]:flex';
+const LIST_FOLDED = 'hidden [[data-sidebar=collapsed]_&]:flex compact:!hidden';
 
 function SidebarFrame({ tasks, current }: { tasks: boolean; current: 'new' | 'archived' | null }) {
   return (
@@ -110,9 +112,10 @@ export function OpeningShell({
   return (
     <div className={`ui-opening ${SHELL_FRAME}`}>
       <ShellHeader
-        className={hasList ? 'md:hidden' : ''}
+        className={hasList ? 'hidden compact:flex' : ''}
         toggle={hasList ? <SidebarToggleGhost /> : null}
         account={<AccountMenuOutline variant="header" />}
+        page={isChatPath(pathname) && pathname !== '/' ? <BarOutline /> : null}
       />
       {hasList ? (
         <div className="flex min-h-0 flex-1">

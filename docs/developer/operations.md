@@ -164,9 +164,8 @@ has no **Edit**: choose the **SSH key** every server signs in with, then
 says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
-refused. Accounts and SSH
-keys, **Server setup**, provided models and the GitHub App are saved when you
-add or change them, without a review.
+refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
+GitHub App are saved when you add or change them, without a review.
 
 The control plane builds sign-in callbacks and emailed links from **Web
 address**, never from the address a request came to. When it names another origin
@@ -195,10 +194,33 @@ Entering the same value again is enough.
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone saved in the meantime. The editor always sends it. After a 409 it
-reads the settings again and, unless one of your own changes was made elsewhere
-too, saves at the new revision. Writes appear
-in the Audit log.
+409 if someone changed one of the same settings in the meantime. The editor always
+sends it. After a 409 it reads the settings again and, unless one of your own
+changes was made elsewhere too, saves at the new revision. `null` returns a setting
+to its default and removes the saved value. Writes appear in the Audit log.
+
+`PUT /admin/agent/configuration` saves changes to several documents together, or
+none of them: `application`, `servers` (the settings of every server and the
+server for new sandboxes), `sandbox-archive` and `server` (one server's own
+settings and its turns at once, with `host`). Each names in `reviewed_revision`
+the revision its changes were reviewed against, and in `reviewed` that of each
+setting that was reviewed at another one, such as `{"slots": 9}`. `note` is
+recorded as the reason:
+
+```json
+{"note": "Builds ran out of memory",
+ "documents": [
+   {"document": "servers", "reviewed_revision": 7, "changes": {"sandbox_memory_mib": 8192}}]}
+```
+
+Two administrators who changed different settings both succeed. A setting that
+somebody else changed since the review is answered with
+`409 configuration_changed`, its value, who changed it and when. The audit
+records of the revisions in between say so; where one is missing, every setting
+that was reviewed before it is a conflict. `422 settings_refused` names every
+setting that cannot be saved. Nothing is saved in either case.
+`503 settings_saved_not_loaded` means that the changes are saved, and that the
+process that answered cannot decrypt a saved secret.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public
@@ -272,11 +294,11 @@ credential encryption keys, and logs a one-time setup code
 1. Open `/setup/administrator`, enter the code and create the first
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
-3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
-   the SSH key new servers sign in with, and add the cloud account the first
-   cloud server uses. Then, on **Admin →
-   Servers**, add the server with **Add server**, which writes the host's
-   configuration ([Compute resources](operations-compute.md)).
+3. In **Admin → Settings → Compute**, create the SSH key new servers sign in
+   with under **SSH keys**, prepare servers under **Server setup**, and add the
+   cloud account the first cloud server uses under **Cloud accounts**. Then, on
+   **Admin → Servers**, add the server with **Add server**, which writes the
+   host's configuration ([Compute resources](operations-compute.md)).
 4. Run the usual deployment command.
 
 ### Recovery access and the settings root key
@@ -544,7 +566,7 @@ the bucket does not redirect verification of an existing request.
 
 **Admin → Database** browses the Agent database in the dashboard: select a table,
 add filters (combined with AND; Contains matches a literal, case-insensitive
-substring), choose a sort column and page size, then select **Run query**. It
+substring), choose a sort column and page size, then select **Run**. It
 shows only reviewed metadata columns, never stored credentials, raw user content
 or opaque configuration documents. Queries are read-only, parameterized, bounded
 and time-limited, each checks current `agent.admin`, and outcomes appear under
@@ -1103,20 +1125,20 @@ account's allowance. The model relay keeps its own record of provided-model use
 the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
-Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 4), stored with the state of its reduction, so a later read
-reduces only the events after it: the usage a run's usage line is pushed after
-each model call does not read the turn again. A repeated report counts once, a
-retry's attempt counts as its own report, and a Fork's copied history is not
-counted again. A turn that reported nothing shows as pending, then unavailable,
-never as zero.
+Each count stands on the answer that it was reported for, or on the whole attempt
+where the agent counts only that, among the attempt's
+[spans](database-schema.md). What the spans of an attempt add up to is stored in
+`agent_attempt_totals` in the transaction that ends the attempt. An attempt that
+runs, or whose row is missing, is added up as it is read. A repeated report counts
+once, a retry's attempt counts as its own report, and a Fork's copied history is
+not counted again. A turn that reported nothing shows as pending, then
+unavailable, never as zero.
 
-The control plane builds this rollup and the context profile behind Context
-insights within about 15 seconds of an attempt's end, so that opening the Usage
-page does not wait for them. After a release that changes how either is reduced,
-it builds them again, the newest attempts first and up to 10,000 events in 15
-seconds. A page opened before that is done builds what it needs itself: the token
-history waits for all of it, and Context insights fills in as it asks again.
+The control plane builds the context profile behind Context insights within about
+15 seconds of an attempt's end, so that opening the page does not wait for it.
+After a release that changes how it is made, it builds the profiles again, the
+newest attempts first and up to 10,000 events in 15 seconds. Context insights
+opened before that is done fills in as it asks again.
 
 | Agent | What it reports | Input total |
 |---|---|---|
@@ -4184,12 +4206,12 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 #### Authorizing the tunnels on the far machines
 
-Prefer **Admin → Settings → Compute → Server setup → Automatic setup**
-([compute runbook](operations-compute.md#automatic-setup)). It creates the
-accounts below, writes and reads back their sshd policy, refuses an existing
-policy that would widen it, and keeps the reverse sandbox manager ports on the
-Docker bridge with a firewall table of its own. Authorize a tunnel by hand only
-when that is not available, and then reproduce exactly what it generates.
+Prefer **Admin → Settings → Compute → Server setup → Prepare** ([compute
+runbook](operations-compute.md#automatic-setup)). It creates the accounts below,
+writes and reads back their sshd policy, refuses an existing policy that would
+widen it, and keeps the reverse sandbox manager ports on the Docker bridge with
+a firewall table of its own. Authorize a tunnel by hand only when that is not
+available, and then reproduce exactly what it generates.
 
 Give each relay its own account with no shell on the control-plane machine. Each
 account's `authorized_keys` holds one line:

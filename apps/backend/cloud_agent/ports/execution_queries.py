@@ -1,7 +1,7 @@
-"""Port: reading events, attempts, and the inputs usage is derived from.
+"""Port: reading events and attempts.
 
-The read half of execution. The SSE stream, the usage rollups, and the
-telemetry views all draw on it; nothing here writes.
+The read half of execution, which the SSE stream and the telemetry views draw
+on; nothing here writes.
 
 Declared here, beside the code that calls it, so a caller depends on the
 operations it needs rather than on the whole persistence surface.
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class ExecutionQueries(Protocol):
-    """Port: reading events, attempts, and the inputs usage is derived from."""
+    """Port: reading events and attempts."""
 
     async def list_thread_events_after(
         self, *, job_id: str, user_id: str, after_id: int = 0, limit: int = 500
@@ -52,18 +52,6 @@ class ExecutionQueries(Protocol):
 
         :returns: The events, whether more may follow, and the event to read on after, which can
             be one that was left out. ``None`` as :meth:`list_thread_events_after`.
-        """
-        ...
-
-    async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        """Return the thread id and its incrementally persisted summary.
-
-        Unchanged attempt rollups are reused. Only attempts whose newest event
-        sequence differs from the stored reducer version load compact events,
-        so a repeat read never transfers the thread's historical event rows.
-
-        :returns: ``None`` when the job does not exist or is not the
-            caller's, matching :meth:`get_thread_for_job`.
         """
         ...
 

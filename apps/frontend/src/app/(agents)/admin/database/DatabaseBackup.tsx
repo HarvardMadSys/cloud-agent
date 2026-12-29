@@ -3,10 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { downloadDatabaseBackup } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { Button, buttonClass } from '@/components/ui/Button';
+import { DownloadIcon } from '@/components/ui/icons';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import { Section } from '@/components/ui/Section';
 import { useAdminView } from '../adminKept';
+import { settingHref } from '../overview/security';
 import { databaseBackup } from '../reads/database';
-import { SECTION_HEADING } from '@/components/ui/Section';
 import { accessDenied } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 
@@ -41,22 +44,41 @@ export function useDatabaseBackup(onDenied: () => void) {
     }
   }
 
-  return { status: read.data, error: error ?? read.error, saved, downloading, start };
+  const status = read.data;
+  return {
+    status,
+    answered: read.answered,
+    /** Whether it has a button, or the link in its place. */
+    offered: status !== null && (!status.enabled || status.available),
+    error: error ?? read.error,
+    /** Only where it was the status that could not be read. */
+    retry: error === null ? read.retry : undefined,
+    saved,
+    downloading,
+    start,
+  };
 }
 
 export type DatabaseBackupState = ReturnType<typeof useDatabaseBackup>;
 
+/** The download, or while it is turned off the way to its setting. */
 export function DatabaseBackupButton({ backup }: { backup: DatabaseBackupState }) {
-  if (!backup.status?.enabled || !backup.status.available) return null;
+  if (!backup.status || !backup.offered) return null;
+  if (!backup.status.enabled)
+    return (
+      <Link
+        href={settingHref('database_backup_download')}
+        title="Backup download is turned off. This opens its setting."
+        className={buttonClass('secondary')}
+      >
+        Allow backup download
+      </Link>
+    );
   return (
-    <button
-      type="button"
-      onClick={() => void backup.start()}
-      aria-disabled={backup.downloading}
-      className="ui-button ui-button-ghost ui-button-held"
-    >
+    <Button busy={backup.downloading} onClick={() => void backup.start()}>
+      <DownloadIcon size={14} />
       {backup.downloading ? 'Preparing backup…' : 'Download backup'}
-    </button>
+    </Button>
   );
 }
 
@@ -69,36 +91,27 @@ export function DatabaseBackupResult({ backup }: { backup: DatabaseBackupState }
         </p>
       )}
       {backup.error && (
-        <ErrorText role="alert" className="text-sm">
-          {backup.error}
-        </ErrorText>
+        <RetryNotice
+          message={backup.error}
+          label="Try again"
+          onRetry={backup.retry}
+          className="text-sm"
+        />
       )}
     </>
   );
 }
 
-/** Why no backup can be downloaded. Nothing is said while one can. */
+/** Why no backup can be made, where that is no setting. */
 export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState }) {
   const { status } = backup;
-  if (!status || (status.enabled && status.available)) return null;
+  if (!status?.enabled || status.available) return null;
   return (
-    <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
-      <h2 className={SECTION_HEADING}>Database backup</h2>
-      {status.enabled ? (
-        <p role="status" className="text-sm text-status-warning">
-          This control plane has no pg_dump, so it cannot make a backup. Deploy an image that
-          includes it.
-        </p>
-      ) : (
-        <p role="status" className="text-sm text-secondary">
-          Backup download is turned off. Turn on <strong>Backup download</strong> under Database
-          tools in{' '}
-          <Link href="/admin/settings" className="text-accent underline">
-            Settings
-          </Link>
-          .
-        </p>
-      )}
-    </section>
+    <Section title="Database backup" className="max-w-3xl">
+      <p role="status" className="text-sm text-status-warning">
+        This control plane has no pg_dump, so it cannot make a backup. Deploy an image that includes
+        it.
+      </p>
+    </Section>
   );
 }

@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import context
@@ -21,6 +22,7 @@ from cloud_agent.context.context_insights import (
     context_cursor_scope,
 )
 from cloud_agent.domain.cursors import encode_cursor
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
 _SUMMARY = {
@@ -32,16 +34,6 @@ _SUMMARY = {
     "peak_prompt_tokens": None,
     "deleted_conversation_runs": 0,
 }
-
-
-class _NoUsage:
-    def __init__(self) -> None:
-        self.calls: list[dict] = []
-
-    async def batched_selection(self, **kwargs):
-        self.calls.append(kwargs)
-        for batch in ():
-            yield batch
 
 
 def _row(thread_id: str) -> dict:
@@ -82,7 +74,7 @@ def app(monkeypatch):
     }
     owner_usage = AsyncMock()
     owner_usage.first_record_at.return_value = None
-    usage = _NoUsage()
+    usage = FakeUsageSums()
     owners = AsyncMock()
     owners.agent_access.side_effect = lambda owner: AgentAccess(
         allowed=True, permissions=["agent.use"]
@@ -162,10 +154,33 @@ async def test_insights_page_ranks_the_owners_runs_and_says_what_is_pending(app)
     }
     assert [c["thread_id"] for c in body["conversations"]] == ["athr_1"]
     # Cost is summed by the server for exactly the listed conversations.
-    [usage_call] = app.state.usage.calls
-    assert usage_call["thread_ids"] == ["athr_1"] and usage_call["user_id"] == "owner-1"
+    [(selection, keys, _)] = app.state.usage.asked
+    assert selection == UsageSelection(
+        user_id="owner-1",
+        since=datetime.fromisoformat(body["period"]["since"]),
+        until=datetime.fromisoformat(body["period"]["until"]),
+        thread_ids=["athr_1"],
+    )
+    assert keys == ("thread_id",)
     assert body["conversations"][0]["usage"] is None  # no runs had usage: not zero
     assert body["next_cursor"]
+
+
+async def test_each_conversation_has_the_usage_of_its_own_runs(app):
+    run = reported_run(tokens_in=100, tokens_out=10)
+    app.state.usage.groups = {"thread_id": {"athr_2": run}}
+    body = (await _get(app, "/v1/agent/usage/context")).json()
+    assert {c["thread_id"]: c["usage"] for c in body["conversations"]} == {
+        "athr_1": None,
+        "athr_2": run.model_dump(mode="json"),
+    }
+
+
+async def test_insights_whose_usage_cannot_be_read_are_refused(app):
+    app.state.usage.error = UsageQueryUnavailable()
+    response = await _get(app, "/v1/agent/usage/context")
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"]["type"] == "usage_temporarily_unavailable"
 
 
 async def test_a_later_page_keeps_the_first_pages_interval(app):

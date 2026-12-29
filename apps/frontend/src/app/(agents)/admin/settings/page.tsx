@@ -1,6 +1,6 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import { redirect, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
@@ -59,6 +59,8 @@ import { useAgainAfterChange } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { runnerPool } from '../reads/servers';
 import { archiveSettings as archiveSettingsRead } from '../reads/settings';
+import { BackToAddServer } from '../servers/add/fromAddServer';
+import { addAccountHref } from './servers/addresses';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import { Below, Outlined } from '../outlines';
@@ -103,6 +105,10 @@ function withArchiveSettings(
 export default function AdminSettingsPage() {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
+  const query = useSearchParams();
+  const adding = query.get('add');
+  // The form for an account has a page of its own.
+  if (query.get('tab') === 'compute' && adding) redirect(addAccountHref(adding));
   if (denied) return <AdminRequired message="Settings are visible to admins only." />;
   return <SettingsView onDenied={onDenied} />;
 }
@@ -420,6 +426,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   return (
     <AdminPage section="settings">
       <PageHeader
+        back={<BackToAddServer />}
         title="Settings"
         actions={
           <SettingsSearch

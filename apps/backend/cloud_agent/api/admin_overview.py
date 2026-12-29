@@ -14,7 +14,7 @@ from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.domain.admin_tokens import is_named_token
 from cloud_agent.domain.audit import PEOPLE, SENSITIVE_ACTIONS
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.schemas.admin_overview import (
     AdminOverview,
     OverviewFailedTurns,
@@ -26,7 +26,6 @@ from cloud_agent.schemas.admin_overview import (
     OverviewUnfinishedDeletions,
 )
 from cloud_agent.usage.admin_usage import DEFAULT_USAGE_WINDOW_DAYS, ranked_breakdown
-from cloud_agent.usage.usage_batches import window_usage
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -107,9 +106,9 @@ async def get_overview_top_users(
     until = datetime.now(UTC)
     since = until - TOP_USERS_WINDOW
     try:
-        usage = await window_usage(store.admin_usage, since=since, until=until)
-    except UsageQueryTooLarge:
-        raise usage_error(422, "usage_query_too_large", "This usage is too large to sum.") from None
+        usage = await store.admin_usage.sums(
+            UsageSelection(since=since, until=until), by=("user_id",)
+        )
     except UsageQueryUnavailable:
         logger.warning("agent_admin_overview_usage_read_failed")
         raise usage_error(
@@ -121,6 +120,6 @@ async def get_overview_top_users(
         since=since,
         until=until,
         generated_at=until,
-        summary=usage.summary,
-        by_user=ranked_breakdown(usage.by_user, top=TOP_USERS),
+        summary=usage.total,
+        by_user=ranked_breakdown(usage.by["user_id"], top=TOP_USERS),
     )

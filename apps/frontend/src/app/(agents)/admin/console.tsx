@@ -74,6 +74,11 @@ export function DetailLines({
 
 /** A link in a fact's value, a table cell or a line of text, to the page of what it names. */
 export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
+/** The same on a line of a list: 44px high under a finger. */
+export const LIST_LINK = `${DETAIL_LINK} [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center`;
+/** With it, a link or a name on a line of its own is 44px high under a finger, in the same room. */
+export const LINK_REACH =
+  'inline-block [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:py-3.5';
 /** The same, for an ID. */
 export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
 /** Gives a link in a line of text the height of a finger, and leaves the line as tall as it was. */

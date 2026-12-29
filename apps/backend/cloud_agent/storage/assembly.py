@@ -21,6 +21,7 @@ from cloud_agent.storage.repositories import (
     PostgresChangeWakes,
     PostgresCommandExecutionQueries,
     PostgresComputeResourceRepository,
+    PostgresConfigurationRepository,
     PostgresContextQueries,
     PostgresConversationCommands,
     PostgresConversationQueries,
@@ -33,7 +34,6 @@ from cloud_agent.storage.repositories import (
     PostgresGoalWakeupRepository,
     PostgresHostCapacityRepository,
     PostgresHostPoolRepository,
-    PostgresLedgerRepository,
     PostgresLocalAccountRepository,
     PostgresMcpCatalogRepository,
     PostgresMcpConnectionRepository,
@@ -99,7 +99,6 @@ if TYPE_CHECKING:
         FileRestoreRepository,
         GoalWakeupRepository,
         HostPoolRepository,
-        LedgerRepository,
         LocalAccountRepository,
         ModelConnectionRepository,
         OperationMeasurements,
@@ -151,7 +150,6 @@ class Storage:
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
-        self.ledger: LedgerRepository = PostgresLedgerRepository(pool)
         self.mcp = PostgresMcpConnectionRepository(pool)
         self.operation_measurements: OperationMeasurements = PostgresOperationMeasurementRepository(
             pool
@@ -167,7 +165,7 @@ class Storage:
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
         self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
-        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self._configuration(pool)
         self.skills = PostgresSkillRepository(pool)
         self.attachments = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
@@ -201,6 +199,11 @@ class Storage:
         self.audit = PostgresAuditRepository(pool)
         self.audit_log = PostgresAuditLogRepository(pool)
         self.admin_tokens = PostgresAdminTokenRepository(pool)
+
+    def _configuration(self, pool: asyncpg.Pool) -> None:
+        """What administrators configure: the application settings, and the save of everything."""
+        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self.configuration = PostgresConfigurationRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
         """What owners' own vendor sign-ins keep: their logins, and the models they offer."""

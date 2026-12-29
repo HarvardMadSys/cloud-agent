@@ -1,7 +1,7 @@
 """Postgres implementation of the attempt summaries port.
 
-A read of the Usage page or the Context view builds the summaries it finds missing. Built here
-first, soon after an attempt ends, they do not make that read wait.
+A read of the Context view builds the profiles it finds missing. Built here first, soon after an
+attempt ends, they do not make that read wait.
 """
 
 from __future__ import annotations
@@ -9,21 +9,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
-from cloud_agent.domain.thread_stats import ATTEMPT_ROLLUP_VERSION
 from cloud_agent.ports.attempt_summaries import AttemptSummaries, SummaryPass
-from cloud_agent.storage._sql.attempt_rollups import (
-    refresh_attempt_rollups,
-    store_attempt_rollups,
-)
-from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.context_queries import refresh_profiles
 from cloud_agent.storage.settling import AttemptSettler
 
 if TYPE_CHECKING:
     import asyncpg
 
-#: The window's ended attempts whose rollup or profile does not cover their newest event, or is
-#: another reducer version's. Bounded by ids, so a pass costs the same on any history.
+#: The window's ended attempts whose profile does not cover their newest event, or is another
+#: reducer version's. Bounded by ids, so a pass costs the same on any history.
 _UNSETTLED_SQL = """
     /* attempt_summaries_unsettled */
     WITH recent AS (
@@ -36,11 +30,7 @@ _UNSETTLED_SQL = """
     SELECT bounds.oldest, bounds.attempts, stale.*
     FROM (SELECT MIN(id) AS oldest, COUNT(*) AS attempts FROM recent) bounds
     LEFT JOIN LATERAL (
-        SELECT r.id AS attempt_id, r.job_id, latest.event_seq,
-               (s.attempt_id IS NULL OR s.event_seq <> latest.event_seq
-                OR s.reducer_version <> $3) AS usage_stale,
-               (p.attempt_id IS NULL OR p.event_seq <> latest.event_seq
-                OR p.reducer_version <> $4) AS profile_stale
+        SELECT r.id AS attempt_id, r.job_id, latest.event_seq
         FROM recent r
         CROSS JOIN LATERAL (
             SELECT e.seq AS event_seq
@@ -49,18 +39,17 @@ _UNSETTLED_SQL = """
             ORDER BY e.seq DESC
             LIMIT 1
         ) latest
-        LEFT JOIN agent_attempt_thread_stats s ON s.attempt_id = r.id
         LEFT JOIN agent_attempt_context_profiles p ON p.attempt_id = r.id
         WHERE r.status <> 'running'
-    ) stale ON stale.usage_stale OR stale.profile_stale
+          AND (p.attempt_id IS NULL OR p.event_seq <> latest.event_seq
+               OR p.reducer_version <> $3)
+    ) stale ON TRUE
     ORDER BY stale.attempt_id DESC
 """
 
-_STATE_SQL = "SELECT state FROM agent_attempt_thread_stats WHERE attempt_id = $1"
-
 
 class PostgresAttemptSummaryRepository(AttemptSummaries):
-    """Builds the two per-attempt caches from the event ledger."""
+    """Builds the context profiles from the event ledger."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
@@ -74,8 +63,7 @@ class PostgresAttemptSummaryRepository(AttemptSummaries):
 
 
 async def _unsettled(conn: Any, before: int | None, window: int) -> list[Any]:
-    versions = ATTEMPT_ROLLUP_VERSION, CONTEXT_PROFILE_VERSION
-    return list(await conn.fetch(_UNSETTLED_SQL, before, window, *versions))
+    return list(await conn.fetch(_UNSETTLED_SQL, before, window, CONTEXT_PROFILE_VERSION))
 
 
 async def _summarize(conn: Any, row: Any) -> None:
@@ -84,9 +72,4 @@ async def _summarize(conn: Any, row: Any) -> None:
         "job_id": str(row["job_id"]),
         "event_seq": int(row["event_seq"]),
     }
-    if row["usage_stale"]:
-        state = load_json(await conn.fetchval(_STATE_SQL, target["attempt_id"]))
-        stale = [{**target, "resume": state}]
-        await store_attempt_rollups(conn, stale, await refresh_attempt_rollups(conn, stale))
-    if row["profile_stale"]:
-        await refresh_profiles(conn, [target])
+    await refresh_profiles(conn, [target])

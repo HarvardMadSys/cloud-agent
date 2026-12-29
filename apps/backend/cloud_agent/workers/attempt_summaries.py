@@ -1,8 +1,8 @@
 """Summarize attempts soon after they end, so that no page has to when it is opened.
 
-The Usage page sums a rollup and a context profile of every turn in its range. Built only by the
-read that needs them, opening the page after a day of long turns took seconds, and so did the
-first visit after a release that changed how they are reduced.
+The Usage page reads a context profile of every turn in its range. Built only by the read that
+needs them, opening the page after a day of long turns took seconds, and so did the first visit
+after a release that changed how they are reduced.
 """
 
 from __future__ import annotations

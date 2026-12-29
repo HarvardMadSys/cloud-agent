@@ -2,15 +2,11 @@
 
 import { useState } from 'react';
 
-import {
-  saveComputeConnection,
-  type ComputeCatalog,
-  type ComputeConnection,
-} from '@/lib/api/compute';
+import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
-import { CredentialFields, type CredentialDraft } from './ComputeCredentials';
-import { FormEnd, parseFields } from './compute-ui';
+import { CredentialFields, saveCredential, savedCredential } from './ComputeCredentials';
+import { FormEnd } from './compute-ui';
 
 export default function ComputeConnectionForm({
   catalog,
@@ -28,13 +24,7 @@ export default function ComputeConnectionForm({
   const provider = catalog.providers.find((item) => item.id === connection.provider_id);
   const formProvider =
     preserveConfiguration && provider ? { ...provider, connection_fields: [] } : provider;
-  const [draft, setDraft] = useState<CredentialDraft>({
-    name: connection.name,
-    values: Object.fromEntries(
-      Object.entries(connection.configuration).map(([key, value]) => [key, String(value)]),
-    ),
-    secret: '',
-  });
+  const [draft, setDraft] = useState(() => savedCredential(connection));
   // The revision belongs to the draft, even when inventory polling returns a newer record.
   const [revision] = useState(connection.revision);
   const { busy, error, run } = useAction();
@@ -49,18 +39,11 @@ export default function ComputeConnectionForm({
       onSubmit={(event) => {
         event.preventDefault();
         void run(async () => {
-          const request: Parameters<typeof saveComputeConnection>[0] = {
-            name: draft.name,
-            provider_id: formProvider.id,
-            ...(draft.secret ? { secret: draft.secret } : {}),
-            expected_revision: revision,
-          };
-          if (!preserveConfiguration) {
-            request.configuration = parseFields(formProvider.connection_fields, draft.values);
-          }
-          const result = await saveComputeConnection(request, connection.id);
+          const saved = await saveCredential(formProvider, connection.id, revision, draft, {
+            configuration: !preserveConfiguration,
+          });
           setDraft((current) => ({ ...current, secret: '' }));
-          onSaved(result.connection);
+          onSaved(saved);
         });
       }}
     >

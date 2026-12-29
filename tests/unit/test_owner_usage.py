@@ -1,6 +1,7 @@
 """The Usage page's state names, limits, sample intervals and windows."""
 
 from datetime import UTC, date, datetime, timedelta, timezone
+from itertools import pairwise
 
 import pytest
 
@@ -12,6 +13,7 @@ from cloud_agent.usage.owner_usage import (
     memory_limit_bytes,
     utc_day_shares,
 )
+from cloud_agent.usage.usage_range import bucket_size, buckets, resolve_range
 
 NOW = datetime(2026, 10, 15, 13, 30, tzinfo=UTC)
 MIDNIGHT = datetime(2026, 10, 15, tzinfo=UTC)
@@ -113,3 +115,25 @@ def test_a_sample_without_a_usable_gap_stands_for_its_own_window(previous, windo
 )
 def test_the_time_a_sample_stands_for_is_split_at_utc_midnight(ended_at, seconds, expected):
     assert utc_day_shares(ended_at=ended_at, seconds=seconds) == expected
+
+
+def test_presets_and_buckets():
+    now = datetime(2026, 10, 29, 15, 4, tzinfo=UTC)
+    today = resolve_range("today", first_record_at=None, now=now)
+    assert today.since == datetime(2026, 10, 29, tzinfo=UTC) and today.until == now
+    week = resolve_range("7d", first_record_at=None, now=now)
+    assert week.since == datetime(2026, 10, 23, tzinfo=UTC)
+    month = resolve_range("30d", first_record_at=None, now=now)
+    assert len(buckets(month.since, month.until, month.bucket)) == 30
+    long_ago = datetime(2019, 2, 3, 4, 5, tzinfo=UTC)
+    every = resolve_range("all", first_record_at=long_ago, now=now)
+    assert every.since == datetime(2019, 2, 3, tzinfo=UTC) and every.bucket == "month"
+    spans = buckets(every.since, every.until, every.bucket)
+    assert spans[0][0] == every.since and spans[-1][1] == now
+    assert all(a[1] == b[0] for a, b in pairwise(spans))
+    assert bucket_size(now - timedelta(days=91), now) == "day"
+    assert bucket_size(now - timedelta(days=200), now) == "week"
+    # A future first record (clock skew) never starts the range after today.
+    assert (
+        resolve_range("all", first_record_at=now + timedelta(days=2), now=now).since == today.since
+    )

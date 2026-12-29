@@ -348,7 +348,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -396,7 +397,8 @@ export interface ApiSchemas {
     state: string;
     thread_id?: string | null;
     title?: string | null;
-    tool_calls?: number;
+    /** Null while an attempt is not converted from its events. */
+    tool_calls?: number | null;
     turn_no: number;
     updated_at: string;
     user_id: string;
@@ -1807,29 +1809,6 @@ export interface ApiSchemas {
     title: string;
     updated_at?: string | null;
   };
-  /**
-   * Aggregate numbers for a thread, derived from its stored events.
-   *
-   * Optional fields are ``null``, never ``0``, where the runtime reports no measure.
-   */
-  AgentThreadStatsResponse: {
-    cache_hit_ratio?: number | null;
-    cache_read_tokens?: number | null;
-    cache_write_tokens?: number | null;
-    failed_tool_calls: number;
-    first_output_seconds?: number | null;
-    input_tokens?: number | null;
-    model_seconds: number;
-    output_tokens?: number | null;
-    output_tokens_per_second?: number | null;
-    thread_id: string;
-    tokens_source: string;
-    tool_calls: number;
-    tool_seconds: number;
-    turns: number;
-    uncached_input_tokens?: number | null;
-    wall_seconds: number;
-  };
   /** When an attempt ran, and how long at least one of its tool calls did. */
   AgentTrajectoryAttemptTiming: {
     attempt_id: number;
@@ -2197,6 +2176,18 @@ export interface ApiSchemas {
   ChangedFiles: {
     count?: number;
     paths?: string[];
+  };
+  /** A setting of the save that somebody else changed since the review. */
+  ChangedSetting: {
+    at?: string | null;
+    /** Who changed it. Absent when no record says so. */
+    by?: string | null;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
+    value: string | number | boolean | null;
   };
   /** Check an existing SSH machine against server setup before it is added. */
   CheckServerRequest: {
@@ -2669,6 +2660,24 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** The body of the 409 answer. */
+  ConfigurationChangedAnswer: {
+    detail: ApiSchemas['ConfigurationChangedDetail'];
+  };
+  /** The typed envelope of the conflict. */
+  ConfigurationChangedDetail: {
+    error: ApiSchemas['ConfigurationChangedError'];
+  };
+  /**
+   * Nothing was saved: what somebody else changed since the review.
+   *
+   * Of a secret it may be the setting that says where it is sent.
+   */
+  ConfigurationChangedError: {
+    message: string;
+    settings: ApiSchemas['ChangedSetting'][];
+    type: 'configuration_changed';
+  };
   /** What administrators can configure, in the order the admin pages show it. */
   ConfigurationResponse: {
     pages: ApiSchemas['SettingsPageView'][];
@@ -3079,6 +3088,18 @@ export interface ApiSchemas {
     folded_tokens?: number;
     index: number;
     items: [string, string, number][];
+  };
+  /** What a save changes in one document. */
+  DocumentChanges: {
+    /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
+    changes: Record<string, unknown>;
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** The server, for the document server and no other. */
+    host?: string | null;
+    /** The same of single settings of changes, for each that was reviewed at another revision. */
+    reviewed?: Record<string, unknown>;
+    /** The revision the changes were reviewed against. */
+    reviewed_revision: number;
   };
   /**
    * What the provider's listings declared about one API's reasoning levels for a model.
@@ -3896,7 +3917,7 @@ export interface ApiSchemas {
   };
   /** What one owner's run reported about its model use. */
   JobUsageResponse: {
-    runtime: ApiSchemas['RuntimeUsage'];
+    runtime: ApiSchemas['TokenCounts'];
     source?: 'personal' | 'provided' | null;
     /** Orders two reads of one job's usage, asked for or pushed: the one whose version compares greater as a string saw everything the other did. Opaque. */
     version?: string | null;
@@ -4984,6 +5005,14 @@ export interface ApiSchemas {
     runtimes: string[];
     updated_at: string;
   };
+  /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
+  RefusedSetting: {
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** The server, for the document server. */
+    host?: string | null;
+    key: string;
+    message: string;
+  };
   /** Release only the automated drain owned by this opaque token. */
   ReleaseHostDrainFenceRequest: {
     fence_token: string;
@@ -5172,15 +5201,6 @@ export interface ApiSchemas {
     registry_waiting_on?: string[];
     runtimes: ApiSchemas['RuntimeUpgradeItem'][];
   };
-  /** The agent's own token report for one job; ``None`` is unknown, never zero. */
-  RuntimeUsage: {
-    cache_read_tokens?: number | null;
-    cache_write_tokens?: number | null;
-    input_tokens?: number | null;
-    normalized_input_tokens?: number | null;
-    output_tokens?: number | null;
-    reasoning_tokens?: number | null;
-  };
   /** A workspace's variable, and which configuration it came from. */
   RuntimeVariableView: {
     name: string;
@@ -5303,6 +5323,16 @@ export interface ApiSchemas {
     scope?: 'container';
     source?: 'docker-stats';
   };
+  /** Changes to one or more documents, saved together or not at all. */
+  SaveConfigurationRequest: {
+    documents: ApiSchemas['DocumentChanges'][];
+    /** Why, for the audit record of each document. */
+    note?: string | null;
+  };
+  /** Every document of the save, with its revision now. */
+  SaveConfigurationResponse: {
+    documents: ApiSchemas['SavedDocumentView'][];
+  };
   /** Publish all scripts and explicit variable edits atomically. */
   SaveEnvironment: {
     actions?: ApiSchemas['EnvironmentAction'][];
@@ -5325,6 +5355,13 @@ export interface ApiSchemas {
     update_script?: string;
     variables?: ApiSchemas['VariableEdit'][];
     verify_script?: string;
+  };
+  /** A document after a save. */
+  SavedDocumentView: {
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
+    /** The server, for the document server. */
+    host?: string | null;
+    revision: number;
   };
   /** A saved variable; a Secret's value is never sent. */
   SavedVariableView: {
@@ -5377,7 +5414,7 @@ export interface ApiSchemas {
     key: string;
     tokens: number;
   };
-  /** Run performance estimates, with unavailable measurements left absent. */
+  /** Where the time of a turn's attempts went, as far as it was recorded. */
   SessionStatistics: {
     first_output_seconds?: number | null;
     model_seconds?: number | null;
@@ -5475,7 +5512,7 @@ export interface ApiSchemas {
     default: string | number | boolean;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
-    document: 'application' | 'servers';
+    document: 'application' | 'servers' | 'sandbox-archive';
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5492,6 +5529,8 @@ export interface ApiSchemas {
     minimum_bytes?: number | null;
     /** A text of several lines. */
     multiline?: boolean;
+    /** What a text names; empty is any of them. */
+    refers_to?: 'server' | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
     /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
@@ -5507,7 +5546,7 @@ export interface ApiSchemas {
     advanced: boolean;
     settings: ApiSchemas['SettingDefinition'][];
     title: string;
-    /** Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none. */
+    /** Alternatives, each naming settings of the group's own document and their values: the group is shown while one holds, and always when there is none. */
     when: Record<string, string | number | boolean>[];
   };
   /** Whether a setting the deployment should have is set. */
@@ -5525,6 +5564,20 @@ export interface ApiSchemas {
     key: string;
     section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
     title: string;
+  };
+  /** The body of the 422 answer. */
+  SettingsRefusedAnswer: {
+    detail: ApiSchemas['SettingsRefusedDetail'];
+  };
+  /** The typed envelope of the refusal. */
+  SettingsRefusedDetail: {
+    error: ApiSchemas['SettingsRefusedError'];
+  };
+  /** Nothing was saved: every setting that needs a change, of every document. */
+  SettingsRefusedError: {
+    message: string;
+    settings: ApiSchemas['RefusedSetting'][];
+    type: 'settings_refused';
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {
@@ -6015,6 +6068,19 @@ export interface ApiSchemas {
     ordinal?: number;
     repo: string;
   };
+  /** A conversation's tokens, how much of its input was cached, and how fast it was written. */
+  ThreadStats: {
+    cache_hit_ratio?: number | null;
+    cache_read_tokens?: number | null;
+    cache_write_tokens?: number | null;
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    output_tokens_per_second?: number | null;
+    prompt_tokens?: number | null;
+    reasoning_tokens?: number | null;
+    turns: number;
+    uncached_input_tokens?: number | null;
+  };
   /** Where the executions' time went. */
   ThreadTiming: {
     active_ms: number;
@@ -6031,6 +6097,15 @@ export interface ApiSchemas {
     end_ms: number;
     kind: 'reasoning' | 'text' | 'toolarg' | 'tools' | 'unsplit';
     start_ms: number;
+  };
+  /** The tokens that agents reported of their own model calls, each call counted once. */
+  TokenCounts: {
+    cache_read_tokens?: number | null;
+    cache_write_tokens?: number | null;
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    prompt_tokens?: number | null;
+    reasoning_tokens?: number | null;
   };
   /**
    * Follow a verification or address-binding link.

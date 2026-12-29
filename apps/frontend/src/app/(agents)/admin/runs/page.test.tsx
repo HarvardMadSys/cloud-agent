@@ -101,7 +101,7 @@ function run(overrides: Partial<AdminRun> = {}): AdminRun {
 function usage(): AgentJobUsageApi {
   return jobUsage({
     input_tokens: 20374,
-    normalized_input_tokens: 40086,
+    prompt_tokens: 40086,
     output_tokens: 413,
     cache_read_tokens: 19712,
   });
