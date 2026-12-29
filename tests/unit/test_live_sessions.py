@@ -15,6 +15,7 @@ from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess, pi_answer
 
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, SubscriptionBaseUrl
 from cloud_agent_host.driver_errors import ForkPointTooFar, ForkPointUnknown, NativeSessionGone
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
@@ -25,7 +26,6 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.runtimes import (
-    EMPTY_RUNTIME_MCP_CONFIG,
     ERROR,
     ClaudeCodeRuntime,
     CodexRuntime,
@@ -33,7 +33,6 @@ from cloud_agent_host.runtimes import (
     KiloRuntime,
     OpencodeRuntime,
     PiRuntime,
-    SubscriptionBaseUrl,
     registered_runtimes,
 )
 from cloud_agent_host.runtimes.acp.session import AcpSession
@@ -1766,7 +1765,7 @@ def test_codex_trajectory_keeps_native_identity_and_structured_streams(tmp_path)
 @pytest.mark.parametrize("effort", [None, "high"])
 def test_a_translated_claude_spawn_binds_its_helper_to_the_turns_level(tmp_path, effort):
     """The template is built at Auto; the spawn tells the helper the turn's level, or nothing."""
-    from cloud_agent_host.runtimes import MessagesViaChatUrl
+    from cloud_agent_host.cli_connection import MessagesViaChatUrl
 
     process = _LiveProcess()
     context, spawned = _live(process, tmp_path)

@@ -124,7 +124,7 @@ function rowTime(event: ToolUseEvent, duration: string | null): ReactNode {
 }
 
 function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
-  if (running) return <RunningDot className="bg-violet-600 dark:bg-violet-400" />;
+  if (running) return <RunningDot />;
   return (
     <ToolIcon
       kind="subagent"

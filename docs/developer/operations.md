@@ -83,8 +83,7 @@ lists a Fork without any as well, unless a turn result is selected.
 
 Then come four parts: turns per day, the most active users, the five leases that
 end first, and the five latest changes from the Audit log, with the old and the
-new value where the record has them. **Security checklist** at the foot opens to
-the checks below.
+new value where the record has them.
 
 `GET /admin/agent/overview` returns the people waiting, the turns running and
 waiting, the failed turns and the unfinished sandbox deletions. The latest changes
@@ -98,7 +97,14 @@ A page that was open before an update still asks for what the former Overview
 showed: `sensitive_events`, and `GET /admin/agent/overview/top-users`. Both stay
 for now and will be removed.
 
-### The security checklist
+### Security checks
+
+**Admin → Security** shows these checks, and under them every administrator and
+the [named admin tokens](local-accounts.md#named-tokens). An administrator whose
+proven email is in `accounts.admin_emails` is marked **Always an administrator**;
+any other shows when it was made one, from the Audit log. An account at an address
+of that setting becomes an administrator when it signs in; until then the page
+lists it with what is missing, and counts the addresses no account has.
 
 `GET /admin/agent/overview/security-checks` returns each check's id, status and
 the facts it is worded from. The checks and when each fails are listed once, in
@@ -319,7 +325,7 @@ administrator API and audit trail, and keeps the token only in page memory.
 
 `ADMIN_TOKEN` belongs to no person, so the Audit log can only say that the
 shared recovery token acted. Give automation a named admin token instead
-(**Admin → Settings → Admin tokens**), which has an owner, a scope and an
+(**Admin → Security**), which has an owner, a scope and an
 expiry ([Admin tokens](local-accounts.md#admin-tokens)). Every use of
 `ADMIN_TOKEN` is recorded, once per client per hour, and sent to the
 alert webhook when one is set. A client is its address, and behind a proxy or

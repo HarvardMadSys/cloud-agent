@@ -2,26 +2,54 @@ import type { AdminToken, AdminTokenScope } from '@/lib/api/adminTokens';
 
 import type { StatusTone } from '@/components/ui/StatusText';
 
+import { countOf } from '../shared';
+
+const READS = 'Reads servers, runs, sandboxes, usage, settings and the audit log';
+const THE_SAME = 'Reads the same';
+
 export const SCOPES: { value: AdminTokenScope; label: string; description: string }[] = [
   {
     value: 'read',
     label: 'Read',
-    description: 'Reads servers, runs, sandboxes, usage, settings and the audit log.',
+    description: `${READS}.`,
   },
   {
     value: 'deploy',
     label: 'Deploy',
-    description: 'Reads the same, and pauses and resumes new work on a server.',
+    description: `${THE_SAME}, and pauses and resumes new work on a server.`,
   },
   {
     value: 'servers',
     label: 'Servers',
-    description: 'Reads the same, and adds, pauses, renews, replaces and removes servers.',
+    description: `${THE_SAME}, and adds, pauses, renews, replaces and removes servers.`,
   },
 ];
 
 export const OUT_OF_REACH =
   'No token can change accounts, settings or admin tokens, or read accounts, teams, conversations or sandbox histories.';
+
+/** How long a token still works, or why it does not. */
+export function expiryWords(token: AdminToken, now: number = Date.now()): string {
+  if (token.state === 'revoked') return 'Revoked';
+  if (token.state === 'key_rotated') return 'Ended';
+  const left = Date.parse(token.expires_at) - now;
+  if (token.state === 'expired' || left <= 0) return 'Expired';
+  const hours = Math.max(1, Math.floor(left / 3_600_000));
+  return hours < 24
+    ? `in ${countOf(hours, 'hour', 'hours')}`
+    : `in ${daysLabel(Math.floor(hours / 24))}`;
+}
+
+/** A revoked, expired or rotated-out token is refused for good. */
+export function isOver(token: AdminToken): boolean {
+  return ['Revoked', 'Ended', 'Expired'].includes(expiryWords(token));
+}
+
+/** What a scope reaches, told without the others beside it. */
+export function scopeReach(scope: AdminTokenScope): string | undefined {
+  const description = SCOPES.find((item) => item.value === scope)?.description;
+  return description?.replace(THE_SAME, READS);
+}
 
 export function scopeLabel(scope: AdminTokenScope): string {
   return SCOPES.find((item) => item.value === scope)?.label ?? scope;
@@ -34,8 +62,7 @@ export function expiryChoices(defaultDays: number, maxDays: number): number[] {
 }
 
 export function daysLabel(days: number): string {
-  if (days === 365) return '1 year';
-  return days === 1 ? '1 day' : `${days} days`;
+  return days === 365 ? '1 year' : countOf(days, 'day', 'days');
 }
 
 /** The server checks the same rule. */

@@ -84,12 +84,12 @@ export function StepHeader({
 }
 
 /** Pulses in a running step's mark. Blue, as everywhere a run is under way. */
-export function RunningDot({ className = 'bg-blue-500' }: { className?: string }) {
+export function RunningDot() {
   return (
     <span
       aria-hidden="true"
       data-running=""
-      className={`ui-pulse h-2 w-2 rounded-full motion-reduce:animate-none ${className}`}
+      className="ui-pulse h-2 w-2 rounded-full bg-status-info motion-reduce:animate-none"
     />
   );
 }

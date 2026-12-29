@@ -78,6 +78,11 @@
       "AccountEntry": {
         "description": "One account as the administration page lists it.",
         "properties": {
+          "admin_by_setting": {
+            "default": false,
+            "title": "Admin By Setting",
+            "type": "boolean"
+          },
           "admin_note": {
             "anyOf": [
               {
@@ -3890,7 +3895,7 @@
         "type": "object"
       },
       "AdminSecurityChecks": {
-        "description": "The checklist, in the order the Overview lists it.",
+        "description": "The checks, in the order Admin lists them.",
         "properties": {
           "checks": {
             "items": {
@@ -23564,6 +23569,29 @@
           "hosts"
         ],
         "title": "ListAgentRunnerHostsResponse",
+        "type": "object"
+      },
+      "ListedAdministratorsResponse": {
+        "description": "Who is in ``accounts.admin_emails`` and is no administrator yet.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountEntry"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "without_account": {
+            "description": "How many of the addresses no account has.",
+            "title": "Without Account",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accounts",
+          "without_account"
+        ],
+        "title": "ListedAdministratorsResponse",
         "type": "object"
       },
       "LocalSnapshotImages": {
@@ -47775,6 +47803,24 @@
             }
           },
           {
+            "description": "Only administrators, or only the others.",
+            "in": "query",
+            "name": "admin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only administrators, or only the others.",
+              "title": "Admin"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -47814,6 +47860,56 @@
           }
         },
         "summary": "List Accounts",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/listed-administrators": {
+      "get": {
+        "description": "The accounts at an address of ``accounts.admin_emails`` that are no administrators yet.\n\nAn address makes its account an administrator only at a sign-in, and only once it is proven,\nwhich ``admin_by_setting`` says.",
+        "operationId": "listed_administrators_v1_admin_accounts_listed_administrators_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListedAdministratorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Listed Administrators",
         "tags": [
           "admin-accounts"
         ]

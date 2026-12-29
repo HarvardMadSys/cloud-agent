@@ -1164,6 +1164,24 @@ async def test_accounts_sort_by_their_last_sign_in(storage):
     assert [record.id for record in records] == [first, second, never]
 
 
+async def test_accounts_are_narrowed_to_administrators(storage, pool):
+    admin = await make_account(storage, "chief@example.edu")
+    other = await make_account(storage, "member@example.edu")
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE agent_local_accounts SET is_admin = TRUE WHERE id = $1", admin)
+
+    async def found(is_admin: bool | None) -> set[str]:
+        records, total = await storage.local_accounts.list_accounts(
+            admission_status=None, limit=10, offset=0, is_admin=is_admin
+        )
+        assert total == len(records)
+        return {record.id for record in records}
+
+    assert await found(True) == {admin}
+    assert await found(False) == {other}
+    assert await found(None) == {admin, other}
+
+
 class _Mailer:
     configured = True
 

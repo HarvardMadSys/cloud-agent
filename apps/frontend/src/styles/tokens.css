@@ -25,16 +25,34 @@
     --ui-accent-hover: 139 23 41;
     --ui-accent-subtle: 252 236 239;
     --ui-accent-foreground: 255 255 255;
+    /* The filled main button and its label: a deeper crimson than the accent in the dark theme. */
+    --ui-accent-fill: 165 28 48;
+    --ui-accent-fill-hover: 139 23 41;
+    --ui-accent-fill-foreground: 255 255 255;
     /*
      * The accent marks the primary action; focus is blue and an error vermilion, so neither reads
      * as the brand.
      */
     --ui-focus: 37 99 235;
-    /* Emerald-800: emerald-700 on its own 10-15% tint is 3.9:1 over a hovered row. */
-    --ui-status-success: 6 95 70;
-    --ui-status-error: 184 36 0;
-    --ui-status-warning: 146 64 14;
-    --ui-status-info: 29 78 216;
+    /*
+     * Four states: blue at work, green done, amber waits for the reader or is nearly full, vermilion
+     * failed. The plain name is the ink of words, and of a dot that pulses or stands in a badge;
+     * `mark` is for dots, glyphs and bars; `tint` is the ground under that state's words. An amber
+     * outline takes `line`, since the mark is too light for a thin one.
+     */
+    --ui-status-success: 23 100 63;
+    --ui-status-success-mark: 0 125 73;
+    --ui-status-success-tint: 230 245 237;
+    --ui-status-error: 176 42 12;
+    --ui-status-error-mark: 198 64 34;
+    --ui-status-error-tint: 253 238 234;
+    --ui-status-warning: 135 73 10;
+    --ui-status-warning-mark: 205 122 13;
+    --ui-status-warning-line: 180 105 12;
+    --ui-status-warning-tint: 252 241 228;
+    --ui-status-info: 22 86 149;
+    --ui-status-info-mark: 56 144 210;
+    --ui-status-info-tint: 231 243 253;
     /* The colours of `ui-page-glow`, as faint as muted text over them needs (styles/pageGlow.test.ts). */
     --ui-glow: 255 201 208 / 0.5;
     --ui-glow-far: 255 212 251 / 0.4;
@@ -170,11 +188,23 @@
     --ui-accent-hover: 245 172 183;
     --ui-accent-subtle: 57 36 45;
     --ui-accent-foreground: 17 24 39;
+    --ui-accent-fill: 191 58 80;
+    --ui-accent-fill-hover: 169 48 70;
+    --ui-accent-fill-foreground: 255 255 255;
     --ui-focus: 96 165 250;
-    --ui-status-success: 110 231 183;
-    --ui-status-error: 247 116 92;
-    --ui-status-warning: 252 211 77;
-    --ui-status-info: 147 197 253;
+    --ui-status-success: 138 217 178;
+    --ui-status-success-mark: 111 207 159;
+    --ui-status-success-tint: 26 49 39;
+    --ui-status-error: 247 154 130;
+    --ui-status-error-mark: 222 94 69;
+    --ui-status-error-tint: 61 34 28;
+    --ui-status-warning: 246 184 138;
+    --ui-status-warning-mark: 235 141 64;
+    --ui-status-warning-line: 235 141 64;
+    --ui-status-warning-tint: 58 40 25;
+    --ui-status-info: 147 203 247;
+    --ui-status-info-mark: 91 169 231;
+    --ui-status-info-tint: 26 44 61;
     --ui-glow: 155 66 81 / 0.32;
     --ui-glow-far: 136 71 131 / 0.26;
     --ui-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.4);

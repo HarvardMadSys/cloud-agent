@@ -10,6 +10,6 @@ export function LiveMark({ said }: { said?: TranslationKey }) {
     return <ReasoningMark thinking className="ui-icon-in text-accent" />;
   }
   return (
-    <span className="h-2 w-2 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none" />
+    <span className="h-2 w-2 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none" />
   );
 }
