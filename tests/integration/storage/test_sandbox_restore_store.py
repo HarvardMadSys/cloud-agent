@@ -624,7 +624,6 @@ async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_st
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="restore failed",
     )
@@ -1090,7 +1089,6 @@ async def test_expired_attempt_cannot_settle_or_finish_after_its_final_frame(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     current = await job_store.conversation_queries.get_job(job["id"])

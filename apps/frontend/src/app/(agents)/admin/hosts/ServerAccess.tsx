@@ -80,7 +80,7 @@ export default function ServerAccess({
   }
 
   return (
-    <Section level={3} title="Accounts & SSH keys" label="Server access">
+    <Section title="Sign-in to this server">
       {editor ? (
         <>
           <p className="py-2 text-sm leading-6 text-secondary">

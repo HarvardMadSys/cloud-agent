@@ -87,7 +87,7 @@ test.describe('beside the task list at 1,100px', () => {
     const heights = await lines.evaluateAll((rows) => rows.map((row) => row.clientHeight));
     expect(new Set(heights).size).toBe(1);
     await lines.nth(1).getByRole('link').click();
-    await expect(page).toHaveURL(/\/admin\/hosts\?server=alloc-maple$/);
+    await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
   });
 
   test('the lower parts sit two to a row, and both columns start at the same places', async ({

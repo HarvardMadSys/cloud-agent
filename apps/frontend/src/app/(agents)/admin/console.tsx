@@ -161,7 +161,8 @@ export function CheckRow({
     <div
       className={`flex items-start gap-1 border-t border-border/60 py-3.5 text-sm leading-6 text-foreground first:border-t-0 ${className}`}
     >
-      <label className="flex min-w-0 items-start gap-3">
+      {/* On touch its target takes the row's own space above and below. */}
+      <label className="flex min-w-0 items-start gap-3 [@media(pointer:coarse)]:-my-2.5 [@media(pointer:coarse)]:py-2.5">
         <input aria-label={label} {...input} type="checkbox" className="mt-1 h-4 w-4 shrink-0" />
         <span className="min-w-0 font-medium">
           {label}

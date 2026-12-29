@@ -162,7 +162,6 @@ async def _never_created(pool, store: Storage, *, reaped: bool = True) -> dict[s
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail="could not create the sandbox",
         )

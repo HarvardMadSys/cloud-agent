@@ -4,11 +4,10 @@ locks, in order
   - agent_attempts turn-2-attempt-4: update
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
-    agent_notification_changes turn-2 job: no key update
   - agent_admin_sandbox_changes asbx_restore sandbox: no key update
     agent_sandboxes asbx_restore: no key update
+  - agent_notification_changes turn-2 job: no key update
   - agent_environment_bindings #1: key share
-  - agent_jobs turn-1: key share
   - agent_runner_hosts runner-c: no key update
 
 rows
@@ -29,7 +28,6 @@ agent_jobs turn-2: updated
   state: "running" -> "failed"
   current_attempt_id: turn-2-attempt-4 -> null
   detail: null -> "not run because the sandbox could not be restored"
-  claim_retry_at: null -> in 45 s
   renewed updated_at, revision
 agent_notification_changes turn-2 job: updated
   terminal: false -> true

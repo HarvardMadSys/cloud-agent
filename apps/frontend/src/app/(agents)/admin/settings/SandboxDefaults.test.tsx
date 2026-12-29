@@ -158,7 +158,7 @@ it('points to Servers for a value on one server', () => {
   renderDefaults();
   expect(
     within(openAbout('Sandbox defaults')).getByRole('link', { name: 'Servers' }),
-  ).toHaveAttribute('href', '/admin/hosts');
+  ).toHaveAttribute('href', '/admin/servers');
 });
 
 describe('editing the defaults', () => {

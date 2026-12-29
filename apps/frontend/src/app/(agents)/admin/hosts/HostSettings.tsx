@@ -5,8 +5,7 @@
 // pages instead of in each server's `.env`.
 //
 // Two places, one precedence: the Settings page sets a value for every server
-// (`settings/SandboxDefaults.tsx`), and a server's own panel on the Servers
-// page, here, can set one that wins over it.
+// (`settings/SandboxDefaults.tsx`), and a server's own page, here, can set one that wins over it.
 // Clearing a value falls back a level, ending at the deployment's built-in
 // default. Nothing here claims a value is in force until the server
 // reports applying it.
@@ -77,7 +76,7 @@ function settingGroup(key: string): string {
 /**
  * The sections both pages list, in order. The Settings page collapses the
  * advanced ones, which most deployments keep at their defaults, under one
- * Advanced section; a server's own panel shows them all.
+ * Advanced section; a server's own page shows them all.
  */
 const SECTIONS = [
   {
@@ -298,7 +297,7 @@ export function ServerSettingsPanel({
   onChange: OnChange;
 }) {
   return (
-    <section aria-label={`Sandbox settings for ${name}`} className="mt-8 min-w-0">
+    <section aria-label={`Sandbox settings for ${name}`} className="min-w-0">
       <div className="border-b border-border pb-2">
         <HeadingAbout
           name="Sandbox"
@@ -312,7 +311,7 @@ export function ServerSettingsPanel({
             </>
           }
         >
-          <h3 className={SECTION_HEADING}>Sandbox</h3>
+          <h2 className={SECTION_HEADING}>Sandbox</h2>
         </HeadingAbout>
       </div>
       <div className="mt-4 min-w-0" role="region" aria-label={`Sandbox settings table for ${name}`}>
@@ -328,19 +327,20 @@ export function ServerSettingsPanel({
               <div key={group.title} className="mt-5 first:mt-0">
                 <h4 className={SUBGROUP_HEADING}>{group.title}</h4>
                 <TableScroll label={`${group.title} table for ${name}`} className="mt-1">
-                  <table className={`min-w-[36rem] ${DATA_TABLE}`}>
+                  {/* Fixed, so that the tables' columns are one under another. */}
+                  <table className={`min-w-[44rem] table-fixed ${DATA_TABLE}`}>
                     <caption className="sr-only">
                       {group.title} for {name}
                     </caption>
                     <thead>
                       <tr>
-                        <th scope="col" className={`${DATA_TH} pl-0`}>
+                        <th scope="col" className={`${DATA_TH} w-[21%] pl-0`}>
                           Setting
                         </th>
                         <th scope="col" className={DATA_TH}>
                           In use
                         </th>
-                        <th scope="col" className={`${DATA_TH} pr-0 text-right`}>
+                        <th scope="col" className={`${DATA_TH} w-[23.5rem] pr-0`}>
                           This server only
                         </th>
                       </tr>

@@ -113,7 +113,7 @@ const ADMIN = [
   ['Usage', '/admin/usage'],
   ['Security', '/admin/security'],
   ['Audit log', '/admin/audit'],
-  ['Servers', '/admin/hosts'],
+  ['Servers', '/admin/servers'],
   ['Sandboxes', '/admin/sandboxes'],
   ['Agents', '/admin/agents'],
   ['Models', '/admin/models'],

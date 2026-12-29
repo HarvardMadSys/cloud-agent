@@ -18,21 +18,25 @@ DueCensus = tuple[MemberWindowHandle, MemberWindowSampler, int]
 MAX_PARALLEL_CENSUS_CONTAINERS = 8
 
 
-def _take(censuses: list[DueCensus]) -> None:
+def _take(censuses: list[DueCensus]) -> set[str]:
+    taken = set()
     for window, sampler, sequence in censuses:
         with contextlib.suppress(Exception):
-            sampler.sample(window, sequence)
+            if sampler.sample(window, sequence):
+                taken.add(window.measurement_id)
+    return taken
 
 
-def take_censuses(by_container: list[list[DueCensus]]) -> None:
-    """Take every due census and return once all have answered: later checkpoints fold them in."""
+def take_censuses(by_container: list[list[DueCensus]]) -> set[str]:
+    """Take every due census and return once all have answered: later checkpoints fold them in.
+
+    The answer names the measurements whose census was taken.
+    """
     if len(by_container) <= 1:
-        for censuses in by_container:
-            _take(censuses)
-        return
+        return {taken for censuses in by_container for taken in _take(censuses)}
     with ThreadPoolExecutor(
         max_workers=min(len(by_container), MAX_PARALLEL_CENSUS_CONTAINERS),
         thread_name_prefix="shared-member-window-census",
     ) as pool:
-        for censuses in by_container:
-            pool.submit(_take, censuses)
+        answers = [pool.submit(_take, censuses) for censuses in by_container]
+    return {taken for answer in answers for taken in answer.result()}

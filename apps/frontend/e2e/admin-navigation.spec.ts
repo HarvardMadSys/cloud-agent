@@ -146,9 +146,11 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
-test('the sections are in named groups, and /admin/servers opens Servers', async ({ page }) => {
-  await page.goto('/admin/servers');
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
+test('the sections are in named groups, and Servers keeps what its old address said', async ({
+  page,
+}) => {
+  await page.goto('/admin/hosts?server=gone&from=mail#capacity');
+  await expect(page).toHaveURL(/\/admin\/servers\/gone\?from=mail#capacity$/);
   const servers = sections(page).getByRole('link', { name: 'Servers' });
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
@@ -217,7 +219,7 @@ test.describe('at 1,084px', () => {
     page,
   }) => {
     const tops: Record<string, number> = {};
-    for (const path of ['/admin/hosts', '/admin/usage', '/admin/settings', '/admin/users']) {
+    for (const path of ['/admin/servers', '/admin/usage', '/admin/settings', '/admin/users']) {
       await page.goto(path);
       const strip = sections(page);
       await expect(strip.locator('[aria-current="page"]')).toBeVisible();
@@ -229,7 +231,7 @@ test.describe('at 1,084px', () => {
   test('Add server says why it is unavailable, and the retry it names is below it', async ({
     page,
   }) => {
-    await page.goto('/admin/hosts');
+    await page.goto('/admin/servers');
     const add = page.getByRole('button', { name: 'Add server' });
     await expect(add).toHaveAttribute('aria-disabled', 'true');
     await expect(add).toHaveAccessibleDescription(
@@ -285,7 +287,7 @@ test.describe('at 1,440px', () => {
         },
       }),
     );
-    await page.goto('/admin/hosts');
+    await page.goto('/admin/servers');
     const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
     await expect(row).toContainText('33%');
     const tops = await row.evaluate((element) =>

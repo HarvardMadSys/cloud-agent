@@ -103,7 +103,6 @@ async def test_restores_leave_slots_for_other_turns_and_each_gets_its_turn(
         job_id=other["id"],
         attempt_id=other["attempt_id"],
         lease_generation=other["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     following = await take()
