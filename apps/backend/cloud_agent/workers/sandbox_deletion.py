@@ -63,7 +63,7 @@ ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 #: Neither is urgent: the chats are already hidden.
 DELETED_SESSIONS_SWEEP_SECONDS = 60.0
 DELETED_SESSIONS_BATCH = 20
-#: Who stops and deletes those sandboxes, in their trajectory and audit rows.
+#: Who stops and deletes those sandboxes, in their history and audit rows.
 DELETED_SESSIONS_ACTOR = "user-deletion-sweeper"
 
 
@@ -745,12 +745,21 @@ async def _send_parts(
     return etags
 
 
-async def _abort_host(attempt: _Attempt, payload: dict[str, Any]) -> bool:
-    """Have the host drop what it holds for the request; answer whether it confirmed that."""
+async def _abort_host(
+    attempt: _Attempt, payload: dict[str, Any], sandbox_manager_status: int | None
+) -> bool:
+    """Have the host drop what it holds for the request; answer whether it confirmed that.
+
+    ``sandbox_manager_status`` is what the host answered when the attempt failed.
+    """
     fence = attempt.fence
     # An expired claimant must not abort a newer worker's operation.
     if not await attempt.store.sandbox.renew_admin_sandbox_deletion_claim(
-        **fence, ttl_seconds=300, for_cleanup=True, cleanup_archive_key=payload["archive_key"]
+        **fence,
+        ttl_seconds=300,
+        for_cleanup=True,
+        cleanup_archive_key=payload["archive_key"],
+        cleanup_status=sandbox_manager_status,
     ):
         return False
     aborted = await attempt.sandbox_manager.abort_sandbox_deletion(
@@ -812,7 +821,7 @@ async def _released(
     await attempt.record(sandbox_manager_status)
     acknowledged = False
     with contextlib.suppress(Exception):
-        acknowledged = await _abort_host(attempt, attempt.payload)
+        acknowledged = await _abort_host(attempt, attempt.payload, sandbox_manager_status)
     attempt.cleanup_outcome = "acknowledged" if acknowledged else "unconfirmed"
     await attempt.record(sandbox_manager_status)
     return acknowledged

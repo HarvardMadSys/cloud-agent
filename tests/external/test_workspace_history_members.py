@@ -97,6 +97,7 @@ class _Container:
         manager: Any = SimpleNamespace(
             backend=SimpleNamespace(runtime=None, gid=_OWNER), exec_capture=self.exec_capture
         )
+        manager.commands = manager
         return history_answer(
             lambda: run_history(
                 manager,

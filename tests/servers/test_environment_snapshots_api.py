@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments
@@ -21,6 +22,7 @@ pytestmark = pytest.mark.asyncio
 
 def _app(store) -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(environments.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}

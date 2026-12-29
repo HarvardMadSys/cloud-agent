@@ -11,6 +11,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import CONNECTION_ID, connection_row
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities, EmptyAttachments
 
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -132,6 +133,7 @@ class _Owners:
 
 def _app(store: _ClaimStore, owners: _Owners | None = None) -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store

@@ -1,3 +1,5 @@
+import { stopEntrances } from '@/lib/motion';
+
 /** What is raised, lowest first. */
 const raised = new Set<HTMLElement>();
 
@@ -36,7 +38,9 @@ export function keepRaised(): void {
   let fell = false;
   for (const element of raised) {
     if (!element.isConnected) continue;
-    fell ||= !isOpen(element);
+    const moved = !isOpen(element);
+    fell ||= moved;
     if (fell) bringToFront(element);
+    if (moved) stopEntrances(element);
   }
 }

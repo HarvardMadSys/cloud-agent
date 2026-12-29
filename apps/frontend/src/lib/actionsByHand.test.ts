@@ -46,7 +46,7 @@ const ALLOWED: Record<string, string[]> = {
   ],
   'several rows may be out at once': ['components/features/agents/sidebar/conversationActions.ts'],
   'its failure takes the place of the one the page read with': [
-    'components/features/agents/IntegrationsView.tsx',
+    'components/features/settings/IntegrationsView.tsx',
   ],
   'it goes on after the card has gone, and the page says how it went': [
     'components/features/settings/ModelConnectionCard.tsx',

@@ -68,3 +68,10 @@ export function motionAllowed(element: Element): boolean {
 export function fadeAllowed(element: Element): boolean {
   return typeof element.animate === 'function';
 }
+
+/** For what was taken out of the page and put back, which would play its entrance again. */
+export function stopEntrances(element: Element) {
+  for (const animation of element.getAnimations({ subtree: true })) {
+    if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
+  }
+}

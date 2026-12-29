@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import source_control
@@ -323,9 +324,12 @@ async def test_provider_unavailable_and_unconfigured_are_actionable(
         # Exercise the real strict dependency: a configured App that could not
         # load must fail before reading this user's token or invoking the POST.
         app.dependency_overrides.pop(get_agent_app_credentials)
-        app.state.source_control = SourceControlRuntime(
-            github=GitHubAppProvider({"AGENT_GITHUB_APP_ID": "1"}),
-            gitlab=GitLabOAuthLoad({}),
+        use_services(
+            app,
+            source_control=SourceControlRuntime(
+                github=GitHubAppProvider({"AGENT_GITHUB_APP_ID": "1"}),
+                gitlab=GitLabOAuthLoad({}),
+            ),
         )
     else:
         app.dependency_overrides[get_agent_app_credentials] = lambda: None

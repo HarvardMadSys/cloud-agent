@@ -66,9 +66,7 @@ class StandInManager:
         self.member_steps: list[tuple[Any, ...]] = []
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
-
-    def ensure_fork_helper(self, spec: ChatSandboxSpec) -> None:
-        """The stand-in's container already holds it."""
+        self.commands = self  # And runs its own commands.
 
     @staticmethod
     def _inspection(spec: ChatSandboxSpec, *, running: bool = True) -> ChatSandboxInspection:
@@ -113,9 +111,6 @@ class StandInManager:
     def run(self, *_args, **_kwargs):
         running = "\n".join(f"{x.name}\t" for x in self.items.values() if x.running)
         return SimpleNamespace(returncode=0, stdout=running)
-
-    def ensure_downloaded_runtime(self, _spec: ChatSandboxSpec, runtime: str, version: str) -> None:
-        """The image already holds every version these tests launch."""
 
     @property
     def network(self) -> StandInManager:
@@ -362,6 +357,13 @@ class StandInManager:
 
     def standing_proof(self, spec: ChatSandboxSpec) -> None:
         """No network proof to stand on."""
+
+    def get(self, spec: ChatSandboxSpec) -> None:
+        """No container is proven."""
+
+    def holds_helper(self, proven: None, key: str) -> bool:
+        """The stand-in's container already holds every helper a launch installs."""
+        return True
 
     def tool_mark_reader(self, spec: ChatSandboxSpec) -> None:
         """The stand-in's members leave no hook marks to read."""

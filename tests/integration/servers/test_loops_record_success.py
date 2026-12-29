@@ -11,7 +11,8 @@ from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from tests.support.db import db_config
 
-from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS, lifespan
+from cloud_agent.bootstrap.lifespan import lifespan
+from cloud_agent.bootstrap.loops import MAIN_LOOPS
 from cloud_agent.domain.loop_passes import PassRecord
 from cloud_agent.mcp.catalog import McpCatalog
 
@@ -50,8 +51,8 @@ async def test_every_loop_takes_the_recorder_of_its_successes(
     monkeypatch.setattr(PassRecord, "belongs_to_current_task", belongs)
     app = FastAPI()
     async with lifespan(app):
-        loops = app.state.background_loops._loops
-        assert set(loops) == set(_SHUTDOWN_TASK_ATTRS)
+        loops = app.state.services.background_loops._loops
+        assert set(loops) == {loop.name for loop in MAIN_LOOPS}
 
         def without() -> list[str]:
             return sorted(name for name, loop in loops.items() if loop.passes not in taken)

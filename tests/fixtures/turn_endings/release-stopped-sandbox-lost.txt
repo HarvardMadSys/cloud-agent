@@ -5,17 +5,18 @@ locks, in order
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
     agent_notification_changes turn-2 job: no key update
-  - agent_runner_hosts runner-a: no key update
   - agent_jobs turn-3: no key update
     agent_jobs turn-4: no key update
     agent_notification_changes turn-3 job: no key update
     agent_notification_changes turn-4 job: no key update
   - agent_environment_bindings #1: key share
+  - agent_runner_hosts runner-a: no key update
 
 rows
 agent_attempts turn-2-attempt-1: updated
   status: "running" -> "aborted"
   finished_at: null -> now
+  release_reason: null -> "credential_unavailable"
 agent_job_events new: inserted
   job_id: "turn-2"
   attempt_id: turn-2-attempt-1
