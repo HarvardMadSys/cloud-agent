@@ -10,6 +10,7 @@ from typing import get_type_hints
 import pytest
 
 from cloud_agent_host import runtimes
+from cloud_agent_host.driver_errors import session_gone
 from cloud_agent_shared import runtime_catalog
 
 
@@ -59,6 +60,41 @@ def test_discovery_returns_independent_mutable_projections() -> None:
         runtime_catalog.runtimes_supporting_mcp(),
         runtime_catalog.runtime_reasoning_efforts(),
     ) == expected
+
+
+def test_a_reader_cannot_change_an_entry() -> None:
+    """Every request reads the same entries."""
+    for definition in runtime_catalog.RUNTIME_CATALOG:
+        with pytest.raises(TypeError):
+            definition.context_events["mode"] = ("reported", None)  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("runtime", "shown", "in_the_message"),
+    [
+        ("claude-code", "Claude Code", "Claude Code"),
+        ("codex", "Codex", "Codex"),
+        ("pi", "pi", "Pi"),
+        ("opencode", "OpenCode", "OpenCode"),
+        ("kilo", "Kilo Code", "Kilo"),
+        ("grok", "Grok Build", "grok"),
+        ("muse", "Muse Code", "muse"),
+        ("antigravity", "Antigravity", "antigravity"),
+    ],
+)
+def test_the_names_that_people_are_shown(runtime: str, shown: str, in_the_message: str) -> None:
+    definition = runtime_catalog.runtime_definition(runtime)
+    assert definition is not None
+    assert definition.display_name == shown
+    assert str(session_gone(runtime)).startswith(f"{in_the_message} no longer has this chat's")
+
+
+def test_a_session_may_give_the_name_of_its_agent_itself() -> None:
+    assert str(session_gone("Grok Build")).startswith("Grok Build no longer has this chat's")
+
+
+def test_every_entry_has_a_display_name() -> None:
+    assert all(definition.display_name for definition in runtime_catalog.RUNTIME_CATALOG)
 
 
 def test_only_acp_chats_cannot_be_forked() -> None:

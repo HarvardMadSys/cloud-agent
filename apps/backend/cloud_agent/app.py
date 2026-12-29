@@ -17,6 +17,7 @@ from cloud_agent.api.errors import error_response, install_domain_errors
 from cloud_agent.bootstrap.lifespan import lifespan
 from cloud_agent.logging_utils import configure_process_logging, get_logger
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent_shared.log_context import RequestLogContext
 
 logger = get_logger(__name__)
 
@@ -254,8 +255,9 @@ def create_app() -> FastAPI:
     _install_api_docs(app)
     # SameSite=Lax admits the session cookie from any page on the same site.
     app.add_middleware(_cross_site.CrossSiteWriteGuard)
-    # Outermost, so it sees what every route and the guard above let escape.
+    # Outside both, so it sees what every route and the guard above let escape.
     app.add_middleware(DatabaseUnavailableGuard)
+    app.add_middleware(RequestLogContext)
     # Routes are tried in this order, so the hosts' busy routes come first. The MCP relay
     # is deliberately absent: a sandbox's token replayed here must find no tool route.
     for module in (
@@ -368,6 +370,7 @@ def create_mcp_app() -> FastAPI:
     app.include_router(mcp_relay.router)
     app.add_exception_handler(RequestValidationError, answer_validation_error)
     app.add_middleware(DatabaseUnavailableGuard)
+    app.add_middleware(RequestLogContext)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -417,6 +420,7 @@ def create_github_relay_app() -> FastAPI:
     app.state.certificate_end = certificate_end()
     app.include_router(github_relay.router)
     app.add_middleware(DatabaseUnavailableGuard, answer=github_relay.database_unavailable_response)
+    app.add_middleware(RequestLogContext)
     return app
 
 
@@ -467,6 +471,7 @@ def create_model_relay_app() -> FastAPI:
         answer=model_relay.database_unavailable_response,
         resumable_streams=False,
     )
+    app.add_middleware(RequestLogContext)
     return app
 
 

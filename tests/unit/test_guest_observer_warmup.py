@@ -209,7 +209,7 @@ def test_a_warmed_guest_is_fenced_with_nothing_left_to_start(stopped_helper, mon
     """
     manager = _proven_manager()
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, **kwargs: stopped_helper.capture(argv, kwargs["timeout_s"]),
     )

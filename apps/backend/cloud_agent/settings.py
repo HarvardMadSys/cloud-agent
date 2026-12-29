@@ -553,6 +553,8 @@ async def initialize_settings(repository: SettingsRepository, *, seed: bool = Tr
         )
 
 
+#: How soon a saved change reaches a process that did not save it.
+SYNCHRONIZE_INTERVAL_S = 5.0
 #: Longest one read may take. A connection that stopped answering would otherwise be the last read.
 SETTINGS_READ_DEADLINE_S = 30.0
 
@@ -562,7 +564,7 @@ async def synchronize_settings(repository: SettingsRepository) -> None:
     logger = get_logger(__name__)
     succeeded = pass_recorder()
     while True:
-        await asyncio.sleep(5)
+        await asyncio.sleep(SYNCHRONIZE_INTERVAL_S)
         try:
             with _lock:
                 current_revision = _revision

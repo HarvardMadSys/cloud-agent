@@ -19,13 +19,8 @@ import { AroundChange } from '@/lib/aroundChange';
 import { playFadeIn } from '@/lib/fade';
 import { afterLayout } from '@/lib/glide';
 import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_SMOOTH_MS,
-  UI_SHIFT_LG_PX,
-  UI_SPRING_SMOOTH,
-} from '@/lib/motion';
+import { fadeAllowed, motionAllowed, UI_SHIFT_LG_PX } from '@/lib/motion';
+import { playSlide, playSlideAcross } from '@/lib/slide';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /** Names a pane of the row, so that this finds it: a child of the row, whose value is its name. */
@@ -202,14 +197,7 @@ class PaneMotionController {
     const animations = parts.map((part) => playFadeIn(part, { from }));
     if (motionAllowed(pane)) {
       const x = was?.x ?? UI_SHIFT_LG_PX;
-      for (const part of parts) {
-        animations.push(
-          part.animate([{ transform: `translateX(${x}px)` }, { transform: 'translateX(0)' }], {
-            duration: UI_DURATION_SMOOTH_MS,
-            easing: UI_SPRING_SMOOTH,
-          }),
-        );
-      }
+      for (const part of parts) animations.push(playSlide(part, { x }));
     }
     this.track(pane, animations);
   }
@@ -267,12 +255,7 @@ class PaneMotionController {
     const view = scroller.getBoundingClientRect();
     const inner = isTall(box, view) ? partsInView(column, view, opened) : null;
     const parts = inner ?? [column];
-    const animations = parts.map((part) =>
-      part.animate([{ translate: `${by}px` }, { translate: '0px' }], {
-        duration: UI_DURATION_SMOOTH_MS,
-        easing: UI_SPRING_SMOOTH,
-      }),
-    );
+    const animations = parts.map((part) => playSlideAcross(part, by));
     const glide = { scroller, parts, animations, opened };
     this.glide = glide;
     scroller.setAttribute(GLIDING, '');

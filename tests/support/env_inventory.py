@@ -685,6 +685,12 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
+        "The folder that `npm run look` writes the web app's pages to, which its script passes "
+        "to Playwright, and npm's name for the folder it was started in.",
+        names=("LOOK_OUT", "INIT_CWD"),
+    ),
+    Family(
+        "tooling",
         "The local development stack (deploy/local).",
         names=("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"),
         prefixes=("LOCAL_",),
@@ -749,16 +755,10 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "which the saved setting hides (#1532); the value itself is never used"
     ),
     **{
-        ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
-            "process logging starts before the first snapshot; apply_settings replaces it "
-            "with the saved value once one is adopted"
-        )
-        for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
-    },
-    **{
-        ("apps/backend/cloud_agent_host/logging_utils.py", "configure_process_logging", name): (
-            "a host process's own log settings: the host image has no settings registry, "
-            "and its logging is deployment configuration under the same name"
+        ("apps/backend/cloud_agent_shared/logging_utils.py", "configure_process_logging", name): (
+            "the control plane's logging starts before the first snapshot, and apply_settings "
+            "replaces it with the saved value once one is adopted; on a host it is deployment "
+            "configuration under the same name, since the host image has no settings registry"
         )
         for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
     },
@@ -812,8 +812,8 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
         "the ssh client, minus SSH_AUTH_SOCK so no agent is forwarded"
     ),
     (
-        "apps/backend/cloud_agent_host/container/chat_sandbox_members.py",
-        "MemberExecMixin.exec_client_env",
+        "apps/backend/cloud_agent_host/container/sandbox_commands.py",
+        "SandboxCommands.exec_client_env",
     ): ("the Docker CLI's own configuration; sandbox values are added only by name"),
     ("apps/backend/cloud_agent_host/container/exact_container.py", "ExactContainer.run_bytes"): (
         "a Docker CLI call, configured by the host's Docker client variables"

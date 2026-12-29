@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { holdParts } from './buildParts';
 import { chatOnly, connectionList, connectionView } from './modelConnectionFixtures';
 import { state } from './fixture';
 import { expect, test } from './network-change';
@@ -215,6 +216,24 @@ test('a keyboard opens the panel, adds a model, and goes on to the next', async 
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(chip).toBeFocused();
+});
+
+test('the way to the new models is offered once they are downloaded', async ({ page }) => {
+  await page.setViewportSize(LAPTOP);
+  const parts = await holdParts(page, ['RunSettingsChoices']);
+  await (await arrive(page)).click();
+  const panel = page.getByRole('dialog', { name: CHIP });
+  const jump = panel.getByRole('button', { name: /new models? available$/ });
+  await expect(panel.getByText('Loading')).toBeVisible();
+  await expect(jump).toHaveCount(0);
+  parts.release();
+  await jump.click();
+  await expect(
+    panel
+      .getByRole('region', { name: 'New models' })
+      .getByRole('button', { name: /^Add / })
+      .first(),
+  ).toBeFocused();
 });
 
 test('rows out of view stay new until they are scrolled into view', async ({ page }) => {

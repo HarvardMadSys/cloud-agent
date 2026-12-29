@@ -87,6 +87,7 @@ export async function deleteOperatorModelConnection(id: string): Promise<void> {
 export async function getOperatorModelUsage(
   id: string,
   range: { from: string; to: string },
+  signal?: AbortSignal,
 ): Promise<OperatorModelUsage> {
-  return getJson(withQuery(path(id, '/usage'), range));
+  return getJson(withQuery(path(id, '/usage'), range), signal);
 }
