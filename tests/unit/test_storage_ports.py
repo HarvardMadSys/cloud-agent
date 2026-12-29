@@ -79,7 +79,6 @@ PORTS_TO_FOLD = {
     "model_connections",
     "operation_measurements",
     "operator_models",
-    "owner_usage",
     "owner_work",
     "pending_messages",
     "projects",

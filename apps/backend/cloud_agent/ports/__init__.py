@@ -46,7 +46,6 @@ from cloud_agent.ports.operation_measurements import (
     OperationMeasurements,
 )
 from cloud_agent.ports.operator_models import OperatorModelRepository
-from cloud_agent.ports.owner_usage import OwnerUsageQueries
 from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.ports.projects import ProjectRepository
 from cloud_agent.ports.residency import ResidencyRepository
@@ -91,7 +90,6 @@ __all__ = [
     "ModelConnectionRepository",
     "OperationMeasurements",
     "OperatorModelRepository",
-    "OwnerUsageQueries",
     "OwnerWorkTermination",
     "PendingMessageRepository",
     "ProjectRepository",

@@ -109,7 +109,6 @@ if TYPE_CHECKING:
         ModelConnectionRepository,
         OperationMeasurements,
         OperatorModelRepository,
-        OwnerUsageQueries,
         OwnerWorkTermination,
         PendingMessageRepository,
         ProjectRepository,
@@ -176,7 +175,7 @@ class Storage:
         self.mcp_catalog: McpCatalogRepository = PostgresMcpCatalogRepository(pool)
         self.model_preferences = PostgresModelPreferenceRepository(pool)
         self.notification_maintenance = PostgresNotificationMaintenanceRepository(pool)
-        self.owner_usage: OwnerUsageQueries = PostgresOwnerUsageRepository(pool)
+        self.owner_usage = PostgresOwnerUsageRepository(pool)
         self.context_queries: ContextQueries = PostgresContextQueries(pool)
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
         self.profiling_control = PostgresProfilingControlRepository(pool)
