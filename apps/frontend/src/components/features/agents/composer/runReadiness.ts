@@ -1,6 +1,6 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { isNamedProject } from '@/lib/temporaryWorkspace';
-import type { EnvironmentSelection } from '../environment/EnvironmentPicker';
+import type { EnvironmentSelection } from '../environment/useEnvironmentChoice';
 import { canRunInRepository } from './repositoryChoice';
 
 /** What New task's Run waits for. */
