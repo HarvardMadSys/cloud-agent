@@ -68,7 +68,9 @@ import runpy, sys
 sys.path.insert(0, {root!r})
 from cloud_agent_host.container import sandbox
 from tests.support.process_backend import ProcessBackend
-sandbox.build_backend_from_env = lambda: ProcessBackend(acknowledged_unsafe={acknowledged!r})
+sandbox.build_backend_from_env = lambda *_args, **_options: ProcessBackend(
+    acknowledged_unsafe={acknowledged!r}
+)
 runpy.run_module("cloud_agent_host.runner", run_name="__main__", alter_sys=True)
 """
 
