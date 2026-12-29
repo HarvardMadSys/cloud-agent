@@ -37753,7 +37753,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "description": "How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
             "title": "Retry After Seconds"
           }
         },
@@ -38581,6 +38581,39 @@
           "state"
         ],
         "title": "WorkerSettledOutcome",
+        "type": "object"
+      },
+      "WorkerStartFailedRequest": {
+        "description": "A claimed turn that its host could not start.",
+        "properties": {
+          "reason": {
+            "description": "Why the turn never started, as its release would say.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkerStartFailedRequest",
+        "type": "object"
+      },
+      "WorkerStartFailedResponse": {
+        "description": "What the host does with a turn that it could not start.",
+        "properties": {
+          "goes_back": {
+            "description": "Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+            "title": "Goes Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goes_back"
+        ],
+        "title": "WorkerStartFailedResponse",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
@@ -64683,6 +64716,72 @@
           }
         },
         "summary": "Worker Settle Thread Sandbox"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/start-failed": {
+      "post": {
+        "description": "Decide whether a turn that its host could not start is tried again.\n\nNothing is written: the host then releases the turn or finishes it.",
+        "operationId": "worker_start_failed_v1_agent_worker_jobs__job_id__start_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerStartFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStartFailedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Start Failed"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/subscription-login": {
