@@ -189,8 +189,9 @@ renamed setting is still found by the name it had before (`former_label` in its
 definition).
 
 A saved credential is sent only where it was entered for. The SMTP password
-goes with the SMTP host, port and security, and the provider sign-in
-**Application secret** with the **Base URL**: while one is saved, a
+goes with the SMTP host, port and security, the GitHub App's **Private key** and
+**OAuth client secret** with the **GitHub API address**, and the provider
+sign-in **Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
 refuses such an update with `422 invalid_setting` naming the credential.
@@ -220,10 +221,13 @@ recorded as the reason:
 
 Two administrators who changed different settings both succeed. A setting that
 somebody else changed since the review is answered with
-`409 configuration_changed`, its value, who changed it and when. The audit
+`409 configuration_changed`, its value, who changed it and when. A secret is
+answered the same way when somebody changed where it is sent, with those
+settings under `destinations`. The audit
 records of the revisions in between say so; where one is missing, every setting
 that was reviewed before it is a conflict. `422 settings_refused` names every
-setting that cannot be saved. Nothing is saved in either case.
+setting that cannot be saved. Nothing is saved in either case. A save that
+succeeds answers the settings it changed, each with its `previous` value.
 `503 settings_saved_not_loaded` means that the changes are saved, and that the
 process that answered cannot decrypt a saved secret.
 
@@ -234,7 +238,8 @@ setting cannot be changed. `problem` says why a saved value cannot be used, such
 as a secret that no longer decrypts; the other settings can still be read. An
 application setting is then saved only together with that secret, entered again
 or cleared. `servers` counts the connected servers that use a
-value and names those that do not yet, and those with a value of their own. The
+value and names those that do not yet, and those with a value of their own,
+which it answers too. The
 values of one server are in `GET /admin/agent/runner-hosts`.
 
 `GET /admin/agent/configuration/history` lists the changes with who made them,

@@ -75,6 +75,9 @@ class Setting:
     former_label: str = ""
     #: The settings that are stored, given a revision and saved together with this one.
     document: Literal["application", "servers", "sandbox-archive"] = "application"
+    #: What else the search of the admin pages finds it by: words of its guide that its
+    #: description leaves out.
+    search_words: str = ""
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None

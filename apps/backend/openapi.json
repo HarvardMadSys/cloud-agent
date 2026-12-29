@@ -14282,6 +14282,51 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ChangedDestination": {
+        "description": "A setting that says where a secret is sent, and that somebody else changed.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "key": {
+            "description": "In the document of the secret.",
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "description": "What it is now: of a secret whether it is set.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "by",
+          "at"
+        ],
+        "title": "ChangedDestination",
+        "type": "object"
+      },
       "ChangedFiles": {
         "description": "Some files, by path from ``/workspace``. The count covers those not listed too.",
         "properties": {
@@ -14304,7 +14349,7 @@
         "type": "object"
       },
       "ChangedSetting": {
-        "description": "A setting of the save that somebody else changed since the review.",
+        "description": "A setting of the save that somebody else changed since the review.\n\nA secret is one as well when somebody changed where it is sent.",
         "properties": {
           "at": {
             "anyOf": [
@@ -14327,8 +14372,23 @@
                 "type": "null"
               }
             ],
-            "description": "Who changed it. Absent when no record says so.",
+            "description": "Who changed it. Absent when no record says so, and for a secret that nobody changed itself.",
             "title": "By"
+          },
+          "destinations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChangedDestination"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them.",
+            "title": "Destinations"
           },
           "document": {
             "enum": [
@@ -14356,6 +14416,11 @@
             "title": "Key",
             "type": "string"
           },
+          "revision": {
+            "description": "The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "value": {
             "anyOf": [
               {
@@ -14381,7 +14446,8 @@
         "required": [
           "document",
           "key",
-          "value"
+          "value",
+          "revision"
         ],
         "title": "ChangedSetting",
         "type": "object"
@@ -17061,7 +17127,7 @@
         "type": "object"
       },
       "ConfigurationChangedError": {
-        "description": "Nothing was saved: what somebody else changed since the review.\n\nOf a secret it may be the setting that says where it is sent.",
+        "description": "Nothing was saved: what somebody else changed since the review.",
         "properties": {
           "message": {
             "title": "Message",
@@ -19101,6 +19167,26 @@
           "secret"
         ],
         "title": "CreatedAdminTokenResponse",
+        "type": "object"
+      },
+      "CutText": {
+        "description": "A text of which the record holds only the start.",
+        "properties": {
+          "length": {
+            "description": "Of the whole text, in characters.",
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "length"
+        ],
+        "title": "CutText",
         "type": "object"
       },
       "DatabaseBackupStatus": {
@@ -30142,6 +30228,92 @@
         "title": "RecordedComposition",
         "type": "object"
       },
+      "RecordedSetting": {
+        "description": "What one save made of one setting.",
+        "properties": {
+          "final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why previous cannot be saved again. null when it can.",
+            "title": "Final"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "title": "Previous"
+          },
+          "previous_cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one."
+          },
+          "secret": {
+            "description": "Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "previous",
+          "value"
+        ],
+        "title": "RecordedSetting",
+        "type": "object"
+      },
       "RecordedShare": {
         "additionalProperties": false,
         "description": "One category's recorded content, estimated in tokens.",
@@ -32328,6 +32500,14 @@
       "SavedDocumentView": {
         "description": "A document after a save.",
         "properties": {
+          "changes": {
+            "description": "What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back.",
+            "items": {
+              "$ref": "#/components/schemas/RecordedSetting"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "document": {
             "enum": [
               "application",
@@ -32357,7 +32537,8 @@
         },
         "required": [
           "document",
-          "revision"
+          "revision",
+          "changes"
         ],
         "title": "SavedDocumentView",
         "type": "object"
@@ -32585,12 +32766,12 @@
             "type": "integer"
           },
           "own": {
-            "description": "Those with a value of their own, which wins.",
-            "items": {
-              "type": "string"
+            "additionalProperties": {
+              "type": "integer"
             },
+            "description": "Those with a value of their own, which wins, each with that value.",
             "title": "Own",
-            "type": "array"
+            "type": "object"
           },
           "using": {
             "description": "Servers that say they use the value for every server.",
@@ -33077,7 +33258,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why previous cannot be saved again. Absent when it can.",
+            "description": "Why previous cannot be saved again. null when it can.",
             "title": "Final"
           },
           "host": {
@@ -33163,6 +33344,17 @@
             "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
             "title": "Previous"
           },
+          "previous_cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one."
+          },
           "revision": {
             "anyOf": [
               {
@@ -33199,6 +33391,17 @@
               }
             ],
             "title": "Value"
+          },
+          "value_cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CutText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of value, as previous_cut of previous."
           },
           "value_final": {
             "anyOf": [
@@ -33518,6 +33721,18 @@
             ],
             "description": "What a text names; empty is any of them.",
             "title": "Refers To"
+          },
+          "search_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its environment variable and more words that a search finds it by.",
+            "title": "Search Words"
           },
           "secret": {
             "default": false,

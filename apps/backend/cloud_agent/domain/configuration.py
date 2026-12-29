@@ -54,6 +54,9 @@ class SavedDocument:
     revision: int
     #: As they are stored. They stay in the service: a secret among them is its ciphertext.
     values: Mapping[str, Any] = field(repr=False)
+    #: What the save changed, as its record has it. Empty where the document already was what the
+    #: save makes it, so that the revision is of another save.
+    changes: Sequence[RecordedChange] = ()
 
 
 @dataclass(frozen=True)
@@ -109,8 +112,19 @@ class SettingRefusal:
 
 
 @dataclass(frozen=True)
+class ChangedDestination:
+    """A setting that says where a secret is sent, and that somebody else changed."""
+
+    key: str
+    #: What it is now; of a secret only whether it is set.
+    value: Any
+    by: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class SettingConflict:
-    """A reviewed setting that somebody else changed since."""
+    """A reviewed setting that somebody else changed since, or a secret that is sent elsewhere."""
 
     document: DocumentName
     host: str | None
@@ -118,9 +132,14 @@ class SettingConflict:
     #: What it is now; of a secret only whether it is set. ``None`` is a server without a value of
     #: its own.
     value: Any
-    #: Who changed it last, and when. ``None`` where no record says so.
+    #: The revision of the document that has this value.
+    revision: int
+    #: Who changed it last, and when. ``None`` where no record says so, and for a secret of which
+    #: only the destination was changed.
     by: str | None = None
     at: datetime | None = None
+    #: Of a secret, the settings that say where it is sent and that were changed.
+    destinations: Sequence[ChangedDestination] = ()
 
 
 class SettingsRefused(Refused):
@@ -151,8 +170,9 @@ class ConfigurationChanged(Refused):
 
 
 def _answered(one: SettingRefusal | SettingConflict, *, leaves_out: str = "") -> dict[str, Any]:
-    """The fields that have a value, as the answer names them (``schemas.configuration``)."""
-    fields = asdict(one)
+    """The fields that say something, as the answer names them (``schemas.configuration``)."""
     return {
-        name: value for name, value in fields.items() if value is not None and name != leaves_out
+        name: value
+        for name, value in asdict(one).items()
+        if name != leaves_out and value not in (None, (), [])
     }

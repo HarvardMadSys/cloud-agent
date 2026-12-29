@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from dataclasses import replace
 from types import SimpleNamespace
@@ -13,8 +14,14 @@ from tests.support.audit import BY_ADMIN
 from tests.support.host_pool import enrol
 
 from cloud_agent import settings
-from cloud_agent.application.configuration import checked_edits
-from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
+from cloud_agent.application.configuration import PLACED, checked_edits
+from cloud_agent.domain.audited_changes import RecordedChange
+from cloud_agent.domain.configuration import (
+    ConfigurationChanged,
+    Edit,
+    SettingsRefused,
+)
+from cloud_agent.setting_definition import Setting
 from cloud_agent.storage._sql import configuration
 from cloud_agent.storage._sql.documents import ServerDocument
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
@@ -260,6 +267,38 @@ async def test_a_conflict_names_each_setting_with_its_value_and_who_changed_it(s
     }
 
 
+async def test_a_conflict_says_the_revision_that_answers_it(saves):
+    await saves.save(_application(1, name="Theirs"), by=_BEN)
+    await saves.save(_application(2, apps=7), by=_BEN)
+    # A setting is asked about once, whatever else the save holds and however old its review is.
+    with pytest.raises(ConfigurationChanged) as raised:
+        await saves.save(_application(1, name="Mine", serper_api_key="mine"))
+    (conflict,) = raised.value.conflicts
+    assert (conflict.key, conflict.revision) == ("site.app_name", 3)
+    edit = _application(1, name="Mine", serper_api_key="mine")
+    answered = replace(edit, reviewed={conflict.key: conflict.revision})
+    assert await saves.save(answered) == {"application": 4}
+
+
+async def test_a_document_says_what_the_save_changed(saves):
+    """A setting that somebody else had set to the same already is not among it."""
+    await saves.save(_application(1, name="Mine"), by=_BEN)
+    changes = {"name": "Mine", "apps": 7, "serper_api_key": "added"}
+    checked, _ = checked_edits([_application(1, **changes), _servers(0, sandbox_memory_mib=1024)])
+    first = await saves.store.configuration.save(checked, refused=[], note=None, **_ADA)
+    again = await saves.store.configuration.save(checked, refused=[], note=None, **_ADA)
+    apps = "accounts.signup_per_hour"
+    assert [list(one.changes) for one in first] == [
+        [
+            RecordedChange(apps, True, settings.SETTINGS_BY_KEY[apps].default, 7, secret=False),
+            RecordedChange("serper_api_key", True, False, True, secret=True),
+        ],
+        [RecordedChange("sandbox_memory_mib", True, None, 1024, secret=False)],
+    ]
+    # An answer that was lost: the same save again is not somebody else's change.
+    assert [(one.revision, list(one.changes)) for one in again] == [(3, []), (1, [])]
+
+
 async def test_what_is_wanted_already_or_was_put_back_is_no_conflict(saves):
     await saves.save(_servers(0, sandbox_memory_mib=1024, agent_timeout_s=900), by=_BEN)
     await saves.save(_servers(1, sandbox_memory_mib=2048), by=_BEN)
@@ -430,9 +469,24 @@ async def test_a_secret_is_not_sent_where_somebody_else_moved_it(saves):
     await saves.save(_application(3, **{"accounts.smtp_port": 2525}), by=BY_ADMIN)
 
     mine = {"accounts.smtp_password": "second-password"}
-    assert await saves.conflicts(_application(3, **mine)) == {
-        "accounts.smtp_password": (False, "admin:test")
-    }
+    with pytest.raises(ConfigurationChanged) as raised:
+        await saves.save(_application(2, **mine))
+    [conflict] = raised.value.conflicts
+    assert (conflict.key, conflict.value, conflict.by) == (
+        "accounts.smtp_password",
+        False,
+        "admin:ben",
+    )
+    assert [(one.key, one.value, one.by) for one in conflict.destinations] == [
+        ("accounts.smtp_host", "other.example.org", "admin:ben"),
+        ("accounts.smtp_port", 2525, "admin:test"),
+    ]
+    # Somebody changed only where it is sent, which is not said to be a change of the secret.
+    with pytest.raises(ConfigurationChanged) as raised:
+        await saves.save(_application(3, **mine))
+    [conflict] = raised.value.conflicts
+    assert (conflict.value, conflict.by, conflict.at) == (False, None, None)
+    assert [one.key for one in conflict.destinations] == ["accounts.smtp_port"]
     # Reviewed with the new address, or with an address of its own.
     assert await saves.save(_application(4, **mine)) == {"application": 5}
 
@@ -453,7 +507,13 @@ async def test_a_secret_is_not_sent_to_a_place_that_was_put_back(saves, with_an_
         mine = replace(
             _application(2, name="Mine", **password), reviewed={"accounts.smtp_password": 3}
         )
-    assert await saves.conflicts(mine) == {"accounts.smtp_password": (False, "admin:ben")}
+    with pytest.raises(ConfigurationChanged) as raised:
+        await saves.save(mine)
+    [conflict] = raised.value.conflicts
+    assert (conflict.key, conflict.by) == ("accounts.smtp_password", None)
+    assert [(one.key, one.value, one.by) for one in conflict.destinations] == [
+        (host, _SMTP[host], "admin:ben")
+    ]
     # The older draft conflicts with nothing, and the password was entered again for this host.
     seen = dict.fromkeys(mine.reviewed, 4)
     again = replace(mine, reviewed=seen) if seen else replace(mine, reviewed_revision=4)
@@ -498,6 +558,46 @@ async def test_one_revision_above_the_current_one_makes_every_change_a_conflict(
         "sandbox_memory_mib": (1024, None),
         "agent_timeout_s": (_default("agent_timeout_s"), None),
     }
+
+
+def _another_value(setting: Setting) -> Any:
+    """A value that ``setting`` takes and that is not its default."""
+    if setting.kind == "integer":
+        return setting.default + 1
+    texts = ("other.example.org", "https://other.example.org/v1", "OTHERKEYIDEXAMPLE123")
+    for text in (*setting.choices, *texts):
+        with contextlib.suppress(settings.InvalidSetting):
+            if text != setting.default:
+                return setting.validate(text)
+    raise AssertionError(f"No other value for {setting.key}")
+
+
+_SENT = [
+    (secret, PLACED[document, destination])
+    for (document, _), secret in PLACED.items()
+    if isinstance(secret, Setting)
+    for destination in secret.sent_to
+]
+
+
+@pytest.mark.parametrize(
+    ("secret", "destination"), _SENT, ids=[f"{one.key}-{at.key}" for one, at in _SENT]
+)
+async def test_every_secret_says_which_destination_somebody_changed(saves, secret, destination):
+    """From the settings as they are declared, whichever document they are in."""
+    reviewed = {"application": 1, "sandbox-archive": 0}[secret.document]
+    value = _another_value(destination)
+    # Both, since half of an access key is refused.
+    theirs = {destination.key: value, secret.key: "t" * 40}
+    await saves.save(Edit(secret.document, theirs, reviewed_revision=reviewed), by=_BEN)
+
+    with pytest.raises(ConfigurationChanged) as raised:
+        await saves.save(Edit(secret.document, {secret.key: "m" * 40}, reviewed_revision=reviewed))
+    [conflict] = raised.value.conflicts
+    assert (conflict.key, conflict.value, conflict.by) == (secret.key, True, "admin:ben")
+    assert [(one.key, one.value, one.by) for one in conflict.destinations] == [
+        (destination.key, value, "admin:ben")
+    ]
 
 
 async def test_an_unchanged_secret_and_an_equal_value_are_no_change(saves):

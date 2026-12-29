@@ -2391,20 +2391,37 @@ export interface ApiSchemas {
     old_password?: string | null;
     phone_code?: string | null;
   };
+  /** A setting that says where a secret is sent, and that somebody else changed. */
+  ChangedDestination: {
+    at: string;
+    by: string;
+    /** In the document of the secret. */
+    key: string;
+    /** What it is now: of a secret whether it is set. */
+    value: string | number | boolean;
+  };
   /** Some files, by path from ``/workspace``. The count covers those not listed too. */
   ChangedFiles: {
     count?: number;
     paths?: string[];
   };
-  /** A setting of the save that somebody else changed since the review. */
+  /**
+   * A setting of the save that somebody else changed since the review.
+   *
+   * A secret is one as well when somebody changed where it is sent.
+   */
   ChangedSetting: {
     at?: string | null;
-    /** Who changed it. Absent when no record says so. */
+    /** Who changed it. Absent when no record says so, and for a secret that nobody changed itself. */
     by?: string | null;
+    /** Of a secret, the settings that say where it is sent and that were changed. Those that the save sets itself are not among them. */
+    destinations?: ApiSchemas['ChangedDestination'][] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
+    /** The revision of the document that has this value: a save that keeps its own value names it for this setting under reviewed. */
+    revision: number;
     /** What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own. */
     value: string | number | boolean | null;
   };
@@ -2888,11 +2905,7 @@ export interface ApiSchemas {
   ConfigurationChangedDetail: {
     error: ApiSchemas['ConfigurationChangedError'];
   };
-  /**
-   * Nothing was saved: what somebody else changed since the review.
-   *
-   * Of a secret it may be the setting that says where it is sent.
-   */
+  /** Nothing was saved: what somebody else changed since the review. */
   ConfigurationChangedError: {
     message: string;
     settings: ApiSchemas['ChangedSetting'][];
@@ -3212,6 +3225,12 @@ export interface ApiSchemas {
     /** The token itself. Store it now: it is not shown again. */
     secret: string;
     token: ApiSchemas['AdminTokenEntry'];
+  };
+  /** A text of which the record holds only the start. */
+  CutText: {
+    /** Of the whole text, in characters. */
+    length: number;
+    start: string;
   };
   /** Whether a backup may be downloaded, and whether this image can make one. */
   DatabaseBackupStatus: {
@@ -5285,6 +5304,19 @@ export interface ApiSchemas {
     turns_profiled: number;
     turns_truncated: number;
   };
+  /** What one save made of one setting. */
+  RecordedSetting: {
+    /** Why previous cannot be saved again. null when it can. */
+    final?: string | null;
+    key: string;
+    /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
+    previous: string | number | boolean | null;
+    /** Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one. */
+    previous_cut?: ApiSchemas['CutText'] | null;
+    /** Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed. */
+    secret: boolean;
+    value: string | number | boolean | null;
+  };
   /** One category's recorded content, estimated in tokens. */
   RecordedShare: {
     key: 'turn_prompts' | 'platform_context' | 'user_messages' | 'assistant' | 'reasoning' | 'tool_calls' | 'tool_results' | 'compaction_summary' | 'injected' | 'skills';
@@ -5668,6 +5700,8 @@ export interface ApiSchemas {
   };
   /** A document after a save. */
   SavedDocumentView: {
+    /** What the save changed. A setting that already was what the save makes it is not among them: there is nothing to take back. */
+    changes: ApiSchemas['RecordedSetting'][];
     document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
@@ -5719,8 +5753,8 @@ export interface ApiSchemas {
     not_yet?: string[];
     /** Servers that are connected. */
     online: number;
-    /** Those with a value of their own, which wins. */
-    own?: string[];
+    /** Those with a value of their own, which wins, each with that value. */
+    own?: Record<string, number>;
     /** Servers that say they use the value for every server. */
     using: number;
   };
@@ -5810,7 +5844,7 @@ export interface ApiSchemas {
     at?: string | null;
     by?: ApiSchemas['AdminAuditActor'] | null;
     document: 'application' | 'servers' | 'server' | 'sandbox-archive';
-    /** Why previous cannot be saved again. Absent when it can. */
+    /** Why previous cannot be saved again. null when it can. */
     final?: string | null;
     /** The server, for the document server. */
     host?: string | null;
@@ -5824,11 +5858,15 @@ export interface ApiSchemas {
     origin?: 'save' | 'earlier' | 'unrecorded';
     /** null is the default, on one server the value for every server, or a value that was not recorded, as final says. */
     previous: string | number | boolean | null;
+    /** Where only the start of previous was recorded: by this, whoever still has the whole text can tell that it is that one. */
+    previous_cut?: ApiSchemas['CutText'] | null;
     /** Of the document after the save. A record of an earlier release has none. */
     revision?: number | null;
     /** Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed. */
     secret: boolean;
     value: string | number | boolean | null;
+    /** Of value, as previous_cut of previous. */
+    value_cut?: ApiSchemas['CutText'] | null;
     /** Why value cannot be saved again. null when it can. */
     value_final?: string | null;
   };
@@ -5879,6 +5917,8 @@ export interface ApiSchemas {
     multiline?: boolean;
     /** What a text names; empty is any of them. */
     refers_to?: 'server' | null;
+    /** Its environment variable and more words that a search finds it by. */
+    search_words?: string | null;
     /** Write-only: its value is never read back. */
     secret?: boolean;
     /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */

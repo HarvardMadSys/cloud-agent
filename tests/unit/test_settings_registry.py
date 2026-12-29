@@ -742,9 +742,23 @@ def test_a_saved_provider_application_secret_stays_with_its_base_url():
     settings.validate_settings_update(stored, entered)
 
 
+@pytest.mark.parametrize("key", ["github_app_client_secret", "github_app_private_key"])
+def test_a_saved_secret_of_the_github_app_stays_with_the_api_address(key):
+    """The client secret is sent there, and what the private key signs."""
+    stored = {**settings.initial_settings(), **settings.encode_changes({key: "test-app-secret"})}
+    address = settings.encode_changes({"github_api_url": "https://elsewhere.example"})
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, {**stored, **address})
+    assert refused.value.key == key
+    entered = settings.encode_changes({key: "test-app-secret", "github_app_id": "4436561"})
+    settings.validate_settings_update(stored, {**stored, **address, **entered})
+
+
 def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
     bound = [definition for definition in settings.SETTINGS if definition.sent_to]
     assert {definition.key for definition in bound} >= {
+        "github_app_client_secret",
+        "github_app_private_key",
         "accounts.smtp_password",
         "model_sign_in.secret",
     }

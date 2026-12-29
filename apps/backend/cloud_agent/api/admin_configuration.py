@@ -14,6 +14,7 @@ from cloud_agent.application.configuration import checked_edits, is_setting, use
 from cloud_agent.application.configuration_view import (
     document_states,
     recorded_changes,
+    recorded_settings,
     setting_history,
     value_now,
 )
@@ -147,7 +148,7 @@ async def _refused_by_the_deployment(
 @router.put(
     "",
     response_model=SaveConfigurationResponse,
-    response_model_exclude_none=True,
+    response_model_exclude_none=False,
     responses={
         409: {
             "model": ConfigurationChangedAnswer,
@@ -195,7 +196,12 @@ async def save_configuration(
             use_saved_settings(document.revision, document.values)
     return SaveConfigurationResponse(
         documents=[
-            SavedDocumentView(document=one.document, host=one.host, revision=one.revision)
+            SavedDocumentView(
+                document=one.document,
+                host=one.host,
+                revision=one.revision,
+                changes=recorded_settings(one.document, one.changes),
+            )
             for one in saved
         ]
     )

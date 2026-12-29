@@ -48,6 +48,8 @@ PAGE = SettingsPage(
                     default="",
                     secret=True,
                     env="AGENT_GITHUB_APP_CLIENT_SECRET",
+                    # Withdrawing an owner's authorization sends it there.
+                    sent_to=("github_api_url",),
                 ),
                 Setting(
                     "github_app_private_key",
@@ -56,6 +58,8 @@ PAGE = SettingsPage(
                     default="",
                     secret=True,
                     env="AGENT_GITHUB_APP_PRIVATE_KEY",
+                    # What it signs is sent there, and is as good as the App's own sign-in.
+                    sent_to=("github_api_url",),
                     description=(
                         "PEM private key. When empty, the deployment's mounted key file is used."
                     ),
@@ -78,6 +82,7 @@ PAGE = SettingsPage(
                     "github_coauthor",
                     "Commit co-author",
                     former_label="Agent commit co-author",
+                    search_words="users.noreply.github.com",
                     default="",
                     env="AGENT_GITHUB_COAUTHOR",
                     description=(

@@ -69,7 +69,8 @@ FREE_TEXTS = {
 }
 
 #: Web modules that name a setting by its key, other than for a link to it (``settingHref('key')``).
-#: What a page shows of a setting is declared with it, so this list only shrinks.
+#: What a page shows of a setting is declared with it, so this list only shrinks, but for the line
+#: that All settings says of each page.
 WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/hosts/HostSettings.tsx",
     "app/(agents)/admin/hosts/settings.ts",
@@ -388,6 +389,19 @@ def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> Non
     assert published["sandbox_memory_mib"]["consequence"] == {
         "text": "Turns that need more memory are stopped.",
         "when": "lowered",
+    }
+    # The two terminal limits that close what is open.
+    assert {
+        key: published[key]["consequence"] for key in ("terminal_idle_ttl_s", "terminal_hard_ttl_s")
+    } == {
+        "terminal_idle_ttl_s": {
+            "text": "Open terminals that have been idle for longer are closed.",
+            "when": "lowered",
+        },
+        "terminal_hard_ttl_s": {
+            "text": "Open terminals that are older are closed.",
+            "when": "lowered",
+        },
     }
     assert "unit" not in published["shared_resident_capacity"]
 
