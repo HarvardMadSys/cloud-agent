@@ -1509,11 +1509,7 @@ class _StuckAbortBridge:
         ]
 
     def stop_promptly(self, turn_id):
-        """Interrupt ``turn_id``, which must be accepted and settle while its command still runs.
-
-        The commands sleep 60 s. The bridge looks through every process of this machine several
-        times over, which on a busy one takes seconds.
-        """
+        """Interrupt ``turn_id``, accepted and settled while its 60 s command still runs."""
         interrupt = threading.Thread(
             target=self.bridge.command,
             args=({"id": "interrupt-1", "type": "interrupt", "turn_id": turn_id},),
