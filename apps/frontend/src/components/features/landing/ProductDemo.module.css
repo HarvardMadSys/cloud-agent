@@ -2062,41 +2062,6 @@ button.tab:hover {
 
 /* ---------- the controls under the window ---------- */
 
-.features {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-self: flex-start;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgb(var(--ui-surface-hover));
-}
-
-.feature {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 7px;
-  color: rgb(var(--ui-muted));
-  font-size: 13.5px;
-  line-height: 30px;
-  white-space: nowrap;
-  transition:
-    background-color var(--ui-duration-fast) var(--ui-ease),
-    color var(--ui-duration-fast) var(--ui-ease),
-    box-shadow var(--ui-duration-fast) var(--ui-ease);
-}
-
-.feature:hover {
-  color: rgb(var(--ui-foreground));
-}
-
-.feature[aria-pressed='true'] {
-  background: rgb(var(--ui-surface-raised));
-  box-shadow: var(--ui-shadow-xs);
-  color: rgb(var(--ui-foreground));
-  font-weight: 500;
-}
-
 .flowStep {
   display: flex;
   min-width: 0;

@@ -6,8 +6,8 @@
 // end of a stage is the same beats folded without waiting, so a jump and a
 // playback can never disagree about what the window shows.
 //
-// The examples show what the hero leads with, in one repository, as the page's
-// two feature sections do: the first saves a rule as a memory (auto-memory).
+// The examples play in turn, in one repository, and show what two of the page's
+// sections describe: the first saves a rule as a memory.
 // The second (agentability) starts from a short draft while the new-task
 // screen's suggestion under the box is lit, has Improve prompt
 // turn it into a full prompt with the success check that suggestion asks for,

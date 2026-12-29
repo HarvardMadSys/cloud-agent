@@ -40,6 +40,8 @@ const message = () => demo().querySelector('[data-demo="message"]');
 const composer = () => demo().querySelector('[data-demo="composer"]');
 const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
+/** Which example is on screen, by the prompt its thread holds. */
+const playing = () => EXAMPLES.findIndex((example) => message()?.textContent === example.prompt);
 const nimbo = () => demo().querySelector('[data-demo="nimbo"]');
 const ask = () => demo().querySelector('[data-demo="ask"]');
 const pullRequest = () => demo().querySelector<HTMLElement>('[data-demo="pr"]');
@@ -48,6 +50,11 @@ const thinking = () => [
   ...demo().querySelectorAll<HTMLElement>('[data-reasoning-mark="thinking"]'),
 ];
 const CHOSEN_STARTS = 700;
+/** When the first example has played to its end and been held, and the second is next. */
+const SECOND_CHOSEN =
+  1060 +
+  STAGES.reduce<number>((sum, stage) => sum + stageDuration(EXAMPLES[0], stage), 0) +
+  HOLD_MS;
 
 function beatTimeIn(stage: DemoStage, matches: (patch: Partial<DemoFrame>) => boolean): number {
   let time = 0;
@@ -92,15 +99,15 @@ describe('the signed-out home page', () => {
     expect(hero.querySelector('h1')?.previousElementSibling).toBeNull();
     expect(hero).toHaveTextContent('No setup, and no machine to keep running.');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Eight agents.One workspace.',
-      'Close the tab.Keep the sandbox.',
-      'Say it once.It remembers.',
-      'Get better atdirecting agents.',
       'Free sandboxes.Free LLM inference.',
+      'Eight agents.One workspace.',
+      'Learn to get morefrom your agents.',
+      'Work from anywhere.It’s all in the cloud.',
+      'One memory,shared across agents.',
       'What’s next on your list?',
       'With thanks for the support of',
     ]);
-    const course = within(screen.getByRole('region', { name: /directing agents/ })).getByRole(
+    const course = within(screen.getByRole('region', { name: /Learn to get more/ })).getByRole(
       'link',
       { name: 'Harvard CS2680' },
     );
@@ -126,7 +133,17 @@ describe('the signed-out home page', () => {
       expect(within(agents).getByText(name)).toBeInTheDocument();
     // The page is the same on every deployment, so free inference says where it holds.
     expect(screen.getByRole('region', { name: /Free sandboxes/ })).toHaveTextContent(
-      'where it provides models',
+      'the models included here',
+    );
+    // Only the agents that are given a task's memories are named with the shared memory.
+    const memory = screen.getByRole('region', { name: /One memory/ });
+    expect(memory).toHaveTextContent('Always run the tests before you commit.');
+    for (const name of ['Codex', 'pi', 'OpenCode', 'Kilo Code'])
+      expect(within(memory).getByText(name)).toBeInTheDocument();
+    expect(memory).not.toHaveTextContent('Grok Build');
+    // The improved request is the one that the demo sends.
+    expect(screen.getByRole('region', { name: /Learn to get more/ })).toHaveTextContent(
+      EXAMPLES[1].prompt.replaceAll('\n', ' '),
     );
   });
 
@@ -170,9 +187,8 @@ describe('the signed-out home page', () => {
 
   it('rewrites the draft into a full prompt with the success check, which is what is sent', async () => {
     render(<LandingPage />);
-    await advance(2000);
+    await advance(SECOND_CHOSEN);
     const second = EXAMPLES[1];
-    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
     const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
@@ -218,8 +234,7 @@ describe('the signed-out home page', () => {
 
   it('has Nimbo read the prompt, like the better one, cheer as it is sent and go with the page', async () => {
     render(<LandingPage />);
-    await advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
+    await advance(SECOND_CHOSEN);
     const typed = beatTime(1, (patch) => patch.typed !== undefined);
     const done = beatTime(1, (patch) => patch.rewrite === 'done');
 
@@ -269,21 +284,17 @@ describe('the signed-out home page', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       '免费编程 Agent，点一下就开工。',
     );
-    expect(screen.getByRole('button', { name: '自动记忆' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
     expect(screen.getAllByRole('link', { name: '注册' })[0]).toHaveAttribute('href', '/signup');
     expect(message()).toHaveTextContent(
       '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
     );
     expect(within(demo()).getByText('根据你最近的请求给出的建议')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('存成记忆');
-    expect(screen.getByRole('region', { name: /驾驭 Agent/ })).toHaveTextContent('哈佛 CS2680');
+    expect(screen.getByRole('region', { name: /一份记忆/ })).toHaveTextContent('Kilo Code');
+    expect(screen.getByRole('region', { name: /学会用好/ })).toHaveTextContent('哈佛 CS2680');
     expect(screen.getByRole('region', { name: /八个 Agent/ })).toContainElement(
       screen.getByRole('list', { name: '支持的 Agent' }),
     );
-    expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
+    expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('本站提供的模型');
     expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
   });
 
@@ -338,10 +349,7 @@ describe('the signed-out home page', () => {
     expect(suggestion()).toHaveTextContent('Make success explicit');
     // The first example states its rule; it is not the one that follows the suggestion.
     expect(suggestion()).toHaveAttribute('data-lit', 'false');
-    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(0);
     expect(step('memory · memory_save')).toHaveAttribute('data-started', 'false');
 
     await advance(1100 + stageDuration(first, 0) + 300);
@@ -410,10 +418,7 @@ describe('the signed-out home page', () => {
     );
 
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(1);
     expect(message()).toHaveAttribute('data-in', 'false');
   });
 
@@ -426,29 +431,21 @@ describe('the signed-out home page', () => {
 
     fireEvent.pointerEnter(demo(), { pointerType: 'mouse' });
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(0);
 
     fireEvent.pointerLeave(demo());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(1);
   });
 
   it('shows the agent again when a replay lands on its name mid-fade', async () => {
     render(<LandingPage />);
-    // Far enough into the first example that its own agent is chosen.
-    await advance(3000);
+    await advance(SECOND_CHOSEN);
     const fading = () => demo().querySelectorAll('[data-fading="true"]').length;
 
     // The second example picks another agent, whose name replaces the first's
     // in the box's bar: up to shortly before the choice, then in steps well
     // inside the name's fade.
-    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
     const chosen = beatTime(1, (patch) => patch.agent !== undefined);
     await advance(CHOSEN_STARTS + chosen - 100);
     expect(fading()).toBe(0);
@@ -478,10 +475,7 @@ describe('the signed-out home page', () => {
     // workspace views below, which would hold it too).
     await advance(HOLD_MS * 2);
     expect(row()).toHaveAttribute('data-state', 'opened');
-    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(0);
 
     expect(screen.queryByRole('img', { name: /Cloud Agent/ })).not.toBeInTheDocument();
     const views = within(demo()).getByRole('tablist', { name: 'Workspace views' });
@@ -535,49 +529,31 @@ describe('the signed-out home page', () => {
     const tab = within(demo()).getByRole('tab', { selected: true });
     act(() => tab.focus());
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(0);
 
     act(() => tab.blur());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(playing()).toBe(1);
   });
 
-  it('switches to the chosen feature, and says what it does at each step', async () => {
+  it('says in plain words what each step of each task shows', async () => {
     render(<LandingPage />);
     await advance(2000);
 
-    const features = screen.getByRole('group', { name: 'Watch a feature' });
-    expect(
-      within(features)
-        .getAllByRole('button')
-        .map((button) => button.getAttribute('aria-pressed')),
-    ).toEqual(['true', 'false']);
-    const agentability = within(features).getByRole('button', { name: 'Agentability' });
-    expect(agentability).toHaveAccessibleDescription(
-      'Your portrait tells you what your requests miss.',
+    const step = (name: RegExp) => screen.getByRole('button', { name });
+    expect(step(/Give it a task/)).toHaveAccessibleName(
+      /Give it a task\s*Describe the task in your own words\./,
     );
-    const giveTask = () => screen.getByRole('button', { name: /Give it a task/ });
-    expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*The task states a rule: run make check before every commit\./,
-    );
+    // The two tasks play in turn; there is nothing to choose between.
+    const controls = document.querySelector<HTMLElement>('[data-demo="controls"]')!;
+    expect(within(controls).getAllByRole('button')).toHaveLength(STAGES.length);
 
-    fireEvent.click(agentability);
-    await advance(1000);
-    expect(agentability).toHaveAttribute('aria-pressed', 'true');
-    expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*Your portrait’s tip asks for a success check\. Improve prompt adds it to the draft\./,
+    await advance(SECOND_CHOSEN - 2000 + 1000);
+    expect(playing()).toBe(1);
+    expect(step(/Give it a task/)).toHaveAccessibleName(/Improve prompt turns it into a clear/);
+    expect(step(/Follow the work/)).toHaveAccessibleName(
+      /it already knows the rule you gave Claude Code/,
     );
-    expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
-      /OpenCode runs make check unasked: it follows the rule Claude Code saved/,
-    );
-    await advance(stageDuration(EXAMPLES[1], 0) + 500);
-    expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });
   });
 
   it('names the configured application in the demo workspace and the header', async () => {

@@ -4,7 +4,7 @@
 // (`LandingHero`): it follows the pointer and the visitor's motion setting, which a server render
 // cannot know.
 
-import { useEffect, useId, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, type CSSProperties, type MutableRefObject } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -16,14 +16,6 @@ import styles from './ProductDemo.module.css';
 
 const FLOW: TranslationKey[] = ['landing.flow1', 'landing.flow2', 'landing.flow3'];
 
-const FEATURES: Record<DemoExample['id'], { title: TranslationKey; detail: TranslationKey }> = {
-  memory: { title: 'landing.featureMemory', detail: 'landing.featureMemoryDetail' },
-  agentability: {
-    title: 'landing.featureAgentability',
-    detail: 'landing.featureAgentabilityDetail',
-  },
-};
-
 function caption(example: DemoExample, stage: DemoStage): TranslationKey {
   return `landing.demo.${example.id}.caption${(stage + 1) as 1 | 2 | 3}`;
 }
@@ -33,52 +25,15 @@ function flowState(stage: DemoStage, current: DemoStage) {
   return stage === current ? 'current' : 'next';
 }
 
-/** The features the examples show; choosing one plays its example. */
-function FeatureSwitch({
-  current,
-  onChoose,
-}: {
-  current: number;
-  onChoose: (index: number) => void;
-}) {
-  const t = useT();
-  const id = useId();
-  return (
-    <div role="group" aria-label={t('landing.examplesLabel')} className={styles.features}>
-      {EXAMPLES.map((example, index) => {
-        const feature = FEATURES[example.id];
-        return (
-          <button
-            key={example.id}
-            type="button"
-            aria-pressed={index === current}
-            aria-labelledby={`${id}-${example.id}`}
-            aria-describedby={`${id}-${example.id}-detail`}
-            onClick={() => onChoose(index)}
-            className={`ui-focus-ring ${styles.feature}`}
-          >
-            <span id={`${id}-${example.id}`}>{t(feature.title)}</span>
-            <span id={`${id}-${example.id}-detail`} className="sr-only">
-              {t(feature.detail)}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /** The steps of the task, as a player's timeline: each can be replayed. */
 function FlowSteps({
   example,
   flow,
   onPlay,
-  aside,
 }: {
   example: DemoExample;
   flow: DemoView['flow'];
   onPlay: (stage: DemoStage) => void;
-  aside: ReactNode;
 }) {
   const t = useT();
   return (
@@ -113,15 +68,12 @@ function FlowSteps({
           );
         })}
       </div>
-      <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
-        <p
-          aria-hidden="true"
-          className="min-h-[2.75rem] text-pretty text-sm leading-[1.375rem] text-muted sm:min-h-0"
-        >
-          {t(caption(example, flow.stage))}
-        </p>
-        {aside}
-      </div>
+      <p
+        aria-hidden="true"
+        className="mt-5 min-h-[3rem] text-pretty text-center text-[15px] leading-6 text-muted sm:min-h-0"
+      >
+        {t(caption(example, flow.stage))}
+      </p>
     </>
   );
 }
@@ -146,12 +98,7 @@ export function LandingDemoPlaceholder() {
         </div>
       </div>
       <div aria-hidden="true" data-demo="controls-placeholder" className={`invisible ${CONTROLS}`}>
-        <FlowSteps
-          example={EXAMPLES[0]}
-          flow={NOT_STARTED}
-          onPlay={ignore}
-          aside={<FeatureSwitch current={0} onChoose={ignore} />}
-        />
+        <FlowSteps example={EXAMPLES[0]} flow={NOT_STARTED} onPlay={ignore} />
       </div>
     </>
   );
@@ -250,9 +197,6 @@ export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }
           example={EXAMPLES[view.example]}
           flow={view.flow}
           onPlay={(stage) => void player.play(stage)}
-          aside={
-            <FeatureSwitch current={view.example} onChoose={(index) => void player.choose(index)} />
-          }
         />
       </div>
     </>
