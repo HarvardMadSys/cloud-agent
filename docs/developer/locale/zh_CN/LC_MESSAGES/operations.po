@@ -3539,11 +3539,30 @@ msgid ""
 "version. A flag only a newer CLI knows goes by the version the turn is "
 "stamped with (`LaunchContext.runtime_version`): Claude Code is given "
 "`--system-prompt-snapshot` from 2.1.267, and 2.1.220, which exits on it "
-"as an unknown option, is not."
+"as an unknown option, is not. The labels of the chat's own container say "
+"which versions its image holds. A move of the chat to another server keeps "
+"them. Two things need more:"
 msgstr ""
 "镜像升级到新版本后，保留的对话仍然使用它开始时的 agent CLI，因此每次发布的适配器也要能启动之前固定过的每个版本。只有较新 CLI "
 "才认识的参数，要按该轮次记录的版本（`LaunchContext.runtime_version`）决定是否传入：Claude Code 从 "
-"2.1.267 起会收到 `--system-prompt-snapshot`，而 2.1.220 遇到这个未知选项会直接退出，因此不会收到它。"
+"2.1.267 起会收到 `--system-prompt-snapshot`，而 2.1.220 遇到这个未知选项会直接退出，因此不会收到它。对话自己的容器标签记录了它的镜像包含哪些版本，对话迁移到另一台服务器时标签会保留。有两件事还需要更多条件："
+
+#: ../developer/operations.md:1590
+msgid ""
+"[Forking the chat, and sending a message into a running turn](#fork-"
+"compatibility-and-turn-ordering), work only while the host still offers the "
+"chat's version, in its image or downloaded."
+msgstr ""
+"[分叉对话，以及向正在运行的轮次发送消息](#fork-compatibility-and-turn-ordering)：只有主机仍然提供该对话的版本（在镜像中或已下载）时才可用。"
+
+#: ../developer/operations.md:1593
+msgid ""
+"Kilo runs only with its reviewed isolation patch. A new version adds its "
+"patch's digest to `KILO_MCP_BUILDS` and leaves the earlier ones there. If "
+"the patch of one version changes, a chat takes the new build at its next "
+"turn, which it can do only until the image moves to another version."
+msgstr ""
+"Kilo 只有带着经过审查的隔离补丁才会运行。新版本把它的补丁摘要加入 `KILO_MCP_BUILDS`，并保留之前的摘要。如果某个版本的补丁有改动，对话会在下一轮换上新的构建，但只有在镜像换到另一个版本之前才能做到。"
 
 #: ../developer/operations.md:1587
 msgid ""

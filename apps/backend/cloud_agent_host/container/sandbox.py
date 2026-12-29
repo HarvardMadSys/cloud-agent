@@ -116,6 +116,20 @@ def _split_menu(menu: str, default: str) -> list[str]:
     return offered
 
 
+def runtime_menus(labels: dict[str, Any]) -> dict[str, list[str]]:
+    """The CLI versions a sandbox image's labels say it holds, by runtime, default first.
+
+    A container has the labels of the image it was made from.
+    """
+    menus = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_MENU_LABEL_SUFFIX)
+    defaults = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX)
+    return {
+        runtime_id: _split_menu(menus[runtime_id], default)
+        for runtime_id, default in defaults.items()
+        if runtime_id in menus
+    }
+
+
 def _bounded_menu(menu: list[str], own: int, needed: Collection[str]) -> list[str]:
     """``menu`` cut to what a heartbeat or a claim may carry.
 
@@ -641,16 +655,10 @@ class ContainerBackend(SandboxBackend):
             stamp["sandbox_image_digest"] = info["Id"]
         labels = (info.get("Config") or {}).get("Labels") or {}
         if isinstance(labels, dict):
-            versions = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX)
-            menus = _labelled(
-                labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_MENU_LABEL_SUFFIX
+            stamp["runtime_versions"] = _labelled(
+                labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX
             )
-            stamp["runtime_versions"] = versions
-            stamp["runtime_versions_available"] = {
-                runtime_id: _split_menu(menus[runtime_id], default)
-                for runtime_id, default in versions.items()
-                if runtime_id in menus
-            }
+            stamp["runtime_versions_available"] = runtime_menus(labels)
             stamp["helper_versions"] = _labelled(
                 labels, HELPER_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX
             )

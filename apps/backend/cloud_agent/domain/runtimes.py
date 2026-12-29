@@ -24,15 +24,16 @@ def resolve_runtime_version(
 ) -> str | None:
     """Which CLI version this attempt runs: its thread's, else the selected one, else the host's.
 
-    A thread keeps its version so its native session stays readable. A selection this host's image
-    lacks falls through rather than parking the queue. ``None`` when the host never reported a
-    version.
+    Only for a thread that has no sandbox yet: one that has keeps its container's version. So
+    ``thread_version`` is what an attempt was stamped with that never got as far as a sandbox, and no
+    session was written with it. It, like a selection, falls through when this host lacks it, rather
+    than parking the queue. ``None`` when the host never reported a version.
     """
-    if thread_version:
+    offered = available.get(runtime)
+    if thread_version and (not isinstance(offered, list) or thread_version in offered):
         return thread_version
     choice = selected.get(runtime)
     if isinstance(choice, str) and choice:
-        offered = available.get(runtime)
         if isinstance(offered, list) and choice in offered:
             return choice
         logger.warning(

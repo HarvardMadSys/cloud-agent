@@ -1582,7 +1582,17 @@ A retained chat keeps the agent CLI it started on after the image moves to a
 newer one, so a release's adapters also launch every earlier pinned version. A
 flag only a newer CLI knows goes by the version the turn is stamped with
 (`LaunchContext.runtime_version`): Claude Code is given `--system-prompt-snapshot`
-from 2.1.267, and 2.1.220, which exits on it as an unknown option, is not.
+from 2.1.267, and 2.1.220, which exits on it as an unknown option, is not. The
+labels of the chat's own container say which versions its image holds. A move of
+the chat to another server keeps them. Two things need more:
+
+- [Forking the chat, and sending a message into a running
+  turn](#fork-compatibility-and-turn-ordering), work only while the host still
+  offers the chat's version, in its image or downloaded.
+- Kilo runs only with its reviewed isolation patch. A new version adds its patch's
+  digest to `KILO_MCP_BUILDS` and leaves the earlier ones there. If the patch of
+  one version changes, a chat takes the new build at its next turn, which it can
+  do only until the image moves to another version.
 
 A page that is open during an update still asks for the scripts and styles of
 the release it came from. The web container copies its own to the volume

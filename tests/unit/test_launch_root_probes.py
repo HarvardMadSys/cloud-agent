@@ -13,7 +13,11 @@ import pytest
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox import (
+    RUNTIME_VERSION_LABEL_PREFIX,
+    ContainerBackend,
+    SandboxError,
+)
 from cloud_agent_host.member_setup import mcp_helpers, runtime_install
 from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_PATCH_SHA256, KILO_MCP_VERSION
@@ -38,15 +42,21 @@ def _spec() -> ChatSandboxSpec:
 
 
 def _running(container_id: str) -> Any:
+    """A container of an image that holds claude-code 2.1.220."""
+    label = f"{RUNTIME_VERSION_LABEL_PREFIX}claude-code.version"
     return container_inspection(
-        {"Id": container_id, "Name": "/chat", "State": {"Status": "running", "Running": True}}
+        {
+            "Id": container_id,
+            "Name": "/chat",
+            "State": {"Status": "running", "Running": True},
+            "Config": {"Labels": {label: "2.1.220", f"{label}s": "2.1.220"}},
+        }
     )
 
 
 def _manager(monkeypatch, answers: list[int] | None = None):
     """A manager whose execs answer ``answers`` in order, then succeed."""
     manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="ns"))
-    monkeypatch.setattr(manager.backend, "image_menu", lambda: {"claude-code": ["2.1.220"]})
     execs: list[tuple[list[str], int | None]] = []
     pending = list(answers or [])
 
@@ -79,6 +89,7 @@ def test_a_downloaded_version_found_in_a_proven_container_is_not_probed_again(mo
 def test_an_unproven_or_replaced_container_is_probed_again(monkeypatch):
     manager, execs = _manager(monkeypatch)
     spec = _spec()
+    monkeypatch.setattr(manager.exact, "require", lambda _spec: _running("container-one"))
 
     manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.300")
     manager.ensure_downloaded_runtime(spec, "claude-code", "2.1.300")

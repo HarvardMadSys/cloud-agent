@@ -123,7 +123,8 @@ def test_an_update_downloads_checks_offers_and_runs_in_a_chat(namespace, runtime
             backend=backend,
             exec_capture=exec_capture,
             exact=SimpleNamespace(
-                require=lambda _spec: SimpleNamespace(container_id=container),
+                proven=SimpleNamespace(get=lambda _spec: None),
+                require=lambda _spec: SimpleNamespace(container_id=container, labels={}),
                 run=run_docker,
                 run_bytes=ExactContainer.run_bytes,
             ),

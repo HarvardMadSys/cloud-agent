@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_exec import install_once
 from cloud_agent_host.container.chat_sandbox_models import RuntimeNotDownloaded
-from cloud_agent_host.container.sandbox import runtime_bin_dir
+from cloud_agent_host.container.sandbox import runtime_bin_dir, runtime_menus
 from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
 from cloud_agent_host.runtime_images import discover, image_id, short_id
 from cloud_agent_shared.errors import SandboxError
@@ -60,13 +60,18 @@ os.replace(path + ".tmp", path)
 
 
 def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) -> str:
-    """This host's build of the version, on today's sandbox image if there is one."""
+    """An image of this host that holds the version: a build of it, or today's sandbox image.
+
+    Of several builds, the one on today's sandbox image.
+    """
     backend = manager.backend
     builds = [
         image
         for image in discover(backend.docker_binary, backend.sandbox_namespace)
         if (image.runtime, image.version) == (runtime_id, version)
     ]
+    if not builds and version in backend.image_menu().get(runtime_id, []):
+        return backend.image
     if not builds:
         raise RuntimeNotDownloaded(
             f"{runtime_id} {version} is not downloaded on this host; "
@@ -79,11 +84,18 @@ def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) ->
     return builds[0].ref
 
 
-def _marker(manager: ChatSandboxManager, runtime_id: str, version: str) -> str | None:
-    """Where a chat's copy of ``version`` is marked whole; ``None`` for one it needs no copy of."""
+def _marker(
+    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
+) -> str | None:
+    """Where a chat's copy of ``version`` is marked whole; ``None`` for one it needs no copy of.
+
+    That is for the chat's own container to say, whose image can be older than the host's: the
+    version it was made with has no marker, and the host may hold it nowhere else.
+    """
     if runtime_id not in downloadable_runtimes():
         return None
-    if version in manager.backend.image_menu().get(runtime_id, []):
+    container = manager.exact.proven.get(spec) or manager.exact.require(spec)
+    if version in runtime_menus(container.labels).get(runtime_id, []):
         return None
     return f"{runtime_bin_dir(runtime_id, version).removesuffix('/bin')}/{MARKER}"
 
@@ -96,7 +108,7 @@ def ensure_downloaded_runtime_once(
     No member can change or remove a copy or its marker, so one found holds for
     the container's life.
     """
-    marker = _marker(manager, runtime_id, version)
+    marker = _marker(manager, spec, runtime_id, version)
     if marker is not None:
         install_once(
             manager,
@@ -110,7 +122,7 @@ def ensure_downloaded_runtime(
     manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
     """Make ``version`` runnable in this chat; a no-op when it already is."""
-    marker = _marker(manager, runtime_id, version)
+    marker = _marker(manager, spec, runtime_id, version)
     if marker is None or has_root_marker(manager, spec, marker, version):
         return
     prefix = marker.removesuffix(f"/{MARKER}")
