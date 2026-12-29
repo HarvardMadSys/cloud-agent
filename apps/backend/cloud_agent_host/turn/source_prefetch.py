@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import abc
+import contextlib
 import tempfile
 import threading
 from typing import TYPE_CHECKING, Any, BinaryIO
@@ -14,6 +15,7 @@ from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelle
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 
@@ -42,10 +44,11 @@ class SourcePrefetch(abc.ABC):
 
     The thread is not a daemon, so its temporary directory is always removed.
     A subclass sets what its steps read before calling this constructor, which
-    starts the thread.
+    starts the thread. ``timed`` is entered there for as long as the work takes.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, timed: AbstractContextManager[None] | None = None) -> None:
+        self._timed = timed or contextlib.nullcontext()
         self._lock = threading.Lock()
         self._listed = threading.Event()
         self._done = threading.Event()
@@ -73,7 +76,7 @@ class SourcePrefetch(abc.ABC):
     def _prepare(self) -> None:
         archive: Any = None
         try:
-            with tempfile.TemporaryDirectory(prefix="cloud-agent-source-") as source:
+            with self._timed, tempfile.TemporaryDirectory(prefix="cloud-agent-source-") as source:
                 check_source_stop(self._stop)
                 base_sha = self._check_out(source, self._stop)
                 check_source_stop(self._stop)

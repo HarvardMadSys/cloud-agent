@@ -1529,6 +1529,7 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
         "sandbox_running",
         "terminal_suspend",
         "native_workspace_resume",
+        "uploads",
         "runtime_preflight",
         "agent_network",
         "terminal_resume",

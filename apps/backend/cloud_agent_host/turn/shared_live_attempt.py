@@ -111,6 +111,7 @@ from cloud_agent_host.turn.startup_requests import (
     unanswered_goes_back,
     unserved,
 )
+from cloud_agent_host.turn.startup_stages import StartupStages, startup_path
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
 from cloud_agent_host.turn.turn_stream import (
     _reportable_turn_resources,
@@ -184,29 +185,6 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     )
 
 
-def _classify_startup_path(container_action: str, resident_action: str) -> str:
-    """Name the startup path from the actions the supervisor actually took.
-
-    ``unknown`` when they do not identify one: a guess would poison the comparison.
-    """
-    if container_action == "create":
-        return "new_group"
-    if container_action == "start":
-        return "resume_stopped"
-    if container_action == "reuse":
-        if resident_action == "reuse":
-            return "reuse_live"
-        if resident_action in {"new", "resume"}:
-            return "resume_running"
-    return "unknown"
-
-
-def _stage(measurement: operation_profiling.Measurement | None, name: str) -> str:
-    """Record a stage boundary and return the name."""
-    operation_profiling.mark(measurement, name)
-    return name
-
-
 def _run_shared_live_attempt(
     *,
     runtime: AgentRuntime,
@@ -218,18 +196,19 @@ def _run_shared_live_attempt(
     finish_attempt: Any,
     measurement: operation_profiling.Measurement | None = None,
     host_settings: Mapping[str, float] | None = None,
+    startup: StartupStages | None = None,
 ) -> int:
     """Deliver one chat turn to its supervisor-owned resident CLI member.
 
-    A setting absent from ``host_settings`` is read from this process's environment.
+    A setting absent from ``host_settings`` is read from this process's environment. ``startup``
+    began before, with ``measurement``; without it, one begins here.
     """
     settings = host_settings or {}
-    operation_profiling.mark(measurement, "validate")
+    startup = startup or StartupStages(measurement)
+    startup.mark("validate")
     try:
         plan = plan_group(job, backend=backend, host=host, settings=settings)
-        reservation = reserve_group(
-            plan, control=control, heart=heart, host=host, measurement=measurement
-        )
+        reservation = reserve_group(plan, control=control, heart=heart, host=host, startup=startup)
         attempt = _SharedLiveAttempt(
             plan,
             reservation,
@@ -237,13 +216,15 @@ def _run_shared_live_attempt(
             control=control,
             heart=heart,
             finish_attempt=finish_attempt,
-            measurement=measurement,
+            startup=startup,
             settings=settings,
         )
     except GroupRefused as refused:
+        startup.fail(stopped=heart.cancel_requested)
         send_failure(job.job_id, finish_attempt, str(refused), heart=heart)
         return 2
     except HandBack as unanswered:
+        startup.fail(stopped=heart.cancel_requested)
         if fails_instead(job, unanswered) and not heart.cancel_requested:
             send_failure(job.job_id, finish_attempt, str(unanswered), heart=heart)
             return 2
@@ -298,7 +279,7 @@ class _SharedLiveAttempt:
         control: ControlPlane,
         heart: Heartbeater,
         finish_attempt: Any,
-        measurement: operation_profiling.Measurement | None,
+        startup: StartupStages,
         settings: Mapping[str, float],
     ) -> None:
         job = plan.job
@@ -307,7 +288,8 @@ class _SharedLiveAttempt:
         self.control = control
         self.heart = heart
         self.finish_attempt = finish_attempt
-        self.measurement = measurement
+        self.startup = startup
+        self.measurement = startup.measurement
         self.settings = settings
         self.mcp_url = plan.mcp_url
         self.manager = plan.manager
@@ -354,7 +336,7 @@ class _SharedLiveAttempt:
 
     def run(self) -> int:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
-        self.stage = _stage(self.measurement, "supervisor_acquire")
+        self.begin_stage("supervisor_acquire")
         self.context_status = "restored" if self.has_context else "new"
         self.idle_timeout_s = float(host_setting("chat_idle_timeout_s", self.settings))
         try:
@@ -370,6 +352,14 @@ class _SharedLiveAttempt:
             return self._end_failed(exc)
         finally:
             self._close()
+
+    def begin_stage(self, stage: str) -> None:
+        """Name the stage that the attempt is in now, for what records it and for a failure."""
+        self.stage = self.startup.mark(stage)
+
+    def _end_startup(self) -> None:
+        """End a startup that will not reach the prompt. One that has reached it is over."""
+        self.startup.fail(stopped=self.heart.cancel_requested)
 
     def _run_stages(self) -> int:
         steps: tuple[Callable[[], int | None], ...] = (
@@ -439,6 +429,8 @@ class _SharedLiveAttempt:
                 uid=self.manager.backend.uid,
                 gid=self.manager.backend.gid,
                 max_bytes=source_import_max_bytes(self.settings),
+                # A temporary workspace has nothing to clone.
+                **({"timed": self.startup.clone()} if job.repo or job.repositories else {}),
             )
         self.snapshot, self.snapshot_outcome = _choose_environment_snapshot(
             job,
@@ -462,7 +454,8 @@ class _SharedLiveAttempt:
             # Before each request, so a proof made during it is never taken for
             # younger than it is.
             self.acquire_started = time.monotonic()
-            return supervisor.acquire_shared(
+            return self.startup.call(
+                supervisor.acquire_shared,
                 spec,
                 thread_id=job.thread_id,
                 activation_generation=self.activation_generation,
@@ -523,6 +516,7 @@ class _SharedLiveAttempt:
         self.startup_container_action = acquire_container_action(
             [refusal.container_action for refusal in refusals], self.container_action
         )
+        self.startup.learn(container_action=self.startup_container_action)
         return None
 
     def _accept_lease(self, lease: dict[str, Any], acquire_call: str | None) -> None:
@@ -556,7 +550,7 @@ class _SharedLiveAttempt:
     def _mark_running(self) -> int | None:
         """Record the running group, announce the turn, and hold the workspace's terminals."""
         job, lease = self.job, self.lease
-        self.stage = _stage(self.measurement, "sandbox_running")
+        self.begin_stage("sandbox_running")
         self.running = self._ask(
             "sandbox_running_retry",
             lambda: self.control.mark_chat_sandbox_running(
@@ -587,7 +581,7 @@ class _SharedLiveAttempt:
         )
         if self._stopped_before_admission(None):
             return 0
-        self.stage = _stage(self.measurement, "terminal_suspend")
+        self.begin_stage("terminal_suspend")
         self.terminals_suspended = True  # also when the answer that says so is lost
         self._ask_after_events(
             "terminal_suspend_retry",
@@ -616,7 +610,7 @@ class _SharedLiveAttempt:
         # before returning its receipt. Resolve that marker before anything
         # alters the prepared bytes it names.
         supervisor, token = self._acquired()
-        self.stage = _stage(self.measurement, "initial_archive_status")
+        self.begin_stage("initial_archive_status")
         initial_status = supervisor.initial_archive_status(
             self.spec,
             thread_id=self.job.thread_id,
@@ -645,7 +639,7 @@ class _SharedLiveAttempt:
 
     def _prepare_new_workspace(self) -> None:
         job, spec = self.job, self.spec
-        self.stage = _stage(self.measurement, "workspace_reset")
+        self.begin_stage("workspace_reset")
         if prepared_workspace.take_for(self):
             return
         if (
@@ -659,12 +653,11 @@ class _SharedLiveAttempt:
             supervisor, token = self._acquired()
             supervisor.forget_installation(job.thread_id, token=token)
         self.manager.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
-        self.stage = _stage(self.measurement, "checkout")
+        self.begin_stage("checkout")
         if self.source is None:
             raise SandboxError("a new chat's source was never prepared")
-        observer = operation_profiling.stage_observer(self.measurement)
         self.base_sha = self.source.import_into(
-            self.manager, spec, observer=observer, stopped=self._cancelled
+            self.manager, spec, observer=self.startup, stopped=self._cancelled
         )
         self.repository_bases = getattr(self.source, "repository_bases", {})
         if self.snapshot_outcome is not None:
@@ -678,7 +671,7 @@ class _SharedLiveAttempt:
                 base_sha=self.base_sha,
             )
         self.reused_workspace = False
-        self.stage = _stage(self.measurement, "workspace_permissions")
+        self.begin_stage("workspace_permissions")
         if not self._needs_binary():
             self.manager.prepare_shared_workspace(spec)
             return
@@ -706,7 +699,7 @@ class _SharedLiveAttempt:
 
     def _resume_workspace(self) -> None:
         job = self.job
-        self.stage = _stage(self.measurement, "native_workspace_resume")
+        self.begin_stage("native_workspace_resume")
         if not self.native_session_id:
             self.context_invalid = True
             raise SandboxError("shared chat has no native Agent CLI session locator")
@@ -733,7 +726,7 @@ class _SharedLiveAttempt:
 
         A follow-up re-populates a container that may have been rebuilt.
         """
-        self.stage = "uploads"
+        self.begin_stage("uploads")
         # Repeated whole: its receipt says what an interrupted import left to do.
         imported_uploads = self._ask(
             "uploads_retry",
@@ -774,7 +767,7 @@ class _SharedLiveAttempt:
         # The sandbox manager owns S3 access; the runner never holds cloud credentials.
         assert self.base_sha is not None  # the workspace is prepared
         supervisor, token = self._acquired()
-        self.stage = _stage(self.measurement, "initial_archive")
+        self.begin_stage("initial_archive")
         initial_archive = supervisor.capture_initial_archive(
             self.spec,
             thread_id=self.job.thread_id,
@@ -806,7 +799,7 @@ class _SharedLiveAttempt:
 
     def _preflight_runtime(self) -> int | None:
         """Refuse a runtime version or binary the group cannot run."""
-        self.stage = _stage(self.measurement, "runtime_preflight")
+        self.begin_stage("runtime_preflight")
         version_problem = runtime_version_unavailable(self.job, self.retained)
         if version_problem is not None:
             return self._fail(version_problem, lost=False)
@@ -821,10 +814,10 @@ class _SharedLiveAttempt:
     def _prepare_agent(self) -> int | None:
         """Prove the bridge, grant SSH access and prepare the environment, then free terminals."""
         job = self.job
-        self.stage = _stage(self.measurement, "agent_network")
+        self.begin_stage("agent_network")
         # The environment's scripts and the CLI use the group's bridge: proved in place
         # before they start, unless the activation's own proof is recent enough.
-        self.retained.require_network(observer=operation_profiling.stage_observer(self.measurement))
+        self.retained.require_network(observer=self.startup)
         if job.ssh_access is not None:
             # A newer state the control plane already pushed wins: what it
             # closed stays closed.
@@ -835,10 +828,11 @@ class _SharedLiveAttempt:
                 starting=True,
             )
         if job.environment is not None:
+            self.begin_stage("environment")
             exit_code = self._prepare_environment(job.environment)
             if exit_code is not None:
                 return exit_code
-        self.stage = _stage(self.measurement, "terminal_resume")
+        self.begin_stage("terminal_resume")
         self._ask_after_events("terminal_resume_retry", self.control.resume_terminals)
         self.terminals_suspended = False
         return None
@@ -865,7 +859,7 @@ class _SharedLiveAttempt:
         supervisor, token = self._acquired()
         launch = self._resident_launch()
         self.restore_point = RestorePointRequest(self)
-        self.stage = _stage(self.measurement, "resident_start")
+        self.begin_stage("resident_start")
         resident_descriptor, resident_call = probe_live_resident(
             self.measurement,
             supervisor,
@@ -873,6 +867,7 @@ class _SharedLiveAttempt:
             thread_id=self.job.thread_id,
             token=token,
             launch=launch,
+            call=self.startup.call,
         )
         if resident_descriptor is None:
             opened = open_resident_signed_in(self, launch)
@@ -1023,7 +1018,8 @@ class _SharedLiveAttempt:
             self.measurement, SANDBOX_MANAGER_PRODUCER, "resident_start"
         )
         try:
-            resident_descriptor = supervisor.ensure_shared_resident(
+            resident_descriptor = self.startup.call(
+                supervisor.ensure_shared_resident,
                 job.thread_id,
                 token=token,
                 launch=launch,
@@ -1052,22 +1048,26 @@ class _SharedLiveAttempt:
             stage="resident_start",
             response=resident_descriptor,
         )
+        facts = {
+            "container_action": self.startup_container_action,
+            "resident_action": resident_action,
+            "startup_path": startup_path(self.startup_container_action, resident_action),
+            "workspace_action": (
+                "keep_prepared"
+                if self.kept_prepared
+                else "prepare"
+                if not self.has_context
+                else ("base_import" if self.imported_base else "reuse")
+            ),
+        }
+        self.startup.learn(**facts)
         if self.measurement is not None:
             operation_profiling.set_attributes(
                 self.measurement,
                 context_status=self.context_status,
-                container_action=self.startup_container_action,
-                resident_action=resident_action,
-                startup_path=_classify_startup_path(self.startup_container_action, resident_action),
                 process_generation=process_generation,
                 container_id=str(self.lease["container_id"]),
-                workspace_action=(
-                    "keep_prepared"
-                    if self.kept_prepared
-                    else "prepare"
-                    if not self.has_context
-                    else ("base_import" if self.imported_base else "reuse")
-                ),
+                **facts,
             )
         continuity: tuple[str | None, str] = (None, "new")
         if self.context_status == "live":
@@ -1088,7 +1088,7 @@ class _SharedLiveAttempt:
     def _admit_prompt(self) -> int | None:
         """Admit the turn with the control plane: the last point at which a Stop costs nothing."""
         restore_point = self.restore_point.wait()
-        self.stage = _stage(self.measurement, "prompt_admission")
+        self.begin_stage("prompt_admission")
         if self._stopped_before_admission(self.base_sha):
             return 0
         self.admission_asked = True
@@ -1115,9 +1115,9 @@ class _SharedLiveAttempt:
         job, control = self.job, self.control
         result_frame: dict[str, Any] | None = None
         try:
-            self.stage = "turn_stream"
             # The last startup stage: a failure inside the turn is not one.
-            operation_profiling.mark(self.measurement, "prompt_dispatch")
+            self.begin_stage("prompt_dispatch")
+            self.stage = "turn_stream"
 
             def frozen(sample: operation_profiling.Measurement) -> None:
                 enqueue_delivery(
@@ -1132,6 +1132,7 @@ class _SharedLiveAttempt:
                 lease_token=token,
                 timeout_s=host_setting("agent_timeout_s", self.settings),
                 measurement=self.measurement,
+                startup=self.startup,
                 on_frozen=frozen,
                 on_saved_session=self._keep_saved_session,
             )
@@ -1190,7 +1191,7 @@ class _SharedLiveAttempt:
         """Settle the turn with the sandbox manager, then the control plane, then finish."""
         supervisor, token = self._acquired()
         job = self.job
-        self.stage = _stage(self.measurement, "settlement")
+        self.begin_stage("settlement")
         self._give_kept_login(supervisor, token)
         give_native_memories(job, supervisor, self.control, token)
         try:
@@ -1273,6 +1274,7 @@ class _SharedLiveAttempt:
 
     def _end_failed(self, exc: Exception) -> int:
         """End an attempt that failed; the turn goes back if nothing could serve it."""
+        self._end_startup()
         unadmitted = not (self.admission_asked or self.context_invalid)
         if unadmitted and (back := unserved(exc, self.job, self.supervisor)) is not None:
             return self._hand_back(back)
@@ -1349,6 +1351,7 @@ class _SharedLiveAttempt:
         # The chat is unchanged. The activation is released, a group being
         # restored back to its checkpoint, and the turn back to the queue. When the
         # checkpoint itself is invalid, the control plane may mark the group lost instead.
+        self._end_startup()
         try:
             if self._stopped_before_admission(self.base_sha):
                 return 0
@@ -1403,6 +1406,7 @@ class _SharedLiveAttempt:
         """Release the activation; the group as the control plane left it, ``{}`` if unknown."""
         if self.abandoned or self.settled:
             return {}
+        self._end_startup()
         unheard = self.admission_asked and not self.turn_admitted
         goes_on = (lost or unheard) and can_go_on(self)
         if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):

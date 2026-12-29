@@ -18,7 +18,6 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service.attempt_lease import pause_unless
 from cloud_agent_host.turn.run_failure import owner_text, with_reason
 from cloud_agent_host.turn.startup_requests import HandBack
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 
 if TYPE_CHECKING:
@@ -83,8 +82,7 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
 
 
 def _enter(attempt: _SharedLiveAttempt, stage: str) -> None:
-    operation_profiling.mark(attempt.measurement, stage)
-    attempt.stage = stage
+    attempt.begin_stage(stage)
 
 
 def _wait(

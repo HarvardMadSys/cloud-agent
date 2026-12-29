@@ -32,6 +32,7 @@ if TYPE_CHECKING:
         ControlPlane,
     )
     from cloud_agent_host.service.attempt_lease import Heartbeater
+    from cloud_agent_host.turn.startup_stages import StartupStages
 
 # How often the control checks run while the agent is silent.
 _POLL_INTERVAL_S = 0.5
@@ -419,12 +420,13 @@ def _stream_shared_agent_turn(
     lease_token: str,
     timeout_s: float,
     measurement: operation_profiling.Measurement | None = None,
+    startup: StartupStages | None = None,
     on_frozen: Callable[[operation_profiling.Measurement], None] | None = None,
     on_saved_session: Callable[[str], None] | None = None,
 ) -> _TurnOutcome:
     """Relay exactly one sandbox-manager-framed member turn under its attempt fence.
 
-    Handing the prompt over closes the startup measurement. ``on_saved_session`` hears of the
+    Handing the prompt over ends the ``startup`` and its measurement. ``on_saved_session`` hears of the
     session that the agent has saved the prompt in, as soon as the sandbox manager names it.
     """
     stream = supervisor.start_shared_turn(
@@ -438,6 +440,9 @@ def _stream_shared_agent_turn(
         read_timeout_s=max(0.0, timeout_s) + _SHARED_TURN_INTERRUPT_DRAIN_S + _POLL_INTERVAL_S,
     )
     operation_profiling.finish(measurement, outcome="dispatched")
+    if startup is not None:
+        # Before ``turn_started``, which takes what this tells along.
+        startup.end()
     # Queued now: the model may run past the experiment's grace period.
     if measurement is not None and on_frozen is not None:
         on_frozen(measurement)

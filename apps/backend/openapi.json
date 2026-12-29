@@ -35313,6 +35313,11 @@
             "title": "Plugins",
             "type": "array"
           },
+          "reads_stages": {
+            "default": false,
+            "title": "Reads Stages",
+            "type": "boolean"
+          },
           "reasoning_effort": {
             "anyOf": [
               {

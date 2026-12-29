@@ -86,12 +86,13 @@ from cloud_agent_host.service.runner_stop import (
     stay_down as _stay_down,
 )
 from cloud_agent_host.service.runtime_settings import RuntimeSettings, SandboxArchiveRuntimeSettings
-from cloud_agent_host.service.turn_launch import TurnSpare, spawn_turn
+from cloud_agent_host.service.turn_launch import CLAIM_KEY, TurnSpare, spawn_turn
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.sandbox_manager_wire import heartbeat_members
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.trajectory.stages import CLAIM, StageLog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -966,7 +967,10 @@ class _ClaimLoop:
             host=self.config.host,
             worker_id=turn_worker_id,
         )
-        answer = self._claim(turn_worker_id, measurement)
+        # The claim is the first stage of a startup, which has no process of its own yet.
+        log = StageLog()
+        with log.stage(CLAIM):
+            answer = self._claim(turn_worker_id, measurement)
         if answer is None:
             return
         attestation, payload = answer
@@ -999,6 +1003,7 @@ class _ClaimLoop:
                 measurement=_bound_measurement(measurement, payload),
                 host_settings=self.runtime_settings.turn_settings(),
                 client=self.client,
+                claimed=log.told()[0],
             )
 
     def _claim(
@@ -1177,6 +1182,7 @@ def _hand_over_turn(
     measurement: operation_profiling.Measurement | None,
     host_settings: Mapping[str, float],
     client: httpx.Client,
+    claimed: Mapping[str, Any] | None = None,
 ) -> None:
     """Give one claimed turn to a child, and requeue it only if it never began.
 
@@ -1215,6 +1221,7 @@ def _hand_over_turn(
         **({"_profiling": context} if context else {}),
         # Fixed for the turn: a change on the admin page never lands mid-turn.
         **({"_host_settings": dict(host_settings)} if host_settings else {}),
+        **({CLAIM_KEY: dict(claimed)} if claimed else {}),
     }
     try:
         result = turns.launch(payload)

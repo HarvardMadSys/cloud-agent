@@ -149,6 +149,12 @@ class StageLog:
             timed.ended_ns = self._clock.monotonic_ns()
             _IN.reset(entered)
 
+    def take(self) -> list[dict[str, Any]]:
+        """What :meth:`told` says, which this then no longer holds."""
+        told = self.told()
+        self._stages = [stage for stage in self._stages if stage.ended_ns is None]
+        return told
+
     def told(self) -> list[dict[str, Any]]:
         """The stages that are over, as JSON values, each after the one it was inside.
 
