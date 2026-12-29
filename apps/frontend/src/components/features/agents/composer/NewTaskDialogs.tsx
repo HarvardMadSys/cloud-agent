@@ -7,28 +7,23 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { PluginSelectionDialog, SkillSelectionDialog } from '../job-detail/LazyPanels';
 import { SkillSelectionLoading } from '../skills/SkillSelectionFrame';
 import { ComposerDialogLoading } from './ComposerDialogLoading';
+import type { OpenPopup } from './useOpenPopup';
 
 export function NewTaskDialogs({
-  pluginsOpen,
-  setPluginsOpen,
+  popup,
   runtime,
   plugins,
   setPlugins,
   pluginBlockedReason,
-  skillsOpen,
-  setSkillsOpen,
   config,
   selectedSkills,
   setChosenSkills,
 }: {
-  pluginsOpen: boolean;
-  setPluginsOpen: (open: boolean) => void;
+  popup: OpenPopup;
   runtime: string;
   plugins: AgentPluginInputApi[];
   setPlugins: (plugins: AgentPluginInputApi[]) => void;
   pluginBlockedReason?: string;
-  skillsOpen: boolean;
-  setSkillsOpen: (open: boolean) => void;
   config: AgentConfigApi | null;
   selectedSkills: SelectedSkillApi[];
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
@@ -36,12 +31,12 @@ export function NewTaskDialogs({
   const t = useT();
   return (
     <>
-      {pluginsOpen ? (
+      {popup.isOpen('plugins') ? (
         <Suspense
           fallback={
             <ComposerDialogLoading
               title={t('plugins.title')}
-              onClose={() => setPluginsOpen(false)}
+              onClose={() => popup.close('plugins')}
             />
           }
         >
@@ -49,17 +44,17 @@ export function NewTaskDialogs({
             runtime={runtime}
             selected={plugins}
             onChange={setPlugins}
-            onClose={() => setPluginsOpen(false)}
+            onClose={() => popup.close('plugins')}
             blockedReason={pluginBlockedReason}
           />
         </Suspense>
       ) : null}
-      {skillsOpen ? (
-        <Suspense fallback={<SkillSelectionLoading onClose={() => setSkillsOpen(false)} />}>
+      {popup.isOpen('skills') ? (
+        <Suspense fallback={<SkillSelectionLoading onClose={() => popup.close('skills')} />}>
           <SkillSelectionDialog
             limits={config?.skill_limits}
             selected={selectedSkills}
-            onClose={() => setSkillsOpen(false)}
+            onClose={() => popup.close('skills')}
             onApply={(skills) => {
               // An unchanged selection keeps `chosenSkills` null, so the request omits `skill_ids`
               // and the server resolves the account's defaults.
@@ -70,7 +65,7 @@ export function NewTaskDialogs({
               ) {
                 setChosenSkills(skills);
               }
-              setSkillsOpen(false);
+              popup.close('skills');
             }}
           />
         </Suspense>
