@@ -1,0 +1,82 @@
+The deletion worker has discarded the stopped sandbox.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_thread_sandbox_memberships chat-1: update
+  - agent_sandboxes asbx_restore: update
+  - agent_admin_sandbox_changes asbx_restore sandbox: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_environment_bindings #1: key share
+  - agent_admin_audit_log #1: key share
+
+rows
+agent_admin_audit_outcomes new: inserted
+  outcome: "applied"
+  reported_by: "sandbox-deletion-worker"
+  details: {"discarded": true}
+  now: created_at
+agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_jobs turn-2: updated
+  state: "queued" -> "failed"
+  detail: null -> "not run because an administrator deleted this conversation's sandbox"
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_sandbox_events new-1: inserted
+  sandbox_id: "asbx_restore"
+  generation: 1
+  event_type: "deletion_completed"
+  from_state: "pending"
+  to_state: "deleted"
+  source: "system"
+  actor_id: "sandbox-deletion-worker"
+  details: {"discard": true, "request_id": "random"}
+  now: created_at
+agent_sandbox_events new-2: inserted
+  sandbox_id: "asbx_restore"
+  generation: 1
+  event_type: "state_changed"
+  from_state: "stopped"
+  to_state: "lost"
+  source: "system"
+  details: {}
+  now: created_at
+agent_sandbox_events new-3: inserted
+  sandbox_id: "asbx_restore"
+  generation: 1
+  event_type: "inventory_visibility_changed"
+  from_state: "visible"
+  to_state: "archived"
+  source: "system"
+  details: {}
+  now: created_at
+agent_sandbox_events new-4: inserted
+  sandbox_id: "asbx_restore"
+  generation: 1
+  event_type: "deletion_state_changed"
+  from_state: "pending"
+  to_state: "deleted"
+  source: "system"
+  details: {}
+  now: created_at
+agent_sandboxes asbx_restore: updated
+  state: "stopped" -> "lost"
+  archived_at: null -> now
+  deletion_state: "pending" -> "deleted"
+  deletion_claim_expires_at: later -> null
+  deletion_retry_at: earlier -> null
+  deleted_at: null -> now
+  renewed updated_at
+agent_thread_sandbox_memberships chat-1: updated
+  native_state: "ready" -> "lost"
+  context_status: "live" -> "lost"
+  resident_state: "stopped" -> "lost"
+  renewed updated_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "context_lost"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "no round can run because an administrator deleted this conversation's sandbox"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

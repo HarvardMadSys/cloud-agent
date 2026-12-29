@@ -1,0 +1,39 @@
+The runner gives the sandbox back after a Stop before the prompt, then reports the Stop.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: share
+  - agent_threads chat-1: no key update
+  - agent_admin_sandbox_changes asbx_restore sandbox: no key update
+    agent_sandboxes asbx_restore: no key update
+    agent_thread_sandbox_memberships chat-1: no key update
+locks of the next transaction
+  - agent_attempts turn-2-attempt-1: update
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_runner_hosts runner-a: no key update
+  - agent_jobs turn-1: key share
+
+rows
+agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempts turn-2-attempt-1: updated
+  status: "running" -> "finished"
+  finished_at: null -> now
+agent_jobs turn-2: updated
+  state: "running" -> "cancelled"
+  detail: null -> "cancelled by owner"
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_runner_hosts runner-a: updated
+  slots_used: 1 -> 0
+agent_sandboxes asbx_restore: updated
+  idle_deadline: null -> in 1800 s
+  renewed last_activity_at, updated_at
+agent_thread_sandbox_memberships chat-1: updated
+  resident_state: "live" -> "restarting"
+  active_attempt_id: turn-2-attempt-1 -> null
+  last_error: null -> "cancelled by owner"
+  renewed updated_at
+agent_threads chat-1: renewed last_activity_at

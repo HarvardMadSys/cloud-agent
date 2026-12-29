@@ -1,0 +1,6 @@
+The runner reports success after its lease expired, which is refused.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+
+writes nothing

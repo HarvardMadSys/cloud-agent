@@ -1,0 +1,45 @@
+The lease expires before the host asked for the sandbox it was to restore.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+    agent_jobs turn-2: no key update
+    agent_threads chat-1: no key update
+  - agent_admin_sandbox_changes asbx_restore sandbox: no key update
+    agent_sandboxes asbx_restore: no key update
+  - agent_notification_changes turn-2 job: no key update
+  - agent_runner_hosts runner-c: no key update
+
+rows
+agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempts turn-2-attempt-1: updated
+  status: "running" -> "superseded"
+  finished_at: null -> now
+agent_job_events new: inserted
+  job_id: "turn-2"
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  event_type: "attempt_superseded"
+  payload: {"reason": "lease_expired", "attempt_no": 1}
+  usage_summary: {"has_text": false, "_usage_projection": "random"}
+  now: created_at, occurred_at
+agent_jobs turn-2: updated
+  state: "running" -> "queued"
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: renewed change_xid, changed_at
+agent_runner_hosts runner-c: updated
+  slots_used: 1 -> 0
+agent_sandbox_events new: inserted
+  sandbox_id: "asbx_restore"
+  generation: 2
+  event_type: "state_changed"
+  from_state: "restoring"
+  to_state: "cold"
+  source: "system"
+  details: {}
+  now: created_at
+agent_sandboxes asbx_restore: updated
+  state: "restoring" -> "cold"
+  restore_attempts: 1 -> 0
+  restore_attempt_id: turn-2-attempt-1 -> null
+  renewed updated_at
+agent_threads chat-1: renewed last_activity_at

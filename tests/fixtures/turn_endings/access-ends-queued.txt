@@ -1,0 +1,28 @@
+The owner's access ends while a turn is queued, with a message and a goal behind it.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_environment_bindings #1: key share
+  - agent_thread_sandbox_memberships chat-1: update
+
+rows
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_thread_sandbox_memberships chat-1: updated
+  residency_status: "hot" -> "none"
+  renewed residency_last_active_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "access_denied"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "Agent access ended for this account; resume the goal once it is restored"
+  queue_paused_reason: null -> "stopped"
+  renewed updated_at, goal_updated_at, revision, last_activity_at
