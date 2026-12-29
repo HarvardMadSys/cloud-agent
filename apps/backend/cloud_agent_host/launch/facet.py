@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Protocol, Self
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 
 #: The metadata of a facet field holding a credential the launch brings into the
@@ -21,7 +22,7 @@ SECRET: Mapping[str, bool] = MappingProxyType({"secret": True})
 class PrepareContext:
     """Where a facet's trusted step runs: one member slot of one sandbox."""
 
-    manager: ChatSandboxManager
+    commands: SandboxCommands
     spec: ChatSandboxSpec
     slot_id: int
 

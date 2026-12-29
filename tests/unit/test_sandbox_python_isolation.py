@@ -22,6 +22,7 @@ from tests.unit.test_shared_session_supervisor import _launch, _Manager, _spec
 
 from cloud_agent_host import resident_transport
 from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.runtimes import member_launch
 from cloud_agent_host.runtimes.claude import member as claude_member
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -187,7 +188,11 @@ def test_every_pi_launch_brings_this_hosts_wrapper_into_a_retained_container(mon
     guest = _Guest()
     manager = _manager(guest)
     refreshed: list[str] = []
-    manager.ensure_mcp_helpers = lambda _spec, runtime: refreshed.append(runtime)
+    monkeypatch.setattr(
+        member_launch,
+        "install_mcp_helpers_once",
+        lambda _commands, _spec, runtime: refreshed.append(runtime),
+    )
 
     def launch(context, *_args, **_kwargs):
         return SimpleNamespace(

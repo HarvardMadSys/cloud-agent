@@ -105,7 +105,7 @@ export function GoalBar({
       }`}
     >
       <div className="flex items-start gap-2.5">
-        <GoalIcon className="mt-1 h-4 w-4 shrink-0 text-crimson dark:text-crimson-light" />
+        <GoalIcon className="mt-1 h-4 w-4 shrink-0 text-accent" />
         <div className="min-w-0 flex-1">
           {!editing ? (
             <button
@@ -113,7 +113,7 @@ export function GoalBar({
               onClick={() => setExpanded((value) => !value)}
               aria-expanded={expanded}
               title={goal.objective}
-              className={`block w-full min-w-0 rounded py-0.5 text-left text-sm font-medium text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-100 ${
+              className={`block w-full min-w-0 rounded py-0.5 text-left text-sm font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                 expanded ? 'whitespace-pre-wrap break-words' : 'truncate'
               }`}
             >

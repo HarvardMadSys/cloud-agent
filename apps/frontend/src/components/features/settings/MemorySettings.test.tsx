@@ -23,6 +23,7 @@ beforeAll(async () => {
 const auth = vi.hoisted(() => ({ userId: 'alice' as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: auth.userId ? { id: auth.userId } : null } }),
+  useSignedInAccount: () => auth.userId,
 }));
 vi.mock('@/lib/api/agentMemory', () => ({
   getMemories: vi.fn(),
