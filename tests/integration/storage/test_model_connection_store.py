@@ -474,11 +474,29 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
     ), "a released residency cannot be bound again"
 
 
+async def _ciphertexts(pool) -> dict[tuple[str, str], list[str]]:
+    """What each column named for ciphertext holds."""
+    columns = await pool.fetch(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND column_name LIKE '%ciphertext%'"
+    )
+    return {
+        (table, column): [
+            value
+            for (value,) in await pool.fetch(
+                f"SELECT {column}::text FROM {table} WHERE {column} IS NOT NULL ORDER BY 1"
+            )
+        ]
+        for table, column in columns
+    }
+
+
 async def test_a_key_handed_to_a_sandbox_leaves_no_copy(job_pool, job_store, monkeypatch):
     """The connection's own row holds the only one, so deleting it erases the key."""
     use_test_cipher(monkeypatch)
     connection = await _connection(job_store)
     job, _claim, sandbox = await _reserve_shared_chat(job_store)
+    before = await _ciphertexts(job_pool)
 
     assert await bind_residency_access(
         job_store.model_connections,
@@ -496,7 +514,12 @@ async def test_a_key_handed_to_a_sandbox_leaves_no_copy(job_pool, job_store, mon
 
     member = await _membership(job_pool, job["thread_id"])
     assert member["residency_model_connection_id"] == connection["id"]
-    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_model_connection_scan_keys") == 0
+    own = ("agent_model_connections", "api_key_ciphertext")
+    [key] = before[own]
+    after = await _ciphertexts(job_pool)
+    assert [place for place, held in after.items() if key in held] == [own]
+    # A copy encrypted again would not read the same.
+    assert after == before
 
 
 async def test_an_expired_residency_cannot_be_bound(job_pool, job_store):
