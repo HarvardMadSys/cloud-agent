@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.app import create_app
@@ -248,7 +249,9 @@ def test_the_web_app_names_no_setting_outside_the_list() -> None:
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("ADMIN_TOKEN", "settings-pages-admin-token")
-    return TestClient(create_app())
+    app = create_app()
+    use_services(app)
+    return TestClient(app)
 
 
 def test_the_published_pages_say_all_that_is_declared(client: TestClient) -> None:

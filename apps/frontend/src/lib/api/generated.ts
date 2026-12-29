@@ -338,13 +338,15 @@ export interface ApiSchemas {
     updated_at: string;
     user_id: string;
   };
-  /** The admin Overview's counts and its latest sensitive actions. */
+  /** The admin Overview's counts. */
   AdminOverview: {
     failed_turns: ApiSchemas['OverviewFailedTurns'];
     generated_at: string;
     pending_applications: ApiSchemas['OverviewPendingApplications'];
-    /** The latest ``SENSITIVE_ACTIONS`` taken by people, newest first. */
+    /** Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first. */
     sensitive_events: ApiSchemas['AdminAuditLogEntry'][];
+    turns: ApiSchemas['OverviewTurns'];
+    unfinished_deletions: ApiSchemas['OverviewUnfinishedDeletions'];
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
@@ -515,6 +517,29 @@ export interface ApiSchemas {
     sandbox: ApiSchemas['AdminSandbox'];
     terminal_activity_error?: string | null;
   };
+  /** One content-free retained-sandbox lifecycle observation. */
+  AdminSandboxHistoryEvent: {
+    actor_id?: string | null;
+    created_at: string;
+    details?: Record<string, unknown>;
+    event_type: string;
+    from_state?: string | null;
+    generation: number;
+    id: number;
+    source: 'system' | 'admin' | 'host';
+    to_state?: string | null;
+  };
+  /** Current tombstone and bounded membership context beside a stable event page. */
+  AdminSandboxHistoryPage: {
+    events: ApiSchemas['AdminSandboxHistoryEvent'][];
+    latest_checkpoint?: ApiSchemas['AdminSandboxCheckpoint'] | null;
+    member_history_count: number;
+    member_history_truncated: boolean;
+    members: ApiSchemas['AdminSandboxMember'][];
+    next_cursor?: string | null;
+    observed_at: string;
+    sandbox: ApiSchemas['AdminSandbox'];
+  };
   /** One host heartbeat change, shared by all its sandbox rows. */
   AdminSandboxHostObservation: {
     host: string;
@@ -581,29 +606,6 @@ export interface ApiSchemas {
     container_id: string;
     generation: number;
     last_activity_at: string;
-  };
-  /** One content-free retained-sandbox lifecycle observation. */
-  AdminSandboxTrajectoryEvent: {
-    actor_id?: string | null;
-    created_at: string;
-    details?: Record<string, unknown>;
-    event_type: string;
-    from_state?: string | null;
-    generation: number;
-    id: number;
-    source: 'system' | 'admin' | 'host';
-    to_state?: string | null;
-  };
-  /** Current tombstone and bounded membership context beside a stable event page. */
-  AdminSandboxTrajectoryPage: {
-    events: ApiSchemas['AdminSandboxTrajectoryEvent'][];
-    latest_checkpoint?: ApiSchemas['AdminSandboxCheckpoint'] | null;
-    member_history_count: number;
-    member_history_truncated: boolean;
-    members: ApiSchemas['AdminSandboxMember'][];
-    next_cursor?: string | null;
-    observed_at: string;
-    sandbox: ApiSchemas['AdminSandbox'];
   };
   /** The checklist, in the order the Overview lists it. */
   AdminSecurityChecks: {
@@ -4364,14 +4366,30 @@ export interface ApiSchemas {
   /** Turns created in the window that ended failed. */
   OverviewFailedTurns: {
     count: number;
+    /** The host most of them last ran on; null when no host had taken any. */
+    most_on: ApiSchemas['OverviewHostTurns'] | null;
     since: string;
     until: string;
+  };
+  /** How many of the counted turns one host had. */
+  OverviewHostTurns: {
+    count: number;
+    host: string;
+    /** The server name the host reports, else its id. */
+    name: string;
   };
   /** Applications waiting for review, as the Users page's Waiting view counts them. */
   OverviewPendingApplications: {
     count: number;
+    /** Up to three who have waited longest: each account's own name, else its email, login name or phone. */
+    names: string[];
     /** When the application that has waited longest was submitted. */
     oldest_submitted_at?: string | null;
+  };
+  /** A sandbox whose deletion has not finished. */
+  OverviewSandboxDeletion: {
+    requested_at: string;
+    sandbox_id: string;
   };
   /** The accounts with the most reported tokens over the window, as the Usage page ranks them. */
   OverviewTopUsers: {
@@ -4382,6 +4400,22 @@ export interface ApiSchemas {
     /** Every turn created in the window, as the Usage page's ``summary`` counts it. */
     summary: ApiSchemas['AdminUsageAggregate'];
     until: string;
+  };
+  /** The turns that have not ended. */
+  OverviewTurns: {
+    running: number;
+    /** Turns waiting to be started. One that waits for an earlier turn of its own conversation is not counted. */
+    waiting: number;
+  };
+  /**
+   * Sandbox deletions requested over six hours ago that have not finished.
+   *
+   * Also those whose automatic retries stopped, which wait for an administrator.
+   */
+  OverviewUnfinishedDeletions: {
+    count: number;
+    /** Up to three, the longest waiting first. */
+    oldest: ApiSchemas['OverviewSandboxDeletion'][];
   };
   /** The caller's recent join requests. */
   OwnJoinRequestListResponse: {

@@ -100,7 +100,7 @@ class LostRestoreMixin(SandboxRepositoryBase, SandboxRepository):
                 return "no_session"
             await conn.execute(RETURN_LOST_GROUP_TO_CHECKPOINT_SQL, sandbox_id)
             details = {"checkpoint_id": checkpoint_id}
-            await self._record_trajectory_event(
+            await self._record_history_event(
                 conn,
                 group=group,
                 event_type="admin_restore_allowed",

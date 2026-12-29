@@ -8,6 +8,10 @@ from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_GROUP
 from cloud_agent.setting_definition import Setting, SettingGroup, SettingsPage
 from cloud_agent_shared.host_settings import Consequence
 
+_PROVIDER_SIGNUPS = (
+    "In place of the email and phone limits. "
+    "Lower it if anyone can get an account at the provider: the default assumes not."
+)
 _TERMS_TEXT_LENGTH = 50_000
 _DIGITS = re.compile(r"(?:[1-9][0-9]{0,2})?")
 _PREFIXES = re.compile(r"(?:\s*\+[1-9][0-9]{0,6}\s*)(?:,\s*\+[1-9][0-9]{0,6}\s*)*|")
@@ -285,6 +289,26 @@ PAGE = SettingsPage(
                     maximum=10_000,
                     unit="per day",
                     env="AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY",
+                ),
+                Setting(
+                    "accounts.provider_signup_per_hour",
+                    "Sign-ups through the sign-in provider per address (hour)",
+                    default=50,
+                    minimum=1,
+                    maximum=10_000,
+                    unit="per hour",
+                    description=_PROVIDER_SIGNUPS,
+                    guide="local-accounts.md#signing-in-with-another-service",
+                ),
+                Setting(
+                    "accounts.provider_signup_per_day",
+                    "Sign-ups through the sign-in provider per address (day)",
+                    default=100,
+                    minimum=1,
+                    maximum=10_000,
+                    unit="per day",
+                    description=_PROVIDER_SIGNUPS,
+                    guide="local-accounts.md#signing-in-with-another-service",
                 ),
                 Setting(
                     "accounts.signup_require_resolved_ip",

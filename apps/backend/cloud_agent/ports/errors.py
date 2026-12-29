@@ -19,6 +19,7 @@ class ConflictCode(StrEnum):
     ABSENCE_NOT_CONFIRMABLE = "absence_not_confirmable"
     ACTIVE_ATTEMPTS_PRESENT = "active_attempts_present"
     ALLOCATION_NOT_FOUND = "allocation_not_found"
+    ALLOCATION_WITHOUT_ITS_HOST = "allocation_without_its_host"
     AUTOSCALING_ACQUIRE_BLOCKED = "autoscaling_acquire_blocked"
     AUTOSCALING_AT_CAPACITY = "autoscaling_at_capacity"
     AUTOSCALING_CONNECTION_IN_USE = "autoscaling_connection_in_use"

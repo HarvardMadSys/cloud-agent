@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 import httpx
 import pytest
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 
 from cloud_agent_host import sandbox_manager_client
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
@@ -21,6 +23,7 @@ from cloud_agent_host.session_lifecycle import (
     ARCHIVE_OPERATION_TIMEOUT_S,
     LOADING_ACQUIRE_TIMEOUT_S,
 )
+from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
 
 
 def _spec() -> ChatSandboxSpec:
@@ -79,6 +82,26 @@ def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(mon
 
 _SSH_ACCESS = SimpleNamespace(model_dump=lambda **_kwargs: {"revision": 7})
 
+#: What a sandbox manager answers to the requests that read more than an ``ok``.
+_ANSWERS: dict[str, dict[str, Any]] = {
+    "/profiling-policy": {
+        "revision": 7,
+        "run_id": None,
+        "applied_at": None,
+        "accepted": True,
+        "changed": True,
+    },
+    "/host-settings": {"applied": {}, "local": {}},
+    "/sandbox-archive-settings": {
+        "configured": True,
+        "enabled": False,
+        "running": False,
+        "applied_revision": 7,
+    },
+    "/sandboxes": {"sandboxes": []},
+    "/environment-snapshots/images": {"snapshot_ids": []},
+}
+
 _ORDINARY_REQUESTS = [
     pytest.param(
         lambda client: client.interrupt_shared("athr/request", token="lease-token"),
@@ -86,7 +109,7 @@ _ORDINARY_REQUESTS = [
         "shared Session Supervisor returned invalid data",
         "POST",
         b"/shared-sandboxes/athr%2Frequest/interrupt",
-        5.0,
+        180,
         id="shared-lifecycle",
     ),
     pytest.param(
@@ -95,7 +118,7 @@ _ORDINARY_REQUESTS = [
         "sandbox manager returned invalid data",
         "POST",
         b"/profiling-policy",
-        5.0,
+        180,
         id="profiling-policy",
     ),
     pytest.param(
@@ -122,7 +145,7 @@ _ORDINARY_REQUESTS = [
         "chat Session Supervisor returned invalid data",
         "GET",
         b"/sandboxes",
-        5.0,
+        10,
         id="inventory",
     ),
     pytest.param(
@@ -341,7 +364,7 @@ def test_clean_stop_allows_time_for_synchronous_final_archive():
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(200, json={"running": False})
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
     client = _client(handler)
     try:
@@ -388,11 +411,7 @@ def test_ordinary_requests_preserve_method_path_and_timeout(
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        if request.url.raw_path == b"/sandboxes":
-            return httpx.Response(200, json={"sandboxes": []})
-        if request.url.raw_path == b"/environment-snapshots/images":
-            return httpx.Response(200, json={"snapshot_ids": []})
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_ANSWERS.get(request.url.path, {"ok": True}))
 
     client = _client(handler)
     try:
@@ -556,3 +575,20 @@ def test_endpoint_specific_fields_remain_validated_after_object_decoding(call, b
 
     assert raised.value.status_code == 502
     assert str(raised.value) == expected
+
+
+def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
+    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
+    client = _client(lambda _request: httpx.Response(500, text="Internal Server Error"))
+    settled = SharedSettleRequest(token="lease", job_id="ajob_source", context_status="new")
+    try:
+        with pytest.raises(SandboxManagerError) as raised:
+            client.send_step(SETTLE, "athr_source", settled)
+    finally:
+        client.close()
+
+    assert raised.value.status_code == 500
+    assert str(raised.value) == (
+        "shared Session Supervisor rejected the lifecycle transition (settle): "
+        "HTTP 500 Internal Server Error"
+    )

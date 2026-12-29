@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 from tests.support.host_pool import archive_settings as _archive, enrol as _enrol
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_compute, admin_hosts, admin_settings
@@ -178,13 +179,13 @@ async def _admin(host_pool_db, host_pool_store, hosts, monkeypatch):
     app = FastAPI()
     for module in (admin_settings, admin_hosts, admin_compute):
         app.include_router(module.router)
-    app.state.storage = store
     secrets = ComputeSecretStore(store.compute_resources, key="compute-key-for-audit-tests" * 2)
-    app.state.compute_commands = ComputeCommands(
+    commands = ComputeCommands(
         repository=store.compute_resources,
         registry=build_registry(resolver=secrets, transport=SimpleNamespace()),
         secrets=secrets,
     )
+    use_services(app, storage=store, compute_commands=commands)
     app.dependency_overrides[verify_admin_access] = lambda: _ACTOR
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"

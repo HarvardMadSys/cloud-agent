@@ -35,6 +35,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 from tests.support.owners import on_connection
+from tests.support.services import use_services
 
 if TYPE_CHECKING:
     from fastapi import (
@@ -1023,7 +1024,9 @@ def _app_with_unloaded_github(
         clock=clock,
         credentials_factory=lambda config: minter,
     )
-    app.state.source_control = SourceControlRuntime(github=provider, gitlab=GitLabOAuthLoad({}))
+    use_services(
+        app, source_control=SourceControlRuntime(github=provider, gitlab=GitLabOAuthLoad({}))
+    )
     return app
 
 

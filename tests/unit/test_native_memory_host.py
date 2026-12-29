@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.manager_wire import client_over
 
 import cloud_agent_host.native_memories as host_native
 import cloud_agent_host.supervisor.member_sessions as member_sessions
@@ -31,7 +32,6 @@ from cloud_agent_host.native_memories import (
     leased_member_notes,
     read_native_memories,
 )
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_MAX_NOTE_BYTES,
@@ -276,16 +276,15 @@ def test_a_note_holding_any_live_members_secret_is_left_out(monkeypatch, caplog)
 
 
 def test_the_notes_cross_from_the_sandbox_manager_under_the_lease() -> None:
-    client = SandboxManagerClient.__new__(SandboxManagerClient)
-    sent: list[tuple[str, str, Any]] = []
+    sent: list[tuple[str, Any]] = []
 
-    def request(thread_id, suffix, payload, *, timeout=None):
-        sent.append((thread_id, suffix, payload))
-        return {"notes": []}
+    def manager(request: httpx.Request) -> httpx.Response:
+        sent.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"notes": []})
 
-    client._shared_request = request  # type: ignore[method-assign]
+    client = client_over(manager)
     assert client.capture_native_memories(_THREAD, token="lease") == {"notes": []}
-    assert sent == [(_THREAD, "native-memories", {"token": "lease"})]
+    assert sent == [(f"/shared-sandboxes/{_THREAD}/native-memories", {"token": "lease"})]
 
 
 def test_a_note_holding_a_claim_secret_is_never_sent() -> None:

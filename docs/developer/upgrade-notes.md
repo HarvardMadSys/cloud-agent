@@ -1072,6 +1072,14 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Sign-ups through the sign-in provider have their own limits
+
+New accounts made through the sign-in provider no longer count against the limits
+of email and phone sign-up, but against **Sign-ups through the sign-in provider per
+address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
+gets an account there. If anyone can make one, lower both under
+**Admin → Settings**.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
@@ -1099,6 +1107,13 @@ their events, so turns that wait during the upgrade, or after a rollback, are tr
 again as before. The revision changes only the catalog and waits at most five
 seconds for the table's lock. The control plane being replaced serves on it. The
 downgrade drops the column, and the events keep the reasons.
+
+### Tables for the trajectories of turns
+
+`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing
+writes them in this release. The revision waits at most five seconds for the lock
+of `agent_attempts`, and the control plane being replaced serves on it. The
+downgrade drops both tables.
 
 ### Records stored by earlier builds
 
