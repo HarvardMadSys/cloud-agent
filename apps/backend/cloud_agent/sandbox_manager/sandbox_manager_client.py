@@ -34,6 +34,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
     from contextlib import AbstractAsyncContextManager
 
+    from cloud_agent_shared.fork_prompt import ForkPrompt
+
 
 SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 # A new member can install its selected plugins before opening the native CLI.
@@ -1128,6 +1130,7 @@ class SandboxManagerClient:
         source_native_session_id: str,
         source_native_turn_no: int,
         latest_native_turn_no: int | None,
+        prompt: ForkPrompt | None,
         target_thread_id: str,
         target_slot_id: int,
         source_launch: dict[str, Any],
@@ -1149,6 +1152,7 @@ class SandboxManagerClient:
                 "source_native_session_id": source_native_session_id,
                 "source_native_turn_no": source_native_turn_no,
                 "latest_native_turn_no": latest_native_turn_no,
+                **({} if prompt is None else {"prompt": prompt._asdict()}),
                 "target_thread_id": target_thread_id,
                 "target_slot_id": target_slot_id,
                 "source_launch": source_launch,

@@ -56,6 +56,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedMemberManifest,
     SharedSessionDescriptor,
 )
+from cloud_agent_shared.fork_prompt import fork_prompt
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -2689,7 +2690,7 @@ def test_claude_fork_flushes_the_source_before_reading_its_historical_boundary(m
     monkeypatch.setattr(factory, "_read_fork_journal", lambda *_args: None)
     monkeypatch.setattr(factory, "_write_fork_journal", lambda *_args: None)
 
-    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, _latest):
+    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, *_told):
         assert lifecycle == ["flush"]
         assert spec == _spec()
         assert launch == source_launch
@@ -2935,11 +2936,12 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
     manager = _Manager()
     factory = _TransportFactory()
     supervisor: SharedChatSessionSupervisor
+    prompt = fork_prompt("build it", 1, 2)
 
-    def native_forker(spec, source_transport, operation_id, target_launch, *turn_nos):
+    def native_forker(spec, source_transport, operation_id, target_launch, *asked):
         assert source_transport.native_session_id == "native-source"
         assert operation_id == "fork-one"
-        assert turn_nos == (1, 3)
+        assert asked == (1, 3, prompt)
         assert target_launch.plugins == source_transport.launch.plugins
         token, peer = supervisor.operation_opened("athr_peer")
         assert peer.operation_count == 1
@@ -2995,6 +2997,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
         source_native_session_id="native-source",
         source_native_turn_no=1,
         latest_native_turn_no=3,
+        prompt=prompt,
         target_thread_id="athr_child",
         target_slot_id=2,
         source_launch=source_launch,

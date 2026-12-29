@@ -128,11 +128,23 @@ def test_a_fork_of_a_fork_does_not_count_it_either(monkeypatch, tmp_path):
     assert not list(tmp_path.glob("tmp*")), "a file is left behind"
 
 
-@pytest.mark.parametrize(("sent_as", "prompts"), [(_LATE, 3), ("unmarked", 4)])
-def test_a_late_message_without_the_id_makes_the_count_differ(monkeypatch, sent_as, prompts):
-    """As in a chat from before these had one. The host is told the count, so it refuses."""
-    is_platform_user = _claude_script(monkeypatch)["_is_platform_user"]
+def test_a_fork_that_cannot_mark_them_again_is_made_all_the_same(monkeypatch, tmp_path, capsys):
+    def no_space(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("os.replace", no_space)
+    child = _forked(monkeypatch, tmp_path, _HISTORY, 3).splitlines()
+
+    assert len(child) == len(_HISTORY)
+    assert json.loads(capsys.readouterr().out)["session_id"] == "child"
+    assert [path.name for path in tmp_path.iterdir()] == ["child.jsonl"]
+
+
+def test_a_late_message_answered_within_the_turn_does_not_end_it(monkeypatch):
+    """Claude goes on to it while a background agent holds the turn open, and nobody stops it."""
     history = [
-        {**entry, "uuid": sent_as} if entry["uuid"] == _LATE else entry for entry in _HISTORY
+        *_HISTORY[:4],
+        _record("assistant", "assistant-agent", "The agent is done."),
+        *_HISTORY[5:],
     ]
-    assert sum(map(is_platform_user, history)) == prompts
+    assert _claude_script(monkeypatch)["assistant_anchor"](history, 1) == "assistant-agent"

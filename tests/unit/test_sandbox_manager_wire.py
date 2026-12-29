@@ -145,12 +145,15 @@ _FORK_OPERATION = {
     "source_job": {
         "user_id": "owner",
         "model": "model-1",
+        "task_prompt": "build it",
         "runtime": "claude-code",
         "thread_id": "athr_origin",
         "model_connection_id": CONNECTION_ID,
     },
     "source_native_turn_no": 1,
     "latest_native_turn_no": 1,
+    "prompt_nth": 1,
+    "prompt_of": 1,
     "own_sandbox_id": None,
     "files_point": None,
 }
@@ -248,4 +251,8 @@ async def test_the_fork_sends_the_count_for_the_histories_that_can_differ(
     """Without an interrupted run, only the history of an agent that may hold more is counted."""
     await _materialize({**_FORK_OPERATION, "runtime_id": runtime})
 
-    assert SharedForkRequest.model_validate(fork_bodies[0]).latest_native_turn_no == count
+    request = SharedForkRequest.model_validate(fork_bodies[0])
+    assert request.latest_native_turn_no == count
+    # Claude's history is searched for the prompt itself, whose text is not sent.
+    assert (request.prompt is not None) == (runtime == "claude-code")
+    assert "build it" not in str(fork_bodies[0])

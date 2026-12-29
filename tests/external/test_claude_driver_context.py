@@ -23,6 +23,7 @@ import cloud_agent_host.runtimes.claude.session as claude_session
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
 from cloud_agent_host.runtimes import ERROR, ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
+from cloud_agent_shared.fork_prompt import fork_prompt
 
 pytestmark = pytest.mark.external
 MODEL = "deepseek-v4-flash"
@@ -369,3 +370,34 @@ def test_a_message_read_after_the_answer_does_not_move_a_fork(native_driver, mon
         if helper["_is_platform_user"](entry)
     ]
     assert prompts == ["Build it.", "Also test it.", "Commit."]
+
+
+def test_a_fork_finds_its_turn_beside_commands_claude_does_not_run(native_driver, monkeypatch):
+    """Claude writes the prompt of such a command, but not as a user's message."""
+    pytest.importorskip("claude_agent_sdk")
+    _gateway, open_session, config = native_driver
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    helper = runpy.run_path(
+        str(Path(__file__).resolve().parents[2] / "deploy/sandbox/claude-session-fork"),
+        run_name="test_claude_session_fork",
+    )
+    source = open_session()
+    sent = ["Build it.", "/status", "Test it.", "/help", "/status", "Commit.", "/status"]
+    for prompt in sent:
+        _turn(source, prompt)
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=str(config.parent / "workspace"))
+    held = [entry for entry in entries if helper["_is_platform_user"](entry)]
+    assert [helper["_prompt_texts"](entry) for entry in held] == [[prompt] for prompt in sent]
+    ends = {}
+    for number, prompt in enumerate(sent, start=1):
+        if not prompt.startswith("/"):
+            asked = helper["Prompt"](*fork_prompt(prompt, 1, 1))
+            place = helper["place_in_history"](entries, number, len(sent), asked)
+            assert place == number
+            ends[number] = helper["assistant_anchor"](entries, place)
+    order = [entry["uuid"] for entry in entries]
+    assert order.index(ends[1]) < order.index(held[1]["uuid"]) < order.index(held[2]["uuid"])
+    assert order.index(ends[3]) < order.index(held[3]["uuid"]) < order.index(ends[6])
