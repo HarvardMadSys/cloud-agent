@@ -24,6 +24,7 @@ from cloud_agent.domain.codex_notifications import (
     notification_of,
     words_of,
 )
+from cloud_agent.domain.thread_stats import DISJOINT_INPUT_RUNTIMES, INCLUSIVE_INPUT_RUNTIMES
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
@@ -62,6 +63,14 @@ _TOKENS: Final = {
     "cache_read_tokens": ("cache_read_input_tokens", "cache_read_tokens", "cached_tokens"),
     "cache_write_tokens": ("cache_creation_input_tokens", "cache_write_tokens"),
     "reasoning_tokens": ("reasoning_output_tokens",),
+}
+#: The counts that add up to all the input of a model call, cached or not, by runtime. Of a runtime
+#: that is not here, nobody has checked what it counts.
+_PROMPT: Final[Mapping[str, tuple[str, ...]]] = {
+    **dict.fromkeys(INCLUSIVE_INPUT_RUNTIMES, ("input_tokens",)),
+    **dict.fromkeys(
+        DISJOINT_INPUT_RUNTIMES, ("input_tokens", "cache_read_tokens", "cache_write_tokens")
+    ),
 }
 #: The payload keys that name another record's span. A reader needs the spans they name.
 _NAMING: Final = (
@@ -133,6 +142,7 @@ class EventReader:
         self._tells_texts_late = runtime in _TEXTS_AT_THE_END
         self._queues_calls = runtime == _QUEUES_CALLS
         self._names_blocks = runtime == _NAMES_BLOCKS
+        self._prompt = _PROMPT.get(runtime)
         self._last_no = last_no
         self._at: datetime | None = None
         self._clock: Clock = "read"
@@ -250,7 +260,7 @@ class EventReader:
         if not self._tells_answers or payload.get("usage", payload) is None:
             return ATTEMPT
         response_id = payload.get("usage_id")
-        tokens = _tokens(payload.get("usage"))
+        tokens = self._tokens(payload.get("usage"))
         facts = {"response_id": response_id, **tokens}
         known = self._having("response_id", response_id)
         current = known or self._current_answer(agent)
@@ -267,7 +277,7 @@ class EventReader:
             return self._other(event_type, payload)
         agent = self._agent(payload)
         usage = payload.get("usage")
-        tokens = _tokens(usage if isinstance(usage, dict) else payload)
+        tokens = self._tokens(usage if isinstance(usage, dict) else payload)
         response_id = payload.get("usage_id")
         named = ("model", "stop_reason", "context_window")
         facts = {
@@ -301,6 +311,19 @@ class EventReader:
             at = self._last_written(answer)
             self._end_answer(answer, at=at, state=state, facts=news, data=data)
         return None
+
+    def _tokens(self, usage: object) -> dict[str, int]:
+        """The counts ``usage`` has, by the names of their facts."""
+        if not isinstance(usage, dict):
+            return {}
+        found = {
+            fact: next((usage[name] for name in names if is_count(usage.get(name))), None)
+            for fact, names in _TOKENS.items()
+        }
+        counts = {fact: count for fact, count in found.items() if count is not None}
+        if self._prompt is not None and all(part in counts for part in self._prompt):
+            counts["prompt_tokens"] = sum(counts[part] for part in self._prompt)
+        return counts
 
     def _learn(self, answer: Span, facts: Mapping[str, Any]) -> None:
         """Note what ``facts`` add: each block of an answer repeats those it began with."""
@@ -603,7 +626,7 @@ class EventReader:
         """Anything without a kind of its own: an event with all that it said."""
         agent = self._agent(payload)
         usage = payload.get("usage")
-        tokens = _tokens(usage if isinstance(usage, dict) else {})
+        tokens = self._tokens(usage)
         if payload.get("usage_scope") == "attempt" and agent is None and tokens:
             attempt = self._spans.get(ATTEMPT)
             total = attempt.facts if attempt is not None else {}
@@ -794,24 +817,13 @@ def _held(facts: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in facts.items() if value is not None}
 
 
-def _tokens(usage: object) -> dict[str, int]:
-    """The counts ``usage`` has, by the names of their facts."""
-    if not isinstance(usage, dict):
-        return {}
-    found = {
-        fact: next((usage[name] for name in names if is_count(usage.get(name))), None)
-        for fact, names in _TOKENS.items()
-    }
-    return {fact: count for fact, count in found.items() if count is not None}
-
-
 def _news(answer: Span, facts: Mapping[str, Any]) -> dict[str, Any]:
     """What ``facts`` say of an answer that is not known: something new, or a higher count."""
     known = answer.facts
     return {
         name: value
         for name, value in _held(facts).items()
-        if name not in known or (name in _TOKENS and value > known[name])
+        if name not in known or (name.endswith("_tokens") and value > known[name])
     }
 
 
