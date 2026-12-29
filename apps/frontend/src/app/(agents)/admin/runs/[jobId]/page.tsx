@@ -11,6 +11,7 @@ import { conversationHref } from '@/lib/api/adminConversations';
 import { ReadNotice } from '../../ReadNotice';
 import { conversationLink } from '../../activity/filters';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { usePoll } from '@/lib/usePoll';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -34,6 +35,8 @@ import { UsageSnapshot } from '../UsageSnapshot';
 import { useAdminRead } from '../../useAdminRead';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
+/** How often a turn that is not over is read again. */
+const LIVE_MS = 5_000;
 
 /** How an earlier run of the turn ended, in the words an admin reads it in. */
 function earlierRun(attempt: AdminAttempt): string {
@@ -129,13 +132,30 @@ function RunDetails({ jobId }: { jobId: string }) {
   const [denied, setDenied] = useState(false);
   const onAccessDenied = useCallback(() => setDenied(true), []);
 
+  const view = useAdminView(turn, jobId);
   const {
     data: detail,
     error,
     loading,
     stale,
     retry,
-  } = useAdminRead(useAdminView(turn, jobId), revision, onAccessDenied);
+    replace,
+  } = useAdminRead(view, revision, onAccessDenied);
+  usePoll(
+    async (signal) => {
+      try {
+        const now = await view.read();
+        if (signal.aborted) return;
+        replace(now);
+        // What it used and the turns beside it are read again once, with its end.
+        if (TERMINAL.has(now.run.state)) setRevision((value) => value + 1);
+      } catch {
+        // Read as by Refresh, which says why it fails.
+        if (!signal.aborted && error === null) retry();
+      }
+    },
+    detail && !TERMINAL.has(detail.run.state) ? LIVE_MS : null,
+  );
 
   const attempts = [...(detail?.attempts ?? [])].sort(
     (a, b) => b.attempt_no - a.attempt_no || b.attempt_id - a.attempt_id,
@@ -253,7 +273,10 @@ function TurnBody({
   );
 }
 
-/** The turn's number, state and ID; "Turn" until it is read. */
+/**
+ * The turn's number, state, ID and its task's title; "Turn" until it is read. The steps beside the
+ * number come later and fit there on a phone too, so that they move nothing.
+ */
 function TurnHead({
   back,
   run,
@@ -264,7 +287,13 @@ function TurnHead({
   actions: ReactNode;
 }) {
   return (
-    <PageHeader back={back} title={run ? `Turn ${run.turn_no}` : 'Turn'} actions={actions}>
+    <div className="min-w-0">
+      <PageHeader
+        back={back}
+        title={run ? `Turn ${run.turn_no}` : 'Turn'}
+        actions={actions}
+        beside
+      />
       <DetailLines
         states={
           run && (
@@ -278,7 +307,11 @@ function TurnHead({
         }
         id={run?.id}
         idName="turn ID"
-      />
-    </PageHeader>
+      >
+        {run?.title ? (
+          <p className="mt-1 break-words text-sm leading-5 text-secondary">{run.title}</p>
+        ) : null}
+      </DetailLines>
+    </div>
   );
 }

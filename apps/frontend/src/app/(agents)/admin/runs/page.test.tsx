@@ -12,7 +12,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
   }),
 }));
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -475,6 +475,8 @@ describe('admin run observation', () => {
       'href',
       expect.stringMatching(/^\/admin\/sessions\/thread-1/),
     );
+    // The way back has one line for it; under the heading it is whole.
+    expect(screen.getByText('Inspect parser', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getAllByText('job-1')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Copy turn ID' })).toBeInTheDocument();
     cleanup();
@@ -508,7 +510,7 @@ describe('admin run observation', () => {
 
   it('removes retained metadata when a run refresh receives 403', async () => {
     render(<AdminRunPage />);
-    await screen.findByText('Inspect parser');
+    await screen.findByRole('link', { name: 'Inspect parser' });
     vi.mocked(getAdminRun).mockRejectedValueOnce(
       new APIError('FORBIDDEN', 'Admin permission revoked', 403),
     );
@@ -522,7 +524,7 @@ describe('admin run observation', () => {
   it('allows a failed resource read to retry and revokes access if that read receives 403', async () => {
     vi.mocked(getAdminAttemptResources).mockRejectedValueOnce(new Error('Resource read failed'));
     render(<AdminRunPage />);
-    await screen.findByText('Inspect parser');
+    await screen.findByRole('link', { name: 'Inspect parser' });
     await screen.findByText('Resource read failed');
     vi.mocked(getAdminAttemptResources).mockRejectedValueOnce(
       new APIError('FORBIDDEN', 'Admin permission revoked', 403),
@@ -609,7 +611,7 @@ describe('admin run observation', () => {
 
   it('has no failure section for a turn that did not fail', async () => {
     render(<AdminRunPage />);
-    await screen.findByText('Inspect parser');
+    await screen.findByRole('link', { name: 'Inspect parser' });
     expect(screen.queryByRole('group', { name: 'Why it failed' })).not.toBeInTheDocument();
   });
 
@@ -729,5 +731,109 @@ describe('admin run observation', () => {
       'href',
       '/admin/runs/job-0',
     );
+  });
+
+  it('counts by the last answer of the task, not by an older one with more turns', async () => {
+    const ids = (from: number, to: number) =>
+      Array.from({ length: from - to + 1 }, (_, at) => `job-${from - at}`);
+    let newest = 60;
+    vi.mocked(getAdminConversation).mockImplementation(async (_, params) =>
+      params?.limit
+        ? taskOf(ids(newest, 1), newest)
+        : taskOf(ids(newest, newest - 49), newest, 'older'),
+    );
+    const open = (jobId: string) => {
+      cleanup();
+      route.jobId = jobId;
+      vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ id: jobId }) }));
+      render(<AdminRunPage />);
+    };
+    open('job-5');
+    expect(await screen.findByText('5 of 60')).toBeVisible();
+    newest = 62;
+    open('job-60');
+    expect(await screen.findByText('60 of 62')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Next turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-61',
+    );
+    newest = 63;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh turn' }));
+    expect(await screen.findByText('60 of 63')).toBeVisible();
+  });
+
+  it('has no steps where the turns before it are not in the answer', async () => {
+    const ids = Array.from({ length: 200 }, (_, at) => `job-${250 - at}`);
+    vi.mocked(getAdminConversation).mockImplementation(async (_, params) =>
+      taskOf(ids.slice(0, params?.limit ?? 50), 250, 'older'),
+    );
+    route.jobId = 'job-51';
+    render(<AdminRunPage />);
+    await screen.findByText('host-a');
+    await waitFor(() => expect(getAdminConversation).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.queryByRole('navigation', { name: 'Turns of this task' })).toBeNull();
+    cleanup();
+    route.jobId = 'job-52';
+    render(<AdminRunPage />);
+    expect(await screen.findByText('52 of 250')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Previous turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-51',
+    );
+  });
+
+  it('follows a turn until it ends, but not in a hidden tab', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    try {
+      const running = attemptsDetail();
+      running.run.state = 'running';
+      vi.mocked(getAdminRun).mockResolvedValue(running);
+      render(<AdminRunPage />);
+      await pass(0);
+      expect(screen.getByText('So far')).toBeInTheDocument();
+      expect(getAdminRun).toHaveBeenCalledTimes(1);
+      await pass(5_000);
+      expect(getAdminRun).toHaveBeenCalledTimes(2);
+
+      hidden.mockReturnValue(true);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await pass(60_000);
+      expect(getAdminRun).toHaveBeenCalledTimes(2);
+
+      const resources = vi.mocked(getAdminAttemptResources).mock.calls.length;
+      vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
+      hidden.mockReturnValue(false);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await pass(0);
+      expect(screen.queryByText('So far')).not.toBeInTheDocument();
+      expect(screen.getByText('With startup')).toBeInTheDocument();
+      // What it used is read once more, with its end.
+      expect(getAdminAttemptResources).toHaveBeenCalledTimes(resources + 1);
+      const asked = vi.mocked(getAdminRun).mock.calls.length;
+      await pass(60_000);
+      expect(getAdminRun).toHaveBeenCalledTimes(asked);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so when a running turn can no longer be read', async () => {
+    vi.useFakeTimers();
+    try {
+      const running = attemptsDetail();
+      running.run.state = 'running';
+      vi.mocked(getAdminRun).mockResolvedValueOnce(running).mockRejectedValue(new Error('Offline'));
+      render(<AdminRunPage />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(screen.getByText(/Offline/)).toBeInTheDocument();
+      expect(screen.getByText('So far')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

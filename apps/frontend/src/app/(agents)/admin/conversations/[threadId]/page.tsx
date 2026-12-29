@@ -291,8 +291,8 @@ function turnColumns(context: string, linked: boolean): ListColumn<Turn>[] {
       cell: (turn) => number(turn.tool_calls),
     },
     {
-      key: 'started',
-      label: 'Started',
+      key: 'created',
+      label: 'Created',
       end: true,
       width: 'w-[18%] list-phone:w-[30%]',
       cell: (turn) => <Age at={turn.created_at} />,

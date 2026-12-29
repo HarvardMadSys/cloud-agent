@@ -427,8 +427,22 @@ for (const phone of [false, true])
           },
         }),
       );
-      await page.goto('/admin/sessions/thread_0');
       const turns = page.getByRole('table', { name: 'Turns' });
+      // Opened by its address, the turn is there before the steps are, and they push nothing down.
+      const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+      await page.route('**/api/admin/agent/conversations/thread_0', async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.goto('/admin/runs/ajob_failed');
+      const figure = page.getByText('Time taken');
+      await expect(figure).toBeVisible();
+      const place = await figure.boundingBox();
+      answer();
+      await expect(page.getByRole('navigation', { name: 'Turns of this task' })).toBeVisible();
+      expect(await figure.boundingBox()).toEqual(place);
+
+      await page.goto('/admin/sessions/thread_0');
       await expect(turns.getByRole('rowheader')).toHaveCount(3);
       const original = turns.getByRole('link', { name: 'Ran in the original task' });
       await expect(original).toHaveAttribute('href', '/admin/runs/ajob_original');

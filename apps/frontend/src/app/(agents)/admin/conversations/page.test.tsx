@@ -316,7 +316,7 @@ describe('the turns of a task', () => {
       within(section)
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent),
-    ).toEqual(['Turn', 'Result', 'Agent', 'Tool calls', 'Started']);
+    ).toEqual(['Turn', 'Result', 'Agent', 'Tool calls', 'Created']);
     expect(within(section).getAllByText('Claude Code').length).toBeGreaterThan(0);
     expect(within(section).getAllByTitle(/^job-/)).toHaveLength(3);
   });
