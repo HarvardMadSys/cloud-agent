@@ -36,26 +36,28 @@ export function unlinkSentence(links: ProviderLinks): string {
 export function IssuerConsequence({ change, after, onCounted }: ComponentProps<ConsequenceCount>) {
   const issuer = String(change.from).trim();
   const unlinks = issuer !== String(after).trim();
-  const [links, setLinks] = useState<ProviderLinks | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<{ of: string; links?: ProviderLinks; error?: string }>();
+  // One for another issuer says nothing about this one.
+  const { links, error } = answer?.of === issuer ? answer : {};
   const counted = useRef(onCounted);
   counted.current = onCounted;
   useEffect(() => {
     if (!unlinks) return undefined;
     const controller = new AbortController();
-    setLinks(null);
-    setError(null);
+    setAnswer(undefined);
     getProviderLinks(issuer, controller.signal)
-      .then(setLinks)
+      .then((links) => {
+        if (!controller.signal.aborted) setAnswer({ of: issuer, links });
+      })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(cause));
+        if (!controller.signal.aborted) setAnswer({ of: issuer, error: getErrorMessage(cause) });
       });
     return () => controller.abort();
   }, [issuer, unlinks]);
   const counting = unlinks && !links && !error;
   useEffect(() => {
     if (!counting) counted.current();
-  }, [counting]);
+  }, [counting, issuer]);
   const text = error
     ? `Could not count the accounts linked at the current issuer: ${error}`
     : links

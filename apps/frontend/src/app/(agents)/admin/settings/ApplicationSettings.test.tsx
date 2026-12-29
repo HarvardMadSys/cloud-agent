@@ -13,7 +13,10 @@ import {
 } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
 
+import { appQueryClient } from '@/lib/query/appQueryClient';
+
 import { openAbout } from '../aboutTestFixtures';
+import { adminSettingsQuery } from '../adminReads';
 import ApplicationSettings from './ApplicationSettings';
 import { ToastProvider } from '@/components/providers/ToastProvider';
 import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
@@ -886,6 +889,26 @@ describe('application settings', () => {
     expect(saveBar()).toHaveAttribute('inert');
   });
 
+  it('joins a read that another view began after a save dropped its own', async () => {
+    read.mockResolvedValueOnce(snapshot());
+    write.mockResolvedValue(snapshot({ revision: 2 }));
+    render(<ApplicationSettings />);
+    await loadedField('Product name');
+    read.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    type('Product name', 'Lab Agent');
+    await save();
+    await waitFor(() => expect(saveBar()).toHaveAttribute('inert'));
+
+    const elsewhere = { ...adminSettingsQuery(undefined), staleTime: 0 };
+    void appQueryClient.query(elsewhere).catch(() => undefined);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it('retries an initial failure, and keeps the edits of a save that was not sent', async () => {
     read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
     render(<ApplicationSettings />);
@@ -946,10 +969,7 @@ describe('application settings', () => {
     expect(
       screen.queryByRole('button', { name: 'Retry application settings' }),
     ).not.toBeInTheDocument();
-    // It still answers the same changes when they are looked at again.
-    expect(within(await openReview()).getByRole('alert')).toHaveTextContent(refusal);
-    fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
-    type('Files per request', '60');
+    // Nothing has been sent from the review that is opened again.
     expect(within(await openReview()).queryByRole('alert')).not.toBeInTheDocument();
   });
 

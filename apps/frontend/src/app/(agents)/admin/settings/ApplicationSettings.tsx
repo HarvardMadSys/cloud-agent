@@ -71,6 +71,7 @@ function useSettingsStore(
 
   const save = useMemo(() => {
     const { queryKey } = adminSettingsQuery(account, recoveryToken);
+    // Never aborted: a save goes on when the page is left.
     const { signal } = new AbortController();
     const readAgain = () => readAdminSettings(client, account, signal, recoveryToken);
     const send = applicationSave({
@@ -94,6 +95,7 @@ function useSettingsStore(
       writing.current = true;
       setBusy(true);
       request.current?.abort();
+      request.current = null;
       try {
         return await send(changes, note);
       } finally {

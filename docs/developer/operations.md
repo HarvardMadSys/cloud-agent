@@ -125,8 +125,8 @@ counts what is not saved, across all the tabs of Settings. **Discard** takes all
 of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
 change with the saved and the new value; the cross beside a change leaves it
 out. **Save** saves all of them or none, and the message after it offers
-**Undo**, except for a secret, whose old value nobody can read. Leaving Settings
-with unsaved changes asks first.
+**Undo**, unless a saved credential was replaced or removed: nobody can read its
+old value. Leaving Settings with unsaved changes asks first.
 
 A credential field shows only whether a value is set: **Replace** (or **Add**)
 enters a new one, and an empty replacement keeps the saved value. The (i) beside

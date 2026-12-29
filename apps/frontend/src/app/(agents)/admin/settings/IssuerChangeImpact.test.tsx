@@ -5,7 +5,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getProviderLinks, type ProviderLinks } from '@/lib/api/accountAdmin';
-import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
+import {
+  getAgentAdminSettings,
+  setAgentAdminSettings,
+  type AgentAdminSettings,
+} from '@/lib/api/adminSettings';
+import { APIError } from '@/lib/utils/errors';
 
 import ApplicationSettings from './ApplicationSettings';
 import { unlinkSentence } from './IssuerChangeImpact';
@@ -146,6 +151,27 @@ describe('how many accounts an Issuer change unlinks', () => {
     expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
     answer.resolve(counted({ accounts: 3 }));
     expect(await within(dialog).findByText('Unlinks 3 accounts.')).toBeVisible();
+    expectReady(saveButton(dialog));
+  });
+  it('is counted at the issuer somebody else saved meanwhile, before Save goes on', async () => {
+    const [first, second] = [deferred<ProviderLinks>(), deferred<ProviderLinks>()];
+    links.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<ApplicationSettings />);
+    const dialog = await review('Issuer', 'https://login.example.edu');
+    first.resolve(counted({ accounts: 2 }));
+    expect(await within(dialog).findByText('Unlinks 2 accounts.')).toBeVisible();
+    vi.mocked(setAgentAdminSettings).mockRejectedValue(
+      new APIError('conflict', 'Settings changed.', 409),
+    );
+    const theirs = 'https://theirs.example.edu';
+    read.mockResolvedValue({ ...provider(theirs), revision: 2 });
+    fireEvent.click(saveButton(dialog));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep mine' }));
+    expect(links).toHaveBeenLastCalledWith(theirs, expect.any(AbortSignal));
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Counting accounts');
+    expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
+    second.resolve(counted({ accounts: 5, issuer: theirs }));
+    expect(await within(dialog).findByText('Unlinks 5 accounts.')).toBeVisible();
     expectReady(saveButton(dialog));
   });
   it('is not counted for another setting, or an issuer set for the first time', async () => {
