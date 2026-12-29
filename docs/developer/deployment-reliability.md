@@ -78,6 +78,17 @@ pins. If it fails, the old readiness marker and runners stay in place. The new
 runners, relays and sandbox manager must still pass their live checks before
 `mark-ready`; a later failure uses the recorded-generation recovery path.
 
+Before a source deployment builds the new host images, `sandbox_host.sh prepare`
+gives each image that a serving runner or sandbox manager runs a second name,
+`<project>-serving:<image id>`, and `activate` removes it once the new containers
+pass their readiness check. The serving containers start helpers from their own image. Docker's
+containerd image store can [forget an image whose name a build takes
+over](https://github.com/moby/moby/issues/48907), and the sandbox manager's
+[network check](operations.md#the-sandbox-network) would then fail and stop every
+running sandbox. If `prepare` cannot keep an image, it stops before it builds. If
+Docker has already lost the image, it warns and goes on, because replacing the
+containers repairs that.
+
 The stop signal drains the host service: it stops claiming and waits for each
 turn child to finish its turn, without forwarding the signal to the children. A
 turn that only [waits for its owner to sign
