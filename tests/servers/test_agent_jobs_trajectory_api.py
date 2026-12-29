@@ -60,6 +60,7 @@ async def test_the_times_of_turns_are_in_the_order_they_were_asked_for(
                 {
                     "attempt_id": 101,
                     "attempt_no": 1,
+                    "status": "finished",
                     "continuity_mode": None,
                     "context_status": "new",
                     "started_at": NOON.isoformat(),
@@ -70,6 +71,7 @@ async def test_the_times_of_turns_are_in_the_order_they_were_asked_for(
                 {
                     "attempt_id": 102,
                     "attempt_no": 2,
+                    "status": "running",
                     "continuity_mode": "warm_native",
                     "context_status": "restored",
                     "started_at": (NOON + timedelta(seconds=2)).isoformat(),
@@ -223,6 +225,7 @@ async def test_an_attempts_spans_have_what_was_measured_and_leave_out_what_was_n
     assert response.json() == {
         "attempt_id": 100,
         "attempt_no": 1,
+        "status": "finished",
         "continuity_mode": None,
         "context_status": "new",
         "started_at": NOON.isoformat(),

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
+from pydantic import Field
 
 from cloud_agent.api._owner_auth import _require_owned_job, require_agent_owner
 from cloud_agent.api._revalidation import revalidated_json
@@ -104,7 +105,8 @@ async def read_attempt_records(
     job_id: str,
     attempt_id: int = Path(ge=1, le=BIGINT_MAX),
     span: Annotated[
-        list[DbInteger] | None, Query(description="Return only the records of these spans.")
+        list[Annotated[DbInteger, Field(ge=0)]] | None,
+        Query(max_length=_PAGE_SIZE, description="Return only the records of these spans."),
     ] = None,
     after: Annotated[
         DbInteger, Query(ge=0, description="Return records with a higher `seq` than this.")

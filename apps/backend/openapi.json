@@ -49977,8 +49977,10 @@
                 {
                   "items": {
                     "maximum": 2147483647,
+                    "minimum": 0,
                     "type": "integer"
                   },
+                  "maxItems": 1000,
                   "type": "array"
                 },
                 {
