@@ -12,7 +12,8 @@ export interface FoundSetting {
 }
 export type Found = FoundSetting | { place: SearchPlace };
 
-const normal = (text: string) =>
+/** The words of `text`, for one search to compare with another. */
+export const normal = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')

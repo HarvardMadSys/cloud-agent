@@ -112,6 +112,14 @@ account's data, as these pages read theirs from the API. A new settings page
 needs its heading in `SectionOutline.tsx`, where Usage has its own; the heading
 of an Admin page is its label in `adminSections.ts`.
 
+The admin console has a search of its own over all its pages, which the same keys
+open there as open the task search elsewhere (`admin/palette/`). It finds the
+pages in `adminSections.ts` by their label and by the words that
+`dictionaries/adminPages.ts` and its Chinese counterpart give each one, so a new
+page needs an entry in both. Every result is a link, and Enter clicks it, so a
+page with unsaved changes asks before it is left. Results that arrive later go
+under those already shown.
+
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the

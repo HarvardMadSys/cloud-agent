@@ -113,6 +113,7 @@ export function SectionSidebar({
   navLang,
   resizeLabel,
   current,
+  top,
   foot,
   children,
 }: Omit<SectionSidebarProps, 'collapsed'> & {
@@ -122,6 +123,8 @@ export function SectionSidebar({
   navLang?: string;
   resizeLabel: string;
   current: string | null;
+  /** Kept over the list, under the way back. */
+  top?: ReactNode;
   /** A page kept under the list, which does not scroll with it. */
   foot?: ReactNode;
   /** `SectionGroup`s. */
@@ -148,6 +151,7 @@ export function SectionSidebar({
             <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
           </Link>
+          {top}
         </div>
         <PageList label={navLabel} lang={navLang} current={current}>
           {children}

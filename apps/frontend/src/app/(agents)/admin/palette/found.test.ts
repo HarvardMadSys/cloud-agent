@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+
+import { ADMIN_SECTION_GROUPS } from '@/components/features/admin/adminSections';
+import { configurationOf } from '@/test/settings';
+
+import { FOUND } from './bestFirst';
+import { pagesFound, wordsOfPage } from './pagesFound';
+import { settingsIn } from './settingsFound';
+
+describe('the pages that the console’s search finds', () => {
+  const names = (asked: string) => pagesFound(asked).map(({ label }) => label);
+
+  it('are those of the sidebar while nothing is typed', () => {
+    const sections = ADMIN_SECTION_GROUPS.flatMap((group) => group.sections);
+    expect(pagesFound('').map(({ href }) => href)).toEqual(sections.map(({ href }) => href));
+  });
+
+  it('have words of their own in English and in Chinese', () => {
+    for (const { key } of ADMIN_SECTION_GROUPS.flatMap((group) => group.sections))
+      expect(wordsOfPage(key), key).toHaveLength(2);
+    expect(names('服务器')[0]).toBe('Servers');
+    expect(names('审计')).toEqual(['Audit log']);
+    expect(names('approval')).toContain('Users');
+    expect(names('团队')).toEqual(['Teams']);
+  });
+
+  it('tell a page from the settings of the same name', () => {
+    expect(pagesFound('sandboxes').map(({ label, kind }) => [label, kind])).toEqual([
+      ['Sandboxes', 'Infrastructure'],
+      ['Sandboxes settings', 'Settings'],
+    ]);
+    expect(names('models settings')).toEqual(['Models settings']);
+  });
+
+  it('begin with the one whose name begins with what is typed, and are six at most', () => {
+    // Users has the letters too.
+    expect(names('se')[0]).toBe('Servers');
+    expect(names('settings')[0]).toBe('Settings');
+    expect(names('settings')).toHaveLength(FOUND);
+    expect(names('  ')).toEqual([]);
+    expect(names('no such page')).toEqual([]);
+  });
+});
+
+describe('the settings that the console’s search finds', () => {
+  const rows = (asked: string, states?: Parameters<typeof configurationOf>[0]) =>
+    settingsIn(configurationOf(states))(asked);
+
+  it('say where they stand, and lead there', () => {
+    expect(rows('memory')).toEqual([
+      {
+        label: 'Memory',
+        former: undefined,
+        kind: 'Sandboxes settings › Size',
+        href: '/admin/settings/sandboxes#sandbox_memory_mib',
+      },
+    ]);
+    expect(rows('Application name')[0]).toMatchObject({
+      label: 'Service name',
+      former: 'Application name',
+    });
+  });
+
+  it('are what has to be changed first, by the saved values', () => {
+    const region = 'accounts.tencent_ses_region';
+    expect(rows(region)[0].href).toBe('/admin/settings/messages#accounts.email_provider');
+    const provider = { 'application/accounts.email_provider': { value: 'tencent_ses' } };
+    expect(rows(region, provider)[0].href).toBe(`/admin/settings/messages#${region}`);
+  });
+
+  it('name the page of what has left the settings', () => {
+    expect(rows('Codex agent version')).toContainEqual({
+      label: 'Codex',
+      kind: 'Agents',
+      href: '/admin/agents#agent-version-codex',
+    });
+    expect(rows('Admin tokens')[0]).toEqual({
+      label: 'Admin tokens',
+      kind: 'Security',
+      href: '/admin/security#admin-tokens',
+    });
+  });
+
+  it('are six at most', () => {
+    expect(rows('limit')).toHaveLength(FOUND);
+  });
+});

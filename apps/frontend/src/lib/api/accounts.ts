@@ -142,6 +142,8 @@ export async function submitApplication(purpose: string): Promise<WaitlistEntry>
   return requestJson('/v1/waitlist', jsonRequest('POST', { purpose }));
 }
 export interface AccountFilters {
+  /** How many at most. */
+  limit?: number;
   accountStatus?: 'active' | 'suspended' | 'deleted' | '';
   q?: string;
   sort?: 'created' | 'last_login';
@@ -156,7 +158,7 @@ export async function listAccounts(
   filters: AccountFilters = {},
 ): Promise<ApiSchemas['AdminAccountsResponse']> {
   const path = withQuery('/v1/admin/accounts', {
-    limit: 50,
+    limit: filters.limit ?? 50,
     offset,
     status,
     account_status: filters.accountStatus,

@@ -31,6 +31,14 @@ export const people = adminKept('people', async (signal, view: string, offset: n
 });
 export type PeoplePage = Awaited<ReturnType<typeof people.read>>;
 
+/** How many accounts the console's search offers. */
+export const ACCOUNTS_OFFERED = 6;
+export const accountsOffered = adminKept('accounts-offered', async (signal, q: string) => {
+  const page = await listAccounts('', 0, signal, { q, limit: ACCOUNTS_OFFERED });
+  rememberAccounts(page.accounts);
+  return page;
+});
+
 /** Null inside where there is no such account. */
 export const account = adminKept(
   'account',

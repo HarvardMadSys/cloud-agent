@@ -49,6 +49,7 @@ import { found, foundInWords, SettingResults } from './SettingResults';
 import type { Found } from './searchSettings';
 import { IN_ONE_FORM, type Addressed } from './settingsInForms';
 import { setupLeft, type SetupLeft } from './setupLeft';
+import { provideSettingsMove } from './moveInSettings';
 import { missingIn } from './SetupRequired';
 import { SubjectGroups, SubjectOutline, type GroupParts } from './SubjectGroups';
 import {
@@ -108,6 +109,7 @@ function useSubjectAddress() {
     if (!hash) document.getElementById('agents-workspace')?.scrollTo?.({ top: 0 });
     setVisits((count) => count + 1);
   }, []);
+  useEffect(() => provideSettingsMove(go), [go]);
   const follow = (event: MouseEvent) => {
     const link = (event.target as Element).closest?.('a[href]');
     if (!(link instanceof HTMLAnchorElement) || link.target || !isPlain(event)) return;

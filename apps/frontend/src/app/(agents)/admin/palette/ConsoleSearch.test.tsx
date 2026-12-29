@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { AccountEntry } from '@/lib/api/accounts';
+import { defaultRunningTurns } from '@/test/accounts';
+import { deferred } from '@/test/deferred';
+import { configurationOf } from '@/test/settings';
+
+// Answers are kept for an account.
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'administrator',
+}));
+vi.mock('@/lib/api/accounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
+  listAccounts: vi.fn(),
+}));
+vi.mock('@/lib/api/adminConfiguration', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/adminConfiguration')>()),
+  getConfiguration: vi.fn(),
+}));
+vi.mock('@/lib/api/compute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/compute')>()),
+  getComputeServers: vi.fn(),
+}));
+vi.mock('@/lib/api/admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/admin')>()),
+  getAgentRunnerHosts: vi.fn(),
+}));
+
+import { getAgentRunnerHosts } from '@/lib/api/admin';
+import { getConfiguration } from '@/lib/api/adminConfiguration';
+import { listAccounts } from '@/lib/api/accounts';
+import { getComputeServers } from '@/lib/api/compute';
+import { emptyAdminAnswers } from '../adminKept';
+import { ConsoleSearch } from './ConsoleSearch';
+import { USERS_DELAY_MS } from './useUsersFound';
+
+function account(id: string, name: string | null, more: Partial<AccountEntry> = {}): AccountEntry {
+  return {
+    id,
+    email: `${id}@example.test`,
+    email_verified: true,
+    status: 'active',
+    is_admin: false,
+    waitlist: { status: 'approved', version: 1 } as AccountEntry['waitlist'],
+    created_at: '2026-09-01T00:00:00Z',
+    running_turns: defaultRunningTurns,
+    identity: { label: `${id}@example.test`, user_name: name } as AccountEntry['identity'],
+    ...more,
+  };
+}
+
+const host = (id: string, status: string) => ({ host: id, status, retained_groups: 0 });
+
+/** The answer to each search of the users, by its words. */
+let searches: Map<string, ReturnType<typeof deferred<AccountEntry[]>>>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  emptyAdminAnswers();
+  searches = new Map();
+  vi.mocked(listAccounts).mockImplementation((_status, _offset, _signal, filters) => {
+    const answer = deferred<AccountEntry[]>();
+    searches.set(filters!.q!, answer);
+    return answer.promise.then((accounts) => ({ accounts, total: accounts.length }) as never);
+  });
+  vi.mocked(getConfiguration).mockResolvedValue(configurationOf());
+  vi.mocked(getComputeServers).mockResolvedValue({
+    allocations: [],
+    hosts: [host('elm', 'online'), host('maple', 'offline')],
+    active_host: null,
+    observed_at: '2026-12-29T00:00:00Z',
+  } as never);
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue({ hosts: [], execution_profile: null } as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+function Search() {
+  const [query, setQuery] = useState('');
+  return <ConsoleSearch query={query} onQuery={setQuery} onClose={() => {}} />;
+}
+
+const open = () => act(async () => render(<Search />));
+const type = (text: string) =>
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: text } });
+const pause = () => act(() => vi.advanceTimersByTimeAsync(USERS_DELAY_MS));
+const answer = (words: string, ...accounts: AccountEntry[]) =>
+  act(async () => searches.get(words)!.resolve(accounts));
+const rows = (name: string) => {
+  const group = screen.queryByRole('group', { name });
+  return group ? [...group.querySelectorAll('[role=option]')].map((row) => row.textContent) : null;
+};
+const headings = () => screen.getAllByRole('group').map((one) => one.firstChild?.textContent);
+
+it('shows only the pages until something is typed, and reads settings and servers as it opens', async () => {
+  await open();
+  expect(headings()).toEqual(['Pages']);
+  expect(getConfiguration).toHaveBeenCalledOnce();
+  expect(getComputeServers).toHaveBeenCalledOnce();
+  type('m');
+  expect(headings()).toEqual(['Pages', 'Settings', 'Servers']);
+  expect(rows('Servers')).toEqual(['mapleOffline', 'elmOnline']);
+  await pause();
+  expect(listAccounts).not.toHaveBeenCalled();
+});
+
+it('has the last answers at once when it opens again, and reads them again', async () => {
+  const first = await open();
+  first.unmount();
+  vi.mocked(getConfiguration).mockReturnValue(new Promise(() => {}));
+  vi.mocked(getComputeServers).mockReturnValue(new Promise(() => {}));
+  await open();
+  type('elm');
+  expect(rows('Servers')).toEqual(['elmOnline']);
+  expect(getConfiguration).toHaveBeenCalledTimes(2);
+  expect(getComputeServers).toHaveBeenCalledTimes(2);
+});
+
+it('asks for six users once typing pauses, from two letters on', async () => {
+  await open();
+  for (const words of ['a', 'ad', 'ada']) type(words);
+  expect(screen.getByText('Searching…')).toBeVisible();
+  await pause();
+  expect(
+    vi
+      .mocked(listAccounts)
+      .mock.calls.map(([status, offset, , filters]) => [status, offset, filters]),
+  ).toEqual([['', 0, { q: 'ada', limit: 6 }]]);
+  await answer('ada', account('ada', 'Ada Marsh'), account('ada2', null, { status: 'suspended' }));
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test', 'ada2@example.testSuspended']);
+  expect(screen.getByText('Ada Marsh').closest('a')).toHaveAttribute('href', '/admin/users/ada');
+});
+
+it('never puts the answer to older words in the place of a newer one', async () => {
+  await open();
+  type('ad');
+  await pause();
+  type('ada');
+  await pause();
+  await answer('ada', account('ada', 'Ada Marsh'));
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
+  await answer('ad', account('brad', 'Brad Holt'));
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
+});
+
+it('keeps the users that still match while it asks again', async () => {
+  await open();
+  type('ad');
+  await pause();
+  await answer('ad', account('ada', 'Ada Marsh'), account('brad', 'Brad Holt'));
+  expect(rows('Users')).toHaveLength(2);
+  type('ada');
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
+  // Also once the server has been asked, until it answers.
+  await pause();
+  expect(searches.has('ada')).toBe(true);
+  expect(rows('Users')).toEqual(['Ada Marshada@example.test']);
+  type('adx');
+  expect(rows('Users')).toBeNull();
+  expect(screen.getByText('Searching…')).toBeVisible();
+  await pause();
+  await answer('adx');
+  expect(screen.getAllByText('Nothing matches.').length).toBeGreaterThan(0);
+});
+
+it('says what it could not read', async () => {
+  vi.mocked(getConfiguration).mockRejectedValue(new Error('Out of reach'));
+  await open();
+  type('memory');
+  expect(screen.getByText('Could not read the settings: Out of reach')).toBeVisible();
+  await pause();
+  await act(async () => searches.get('memory')!.reject(new Error('Out of reach')));
+  expect(screen.getByText('Could not search the users: Out of reach')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Could not search the users: Out of reach');
+  expect(screen.queryByText('Nothing matches.')).not.toBeInTheDocument();
+});

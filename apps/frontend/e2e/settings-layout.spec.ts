@@ -115,7 +115,7 @@ test('a ghost button’s label ends where its column does', async ({ page }) => 
   const reset = page.getByRole('button', { name: 'Reset to defaults' });
   const column = await box(page.getByRole('region', { name: 'Navigation', exact: true }));
   expect(Math.abs((await labelEnd(reset)) - column.right)).toBeLessThan(1);
-  const disable = page.getByRole('button', { name: 'Disable shortcut for Search tasks' });
+  const disable = page.getByRole('button', { name: 'Disable shortcut for Search' });
   const single = await box(page.getByRole('switch', { name: 'Single-key shortcuts' }));
   expect(Math.abs((await labelEnd(disable)) - single.right)).toBeLessThan(1);
 });
