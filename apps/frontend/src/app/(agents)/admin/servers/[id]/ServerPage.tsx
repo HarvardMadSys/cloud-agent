@@ -222,7 +222,6 @@ function FoundServer({
 
   return (
     <>
-      {actions.confirmation}
       <ServerHead
         back={BACK}
         server={server}

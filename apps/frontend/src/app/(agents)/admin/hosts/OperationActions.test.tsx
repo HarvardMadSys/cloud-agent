@@ -37,7 +37,7 @@ function move(over: Partial<ComputeOperation> = {}): ComputeOperation {
 const onOperation = vi.fn();
 const onRefused = vi.fn();
 const actions = (operation: ComputeOperation) => (
-  <OperationActions operation={operation} onOperation={onOperation} onRefused={onRefused} />
+  <OperationActions titleId="title" operation={operation} onOperation={onOperation} onRefused={onRefused} />
 );
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const question = () => screen.queryByRole('dialog', { name: /delete the copy/ });
@@ -51,7 +51,7 @@ describe('the actions of an operation', () => {
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: cancelled });
     render(actions(move({ state: 'waiting', cancel_acknowledgement: null })));
 
-    press('Cancel operation');
+    press('Cancel');
 
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(cancelled));
     expect(question()).toBeNull();
@@ -66,14 +66,14 @@ describe('the actions of an operation', () => {
     vi.mocked(api.cancelMoveAndDeleteCopy).mockResolvedValue({ operation: cancelled });
     render(actions(move({ cancel_acknowledgement: reason })));
 
-    press('Cancel operation');
+    press('Cancel');
     expect(question()).toHaveTextContent(why);
     expect(question()).toHaveTextContent('deletes that copy');
     press('Keep the copy');
     await waitFor(() => expect(question()).toBeNull());
     expect(api.cancelMoveAndDeleteCopy).not.toHaveBeenCalled();
 
-    press('Cancel operation');
+    press('Cancel');
     fireEvent.click(
       within(question()!).getByRole('button', { name: 'Cancel move and delete copy' }),
     );
@@ -89,14 +89,14 @@ describe('the actions of an operation', () => {
     );
     const { rerender } = render(actions(move({ state: 'waiting' })));
 
-    press('Cancel operation');
+    press('Cancel');
 
     expect(await screen.findByRole('alert')).toHaveTextContent(refusal);
     expect(onRefused).toHaveBeenCalledOnce();
     expect(onOperation).not.toHaveBeenCalled();
     rerender(actions(move({ cancel_acknowledgement: 'source_ended_copy_kept' })));
     expect(screen.getByRole('alert')).toHaveTextContent(refusal);
-    press('Cancel operation');
+    press('Cancel');
     expect(question()).toBeInTheDocument();
   });
 
@@ -105,7 +105,7 @@ describe('the actions of an operation', () => {
     const { rerender } = render(
       actions(move({ cancel_acknowledgement: 'source_silent_copy_kept' })),
     );
-    press('Cancel operation');
+    press('Cancel');
     rerender(actions(move({ cancel_acknowledgement: 'source_ended_copy_kept' })));
     expect(question()).toHaveTextContent('did not answer');
 
@@ -127,12 +127,12 @@ describe('the actions of an operation', () => {
     );
     render(actions(move({ state: 'waiting' })));
 
-    press('Cancel operation');
+    press('Cancel');
 
     const asking = screen.getByRole('button', { name: 'Checking the old server…' });
     expect(asking).toHaveAttribute('aria-disabled', 'true');
     answer({ operation: move({ state: 'cancelled' }) });
-    expect(await screen.findByRole('button', { name: 'Cancel operation' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
   it('retries without a question', async () => {
@@ -140,7 +140,7 @@ describe('the actions of an operation', () => {
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });
     render(actions(move({ cancel_acknowledgement: 'source_silent_copy_kept' })));
 
-    press('Retry operation');
+    press('Try again');
 
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(retried));
     expect(api.actOnComputeOperation).toHaveBeenCalledWith('move-a', 'retry');

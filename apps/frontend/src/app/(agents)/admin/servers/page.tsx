@@ -18,7 +18,6 @@ import { ServerDefaultsNote } from '../hosts/HostSettings';
 import PlacementControl from '../hosts/PlacementControl';
 import { serverLoad } from '../hosts/serverLoad';
 import { StaleReadNote } from '../hosts/StaleReadNote';
-import UnavailableServers from '../hosts/UnavailableServers';
 import { useHostActions } from '../hosts/useHostActions';
 import { useRunnerPool } from '../hosts/useRunnerPool';
 import { computeServers } from '../reads/servers';
@@ -58,7 +57,6 @@ function ServersView() {
 
   return (
     <AdminPage section="servers">
-      {actions.confirmation}
       <ComputeResources
         header={(headActions) => (
           <>
@@ -97,14 +95,8 @@ function ServersView() {
             onPin={actions.pin}
           />
         }
-        footer={
-          <UnavailableServers
-            servers={servers}
-            hosts={hosts}
-            busy={busy}
-            onForget={actions.forget}
-          />
-        }
+        hosts={hosts}
+        onPool={runners.keep}
         loadOf={(ids) =>
           serverLoad(
             servers
