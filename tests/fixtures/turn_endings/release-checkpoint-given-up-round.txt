@@ -28,7 +28,7 @@ agent_jobs turn-2: updated
   state: "running" -> "failed"
   current_attempt_id: turn-2-attempt-4 -> null
   detail: null -> "not run because the sandbox could not be restored"
-  claim_retry_at: null -> in 30 s
+  claim_retry_at: null -> in 45 s
   renewed updated_at, revision
 agent_notification_changes turn-2 job: updated
   terminal: false -> true

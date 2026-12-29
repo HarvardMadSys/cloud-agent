@@ -1,9 +1,11 @@
-The owner's access ends while a turn is queued, with a message and a goal behind it.
+The owner's access ends while two turns are queued, with a message and a goal behind them.
 
 locks, in order
   - agent_threads chat-1: no key update
   - agent_jobs turn-2: no key update
+    agent_jobs turn-3: no key update
     agent_notification_changes turn-2 job: no key update
+    agent_notification_changes turn-3 job: no key update
   - agent_environment_bindings #1: key share
   - agent_thread_sandbox_memberships chat-1: update
 
@@ -13,7 +15,15 @@ agent_jobs turn-2: updated
   cancel_requested: false -> true
   terminal_resume_pending: false -> true
   renewed updated_at, revision
+agent_jobs turn-3: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
 agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_notification_changes turn-3 job: updated
   terminal: false -> true
   renewed change_xid, changed_at
 agent_thread_sandbox_memberships chat-1: updated

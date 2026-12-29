@@ -12,10 +12,23 @@ To write them again after an intended change, with any number of workers::
 
 ``tests/unit/test_job_state_transitions.py`` lists the statements that write a turn's state. A new
 one belongs there, and its ending here.
+
+Three conditions in those statements have no record, because no call leaves what they exclude:
+
+- A finish asks for the lease again as it writes the turn. It locked the attempt and read the same
+  lease just before.
+- A host's count of used slots does not go below zero. Each claim adds one, only the call that
+  closes the claim's attempt takes it away, and an enrolment counts the running attempts.
+- Only a message that is ``sending`` is handed over again. Whatever ends the sending also takes the
+  turn's name off the message.
+
+Nor can a record show that a claim handed back prefers the reason of a stopped turn to the detail
+the turn has: a turn has no detail before it ends.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import difflib
 import os
@@ -72,7 +85,7 @@ _HOST, _NEXT_HOST = "runner-a", "runner-c"
 _CONTAINER = "container-aa"
 _SANDBOX = "asbx_restore"
 _SESSION = "native-restore"
-_IDLE_S, _RETRY_S = 1800, 30
+_IDLE_S, _RETRY_S = 1800, 45
 #: The delays that an ending can set: these two, and how long a stopped turn may still run.
 _DELAYS_S = {_RETRY_S, int(STOPPED_TURN_LIMIT_S), _IDLE_S}
 _FAILED = "the agent failed"
@@ -126,8 +139,10 @@ class _Scene:
     # -- the chat's turns -----------------------------------------------------
 
     async def first_turn(self, stage: str = "queued", **created: Any) -> None:
-        await enable_archives(self.store)
-        await enrol_host(self.store, _HOST, ARCHIVE_HOST)
+        """The first turn of a new chat, which is the chat from here on."""
+        if not self.turn:
+            await enable_archives(self.store)
+            await enrol_host(self.store, _HOST, ARCHIVE_HOST)
         self.turn = await create_job(self.store, user_id=_OWNER, **created)
         await self.reach(stage)
 
@@ -144,9 +159,12 @@ class _Scene:
     async def goal_round(self, stage: str = "queued") -> None:
         """An automatic round of the chat's goal, behind a first turn that succeeded."""
         await self.first_turn_succeeds()
+        await self.queue_first_round()
+        await self.reach(stage)
+
+    async def queue_first_round(self) -> None:
         goal = await self.set_goal()
         await self.queue_round(goal, wakeup_id=await self.owner_wakeup())
-        await self.reach(stage)
 
     async def queue_round(self, goal: dict[str, Any], *, wakeup_id: str, late: int = 0) -> None:
         """Queue the round that a wakeup asked for, ``late`` goal writes after it was decided."""
@@ -175,6 +193,11 @@ class _Scene:
     @property
     def chat(self) -> str:
         return self.turn["thread_id"]
+
+    async def state(self) -> str:
+        job = await self.store.conversation_queries.get_job(self.turn["id"])
+        assert job is not None
+        return job["state"]
 
     # -- what its host reports ------------------------------------------------
 
@@ -275,6 +298,13 @@ class _Scene:
     async def expire(self) -> None:
         await expire_attempt(self.pool, self.store, self.claim["attempt_id"])
 
+    async def turn_ended_alone(self) -> None:
+        """The turn ends and its attempt runs on. No call leaves this, since each ends both."""
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", self.turn["id"]
+            )
+
     async def reap(self, action: str, *, max_attempts: int = 3) -> None:
         actions = await self.store.attempt_commands.reap_expired(max_attempts=max_attempts)
         assert [taken["action"] for taken in actions] == [action]
@@ -287,9 +317,9 @@ class _Scene:
             == state
         )
 
-    async def set_goal(self, **changes: Any) -> dict[str, Any]:
+    async def set_goal(self, objective: str = "ship it", **changes: Any) -> dict[str, Any]:
         goal = await self.store.goals.set_goal(
-            thread_id=self.chat, user_id=_OWNER, goal=GoalInput(objective="ship it", **changes)
+            thread_id=self.chat, user_id=_OWNER, goal=GoalInput(objective=objective, **changes)
         )
         assert goal is not None
         return goal
@@ -351,6 +381,11 @@ class _Scene:
         settled = await self.store.pending_messages.settle_queue(thread_id=self.chat)
         assert settled.head is not None and settled.parent_job_id == self.turn["id"]
 
+    async def archive(self, *others: str) -> None:
+        await self.store.conversation_commands.set_sessions_archived(
+            thread_ids=[*others, self.chat], user_id=_OWNER, archived=True
+        )
+
     async def access_ends(self) -> None:
         await self.store.owner_work.end_owner_work(_OWNER)
 
@@ -382,6 +417,11 @@ class _Scene:
         if reserved:
             self.sandbox = await reserve(self.store, self.turn, self.claim, self.host, _SANDBOX)
 
+    async def sandbox_lost(self) -> None:
+        """The sandbox is lost with another chat's turn, which leaves this chat's turns as they are."""
+        async with self.pool.acquire() as conn:
+            await conn.execute("UPDATE agent_sandboxes SET state = 'lost'")
+
     async def last_restore(self) -> None:
         """Take the queued turn as often as a host may report the checkpoint invalid."""
         for delay in RESTORE_RETRY_DELAYS_S[: INVALID_REPORTS_OF_ONE_HOST - 1]:
@@ -407,11 +447,11 @@ def _ending(function: _Ending) -> _Ending:
 
 @_ending
 async def finish_succeeded_settled(scene: _Scene) -> None:
-    """The runner reports success after the turn settled."""
+    """The runner reports success after the turn settled, and names another commit than the turn."""
     await scene.later_turn("settled")
     await scene.others_wait()
     async with scene.ending():
-        assert await scene.finish("succeeded", "agent completed")
+        assert await scene.finish("succeeded", "agent completed", base_sha="c0ffee00")
 
 
 @_ending
@@ -482,11 +522,11 @@ async def finish_failed_not_begun(scene: _Scene) -> None:
 
 @_ending
 async def finish_failed_before_container(scene: _Scene) -> None:
-    """The runner reports a failure of a first turn whose sandbox never got a container."""
-    await scene.first_turn("reserved")
+    """A first turn without a commit fails before its container, and the runner names the commit."""
+    await scene.first_turn("reserved", base_sha=None)
     await scene.others_wait()
     async with scene.ending():
-        assert await scene.finish("failed", "the image could not be pulled")
+        assert await scene.finish("failed", "the image could not be pulled", base_sha="c0ffee00")
 
 
 @_ending
@@ -511,6 +551,17 @@ async def finish_failed_restoring(scene: _Scene) -> None:
 async def finish_failed_before_restore(scene: _Scene) -> None:
     """The control plane refuses a turn whose claim would have restored the sandbox."""
     await scene.restoring(reserved=False)
+    async with scene.ending():
+        assert await scene.finish("failed", "the model connection was deleted")
+
+
+@_ending
+async def finish_failed_sandbox_lost(scene: _Scene) -> None:
+    """The control plane refuses a turn whose sandbox is lost, with two turns queued behind it."""
+    await scene.later_turn("claimed")
+    await scene.others_wait()
+    await scene.message_behind()
+    await scene.sandbox_lost()
     async with scene.ending():
         assert await scene.finish("failed", "the model connection was deleted")
 
@@ -583,6 +634,16 @@ async def finish_cancelled_access_ended_unsettled(scene: _Scene) -> None:
     await scene.access_ends()
     async with scene.ending():
         assert await scene.finish("cancelled", "cancelled by owner")
+
+
+@_ending
+async def finish_failed_access_ended_context_lost(scene: _Scene) -> None:
+    """The runner gives up the chat of a turn stopped as access ended, then reports a failure."""
+    await scene.later_turn("admitted")
+    await scene.access_ends()
+    async with scene.ending():
+        await scene.abandon(_FAILED, lost=True)
+        assert await scene.finish("failed", _FAILED)
 
 
 @_ending
@@ -688,6 +749,46 @@ async def release_stopped_round(scene: _Scene) -> None:
 
 
 @_ending
+async def release_stopped_round_of_edited_goal(scene: _Scene) -> None:
+    """A host hands back a stopped automatic round after its owner edited the goal."""
+    await scene.goal_round("reserved")
+    await scene.stop()
+    await scene.set_goal(max_rounds=5)
+    async with scene.ending():
+        assert await scene.release(_BUSY)
+
+
+@_ending
+async def release_stopped_sandbox_lost(scene: _Scene) -> None:
+    """A stopped turn is handed back after its sandbox was lost, with two turns queued behind it."""
+    await scene.later_turn("claimed")
+    await scene.others_wait()
+    await scene.message_behind()
+    await scene.stop()
+    await scene.sandbox_lost()
+    async with scene.ending():
+        assert await scene.release("credential_unavailable")
+
+
+@_ending
+async def release_access_ended(scene: _Scene) -> None:
+    """A host hands back a turn that was stopped because its owner's access ended."""
+    await scene.later_turn("reserved")
+    await scene.access_ends()
+    async with scene.ending():
+        assert await scene.release(_BUSY)
+
+
+@_ending
+async def release_ended_turn(scene: _Scene) -> None:
+    """A host hands back a claim whose turn has already ended."""
+    await scene.later_turn("reserved")
+    await scene.turn_ended_alone()
+    async with scene.ending():
+        assert await scene.release(_BUSY)
+
+
+@_ending
 async def release_before_restore(scene: _Scene) -> None:
     """The control plane takes back a claim before the sandbox was asked for."""
     await scene.restoring(reserved=False)
@@ -707,6 +808,14 @@ async def release_restoring(scene: _Scene, reason: str = _BUSY) -> None:
 async def release_restore_failed(scene: _Scene) -> None:
     """A host hands back a turn because the restore failed."""
     await scene.restoring()
+    async with scene.ending():
+        assert await scene.release(RESTORE_FAILED_RELEASE_REASON)
+
+
+@_ending
+async def release_restore_failed_before_sandbox(scene: _Scene) -> None:
+    """A host hands back a turn because the restore failed, before it reserved the sandbox."""
+    await scene.restoring(reserved=False)
     async with scene.ending():
         assert await scene.release(RESTORE_FAILED_RELEASE_REASON)
 
@@ -743,8 +852,7 @@ async def release_checkpoint_given_up(scene: _Scene) -> None:
 async def release_checkpoint_given_up_round(scene: _Scene) -> None:
     """A host reports the checkpoint invalid for the last time, for an automatic round."""
     await scene.in_checkpoint()
-    goal = await scene.set_goal()
-    await scene.queue_round(goal, wakeup_id=await scene.owner_wakeup())
+    await scene.queue_first_round()
     await scene.last_restore()
     async with scene.ending():
         assert await scene.release(CHECKPOINT_INVALID_RELEASE_REASON)
@@ -768,6 +876,38 @@ async def reap_last_attempt(scene: _Scene) -> None:
     """The lease of a turn without a sandbox expires, and it has no attempt left."""
     await scene.first_turn("claimed")
     await scene.others_wait()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("failed", max_attempts=1)
+
+
+@_ending
+async def reap_handed_back_before(scene: _Scene) -> None:
+    """A turn's lease expires after an earlier claim was handed back, which spent no attempt."""
+    scene.handed_back = 1
+    await scene.first_turn("claimed")
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("queued", max_attempts=2)
+
+
+@_ending
+async def reap_last_attempt_sandbox_lost(scene: _Scene) -> None:
+    """A turn's last attempt expires after its sandbox was lost, with two turns queued behind it."""
+    await scene.later_turn("claimed")
+    await scene.others_wait()
+    await scene.message_behind()
+    await scene.expire()
+    await scene.sandbox_lost()
+    async with scene.ending():
+        await scene.reap("failed", max_attempts=1)
+
+
+@_ending
+async def reap_last_attempt_round_of_replaced_goal(scene: _Scene) -> None:
+    """An automatic round's last attempt expires after its owner replaced the goal."""
+    await scene.goal_round("claimed")
+    await scene.set_goal("write the docs")
     await scene.expire()
     async with scene.ending():
         await scene.reap("failed", max_attempts=1)
@@ -938,11 +1078,7 @@ async def reap_restoring_last_attempt(scene: _Scene) -> None:
 async def reap_ended_turn(scene: _Scene) -> None:
     """The lease of an admitted attempt expires, whose turn has already ended."""
     await scene.later_turn("admitted")
-    # Every ending closes the attempt with the turn, so no call leaves this.
-    async with scene.pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", scene.turn["id"]
-        )
+    await scene.turn_ended_alone()
     await scene.expire()
     async with scene.ending():
         await scene.reap("closed_stale")
@@ -979,10 +1115,32 @@ async def stop_queued_round(scene: _Scene) -> None:
 
 
 @_ending
+async def stop_queued_sandbox_lost(scene: _Scene) -> None:
+    """The owner stops a queued turn whose sandbox is lost, with two turns queued behind it."""
+    await scene.later_turn()
+    await scene.message_behind()
+    await scene.message_behind()
+    await scene.set_goal()
+    await scene.sandbox_lost()
+    async with scene.ending():
+        await scene.stop("cancelled")
+
+
+@_ending
 async def stop_running(scene: _Scene) -> None:
     """The owner stops a running turn, which its runner then ends."""
     await scene.later_turn("admitted")
     await scene.others_wait()
+    async with scene.ending():
+        await scene.stop()
+
+
+@_ending
+async def stop_running_archived(scene: _Scene) -> None:
+    """The owner stops a running turn whose chat is archived, which has paused the queue."""
+    await scene.later_turn("admitted")
+    await scene.send("Update the docs.")
+    await scene.archive()
     async with scene.ending():
         await scene.stop()
 
@@ -1000,8 +1158,9 @@ async def stop_ended(scene: _Scene) -> None:
 
 @_ending
 async def access_ends_queued(scene: _Scene) -> None:
-    """The owner's access ends while a turn is queued, with a message and a goal behind it."""
+    """The owner's access ends while two turns are queued, with a message and a goal behind them."""
     await scene.later_turn()
+    await scene.message_behind()
     await scene.set_goal()
     await scene.send("Update the docs.")
     async with scene.ending():
@@ -1026,9 +1185,19 @@ async def access_ends_admitted(scene: _Scene) -> None:
 
 
 @_ending
+async def access_ends_stopped(scene: _Scene) -> None:
+    """The owner's access ends after the owner stopped the running turn."""
+    await scene.later_turn("admitted")
+    await scene.stop()
+    async with scene.ending():
+        await scene.access_ends()
+
+
+@_ending
 async def delete_queued(scene: _Scene) -> None:
-    """The owner deletes a chat with a queued turn, and a message and a goal behind it."""
+    """The owner deletes a chat with two queued turns, and a message and a goal behind them."""
     await scene.later_turn()
+    await scene.message_behind()
     await scene.set_goal()
     await scene.send("Update the docs.")
     async with scene.ending():
@@ -1161,9 +1330,21 @@ async def withdraw_archived(scene: _Scene) -> None:
     await scene.goal_round()
     await scene.send("Update the docs.")
     async with scene.ending():
-        await scene.store.conversation_commands.set_sessions_archived(
-            thread_ids=[scene.chat], user_id=_OWNER, archived=True
-        )
+        await scene.archive()
+
+
+@_ending
+async def withdraw_archived_two_chats(scene: _Scene) -> None:
+    """The owner archives two chats at once, each with a queued round."""
+    await scene.first_turn_succeeds()
+    first = scene.turn
+    await scene.first_turn("claimed")
+    assert await scene.finish("failed", "the model connection was deleted")
+    await scene.queue_first_round()
+    second, scene.turn = scene.chat, first
+    await scene.queue_first_round()
+    async with scene.ending():
+        await scene.archive(second)
 
 
 # -- the chat's context or sandbox is lost while a turn is queued -------------
@@ -1243,9 +1424,23 @@ async def lost_found_by_sweep(scene: _Scene) -> None:
     """The sweep finds a queued turn whose chat was lost with another chat's turn."""
     await scene.later_turn()
     await scene.set_goal()
-    # What a given up checkpoint leaves of the other chats of its sandbox.
+    await scene.sandbox_lost()
+    async with scene.ending():
+        await scene.store.attempt_commands.sweep_queued_follow_ups()
+
+
+@_ending
+async def lost_found_by_sweep_behind_running(scene: _Scene) -> None:
+    """The sweep finds two queued turns behind a running one, in a chat whose context is lost."""
+    await scene.later_turn("claimed")
+    await scene.message_behind()
+    await scene.message_behind()
+    # Whatever loses a chat fails its queued turns too, so no call leaves this.
     async with scene.pool.acquire() as conn:
-        await conn.execute("UPDATE agent_sandboxes SET state = 'lost'")
+        await conn.execute(
+            "UPDATE agent_thread_sandbox_memberships "
+            "SET native_state = 'lost', context_status = 'lost'"
+        )
     async with scene.ending():
         await scene.store.attempt_commands.sweep_queued_follow_ups()
 
@@ -1257,6 +1452,44 @@ async def lost_found_by_sweep(scene: _Scene) -> None:
 async def _scene(job_pool) -> AsyncIterator[_Scene]:
     async with recorder(job_pool, delays_s=_DELAYS_S) as watched:
         yield _Scene(job_pool, watched)
+
+
+@contextlib.asynccontextmanager
+async def _held(pool: Any, table: str, row_id: Any) -> AsyncIterator[None]:
+    """Another writer holds the row meanwhile. A call that waits for it fails after a minute."""
+    async with pool.acquire() as conn, conn.transaction(), asyncio.timeout(60):
+        await conn.execute(f"SELECT 1 FROM {table} WHERE id = $1 FOR NO KEY UPDATE", row_id)
+        yield
+
+
+@pytest.mark.parametrize("held", ["agent_attempts", "agent_jobs", "agent_threads"])
+async def test_an_expired_attempt_that_is_in_use_is_left_to_the_next_pass(
+    scene: _Scene, held: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    await scene.later_turn("claimed")
+    await scene.expire()
+    rows = {
+        "agent_attempts": scene.claim["attempt_id"],
+        "agent_jobs": scene.turn["id"],
+        "agent_threads": scene.chat,
+    }
+    async with _held(scene.pool, held, rows[held]):
+        assert await scene.store.attempt_commands.reap_expired() == []
+    # An error in one attempt is logged, and also leaves it to the next pass.
+    assert "agent_attempt_reap_failed" not in caplog.text
+    await scene.reap("queued")
+
+
+async def test_a_lost_chat_that_is_in_use_is_left_to_the_next_sweep(scene: _Scene) -> None:
+    await scene.later_turn()
+    await scene.sandbox_lost()
+    states = []
+    async with _held(scene.pool, "agent_threads", scene.chat):
+        await scene.store.attempt_commands.sweep_queued_follow_ups()
+        states.append(await scene.state())
+    await scene.store.attempt_commands.sweep_queued_follow_ups()
+    states.append(await scene.state())
+    assert states == ["queued", "failed"]
 
 
 #: The tests that read a record of another test, which may be about to be written.

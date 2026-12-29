@@ -1,4 +1,4 @@
-The runner reports success after the turn settled.
+The runner reports success after the turn settled, and names another commit than the turn.
 
 locks, in order
   - agent_attempts turn-2-attempt-1: update

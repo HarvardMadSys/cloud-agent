@@ -1,13 +1,16 @@
-The owner deletes a chat with a queued turn, and a message and a goal behind it.
+The owner deletes a chat with two queued turns, and a message and a goal behind them.
 
 locks, in order
   - agent_threads chat-1: no key update
   - agent_notification_changes chat-1 thread: no key update
     agent_recent_requests #1: update
     agent_recent_requests #2: update
+    agent_recent_requests #3: update
   - agent_environment_bindings #1: key share
     agent_jobs turn-2: no key update
+    agent_jobs turn-3: no key update
     agent_notification_changes turn-2 job: no key update
+    agent_notification_changes turn-3 job: no key update
   - agent_thread_sandbox_memberships chat-1: update
   - agent_pending_messages #1: update
 
@@ -17,13 +20,22 @@ agent_jobs turn-2: updated
   cancel_requested: false -> true
   terminal_resume_pending: false -> true
   renewed updated_at, revision
+agent_jobs turn-3: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
 agent_notification_changes chat-1 thread: renewed change_xid, changed_at
 agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_notification_changes turn-3 job: updated
   terminal: false -> true
   renewed change_xid, changed_at
 agent_pending_messages #1: deleted
 agent_recent_requests #1: deleted
 agent_recent_requests #2: deleted
+agent_recent_requests #3: deleted
 agent_thread_sandbox_memberships chat-1: updated
   residency_status: "hot" -> "none"
   renewed residency_last_active_at

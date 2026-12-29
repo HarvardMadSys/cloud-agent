@@ -1,4 +1,4 @@
-The runner reports a failure of a first turn whose sandbox never got a container.
+A first turn without a commit fails before its container, and the runner names the commit.
 
 locks, in order
   - agent_attempts turn-1-attempt-1: update
@@ -25,6 +25,7 @@ agent_goal_wakeups #1: updated
   waiting_job_id: "turn-1" -> null
   renewed updated_at
 agent_jobs turn-1: updated
+  base_sha: null -> "c0ffee00"
   state: "running" -> "failed"
   detail: null -> "the image could not be pulled"
   renewed updated_at, revision

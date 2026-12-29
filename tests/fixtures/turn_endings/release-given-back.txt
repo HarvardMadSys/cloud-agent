@@ -30,7 +30,7 @@ agent_job_events new: inserted
 agent_jobs turn-2: updated
   state: "running" -> "queued"
   current_attempt_id: turn-2-attempt-1 -> null
-  claim_retry_at: null -> in 30 s
+  claim_retry_at: null -> in 45 s
   renewed updated_at, revision
 agent_notification_changes turn-2 job: renewed change_xid, changed_at
 agent_pending_messages #1: updated
