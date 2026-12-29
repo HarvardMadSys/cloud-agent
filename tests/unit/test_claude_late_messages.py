@@ -145,6 +145,18 @@ def test_a_late_message_answered_within_the_turn_does_not_end_it(monkeypatch):
     history = [
         *_HISTORY[:4],
         _record("assistant", "assistant-agent", "The agent is done."),
-        *_HISTORY[5:],
+        # It was read, so the platform did not send it again.
+        *_HISTORY[7:],
     ]
     assert _claude_script(monkeypatch)["assistant_anchor"](history, 1) == "assistant-agent"
+
+
+@pytest.mark.parametrize("before", ["", "Notes of the platform.\n\n"])
+def test_a_late_message_that_was_sent_again_ends_the_turn_without_a_stop(monkeypatch, before):
+    """Claude may have ended its answer to it before the host's Stop came."""
+    anchor = _claude_script(monkeypatch)["assistant_anchor"]
+    history = [*_HISTORY[:4], _record("user", "sent-again", f"{before}also test it")]
+    assert anchor(history, 1) == "assistant-1"
+
+    another = [*_HISTORY[:4], _record("user", "another", "please also test it")]
+    assert anchor(another, 1) == "assistant-late"

@@ -11,10 +11,30 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from claude_agent_sdk import fork_session
+from claude_agent_sdk._internal import session_mutations
+from claude_agent_sdk._internal.session_mutations import _parse_fork_transcript
 from claude_agent_sdk._internal.sessions import _resolve_session_file_path
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+def _parse_escaped(content: bytes, session_id: str) -> tuple[list[dict[str, Any]], list[Any]]:
+    """The SDK's reader, for a history with line separators in its texts.
+
+    Claude writes U+0085, U+2028 and U+2029 as they are. The SDK takes each for the end of a line,
+    and would leave out the record and what came before it. JSON may hold them escaped as well.
+    """
+    for separator in "\x85\u2028\u2029":
+        content = content.replace(separator.encode(), f"\\u{ord(separator):04x}".encode())
+    return _parse_fork_transcript(content, session_id)
+
+
+# ``fork_session`` takes no reader. The import above fails if the SDK moves its own.
+vars(session_mutations)["_parse_fork_transcript"] = _parse_escaped
 
 
 def _session_entries(session_id: str, directory: str) -> list[dict[str, Any]]:
@@ -28,7 +48,7 @@ def _session_entries(session_id: str, directory: str) -> list[dict[str, Any]]:
         raise ValueError(f"native session {session_id} could not be read") from exc
 
     entries: list[dict[str, Any]] = []
-    for line in content.splitlines():
+    for line in content.split("\n"):
         try:
             entry = json.loads(line)
         except (json.JSONDecodeError, ValueError):
@@ -209,6 +229,8 @@ def _is_platform_user(entry: dict[str, Any]) -> bool:
 
 
 _COMMAND = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
+#: The other name of a command that has an answer. Claude writes the first.
+_ALIASES = {"/doctor": "/checkup"}
 _COMMAND_ARGS = re.compile(r"<command-args>(.*)</command-args>", re.DOTALL)
 
 
@@ -224,7 +246,8 @@ def _prompt_texts(entry: dict[str, Any]) -> list[str]:
     if command is None:
         return [content.strip()]
     args = _COMMAND_ARGS.search(content)
-    return [f"{command[1]} {args[1] if args else ''}".strip()]
+    names = [command[1], _ALIASES.get(command[1], command[1])]
+    return [f"{name} {args[1] if args else ''}".strip() for name in names]
 
 
 class Prompt(NamedTuple):
@@ -243,11 +266,25 @@ class Prompt(NamedTuple):
 
     def is_in(self, entry: dict[str, Any]) -> bool:
         return any(
-            len(text) >= self.length
-            and hashlib.sha256(text[-self.length :].encode("utf-8", "surrogatepass")).hexdigest()
-            == self.sha256
+            hashlib.sha256(end.encode("utf-8", "surrogatepass")).hexdigest() == self.sha256
             for text in _prompt_texts(entry)
+            for end in self._ends(text)
         )
+
+    def _ends(self, text: str) -> Iterator[str]:
+        """The ends of ``text`` that may be this prompt.
+
+        A command has one space after its name in ``length`` and ``sha256``, and any here.
+        """
+        if len(text) >= self.length:
+            yield text[-self.length :]
+        if "/" not in text:
+            return
+        for space in re.finditer(r"\s+", text):
+            start = space.start() - (self.length - 1 - (len(text) - space.end()))
+            name = text[max(start, 0) : space.start()]
+            if start >= 0 and name.startswith("/") and name.split() == [name] and space[0] != " ":
+                yield f"{name} {text[space.end() :]}"
 
 
 #: How this program ends when the history does not tell where the turn is.
@@ -296,7 +333,7 @@ def place_of_prompt(entries: list[dict[str, Any]], prompt: Prompt) -> int | None
         place for place, index in enumerate(prompts, start=1) if prompt.is_in(entries[index])
     ]
     found = place_in_history(prompt.nth, len(equal), *prompt[3:])
-    if found is None:
+    if found is None or not 1 <= found <= len(equal):
         return None
     # The rule takes the newest turn to be the last prompt. The last equal one need not be.
     missing = prompt.of - len(equal)
@@ -310,15 +347,24 @@ def place_of_prompt(entries: list[dict[str, Any]], prompt: Prompt) -> int | None
     return equal[found - 1]
 
 
+def _was_sent_again(late: list[str], prompt: list[str]) -> bool:
+    """Whether ``prompt`` is the late message, with or without what the platform puts before it."""
+    return any(
+        text and (after == text or after.endswith(f"\n{text}")) for text in late for after in prompt
+    )
+
+
 def _end_of_turn(entries: list[dict[str, Any]], start: int, end: int) -> int:
     """Where a turn ends that has late messages before the next prompt at ``end``.
 
-    It ends at the message whose answer the host stopped. While background agents hold a turn
-    open, Claude answers such a message within the turn.
+    It ends at the message whose answer the host stopped, or that the platform sent again as the
+    next prompt. While background agents hold a turn open, Claude answers such a message within
+    the turn.
     """
+    following_texts = _prompt_texts(entries[end]) if end < len(entries) else []
     late = [index for index in range(start, end) if _is_late_message(entries[index])]
     for index, following in zip(late, [*late, end][1:], strict=True):
-        if any(
+        if _was_sent_again(_prompt_texts(entries[index]), following_texts) or any(
             entry.get("type") == "user"
             and _is_interrupt(entry, (entry.get("message") or {}).get("content"))
             for entry in entries[index:following]
@@ -364,7 +410,7 @@ def keep_late_messages(session_id: str, directory: str) -> None:
         return
     content = Path(path).read_text(encoding="utf-8")
     renamed: dict[str, str] = {}
-    for line in content.splitlines():
+    for line in filter(None, content.split("\n")):
         entry = json.loads(line)
         if isinstance(entry, dict) and _is_late_message(entry):
             old = str(entry["uuid"])

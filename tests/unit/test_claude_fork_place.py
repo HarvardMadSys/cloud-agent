@@ -22,7 +22,7 @@ from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.claude.session import SENT_INTO_TURN
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
-from cloud_agent_shared.fork_prompt import fork_prompt
+from cloud_agent_shared.fork_prompt import WHITESPACE, fork_prompt
 
 
 def _user(text: str) -> dict[str, Any]:
@@ -125,6 +125,60 @@ def test_a_history_that_holds_a_message_twice_is_unclear_only_there(script):
     """As in a chat whose late message was sent before these had an id."""
     entries = _history(*map(_answered, ["build it", "test it", "test it", "commit"]))
     assert _places(script, entries, ["build it", "test it", "commit"]) == [1, None, 4]
+
+
+@pytest.mark.parametrize("space", ["\n", "  ", "\t", "\u00a0\n ", "\u2028"])
+def test_the_space_after_a_commands_name_does_not_matter(script, space):
+    """Claude writes the name and the arguments, not what was between them."""
+    sent = [f"/init{space}focus  on\ntests", "build it", "/init focus on tests"]
+    entries = _history(
+        _run("init", "focus  on\ntests"), _answered("build it"), _run("init", "focus on tests")
+    )
+    assert _places(script, entries, sent) == [1, 2, 3]
+    # A command that Claude does not know is kept as it was sent, and so is one behind notes.
+    for before in ("", "Notes.\n\n"):
+        entries = _history(*(_answered(before + text) for text in sent))
+        assert _places(script, entries, sent) == [1, 2, 3]
+    for other in ("/initfocus on tests", "/init focus\non tests"):
+        assert _places(script, _history(_answered(other)), sent[2:]) == [None]
+
+
+def test_a_command_is_found_under_its_other_name(script):
+    entries = _history(_run("doctor", ""), _answered("build it"))
+    assert _places(script, entries, ["/checkup", "build it"]) == [1, 2]
+    # Both names have the same record, so neither is certain.
+    entries = _history(_run("doctor", ""), _run("doctor", ""))
+    assert _places(script, entries, ["/checkup", "/doctor"]) == [None, None]
+
+
+def test_the_database_trims_what_python_does():
+    assert set(WHITESPACE) == {
+        chr(code) for code in range(sys.maxunicode + 1) if chr(code).isspace()
+    }
+
+
+@pytest.mark.parametrize("numbers", [(3, 2, 0, 0), (2, 2, 0, 5), (1, 3, 1, 0), (9, 9, 0, 9)])
+def test_numbers_that_do_not_fit_are_a_refusal(script, numbers):
+    entries = _history(_answered("go on"), _answered("build it"))
+    prompt = script["Prompt"](5, fork_prompt("go on", 1, 1).sha256, *numbers)
+    assert script["place_of_prompt"](entries, prompt) in (None, 1)
+
+
+def test_unicode_line_separators_do_not_break_a_record(script, monkeypatch, tmp_path):
+    texts = ["build it", "one\u2028two\u2029three\x85four", "commit"]
+    entries = _history(*map(_answered, texts))
+    lines = [json.dumps(entry, ensure_ascii=False) for entry in entries]
+    path = tmp_path / "source.jsonl"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    monkeypatch.setitem(
+        script["main"].__globals__, "_resolve_session_file_path", lambda *_args: path
+    )
+
+    assert script["_session_entries"]("source", "/workspace") == entries
+    assert _places(script, entries, texts) == [1, 2, 3]
+    # ``fork_session`` looks its reader up in its own module.
+    parse = sys.modules["claude_agent_sdk._internal.session_mutations"]._parse_fork_transcript  # type: ignore[attr-defined]
+    assert parse(path.read_bytes(), "source") == (entries, [])
 
 
 def test_equal_prompts_are_told_apart_by_their_order(script):

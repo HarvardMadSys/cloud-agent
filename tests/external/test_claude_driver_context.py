@@ -46,12 +46,12 @@ def native_driver(tmp_path, monkeypatch):
     gateway = FakeAnthropicGateway()
     backend = ProcessBackend(acknowledged_unsafe=True)
 
-    def spawn(argv, env):
+    def spawn(argv, env, tools=""):
         # Only the process-placement seam is local. Launch flags, stdin,
         # event parsing, settlement, close and resume are production code.
         return backend.spawn(
             SandboxSpec(
-                argv=[binary, *argv[1:], "--tools", ""],
+                argv=[binary, *argv[1:], "--tools", tools],
                 workdir=str(workdir),
                 env={"PATH": os.environ["PATH"], "HOME": str(home), **env},
                 live_input=True,
@@ -67,11 +67,11 @@ def native_driver(tmp_path, monkeypatch):
     )
     sessions = []
 
-    def open_session(session_id=None, *, extra_env=None):
+    def open_session(session_id=None, *, extra_env=None, tools=""):
         driver = driver_for(ClaudeCodeRuntime())
         launch_context = replace(
             context,
-            spawn_live=lambda argv, env: spawn(argv, {**env, **(extra_env or {})}),
+            spawn_live=lambda argv, env: spawn(argv, {**env, **(extra_env or {})}, tools),
         )
         session = (
             driver.launch_resident_live(launch_context, session_id=session_id)
@@ -401,3 +401,94 @@ def test_a_fork_finds_its_turn_beside_commands_claude_does_not_run(native_driver
     order = [entry["uuid"] for entry in entries]
     assert order.index(ends[1]) < order.index(held[1]["uuid"]) < order.index(held[2]["uuid"])
     assert order.index(ends[3]) < order.index(held[3]["uuid"]) < order.index(ends[6])
+
+
+def _fork_helper(monkeypatch, config):
+    pytest.importorskip("claude_agent_sdk")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    return runpy.run_path(
+        str(Path(__file__).resolve().parents[2] / "deploy/sandbox/claude-session-fork"),
+        run_name="test_claude_session_fork",
+    )
+
+
+def _place(helper, entries, prompt, nth=1, of=1):
+    return helper["place_of_prompt"](entries, helper["Prompt"](*fork_prompt(prompt, nth, of)))
+
+
+def test_a_message_read_in_time_leaves_no_prompt_in_the_history(native_driver, monkeypatch):
+    gateway, open_session, config = native_driver
+    helper = _fork_helper(monkeypatch, config)
+    workspace = config.parent / "workspace"
+    source = open_session(tools="Bash")
+    gateway.commands.append("until [ -e go ]; do sleep 0.05; done; echo built")
+    turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
+    events = turn.iter_events()
+    next(event for event in events if event.event_type == "tool_use")
+    assert turn.inject("Also test it.", message_id="apmsg_in_time").accepted
+    (workspace / "go").touch()
+    assert [event.event_type for event in events].count("user_message") == 1
+    assert turn.wait().status == "completed"
+    _turn(source, "Commit.")
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=str(workspace))
+    assert "Also test it." in json.dumps(entries), "the history does not hold the message"
+    assert not any(map(helper["_is_late_message"], entries))
+    held = [entry for entry in entries if helper["_is_platform_user"](entry)]
+    assert [helper["_prompt_texts"](entry) for entry in held] == [["Build it."], ["Commit."]]
+
+
+def test_a_fork_keeps_a_history_with_unicode_line_separators(native_driver, monkeypatch):
+    """Claude writes them as they are, and the SDK takes them for the end of a record."""
+    sdk = pytest.importorskip("claude_agent_sdk")
+    gateway, open_session, config = native_driver
+    helper = _fork_helper(monkeypatch, config)
+    workdir = str(config.parent / "workspace")
+    source = open_session(tools="Bash")
+    _turn(source, "Build it.")
+    prompt = "Read this:\u2028one\u2029two\x85three"
+    gateway.commands.append("printf 'from a file \\342\\200\\250 more'")
+    _turn(source, prompt)
+    _turn(source, "Commit.")
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=workdir)
+    assert _place(helper, entries, "Commit.") == 3
+    fork = helper["fork_session"](
+        source_id, directory=workdir, up_to_message_id=helper["assistant_anchor"](entries, 3)
+    )
+    child = helper["_session_entries"](fork.session_id, directory=workdir)
+    held = [entry for entry in child if helper["_is_platform_user"](entry)]
+    assert [helper["_prompt_texts"](entry) for entry in held] == [
+        ["Build it."],
+        [prompt],
+        ["Commit."],
+    ]
+    assert "from a file \\u2028 more" in json.dumps(child)
+    assert sdk.fork_session is helper["fork_session"]
+
+
+def test_a_command_is_found_with_any_space_before_its_arguments(native_driver, monkeypatch):
+    _gateway, open_session, config = native_driver
+    helper = _fork_helper(monkeypatch, config)
+    sent = [
+        "/init\nfocus on tests",
+        "/init    two  spaces",
+        "/init\u00a0\n a\n b",
+        "/unknown\nfoo",
+        "/checkup",
+        "Build it.",
+    ]
+    source = open_session()
+    for prompt in sent:
+        _turn(source, prompt)
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=str(config.parent / "workspace"))
+    assert [_place(helper, entries, prompt) for prompt in sent] == [1, 2, 3, 4, 5, 6]
+    ends = [helper["assistant_anchor"](entries, place) for place in range(1, 7)]
+    assert len(set(ends)) == 6
