@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
+import { routeSignedOut } from './signedOutFixtures';
 
 // Tilted in 3D, Chromium painted the demo flat but hit-tested it in perspective, so a click on a
 // tab missed it.
@@ -8,30 +9,9 @@ import { NO_SESSION } from './session';
 const DEMO =
   'The Browser Regression Fixture workspace: a task list, the chat with the agent, and the changes it made';
 
-const OPTIONS = {
-  signup_enabled: true,
-  phone_signup_enabled: false,
-  email_delivery: true,
-  require_email_verification: true,
-  phone: { enabled: false, default_country_code: '' },
-  turnstile_site_key: '',
-  terms_url: '',
-  terms_text: 'Be kind.',
-  setup_required: false,
-  max_accounts_per_browser: 5,
-};
-
 test.use({ storageState: NO_SESSION });
 
-test.beforeEach(async ({ page }) => {
-  await page.route('**/api/v1/session/me', (route) =>
-    route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
-  );
-  await page.route('**/api/v1/auth/options', (route) => route.fulfill({ json: OPTIONS }));
-  await page.route('**/api/v1/auth/config', (route) =>
-    route.fulfill({ json: { signup_enabled: true } }),
-  );
-});
+test.beforeEach(({ page }) => routeSignedOut(page));
 
 test('the code of the page is fetched with its HTML, and the browser blocks none of it', async ({
   page,

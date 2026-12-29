@@ -81,8 +81,10 @@ class PostgresSettingsRepository(SettingsRepository):
                 raise settings.SettingsRevisionConflict()
             values = {**previous, **changes}
             settings.validate_settings_update(previous, values)
-            if values == previous:
-                return revision, values
+            values = settings.with_stored_secrets(previous, values)
+            changed = settings.recorded_changes(previous, values)
+            if not changed:
+                return revision, previous
             updated = await conn.fetchrow(
                 """
                 UPDATE agent_settings
@@ -93,12 +95,11 @@ class PostgresSettingsRepository(SettingsRepository):
                 json.dumps(values),
             )
             revision, values = _snapshot(updated)
-            if recorded := settings.recorded_changes(previous, values):
-                await insert_audit_row(
-                    conn,
-                    action="agent.settings.update",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    details={"revision": revision, "changes": recorded},
-                )
+            await insert_audit_row(
+                conn,
+                action="agent.settings.update",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"revision": revision, "changes": changed},
+            )
         return revision, values

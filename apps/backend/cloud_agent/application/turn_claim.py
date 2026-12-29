@@ -53,6 +53,7 @@ from cloud_agent.source_control.entitlement import (
     require_entitled_repo,
     require_repositories,
 )
+from cloud_agent.source_control.github_app import InstallationRefused
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.event_payloads import flattened_event_payload
@@ -441,12 +442,22 @@ async def _mint_credentials(
         else None
     )
     # Read-only, the runner's. The sandbox's own credentials come with its residency.
-    clone_token = await mint_clone_token(
-        store.attempt_commands, claim, app_credentials=app_credentials
-    )
-    repository_clone_tokens = await mint_repository_clone_tokens(
-        store.attempt_commands, claim, app_credentials=app_credentials
-    )
+    try:
+        clone_token = await mint_clone_token(
+            store.attempt_commands, claim, app_credentials=app_credentials
+        )
+        repository_clone_tokens = await mint_repository_clone_tokens(
+            store.attempt_commands, claim, app_credentials=app_credentials
+        )
+    except InstallationRefused as exc:
+        # An allowlisted repository's: a connected one is refused by the check before this.
+        raise await _end_turn(
+            store,
+            claim,
+            detail=str(exc),
+            event="agent_job_installation_refused",
+            error=Refused("forbidden", "repo_not_allowed", str(exc)),
+        ) from exc
     return _Credentials(
         worker_token=worker_token,
         model_connection=model_connection,

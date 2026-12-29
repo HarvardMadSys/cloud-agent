@@ -42,6 +42,7 @@ from cloud_agent_host.network import chat_network_ownership
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.network.guest_network_resync import GuestNetworkResync
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S
+from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.operation_profiling import substage
 
 if TYPE_CHECKING:
@@ -830,7 +831,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                     extra={"sandbox_id": spec.sandbox_id, "detail": str(exc)[:300]},
                 )
 
-        worker = threading.Thread(target=prepare, daemon=True, name="group-network-prepare")
+        worker = threading.Thread(target=carry(prepare), daemon=True, name="group-network-prepare")
         try:
             worker.start()
         except RuntimeError as exc:

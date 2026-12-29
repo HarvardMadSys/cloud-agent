@@ -30,12 +30,16 @@ from cloud_agent.api._revalidation import revalidated_json
 from cloud_agent.api._stream_slots import STREAM_SLOTS
 from cloud_agent.api._thread_history import message_response, thread_response
 from cloud_agent.api.deps import get_job_event_signal, get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import no_such_thread_error, typed_error
 from cloud_agent.domain.attempt_totals import ThreadStats, thread_stats
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS, THREAD_PAGE_MAX, THREAD_PAGE_SIZE
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas.conversations import AgentThreadResponse
+from cloud_agent.schemas.conversations import (
+    AgentSideChat,
+    AgentSideChatsResponse,
+    AgentThreadResponse,
+)
 from cloud_agent.schemas.events import AgentJobEventsResponse, AgentThreadEventsResponse
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
@@ -159,6 +163,31 @@ async def get_agent_thread_message(
         raise HTTPException(status_code=404, detail="Thread message not found")
     log_context.add(job_id=job_id)
     return message_response(message, offset)
+
+
+@router.get("/threads/{thread_id}/side-chats", response_model=AgentSideChatsResponse)
+async def list_agent_side_chats(
+    thread_id: str,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: Storage | None = Depends(get_storage),
+) -> AgentSideChatsResponse:
+    """List the side chats opened beside a conversation, archived ones too.
+
+    The task lists leave them out, and each takes a place in the conversation's sandbox until it
+    is deleted.
+    """
+    rows = await require_store(store).conversation_queries.list_side_chats(
+        thread_id=thread_id, user_id=user["user_id"]
+    )
+    if rows is None:
+        raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
+    return AgentSideChatsResponse(
+        side_chats=[
+            AgentSideChat(**{**row, "last_activity_at": _iso(row["last_activity_at"])})
+            for row in rows
+        ]
+    )
 
 
 @router.get("/jobs/{job_id}/thread/stats", response_model=ThreadStats)

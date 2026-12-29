@@ -22,6 +22,7 @@ from cloud_agent.context.command_executions import (
 from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.storage._sql.command_executions import (
     CALLS_SQL,
+    ENDS_SQL,
     POLLS_SQL,
     RESULTS_SQL,
     TOTAL_SQL,
@@ -164,4 +165,14 @@ class PostgresCommandExecutionQueries(CommandExecutionQueries):
         related = [
             {**dict(row), "structured_output": load_json(row["structured_output"])} for row in rows
         ]
-        return polls, related, partial or len(rows) >= limit
+        partial = partial or len(rows) >= limit
+        background = {call["call_id"] for call in calls if call["background"]} | {
+            row["tool_use_id"]
+            for row in related
+            if "backgroundTaskId" in (row["structured_output"] or {})
+        }
+        if ids := sorted(background & set(call_ids)):
+            ends = await conn.fetch(ENDS_SQL, job_id, user_id, ids, limit, attempt_ids[0])
+            related.extend(dict(row) for row in ends)
+            partial = partial or len(ends) >= limit
+        return polls, related, partial

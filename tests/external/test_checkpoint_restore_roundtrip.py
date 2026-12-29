@@ -171,7 +171,9 @@ def test_a_restored_chat_starts_on_its_new_host_with_its_files(docker_ready, cle
     stopped = manager.inspect(first.container_name)
     assert stopped is not None and not stopped.running
     controller.queue_final(first, stopped, ())
-    marker = manager.read_final_archive_marker(first, expected_container_id=stopped.container_id)
+    marker = manager.markers.read_final_archive_marker(
+        first, expected_container_id=stopped.container_id
+    )
     assert b'"state":"uploaded"' in marker
 
     stored = tmp_path / "checkpoint.oci.tar"
@@ -229,7 +231,7 @@ def test_a_restored_chat_starts_on_its_new_host_with_its_files(docker_ready, cle
     _create(second, reference, f"{CHAT_CHECKPOINT_LABEL}={receipt.checkpoint_id}")
     created = manager.inspect(second.container_name)
     assert created is not None and not created.running
-    inherited = manager.read_stopped_final_archive_marker_optional(
+    inherited = manager.markers.read_stopped_final_archive_marker_optional(
         second, expected_container_id=created.container_id
     )
     assert inherited == marker
@@ -242,7 +244,7 @@ def test_a_restored_chat_starts_on_its_new_host_with_its_files(docker_ready, cle
 
     # The container's own lifecycle: no marker left once it runs.
     assert (
-        manager.read_running_final_archive_marker(
+        manager.markers.read_running_final_archive_marker(
             second, expected_container_id=restarted.container_id
         )
         is None
@@ -273,7 +275,7 @@ def test_a_marker_of_another_group_still_refuses_the_restored_start(docker_ready
     foreign = manager.inspect(other.container_name)
     assert foreign is not None
     controller.prepare_final(other, foreign)
-    payload = manager.read_running_final_archive_marker(
+    payload = manager.markers.read_running_final_archive_marker(
         other, expected_container_id=foreign.container_id
     )
     assert payload is not None
@@ -283,7 +285,7 @@ def test_a_marker_of_another_group_still_refuses_the_restored_start(docker_ready
     _create(target, BASE)
     created = manager.inspect(target.container_name)
     assert created is not None
-    manager.write_stopped_final_archive_marker(
+    manager.markers.write_stopped_final_archive_marker(
         target, payload, expected_container_id=created.container_id
     )
 

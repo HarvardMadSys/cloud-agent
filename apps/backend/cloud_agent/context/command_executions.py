@@ -8,7 +8,11 @@ execution's session updates that execution.
 - ``failed``: the runtime marked the call an error, or its recorded exit code is not 0;
 - ``completed``: a result was recorded and neither happened, exit code recorded or not;
 - ``running``: no result, and the attempt is still running;
+- ``stopped``: a background command that was stopped before it ended;
 - ``unknown``: no result, and the attempt is over (a crash, a cancellation, a retry).
+
+The result of a call that goes on in the background is no outcome. The command's end is recorded
+apart, and a read of its task or a stop of it tells it too.
 
 A duration is the tool-call duration the platform measured (``recorded``), else the
 interval between the call and result events (``events``, harness lag included).
@@ -30,7 +34,11 @@ from cloud_agent.domain.command_executions import (  # noqa: TC001 — Pydantic 
     CommandSort,
 )
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
-from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+from cloud_agent_shared.runtime_catalog import (
+    RUNTIME_CATALOG,
+    BackgroundCommands,
+    runtime_definition,
+)
 
 #: "Slow" from this many milliseconds; published as ``slow_cutoff_ms``. Ten seconds is
 #: what bowenliang123/dsh-context (Apache-2.0) uses.
@@ -50,7 +58,7 @@ DEFAULT_COMMAND_PAGE = 50
 #: Characters of a command search accepts.
 MAX_COMMAND_SEARCH = 200
 
-CommandStatus = Literal["running", "completed", "failed", "unknown"]
+CommandStatus = Literal["running", "completed", "failed", "stopped", "unknown"]
 DurationBasis = Literal["recorded", "events"]
 CUMULATIVE_BASIS = Literal["recorded", "mixed", "events", "none"]
 
@@ -63,7 +71,13 @@ _COMMAND_TOOLS = {
 }
 #: Tool names that continue or read a command session rather than start one.
 _POLL_TOOLS = frozenset(
-    {"bashoutput", "writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
+    {"writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
+).union(
+    *(
+        (*background.read_tools, *background.stop_tools)
+        for entry in RUNTIME_CATALOG
+        if (background := entry.background_commands)
+    )
 )
 #: Input keys a recorded command may sit under, in the order tried.
 _COMMAND_KEYS = ("command", "cmd")
@@ -259,6 +273,8 @@ class _Execution:
     output_chars: int = 0
     session_id: str | None = None
     result_seen: bool = False
+    #: How a background command ended, as recorded apart from its call's result.
+    end: CommandStatus | None = None
     superseded: bool = False
     program: str = SHELL
 
@@ -364,10 +380,14 @@ def _merge_call(execution: _Execution, row: Mapping[str, Any]) -> None:
 def _structured_evidence(execution: _Execution, structured: Mapping[str, Any]) -> bool:
     """Apply a native structured outcome; return whether it settled the run.
 
-    Claude Code's ``tool_use_result``: a background launch names the shell id the later
-
-    poll continues, an exit names the status, a timeout is a failure.
+    Claude Code's ``tool_use_result``: a background launch names the task or the shell id the
+    later poll continues, an exit names the status, a timeout is a failure. The read of a task
+    says how it is.
     """
+    task = structured.get("backgroundTaskId")
+    if isinstance(task, str) and task:
+        execution.session_id = execution.session_id or task
+        execution.background = True
     shell = structured.get("shellId") or structured.get("bash_id")
     if isinstance(shell, str) and shell:
         execution.session_id = execution.session_id or shell
@@ -385,11 +405,54 @@ def _structured_evidence(execution: _Execution, structured: Mapping[str, Any]) -
     return False
 
 
+def _stated_exit_code(runtime: str, row: Mapping[str, Any]) -> int | None:
+    """The exit code a failed command's result states in its text."""
+    entry = runtime_definition(runtime)
+    if entry is None or entry.exit_code_line is None:
+        return None
+    line = entry.exit_code_line
+    if line.at_end:
+        stated = re.search(line.pattern, str(row.get("content_tail") or ""))
+    else:
+        stated = re.match(line.pattern, str(row.get("content") or ""))
+    return int(stated[1]) if stated else None
+
+
+def _background_commands(execution: _Execution) -> BackgroundCommands | None:
+    """How the execution's CLI tells the end of a command in the background."""
+    entry = runtime_definition(execution.runtime)
+    return entry.background_commands if entry else None
+
+
+def _stops(execution: _Execution, tool: str) -> bool:
+    background = _background_commands(execution)
+    return background is not None and tool in background.stop_tools
+
+
+def _apply_poll(execution: _Execution, tool: str, row: Mapping[str, Any]) -> bool:
+    """Apply the result of a call that read or stopped the session; return whether it ended."""
+    background = _background_commands(execution)
+    if background is None:
+        return _apply_result(execution, row)
+    stops = tool in background.stop_tools
+    if (stops or tool in background.read_tools) and _truth(row.get("is_error")):
+        return False
+    if stops:
+        execution.end = "stopped"
+        return True
+    structured = row.get("structured_output")
+    task_status = structured.get("task_status") if isinstance(structured, Mapping) else None
+    if task_status is None:
+        return _apply_result(execution, row)
+    execution.end = background.ends.get(str(task_status))
+    _apply_result(execution, row)
+    return execution.end is not None
+
+
 def _apply_result(execution: _Execution, row: Mapping[str, Any]) -> bool:
     """Apply a result or a session poll's result; return whether it settled the execution.
 
     A launch acknowledgement (a background call whose result only says the session
-
     started) does not.
     """
     if not execution.session_id and _text(row.get("session_id")):
@@ -403,6 +466,8 @@ def _apply_result(execution: _Execution, row: Mapping[str, Any]) -> bool:
     if _truth(row.get("is_error")):
         execution.is_error = True
         settled = True
+        if execution.exit_code is None:
+            execution.exit_code = _stated_exit_code(execution.runtime, row)
     exit_code = _integer(row.get("exit_code"))
     if exit_code is not None:
         execution.exit_code = exit_code
@@ -424,9 +489,11 @@ def _apply_result(execution: _Execution, row: Mapping[str, Any]) -> bool:
 
 
 def _final_status(execution: _Execution, job_state: str, attempt_status: str) -> CommandStatus:
+    if execution.end in {"failed", "stopped"}:
+        return execution.end
     if execution.is_error or (execution.exit_code is not None and execution.exit_code != 0):
         return "failed"
-    if execution.result_seen:
+    if execution.result_seen or execution.end == "completed":
         return "completed"
     if attempt_status == "running" or job_state in {"queued", "running"}:
         return "running"
@@ -478,7 +545,8 @@ class _Index:
     calls: dict[tuple[int, str], _Execution] = field(default_factory=dict)
     call_rows: dict[tuple[int, str], Mapping[str, Any]] = field(default_factory=dict)
     sessions: dict[tuple[int, str], _Execution] = field(default_factory=dict)
-    poll_calls: dict[tuple[int, str], _Execution] = field(default_factory=dict)
+    #: Each poll's execution, and the poll's tool.
+    poll_calls: dict[tuple[int, str], tuple[_Execution, str]] = field(default_factory=dict)
 
 
 def _index_calls(
@@ -509,6 +577,23 @@ def _index_calls(
         index.records.append(execution)
 
 
+def _time_to_end(
+    execution: _Execution, call: Mapping[str, Any], row: Mapping[str, Any], poll: str | None
+) -> None:
+    """The duration of an execution that ``row`` settled, the result of its call or of ``poll``."""
+    if poll and not _stops(execution, poll) and execution.end is not None:
+        # The task ended some time before the read that says so.
+        execution.duration_ms = execution.duration_basis = None
+        return
+    if poll is None and execution.duration_basis == "recorded":
+        return
+    # A continued execution runs from its call to its final result.
+    derived = _event_duration(call, row)
+    if derived is not None:
+        execution.duration_ms = derived
+        execution.duration_basis = "events"
+
+
 def _index_results(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
     """Fold results and session polls into the calls just indexed."""
     for row in rows:
@@ -520,29 +605,60 @@ def _index_results(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
             if execution is None and poll_id:
                 execution = index.calls.get((attempt_id, poll_id))
             if execution is not None and poll_id:
-                index.poll_calls.setdefault((attempt_id, poll_id), execution)
+                tool = str(row.get("tool_name") or "").lower()
+                index.poll_calls.setdefault((attempt_id, poll_id), (execution, tool))
             continue
         if row.get("event_type") != "tool_result":
             continue
         call_id = _text(row.get("tool_use_id"))
         execution = index.calls.get((attempt_id, call_id)) if call_id else None
-        if execution is None and call_id:
-            execution = index.poll_calls.get((attempt_id, call_id))
+        poll = index.poll_calls.get((attempt_id, call_id)) if call_id else None
+        if execution is None and poll is not None:
+            execution = poll[0]
+        else:
+            poll = None
         if execution is None:
             session_id = _text(row.get("session_id"))
             execution = index.sessions.get((attempt_id, session_id)) if session_id else None
         if execution is None:
             continue
-        settled = _apply_result(execution, row)
+        settled = _apply_poll(execution, poll[1], row) if poll else _apply_result(execution, row)
         if execution.session_id:
             index.sessions.setdefault((attempt_id, execution.session_id), execution)
-        # A continued execution runs from its call to its final result.
         call_row = index.call_rows.get((attempt_id, execution.id.split(":", 1)[1]))
-        if call_row is not None and execution.duration_basis != "recorded" and settled:
-            derived = _event_duration(call_row, row)
-            if derived is not None:
-                execution.duration_ms = derived
-                execution.duration_basis = "events"
+        if settled and call_row is not None:
+            _time_to_end(execution, call_row, row, poll[1] if poll else None)
+
+
+def _index_ends(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
+    """Fold the recorded ends of background tasks into the commands that started them.
+
+    The end can be recorded before the call's result, and one between two turns is stored with
+    the next. Then it says nothing of when the command ended.
+    """
+    started = {
+        (record.session_id, record.id.split(":", 1)[1]): record
+        for record in index.records
+        if record.session_id is not None
+    }
+    for row in rows:
+        call_id = _text(row.get("tool_use_id"))
+        if row.get("event_type") != "lifecycle" or call_id is None:
+            continue
+        identity = (int(row["attempt_id"]), call_id)
+        own = index.calls.get(identity)
+        execution = own or started.get((str(row.get("session_id")), call_id))
+        # The end of a command that the CLI waited for can be reported in the same way.
+        if execution is None or not execution.background:
+            continue
+        background = _background_commands(execution)
+        status = background.ends.get(str(row.get("status"))) if background else None
+        if status is None:
+            continue
+        execution.end = status
+        ended = _event_duration(index.call_rows[identity], row) if own is not None else None
+        execution.duration_ms = ended
+        execution.duration_basis = None if ended is None else "events"
 
 
 def _settle(
@@ -561,6 +677,9 @@ def _settle(
             str(job.get("state") or ""),
             attempt_status.get(execution.attempt_id, "running"),
         )
+        if execution.background and execution.status in {"running", "unknown"}:
+            # What was measured is the call that started it.
+            execution.duration_ms = execution.duration_basis = None
 
 
 def assemble_command_executions(
@@ -591,6 +710,7 @@ def assemble_command_executions(
     # Calls first, so a result ordered before its call still finds it.
     _index_calls(ordered, jobs_by_id, index)
     _index_results(ordered, index)
+    _index_ends(ordered, index)
     _settle(index.records, ordered, jobs_by_id)
     return CommandAssembly(
         thread_id=thread_id,

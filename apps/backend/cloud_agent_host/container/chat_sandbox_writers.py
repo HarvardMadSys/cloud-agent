@@ -23,6 +23,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     import subprocess
@@ -110,7 +111,7 @@ def side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseExc
 
     helpers = []
     for _ in range(min(len(calls), IDENTITIES_AT_ONCE) - 1):
-        helper = threading.Thread(target=work, name="writer-freeze", daemon=True)
+        helper = threading.Thread(target=carry(work), name="writer-freeze", daemon=True)
         try:
             helper.start()
         except RuntimeError:

@@ -168,11 +168,11 @@ async def test_server_setup_keeps_the_key_its_saved_request_names(host_pool_db, 
     repo = host_pool_store.compute_resources
     await _account(repo, "old", provider_id="existing_ssh")
     await _account(repo, "new", provider_id="existing_ssh")
-    await repo.save_setup_request(_setup_request("old"))
+    await repo.save_setup_request(_setup_request("old"), **BY_ADMIN)
 
     assert await _refusal(_remove_account(repo, "old")) is ConflictCode.SETUP_CONNECTION_IN_USE
     # Configuring with another key lets the first go, and keeps the second.
-    await repo.save_setup_request(_setup_request("new"))
+    await repo.save_setup_request(_setup_request("new"), **BY_ADMIN)
     await _remove_account(repo, "old")
     assert await _refusal(_remove_account(repo, "new")) is ConflictCode.SETUP_CONNECTION_IN_USE
     assert await repo.get_connection("new") is not None
@@ -185,7 +185,7 @@ async def test_server_setup_cannot_save_a_request_naming_a_removed_key(
     await _account(repo, "removed", provider_id="existing_ssh")
     await _remove_account(repo, "removed")
 
-    saved = repo.save_setup_request(_setup_request("removed"))
+    saved = repo.save_setup_request(_setup_request("removed"), **BY_ADMIN)
 
     assert await _refusal(saved) is ConflictCode.RECORD_NOT_FOUND
     assert await repo.provider_defaults("automatic_setup") == {}
@@ -285,7 +285,9 @@ async def test_a_setup_its_saved_request_is_still_preparing_stays(host_pool_db, 
     await _setup(repo, "preparing", ready=False, request_id="current")
     await _setup(repo, "abandoned", ready=False, request_id="earlier")
     await _setup(repo, "prepared", ready=True, request_id="current")
-    await repo.save_setup_request({"request": {"request_id": "current"}, "source_commit": "a" * 40})
+    await repo.save_setup_request(
+        {"request": {"request_id": "current"}, "source_commit": "a" * 40}, **BY_ADMIN
+    )
 
     pending = _remove_setup(repo, "preparing")
     assert await _refusal(pending) is ConflictCode.DEPLOYMENT_PROFILE_PENDING
@@ -293,7 +295,9 @@ async def test_a_setup_its_saved_request_is_still_preparing_stays(host_pool_db, 
     await _remove_setup(repo, "abandoned")
     await _remove_setup(repo, "prepared")
     # Starting a new setup request lets the unfinished one go.
-    await repo.save_setup_request({"request": {"request_id": "next"}, "source_commit": "a" * 40})
+    await repo.save_setup_request(
+        {"request": {"request_id": "next"}, "source_commit": "a" * 40}, **BY_ADMIN
+    )
     await _remove_setup(repo, "preparing")
     assert not await repo.list_deployment_profiles()
 

@@ -99,9 +99,9 @@ async def test_invalid_arguments_change_nothing(name, arguments):
     ("error", "words"),
     [
         (AgentMemoryTaskEnded("x"), "no longer running"),
-        (AgentMemoryNotFound("x"), "No active memory"),
+        (AgentMemoryNotFound(), "No active memory"),
         (AgentMemoryDisabled("x"), "turned memory off"),
-        (AgentMemoryFull("x"), "full of memories the owner wrote"),
+        (AgentMemoryFull(), "full of memories the owner wrote"),
         (AgentMemoryInvalid("length"), "at most 240 characters"),
         (AgentMemoryInvalid("credential"), "without its value"),
         (AgentMemoryInvalid("temporary"), "every task"),

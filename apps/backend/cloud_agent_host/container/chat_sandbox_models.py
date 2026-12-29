@@ -371,6 +371,14 @@ class ChatSandboxSpec:
         )
 
 
+def validate_member_identity(spec: ChatSandboxSpec, *, slot_id: int, user_uid: int) -> None:
+    """Refuse a member slot that ``spec`` does not have, or a UID that is not that member's."""
+    if not 0 <= slot_id < spec.resident_slot_capacity:
+        raise ValueError("resident slot is outside this shared sandbox")
+    if user_uid != MEMBER_UID_BASE + slot_id:
+        raise ValueError("resident slot does not match its member uid")
+
+
 @dataclass(frozen=True)
 class ChatSandboxInspection:
     """Trusted view of one inspected chat container."""

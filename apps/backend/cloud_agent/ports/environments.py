@@ -66,6 +66,8 @@ class EnvironmentConfigurationRepository(Protocol):
         and admins may do; it is ignored when saving an existing environment,
         whose owner never changes. A team's environment is edited by its owner
         and admins, and each change is recorded in the team's audit log.
+
+        A save sent again after its answer was lost is answered with the version it made.
         """
         ...
 

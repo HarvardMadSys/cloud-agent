@@ -20,7 +20,7 @@ from tests.support.sandbox_checkpoints import checkpoint as host_receipt
 from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
-from cloud_agent.api import admin_hosts, hosts
+from cloud_agent.api import admin_hosts, errors, hosts
 from cloud_agent.api.deps import get_storage, get_work_signal, verify_admin_access
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
@@ -148,7 +148,7 @@ class FakeHostPoolStore(AllCapabilities):
             "enrolled": False,
             "credential_hash": None,
         }
-        row.update(overrides)
+        row.update({"settings_revision": 0, **overrides})
         self.rows[host] = row
         return row
 
@@ -441,10 +441,10 @@ class FakeHostPoolStore(AllCapabilities):
         rows = [{**row, "is_active": row["host"] == self.active_host} for row in self.rows.values()]
         return rows, self.active_host, dict(self.runtime_versions), datetime.now(UTC)
 
-    async def host_settings(self) -> dict[str, Any]:
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
         if self.host_settings_undecodable:
             raise TypeError("host settings: dictionary update sequence element #0 has length 1")
-        return dict(self.global_settings)
+        return 0, dict(self.global_settings)
 
     async def runtime_download_targets(self) -> list[dict[str, str]]:
         if self.runtime_policy_undecodable:
@@ -590,9 +590,9 @@ def _build_app(store: FakeHostPoolStore) -> FastAPI:
     app = FastAPI()
     app.include_router(hosts.router)
     app.include_router(admin_hosts.router)
+    errors.install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
-    # Supplied rather than left real because the subject here is the pool, not
-    # the admin gate; ``test_api_auth_deps.py`` is where the gate is pinned.
+    # Supplied: ``test_api_auth_deps.py`` is where the admin gate is pinned.
     app.dependency_overrides[verify_admin_access] = lambda: "admin@test"
     return app
 

@@ -9,7 +9,7 @@ import { APIError, ownWords } from '@/lib/utils/errors';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useT } from '@/components/providers/LocaleProvider';
 import { hasLostContext, isBusyJob, latestJob } from '../conversationJob';
-import { sideChatKeys } from './sideChatStorage';
+import { deletedAt, markSideChatDeleted, sideChatKeys } from './sideChatStorage';
 import { forkRefused } from '../fork/forkRefused';
 import { sideChatAnchor, type SideChatTab } from '../workspace/useWorkspaceTabs';
 import type { AgentJob } from '../types';
@@ -43,6 +43,7 @@ type Status = 'preparing' | 'waiting' | 'ready' | 'error';
 function read(key: string): SideChatSession | null {
   const raw = localStorage.getItem(key);
   if (!raw) return null;
+  if (deletedAt(raw)) throw new Error('sideChat.deleted');
   try {
     const value = JSON.parse(raw) as SideChatSession;
     if (
@@ -175,7 +176,7 @@ export function useSideChatSession(
           if (saved.jobId) {
             const thread = await getAgentJobThread(saved.jobId);
             if (!thread) {
-              localStorage.removeItem(key);
+              markSideChatDeleted(key);
               throw new Error('sideChat.deleted');
             }
             const latest = latestJob(thread.jobs);
@@ -255,6 +256,7 @@ export function useSideChatSession(
       } catch (cause) {
         if (disposed) return;
         const message = sideChatFailure(cause, 'sideChat.openFailed');
+        if (message === 'sideChat.deleted') setSession(null);
         setStatus('error');
         setError(message);
         setRecoverable(
@@ -276,7 +278,8 @@ export function useSideChatSession(
     void run();
     document.addEventListener('visibilitychange', wake);
     const storage = (event: StorageEvent) => {
-      if (event.key === key) wake();
+      // A record goes only to make room for a new chat, which the window that asked for it makes.
+      if (event.key === key && event.newValue !== null) wake();
     };
     window.addEventListener('storage', storage);
     const unsubscribe = onAgentSessionsChanged((change) => {
@@ -288,7 +291,7 @@ export function useSideChatSession(
       }
       if (saved?.threadId && change.threadIds.includes(saved.threadId)) {
         if (change.deleted) {
-          localStorage.removeItem(key);
+          markSideChatDeleted(key);
           setSession(null);
           setStatus('error');
           setError('sideChat.deleted');
@@ -323,5 +326,14 @@ export function useSideChatSession(
     setSession(null);
     retry();
   }, [key, retry]);
-  return { session, status, error, recoverable, retry, restart, advance };
+  return {
+    session,
+    status,
+    error,
+    recoverable,
+    // The mark of a deleted chat stays until the owner asks for a new one.
+    retry: error === 'sideChat.deleted' ? restart : retry,
+    restart,
+    advance,
+  };
 }

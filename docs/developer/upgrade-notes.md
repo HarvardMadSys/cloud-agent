@@ -1072,6 +1072,18 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Server settings and compute defaults get a revision
+
+`0196_configuration_revisions` adds `host_settings_revision` and
+`compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
+`agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
+waits at most five seconds for each table's lock. The control plane being replaced
+serves on it, and what it saves meanwhile raises none of the three. On each of its
+database connections, the first claim of an environment test or prebuild after the
+migration can fail once with `InvalidCachedStatementError`, and so can the step that
+binds a new compute server to its node. The server asks again, and the step is
+tried again from there. The downgrade drops the columns.
+
 ### Sign-ups through the sign-in provider have their own limits
 
 New accounts made through the sign-in provider no longer count against the limits
@@ -1127,7 +1139,7 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0196_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0198_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
@@ -1136,7 +1148,7 @@ the downgrade drops the index.
 
 ### Token counts and times come from the trajectories
 
-`0195_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+`0197_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
 five seconds for the lock of `agent_attempts`, and the control plane being replaced
 serves on it. The downgrade drops the table.
 
