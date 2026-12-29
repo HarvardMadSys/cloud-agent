@@ -18,6 +18,7 @@ from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec, TerminalNotSupportedError
 from cloud_agent_host.environment_process import tool_environment
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.subscription_sign_in import sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
@@ -69,8 +70,10 @@ class _TerminalManager:
         max_sessions_per_workspace: int = MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
         limits: _TerminalLimits | None = None,
         action_receipts: ActionReceipts | None = None,
+        loops: HostLoops | None = None,
     ) -> None:
         self._action_receipts = action_receipts or ActionReceipts()
+        self._loops = loops or HostLoops()
         self._idle_ttl_s = idle_ttl_s
         self._hard_ttl_s = hard_ttl_s
         self._max_sessions = max_sessions
@@ -640,7 +643,8 @@ class _TerminalManager:
         # Recomputed each pass: the lifetimes can change at runtime, and an
         # interval fixed at start would sweep a shortened one late.
         while not self._stop.wait(self._reap_interval()):
-            self.reap()
+            with self._loops.run("terminal_reaper"):
+                self.reap()
 
     def _reap_interval(self) -> float:
         with self._lock:
